@@ -319,6 +319,13 @@ fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
     }
     let whole_review = json!(super::super::review_change(&agent, &cr1(), None).unwrap());
     assert_eq!(whole_review["chain"], Value::Null);
+    // ATM-1147: the review's version as the change left it, 16 hexadecimal digits
+    let version = crate::reviews::store(&agent)
+        .unwrap()
+        .get_review(&cr1())
+        .unwrap()
+        .version();
+    assert_eq!(whole_review["version"], json!(version.to_string()));
     assert_eq!(whole_review["can"], page["can"]);
     let missing = super::super::review_change(&agent, &cr1(), Some(&CommentId("c99".into())));
     assert!(

@@ -96,7 +96,10 @@ pub fn add_round(
         None => (round, None),
     };
     round.note = note;
-    let number = Reviews::new(&mut reviews).add_round(reference, round)?;
+    let number = Reviews::new(&mut reviews)
+        .add_round(reference, round)?
+        .round
+        .number;
     let after = reviews.get_review(reference)?;
     let header = after.header.clone();
     let added = AddedRound { number, recorded };
@@ -369,7 +372,9 @@ pub(crate) fn follow_task_decision(
             ..crate::reviews::Anchor::default()
         };
         let body = format!("Its task {key} {what}{why}.");
-        let comment = reviews.add_comment(&review.header.id, anchor, &body, &by)?;
+        let comment = reviews
+            .add_comment(&review.header.id, anchor, &body, &by)?
+            .comment;
         reviews.resolve(&review.header.id, &comment, true)?;
         reviews.set_status(&review.header.id, status, &by)?;
     }

@@ -22926,7 +22926,7 @@
       "description": "Split from ATM-982 (2026-12-19, Hakan): ATM-982 made the actions answer at once (the routes answer a comment, reply, resolve or edit with its chain, and the page applies it, `review_pages::review_change`); this is the store's API it asked for, from [the analysis](docs/code-reviews-analysis.md) §3.4 (CR-440 c1), in `crates/atm-review/src/store.rs`. It is the API sidedb's review store implements too ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1, §6), so it is shaped for both.\n\n## Change\n- **Writes answer with what they changed:** `add_comment`, `reply`, `resolve`, `set_status`, `add_round` return the changed chain, round or header and the review's new version, so `review_change` no longer reads the review again after the write.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-1140's toast is built on it; it has sidedb's feed's shape. The folder store makes it from the file watcher it has.\n- **`reviews()` becomes queries** such as `waiting_on(actor)`.\n- **A version per review,** with every read and write: the page's `ETag`, and a decision made on a stale view refused.\n\nNot here: the folder store's own speed-ups (summaries cached per folder, a lock per folder), as sidedb's store replaces them; the diff cache, ATM-1071's (`round_diff` goes with it).\n\n## Tests\nUnit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the version; the feed's order and cursor (none, one, many changes; a cursor from before a restart).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
       ],
@@ -22936,7 +22936,7 @@
         "docs/adr/ADR-017-atm-on-sidedb.md"
       ],
       "created_at": "2026-12-19T09:16:49Z",
-      "updated_at": "2026-12-19T09:16:49Z",
+      "updated_at": "2026-12-19T11:15:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22946,7 +22946,13 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "number": 1147
+      "number": 1147,
+      "started_at": "2026-12-19T11:15:01Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

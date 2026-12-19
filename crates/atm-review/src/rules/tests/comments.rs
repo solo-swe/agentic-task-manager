@@ -9,7 +9,8 @@ fn a_comments_author_resolves_their_own_and_edits_only_their_own() {
     reviews.create(new_review(Status::Waiting)).unwrap();
     let note = reviews
         .comment(&cr(1), on("a.rs", 1), "A note for the reviewer.", &agent())
-        .unwrap();
+        .unwrap()
+        .comment;
     reviews.resolve(&cr(1), &note, true, &agent()).unwrap();
     assert!(reviews.edit(&cr(1), &note, "changed", &hakan()).is_err());
     reviews.edit(&cr(1), &note, "Changed.", &agent()).unwrap();
@@ -49,7 +50,10 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews.create(new_review(Status::Waiting)).unwrap();
-    let poke = reviews.poke(&cr(1), "Where are we?", &hakan()).unwrap();
+    let poke = reviews
+        .poke(&cr(1), "Where are we?", &hakan())
+        .unwrap()
+        .comment;
     // An empty message is a poke too
     reviews.poke(&cr(1), "", &hakan()).unwrap();
     let review = reviews.store().get_review(&cr(1)).unwrap();
@@ -171,7 +175,8 @@ fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
     // On either round, by anyone, a draft too
     let first = reviews
         .comment(&cr(1), on("a.rs", 1), "On round 1.", &someone())
-        .unwrap();
+        .unwrap()
+        .comment;
     reviews
         .comment(&cr(1), on("a.rs", 2), "On round 2.", &agent())
         .unwrap();
@@ -194,7 +199,10 @@ fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
         reviews.reply(&cr(1), &CommentId("c9".into()), "Hm.", &hakan()),
         Err(Error::NotFound(_))
     ));
-    let reply = reviews.reply(&cr(1), &first, "Hm.", &someone()).unwrap();
+    let reply = reviews
+        .reply(&cr(1), &first, "Hm.", &someone())
+        .unwrap()
+        .comment;
     let review = reviews.store().get_review(&cr(1)).unwrap();
     assert_eq!(review.chains.len(), 2);
     assert_eq!(review.comment(&reply).unwrap().author, someone());
@@ -207,10 +215,12 @@ fn a_reply_is_edited_by_its_author_only_and_a_missing_comment_is_not_found() {
     reviews.create(new_review(Status::Waiting)).unwrap();
     let question = reviews
         .comment(&cr(1), on("a.rs", 1), "Why?", &hakan())
-        .unwrap();
+        .unwrap()
+        .comment;
     let answer = reviews
         .reply(&cr(1), &question, "Because.", &agent())
-        .unwrap();
+        .unwrap()
+        .comment;
     // Not even a reviewer edits another's words
     assert!(is_refused(&reviews.edit(&cr(1), &answer, "No.", &hakan())));
     reviews
@@ -242,11 +252,16 @@ fn may_edit_is_its_authors_in_any_status_never_a_poke() {
         let mut reviews = Reviews::new(&mut store);
         let question = reviews
             .comment(&reference, on("a.rs", 1), "Why?", &hakan())
-            .unwrap();
+            .unwrap()
+            .comment;
         let answer = reviews
             .reply(&reference, &question, "Because.", &agent())
-            .unwrap();
-        let poke = reviews.poke(&reference, "Where are we?", &hakan()).unwrap();
+            .unwrap()
+            .comment;
+        let poke = reviews
+            .poke(&reference, "Where are we?", &hakan())
+            .unwrap()
+            .comment;
         let review = store.get_review(&reference).unwrap();
         let may =
             |id: &CommentId, by: &Actor| rules::may_edit(review.comment(id).unwrap(), by).is_ok();
@@ -268,7 +283,8 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     reviews.create(new_review(Status::Waiting)).unwrap();
     let question = reviews
         .comment(&cr(1), on("a.rs", 1), "Why?", &hakan())
-        .unwrap();
+        .unwrap()
+        .comment;
     assert!(is_refused(&reviews.resolve(
         &cr(1),
         &question,
@@ -297,7 +313,8 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     reviews.create(open).unwrap();
     let note = reviews
         .comment(&cr(2), on("a.rs", 1), "Note.", &hakan())
-        .unwrap();
+        .unwrap()
+        .comment;
     assert!(is_refused(&reviews.resolve(&cr(2), &note, true, &agent())));
     reviews.resolve(&cr(2), &note, true, &someone()).unwrap();
 }
@@ -316,7 +333,8 @@ fn a_review_takes_comments_and_replies_whatever_its_status() {
         };
         let id = reviews
             .comment(&reference, anchor, "Why this?", &hakan())
-            .unwrap_or_else(|e| panic!("{status:?}: {e}"));
+            .unwrap_or_else(|e| panic!("{status:?}: {e}"))
+            .comment;
         reviews
             .reply(&reference, &id, "Because.", &agent())
             .unwrap_or_else(|e| panic!("{status:?}: {e}"));

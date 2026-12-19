@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
-use super::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+use super::{
+    ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
+    RoundRevision,
+};
 use crate::folder::UnreadableFolder;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -37,23 +40,37 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.create_review(new)
             }
-            fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<()> {
+            fn set_status(
+                &mut self,
+                id: &ReviewId,
+                status: Status,
+                by: &Actor,
+            ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_status(id, status, by)
             }
-            fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str) -> Result<()> {
+            fn edit_summary(
+                &mut self,
+                id: &ReviewId,
+                title: &str,
+                summary: &str,
+            ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.edit_summary(id, title, summary)
             }
-            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
+            fn set_tasks(
+                &mut self,
+                id: &ReviewId,
+                tasks: Vec<TaskHandle>,
+            ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_tasks(id, tasks)
             }
-            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<()> {
+            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_author(id, author)
             }
-            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
+            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
                 let $this = self;
                 $get_mut.add_round(id, round)
             }
@@ -75,7 +92,7 @@ macro_rules! held_store {
                 anchor: Anchor,
                 body: &str,
                 by: &Actor,
-            ) -> Result<CommentId> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.add_comment(id, anchor, body, by)
             }
@@ -85,7 +102,7 @@ macro_rules! held_store {
                 anchor: Anchor,
                 body: &str,
                 by: &Actor,
-            ) -> Result<CommentId> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.add_poke(id, anchor, body, by)
             }
@@ -95,7 +112,7 @@ macro_rules! held_store {
                 to: &CommentId,
                 body: &str,
                 by: &Actor,
-            ) -> Result<CommentId> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.reply(id, to, body, by)
             }
@@ -104,7 +121,7 @@ macro_rules! held_store {
                 id: &ReviewId,
                 comment: &CommentId,
                 body: &str,
-            ) -> Result<()> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.edit_comment(id, comment, body)
             }
@@ -113,7 +130,7 @@ macro_rules! held_store {
                 id: &ReviewId,
                 top_level: &CommentId,
                 resolved: bool,
-            ) -> Result<()> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.resolve(id, top_level, resolved)
             }

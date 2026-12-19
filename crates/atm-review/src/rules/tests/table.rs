@@ -187,8 +187,8 @@ fn a_review_that_isnt_there_is_not_found_by_every_rule() {
             .comment(&missing, on("a.rs", 1), "x", &hakan())
             .map(|_| ()),
         reviews.reply(&missing, &c1, "x", &hakan()).map(|_| ()),
-        reviews.edit(&missing, &c1, "x", &hakan()),
-        reviews.resolve(&missing, &c1, true, &hakan()),
+        reviews.edit(&missing, &c1, "x", &hakan()).map(|_| ()),
+        reviews.resolve(&missing, &c1, true, &hakan()).map(|_| ()),
         reviews.submit(&missing, Verdict::Approve, None, None, &hakan()),
         reviews.close(&missing, "x", &hakan()),
         reviews.reopen(&missing, "x", &hakan()),
@@ -235,7 +235,8 @@ fn an_ended_review_takes_comments_replies_edits_resolving_and_pokes() {
         let mut reviews = Reviews::new(&mut store);
         let c1 = reviews
             .comment(&reference, on("a.rs", 1), "A question after.", &hakan())
-            .unwrap();
+            .unwrap()
+            .comment;
         reviews
             .reply(&reference, &c1, "An answer.", &agent())
             .unwrap();
@@ -266,7 +267,14 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
         assert!(is_refused(
             &reviews.add_round(&reference, round(&someone())).map(|_| ())
         ));
-        assert_eq!(reviews.add_round(&reference, round(&agent())).unwrap(), 2);
+        assert_eq!(
+            reviews
+                .add_round(&reference, round(&agent()))
+                .unwrap()
+                .round
+                .number,
+            2
+        );
         let review = store.get_review(&reference).unwrap();
         assert_eq!(review.header.status, Status::Waiting, "{ended:?}");
         assert_eq!(review.chains[0].comments[0].body, "Kept.");

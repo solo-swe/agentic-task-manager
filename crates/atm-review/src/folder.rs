@@ -29,7 +29,10 @@ use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
     Round, RoundKind, Status,
 };
-use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::store::{
+    ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
+    RoundRevision,
+};
 
 /// The folder of reviews in the task folder.
 pub const REVIEWS_DIR: &str = "reviews";
@@ -576,8 +579,13 @@ impl FileStore {
         write_text_atomic(&json_path, &json).map_err(io(&json_path))
     }
 
-    /// Change one review under its lock: read again there, apply `edit`, mark it updated, write it.
-    fn change<T>(&self, id: &ReviewId, edit: impl FnOnce(&mut Review) -> Result<T>) -> Result<T> {
+    /// Change one review under its lock: read again there, apply `edit`, mark it updated, write it. What `edit` gave,
+    /// and the review as written.
+    fn change<T>(
+        &self,
+        id: &ReviewId,
+        edit: impl FnOnce(&mut Review) -> Result<T>,
+    ) -> Result<(T, Review)> {
         let now = self.now()?;
         let folder = self.by_id(id)?.folder;
         let _lock = atm_fs::lock::lock(&folder, None)?;
@@ -585,7 +593,31 @@ impl FileStore {
         let out = edit(&mut held.review)?;
         held.review.header.updated = now;
         Self::write_review(&held)?;
-        Ok(out)
+        Ok((out, held.review))
+    }
+
+    /// A change to a review's header, as [`Self::change`] makes it; the header and version it left.
+    fn change_header(
+        &self,
+        id: &ReviewId,
+        edit: impl FnOnce(&mut Review),
+    ) -> Result<HeaderRevision> {
+        let ((), review) = self.change(id, |review| {
+            edit(review);
+            Ok(())
+        })?;
+        Ok(HeaderRevision::of(&review))
+    }
+
+    /// A change to a comment, as [`Self::change`] makes it, `edit` giving the comment it wrote; that comment's chain
+    /// and the version it left.
+    fn change_chain(
+        &self,
+        id: &ReviewId,
+        edit: impl FnOnce(&mut Review) -> Result<CommentId>,
+    ) -> Result<ChainRevision> {
+        let (comment, review) = self.change(id, edit)?;
+        ChainRevision::of(&review, comment)
     }
 
     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
@@ -705,44 +737,39 @@ impl ReviewStore for FileStore {
         Ok(header)
     }
 
-    fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<()> {
-        self.change(id, |review| {
-            review.header.status = status;
-            Ok(())
-        })
+    fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {
+        self.change_header(id, |review| review.header.status = status)
     }
 
-    fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str) -> Result<()> {
-        self.change(id, |review| {
+    fn edit_summary(
+        &mut self,
+        id: &ReviewId,
+        title: &str,
+        summary: &str,
+    ) -> Result<HeaderRevision> {
+        self.change_header(id, |review| {
             title.clone_into(&mut review.header.title);
             summary.clone_into(&mut review.summary);
-            Ok(())
         })
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
-        self.change(id, |review| {
-            review.header.tasks = tasks;
-            Ok(())
-        })
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision> {
+        self.change_header(id, |review| review.header.tasks = tasks)
     }
 
-    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<()> {
-        self.change(id, |review| {
-            review.header.author = Some(author.clone());
-            Ok(())
-        })
+    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
+        self.change_header(id, |review| review.header.author = Some(author.clone()))
     }
 
-    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
+    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
         let folder = self.by_id(id)?.folder;
         let stamp = self.now()?;
-        self.change(id, |review| {
-            let number = review.push_round(&round, stamp);
+        let ((), review) = self.change(id, |review| {
+            review.push_round(&round, stamp);
             let added = review.rounds.last().expect("just added");
-            Self::write_round(&folder, added, &round.patch)?;
-            Ok(number)
-        })
+            Self::write_round(&folder, added, &round.patch)
+        })?;
+        RoundRevision::of_last(&review)
     }
 
     fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
@@ -767,9 +794,9 @@ impl ReviewStore for FileStore {
         anchor: Anchor,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId> {
+    ) -> Result<ChainRevision> {
         let stamp = self.now()?;
-        self.change(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
+        self.change_chain(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
     }
 
     fn add_poke(
@@ -778,9 +805,9 @@ impl ReviewStore for FileStore {
         anchor: Anchor,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId> {
+    ) -> Result<ChainRevision> {
         let stamp = self.now()?;
-        self.change(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
+        self.change_chain(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
     }
 
     fn reply(
@@ -789,17 +816,33 @@ impl ReviewStore for FileStore {
         to: &CommentId,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId> {
+    ) -> Result<ChainRevision> {
         let stamp = self.now()?;
-        self.change(id, |review| review.push_reply(to, body, by, stamp))
+        self.change_chain(id, |review| review.push_reply(to, body, by, stamp))
     }
 
-    fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {
-        self.change(id, |review| review.set_body(comment, body))
+    fn edit_comment(
+        &mut self,
+        id: &ReviewId,
+        comment: &CommentId,
+        body: &str,
+    ) -> Result<ChainRevision> {
+        self.change_chain(id, |review| {
+            review.set_body(comment, body)?;
+            Ok(comment.clone())
+        })
     }
 
-    fn resolve(&mut self, id: &ReviewId, top_level: &CommentId, resolved: bool) -> Result<()> {
-        self.change(id, |review| review.set_resolved(top_level, resolved))
+    fn resolve(
+        &mut self,
+        id: &ReviewId,
+        top_level: &CommentId,
+        resolved: bool,
+    ) -> Result<ChainRevision> {
+        self.change_chain(id, |review| {
+            review.set_resolved(top_level, resolved)?;
+            Ok(top_level.clone())
+        })
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {

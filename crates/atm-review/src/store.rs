@@ -12,7 +12,80 @@ use crate::model::{
     Round, Status,
 };
 
-pub use crate::model::{CommentFilter, NewReview, NewRound, ReviewFilter};
+pub use crate::model::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewVersion};
+
+/// What a write to a review's header (its status, title and summary, tasks or author) left (ATM-1147): the header as
+/// it is now, and the review's new version, so the caller shows it without reading the review again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderRevision {
+    pub header: ReviewHeader,
+    pub version: ReviewVersion,
+}
+
+/// What a round added left (ATM-1147): the round as kept, and the review's new version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoundRevision {
+    pub round: Round,
+    pub version: ReviewVersion,
+}
+
+/// What a write to a comment (a new chain, a poke, a reply, an edit or a resolve) left (ATM-1147): the comment it
+/// wrote, the chain holding it as it is now, and the review's new version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainRevision {
+    pub comment: CommentId,
+    pub chain: Chain,
+    pub version: ReviewVersion,
+}
+
+impl HeaderRevision {
+    /// `review`'s header and version, as a write left them.
+    #[must_use]
+    pub fn of(review: &Review) -> Self {
+        Self {
+            header: review.header.clone(),
+            version: review.version(),
+        }
+    }
+}
+
+impl RoundRevision {
+    /// `review`'s last round and version, as adding the round left them.
+    ///
+    /// # Errors
+    /// The review has no round (a store that kept none).
+    pub fn of_last(review: &Review) -> Result<Self> {
+        let round = review
+            .rounds
+            .last()
+            .cloned()
+            .ok_or_else(|| atm_common::Error::failed("the round wasn't kept"))?;
+        Ok(Self {
+            round,
+            version: review.version(),
+        })
+    }
+}
+
+impl ChainRevision {
+    /// The chain holding `comment` in `review`, and its version, as the write left them.
+    ///
+    /// # Errors
+    /// `review` holds no such comment.
+    pub fn of(review: &Review, comment: CommentId) -> Result<Self> {
+        let chain = review.chain_of(&comment).cloned().ok_or_else(|| {
+            atm_common::Error::NotFound(format!(
+                "{}: no comment {comment}",
+                review.header.reference
+            ))
+        })?;
+        Ok(Self {
+            comment,
+            chain,
+            version: review.version(),
+        })
+    }
+}
 
 /// What holds a project's reviews: the folder under the task folder (ATM-563), or the memory, or (later) another
 /// system. Every method keeps what it is given; [`crate::rules::Reviews`] decides whether it may be given.
@@ -37,35 +110,37 @@ pub trait ReviewStore {
     /// When it can't be written.
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader>;
 
-    /// Change its status.
+    /// Change its status; the header and version it left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<()>;
+    fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<HeaderRevision>;
 
-    /// Change its title and summary.
+    /// Change its title and summary; the header and version it left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str) -> Result<()>;
+    fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str)
+    -> Result<HeaderRevision>;
 
-    /// Change the tasks it reviews.
+    /// Change the tasks it reviews; the header and version it left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()>;
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision>;
 
-    /// Name whose change it is (a review whose author wasn't known when it was opened).
+    /// Name whose change it is (a review whose author wasn't known when it was opened); the header and version it
+    /// left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<()>;
+    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision>;
 
-    /// Add a round; its number.
+    /// Add a round; the round as kept (its number) and the review's version.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32>;
+    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision>;
 
     /// A round's diff.
     ///
@@ -85,7 +160,7 @@ pub trait ReviewStore {
     /// No such review or comment.
     fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment>;
 
-    /// Start a chain with a top-level comment (open); the comment's ID.
+    /// Start a chain with a top-level comment (open); the comment, its chain and the review's version.
     ///
     /// # Errors
     /// No such review, or it can't be written.
@@ -95,9 +170,10 @@ pub trait ReviewStore {
         anchor: Anchor,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId>;
+    ) -> Result<ChainRevision>;
 
-    /// Start a chain with a poke (ATM-611): on the review as a whole, never open; the poke's ID.
+    /// Start a chain with a poke (ATM-611): on the review as a whole, never open; the poke, its chain and the
+    /// review's version.
     ///
     /// # Errors
     /// No such review, or it can't be written.
@@ -107,26 +183,41 @@ pub trait ReviewStore {
         anchor: Anchor,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId>;
+    ) -> Result<ChainRevision>;
 
-    /// Reply to a comment; the reply's ID.
+    /// Reply to a comment; the reply, its chain and the review's version.
     ///
     /// # Errors
     /// No such review or comment, or it can't be written.
-    fn reply(&mut self, id: &ReviewId, to: &CommentId, body: &str, by: &Actor)
-    -> Result<CommentId>;
+    fn reply(
+        &mut self,
+        id: &ReviewId,
+        to: &CommentId,
+        body: &str,
+        by: &Actor,
+    ) -> Result<ChainRevision>;
 
-    /// Change a comment's text.
+    /// Change a comment's text; the comment, its chain and the review's version.
     ///
     /// # Errors
     /// No such review or comment, or it can't be written.
-    fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()>;
+    fn edit_comment(
+        &mut self,
+        id: &ReviewId,
+        comment: &CommentId,
+        body: &str,
+    ) -> Result<ChainRevision>;
 
-    /// Set a top-level comment's resolved box.
+    /// Set a top-level comment's resolved box; the comment, its chain and the review's version.
     ///
     /// # Errors
     /// No such review or top-level comment, or it can't be written.
-    fn resolve(&mut self, id: &ReviewId, top_level: &CommentId, resolved: bool) -> Result<()>;
+    fn resolve(
+        &mut self,
+        id: &ReviewId,
+        top_level: &CommentId,
+        resolved: bool,
+    ) -> Result<ChainRevision>;
 
     /// Be told when any review changes, until the [`Subscription`] is dropped (push or poll: the store's business).
     ///

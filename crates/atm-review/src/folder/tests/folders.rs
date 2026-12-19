@@ -63,14 +63,17 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
         quote: Some("let shell = 0;".into()),
         ..Anchor::default()
     };
-    let question = reviews.comment(&cr, anchor, "Why?", &hakan()).unwrap();
+    let question = reviews
+        .comment(&cr, anchor, "Why?", &hakan())
+        .unwrap()
+        .comment;
     reviews.reply(&cr, &question, "Because.", &agent()).unwrap();
     reviews
         .submit(&cr, Verdict::RequestChanges, None, None, &hakan())
         .unwrap();
     let mut second = new_review("").first;
     second.patch = Patch("diff --git a/x b/x\n+two\n".into());
-    assert_eq!(reviews.add_round(&cr, second).unwrap(), 2);
+    assert_eq!(reviews.add_round(&cr, second).unwrap().round.number, 2);
 
     let folder = task_dir.join("reviews").join(folder_name(1, &header.id));
     for file in [
@@ -155,7 +158,9 @@ fn a_commit_round_is_kept_with_no_diff() {
     assert_eq!(
         reviews
             .add_round(&header.reference, commit.clone())
-            .unwrap(),
+            .unwrap()
+            .round
+            .number,
         2
     );
     let rounds = task_dir
@@ -456,7 +461,8 @@ fn a_poke_is_kept_on_the_review() {
     let header = store.create_review(new_review("Poked")).unwrap();
     let poke = store
         .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
-        .unwrap();
+        .unwrap()
+        .comment;
     let comment = store.get_comment(&header.id, &poke).unwrap();
     assert_eq!(comment.body, "Any news?");
 }
@@ -546,6 +552,12 @@ mod contract {
     fn comments_are_kept_replied_to_edited_and_resolved() {
         let (_dir, mut store) = fresh();
         contract::comments_are_kept_replied_to_edited_and_resolved(&mut store);
+    }
+
+    #[test]
+    fn writes_answer_with_what_they_changed_and_the_version() {
+        let (_dir, mut store) = fresh();
+        contract::writes_answer_with_what_they_changed_and_the_version(&mut store);
     }
 
     #[test]

@@ -415,7 +415,65 @@ pub struct Chain {
     pub comments: Vec<Comment>,
 }
 
+/// A review's version (ATM-1147): what it holds, hashed, so every process reading the same review gets the same one, a
+/// restart included, and any change to it (its header, summary, chains or rounds) moves it. Compared for equality only:
+/// it says whether a review changed, not which of two is newer. Written as 16 hexadecimal digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ReviewVersion(u64);
+
+impl ReviewVersion {
+    /// The version of what `bytes` hold: FNV-1a, 64 bits, the same in every build.
+    #[must_use]
+    pub fn of_bytes(bytes: &[u8]) -> Self {
+        const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+        const PRIME: u64 = 0x0000_0100_0000_01b3;
+        Self(bytes.iter().fold(OFFSET, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
+        }))
+    }
+
+    /// Read one written as [`std::fmt::Display`] writes it; none for anything else.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        // Hexadecimal digits only: `from_str_radix` would take a leading `+` too
+        (text.len() == 16 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u64::from_str_radix(text, 16).ok())
+            .flatten()
+            .map(Self)
+    }
+}
+
+impl std::fmt::Display for ReviewVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:016x}", self.0)
+    }
+}
+
+impl Serialize for ReviewVersion {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
 impl Review {
+    /// Its version: what it holds now, hashed ([`ReviewVersion`]).
+    #[must_use]
+    pub fn version(&self) -> ReviewVersion {
+        // A review is plain data: it always serializes
+        ReviewVersion::of_bytes(&serde_json::to_vec(self).unwrap_or_default())
+    }
+
+    /// The chain holding comment `id` (a top-level comment or a reply), if there is one.
+    #[must_use]
+    pub fn chain_of(&self, id: &CommentId) -> Option<&Chain> {
+        self.chains.iter().find(|chain| {
+            chain
+                .comments
+                .iter()
+                .any(|top| top.all().any(|c| &c.id == id))
+        })
+    }
+
     /// Every comment in the review, replies included.
     pub fn comments(&self) -> impl Iterator<Item = &Comment> {
         self.chains
@@ -847,5 +905,76 @@ mod tests {
     #[test]
     fn the_open_comments_are_the_top_level_ones_not_resolved_in_every_chain() {
         assert_eq!(ids(review().open_comments()), ["c1", "c5"]);
+    }
+
+    /// ATM-1147: the chain a comment is in, at any depth
+    #[test]
+    fn a_comments_chain_is_found_at_any_depth() {
+        let review = review();
+        for (id, chain) in [
+            ("c1", Some("t1")),
+            ("c3", Some("t1")),
+            ("c4", Some("t1")),
+            ("c5", Some("t2")),
+            ("c9", None),
+        ] {
+            let found = review.chain_of(&CommentId(id.into()));
+            assert_eq!(found.map(|c| c.id.0.as_str()), chain, "{id}");
+        }
+    }
+
+    /// ATM-1147: FNV-1a's published values, so a version is the same in every build and process
+    #[test]
+    fn a_version_is_fnv_1a_of_the_bytes_written_as_16_hex_digits() {
+        for (bytes, written) in [
+            (&b""[..], "cbf29ce484222325"),
+            (&b"a"[..], "af63dc4c8601ec8c"),
+            (&b"foobar"[..], "85944171f73967e8"),
+        ] {
+            let version = ReviewVersion::of_bytes(bytes);
+            assert_eq!(version.to_string(), written);
+            assert_eq!(ReviewVersion::parse(written), Some(version));
+            assert_eq!(
+                serde_json::to_value(version).unwrap(),
+                serde_json::json!(written)
+            );
+        }
+        // Leading zeros are written
+        assert_eq!(ReviewVersion(0xab).to_string(), "00000000000000ab");
+        for bad in [
+            "",
+            "cbf29ce48422232",
+            "cbf29ce4842223250",
+            "cbf29ce48422232g",
+            "+bf29ce484222325",
+        ] {
+            assert_eq!(ReviewVersion::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    /// ATM-1147: a review's version is the same for the same review and moves with any part of it
+    #[test]
+    fn a_reviews_version_moves_with_any_change_to_it() {
+        let first = review();
+        assert_eq!(first.version(), review().version());
+        let mut status = review();
+        status.header.status = Status::Approved;
+        let mut summary = review();
+        summary.summary = "Changed.".into();
+        let mut reply = review();
+        reply.chains[1].comments[0]
+            .replies
+            .push(comment("c6", None, vec![]));
+        let mut resolved = review();
+        resolved.chains[1].comments[0].resolved = Some(true);
+        let versions: Vec<ReviewVersion> = [&first, &status, &summary, &reply, &resolved]
+            .iter()
+            .map(|r| r.version())
+            .collect();
+        for (i, a) in versions.iter().enumerate() {
+            for b in &versions[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
     }
 }

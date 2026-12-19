@@ -148,6 +148,7 @@ fn comment(s: &Setup, by: &str) -> CommentId {
             &by.into(),
         )
         .unwrap()
+        .comment
 }
 fn review(s: &Setup) -> reviews::Review {
     reviews::store(&open(&s.repo, "Hakan"))

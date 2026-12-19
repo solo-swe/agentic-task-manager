@@ -64,7 +64,9 @@ fn a_round_reopens_a_review_sent_back_or_live_and_leaves_a_draft_or_open_one_as_
         assert_eq!(
             Reviews::new(&mut store)
                 .add_round(&reference, round(&agent()))
-                .unwrap(),
+                .unwrap()
+                .round
+                .number,
             2,
             "{before:?}"
         );

@@ -110,10 +110,12 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
             "Find the parent instead?",
             &hakan(),
         )
-        .unwrap();
+        .unwrap()
+        .comment;
     let answer = reviews
         .reply(&cr(1), &question, "Done in round 2.", &agent())
-        .unwrap();
+        .unwrap()
+        .comment;
 
     // The agent can't resolve the reviewer's question, nor decide its own review
     assert!(reviews.resolve(&cr(1), &question, true, &agent()).is_err());
@@ -133,8 +135,14 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         )
         .unwrap();
     assert_eq!(status(reviews.store(), 1), Status::ChangesRequested);
-    assert_eq!(reviews.add_round(&cr(1), round(&agent())).unwrap(), 2);
+    let second = reviews.add_round(&cr(1), round(&agent())).unwrap();
+    assert_eq!(second.round.number, 2);
     assert_eq!(status(reviews.store(), 1), Status::Waiting);
+    // The round's answer has the review's version once its status moved too
+    assert_eq!(
+        second.version,
+        reviews.store().get_review(&cr(1)).unwrap().version()
+    );
 
     // Approving names what is still open: the question and the request's own words (ATM-1135)
     let refused = reviews

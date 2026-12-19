@@ -90,7 +90,10 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
         ..atm_lib::reviews::Anchor::default()
     };
     let mut rules = atm_lib::reviews::Reviews::new(&mut reviews);
-    let mine = rules.comment(&cr, anchor, "Why?", &"Hakan".into()).unwrap();
+    let mine = rules
+        .comment(&cr, anchor, "Why?", &"Hakan".into())
+        .unwrap()
+        .comment;
     rules
         .reply(&cr, &mine, "Because.", &"claude:1".into())
         .unwrap();

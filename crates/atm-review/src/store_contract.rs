@@ -6,7 +6,7 @@ use atm_common::Error;
 use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
 };
-use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion};
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")
@@ -229,8 +229,15 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         note: Some("Fixed c1.\n\n- the parser".into()),
         ..round("+two\n")
     };
-    assert_eq!(store.add_round(&id, noted).unwrap(), 2);
-    assert_eq!(store.add_round(&id, round("+three\n")).unwrap(), 3);
+    assert_eq!(store.add_round(&id, noted).unwrap().round.number, 2);
+    assert_eq!(
+        store
+            .add_round(&id, round("+three\n"))
+            .unwrap()
+            .round
+            .number,
+        3
+    );
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
     assert_eq!(
         review
@@ -281,11 +288,18 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         .create_review(new_review("One", Status::Waiting, &[]))
         .unwrap()
         .id;
-    let question = store.add_comment(&id, anchor(), "Why?", &hakan()).unwrap();
-    let answer = store.reply(&id, &question, "Because.", &agent()).unwrap();
+    let question = store
+        .add_comment(&id, anchor(), "Why?", &hakan())
+        .unwrap()
+        .comment;
+    let answer = store
+        .reply(&id, &question, "Because.", &agent())
+        .unwrap()
+        .comment;
     let note = store
         .add_comment(&id, Anchor::default(), "Overall fine.", &hakan())
-        .unwrap();
+        .unwrap()
+        .comment;
     assert_eq!(
         (question.0.as_str(), answer.0.as_str(), note.0.as_str()),
         ("c1", "c2", "c3")
@@ -337,6 +351,72 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
     ));
 }
 
+/// ATM-1147: each write answers with what a read gives after it (the chain, the round, the header) and the review's
+/// version, which every write moves and a read leaves as it is.
+pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut dyn ReviewStore) {
+    let id = store
+        .create_review(new_review("One", Status::Waiting, &[]))
+        .unwrap()
+        .id;
+    let read = |store: &dyn ReviewStore| store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let mut versions = vec![read(store).version()];
+    assert_eq!(read(store).version(), versions[0], "a read moves nothing");
+    let mut seen = |store: &dyn ReviewStore, version: ReviewVersion| {
+        let now = read(store);
+        assert_eq!(
+            now.version(),
+            version,
+            "the answer's version is the review's"
+        );
+        assert!(!versions.contains(&version), "every write moves it");
+        versions.push(version);
+        now
+    };
+    let asked = store.add_comment(&id, anchor(), "Why?", &hakan()).unwrap();
+    let now = seen(store, asked.version);
+    assert_eq!(Some(&asked.chain), now.chain_of(&asked.comment));
+    let replied = store
+        .reply(&id, &asked.comment, "Because.", &agent())
+        .unwrap();
+    let now = seen(store, replied.version);
+    assert_eq!(
+        (replied.chain.id.clone(), Some(&replied.chain)),
+        (asked.chain.id.clone(), now.chain_of(&replied.comment))
+    );
+    let poked = store
+        .add_poke(&id, Anchor::default(), "Ping.", &hakan())
+        .unwrap();
+    let now = seen(store, poked.version);
+    assert_eq!(Some(&poked.chain), now.chain_of(&poked.comment));
+    let edited = store
+        .edit_comment(&id, &replied.comment, "Because, edited.")
+        .unwrap();
+    let now = seen(store, edited.version);
+    assert_eq!(
+        (&edited.comment, Some(&edited.chain)),
+        (&replied.comment, now.chain_of(&replied.comment))
+    );
+    let resolved = store.resolve(&id, &asked.comment, true).unwrap();
+    let now = seen(store, resolved.version);
+    assert_eq!(resolved.chain.comments[0].resolved, Some(true));
+    assert_eq!(Some(&resolved.chain), now.chain_of(&asked.comment));
+    let added = store.add_round(&id, round("+two\n")).unwrap();
+    let now = seen(store, added.version);
+    assert_eq!(Some(&added.round), now.rounds.last());
+    let status = store
+        .set_status(&id, Status::ChangesRequested, &hakan())
+        .unwrap();
+    assert_eq!(status.header, seen(store, status.version).header);
+    let summary = store.edit_summary(&id, "Retitled", "New.").unwrap();
+    assert_eq!(summary.header, seen(store, summary.version).header);
+    let tasks = store
+        .set_tasks(&id, vec![atm_common::TaskHandle::parse("ATM-2").unwrap()])
+        .unwrap();
+    assert_eq!(tasks.header, seen(store, tasks.version).header);
+    let author = store.set_author(&id, &Actor::from("Someone")).unwrap();
+    assert_eq!(author.header, seen(store, author.version).header);
+}
+
 /// Every method on a review the store hasn't is `NotFound`.
 pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn ReviewStore) {
     store
@@ -347,11 +427,14 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
     let results = [
         (
             "set_status",
-            store.set_status(&id, Status::Waiting, &hakan()),
+            store.set_status(&id, Status::Waiting, &hakan()).map(|_| ()),
         ),
-        ("edit_summary", store.edit_summary(&id, "t", "s")),
-        ("set_tasks", store.set_tasks(&id, Vec::new())),
-        ("set_author", store.set_author(&id, &agent())),
+        (
+            "edit_summary",
+            store.edit_summary(&id, "t", "s").map(|_| ()),
+        ),
+        ("set_tasks", store.set_tasks(&id, Vec::new()).map(|_| ())),
+        ("set_author", store.set_author(&id, &agent()).map(|_| ())),
         ("add_round", store.add_round(&id, round("")).map(|_| ())),
         ("round_diff", store.round_diff(&id, 1).map(|_| ())),
         (
@@ -368,8 +451,11 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
                 .map(|_| ()),
         ),
         ("reply", store.reply(&id, &c1, "x", &hakan()).map(|_| ())),
-        ("edit_comment", store.edit_comment(&id, &c1, "x")),
-        ("resolve", store.resolve(&id, &c1, true)),
+        (
+            "edit_comment",
+            store.edit_comment(&id, &c1, "x").map(|_| ()),
+        ),
+        ("resolve", store.resolve(&id, &c1, true).map(|_| ())),
     ];
     for (method, result) in results {
         assert!(matches!(result, Err(Error::NotFound(_))), "{method}");

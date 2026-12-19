@@ -107,12 +107,14 @@ pub fn add_comment(
         lines: comment.lines,
         quote: comment.quote,
     };
-    Reviews::new(&mut store).comment(
-        &found.header.reference,
-        anchor,
-        body,
-        &project.review_actor(),
-    )
+    Reviews::new(&mut store)
+        .comment(
+            &found.header.reference,
+            anchor,
+            body,
+            &project.review_actor(),
+        )
+        .map(|added| added.comment)
 }
 
 /// A poke on `review` (`atm review poke`, ATM-611): a nudge its agent hears through its review watch and answers,
@@ -134,7 +136,9 @@ pub fn poke_review(project: &Project, review: &ReviewRef, poke: &NewPoke) -> Res
         checked_text("the poke's message", body)?;
     }
     let mut store = reviews::store(project)?;
-    Reviews::new(&mut store).poke(review, body, &by)
+    Reviews::new(&mut store)
+        .poke(review, body, &by)
+        .map(|poked| poked.comment)
 }
 
 /// A reply to `comment` (`atm review reply`): the reply's ID.
@@ -148,12 +152,14 @@ pub fn reply_to_comment(
     reply: &NewReply,
 ) -> Result<CommentId> {
     let mut store = reviews::store(project)?;
-    Reviews::new(&mut store).reply(
-        review,
-        comment,
-        checked_text("the reply", &reply.body)?,
-        &project.review_actor(),
-    )
+    Reviews::new(&mut store)
+        .reply(
+            review,
+            comment,
+            checked_text("the reply", &reply.body)?,
+            &project.review_actor(),
+        )
+        .map(|replied| replied.comment)
 }
 
 /// A comment's text changed (one's own, `atm review edit`) or its resolved box (`atm review resolve`).
@@ -169,10 +175,12 @@ pub fn update_comment(
     let mut store = reviews::store(project)?;
     let by = project.review_actor();
     match (update.body, update.resolved) {
-        (Some(body), None) => {
-            Reviews::new(&mut store).edit(review, comment, checked_text("the comment", &body)?, &by)
-        }
-        (None, Some(resolved)) => Reviews::new(&mut store).resolve(review, comment, resolved, &by),
+        (Some(body), None) => Reviews::new(&mut store)
+            .edit(review, comment, checked_text("the comment", &body)?, &by)
+            .map(|_| ()),
+        (None, Some(resolved)) => Reviews::new(&mut store)
+            .resolve(review, comment, resolved, &by)
+            .map(|_| ()),
         _ => Err(Error::Invalid(
             "change the comment's body or its resolved box, one of them".into(),
         )),

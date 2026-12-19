@@ -241,12 +241,14 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.dry(&format!("reply to {comment} in {review}")) {
                 return Ok(0);
             }
-            let id = Reviews::new(&mut store).reply(
-                &reference(&review),
-                &CommentId(comment.clone()),
-                &text,
-                &project.review_actor(),
-            )?;
+            let id = Reviews::new(&mut store)
+                .reply(
+                    &reference(&review),
+                    &CommentId(comment.clone()),
+                    &text,
+                    &project.review_actor(),
+                )?
+                .comment;
             if ctx.json {
                 print_json(&ReplyAnswer {
                     review: &review,

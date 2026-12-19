@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use atm_common::FolderStamp;
-use atm_common::review::{ChainId, CommentId};
+use atm_common::review::{ChainId, CommentId, ReviewVersion};
 use serde::Serialize;
 
 use super::{
@@ -149,6 +149,8 @@ pub struct ChainComments {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewChange {
     pub review: ReviewHeader,
+    /// The review's version after the change (ATM-1147), the same one its page is read at.
+    pub version: ReviewVersion,
     /// The chain holding `comment`; none for a change to the review as a whole.
     pub chain: Option<ChainComments>,
     pub needs_you: bool,
@@ -169,9 +171,7 @@ pub fn review_change(
     let chain = comment
         .map(|id| {
             review
-                .chains
-                .iter()
-                .find(|c| c.comments.iter().any(|t| t.all().any(|x| x.id == *id)))
+                .chain_of(id)
                 .map(|c| ChainComments {
                     id: c.id.clone(),
                     anchor: c.anchor.clone(),
@@ -189,6 +189,7 @@ pub fn review_change(
     let drafts = drafts_of(project, &review);
     permissions(project, &review.header.reference, &me, &drafts).map(|can| ReviewChange {
         needs_you: needs(&review.header, &me),
+        version: review.version(),
         review: review.header,
         chain,
         can,
