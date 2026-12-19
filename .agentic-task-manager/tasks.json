@@ -18705,7 +18705,7 @@
       "description": "A2b of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Eleven atm-lib files reach into `atm_db::jsongit`: the project folder, model rules kept there, and the merge driver. Move the rules into the model atm-lib owns, and put what is the JSON store's (its folder, its merge driver, the files `atm vcs commit` names) behind the store, so atm-lib names no file.\n\nNo behavior change.\n\n## Done when\nNo atm-lib file uses `atm_db::jsongit`, every suite is green, and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18714,7 +18714,7 @@
         "crates/atm-db/src/jsongit/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T10:56:20Z",
+      "updated_at": "2026-12-19T11:02:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18736,7 +18736,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "5404f7cb3e2732024763451dc9a01c4e8905b8ce"
+      "commit": "5df95b4230fe13c47d951884953d61880d2a2d0c",
+      "code_reviews": [
+        {
+          "id": "01a28df7-5c13-70af-b97e-a517aaf91474",
+          "ref": "CR-472"
+        }
+      ],
+      "review_requested_at": "2026-12-19T11:02:08Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T11:02:08Z",
+          "kind": "review",
+          "text": "CR-472: ATM-1078: atm-lib off the JSON store's internals",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945cd135f3b9",
