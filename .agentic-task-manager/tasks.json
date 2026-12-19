@@ -6041,9 +6041,9 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-18T22:02:01Z",
+      "updated_at": "2026-12-19T07:12:47Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "related": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
@@ -6069,15 +6069,22 @@
         }
       ],
       "review_requested_at": "2026-12-18T22:02:01Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-18T22:02:01Z",
           "kind": "review",
           "text": "CR-458: Design: a simpler code review page",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T07:12:47Z",
+          "kind": "rejection",
+          "text": "CR-458 round 1: 4 open comments",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-19T07:12:47Z"
     },
     {
       "id": "01a24d86-265b-71f6-9c44-333669e96580",
@@ -18033,7 +18040,7 @@
       "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBuild the model before wiring it in: `RoundNumber`, `CodeReview`, `Round`, `DiffRecipe` and the submodule pointers, as a layer with no I/O. Their unit tests run with no git, no files and no UI: atm-vcs's `FakeRepository` (taught blame, reverse blame, a line's history, range comparison and submodule pointers here, its answers checked against git in atm-vcs's integration tests), mockall's `MockVersionControl` for exact calls and failures, `FixedClock`. 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [
         "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
       ],
@@ -18044,7 +18051,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T04:55:48Z",
+      "updated_at": "2026-12-19T07:12:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18058,13 +18065,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "started_at": "2026-12-19T01:54:58Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "commit": "680b1de4186f607b5605953dfd7509fd5af16a2a",
+      "commit": "ed77b1b36f6530da198f219fab3f759177132a2f",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",
@@ -18113,6 +18114,11 @@
           "kind": "note",
           "text": "Model, increment 3: VersionControl gains submodules_at (git ls-tree, and the fake, whose commits now hold submodule pointers, checked against git). SubmodulePointers of a recipe reads both ends: added, removed, moved, moved twice, moved back, a commit the clone hasn’t. Next: the file changes of a recipe with submodules expanded, then blame and line history.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T07:12:47Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
         }
       ],
       "reviews": [
@@ -18125,6 +18131,14 @@
           "from": "2026-12-18T23:41:54Z",
           "to": "2026-12-19T01:33:35Z",
           "outcome": "approved"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-19T01:54:58Z",
+          "to": "2026-12-19T04:57:32Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
         }
       ]
     },
@@ -18293,7 +18307,7 @@
       "description": "From ATM-IN-59. The project color picker offers colors that look alike: three of one and two of another. The palette (`PHASE_PALETTE` in `src/lib/theme.ts`: green, accent, purple, orange, pink, cyan, yellow, red) has eight named tokens, but in some themes several resolve to nearly the same color (accent, cyan and purple; orange, yellow and red). The same palette colors sprints, labels, components and workspaces, so they suffer too.\n\n## Change\n- Measure the palette in every theme (`src/tokens.css`): the pairs too close to tell apart (a perceptual distance, such as OKLab ΔE).\n- Make the tokens distinct in every theme, and widen the palette if needed, so 8 to 12 colors can be told apart, readable in light and dark. `WORKSPACE_COLORS` (atm-db's too) follows if the count changes.\n\n## Tests\n- A check (`tests/checks/`) that fails when two palette colors in any theme come closer than the threshold.\n- Screenshots of the picker in each theme.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/theme.ts",
@@ -18301,7 +18315,7 @@
         "dashboard/src/lib/project-colors.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-18T22:18:51Z",
+      "updated_at": "2026-12-19T07:12:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1075,
@@ -18318,12 +18332,21 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "started_at": "2026-12-18T22:18:51Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      }
+      "attempts": [
+        {
+          "from": "2026-12-18T22:18:51Z",
+          "to": "2026-12-18T22:18:51Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-19T07:12:47Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94598e4e228f",
