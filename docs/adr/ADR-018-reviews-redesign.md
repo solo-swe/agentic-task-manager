@@ -68,6 +68,9 @@ Two answers were weighed and both fall short:
 7. **Rewritten history** (rebase, amend, squash) is followed by the VCS's **range comparison** (old and new commits
    paired by how alike their patches are), then the task key in the commit message, then the patches' **identity**.
    A comment that can't be followed is shown outdated with its snippet. It is never dropped (§6, C10).
+8. **Code annotation comes with it** (CR-453 c17). For any line, range or file at any commit, atm answers which tasks
+   wrote it, which reviews it went through and which comments were made on it, from what is already there: blame, the
+   line's history, `CommitOwners`, the rounds and the anchors. A code viewer shows it (§4.8, §8.5).
 
 Everything here goes through atm's `VersionControl` trait (atm-vcs), never a VCS directly. Where this document names
 an operation (blame, reverse blame, a line's history, range comparison, patch identity, a round keep, a rewrite hook),
@@ -250,6 +253,9 @@ What each one is, and what it promises:
   - `File`: a whole file.
   - `Review`: the whole review.
 - **LineOwner** and **Owner:** the answer to "whose is this line", derived and cached, never stored.
+- **LineAnnotation**, **ReviewIndex** and **ChainIndex:** the code viewer's answer for a line (its owner, its history
+  of changes and their tasks, its review rounds, its comments) and the two derived indexes that find its rounds and
+  comments, never stored (§4.8).
 - **Rewrite**, **CommitPair** and **RewriteSource:** one history rewrite (rebase, amend, squash) as atm learned it: the
   old and new ranges, each old commit and what it became, and whether the VCS's hook said so or atm found it by
   comparing. Recorded once, keyed by its old and new heads, and applied to `CommitOwners` and the anchors; applying it
@@ -542,6 +548,181 @@ fn reanchor_live(review: &mut LiveReview, commit: &CommitId, vcs: &impl VersionC
 }
 ```
 
+### 4.8 Code annotation: what is behind a line
+
+The model gives a use case of its own (CR-453 c17): a **code viewer**. Open any file at any commit (or the working
+copy), and every line, range of lines, or the whole file shows the tasks that wrote it, the reviews it went through,
+and the comments made on it. Nothing new is stored. Each answer is a lookup on what the design already has: the
+VCS's blame and line history, `CommitOwners`, the reviews' rounds, and the chains' anchors.
+
+| Asked for a line | Answered by | From |
+|---|---|---|
+| the task that wrote it now | its blame origin → `CommitOwners` | §4.3 |
+| every task that ever changed it | its history (each commit that changed it, back to the one that added it) → `CommitOwners` | the VCS |
+| the reviews it went through | each commit in its history → the review rounds whose range holds that commit | `ReviewIndex` |
+| the comments on it | chains anchored to an origin in its history, placed in the commit shown | `ChainIndex`, §4.5 |
+
+Two indexes make the last two lookups fast. Both are **derived** from the reviews and cached, keyed by the reviews'
+versions, so a new round or comment updates them and deleting them costs only time:
+
+```rust
+/// Which review rounds hold a commit: each round's range, start_of(n)..its commit (§4.1), walked once.
+struct ReviewIndex {
+    rounds_of: HashMap<CommitId, Vec<RoundRef>>,
+}
+
+/// A round of a review: what a line's reviews are listed as.
+struct RoundRef {
+    review: ReviewRef,
+    round: RoundNumber,
+}
+
+impl ReviewIndex {
+    fn build(reviews: &[CodeReview], vcs: &impl VersionControl, rewrites: &Rewrites) -> Result<Self> {
+        let mut rounds_of = HashMap::<CommitId, Vec<RoundRef>>::new();
+        for review in reviews {
+            for round in &review.rounds {
+                for commit in vcs.commits(review.start_of(round.number), &round.commit)? {
+                    let at = RoundRef { review: review.reference.clone(), round: round.number };
+                    // under the commit's ID, and under what each recorded rewrite made of it since
+                    for id in rewrites.ids_of(&commit) {
+                        rounds_of.entry(id).or_default().push(at.clone());
+                    }
+                }
+            }
+        }
+        Ok(Self { rounds_of })
+    }
+}
+
+/// Which chains are anchored to a version of a file: by the anchor's commit and path. Live chains by their path.
+struct ChainIndex {
+    anchored_at: HashMap<(CommitId, RepoPath), Vec<ChainRef>>,
+    live: HashMap<RepoPath, Vec<ChainRef>>,
+}
+
+/// A chain, in a code review or a live review.
+struct ChainRef {
+    review: ReviewRef,
+    chain: ChainId,
+}
+```
+
+The answer for one line, then for a range and for a file:
+
+```rust
+/// Everything behind one line, as the code viewer shows it.
+struct LineAnnotation {
+    line: LineNumber,
+    /// The task that wrote the line as it is now (its blame origin's owner)
+    owner: Owner,
+    /// Every change to the line, newest first: what the hover lists
+    history: Vec<LineChange>,
+    /// The review rounds those changes went through, newest first
+    reviews: Vec<RoundRef>,
+    /// The comments on it: on it as it is, or on an earlier version of it
+    chains: Vec<LineChain>,
+}
+
+/// One commit that changed the line, and whose it was.
+struct LineChange {
+    commit: CommitId,
+    owner: Owner,
+    at: Instant,
+}
+
+/// A chain on the line, and whether it was made on the line as shown or on an earlier version of it.
+struct LineChain {
+    chain: ChainRef,
+    version: LineVersion,
+}
+
+enum LineVersion {
+    /// Anchored to the line's origin: made on it as it is now
+    Current,
+    /// Anchored to an earlier version, which `changed_by` changed since (shown as in §8.2's outdated comments)
+    Earlier { changed_by: CommitId },
+}
+
+/// The annotation of `lines` of `path` as it is in `at`. A range is one blame and one history walk: the VCS follows
+/// a range of lines as easily as one.
+fn annotate(at: &CommitId, path: &RepoPath, lines: LineRange, ctx: &Annotator) -> Result<Vec<LineAnnotation>> {
+    let blame = ctx.vcs.blame_range(at, path, lines)?;
+    let mut annotations = Vec::new();
+    for line in blame.lines() {
+        // the line's history: its origin, then each earlier version, back to the commit that added it; rewrites
+        // followed (§4.6), so a rebased commit still finds its task and its review
+        let history = ctx.vcs.line_history(at, path, line.number)?;
+        let changes: Vec<LineChange> = history
+            .iter()
+            .map(|version| LineChange { commit: version.commit.clone(), owner: ctx.owners.owner_of(&version.commit), at: version.at })
+            .collect();
+        let reviews = changes.iter().flat_map(|change| ctx.reviews.rounds_of(&change.commit)).cloned().collect();
+        // chains anchored to any version of the line, each placed in `at` to say whether it is on the line as it is
+        let mut chains = Vec::new();
+        for version in &history {
+            for chain in ctx.chains.anchored_at(&version.commit, &version.path) {
+                let anchor = ctx.anchor_of(chain);
+                if !version.holds(&anchor) {
+                    continue; // anchored to another line of that version of the file
+                }
+                chains.push(LineChain {
+                    chain: chain.clone(),
+                    version: match place(&anchor, at, &ctx.vcs, &ctx.rewrites)? {
+                        Placement::On { line: placed, .. } if placed == line.number => LineVersion::Current,
+                        _ => LineVersion::Earlier { changed_by: version.changed_by.clone() },
+                    },
+                });
+            }
+        }
+        annotations.push(LineAnnotation { line: line.number, owner: ctx.owners.owner_of(&line.origin.commit), history: changes, reviews, chains });
+    }
+    Ok(annotations)
+}
+
+/// A whole file: the range of all its lines, plus what is on the file and not on a line of it now.
+fn annotate_file(at: &CommitId, path: &RepoPath, ctx: &Annotator) -> Result<FileAnnotation> {
+    let lines = annotate(at, path, ctx.vcs.all_lines(at, path)?, ctx)?;
+    // the file's own history (renames followed): its tasks and reviews, also those whose lines are all gone
+    let history = ctx.vcs.file_history(at, path)?;
+    Ok(FileAnnotation {
+        tasks: history.iter().map(|commit| ctx.owners.owner_of(commit)).collect::<OwnerSet>(),
+        reviews: history.iter().flat_map(|commit| ctx.reviews.rounds_of(commit)).cloned().collect(),
+        // chains on the file as a whole, and chains whose lines were deleted (shown as in §8.2, with their snippets)
+        file_chains: ctx.chains.on_file(path, &history),
+        lines,
+    })
+}
+
+/// What `annotate` reads: the project's version control, its records and the derived indexes.
+struct Annotator<'a, V: VersionControl> {
+    vcs: &'a V,
+    owners: &'a CommitOwners,
+    reviews: &'a ReviewIndex,
+    chains: &'a ChainIndex,
+    rewrites: &'a Rewrites,
+}
+```
+
+**What each scope costs.**
+- **A line or a range** is one blame of the range and one history walk. The history is the expensive call. It runs
+  when the reader hovers a line or selects a range, and is cached by commit, path and range.
+- **A file** is one blame of the whole file, which gives each line's owner at once, for the gutter. The full history,
+  the reviews and the comments of each line are asked for when the reader opens that line.
+- **The working copy:** a line not committed yet has no origin. It shows as *not committed*, with the live chains on
+  it (`ChainIndex::live`). Its other lines are annotated against `HEAD`, as a live review's are (§4.7).
+
+**The cases that meet here.**
+- **Rewritten commits** (C10): a line's history names today's commits, while a round taken before a rebase holds the
+  old ones. The indexes are built through the recorded `Rewrite`s: a round's old commit is indexed under its new ID
+  too, and so is a chain's anchor. So a line still finds the review and the comments made before its commit was
+  rewritten. Its task is found the same way, since a `Rewrite` already moved `CommitOwners`.
+- **A commit atm didn't record** (C14): its changes show as `Unknown`, with its author and subject.
+- **A line from before atm**, or from before the project's first review: its history ends with no task, shown as
+  *before atm*.
+- **Another task's line in a reviewed range** (C2): its review lists it under that review, but its owner is the other
+  task. The viewer shows both: who wrote it, and which review saw it.
+
 ## 5. Two ways of working
 
 ### 5.1 The choice
@@ -715,7 +896,9 @@ git is the only `VersionControl` today (atm-vcs). The operations this document n
 |---|---|
 | blame of a range | `git blame from..to -- <path>` (`-M -C` as the recipe's rename detection says) |
 | reverse blame | `git blame --reverse from..to -- <path>` |
-| a line's history | `git log -L <line>,<line>:<path> from..to` |
+| a line's history | `git log -L <line>,<line>:<path> from..to` (a range: `-L <first>,<last>:<path>`) |
+| a file's history | `git log --follow -- <path>` |
+| the commits of a range | `git rev-list from..to` |
 | range comparison | `git range-diff old-base..old-head new-base..new-head` |
 | patch identity | `git patch-id --stable` |
 | a round keep | `refs/atm/rounds/<CR>/<N>`, outside `refs/heads/` (Gerrit's `refs/changes/…`) |
@@ -832,6 +1015,43 @@ annotation "Anchored to live until committed, then to the new commit" target="li
   task's reviews and how many of its lines each round holds.
 - **The Code Reviews list:** unchanged, but a review whose chains went outdated since the last visit says how many.
 
+### 8.5 The code viewer
+
+A file of the project at a commit (`HEAD` by default) or in the working copy, read-only, with a gutter naming each
+line's task (from one blame, §4.8). Selecting a line or a range opens its panel: the tasks that changed it, newest
+first, the review rounds it went through, and its comments, those on an earlier version marked as such. The file's
+header lists its tasks and reviews, and the comments on the file or on lines since deleted. Every task, review and
+comment links to its own page. It opens from a file in the document viewer, from a line of a diff, and from a task's
+files.
+
+```wireframe {alt="The code viewer: a file with a gutter naming each line's task; a selected range's panel listing its tasks, its review rounds and its comments, one on an earlier version"}
+window "Code · crates/atm-review/src/rounds.rs" device=desktop:
+  header:
+    row justify=between:
+      text "crates/atm-review/src/rounds.rs" bold
+      combo "At" value="HEAD" options="HEAD, the working copy, a branch, a commit…" id=at
+    text "Tasks: ATM-1071, ATM-1080, ATM-786 · Reviews: CR-453, CR-443 · 2 comments on deleted lines" muted size=small
+  row:
+    panel:
+      text "ATM-1071  41  pub fn add_round(&mut self, commit: CommitId, note: Markdown)"
+      text "ATM-1071  42      let number = self.next_round();" id=selected
+      text "ATM-1080  43      let start = self.start_of(number);"
+      text "ATM-786   44      if !vcs.is_ancestor(start, &commit)? {" muted
+    panel:
+      text "Lines 42–43" bold
+      section "Tasks":
+        text "ATM-1080 · 43 · 2026-12-17"
+        text "ATM-1071 · 42 · 2026-12-15"
+      section "Reviews":
+        text "CR-453 round 6 · CR-443 round 2"
+      section "Comments" badge="2":
+        text "Hakan Serce: should the number come from the store?"
+        text "On an earlier version, changed by ATM-1080's commit" muted size=small
+        button "Open in CR-443"
+annotation "Any commit, or the working copy" target="at" position=bottom
+annotation "One line or a range: its tasks, reviews and comments" target="selected" position=right
+```
+
 ## 9. Consequences
 
 - **What goes:** picking commits by message for new rounds (`as_increment()`), rebuilding trees
@@ -877,9 +1097,15 @@ annotation "Anchored to live until committed, then to the new commit" target="li
    says so).
 5. **A branch per task, as a project's choice:** the setting (§5.1, §8.4), the loop's branch, merge on approval and
    its conflict round (§5.2). The skills and `docs/agent/` say so, and the agent sandbox runs.
+6. **Code annotation and the code viewer:** `ReviewIndex`, `ChainIndex` and `annotate()` (§4.8), a route for a line,
+   a range and a file, and the viewer (§8.5). After 2 and 3, which it reads. The route is a new entry point, so the
+   security document is updated with it.
 
 **Questions for you:**
 1. **The branches setting:** `meta.workflow.branches` (`shared`, the default, or `task`), with any review mode allowed?
 2. **The VCS's rewrite hook** for the exact old → new map after a rebase (§7.1): offered by `atm db init` as an
    option, or left out, with the range comparison and its fallbacks only? Installing a hook is your call.
-3. **The split and the order:** the five tasks above in this sprint, or 1 to 3 now and 4 and 5 in the next?
+3. **The split and the order:** the six tasks above in this sprint, or 1 to 3 now and 4 to 6 in the next?
+4. **Code annotation for agents too:** an `atm` command (`atm code annotate <path>[:<first>-<last>] [--at <commit>]`)
+   printing the same answer, so an agent sees a line's tasks, reviews and comments before changing it? Or the viewer
+   only, for now?
