@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-19T00:21:12Z
+updated = 2026-12-19T00:27:18Z
 +++
 
-c15: `changes()` now walks the submodules at both ends, so a submodule removed by the round's end is listed. The ADR says what a net change leaves out on purpose, and who owns a pointer's move.
+c17: code annotation. For a line, range or file, the tasks, reviews and comments behind it, from blame, the line's history and two derived indexes (§4.8). Plus a code viewer wireframe (§8.5), task 6 and question 4 in §11.

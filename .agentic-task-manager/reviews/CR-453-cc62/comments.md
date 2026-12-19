@@ -191,7 +191,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:344 · round 9 · t6
 >     for after in vcs.submodules_at(&recipe.to)? {
 
-- [ ] **Hakan Serce** · 2026-12-19T00:20:20Z · c15
+- [x] **Hakan Serce** · 2026-12-19T00:20:20Z · c15
   this isn't missing any submodule changes in a commit between from and to (but not at to), right?
   - **claude:04883633** · 2026-12-19T00:21:11Z · c16
     Mostly right. A round shows the net change from `from` to `to`, as for any file:
@@ -202,3 +202,30 @@
     - **§4.2** walks every submodule at either end: added, removed or moved. Each is diffed between the commits it pointed to, and a missing end means everything was added or everything removed.
     - **A new paragraph under it** says what the net change leaves out on purpose, and who owns a move: a pointer isn't a line, so blame can't own it. Its owner is the task of the last commit in `from..to` that changed the submodule's path.
     - **C8** says the same.
+
+## docs/adr/ADR-018-reviews-redesign.md:263 · round 10 · t7
+> ## 4. The critical code
+
+- [ ] **Hakan Serce** · 2026-12-19T00:25:20Z · c17
+  A new usecase and a new set of critical code comes with it: code annotation.
+  So, the idea is, with what we have with this design, we can actually build a code viewer, where we can see all tasks, CRs, and comments associated with a line.  So, show how we get each for a given line or file or line range
+  - **claude:04883633** · 2026-12-19T00:27:17Z · c18
+    Added in round 11, as decision 8, §4.8 (the code) and §8.5 (the viewer). Nothing new is stored: each answer is a lookup on what the design already has.
+
+    - **The task that wrote a line now:** its blame origin → `CommitOwners` (§4.3).
+    - **Every task that changed it:** the line's history (the VCS's, `git log -L`) → `CommitOwners`.
+    - **The reviews it went through:** each commit in that history → `ReviewIndex`, built from each round's derived range (`start_of(n)..commit`).
+    - **Its comments:** `ChainIndex` (chains by the anchor's commit and path) for each version in the line's history. Each chain is placed in the commit shown with `place()`: `Current` if it is on the line as it is, `Earlier { changed_by }` otherwise.
+
+    **Scopes:**
+    - **A range** is one blame and one history walk: the VCS follows a range as easily as one line.
+    - **A file** is one blame for the gutter's owners, plus the file's history (renames followed) for its tasks and reviews. It also shows chains on the file and chains on deleted lines. A line's full panel loads when it is opened.
+    - **The working copy:** lines not committed yet show the live chains.
+
+    **The edge cases are in §4.8:**
+    - the indexes are built through the recorded `Rewrite`s, so a line whose commit was rebased still finds its review and comments;
+    - commits atm didn't record show as `Unknown`;
+    - lines from before atm show as *before atm*;
+    - another task's line in a reviewed range shows both who wrote it and which review saw it.
+
+    Task 6 in §11 adds it, after tasks 2 and 3. **New question 4:** should agents get it too (`atm code annotate <path>[:<first>-<last>]`), so an agent sees a line's tasks, reviews and comments before changing it?
