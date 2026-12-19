@@ -187,3 +187,18 @@
     - **`DiffRecipe`** stays only as a derived value, marked `<<derived>>` in the diagram: what a view asks for, and the cache key.
 
     A few sentences still say "a round's head". They mean the same commit (the head of the task's work when the round was made), as §3 defines it.
+
+## docs/adr/ADR-018-reviews-redesign.md:344 · round 9 · t6
+>     for after in vcs.submodules_at(&recipe.to)? {
+
+- [ ] **Hakan Serce** · 2026-12-19T00:20:20Z · c15
+  this isn't missing any submodule changes in a commit between from and to (but not at to), right?
+  - **claude:04883633** · 2026-12-19T00:21:11Z · c16
+    Mostly right. A round shows the net change from `from` to `to`, as for any file:
+    - a pointer moved in between and moved again shows as one move, start to end, and the submodule's own diff covers every commit in between;
+    - a move and a move back, or a submodule added and removed again, shows nothing, as a file edited and reverted doesn't.
+
+    **But your question found a real gap.** The sketch only walked the submodules at `to`, so one that was there at `from` and **removed by `to`** was missed. Fixed in round 10:
+    - **§4.2** walks every submodule at either end: added, removed or moved. Each is diffed between the commits it pointed to, and a missing end means everything was added or everything removed.
+    - **A new paragraph under it** says what the net change leaves out on purpose, and who owns a move: a pointer isn't a line, so blame can't own it. Its owner is the task of the last commit in `from..to` that changed the submodule's path.
+    - **C8** says the same.
