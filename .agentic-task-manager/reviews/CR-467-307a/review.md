@@ -7,7 +7,7 @@ tasks = ["ATM-1135"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T07:51:41Z
-updated = 2026-12-19T08:04:03Z
+updated = 2026-12-19T08:06:11Z
 +++
 
 ATM-1111's rule is reversed: **an approval needs every top-level comment resolved** again. A reviewer's own top-level drafts count as open, shown as "d1 (your draft)".

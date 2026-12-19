@@ -19,3 +19,7 @@
         2. **The rule is restated instead of asked.** The e2e fixture works it out again, and each layer's tests repeat it. With a single `can` that every layer asks, a change to the rule would touch the rule and its own tests only.
 
         ADR-018's model is the place to fix the first one: drafts as unpublished comments of the review. Should I add it to ADR-018's open points, or propose it as a task?
+        - **Hakan Serce** · 2026-12-19T08:05:52Z · c5
+          who cares where they sit, they can live in another computer for the sake of it, it shouldn't be important for us at all. That is, if we have the correct CR abstraction, and behind that a review store abstraction in place.
+          - **claude:04883633** · 2026-12-19T08:06:11Z · c6
+            Agreed, where drafts are kept should be the store's business. What's missing is the abstraction: today the page reads the review from one store and the drafts from another, then joins them by hand in every caller (the page's `can`, the decision sent with drafts). With a code review abstraction that holds a reader's unpublished comments, whichever store keeps them, the rule asks only the review, and the thing that leaked here goes away. I'll take that as an input for ADR-018's code review abstraction and leave ATM-1135 as it is.
