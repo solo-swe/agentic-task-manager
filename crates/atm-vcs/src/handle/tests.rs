@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use atm_common::ProjectPath;
+
 use super::Vcs;
 use crate::Rev;
 use crate::git::test_support::vcs;
@@ -53,6 +55,11 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(!handle.in_history(&rev));
     assert!(handle.is_ancestor(&rev, &rev).is_err());
     assert!(handle.submodules_at(&rev).is_err());
+    assert!(
+        handle
+            .blame(&rev, &rev, &ProjectPath::parse("a.md").unwrap())
+            .is_err()
+    );
     assert!(
         handle
             .file_changes(&rev, &rev, &crate::DiffOptions::default())

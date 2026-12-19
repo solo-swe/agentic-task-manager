@@ -8,10 +8,10 @@ use atm_common::document::DocumentSubmodule;
 use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
-use super::{CommitLogEntry, FakeRepository, RepositoryCommit, changes, id, tree_id};
+use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    Diff, DiffOptions, FileChange, Gitlink, ListedFile, ListedSubmodule, Listing, Rev, Vcs,
-    VersionControl, WHOLE_TREE,
+    BlameLine, Diff, DiffOptions, FileChange, Gitlink, ListedFile, ListedSubmodule, Listing, Rev,
+    Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -504,6 +504,32 @@ impl VersionControl for FakeGit {
     }
     /// What the diff from one commit or tree to another did to each file, as `options` ask (`changes`' module says
     /// where that isn't git's); its submodules' pointers are not files.
+    /// As git's: the path as the project shows it, and each origin's too, under a submodule's folder.
+    fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
+        let repo = self.repo();
+        let commit = |rev: &Rev| {
+            repo.resolve_commit(rev.as_str())
+                .filter(|sha| repo.commits.contains_key(sha))
+                .ok_or_else(|| {
+                    Error::failed(format!("git blame failed: fatal: bad revision '{rev}'"))
+                })
+        };
+        let (from, to) = (commit(from)?, commit(to)?);
+        let shown = repo
+            .shown_folder
+            .as_ref()
+            .map(|folder| format!("{folder}/"))
+            .unwrap_or_default();
+        let inside = path
+            .as_str()
+            .strip_prefix(&shown)
+            .ok_or_else(|| Error::Invalid(format!("{path} isn't in this repository")))?;
+        let mut lines = blame::blame(&repo.commits, &from, &to, &ProjectPath::parse(inside)?)?;
+        for origin in lines.iter_mut().filter_map(|line| line.origin.as_mut()) {
+            origin.path = ProjectPath::parse(&format!("{shown}{}", origin.path))?;
+        }
+        Ok(lines)
+    }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();
         let changes = changes::file_changes(

@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use atm_common::project_config::VCS_KEY;
 use atm_common::{Error, ProjectConfig, Result};
 
+mod blame;
+pub use blame::{BlameLine, LineOrigin};
 mod commit;
 pub mod diff;
 #[cfg(feature = "mock")]

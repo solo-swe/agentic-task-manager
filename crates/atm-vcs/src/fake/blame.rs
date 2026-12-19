@@ -1,0 +1,140 @@
+//! The fake repository's blame of a range, as git's: from `to`, each commit's file against its parent's, back until a
+//! commit in `from`'s history (whose lines are boundary lines) or the root (whose lines are its own). A file not at
+//! its path in the parent is followed to the path it was renamed from, at git's default similarity (50%); otherwise it
+//! was added there, every line left its commit's.
+//!
+//! Where the fake is not git: its lines are aligned by a longest common subsequence (git's diff may pick another of as
+//! short an alignment), and it holds no merges.
+
+use std::collections::{HashMap, HashSet};
+
+use atm_common::{Error, ObjectId, ProjectPath, Result};
+
+use super::RepositoryCommit;
+use super::patch::{self, Files};
+use crate::{BlameLine, LineNumber, LineOrigin};
+
+/// git's default similarity for a rename blame follows, in percent.
+const RENAME_SIMILARITY: usize = 50;
+
+/// A file's lines as blame counts them: a binary file's split at its newlines too.
+fn lines_of(data: &[u8]) -> Vec<String> {
+    patch::lines(data).unwrap_or_else(|| {
+        patch::lines(String::from_utf8_lossy(data).replace('\0', " ").as_bytes())
+            .unwrap_or_default()
+    })
+}
+
+/// For each line of `new`, the line of `old` it is: none for a line `new` added.
+fn old_lines(old: &[String], new: &[String]) -> Vec<Option<usize>> {
+    let mut map = Vec::with_capacity(new.len());
+    let mut at_old = 0;
+    for (gone, put) in patch::alignment(old, new) {
+        // Before the stretch, the same lines in both
+        while map.len() < put.start {
+            map.push(Some(at_old));
+            at_old += 1;
+        }
+        map.extend(put.map(|_| None));
+        at_old = gone.end;
+    }
+    while map.len() < new.len() {
+        map.push(Some(at_old));
+        at_old += 1;
+    }
+    map
+}
+
+/// The path `path` had in `parent`, the files of its child being `child`: its own, the one it was renamed from, or
+/// none when the child added it.
+fn path_before(parent: &Files, child: &Files, path: &str) -> Option<String> {
+    if parent.contains_key(path) {
+        return Some(path.to_owned());
+    }
+    patch::renames(parent, child, RENAME_SIMILARITY)
+        .remove(path)
+        .map(|(from, _)| from)
+}
+
+/// The commits in `from`'s history, itself included.
+fn history(commits: &HashMap<ObjectId, RepositoryCommit>, from: &ObjectId) -> HashSet<ObjectId> {
+    let mut seen = HashSet::new();
+    let mut at = Some(from.clone());
+    while let Some(sha) = at.filter(|sha| seen.insert(sha.clone())) {
+        at = commits.get(&sha).and_then(|c| c.parent.clone());
+    }
+    seen
+}
+
+/// The blame of `path` at `to` over `from..to`.
+///
+/// # Errors
+/// `to` isn't held, or hasn't the file, as git refuses them.
+pub(super) fn blame(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    from: &ObjectId,
+    to: &ObjectId,
+    path: &ProjectPath,
+) -> Result<Vec<BlameLine>> {
+    let data = commits
+        .get(to)
+        .and_then(|commit| commit.files.get(path.as_str()))
+        .ok_or_else(|| {
+            Error::failed(format!(
+                "git blame failed: fatal: no such path {path} in {to}"
+            ))
+        })?;
+    let boundary = history(commits, from);
+    let mut lines = lines_of(data);
+    let mut origins: Vec<Option<LineOrigin>> = vec![None; lines.len()];
+    // Each line not placed yet: its number at the end, and where it is in the version being looked at
+    let mut pending: Vec<(usize, usize)> = (0..lines.len()).map(|n| (n, n)).collect();
+    let (mut sha, mut at_path) = (to.clone(), path.as_str().to_owned());
+    let number = |n: usize| LineNumber(u32::try_from(n + 1).unwrap_or(u32::MAX));
+    while !pending.is_empty() && !boundary.contains(&sha) {
+        let commit = &commits[&sha];
+        let origin = |n: usize| -> Result<LineOrigin> {
+            Ok(LineOrigin {
+                commit: sha.clone(),
+                path: ProjectPath::parse(&at_path)?,
+                line: number(n),
+            })
+        };
+        let before = commit
+            .parent
+            .as_ref()
+            .and_then(|p| commits.get_key_value(p))
+            .and_then(|(parent_sha, parent)| {
+                let old_path = path_before(&parent.files, &commit.files, &at_path)?;
+                let old = lines_of(&parent.files[&old_path]);
+                Some((parent_sha.clone(), old_path, old))
+            });
+        let Some((parent_sha, old_path, old)) = before else {
+            // Added here, or the root: every line left is this commit's
+            for (end, n) in pending.drain(..) {
+                origins[end] = Some(origin(n)?);
+            }
+            break;
+        };
+        let map = old_lines(&old, &lines);
+        let mut still = Vec::with_capacity(pending.len());
+        for (end, n) in pending {
+            match map[n] {
+                Some(older) => still.push((end, older)),
+                None => origins[end] = Some(origin(n)?),
+            }
+        }
+        (pending, sha, at_path, lines) = (still, parent_sha, old_path, old);
+    }
+    Ok(origins
+        .into_iter()
+        .enumerate()
+        .map(|(n, origin)| BlameLine {
+            line: number(n),
+            origin,
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests;
