@@ -9,12 +9,12 @@ use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::json_text::to_json;
+use atm_common::pathtext::normalize;
 use atm_common::{Claim, CoordinationRecord, Error, Instant, Result};
 use serde_json::json;
 
 use super::files::read_json;
 use super::lock::{Lock, lock};
-use super::logo::normalize;
 use super::paths::Paths;
 
 const CLAIMS_STORE: &str = "claims.json"; // in <git common dir>/atm/, shared by all worktrees of a clone

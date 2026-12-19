@@ -8,8 +8,8 @@ use std::sync::Arc;
 use atm_common::{Clock, PathText, Processes, Result};
 use atm_db::WorkspaceStore;
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
-use atm_db::jsongit::readme;
-pub use atm_db::jsongit::readme::ReadmeState;
+use atm_db::readme;
+pub use atm_db::readme::ReadmeState;
 use atm_fs::git::Git;
 use serde::Serialize;
 

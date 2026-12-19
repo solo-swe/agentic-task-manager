@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use atm_common::pathtext::normalize;
 use atm_common::{Error, Result};
 
 /// The image types a logo can be, by extension, with their content types.
@@ -126,22 +127,6 @@ pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)>
         )));
     }
     Ok((full, content_type))
-}
-
-/// `..` and `.` worked out without reading links.
-#[must_use]
-pub fn normalize(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::ParentDir => {
-                normal.pop();
-            }
-            std::path::Component::CurDir => {}
-            other => normal.push(other),
-        }
-    }
-    normal
 }
 
 /// The project's logo: the one it names (`named`, its `meta.logo` when it is a path) wins when it is set (one that is

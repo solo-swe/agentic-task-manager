@@ -1,10 +1,8 @@
-//! A logo's path alone: its type by extension, the paths refused, the usual places in order, and dots worked out.
+//! A logo's path alone: its type by extension, the paths refused, and the usual places in order.
 
 mod folders;
 
-use std::path::{Path, PathBuf};
-
-use super::{LOGO_TYPES, candidates, logo_type, normalize};
+use super::{LOGO_TYPES, candidates, logo_type};
 
 #[test]
 fn a_logo_is_one_of_four_image_types_by_its_extension_whatever_its_case() {
@@ -63,16 +61,4 @@ fn the_usual_places_are_the_roots_svg_and_png_then_each_folder_by_type() {
     assert_eq!(places[..3], ["logo.svg", "logo.png", ".github/logo.svg"]);
     assert_eq!(places.len(), 2 + 3 * LOGO_TYPES.len());
     assert_eq!(places.last().unwrap(), "assets/logo.ico");
-}
-
-#[test]
-fn normalize_works_out_dots_without_reading_the_disk() {
-    for (path, normal) in [
-        ("/a/./b/../c", "/a/c"),
-        ("/a/b/..", "/a"),
-        ("a/../../b", "b"),
-        ("/a/b", "/a/b"),
-    ] {
-        assert_eq!(normalize(Path::new(path)), PathBuf::from(normal), "{path}");
-    }
 }

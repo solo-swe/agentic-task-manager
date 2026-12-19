@@ -3,7 +3,8 @@
 use std::path::{Component, Path, PathBuf};
 
 use atm_common::Result;
-use atm_db::jsongit::logo::{Logo, find_logo, logo_file, normalize};
+use atm_common::pathtext::normalize;
+use atm_db::logo::{Logo, find_logo, logo_file};
 use atm_db::working::ChangeData;
 
 use crate::project::Project;

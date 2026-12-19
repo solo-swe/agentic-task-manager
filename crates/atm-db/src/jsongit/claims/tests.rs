@@ -1,14 +1,12 @@
 //! The claims store in a test's own task folder (outside git, where it lives in the task folder): read empty, written
 //! and read back with the dashboard's snapshot, its sections as an old store wrote them, and one that can't be read.
 
-use std::path::{Path, PathBuf};
-
 use atm_common::{Claim, CoordinationRecord, TASK_DIR};
 use serde_json::json;
 
 use super::{
-    claims_store_path, load_store, locked_with_claims, normalize, read_store,
-    write_claims_snapshot, write_store,
+    claims_store_path, load_store, locked_with_claims, read_store, write_claims_snapshot,
+    write_store,
 };
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::{Paths, find_paths};
@@ -22,16 +20,6 @@ fn claim_of(stored: serde_json::Value) -> Claim {
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     find_paths(dir.path(), &outside_git()).unwrap()
-}
-
-#[test]
-fn paths_are_normalized_without_reading_links() {
-    assert_eq!(
-        normalize(Path::new("/a/b/../c/./d")),
-        PathBuf::from("/a/c/d")
-    );
-    // A leading `.` is the only one a path keeps as a part
-    assert_eq!(normalize(Path::new("./a")), PathBuf::from("a"));
 }
 
 #[test]

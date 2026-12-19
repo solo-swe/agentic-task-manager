@@ -78,6 +78,22 @@ pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(path).map(native)
 }
 
+/// `..` and `.` worked out without reading links.
+#[must_use]
+pub fn normalize(path: &Path) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                normal.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => normal.push(other),
+        }
+    }
+    normal
+}
+
 /// A canonical path as atm writes it: on Windows, [`windows_form`]'s.
 #[cfg(windows)]
 #[expect(
@@ -97,6 +113,20 @@ fn native(canonical: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_works_out_dots_without_reading_the_disk() {
+        for (path, normal) in [
+            ("/a/./b/../c", "/a/c"),
+            ("/a/b/..", "/a"),
+            ("a/../../b", "b"),
+            ("/a/b", "/a/b"),
+            ("/a/b/../c/./d", "/a/c/d"),
+            ("./a", "a"),
+        ] {
+            assert_eq!(normalize(Path::new(path)), PathBuf::from(normal), "{path}");
+        }
+    }
 
     #[test]
     fn a_path_shows_with_slashes() {

@@ -147,7 +147,7 @@ pub struct ProjectSetup {
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
     /// Where the task folder's README stood before it was written (ATM-972); none without task data.
-    pub readme: Option<atm_db::jsongit::readme::ReadmeState>,
+    pub readme: Option<atm_db::readme::ReadmeState>,
 }
 
 /// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
@@ -228,7 +228,7 @@ pub fn plan_project_setup(
         .set_up_plan()?;
     if will_exist && store.readme.is_none() {
         // The meta file makes the task data first, then the README goes beside it
-        store.readme = Some(atm_db::jsongit::readme::ReadmeState::Missing);
+        store.readme = Some(atm_db::readme::ReadmeState::Missing);
     }
     Ok(ProjectSetupPlan {
         meta,

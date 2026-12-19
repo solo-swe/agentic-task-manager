@@ -306,7 +306,7 @@ fn resolve_project(
     home: Option<&Path>,
 ) -> Result<(PathBuf, ProjectRecord)> {
     let folder = match target.filter(|t| !t.is_empty()) {
-        Some(t) => crate::jsongit::logo::normalize(&cwd.join(expand_home_in(t, home))),
+        Some(t) => atm_common::pathtext::normalize(&cwd.join(expand_home_in(t, home))),
         None => cwd.to_path_buf(),
     };
     if !folder.is_dir() {
@@ -415,7 +415,7 @@ pub fn remove_project(
     }
     let mut candidates = vec![
         target.to_string(),
-        text(&crate::jsongit::logo::normalize(
+        text(&atm_common::pathtext::normalize(
             &cwd.join(expand_home_in(target, home)),
         )),
     ];

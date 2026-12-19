@@ -156,7 +156,7 @@ fn superproject_with_tasks(top: &Path, git: &Git) -> Option<PathBuf> {
 pub fn main_worktree(root: &Path, git: &Git) -> PathBuf {
     if let Some(common) = git.where_in("--git-common-dir", root) {
         let normal =
-            crate::jsongit::logo::normalize(&atm_common::home::absolute(&root.join(common)));
+            atm_common::pathtext::normalize(&atm_common::home::absolute(&root.join(common)));
         if normal.file_name().is_some_and(|n| n == ".git") {
             return normal
                 .parent()

@@ -612,11 +612,11 @@ fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
         }
         result.insert("config_created".into(), json!({"staged": staged}));
     }
-    let readme = super::readme::ensure_readme(&paths.dir)?;
-    if readme != super::readme::ReadmeState::Current {
+    let readme = crate::readme::ensure_readme(&paths.dir)?;
+    if readme != crate::readme::ReadmeState::Current {
         let staged = in_git(paths);
         if staged {
-            stage(paths, &[&paths.dir.join(super::readme::README_FILE)]);
+            stage(paths, &[&paths.dir.join(crate::readme::README_FILE)]);
         }
         result.insert("readme".into(), json!({"was": readme, "staged": staged}));
     }
@@ -798,7 +798,7 @@ fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<Stri
 /// The line for the README a migration wrote or brought up to date, if it did (ATM-972).
 fn describe_readme(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
     let readme = r.get("readme").and_then(Value::as_object)?;
-    let file = rel(&paths.root, &paths.dir.join(super::readme::README_FILE));
+    let file = rel(&paths.root, &paths.dir.join(crate::readme::README_FILE));
     let staged = if readme.get("staged") == Some(&Value::Bool(true)) {
         " (staged, not committed)"
     } else {
