@@ -1,0 +1,1036 @@
+diff --git a/crates/atm-cli/src/commands/review/decide.rs b/crates/atm-cli/src/commands/review/decide.rs
+index 8c0e1455..60d137be 100644
+--- a/crates/atm-cli/src/commands/review/decide.rs
++++ b/crates/atm-cli/src/commands/review/decide.rs
+@@ -10,7 +10,7 @@ use super::{
+ /// The commands that decide a review (in `atm review`'s list, ATM-711).
+ #[derive(Debug, Subcommand)]
+ pub enum DecideCommand {
+-    /// A reviewer's verdict: approve (comments still open stay open, as notes), request changes, or a comment on the
++    /// A reviewer's verdict: approve (once every top-level comment is resolved), request changes, or a comment on the
+     /// whole.
+     Submit {
+         /// The review (CR-7)
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index 3f920440..6dc2a936 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -373,7 +373,15 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
+         .unwrap(),
+         "CR-1 · changes requested · The change · T-1\n"
+     );
+-    // The request's text is a comment of its own; approved with it still open, it stays open, as a note (ATM-1111)
++    // The request's text is a comment of its own: approving waits until it is resolved (ATM-1135)
++    let refused = as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, JSON)
++        .unwrap_err()
++        .to_string();
++    assert_eq!(
++        refused,
++        "CR-1 can't be approved while comments are open: c1"
++    );
++    as_who(&mut f, &["resolve", "CR-1", "c1"], PERSON, TEXT).unwrap();
+     let header: Value = serde_json::from_str(
+         &as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, JSON).unwrap(),
+     )
+@@ -382,7 +390,7 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
+     assert!(
+         review(&mut f, &["show", "CR-1"], TEXT)
+             .unwrap()
+-            .ends_with("  1 chain(s), 1 open\n")
++            .ends_with("  1 chain(s), 0 open\n")
+     );
+ }
+ 
+diff --git a/crates/atm-lib/src/changes/decide/tests.rs b/crates/atm-lib/src/changes/decide/tests.rs
+index e56f49ba..bc58fba2 100644
+--- a/crates/atm-lib/src/changes/decide/tests.rs
++++ b/crates/atm-lib/src/changes/decide/tests.rs
+@@ -139,9 +139,9 @@ fn the_reviews_rules_refuse_and_nothing_is_written() {
+     assert_eq!(state(&agent, "T-1").1, "waiting");
+ }
+ 
+-/// ATM-1111: an open comment doesn't keep a task from being approved; it stays open, as a note
++/// ATM-1135: an open comment keeps a task from being approved, and nothing is written
+ #[test]
+-fn an_open_comment_stays_open_through_the_approval() {
++fn an_open_comment_keeps_the_task_from_being_approved() {
+     let mut p = waiting();
+     add_comment(
+         &p,
+@@ -156,11 +156,13 @@ fn an_open_comment_stays_open_through_the_approval() {
+         },
+     )
+     .unwrap();
+-    decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap();
+-    let decided = review(&p, "CR-1");
+-    assert_eq!(decided.header.status, Status::Approved);
+-    assert_eq!(decided.open_comments().count(), 1);
+-    assert_eq!(state(&p, "T-1").1, "approved");
++    let refused = decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap_err();
++    assert!(
++        refused.to_string().contains("comments are open: c1"),
++        "{refused}"
++    );
++    assert_eq!(review(&p, "CR-1").header.status, Status::Waiting);
++    assert_eq!(state(&p, "T-1").1, "waiting");
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/lifecycle.rs b/crates/atm-lib/src/lifecycle.rs
+index d81f6bb1..659afe01 100644
+--- a/crates/atm-lib/src/lifecycle.rs
++++ b/crates/atm-lib/src/lifecycle.rs
+@@ -18,10 +18,12 @@ use crate::state::{Command, SkipResolution, StatusCommand};
+ /// do to its tasks.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum Event<'a> {
+-    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why.
++    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
++    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-1135).
+     Submit {
+         verdict: Verdict,
+         overriding: Option<&'a str>,
++        also_open: &'a [String],
+     },
+     /// The author's next round: its tasks in progress go back in review. On an ended review it reopens it, unless the
+     /// review was closed and a task of it skipped (a person reopens that one).
+@@ -331,9 +333,11 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
+         Event::Submit {
+             verdict,
+             overriding,
++            also_open,
+         } => ReviewEvent::Submit {
+             verdict,
+             overriding,
++            also_open,
+         },
+         Event::Round => ReviewEvent::Round,
+         Event::Close { .. } | Event::Skip => ReviewEvent::Close,
+@@ -487,7 +491,8 @@ pub fn lapse(
+ }
+ 
+ /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose
+-/// words the page shows beside it. Writes nothing.
++/// words the page shows beside it, the reader's `drafts` counted as open comments (they are sent with a decision,
++/// ATM-1135). Writes nothing.
+ ///
+ /// # Errors
+ /// The review can't be read.
+@@ -495,11 +500,13 @@ pub fn can(
+     project: &Project,
+     reference: &ReviewRef,
+     by: &Actor,
++    drafts: &[String],
+ ) -> Result<BTreeMap<&'static str, Result<()>>> {
+     let review = reviews::store(project)?.get_review(reference)?;
+     let submit = |verdict| Event::Submit {
+         verdict,
+         overriding: None,
++        also_open: drafts,
+     };
+     let actions = [
+         ("approve", submit(Verdict::Approve)),
+diff --git a/crates/atm-lib/src/lifecycle/tests.rs b/crates/atm-lib/src/lifecycle/tests.rs
+index 6c02fc31..838f1327 100644
+--- a/crates/atm-lib/src/lifecycle/tests.rs
++++ b/crates/atm-lib/src/lifecycle/tests.rs
+@@ -48,6 +48,7 @@ fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
+     let approve = Event::Submit {
+         verdict: Verdict::Approve,
+         overriding: None,
++        also_open: &[],
+     };
+     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+diff --git a/crates/atm-lib/src/review_drafts/integration_tests.rs b/crates/atm-lib/src/review_drafts/integration_tests.rs
+index 81198e37..27d3312d 100644
+--- a/crates/atm-lib/src/review_drafts/integration_tests.rs
++++ b/crates/atm-lib/src/review_drafts/integration_tests.rs
+@@ -377,20 +377,21 @@ fn drafts_are_sent_with_each_decision_in_order_and_are_gone_after() {
+     }
+ }
+ 
+-/// ATM-1111: drafts go with an approval, and a drafted comment stays open on the approved review, as a note
++/// ATM-1135: an approval with a drafted comment, which would be open, is refused before any draft is sent
+ #[test]
+-fn an_approval_sends_its_drafts_and_a_drafted_comment_stays_open() {
++fn an_approval_with_drafts_that_would_be_open_is_refused_before_any_is_sent() {
+     let s = setup(Status::Waiting);
+     let hakan = open(&s.repo, "Hakan");
+     super::add_draft(&hakan, &cr(), on_lines("Rename this.")).unwrap();
+     assert_eq!(
+-        decide(&s, DecisionKind::Approve, None).unwrap(),
+-        Status::Approved
++        decide(&s, DecisionKind::Approve, None)
++            .unwrap_err()
++            .to_string(),
++        "CR-1 can't be approved while comments are open: d1 (your draft)"
+     );
+-    let open_now: Vec<String> = review(&s).open_comments().map(|c| c.body.clone()).collect();
+-    assert_eq!(open_now, ["Rename this."]);
+-    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
+-    // A reply drafted is sent too
++    assert_eq!(review(&s).comments().count(), 0);
++    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 1);
++    // A reply drafted doesn't stand in the way: sent, then approved
+     let s = setup(Status::Waiting);
+     let c1 = comment(&s, "claude:1");
+     let project = open(&s.repo, "Hakan");
+diff --git a/crates/atm-lib/src/review_pages/page.rs b/crates/atm-lib/src/review_pages/page.rs
+index e272e125..66561153 100644
+--- a/crates/atm-lib/src/review_pages/page.rs
++++ b/crates/atm-lib/src/review_pages/page.rs
+@@ -136,6 +136,12 @@ pub fn review_page(
+     // Unchanged since the last checkpoint, there is no round after it: that one is the working copy
+     let round = round.filter(|r| working.is_some() || *r != latest + 1 || !now);
+     let drafts = drafts_of(project, &review);
++    // The reader's drafts sent with a decision count as open, as `submit_decision` counts them (ATM-1135)
++    let open_drafts: Vec<String> = drafts
++        .iter()
++        .filter(|d| d.is_top_level())
++        .map(|d| format!("{} (your draft)", d.id))
++        .collect();
+     let me = me(project);
+     let (mut view, chains, drafts) = match working {
+         Some(new) => {
+@@ -163,7 +169,7 @@ pub fn review_page(
+         .ok()
+         .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
+         .and_then(|f| f.branch);
+-    let can = crate::lifecycle::can(project, &review.header.reference, &me)?
++    let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?
+         .into_iter()
+         .map(|(action, answer)| {
+             let permission = ActionPermission {
+diff --git a/crates/atm-lib/src/review_requests.rs b/crates/atm-lib/src/review_requests.rs
+index 8b891f73..f87bac94 100644
+--- a/crates/atm-lib/src/review_requests.rs
++++ b/crates/atm-lib/src/review_requests.rs
+@@ -223,9 +223,14 @@ pub fn submit_decision(
+         ));
+     }
+     if !publish_only {
+-        // Taken before any draft is sent
++        // Taken, with the drafts open by then, before any is sent (ATM-1135)
++        let also_open: Vec<String> = pending
++            .iter()
++            .filter(|d| d.is_top_level())
++            .map(|d| format!("{} (your draft)", d.id))
++            .collect();
+         Reviews::new(&mut reviews::store(project)?)
+-            .check_submit(review, verdict, overriding, &by)?;
++            .check_submit(review, verdict, overriding, &by, &also_open)?;
+     }
+     if !pending.is_empty() {
+         // Every draft atm takes is sent; one it refuses stays a draft with its reason (ATM-1127). The decision then
+diff --git a/crates/atm-lib/src/review_requests/tests/operations.rs b/crates/atm-lib/src/review_requests/tests/operations.rs
+index 997cba17..0e2b2832 100644
+--- a/crates/atm-lib/src/review_requests/tests/operations.rs
++++ b/crates/atm-lib/src/review_requests/tests/operations.rs
+@@ -284,9 +284,9 @@ fn a_comment_with_no_words_of_its_own_only_sends_the_drafts_and_needs_some() {
+     assert_eq!(review(&hakan, "CR-1").comments().count(), 1);
+ }
+ 
+-/// ATM-1111: a draft goes with the approval, and stays open on the approved review, as a note
++/// ATM-1135: an approval is refused with a draft comment still to send, which would be open, and nothing is sent
+ #[test]
+-fn an_approval_sends_a_draft_comment_which_stays_open() {
++fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent() {
+     let mut hakan = reviewed();
+     add_draft(
+         &hakan,
+@@ -297,15 +297,13 @@ fn an_approval_sends_a_draft_comment_which_stays_open() {
+         },
+     )
+     .unwrap();
+-    let header =
+-        submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None)).unwrap();
+-    assert_eq!(header.status, Status::Approved);
+-    assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 0);
+-    let open: Vec<String> = review(&hakan, "CR-1")
+-        .open_comments()
+-        .map(|c| c.body.clone())
+-        .collect();
+-    assert!(open.contains(&"Open question.".to_string()), "{open:?}");
++    let refused = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None))
++        .unwrap_err()
++        .to_string();
++    assert!(refused.contains("d1 (your draft)"), "{refused}");
++    assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
++    assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
++    assert_eq!(review(&hakan, "CR-1").comments().count(), 0);
+ }
+ 
+ /// A decision the review's rules refuse sends no draft
+@@ -351,13 +349,10 @@ fn first_draft_answers_a_gone_comment(hakan: &Project) {
+ }
+ 
+ /// ATM-1127: a draft refused when sent stays, with its reason; the rest go; the decision waits for it, for each kind
++/// an open comment doesn't refuse first (an approval is refused before any draft goes: ATM-1135)
+ #[test]
+ fn a_draft_refused_when_sent_holds_the_decision_but_not_the_other_drafts() {
+-    for kind in [
+-        DecisionKind::Approve,
+-        DecisionKind::RequestChanges,
+-        DecisionKind::Comment,
+-    ] {
++    for kind in [DecisionKind::RequestChanges, DecisionKind::Comment] {
+         let mut hakan = reviewed();
+         let c1 = add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
+         let reply = NewDraft {
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index eda57484..1d3a6f7f 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -192,6 +192,7 @@ pub fn submit(
+     let event = Event::Submit {
+         verdict,
+         overriding,
++        also_open: &[],
+     };
+     let outcome = crate::lifecycle::check(project, &before, &event, &by)?;
+     // A live review is approved as the working copy is now (ATM-576): that is the checkpoint its task's change is
+diff --git a/crates/atm-lib/tests/reviews/decisions.rs b/crates/atm-lib/tests/reviews/decisions.rs
+index a2bdf5c4..3b15b3e7 100644
+--- a/crates/atm-lib/tests/reviews/decisions.rs
++++ b/crates/atm-lib/tests/reviews/decisions.rs
+@@ -123,12 +123,25 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
+         .unwrap();
+     atm_lib::reviews::submit(&mut project, &cr, Verdict::RequestChanges, None, None).unwrap();
+     assert_eq!(task(&project, "T-1")["review_state"], "changes_requested");
+-    // With its comment open, approved all the same: the comment stays open, as a note (ATM-1111)
++    // With its comment open, still refused (ATM-1135)
++    assert!(atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).is_err());
++    let open = reviews
++        .get_review(&cr)
++        .unwrap()
++        .open_comments()
++        .next()
++        .unwrap()
++        .id
++        .clone();
++    atm_lib::reviews::Reviews::new(&mut reviews)
++        .resolve(&cr, &open, true, &"Hakan".into())
++        .unwrap();
+     atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).unwrap();
+     let reviews = atm_lib::reviews::store(&project).unwrap();
+-    let approved = reviews.get_review(&cr).unwrap();
+-    assert_eq!(approved.header.status, Status::Approved);
+-    assert_eq!(approved.open_comments().count(), 1);
++    assert_eq!(
++        reviews.get_review(&cr).unwrap().header.status,
++        Status::Approved
++    );
+     assert_eq!(task(&project, "T-1")["review_state"], "approved");
+ }
+ 
+diff --git a/crates/atm-lib/tests/reviews/lifecycle.rs b/crates/atm-lib/tests/reviews/lifecycle.rs
+index fbad40c0..d2c2a754 100644
+--- a/crates/atm-lib/tests/reviews/lifecycle.rs
++++ b/crates/atm-lib/tests/reviews/lifecycle.rs
+@@ -182,6 +182,7 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
+     let approve = Event::Submit {
+         verdict: Verdict::Approve,
+         overriding: None,
++        also_open: &[],
+     };
+     let outcome = check(&hakan, &review, &approve, &"Hakan".into()).unwrap();
+     assert_eq!(
+@@ -214,7 +215,7 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
+     let mut project = project(&dir.0, "claude:1");
+     let header = open_review(&mut project, &["T-1"]);
+     let hakan = reopen(&dir.0, "Hakan");
+-    let answers = can(&hakan, &header.reference, &"Hakan".into()).unwrap();
++    let answers = can(&hakan, &header.reference, &"Hakan".into(), &[]).unwrap();
+     for action in ["approve", "request_changes", "comment", "close"] {
+         assert!(answers[action].is_ok(), "{action}: {:?}", answers[action]);
+     }
+@@ -234,7 +235,23 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
+             .to_string()
+             .contains("can't be reopened")
+     );
+-    // An open comment doesn't stand in the way of an approval (ATM-1111)
++    // A draft sent with the decision counts as open: approving says so, the others don't mind (ATM-1135)
++    let drafted = can(
++        &hakan,
++        &header.reference,
++        &"Hakan".into(),
++        &["d1 (your draft)".to_string()],
++    )
++    .unwrap();
++    assert!(
++        drafted["approve"]
++            .as_ref()
++            .unwrap_err()
++            .to_string()
++            .contains("comments are open: d1 (your draft)")
++    );
++    assert!(drafted["request_changes"].is_ok());
++    // An open comment stands in the way of an approval (ATM-1135), not of sending it back
+     atm_lib::review_requests::add_comment(
+         &hakan,
+         &header.reference,
+@@ -248,11 +265,17 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
+         },
+     )
+     .unwrap();
+-    let with_comment = can(&hakan, &header.reference, &"Hakan".into()).unwrap();
+-    assert!(with_comment["approve"].is_ok());
++    let with_comment = can(&hakan, &header.reference, &"Hakan".into(), &[]).unwrap();
++    assert!(
++        with_comment["approve"]
++            .as_ref()
++            .unwrap_err()
++            .to_string()
++            .contains("comments are open")
++    );
+     assert!(with_comment["request_changes"].is_ok());
+     // An agent never reopens without a round
+-    let agent = can(&project, &header.reference, &"claude:1".into()).unwrap();
++    let agent = can(&project, &header.reference, &"claude:1".into(), &[]).unwrap();
+     assert!(
+         agent["reopen"]
+             .as_ref()
+diff --git a/crates/atm-lib/tests/reviews/table.rs b/crates/atm-lib/tests/reviews/table.rs
+index 9c7fb344..d959279f 100644
+--- a/crates/atm-lib/tests/reviews/table.rs
++++ b/crates/atm-lib/tests/reviews/table.rs
+@@ -271,6 +271,7 @@ fn event(happens: TableEvent) -> Event<'static> {
+     let submit = |verdict| Event::Submit {
+         verdict,
+         overriding: None,
++        also_open: &[],
+     };
+     match happens {
+         Round => Event::Round,
+diff --git a/crates/atm-review/src/rules.rs b/crates/atm-review/src/rules.rs
+index af22c13a..d4f1d340 100644
+--- a/crates/atm-review/src/rules.rs
++++ b/crates/atm-review/src/rules.rs
+@@ -12,7 +12,7 @@ use crate::store::{NewReview, NewRound, ReviewStore};
+ /// What a reviewer submits (§3.11's *Submit*).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum Verdict {
+-    /// Approved: comments left open stay open, as notes (ATM-1111).
++    /// Approved: every top-level comment must be resolved (ATM-1135).
+     Approve,
+     /// Sent back for fixes.
+     RequestChanges,
+@@ -307,17 +307,18 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
+         self.store.resolve(&review.header.id, comment, resolved)
+     }
+ 
+-    /// A reviewer submits: approve (comments left open stay open, ATM-1111), request changes, or a comment on the review
+-    /// as a whole. A body becomes a chain about the whole review (§3.4's `(the review)`).
++    /// A reviewer submits: approve (only when every top-level comment is resolved, ATM-1135), request changes, or a
++    /// comment on the review as a whole. A body becomes a chain about the whole review (§3.4's `(the review)`).
+     ///
+     /// `overriding`, a person's explicit override of who may decide, with why (feedback received elsewhere and entered
+     /// by them, say): it lets someone decide who otherwise may not, the review's author among them, and is recorded
+-    /// in the review, a resolved chain about the whole review naming who and why. It lifts that rule only. Who may use
+-    /// it is the front end's to keep (the CLI: never pre-approved for an agent, so its harness asks the user each time).
++    /// in the review, a resolved chain about the whole review naming who and why. It lifts that rule only: an
++    /// approval still needs every top-level comment resolved. Who may use it is the front end's to keep (the CLI:
++    /// never pre-approved for an agent, so its harness asks the user each time).
+     ///
+     /// # Errors
+-    /// Not a reviewer (without an override), an override without a reason, a review not waiting on its reviewers, or
+-    /// the store's.
++    /// Not a reviewer (without an override), an override without a reason, a review not waiting on its reviewers, an
++    /// open comment on approving, or the store's.
+     pub fn submit(
+         &mut self,
+         reference: &ReviewRef,
+@@ -330,27 +331,30 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
+         let event = ReviewEvent::Submit {
+             verdict,
+             overriding,
++            also_open: &[],
+         };
+         let next = review_next(&review, &event, by)?;
+         self.record_decision(&review, verdict, body, next.overridden, next.status, by)
+     }
+ 
+-    /// Whether `by`'s decision would be taken, without making it (a reviewer's drafts are checked with it before they
+-    /// are sent: ATM-612): what [`submit`](Self::submit) refuses, it refuses.
++    /// Whether `by`'s decision would be taken, with `also_open` more top-level comments open by then (a reviewer's
++    /// drafts, sent with it: ATM-612), without making it: what [`submit`](Self::submit) refuses, it refuses.
+     ///
+     /// # Errors
+-    /// As [`submit`](Self::submit)'s checks.
++    /// As [`submit`](Self::submit)'s checks, `also_open` named among the open comments on approving.
+     pub fn check_submit(
+         &self,
+         reference: &ReviewRef,
+         verdict: Verdict,
+         overriding: Option<&str>,
+         by: &Actor,
++        also_open: &[String],
+     ) -> Result<()> {
+         let review = self.open(reference)?;
+         let event = ReviewEvent::Submit {
+             verdict,
+             overriding,
++            also_open,
+         };
+         review_next(&review, &event, by).map(|_| ())
+     }
+diff --git a/crates/atm-review/src/rules/table.rs b/crates/atm-review/src/rules/table.rs
+index 4c17a64d..13800894 100644
+--- a/crates/atm-review/src/rules/table.rs
++++ b/crates/atm-review/src/rules/table.rs
+@@ -16,10 +16,12 @@ pub enum ReviewEvent<'a> {
+     Round,
+     /// A live review's checkpoint (§3.5).
+     Checkpoint,
+-    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why.
++    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
++    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-612).
+     Submit {
+         verdict: Verdict,
+         overriding: Option<&'a str>,
++        also_open: &'a [String],
+     },
+     /// Ended without approval.
+     Close,
+@@ -46,7 +48,8 @@ pub struct Transition<'a> {
+ /// front end can ask it what a reader may do (§5.2's `can`) as the commands do before writing.
+ ///
+ /// # Errors
+-/// The refusal: an ended review, someone who may not, a status the event isn't for, an override without its reason.
++/// The refusal: an ended review, someone who may not, a status the event isn't for, an approval with comments open, an
++/// override without its reason.
+ pub fn review_next<'a>(
+     review: &Review,
+     event: &ReviewEvent<'a>,
+@@ -99,9 +102,10 @@ pub fn review_next<'a>(
+         ReviewEvent::Submit {
+             verdict,
+             overriding,
++            also_open,
+         } => {
+             ended("be submitted on")?;
+-            submit_next(review, verdict, overriding, by)
++            submit_next(review, verdict, overriding, also_open, by)
+         }
+         ReviewEvent::Reopen => {
+             if !status.ended() {
+@@ -174,11 +178,13 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
+ }
+ 
+ /// A submission on a review that isn't ended: who decides (or a person's override, with why), then what the verdict
+-/// leads to.
++/// leads to. An approval needs every top-level comment resolved, `also_open` counted as open (ATM-1135): an override
++/// lifts who may decide, never that.
+ pub(super) fn submit_next<'a>(
+     review: &Review,
+     verdict: Verdict,
+     overriding: Option<&'a str>,
++    also_open: &[String],
+     by: &Actor,
+ ) -> Result<Transition<'a>> {
+     let header = &review.header;
+@@ -205,12 +211,23 @@ pub(super) fn submit_next<'a>(
+         }
+     };
+     let next = match verdict {
+-        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves. Comments
+-        // left open stay open, as notes (ATM-1111)
++        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves
+         Verdict::Approve => {
+             if !status.in_play() {
+                 return Err(not_now(review, "be approved"));
+             }
++            let open: Vec<String> = review
++                .open_comments()
++                .map(|c| c.id.0.clone())
++                .chain(also_open.iter().cloned())
++                .collect();
++            if !open.is_empty() {
++                return Err(Error::failed(format!(
++                    "{} can't be approved while comments are open: {}",
++                    header.reference,
++                    open.join(", ")
++                )));
++            }
+             Some(Status::Approved)
+         }
+         // Sent back already, it isn't sent back again (CR-2): a reviewer's further words are a comment, which the page
+diff --git a/crates/atm-review/src/rules/tests.rs b/crates/atm-review/src/rules/tests.rs
+index 0d59f02f..38161a81 100644
+--- a/crates/atm-review/src/rules/tests.rs
++++ b/crates/atm-review/src/rules/tests.rs
+@@ -113,6 +113,7 @@ fn table_event(name: &str) -> super::ReviewEvent<'static> {
+                 _ => Verdict::Comment,
+             },
+             overriding: None,
++            also_open: &[],
+         },
+         "close" => ReviewEvent::Close,
+         "reopen" => ReviewEvent::Reopen,
+diff --git a/crates/atm-review/src/rules/tests/deciding.rs b/crates/atm-review/src/rules/tests/deciding.rs
+index 0cda1ffe..77e5886f 100644
+--- a/crates/atm-review/src/rules/tests/deciding.rs
++++ b/crates/atm-review/src/rules/tests/deciding.rs
+@@ -59,11 +59,32 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
+         record.body
+     );
+ 
++    // It lifts who may decide, nothing else: an approval still needs every comment resolved (ATM-1135)
++    let mut other = new_review(Status::Waiting);
++    other.author = Some(hakan());
++    other.reviewers.clear();
++    reviews.create(other).unwrap();
++    reviews
++        .comment(&cr(2), on("a.rs", 1), "Still open.", &agent())
++        .unwrap();
++    assert!(
++        reviews
++            .submit(
++                &cr(2),
++                Verdict::Approve,
++                None,
++                Some("Decided elsewhere."),
++                &hakan()
++            )
++            .unwrap_err()
++            .to_string()
++            .contains("comments are open")
++    );
+     // A reviewer who may decide records no override
+     reviews.create(new_review(Status::Waiting)).unwrap();
+     reviews
+         .submit(
+-            &cr(2),
++            &cr(3),
+             Verdict::Approve,
+             None,
+             Some("Not needed."),
+@@ -71,14 +92,14 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
+         )
+         .unwrap();
+     assert_eq!(
+-        reviews.store().get_review(&cr(2)).unwrap().chains.len(),
++        reviews.store().get_review(&cr(3)).unwrap().chains.len(),
+         0,
+         "no override recorded"
+     );
+ }
+ 
+ #[test]
+-fn sent_back_fixed_in_a_round_then_approved_with_comments_left_open_as_notes() {
++fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
+     let mut store = MemoryStore::new();
+     let mut reviews = Reviews::new(&mut store);
+     reviews.create(new_review(Status::Waiting)).unwrap();
+@@ -115,6 +136,15 @@ fn sent_back_fixed_in_a_round_then_approved_with_comments_left_open_as_notes() {
+     assert_eq!(reviews.add_round(&cr(1), round(&agent())).unwrap(), 2);
+     assert_eq!(status(reviews.store(), 1), Status::Waiting);
+ 
++    // Approving names what is still open: the question and the request's own words (ATM-1135)
++    let refused = reviews
++        .submit(&cr(1), Verdict::Approve, None, None, &hakan())
++        .unwrap_err()
++        .to_string();
++    assert!(
++        refused.contains("comments are open") && refused.contains("c1") && refused.contains("c3"),
++        "{refused}"
++    );
+     // A reply has no box of its own: its top-level comment is resolved
+     let reply = reviews
+         .resolve(&cr(1), &answer, true, &hakan())
+@@ -125,14 +155,28 @@ fn sent_back_fixed_in_a_round_then_approved_with_comments_left_open_as_notes() {
+         "{reply}"
+     );
+     reviews.resolve(&cr(1), &question, true, &hakan()).unwrap();
+-    // The request's own words still open: approved anyway (ATM-1111), and they stay open, as a note
++    // The request's own words still open: still refused, naming only them
++    let still = reviews
++        .submit(&cr(1), Verdict::Approve, None, None, &hakan())
++        .unwrap_err()
++        .to_string();
++    assert!(still.contains("c3") && !still.contains("c1"), "{still}");
++    let request = reviews
++        .store()
++        .get_review(&cr(1))
++        .unwrap()
++        .open_comments()
++        .next()
++        .unwrap()
++        .id
++        .clone();
++    reviews.resolve(&cr(1), &request, true, &hakan()).unwrap();
+     reviews
+         .submit(&cr(1), Verdict::Approve, Some("Good."), None, &hakan())
+         .unwrap();
+     let review = reviews.store().get_review(&cr(1)).unwrap();
+     assert_eq!(review.header.status, Status::Approved);
+-    let open: Vec<&str> = review.open_comments().map(|c| c.body.as_str()).collect();
+-    assert_eq!(open, ["One more thing."]);
++    assert_eq!(review.open_comments().count(), 0);
+ }
+ 
+ #[test]
+@@ -149,24 +193,39 @@ fn whose_change_it_is_and_who_decides_when_no_author_is_known() {
+     assert!(decides(&header, &agent()) && decides(&header, &hakan()));
+ }
+ 
+-/// ATM-612: a decision checked before a reviewer's drafts are sent with it, refusing what `submit` would, and writing
+-/// nothing.
++/// ATM-612: a decision checked before a reviewer's drafts are sent with it, refusing what `submit` would, with the
++/// drafts counted as open (ATM-1135), and writing nothing.
+ #[test]
+-fn a_decision_is_checked_and_nothing_written() {
++fn a_decision_is_checked_with_drafts_counted_and_nothing_written() {
++    let drafts = ["d1".to_string(), "d2".to_string()];
+     let mut store = MemoryStore::new();
+     let reference = at(&mut store, Status::Waiting);
+     let reviews = Reviews::new(&mut store);
+-    for verdict in [Verdict::Approve, Verdict::RequestChanges, Verdict::Comment] {
++    // Approving with drafts that would be open comments: refused, naming them
++    let message = reviews
++        .check_submit(&reference, Verdict::Approve, None, &hakan(), &drafts)
++        .unwrap_err()
++        .to_string();
++    assert_eq!(
++        message,
++        "CR-1 can't be approved while comments are open: d1, d2"
++    );
++    // Without them, or a decision drafts don't stand in the way of: taken
++    for verdict in [Verdict::RequestChanges, Verdict::Comment] {
+         reviews
+-            .check_submit(&reference, verdict, None, &hakan())
++            .check_submit(&reference, verdict, None, &hakan(), &drafts)
+             .unwrap();
+     }
++    reviews
++        .check_submit(&reference, Verdict::Approve, None, &hakan(), &[])
++        .unwrap();
+     // What submit refuses: its author deciding without an override, a sent-back review sent back again
+     assert!(is_refused(&reviews.check_submit(
+         &reference,
+         Verdict::Comment,
+         None,
+         &agent(),
++        &[]
+     )));
+     let review = store.get_review(&reference).unwrap();
+     assert_eq!(
+@@ -180,6 +239,7 @@ fn a_decision_is_checked_and_nothing_written() {
+         Verdict::RequestChanges,
+         None,
+         &hakan(),
++        &[]
+     )));
+ }
+ 
+diff --git a/crates/atm-review/src/rules/tests/table.rs b/crates/atm-review/src/rules/tests/table.rs
+index 849a73f6..ab2d049c 100644
+--- a/crates/atm-review/src/rules/tests/table.rs
++++ b/crates/atm-review/src/rules/tests/table.rs
+@@ -141,6 +141,7 @@ fn the_review_table_writes_nothing() {
+         &ReviewEvent::Submit {
+             verdict: Verdict::Approve,
+             overriding: None,
++            also_open: &[],
+         },
+         &hakan(),
+     )
+diff --git a/dashboard/src/lib/reviews/ReviewHeader.svelte b/dashboard/src/lib/reviews/ReviewHeader.svelte
+index d0004a3b..cc8ba276 100644
+--- a/dashboard/src/lib/reviews/ReviewHeader.svelte
++++ b/dashboard/src/lib/reviews/ReviewHeader.svelte
+@@ -244,7 +244,7 @@
+                   class="review-button primary approve"
+                   id="review-approve"
+                   disabled={busy}
+-                  title="Approve it; comments still open stay open, as notes"
++                  title="Approve it: every comment is resolved"
+                   onclick={() => submit('approve')}
+                   ><Icon name="check" size={15} /> Approve{#if pendingDrafts}<span
+                       class="review-pending"
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index ff3aee12..1a002364 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -455,13 +455,15 @@ export interface ReviewPageFake {
+ }
+ 
+ /** atm's answers on a review's page (ATM-633, ATM-723, ATM-1111), as the fixture plays atm: what its reader may do
+- * (`can`: on an ended review no decision, only reopening, as a person; open comments never in an approval's way; sent
++ * (`can`: on an ended review no decision, only reopening, as a person; Approve not while a comment is open, ATM-1135; sent
+  * back only while waiting; rounds the author's, whom the fixture's reader never is) and which comments they may edit
+  * (`editable`: their own, not a poke, whatever the review's status). What the page gives is kept: a test's own `can`
+  * answers, its own `editable` */
+ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
+   const status = page.review.status;
+   const ended = status === 'approved' || status === 'closed';
++  const all = (cs: CommentFake[]): CommentFake[] => cs.flatMap((c) => [c, ...all(c.replies ?? [])]);
++  const open = page.chains.flatMap((ch) => all(ch.comments)).filter((c) => c.resolved === false);
+   const no = (why: string): Answer => ({ ok: false, why });
+   const decisions = ['approve', 'request_changes', 'comment', 'round', 'close'];
+   const can: Record<string, Answer> = ended
+@@ -470,7 +472,9 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
+         reopen: { ok: true },
+       }
+     : {
+-        approve: { ok: true },
++        approve: open.length
++          ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
++          : { ok: true },
+         request_changes:
+           status === 'waiting'
+             ? { ok: true }
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 351b9a7b..3213f77f 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -3210,8 +3210,8 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect
+       .poll(() => tasksServer.reviewChanges.at(-1))
+       .toMatchObject({ method: 'DELETE', path: '/CR-2/drafts/d1', body: {} });
+-    // Sent with Comment, no summary needed (Approve isn't held back by the drafts: ATM-1111)
+-    await page.getByRole('button', { name: 'Other decisions' }).click();
++    // Sent with Comment, no summary needed
++    await page.locator('.review-submit-toggle').click();
+     await expect(page.locator('#review-pending-note')).toHaveText(/1 draft will be sent with it/);
+     await page.locator('[data-decision="comment"]').click();
+     await expect
+@@ -3275,7 +3275,8 @@ test.describe('the diff viewer on a review’s page', () => {
+         drafts: [draft('d1', 2, { refusal })],
+       }),
+     );
+-    await page.getByRole('button', { name: 'Other decisions' }).click();
++    // c1 and c2 are open, so Approve is blocked (ATM-1135): the decisions are in Submit review's form
++    await page.locator('.review-submit-toggle').click();
+     await page.locator('[data-decision="comment"]').click();
+     await expect
+       .poll(() => tasksServer.reviewChanges.at(-1))
+@@ -3312,9 +3313,8 @@ test.describe('the diff viewer on a review’s page', () => {
+     expect(tasksServer.reviewChanges.filter((c) => c.method === 'POST' && c.path === '/CR-2/drafts')).toHaveLength(1);
+   });
+ 
+-  // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once; since
+-  // ATM-1111 the drafts don't hold Approve back, and its ▾ opens the form
+-  test('tab-focused, with drafts, the decisions ▾ in the title bar opens its form and it stays open @webkit', async ({
++  // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once
++  test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -3336,7 +3336,7 @@ test.describe('the diff viewer on a review’s page', () => {
+     tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
+     await page.goto(reviewPath(tasksServer, '/CR-2'));
+     await expect(page.locator('#review-pending')).toHaveText('1');
+-    const toggle = page.locator('#app-titlebar').getByRole('button', { name: 'Other decisions' });
++    const toggle = page.locator('#app-titlebar .review-submit-toggle');
+     await toggle.click();
+     const form = page.locator('section.review-submit[aria-label="Submit"]');
+     await expect(form).toBeVisible();
+@@ -3863,11 +3863,10 @@ test.describe('the diff viewer on a review’s page', () => {
+       chains[2] = { ...chains[2], comments: [{ ...comment('c3', 'Nice and small.'), replies: [theirs] }] };
+       tasksServer.setReview('CR-2', reviewPage({ review: header(2, status), chains }));
+       await page.goto(reviewPath(tasksServer, '/CR-2'));
+-      await page.getByRole('button', { name: 'Other decisions' }).click();
++      await page.getByRole('button', { name: /Submit review|Publish comments/ }).click();
+       await expect(page.locator('.review-submit [data-decision]')).toHaveCount(offered.length);
+       for (const decision of offered) await expect(page.locator(`[data-decision="${decision}"]`)).toBeVisible();
+-      // c1 is open, and stays open as a note: Approve isn't held back (ATM-1111)
+-      await expect(page.locator('[data-decision="approve"]')).toBeEnabled();
++      await expect(page.locator('[data-decision="approve"]')).toBeDisabled(); // c1 is open (ATM-1135)
+       const conversation = page.locator('.review-conversation');
+       const edit = (id: string) =>
+         conversation.locator(`[data-comment="${id}"] > .chain-meta`).getByRole('button', { name: 'Edit comment' });
+@@ -3907,7 +3906,8 @@ test.describe('the diff viewer on a review’s page', () => {
+   }) => {
+     await openReviews(page, tasksServer);
+     await page.goto(reviewPath(tasksServer, '/CR-2'));
+-    await page.getByRole('button', { name: 'Other decisions' }).click();
++    // c1 and c2 are open, so Approve is blocked (ATM-1135): the decisions are in Submit review's form
++    await page.locator('.review-submit-toggle').click();
+     const close = page.locator('[data-decision="close"]');
+     await expect(close).toBeDisabled();
+     await page.getByLabel('Summary').fill('Superseded by CR-9.');
+@@ -4092,7 +4092,7 @@ test.describe('the diff viewer on a review’s page', () => {
+ 
+   test('submit: a decision is sent; a refusal is shown, and nothing else changes', async ({ page, tasksServer }) => {
+     await openReviews(page, tasksServer, 'CR-2');
+-    await page.getByRole('button', { name: 'Other decisions' }).click();
++    await page.getByRole('button', { name: 'Submit review' }).click();
+     await page.getByLabel('Summary').fill('Two things.');
+     await page.getByRole('button', { name: 'Request changes' }).click();
+     await expect
+@@ -4103,9 +4103,11 @@ test.describe('the diff viewer on a review’s page', () => {
+         body: { decision: 'request_changes', body: 'Two things.' },
+       });
+     tasksServer.answerReviewChanges(403, { error: "the review's author can't decide it" });
+-    // Its comments open, Approve is offered all the same: they stay open, as notes (ATM-1111)
+-    await expect(page.locator('#review-approve')).toBeEnabled();
+-    await page.getByRole('button', { name: 'Other decisions' }).click();
++    await page.getByRole('button', { name: 'Submit review' }).click();
++    // Its comments open, Approve can't be pressed, and says why in atm's words (ATM-601, ATM-723, ATM-1135)
++    const approve = page.getByRole('button', { name: 'Approve' });
++    await expect(approve).toBeDisabled();
++    await expect(approve).toHaveAccessibleDescription('CR-2 can’t be approved while comments are open: c1, c2');
+     await page.getByLabel('Summary').fill('One more.');
+     await page.getByRole('button', { name: 'Comment', exact: true }).click();
+     await expect(page.getByRole('alert')).toHaveText("the review's author can't decide it");
+diff --git a/docs/agent/reviews.md b/docs/agent/reviews.md
+index bf5fcbb5..29926a3d 100644
+--- a/docs/agent/reviews.md
++++ b/docs/agent/reviews.md
+@@ -47,8 +47,8 @@
+ - **Resolving and deciding are the reviewer's:** a top-level comment is resolved (`atm review resolve CR-7 c9`) by a
+   reviewer or its own author; never resolve a reviewer's comment yourself. `atm review submit` (approve, request
+   changes) is the reviewer's decision, which becomes your task's; an agent never submits a verdict on its own work, and
+-  no skill pre-approves it. A review approved with comments still open keeps them open, as notes: read them, and
+-  answer any that asks for something. A decision on the task itself (`atm task review …`) is made in the review
++  no skill pre-approves it. A review is approved only once every top-level comment is resolved: answer each, so the
++  reviewer can resolve it. A decision on the task itself (`atm task review …`) is made in the review
+   waiting on it, by the same rules (rejecting closes it); a person's done, skip or rejection of the task outside the
+   review ends it the same way, with a note. A person reopens an approved or closed review with
+   `atm review reopen CR-7 --reason '…'` (never you: your next `atm review round` reopens it, its tasks back in review,
+diff --git a/docs/agent/states.md b/docs/agent/states.md
+index 78bede28..71e800d6 100644
+--- a/docs/agent/states.md
++++ b/docs/agent/states.md
+@@ -56,7 +56,7 @@ A review's decision is the user's: `atm task review approve <id> [--note]`, `req
+ `reject <id> --reason '…'`. The task stays in review, and atm lets it out only by the decision: approved, `done` (or
+ `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` (its work dropped) or `skipped`.
+ With a code review waiting on the task, the decision is made in that review, by its rules (never by its author;
+-comments still open stay open, as notes), and reaches every task it names; rejecting closes it. A person's done, skip
++approved only once every top-level comment is resolved), and reaches every task it names; rejecting closes it. A person's done, skip
+ or rejection of the task itself ends that review the same way, with a note. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
+ review note first.
+ 
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index f0e68e4d..b322e840 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -482,7 +482,7 @@ that copy (or nobody yet).
+ | `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header |
+ | `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header |
+ | `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header |
+-| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; comments still open stay open through an approval, as notes, ATM-1111); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
++| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
+ | `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment}` |
+ | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment}` |
+ | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to}` |
+diff --git a/docs/review-page-design.md b/docs/review-page-design.md
+index bd1ad3c9..5b76b75f 100644
+--- a/docs/review-page-design.md
++++ b/docs/review-page-design.md
+@@ -46,7 +46,7 @@ filtered All, Open or Resolved).
+ | Source, Rendered (two icons) | **Kept** as two labeled buttons, *Source* and *Rendered*, on documents only | a code file has only Source |
+ | Files tree: collapse all and expand all folders | **Kept** in the files sidebar's header | |
+ | *Viewed* box on each file | **Kept** | |
+-| Approve ▾ (Approve whole, Submit review) | **Kept** as the primary button | §4 |
++| Approve ▾ (Submit review) | **Kept** as the primary button; approving waits until every comment is resolved (ATM-1135) | §4 |
+ | Request changes, Close review, Skip task, Reopen, Override and decide | **Request changes kept;** the rest in a **More ▾** menu | rare, and each says what it ends |
+ | Poke | **Kept** beside the decisions, labeled *Poke the agent*, whoever's turn it is | its tooltip says what it does |
+ | *Came while you had the review open* marks, *Show round N* | **The toast** and the header's round menu (§6) | one model for every update |
+@@ -142,7 +142,7 @@ annotation "Only the open threads, or all of them, one click apart" target="show
+ 
+ ## 4. The decisions
+ 
+-```wireframe {alt="The decision buttons and the More menu: Approve as the primary button, with its menu holding Approve with comments still open and Submit review; More holding Close review, Skip task and Override and decide, each saying what it ends"}
++```wireframe {alt="The decision buttons and the More menu: Approve as the primary button, with its menu holding Submit review; More holding Close review, Skip task and Override and decide, each saying what it ends"}
+ window "Decisions" device=desktop:
+   row justify=end:
+     button "Poke the agent"
+@@ -153,8 +153,7 @@ window "Decisions" device=desktop:
+     col 300:
+       section "Approve ▾":
+         list:
+-          item "Approve: the review and its task are done"
+-          item "Approve whole: comments still open stay, as notes"
++          item "Approve: the review and its task are done, once every comment is resolved"
+           item "Submit review: send your 3 draft comments with a decision"
+     col 300:
+       section "More ▾":
+diff --git a/docs/test-reports/ATM-1135/01-a-comment-open-submit-review.png b/docs/test-reports/ATM-1135/01-a-comment-open-submit-review.png
+new file mode 100644
+index 00000000..cf3d1d79
+Binary files /dev/null and b/docs/test-reports/ATM-1135/01-a-comment-open-submit-review.png differ
+diff --git a/docs/test-reports/ATM-1135/02-approve-blocked-saying-why.png b/docs/test-reports/ATM-1135/02-approve-blocked-saying-why.png
+new file mode 100644
+index 00000000..4de45345
+Binary files /dev/null and b/docs/test-reports/ATM-1135/02-approve-blocked-saying-why.png differ
+diff --git a/docs/test-reports/ATM-1135/03-every-comment-resolved-approve-offered.png b/docs/test-reports/ATM-1135/03-every-comment-resolved-approve-offered.png
+new file mode 100644
+index 00000000..b1e8f49d
+Binary files /dev/null and b/docs/test-reports/ATM-1135/03-every-comment-resolved-approve-offered.png differ
+diff --git a/docs/test-reports/ATM-1135/04-approved.png b/docs/test-reports/ATM-1135/04-approved.png
+new file mode 100644
+index 00000000..136f7a3a
+Binary files /dev/null and b/docs/test-reports/ATM-1135/04-approved.png differ
+diff --git a/docs/test-reports/ATM-1135/report.md b/docs/test-reports/ATM-1135/report.md
+new file mode 100644
+index 00000000..2cf16fa7
+--- /dev/null
++++ b/docs/test-reports/ATM-1135/report.md
+@@ -0,0 +1,39 @@
++# ATM-1135: approving waits until every comment is resolved, again
++
++This checkout's atm (`target/debug/atm`, with the dashboard built into it) served a project in git through `atm _serve`,
++on a private state folder. The page ran in Chromium (Linux). Its reader was the project's git user (`atm test`), the
++reviewer of CR-1. An agent opened CR-1 for T-1's change, a one-line edit. Every step outside the page was made with
++atm's own commands.
++
++| | What was done | Result |
++|---|---|---|
++| 1 | CR-1 is waiting, with the reviewer's comment c1 open | The title row offers *Submit review*, not Approve. |
++| 2 | *Submit review* opened | Comment, Request changes, Close review and Skip task are offered. Approve is disabled, and the reason is under it: "CR-1 can't be approved while comments are open: c1". |
++| 3 | `atm review submit CR-1 --approve` | Refused with the same message: "atm: CR-1 can't be approved while comments are open: c1". |
++| 4 | The agent replies to c1 and the reviewer resolves it (`atm review reply`, `atm review resolve`) | Approve is back in the title row, enabled. |
++| 5 | Approve pressed | CR-1 is approved and T-1 is approved too (in review, `review_state` approved). Comments show 0 open and 1 resolved. |
++
++![1: A comment open: Submit review](01-a-comment-open-submit-review.png)
++![2: Approve blocked, saying why](02-approve-blocked-saying-why.png)
++![3: Every comment resolved: Approve offered](03-every-comment-resolved-approve-offered.png)
++![4: Approved](04-approved.png)
++
++## Tests
++
++- atm-review, the rules and their table:
++  - approval is refused while a top-level comment is open, and the message names the open comments;
++  - the user's top-level drafts count as open ("d1, d2");
++  - an override of who may decide doesn't override the open comments;
++  - after a round, approval is refused until each comment is resolved.
++- atm-lib:
++  - the page's `can.approve` counts the reader's top-level drafts as open ("d1 (your draft)"), while Request changes
++    stays allowed;
++  - a decision sent with drafts is refused before any draft is sent, and every draft is kept;
++  - a task's approval through its review is refused while a comment is open, and the task stays waiting.
++- CLI:
++  - `atm review submit --approve` is refused naming c1, then succeeds once c1 is resolved;
++  - the suite's review lifecycle (`tests/scripts/reviews/lifecycle.test.mjs`); the whole suite passes.
++- Dashboard:
++  - ReviewPage's component tests;
++  - e2e: Approve is disabled with its reason while comments are open, and every decision goes through *Submit
++    review*'s form (Comment with drafts, Close, a refused draft).
+diff --git a/tests/scripts/reviews/lifecycle.test.mjs b/tests/scripts/reviews/lifecycle.test.mjs
+index cd5afb2d..b19e8dbe 100644
+--- a/tests/scripts/reviews/lifecycle.test.mjs
++++ b/tests/scripts/reviews/lifecycle.test.mjs
+@@ -51,7 +51,7 @@ describe('atm review', () => {
+     }
+   });
+ 
+-  test('a task through a review: commented, sent back, a round, its comment resolved, approved', () => {
++  test('a task through a review: commented, sent back, a round, approved once its comments are resolved', () => {
+     const root = project();
+     try {
+       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'the change');
+@@ -139,7 +139,10 @@ describe('atm review', () => {
+       const between = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
+       assert.match(between, /-TWO\n\+two, again/);
+ 
+-      // The agent may not resolve the reviewer's comment, nor decide; the reviewer resolves it, and approves
++      // Approving names what is still open (ATM-1135); the agent may not resolve the reviewer's comment, nor decide
++      const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
++      assert.equal(refused.code, 1);
++      assert.match(refused.stderr, /comments are open: c1/);
+       assert.notEqual(atm(['review', 'resolve', 'CR-1', 'c1'], root, AGENT).code, 0);
+       assert.notEqual(atm(['review', 'submit', 'CR-1', '--approve'], root, AGENT).code, 0);
+       ok(['review', 'resolve', 'CR-1', 'c1'], root, HAKAN);

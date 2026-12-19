@@ -22167,7 +22167,7 @@
       "description": "ATM-1111 let a reviewer approve with comments still open (they stay open, as notes). Hakan wants that back as it was before: **an approval needs every top-level comment resolved**.\n\n## Change\n- `crates/atm-review/src/rules.rs` and `rules/table.rs`: `Verdict::Approve` refused while a top-level comment is open, naming the open ones; `check_submit` counts the drafts sent with the decision as open (the `also_open` ATM-1111 removed, ATM-612). An override (`overriding`) still lifts only who may decide, never this.\n- atm-lib (`reviews/commands.rs`, `review_drafts.rs`, `changes/decide`) and the CLI (`atm review submit`, `atm task review approve`): the refusal passed on, in plain words.\n- The dashboard: *Approve whole* goes from the Approve menu (`dashboard/src/lib/reviews/ReviewHeader.svelte`); Approve says what is still open when it can't be pressed.\n- `docs/agent/reviews.md`, `docs/agent/states.md`, and `docs/review-page-design.md` §2 and §4 (no *Approve whole*).\n\n## Tests\nThe ATM-1111 test that approves with a comment open (`rules/tests/deciding.rs`, `atm-cli` review tests) expects the refusal; a table case for drafts counted as open; the rule's case with an override; the dashboard's Approve menu.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/rules.rs",
@@ -22181,7 +22181,7 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:38:03Z",
+      "updated_at": "2026-12-19T07:51:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22201,7 +22201,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "bb3f9e311a3f242f24c95164cff3763df4623245",
+      "code_reviews": [
+        {
+          "id": "01a28d48-ffdc-70c4-82f9-b48b830f307a",
+          "ref": "CR-467"
+        }
+      ],
+      "review_requested_at": "2026-12-19T07:51:41Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T07:51:41Z",
+          "kind": "review",
+          "text": "CR-467: Approving needs every comment resolved again",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e96e9a07cdd",
