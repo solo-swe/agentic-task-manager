@@ -23388,7 +23388,7 @@
       "description": "[The review page design](docs/review-page-design.md) §3, §5 and §11: the files sidebar and the threads sidebar each open and close by a button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\nThe two toggles already sit in their own panels' headers (ATM-1136, CR-487 c3 and c22: Files at the right of the files sidebar's toolbar, Threads in the threads sidebar's heading): this task adds the keys, keeps the state per review, and the margin marks. A closed sidebar's toggle stays reachable (at the edge of the diffs).\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e97080c2f5c"
       ],
@@ -23396,7 +23396,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:19:50Z",
+      "updated_at": "2026-12-20T06:24:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23415,7 +23415,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "9569214aaf450d6a9d040b32be8eac4ce27943fd",
+      "code_reviews": [
+        {
+          "id": "01a2921f-d230-7225-a685-12d639e92cb3",
+          "ref": "CR-493"
+        }
+      ],
+      "review_requested_at": "2026-12-20T06:24:48Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T06:24:48Z",
+          "kind": "review",
+          "text": "CR-493: Review page: both sidebars close",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9a1a7668f4",

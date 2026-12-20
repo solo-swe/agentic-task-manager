@@ -1,0 +1,294 @@
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index d0bbaefa..91e350a9 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -10,7 +10,8 @@
+   import { fileAnnotators, type LineLinks } from './annotations';
+   import { Autosaver, type AutosaveStore } from './autosave';
+   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
+-  import { diffKey, isFindKey, type DiffKey } from './keys';
++  import { diffKey, isFindKey, sidebarKey, type DiffKey, type Sidebar } from './keys';
++  import { closedSidebars, keepClosedSidebars } from './sidebars';
+   import { openTaskLink, setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
+   import type { TaskLinks } from '../compmd';
+   import ReviewComments from './ReviewComments.svelte';
+@@ -280,9 +281,24 @@
+   );
+   const totals = $derived(fileTotals(files));
+ 
+-  /** The files and the threads shown beside the diffs (§3): their toggles are the header's */
+-  let filesOpen = $state(true);
+-  let threadsOpen = $state(true);
++  /** The files and the threads shown beside the diffs (§3), each closed by its toggle or its key (ATM-1139), kept per
++   * review for the session */
++  let closed = $state.raw<ReadonlySet<Sidebar>>(closedSidebars(untrack(() => review.id)));
++  let closedFor = untrack(() => review.id);
++  $effect.pre(() => {
++    const id = review.id;
++    if (id === closedFor) return;
++    closedFor = id;
++    closed = closedSidebars(id);
++  });
++  const filesOpen = $derived(!closed.has('files'));
++  const threadsOpen = $derived(!closed.has('threads'));
++  function showSidebar(sidebar: Sidebar, open = closed.has(sidebar)) {
++    const rest = [...closed].filter((s) => s !== sidebar);
++    const next: ReadonlySet<Sidebar> = new Set(open ? rest : [...rest, sidebar]);
++    closed = next;
++    keepClosedSidebars(review.id, next);
++  }
+ 
+   /** A card in the diffs, and how far its top is below the pane's */
+   type Place = { path: string; top: number };
+@@ -663,6 +679,12 @@
+       closeFind();
+       return;
+     }
++    const sidebar = sidebarKey(e);
++    if (sidebar) {
++      e.preventDefault();
++      showSidebar(sidebar);
++      return;
++    }
+     const key = diffKey(e);
+     if (!key) return;
+     e.preventDefault();
+@@ -733,14 +755,14 @@
+   });
+   /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
+   function showWhere(chain: PlacedChain) {
+-    threadsOpen = true;
++    showSidebar('threads', true);
+     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
+   }
+   /** Which threads the sidebar shows collapsed (ATM-1137): this review's, kept while the page stays open */
+   const threadFolds = $derived(foldsFor(review.reference));
+   /** A thread's mark in the document clicked (§5): the sidebar opened, the thread listed, opened and scrolled to */
+   async function openThread(chain: Chain, focus = true) {
+-    threadsOpen = true;
++    showSidebar('threads', true);
+     if (filter === 'open' && !isOpen(chain)) filter = 'all';
+     threadFolds.open(chain);
+     await tick();
+@@ -787,7 +809,7 @@
+       aria-pressed={filesOpen}
+       aria-label={filesOpen ? 'Hide the files' : 'Files'}
+       title={filesOpen ? 'Hide the files' : 'Show the files'}
+-      onclick={() => (filesOpen = !filesOpen)}
++      onclick={() => showSidebar('files')}
+       ><Icon name="panel-left" size={15} />{#if !filesOpen}&nbsp;Files{/if}</button
+     >
+   {/snippet}
+@@ -799,7 +821,7 @@
+       aria-pressed={threadsOpen}
+       aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
+       title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
+-      onclick={() => (threadsOpen = !threadsOpen)}
++      onclick={() => showSidebar('threads')}
+       ><Icon name="panel-right" size={15} /> Threads<span class="review-count">{chainCounts.all}</span
+       >{#if freshComments}<span class="review-new" data-new="comments" title="Came while you had the review open"
+           >{freshComments} new</span
+diff --git a/dashboard/src/lib/reviews/keys.ts b/dashboard/src/lib/reviews/keys.ts
+index aa78e151..e78b26c3 100644
+--- a/dashboard/src/lib/reviews/keys.ts
++++ b/dashboard/src/lib/reviews/keys.ts
+@@ -25,6 +25,18 @@ export function diffKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | '
+   return Object.hasOwn(DIFF_KEYS, e.key) ? DIFF_KEYS[e.key] : null;
+ }
+ 
++/** A panel beside the diffs, each opened and closed by its toggle and its key (ATM-1139) */
++export type Sidebar = 'files' | 'threads';
++
++/** ⌘B (Ctrl+B) the files sidebar, ⌘⌥B (Ctrl+Alt+B) the threads sidebar, opened or closed (§11). By the key's place,
++ * not its character: with ⌥ on a Mac, B types ∫ */
++export function sidebarKey(
++  e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
++): Sidebar | null {
++  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyB') return null;
++  return e.altKey ? 'threads' : 'files';
++}
++
+ /** ⌘F, or Ctrl+F: the diffs' own find, taken before the browser's and the menu's (ATM-1024) */
+ export function isFindKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): boolean {
+   return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+diff --git a/dashboard/src/lib/reviews/sidebars.ts b/dashboard/src/lib/reviews/sidebars.ts
+new file mode 100644
+index 00000000..72abb5e5
+--- /dev/null
++++ b/dashboard/src/lib/reviews/sidebars.ts
+@@ -0,0 +1,26 @@
++// The sidebars a review's page has closed (ATM-1139), kept per review for the session, as the file tree's folds are:
++// a review opened again in this tab shows them as it was left; another review, both open.
++import type { Sidebar } from './keys';
++
++const SIDEBARS_KEY = 'atm-review-sidebars:';
++const SIDEBARS: readonly Sidebar[] = ['files', 'threads'];
++
++/** The sidebars closed on review `reviewId`'s page: none if none were kept, or what was kept isn't ours */
++export function closedSidebars(reviewId: string): ReadonlySet<Sidebar> {
++  let kept: unknown = null;
++  try {
++    kept = JSON.parse(sessionStorage.getItem(SIDEBARS_KEY + reviewId) ?? 'null');
++  } catch {
++    // no storage (a private window), or not JSON: both open
++  }
++  return new Set(Array.isArray(kept) ? SIDEBARS.filter((s) => kept.includes(s)) : []);
++}
++
++/** Keep `closed` as review `reviewId`'s closed sidebars; without storage, the page alone keeps them */
++export function keepClosedSidebars(reviewId: string, closed: ReadonlySet<Sidebar>) {
++  try {
++    sessionStorage.setItem(SIDEBARS_KEY + reviewId, JSON.stringify([...closed]));
++  } catch {
++    // kept for the page only
++  }
++}
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 79f45acd..0ddc2ef6 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -1761,6 +1761,15 @@ test.describe('a review’s page', () => {
+     await page.locator('#review-threads-toggle').click();
+     await expect(page.locator('#review-threads')).toBeVisible();
+     await expect(page.locator('.review-threads-head #review-threads-toggle')).toBeVisible();
++    // ATM-1139: the keys, Ctrl+B the files, Ctrl+Alt+B the threads; what is closed is kept for the review on a reload
++    await page.keyboard.press('Control+Alt+KeyB');
++    await expect(page.locator('#review-threads')).toBeHidden();
++    await page.keyboard.press('Control+KeyB');
++    await expect(page.locator('.review-files')).toBeVisible();
++    await page.reload();
++    await expect(page.locator('.review-files')).toBeVisible();
++    await expect(page.locator('#review-threads')).toBeHidden();
++    await expect(page.locator('.review-tools #review-threads-toggle')).toBeVisible();
+   });
+ 
+   test('Diffs: the files as a tree beside their cards, each diff’s sides read at their revisions', async ({
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index 888e83b1..2b40cbf9 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -155,6 +155,7 @@ const card = (container: HTMLElement, path: string) =>
+ 
+ beforeEach(() => {
+   localStorage.clear();
++  sessionStorage.clear();
+   vi.spyOn(console, 'error').mockImplementation(() => {});
+   loadCompmd.mockRejectedValue(new Error('no CompMD in these tests'));
+   Element.prototype.scrollIntoView = vi.fn();
+@@ -239,6 +240,27 @@ describe('ReviewPage: the top bar', () => {
+     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
+   });
+ 
++  // ATM-1139: ⌘B the files, ⌘⌥B the threads; what is closed is kept for the review, not for another
++  it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
++    const first = show();
++    const shown = (c: HTMLElement) => [
++      !c.querySelector('.review-pane')?.hasAttribute('hidden'),
++      !c.querySelector('#review-threads')?.hasAttribute('hidden'),
++    ];
++    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', metaKey: true });
++    expect(shown(first.container)).toEqual([false, true]);
++    await fireEvent.keyDown(window, { key: '∫', code: 'KeyB', metaKey: true, altKey: true });
++    expect(shown(first.container)).toEqual([false, false]);
++    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
++    expect(shown(first.container)).toEqual([true, false]);
++    first.unmount();
++    expect(shown(show().container)).toEqual([true, false]);
++    document.body.innerHTML = '';
++    const other = data();
++    other.review = { ...other.review, id: 'r-other' };
++    expect(shown(show(other).container)).toEqual([true, true]);
++  });
++
+   // CR-487 c3, c22: each toggle in its own panel's header while it is open, at the diffs' header's edge once closed
+   it('the files and the threads close by the toggles in their headers, and open again from the diffs’ header', async () => {
+     const { container } = show();
+diff --git a/dashboard/tests/unit/review-keys.test.ts b/dashboard/tests/unit/review-keys.test.ts
+index 956d5461..68c541c6 100644
+--- a/dashboard/tests/unit/review-keys.test.ts
++++ b/dashboard/tests/unit/review-keys.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { diffKey, isFindKey } from '../../src/lib/reviews/keys';
++import { diffKey, isFindKey, sidebarKey } from '../../src/lib/reviews/keys';
+ 
+ // A review page's keys on its Diffs tab (lib/reviews/keys.ts): which key does what, and when a key is the page's at all
+ 
+@@ -50,6 +50,29 @@ describe('a key on the Diffs tab', () => {
+   });
+ });
+ 
++describe('the sidebars’ keys (ATM-1139)', () => {
++  const sidebar = (code: string, more: Partial<Parameters<typeof sidebarKey>[0]> = {}) =>
++    sidebarKey({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });
++
++  it.each([
++    ['⌘B', { metaKey: true }, 'files'],
++    ['Ctrl+B', { ctrlKey: true }, 'files'],
++    ['⌘⌥B (typing ∫ on a Mac)', { metaKey: true, altKey: true }, 'threads'],
++    ['Ctrl+Alt+B', { ctrlKey: true, altKey: true }, 'threads'],
++  ] as const)('%s is the %s sidebar', (_, more, which) => {
++    expect(sidebar('KeyB', more)).toBe(which);
++  });
++
++  it.each([
++    ['B alone', 'KeyB', {}],
++    ['⌥B alone', 'KeyB', { altKey: true }],
++    ['⌘⇧B', 'KeyB', { metaKey: true, shiftKey: true }],
++    ['⌘N', 'KeyN', { metaKey: true }],
++  ] as const)('%s is neither', (_, code, more) => {
++    expect(sidebar(code, more)).toBeNull();
++  });
++});
++
+ describe('the diffs’ find key', () => {
+   const find = (key: string, more: Partial<Parameters<typeof isFindKey>[0]> = {}) =>
+     isFindKey({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });
+diff --git a/dashboard/tests/unit/sidebars.test.ts b/dashboard/tests/unit/sidebars.test.ts
+new file mode 100644
+index 00000000..76204e18
+--- /dev/null
++++ b/dashboard/tests/unit/sidebars.test.ts
+@@ -0,0 +1,42 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { closedSidebars, keepClosedSidebars } from '../../src/lib/reviews/sidebars';
++
++// The sidebars a review's page closed (lib/reviews/sidebars.ts, ATM-1139): kept per review for the session
++
++beforeEach(() => sessionStorage.clear());
++afterEach(() => vi.restoreAllMocks());
++
++describe('a review’s closed sidebars', () => {
++  it('none kept: both open', () => {
++    expect([...closedSidebars('r1')]).toEqual([]);
++  });
++
++  it.each([[[]], [['files']], [['threads']], [['files', 'threads']]] as const)(
++    'kept as %o, read back so, for that review only',
++    (closed) => {
++      keepClosedSidebars('r1', new Set(closed));
++      expect([...closedSidebars('r1')]).toEqual(closed);
++      expect([...closedSidebars('r2')]).toEqual([]);
++    },
++  );
++
++  it.each([
++    ['not JSON', '{'],
++    ['not a list', '{"files":true}'],
++    ['names of no sidebar', '["files","tree",3]'],
++  ])('what isn’t ours (%s) reads as what of it names a sidebar', (_, kept) => {
++    sessionStorage.setItem('atm-review-sidebars:r1', kept);
++    expect([...closedSidebars('r1')]).toEqual(kept.startsWith('[') ? ['files'] : []);
++  });
++
++  it('without storage, nothing is kept and both read open', () => {
++    vi.spyOn(sessionStorage, 'setItem').mockImplementation(() => {
++      throw new Error('private window');
++    });
++    vi.spyOn(sessionStorage, 'getItem').mockImplementation(() => {
++      throw new Error('private window');
++    });
++    expect(() => keepClosedSidebars('r1', new Set(['files']))).not.toThrow();
++    expect([...closedSidebars('r1')]).toEqual([]);
++  });
++});
