@@ -4,20 +4,17 @@
   import { isDiffMode, type DiffMode } from './diff';
   import './review-buttons.css';
 
-  // The document bar's Layout menu (the review page design §3, ATM-1138): how the diffs are laid out (Split, Unified,
-  // Final) and how their lines are drawn (wrapped; this review's colored apart from the range's others, ATM-1129). Its
-  // button says the layout it has. The page keeps them all.
+  // The toolbar's Layout combo (ATM-1138): how the diffs are laid out, Split, Unified or Final, and, where the page has
+  // them, Annotations on the line under the pointer (ATM-1133). Its button says the layout it has; the page keeps both.
   let {
     mode = $bindable(),
-    wrap = $bindable(),
-    color = $bindable(),
-    colorable,
+    annotating = $bindable(),
+    annotatable,
   }: {
     mode: DiffMode;
-    wrap: boolean;
-    color: boolean;
-    /** Whether the range has other tasks' lines to color apart: only then is the choice offered */
-    colorable: boolean;
+    annotating: boolean;
+    /** Whether the page can say what is behind a line: only then is Annotations offered */
+    annotatable: boolean;
   } = $props();
 
   const LAYOUTS: readonly { mode: DiffMode; name: string; note: string }[] = [
@@ -32,19 +29,6 @@
   }
 </script>
 
-{#snippet option(id: string, name: string, note: string, checked: boolean, onchange: () => void)}
-  <DropdownMenu.CheckboxItem {checked} closeOnSelect={false} onCheckedChange={onchange}>
-    {#snippet child({ props, checked: on })}
-      <div {...props} class="review-menu-item" {id} data-option={id}>
-        <span class="review-menu-check"
-          >{#if on}<Icon name="check" size={13} />{/if}</span
-        >
-        <span class="review-menu-text"><span>{name}</span><span class="review-menu-note">{note}</span></span>
-      </div>
-    {/snippet}
-  </DropdownMenu.CheckboxItem>
-{/snippet}
-
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
@@ -52,8 +36,8 @@
         {...props}
         class="layout-trigger"
         id="review-layout"
-        aria-label="Layout: {shown}; choose another, or how lines are drawn"
-        title="How the diffs are laid out, and how their lines are drawn"
+        aria-label="Layout: {shown}; choose another{annotatable ? ', or Annotations' : ''}"
+        title={annotatable ? 'How the diffs are laid out, and Annotations' : 'How the diffs are laid out'}
         ><span class="layout-name">Layout:</span> {shown}<Icon name="chevron-down" size={13} /></button
       >
     {/snippet}
@@ -65,7 +49,7 @@
           <div {...props} class="review-menu layout-menu" id="review-layout-menu">
             <DropdownMenu.RadioGroup value={mode} onValueChange={choose} aria-label="Layout">
               {#each LAYOUTS as layout (layout.mode)}
-                <DropdownMenu.RadioItem value={layout.mode} closeOnSelect={false}>
+                <DropdownMenu.RadioItem value={layout.mode}>
                   {#snippet child({ props: itemProps, checked })}
                     <div {...itemProps} class="review-menu-item" data-layout={layout.mode}>
                       <span class="review-menu-check"
@@ -79,20 +63,26 @@
                 </DropdownMenu.RadioItem>
               {/each}
             </DropdownMenu.RadioGroup>
-            <DropdownMenu.Separator class="layout-separator" />
-            {@render option('review-wrap', 'Wrap long lines', 'In Split too, its two sides kept level', wrap, () => {
-              wrap = !wrap;
-            })}
-            {#if colorable}
-              {@render option(
-                'review-color',
-                'Color this review’s lines',
-                'Other tasks’ changes in the range in gray',
-                color,
-                () => {
-                  color = !color;
-                },
-              )}
+            {#if annotatable}
+              <DropdownMenu.Separator class="layout-separator" />
+              <DropdownMenu.CheckboxItem
+                checked={annotating}
+                closeOnSelect={false}
+                onCheckedChange={() => (annotating = !annotating)}
+              >
+                {#snippet child({ props: itemProps, checked })}
+                  <div {...itemProps} class="review-menu-item" id="review-annotate">
+                    <span class="review-menu-check"
+                      >{#if checked}<Icon name="check" size={13} />{/if}</span
+                    >
+                    <span class="review-menu-text"
+                      ><span>Annotations</span><span class="review-menu-note"
+                        >The tasks, reviews and comments behind the line under the pointer</span
+                      ></span
+                    >
+                  </div>
+                {/snippet}
+              </DropdownMenu.CheckboxItem>
             {/if}
           </div>
         </div>
@@ -125,6 +115,7 @@
   }
   :global(.layout-menu) {
     min-width: 260px;
+    max-width: 320px;
   }
   :global(.layout-separator) {
     height: 1px;

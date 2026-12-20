@@ -5,12 +5,12 @@ import LayoutMenu from '../../src/lib/reviews/LayoutMenu.svelte';
 import type { DiffMode } from '../../src/lib/reviews/diff';
 import { reactive } from './runes.svelte';
 
-// The document bar's Layout menu (lib/reviews/LayoutMenu.svelte, ATM-1138): its button names the layout; the menu
-// picks one, and turns Wrap long lines and, where the range has others' lines, Color this review's lines on and off
+// The toolbar's Layout combo (lib/reviews/LayoutMenu.svelte, ATM-1138): its button names the layout; the menu picks
+// one, and turns Annotations on and off where the page has them
 
-function show(colorable: boolean, mode: DiffMode = 'split') {
+function show(annotatable: boolean, mode: DiffMode = 'split') {
   // State, as the page's bound values are: what the menu writes is read back
-  const props = reactive({ mode, wrap: false, color: false, colorable });
+  const props = reactive({ mode, annotating: false, annotatable });
   const result = render(LayoutMenu, { props });
   return { ...result, props };
 }
@@ -40,25 +40,19 @@ describe('LayoutMenu', () => {
     expect(trigger().textContent).toContain('Final');
   });
 
-  it('Wrap long lines and Color this review’s lines turn on and off; Color only where the range has others’ lines', async () => {
+  it('Annotations turns on and off, the menu staying open; offered only where the page has them', async () => {
     const { props, unmount } = show(true);
     await open();
-    const wrap = () => document.getElementById('review-wrap') as HTMLElement;
-    const color = () => document.getElementById('review-color') as HTMLElement;
-    expect(wrap()).toHaveAttribute('aria-checked', 'false');
-    await fireEvent.click(wrap());
+    const annotate = () => document.getElementById('review-annotate') as HTMLElement;
+    expect(annotate()).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(annotate());
     flushSync();
-    expect(props.wrap).toBe(true);
-    await open();
-    await fireEvent.click(color());
-    flushSync();
-    expect(props.color).toBe(true);
-    await open();
-    expect(color()).toHaveAttribute('aria-checked', 'true');
+    expect(props.annotating).toBe(true);
+    expect(annotate()).toHaveAttribute('aria-checked', 'true');
     unmount();
     show(false);
     await open();
-    expect(document.getElementById('review-wrap')).not.toBeNull();
-    expect(document.getElementById('review-color')).toBeNull();
+    expect(document.querySelector('#review-layout-menu [data-layout]')).not.toBeNull();
+    expect(document.getElementById('review-annotate')).toBeNull();
   });
 });

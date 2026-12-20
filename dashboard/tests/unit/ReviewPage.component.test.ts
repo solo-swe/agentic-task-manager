@@ -354,11 +354,10 @@ describe('ReviewPage: Diffs', () => {
       item.hasAttribute('data-disabled'),
     ]);
 
-  // ATM-1138: the document bar's Layout menu, opened once, kept open as its items are picked
+  // ATM-1138: the toolbar's Layout combo, opened once, kept open as Annotations is picked
   const layout = async () => {
     const trigger = document.getElementById('review-layout') as HTMLButtonElement;
-    if (trigger.dataset.state === 'open') return;
-    await fireEvent.click(trigger);
+    if (trigger.dataset.state !== 'open') await fireEvent.click(trigger);
     await settled();
   };
   const pickLayout = async (name: 'Split' | 'Unified' | 'Final') => {
@@ -367,20 +366,24 @@ describe('ReviewPage: Diffs', () => {
     await fireEvent.click(item as HTMLElement);
     await settled();
   };
+  const annotate = async () => {
+    await layout();
+    return document.getElementById('review-annotate');
+  };
 
   // ATM-1133: Annotations, off by default, kept with the layout; a commit round's files read at the round's commit
   it('Annotations: offered with a host, off by default; on, a line under the pointer is asked of at its round’s commit', async () => {
     const commits = data();
     commits.rounds = commits.rounds.map((r) => ({ ...r, kind: { kind: 'range', base: 'base1', head: 'head2' } }));
-    expect(show(commits).container.querySelector('#review-annotate')).toBeNull();
+    show(commits);
+    expect(await annotate()).toBeNull();
     document.body.innerHTML = '';
     const annotations = { load: vi.fn(async () => null), open: vi.fn() };
     const { container } = show(commits, { annotations });
-    const toggle = container.querySelector('#review-annotate') as HTMLButtonElement;
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(await annotate()).toHaveAttribute('aria-checked', 'false');
     expect(container.querySelector('.diff-code.annotating')).toBeNull();
-    await fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click((await annotate()) as HTMLElement);
+    expect(await annotate()).toHaveAttribute('aria-checked', 'true');
     expect(JSON.parse(localStorage.getItem('atm-review-layout') ?? '{}')).toMatchObject({ annotate: true });
     const run = (await vi.waitFor(() => {
       const found = card(container, 'src/a.rs').querySelector('.diff-new .diff-code.annotating');
@@ -392,7 +395,7 @@ describe('ReviewPage: Diffs', () => {
     // A files round's side is a tree, no commit: not annotated
     document.body.innerHTML = '';
     const trees = show(data(), { annotations });
-    expect(trees.container.querySelector('#review-annotate')).toHaveAttribute('aria-pressed', 'true');
+    expect(await annotate()).toHaveAttribute('aria-checked', 'true');
     expect(trees.container.querySelector('.diff-code.annotating')).toBeNull();
   });
 
@@ -774,24 +777,23 @@ describe('ReviewPage: Diffs', () => {
     localStorage.removeItem('atm-review-layout');
     const { container, unmount } = await diffs(data({}, { files: [file('src/a.rs')] }));
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
-    const wrap = async () => {
-      await layout();
-      return document.getElementById('review-wrap') as HTMLElement;
-    };
+    const wrap = () => screen.getByRole('button', { name: 'Wrap' });
     await pickLayout('Unified');
-    expect(await wrap()).toHaveAttribute('aria-checked', 'false');
-    await fireEvent.click(await wrap());
-    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+    expect(wrap()).toBeEnabled();
+    expect(wrap()).toHaveAttribute('aria-pressed', 'false');
+    await fireEvent.click(wrap());
+    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
     await vi.waitFor(() => expect(container.querySelector('.diff-code.wrap')).not.toBeNull());
     // Split: still wrapped, both sides
     await pickLayout('Split');
-    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+    expect(wrap()).toBeEnabled();
+    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
     await vi.waitFor(() => expect(container.querySelectorAll('.diff-old .diff-code.wrap').length).toBeGreaterThan(0));
     expect(container.querySelectorAll('.diff-new .diff-code.wrap').length).toBeGreaterThan(0);
     await pickLayout('Unified');
     unmount();
     await diffs(data({}, { files: [file('src/a.rs')] }));
-    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /^Layout: Unified/ })).toBeInTheDocument();
   });
 
