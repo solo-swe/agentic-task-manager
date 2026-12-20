@@ -10620,7 +10620,7 @@
       "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review reloading. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n[The analysis](docs/code-reviews-analysis.md) §3.3 and §3.10 found the causes. Narrowed on 2026-12-19 (Hakan) to the page's part:\n- **Where a draft is kept and placed is ATM-1130's:** a draft is a comment in the review in the `Draft` state ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §3), placed by its line's blame origin (§4.4) as every comment is, so a new round moves it with its line. The drafts kept beside the review go there.\n- **Here:** a draft is resumed after every re-creation of its box, not once per file (`resumed === path`), and is never addressed by `picked = { block, from, to }`, indices into the diff's current blocks.\n- **Others' updates are held** behind the toast (ATM-1140), so a draft is never touched by them; Show merges them by ID and leaves the draft, its text and caret alone.\n- Built after ATM-745's review-page split, on ATM-1114's suite, whose typing-while-updating cases it makes pass.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page and ATM-1114's Playwright cases.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03",
         "01a2874d-99ae-7091-aebf-8b093fa4eba3",
@@ -10629,7 +10629,7 @@
       ],
       "files": [],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-20T07:16:26Z",
+      "updated_at": "2026-12-20T07:19:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -10648,7 +10648,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "a7d45fe58408808830bc85032058101832db5eb2",
+      "code_reviews": [
+        {
+          "id": "01a29251-75ea-7015-a5db-c1dde52dda72",
+          "ref": "CR-496"
+        }
+      ],
+      "review_requested_at": "2026-12-20T07:19:01Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T07:19:01Z",
+          "kind": "review",
+          "text": "CR-496: A draft comment survives every update to the review page",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a269c5-6c8d-76d9-bdb1-227d3fe946cc",
