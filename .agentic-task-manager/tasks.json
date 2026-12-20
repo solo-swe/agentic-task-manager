@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1151,
+    "next_number": 1155,
     "review": "async"
   },
   "tasks": [
@@ -24261,6 +24261,145 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a29284-c566-775c-95bd-22ea25615f37",
+      "name": "Sidebar: separate grouping settings for Pinned and Open tabs",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "ux"
+      ],
+      "description": "The sidebar's tab layout (`sidebarTabLayout` in `dashboard/src/lib/prefs.ts`: `titled`, each tab named with its project, or `grouped`, under a header per project; ATM-1091) is one setting for both the **Pinned** and the **Open** tabs. Split it in two, so a user can, say, group pinned tabs by project and leave open tabs ungrouped.\n\n## Change\n- Two preferences, one per section. The current value carries over to both, so nobody's layout changes on update.\n- The settings that offer the layout today offer it per section.\n- `shell/Sidebar.svelte` lays out each section by its own setting.\n\n## Tests\nUnit tests for the preferences (the old value read into both), a component test for each combination, and the sidebar specs in e2e.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/prefs.ts",
+        "dashboard/src/lib/shell/Sidebar.svelte"
+      ],
+      "created_at": "2026-12-20T08:15:04Z",
+      "updated_at": "2026-12-20T08:15:08Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:15:04Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1151,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-67"
+      ]
+    },
+    {
+      "id": "01a29284-c566-775c-95bd-22ebda83e408",
+      "name": "Sidebar: a pin button on each tab, shown on hover",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "ux"
+      ],
+      "description": "Each tab in the sidebar shows a pin button when hovered (and on keyboard focus), as the frozen toggle shows today. Clicking it does what the tab menu's **Pin** / **Unpin** item does (`lib/tab-actions.ts`, `lib/context-menus.ts`): an open tab is pinned, a pinned one unpinned. Its icon and tooltip say which.\n\n## Change\n- The button in `shell/Sidebar.svelte`, beside the frozen toggle, calling the same action as the menu item.\n- An accessible name (\"Pin tab\" / \"Unpin tab\"), reachable by keyboard.\n\n## Tests\nA component test (hover shows it, a click pins and unpins), and an e2e spec in the sidebar's specs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/lib/tab-actions.ts"
+      ],
+      "created_at": "2026-12-20T08:15:04Z",
+      "updated_at": "2026-12-20T08:15:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:15:04Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1152,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-66"
+      ]
+    },
+    {
+      "id": "01a29284-c566-775c-95bd-22ec5b05bfb1",
+      "name": "Frozen tabs behind a setting, off by default",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "ux"
+      ],
+      "description": "Frozen tabs (ATM-890: `lib/frozen.ts`, the frozen toggle on a tab, `frozenTabs` in `lib/prefs.ts`) become a feature the user turns on in Settings, **off by default**.\n\n## Change\n- A preference, off by default, with its switch in Settings.\n- Off: no frozen toggle on tabs, no freeze item in the tab menu, and every tab live. Tabs frozen before are shown live, but `frozenTabs` keeps them, so turning it back on freezes them again.\n- On: as today.\n\n## Tests\nUnit tests for the preference and for `frozen.ts` with it off. Component tests for the toggle and the menu item, on and off. The frozen-tab e2e specs turn the setting on first.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/prefs.ts",
+        "dashboard/src/lib/frozen.ts",
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/lib/context-menus.ts"
+      ],
+      "created_at": "2026-12-20T08:15:04Z",
+      "updated_at": "2026-12-20T08:15:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:15:04Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1153,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-65"
+      ]
+    },
+    {
+      "id": "01a29284-c566-775c-95bd-22edd4dbd6cb",
+      "name": "Research and design: atm and terminal multiplexers",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "analysis"
+      ],
+      "description": "Research how atm could work with terminal multiplexers (tmux, and newer ones such as Herdr and Rex), then write a design doc in `docs/` for review with the user.\n\n## Research\n- What each multiplexer offers to integrate with: its CLI, control mode, sockets or plugin API, and how a session, window or pane is named and found.\n- How other tools tie a project to its terminals.\n- What works on macOS, Linux and Windows.\n\n## Design: the range of options, simplest first\n- A button on a project's sidebar tab that jumps to (or opens) the project's terminal session.\n- Showing which agents run in which panes.\n- The project's terminals as tabs inside atm.\n\nFor each option: what it takes, the security side (atm starting or attaching to processes is a new entry point: `docs/security-architecture.md`), and a recommendation.\n\n## Output\nThe design doc, reviewed with the user before any implementation task is made.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/terminal-multiplexers-design.md"
+      ],
+      "created_at": "2026-12-20T08:15:04Z",
+      "updated_at": "2026-12-20T08:15:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1154,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-64"
+      ]
     }
   ]
 }
