@@ -23808,14 +23808,14 @@
       "description": "A top-level `atm status` command: what a person or an agent needs to see first, short. Hakan's request.\n\n## It shows, in order\n1. **The active sprint**, if any: its name, goal and due date; or that none is active.\n2. **The project's progress:** *x of y tasks done* (skipped ones counted apart).\n3. **The sprint's progress**, if one is active: *x of y done*, with how many are to do, in progress, in review and blocked.\n4. **The tasks in progress** (who has each), **in review** (its review, and whom it waits on) and **blocked** (on whom, its first question).\n\nEach list says *none* when empty. `--json` gives the same.\n\n## Today\n`atm project status` comes close but lists neither the tasks in progress nor those in review, leads with every task waiting on dependencies, and has the overall counts at its end. Decide in the task whether `atm status` is its own view of the same data (`atm project status` staying the long report) or `atm project status` changes to this; either way the two share one source in atm-lib, unit-tested, and `docs/agent/commands.md` says which to use when.\n\n## Tests\natm-lib's unit tests for each part (no sprint, an empty sprint, each list empty and full); the CLI's on a `WorkingFolder`; a scenario in `tests/scripts/scenarios/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/cli.rs",
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-19T07:37:52Z",
-      "updated_at": "2026-12-20T08:21:55Z",
+      "updated_at": "2026-12-20T08:26:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1145,
@@ -23840,15 +23840,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:10:47Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T08:10:47Z",
           "kind": "review",
           "text": "CR-500: atm status: where the project stands, at a glance",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T08:26:07Z",
+          "kind": "note",
+          "text": "Approved: in CR-500 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T08:26:23Z",
+          "kind": "outcome",
+          "text": "atm status shows the active sprint, the progress, and what is in progress, in review and blocked, each fact labeled (CR-500 approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T08:10:47Z",
+          "to": "2026-12-20T08:26:07Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T08:26:23Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d6b-37d1-7101-a6d0-84ee94da145c",
@@ -24280,9 +24304,9 @@
         "dashboard/src/lib/shell/Sidebar.svelte"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:19:26Z",
+      "updated_at": "2026-12-20T08:26:23Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -24311,15 +24335,22 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:19:26Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T08:19:26Z",
           "kind": "review",
           "text": "CR-501: Pinned and Open tabs each have their own grouping setting",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T08:26:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-501 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-20T08:26:23Z"
     },
     {
       "id": "01a29284-c566-775c-95bd-22ebda83e408",
@@ -24391,7 +24422,7 @@
       "description": "Frozen tabs (ATM-890: `lib/frozen.ts`, the frozen toggle on a tab, `frozenTabs` in `lib/prefs.ts`) become a feature the user turns on in Settings, **off by default**.\n\n## Change\n- A preference, off by default, with its switch in Settings.\n- Off: no frozen toggle on tabs, no freeze item in the tab menu, and every tab live. Tabs frozen before are shown live, but `frozenTabs` keeps them, so turning it back on freezes them again.\n- On: as today.\n\n## Tests\nUnit tests for the preference and for `frozen.ts` with it off. Component tests for the toggle and the menu item, on and off. The frozen-tab e2e specs turn the setting on first.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/prefs.ts",
@@ -24400,7 +24431,7 @@
         "dashboard/src/lib/context-menus.ts"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:15:09Z",
+      "updated_at": "2026-12-20T08:24:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24416,7 +24447,13 @@
       ],
       "from": [
         "IN-65"
-      ]
+      ],
+      "started_at": "2026-12-20T08:24:35Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29284-c566-775c-95bd-22edd4dbd6cb",
