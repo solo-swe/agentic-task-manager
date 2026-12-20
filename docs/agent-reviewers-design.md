@@ -58,6 +58,11 @@ component says what kind of work a task is. It can be added the way the review m
 
 ## 4. How it runs
 
+For the user it is that simple (CR-511 c3): they tell an agent "watch the CRs and review", or run
+`/atm-review-task`, and it does. What this section adds is what makes those words work: today an agent told that has
+nothing to watch, so it would poll `atm review list`; nothing tells it how to review, what to leave alone or when to
+stop; and nothing but its prompt keeps it from approving. Below: the watch, the skill and atm's rule.
+
 - **A standing reviewer** (CR-511 c1): the user starts an agent and asks it to review, and it goes on by itself, with
   no CR given one at a time. Today's watch can't do this: it tells an agent only about its own work. So a reviewer gets
   a watch of its own, `atm review watch --reviewing --json --once`. It ends with each review waiting on a reviewer it
@@ -91,7 +96,8 @@ component says what kind of work a task is. It can be added the way the review m
 - **Q1.** Are the four levels in §3 right, or are `comment` and `request_changes` enough for now (no agent
   approvals)? *Proposed: build all four; `approve` with `person: required` is the useful step.*
 - **Q2.** With `person: required`, should the agent's verdict be required **before** the person's (an agent pass
-  first), or only optional help? *Proposed: optional; a project can make it a step with a review mode later.*
+  first), or only optional help? *Decided (CR-511 c6): optional; a project can make it a step with a review mode
+  later.*
 - **Q3.** Should a sprint-level `agent_review` come now? *Proposed: no (§3).*
 - **Q4.** Should a loop review others' tasks (`--review`), or only a session the user starts? *Proposed: both: the
   skill first, the loop flag after.*
