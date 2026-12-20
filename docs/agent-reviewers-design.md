@@ -58,10 +58,17 @@ component says what kind of work a task is. It can be added the way the review m
 
 ## 4. How it runs
 
-- **A reviewer's skill**, `atm-review-task`, takes a task in review, reads its review (`atm review show`, `atm review
-  comments`), and answers by the rule: comments, then a decision if one is allowed. The user starts it, or a loop
-  started with `--review` runs it between tasks on the reviews waiting for one. It never reviews its own session's
-  work. The working agent's watch tells it of the comments, as it does for a person's.
+- **A standing reviewer** (CR-511 c1): the user starts an agent and asks it to review, and it goes on by itself, with
+  no CR given one at a time. Today's watch can't do this: it tells an agent only about its own work. So a reviewer gets
+  a watch of its own, `atm review watch --reviewing --json --once`. It ends with each review waiting on a reviewer it
+  may answer (opened, a new round, a worker's reply in a chain it started). It never names one whose worker or author
+  is that agent, or one where `agent_review` is `off`. It starts where its last watch stopped, as the worker's does.
+- **A reviewer's skill**, `atm-review-task`, runs that watch in the background. When the watch ends, the skill reviews
+  each review it names: it reads the review (`atm review show`, `atm review comments`) and answers by the rule
+  (comments, then a decision if one is allowed). Then it starts the watch again, as the loop does with its own. Given
+  a CR (`/atm-review-task CR-7`), it reviews that one and stops. A loop started with `--review` does the same between
+  its tasks. It never reviews its own session's work. The worker's watch tells the worker of the reviewer's comments,
+  as it does for a person's.
 - **atm enforces the rule**, not the skill. `atm review submit` from an agent checks `agent_review` and `person`
   before it writes anything, and refuses with the rule's words otherwise. So the skill may pre-approve `atm review
   submit` for agent reviewers once the rule exists: atm's refusal, not the permission prompt, is the guard.
@@ -95,6 +102,7 @@ component says what kind of work a task is. It can be added the way the review m
    by the rule, and a person-only change of the setting.
 2. The agent verdict: recorded on the review, shown on the page, the list, `atm review show` and the task's note,
    and waiting on a person when required.
-3. The `atm-review-task` skill, its docs in `docs/agent/reviews.md`, and the agent sandbox run with an injection case.
-4. The loop's `--review`.
-5. The security document: I23 restated, and the accepted risk of `person: none`.
+3. The reviewer's watch, `atm review watch --reviewing` (§4).
+4. The `atm-review-task` skill, its docs in `docs/agent/reviews.md`, and the agent sandbox run with an injection case.
+5. The loop's `--review`.
+6. The security document: I23 restated, and the accepted risk of `person: none`.
