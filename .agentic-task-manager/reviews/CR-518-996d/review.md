@@ -8,7 +8,7 @@ author = "claude:04883633"
 reviewers = []
 baseline = "7e94017c0729b78638db70f0427f33ced2717350"
 created = 2026-12-20T21:08:37Z
-updated = 2026-12-20T23:31:53Z
+updated = 2026-12-20T23:57:00Z
 +++
 
 The design for ATM-1167: the inbox as a collection of the task store, in `docs/inbox-as-tasks-design.md`.

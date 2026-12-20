@@ -7,6 +7,16 @@
   this can actually become a section in Task Details UI. Insted of "invented" questions, answers, we can get a regular thread on a communication section of tasks (similar to CRs conversation threads). And notes can be actually notes, flat as today, no replies, etc.
   - **claude:04883633** · 2026-12-20T23:31:28Z · c14
     Done in §4.1: two sections in every task's details. **Notes** stay a flat list (no replies), and a **Conversation** of threads, as a code review's chains without the code anchor: a first comment and its replies, open until resolved. The inbox's question and answer kinds go: a question is a comment, answered by a reply. "Waiting on you" is derived from an open thread whose last comment isn't the requester's. Migration turns each old question into a thread and its answers into replies (§7).
+    - **Hakan Serce** · 2026-12-20T23:55:52Z · c27
+      "last comment isn't requester's" might be too vague of a definition, and would create a lot of unnecessary overhead for the user. Maybe threads has a checkbox called "Issue", and a comment marked as Issue needs to be resolved? Does this work, is there any precedence?
+      - **claude:04883633** · 2026-12-20T23:56:57Z · c28
+        Agreed, and yes, there's precedent (now Appendix A.3):
+        - **Gerrit:** every comment has a *Resolved* box, and a thread's state is its latest comment's. *Done* and *Ack* are replies with the box ticked, and projects can refuse to submit with unresolved comments.
+        - **GitLab:** a plain comment vs. a thread that can be resolved.
+        - **Bitbucket:** tasks attached to comments, with a merge check that requires them resolved.
+        - **Conventional Comments:** labels (*issue*, *question*, *suggestion*) plus a *blocking* decoration.
+
+        §4.1 now has an **Issue** box when starting a thread (a reply can tick or untick it, the latest counting, as Gerrit does). A discussion asks nothing of anyone. An open issue started by someone else waits on the requester. One the requester started shows as open on the card, for no one in particular. Only issues make anyone wait. Migration turns old questions into issue threads, resolved where answered. `atm task comment` gets `--issue`.
 
 ## docs/inbox-as-tasks-design.md:87 · round 1 · t2
 <!-- origin 59fa642cce2eedc8aa50caaac4894971aa73d5a4 docs/inbox-as-tasks-design.md:87 -->
