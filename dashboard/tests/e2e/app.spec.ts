@@ -1422,7 +1422,7 @@ test.describe('the dashboard in the atm app', () => {
     await tasksServer.pushLink('/projects/second/list');
     await tasksServer.pushLink(`/projects/${id}/progress`);
     await tasksServer.pushLink('/settings/sidebar');
-    await page.locator('#sidebar-tabs-grouped').click();
+    await page.locator('#sidebar-tabs-open-grouped').click();
     /** Open's project headers as `[project]` (`[]` for the tabs of none) and its tabs by the title shown */
     const shown = () =>
       page
@@ -1448,7 +1448,7 @@ test.describe('the dashboard in the atm app', () => {
     await tab(`/projects/${id}/progress`).dragTo(tab(`/projects/${id}/list`));
     await expect.poll(shown).toEqual([`[${id}]`, 'Analysis', 'Tasks', '[second]', 'Tasks', '[]', 'Settings']);
     // Back to each tab titled with its project, then the stripe off: no tab has its project's color
-    await page.locator('#sidebar-tabs-titled').click();
+    await page.locator('#sidebar-tabs-open-titled').click();
     await expect(page.locator('#app-sidebar-open .app-sidebar-group')).toHaveCount(0);
     await expect(page.locator('#app-sidebar-open .app-sidebar-name').first()).toHaveText('Standard Project - Analysis');
     await expect(page.locator('#app-sidebar-open .app-sidebar-tab-mark')).toHaveCount(3);
@@ -1469,7 +1469,7 @@ test.describe('the dashboard in the atm app', () => {
     await page.goto('/');
     await expect(page.locator('#app-sidebar')).toBeVisible();
     await tasksServer.pushLink('/settings/sidebar');
-    await page.locator('#sidebar-tabs-grouped').click();
+    await page.locator('#sidebar-tabs-open-grouped').click();
     for (let i = 0; i < 10; i++) {
       await tasksServer.pushLink(`/projects/${id}/progress`);
       await tasksServer.pushLink('/projects/second/list');

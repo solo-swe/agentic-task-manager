@@ -734,7 +734,7 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
   afterEach(() => {
     dashboard.setSidebarStripe(true);
     dashboard.setSidebarProjectName('both');
-    dashboard.setSidebarTabLayout('titled');
+    layoutBoth('titled');
     dashboard.sidebarOpen = true;
     history.replaceState(null, '', '/');
   });
@@ -742,15 +742,30 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
   it('kept, and read back as before for anything it doesn’t know', () => {
     dashboard.setSidebarStripe(false);
     dashboard.setSidebarProjectName('name');
-    dashboard.setSidebarTabLayout('grouped');
+    dashboard.setSidebarTabLayout('pinned', 'grouped');
     expect(JSON.parse(localStorage.getItem('atm-dashboard')!)).toMatchObject({
       sidebarStripe: false,
       sidebarProjectName: 'name',
-      sidebarTabLayout: 'grouped',
+      sidebarTabLayouts: { pinned: 'grouped', open: 'titled' },
     });
     dashboard.setSidebarProjectName('initials');
-    dashboard.setSidebarTabLayout('stacked');
-    expect([dashboard.sidebarProjectName, dashboard.sidebarTabLayout]).toEqual(['both', 'titled']);
+    dashboard.setSidebarTabLayout('pinned', 'stacked');
+    expect([dashboard.sidebarProjectName, dashboard.sidebarTabLayouts.pinned]).toEqual(['both', 'titled']);
+  });
+
+  it('Pinned grouped and Open titled, each by its own setting (ATM-1151)', () => {
+    appTabs.place(appTabs.tabs.find((t) => t.address === '/projects/a/inbox')!.id, true);
+    dashboard.setSidebarTabLayout('pinned', 'grouped');
+    const { container } = render(Sidebar);
+    expect(layout(container, 'pinned')).toEqual(['[ALP · Alpha]', 'Inbox']);
+    expect(layout(container, 'open')).not.toContain('[ALP · Alpha]');
+    expect(layout(container, 'open')).toContain('ALP - Tasks');
+    // And the other way around
+    layoutBoth('titled');
+    dashboard.setSidebarTabLayout('open', 'grouped');
+    flushSync();
+    expect(layout(container, 'pinned')).toEqual(['ALP - Inbox']);
+    expect(layout(container, 'open')[0]).toBe('[ALP · Alpha]');
   });
 
   it('the color stripe off: no tab has its project’s color at its edge', () => {
@@ -775,7 +790,7 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
   });
 
   it('grouped: each project’s tabs under its name, in the order of its first tab, titled without it; the rest under Other', () => {
-    dashboard.setSidebarTabLayout('grouped');
+    layoutBoth('grouped');
     const { container } = render(Sidebar);
     expect(layout(container, 'open')).toEqual([
       '[ALP · Alpha]',
@@ -801,7 +816,7 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
   });
 
   it('grouped, Pinned too; a tab dragged lands within its project’s group, never inside another’s', async () => {
-    dashboard.setSidebarTabLayout('grouped');
+    layoutBoth('grouped');
     const { container } = render(Sidebar);
     const drag = async (from: string, to: HTMLElement) => {
       const button = tabOf(container, from);
@@ -828,7 +843,7 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
   });
 
   it('grouped and hidden, the rail keeps each header’s line, its logo alone, named by its title', () => {
-    dashboard.setSidebarTabLayout('grouped');
+    layoutBoth('grouped');
     dashboard.sidebarOpen = false;
     const { container } = render(Sidebar);
     const rail = container.querySelector<HTMLElement>('#app-sidebar-rail [data-rail-section="open"]')!;
@@ -847,6 +862,12 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
     ]);
   });
 });
+
+/** Pinned and Open both laid out `layout` (ATM-1151) */
+function layoutBoth(layout: string) {
+  dashboard.setSidebarTabLayout('pinned', layout);
+  dashboard.setSidebarTabLayout('open', layout);
+}
 
 describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
   /** The Open tabs shown as cards: each one's id line, the title under it, its status as a screen reader hears it */
@@ -885,7 +906,7 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
   });
   afterEach(() => {
     dashboard.setSidebarTabSize('minimal');
-    dashboard.setSidebarTabLayout('titled');
+    layoutBoth('titled');
     dashboard.projectId = null;
     dashboard.sidebarOpen = true;
     history.replaceState(null, '', '/');
@@ -940,7 +961,7 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
 
   it('grouped too, under its project’s header, titled without it', () => {
     dashboard.setSidebarTabSize('card');
-    dashboard.setSidebarTabLayout('grouped');
+    layoutBoth('grouped');
     const { container } = render(Sidebar);
     expect(cards(container).map(([name, title]) => [name, title])).toEqual([
       ['ALP-3', 'Sign in with a passkey'],

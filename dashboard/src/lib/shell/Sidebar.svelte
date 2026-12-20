@@ -164,12 +164,14 @@
   const tabNamingOf = (id: string) => tabNaming(naming(id), dashboard.sidebarProjectName);
   const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf, firstProjectTab(customization.value));
 
-  // Settings ▸ Sidebar's tab layout (ATM-1091): grouped, Pinned's and Open's tabs are under a header per project, in
-  // the order of their project's first tab, each titled without its project
-  const grouped = $derived(dashboard.sidebarTabLayout === 'grouped');
+  // Settings ▸ Sidebar's tab layouts, one for Pinned and one for Open (ATM-1091, ATM-1151): grouped, a section's tabs
+  // are under a header per project, in the order of their project's first tab, each titled without its project
+  const pinnedGrouped = $derived(dashboard.sidebarTabLayouts.pinned === 'grouped');
+  const openGrouped = $derived(dashboard.sidebarTabLayouts.open === 'grouped');
+  const groupedIn = (pinned: boolean) => (pinned ? pinnedGrouped : openGrouped);
   const projectOfTab = (tab: AppTab) => tabProject(tab.address);
-  const pinnedShown = $derived(grouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
-  const openShown = $derived(grouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
+  const pinnedShown = $derived(pinnedGrouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
+  const openShown = $derived(openGrouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
   /** A group's header: its project's name as the rows give it, `Other` over the tabs of none (All Projects', Settings) */
   function groupName(id: string | null): string {
     if (id === null) return 'Other';
@@ -178,18 +180,23 @@
       ? rowLabel(listed.summary?.key, dashboard.nameOf(id) ?? listed.name, dashboard.sidebarProjectName)
       : id;
   }
-  /** The header over the tab at `index` of a grouped section's `list`: at its group's first tab; none otherwise */
-  function groupHeaderAt(list: AppTab[], index: number): { project: string | null; name: string } | null {
+  /** The header over the tab at `index` of Pinned's (`pinned`) or Open's `list`, when grouped: at its group's first
+   * tab; none otherwise */
+  function groupHeaderAt(
+    list: AppTab[],
+    index: number,
+    pinned: boolean,
+  ): { project: string | null; name: string } | null {
     const project = projectOfTab(list[index]);
-    if (!grouped || (index > 0 && projectOfTab(list[index - 1]) === project)) return null;
+    if (!groupedIn(pinned) || (index > 0 && projectOfTab(list[index - 1]) === project)) return null;
     return { project, name: groupName(project) };
   }
-  /** A tab's title where it is shown: under its project's header, without the project it starts with; a tab of no
-   * project keeps its whole title (`All - Overview`) */
-  function shownTitle(tab: AppTab): string {
+  /** A tab's title where it is shown, in Pinned (`pinned`) or Open: grouped, under its project's header, without the
+   * project it starts with; a tab of no project keeps its whole title (`All - Overview`) */
+  function shownTitle(tab: AppTab, pinned: boolean): string {
     const title = shownOf(tab).title;
     const id = projectOfTab(tab);
-    return grouped && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
+    return groupedIn(pinned) && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
   }
   // Settings ▸ Sidebar's tab size (ATM-1110): as cards, a tab says under its id line the title of what it shows and
   // its status, from what the page has of its project (lib/tab-cards.ts); one it has nothing of stays one line
@@ -320,7 +327,9 @@
     const box = rowEl?.getBoundingClientRect();
     const at = !box || index < 0 ? list.length : index + (y > box.top + box.height / 2 ? 1 : 0);
     if (section !== 'rows')
-      return !grouped || groupedPlace(id, section === 'pinned', at) !== null ? { section, at } : null;
+      return !groupedIn(section === 'pinned') || groupedPlace(id, section === 'pinned', at) !== null
+        ? { section, at }
+        : null;
     // A project's row lands only within its group (ATM-1092)
     const home = projectRows.find((t) => t.id === id)?.home ?? '';
     return dropsInGroup(rowIds, home, at, groupOf()) ? { section, at } : null;
@@ -367,7 +376,7 @@
       return;
     }
     const pinned = target.section === 'pinned';
-    if (grouped) {
+    if (groupedIn(pinned)) {
       const to = groupedPlace(id, pinned, target.at);
       if (to !== null) tabs.place(id, pinned, to);
       return;
@@ -438,12 +447,12 @@
   >
     {#each list as tab, index (tab.id)}
       {@const shown = shownOf(tab)}
-      {@const title = shownTitle(tab)}
+      {@const title = shownTitle(tab, pinned)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
       {@const foreign = foreignOf(tab)}
       {@const active = tab.id === appTabs.active}
-      {@const header = groupHeaderAt(list, index)}
+      {@const header = groupHeaderAt(list, index, pinned)}
       {@const card = cardOf(tab)}
       {#if header}
         <!-- A project's tabs under its name (ATM-1091); a screen reader hears the project in each tab's name -->
@@ -666,7 +675,7 @@
       {@const shown = shownOf(tab)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
-      {@const header = groupHeaderAt(list, index)}
+      {@const header = groupHeaderAt(list, index, pinned)}
       {#if header}{@render groupHeader(header, true)}{/if}
       <button
         class="app-sidebar-tab app-sidebar-rail-item"
@@ -680,7 +689,7 @@
       >
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
         <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
-        <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab)}</span>
+        <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab, pinned)}</span>
         {#if badge}<span class="app-sidebar-badge" aria-hidden="true">{badge}</span>{/if}
         <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
         <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>

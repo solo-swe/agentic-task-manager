@@ -24273,14 +24273,14 @@
       "description": "The sidebar's tab layout (`sidebarTabLayout` in `dashboard/src/lib/prefs.ts`: `titled`, each tab named with its project, or `grouped`, under a header per project; ATM-1091) is one setting for both the **Pinned** and the **Open** tabs. Split it in two, so a user can, say, group pinned tabs by project and leave open tabs ungrouped.\n\n## Change\n- Two preferences, one per section. The current value carries over to both, so nobody's layout changes on update.\n- The settings that offer the layout today offer it per section.\n- `shell/Sidebar.svelte` lays out each section by its own setting.\n\n## Tests\nUnit tests for the preferences (the old value read into both), a component test for each combination, and the sidebar specs in e2e.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/prefs.ts",
         "dashboard/src/lib/shell/Sidebar.svelte"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:15:08Z",
+      "updated_at": "2026-12-20T08:15:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24296,7 +24296,13 @@
       ],
       "from": [
         "IN-67"
-      ]
+      ],
+      "started_at": "2026-12-20T08:15:29Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29284-c566-775c-95bd-22ebda83e408",

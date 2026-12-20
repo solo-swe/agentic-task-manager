@@ -22,7 +22,8 @@ describe('SidebarSection', () => {
   afterEach(() => {
     dashboard.setSidebarStripe(true);
     dashboard.setSidebarProjectName('both');
-    dashboard.setSidebarTabLayout('titled');
+    dashboard.setSidebarTabLayout('pinned', 'titled');
+    dashboard.setSidebarTabLayout('open', 'titled');
     dashboard.setSidebarTabSize('minimal');
   });
 
@@ -30,7 +31,8 @@ describe('SidebarSection', () => {
     const { container } = render(SidebarSection);
     expect(container.querySelector<HTMLInputElement>('#sidebar-stripe-check')!.checked).toBe(true);
     expect(checked(container, 'sidebar-names')).toBe('Both');
-    expect(checked(container, 'sidebar-tabs')).toBe('Project in each title');
+    expect(checked(container, 'sidebar-tabs-pinned')).toBe('Project in each title');
+    expect(checked(container, 'sidebar-tabs-open')).toBe('Project in each title');
     expect(rowNames(container)).toEqual(['ATM · Agentic Task Manager', 'WEB · Website']);
     expect(sample(container)).toEqual([
       'ATM - Tasks',
@@ -88,10 +90,34 @@ describe('SidebarSection', () => {
     expect(sample(container)[0]).toBe(tab);
   });
 
-  it('grouped by project: each project’s tabs under its name, titled without it; All Projects’ under Other', async () => {
+  it('Pinned grouped alone: its tabs under their project, Open’s still titled, and it is kept (ATM-1151)', async () => {
     const { container } = render(SidebarSection);
-    await fireEvent.click(container.querySelector('#sidebar-tabs-grouped')!);
-    expect(dashboard.sidebarTabLayout).toBe('grouped');
+    await fireEvent.click(container.querySelector('#sidebar-tabs-pinned-grouped')!);
+    expect(dashboard.sidebarTabLayouts).toEqual({ pinned: 'grouped', open: 'titled' });
+    expect(checked(container, 'sidebar-tabs-pinned')).toBe('Grouped by project');
+    expect(checked(container, 'sidebar-tabs-open')).toBe('Project in each title');
+    expect(JSON.parse(localStorage.getItem('atm-dashboard')!).sidebarTabLayouts).toEqual({
+      pinned: 'grouped',
+      open: 'titled',
+    });
+    expect(sample(container)).toEqual([
+      '[ATM · Agentic Task Manager]',
+      'Tasks',
+      'Code Reviews',
+      '[WEB · Website]',
+      'Documents',
+      'WEB - CR-12',
+      'ATM-1110',
+      'All - Overview',
+      'ATM - sidebar-design.md',
+    ]);
+  });
+
+  it('both grouped by project: each project’s tabs under its name, titled without it; All Projects’ under Other', async () => {
+    const { container } = render(SidebarSection);
+    await fireEvent.click(container.querySelector('#sidebar-tabs-pinned-grouped')!);
+    await fireEvent.click(container.querySelector('#sidebar-tabs-open-grouped')!);
+    expect(dashboard.sidebarTabLayouts).toEqual({ pinned: 'grouped', open: 'grouped' });
     expect(sample(container)).toEqual([
       '[ATM · Agentic Task Manager]',
       'Tasks',

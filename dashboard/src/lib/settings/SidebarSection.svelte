@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings ▸ Sidebar (ATM-1091): what the app's sidebar shows. Its tabs' color stripe, how it names a project (its
-  // key, its name or both), whether its tabs (Pinned and Open alike) each say their project or are grouped under a
-  // header per project, and whether they are one line or cards with the title and status of what they show (ATM-1110). Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
+  // key, its name or both), whether Pinned's tabs and, apart, Open's (ATM-1151) each say their project or are grouped
+  // under a header per project, and whether they are one line or cards with the title and status of what they show (ATM-1110). Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
   // the choices, a sidebar of two sample projects, named and laid out by the same rules as the sidebar
   // (lib/sidebar-look.ts), changing as they do
   import { scopeName, type ProjectNaming } from '../places';
@@ -12,10 +12,12 @@
     PROJECT_NAMES,
     rowLabel,
     TAB_LAYOUTS,
+    TAB_SECTIONS,
     TAB_SIZES,
     tabNaming,
     type ProjectNameShown,
     type TabLayout,
+    type TabSection,
     type TabSize,
   } from '../sidebar-look';
   import { REVIEW_STATUS, taskStatus, type TabCard } from '../tab-cards';
@@ -29,6 +31,7 @@
     grouped: 'Grouped by project',
   };
   const SIZE_LABELS: Record<TabSize, string> = { minimal: 'Minimal', card: 'Card' };
+  const SECTION_LABELS: Record<TabSection, string> = { pinned: 'Pinned tabs', open: 'Open tabs' };
 
   /** The sample's projects, each with its color's place in the palette */
   const PROJECTS: Record<string, ProjectNaming & { color: number }> = {
@@ -68,22 +71,23 @@
   ];
 
   const shown = $derived(dashboard.sidebarProjectName);
-  const grouped = $derived(dashboard.sidebarTabLayout === 'grouped');
+  const groupedIn = (section: TabSection) => dashboard.sidebarTabLayouts[section] === 'grouped';
   const cards = $derived(dashboard.sidebarTabSize === 'card');
   const projectOf = (tab: SampleTab) => tab.project;
   const scopeOf = (id: string | null) => scopeName(id, id === null ? undefined : tabNaming(PROJECTS[id], shown));
-  /** A tab's title, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole title; a
-   * task's page, its key */
-  function titleOf(tab: SampleTab): string {
+  /** A tab's title in `section`, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole
+   * title; a task's page, its key */
+  function titleOf(tab: SampleTab, section: TabSection): string {
     if (tab.own) return tab.page;
     const title = `${scopeOf(tab.project)} - ${tab.page}`;
-    return grouped && tab.project !== null ? groupedTitle(title, scopeOf(tab.project)) : title;
+    return groupedIn(section) && tab.project !== null ? groupedTitle(title, scopeOf(tab.project)) : title;
   }
   const headerOf = (id: string | null) =>
     id === null ? 'Other' : rowLabel(PROJECTS[id].key, PROJECTS[id].name, shown);
   const colorOf = (id: string | null) =>
     dashboard.sidebarStripe && id !== null ? projectColor(PROJECTS[id].color) : undefined;
-  const order = (tabs: SampleTab[]) => (grouped ? groupedOrder(tabs, projectOf) : tabs);
+  const order = (tabs: SampleTab[], section: TabSection) => (groupedIn(section) ? groupedOrder(tabs, projectOf) : tabs);
+  const SAMPLE: Record<TabSection, SampleTab[]> = { pinned: PINNED, open: OPEN };
 </script>
 
 <section class="settings-section sidebar-look" id="settings-sidebar" aria-labelledby="settings-sidebar-title">
@@ -116,19 +120,26 @@
       </div>
       <p class="settings-note">A tab has little room: with both, it gives the key.</p>
 
-      <h2 class="settings-label" id="sidebar-tabs-title">Tabs</h2>
-      <div class="mode-switch" role="radiogroup" aria-labelledby="sidebar-tabs-title" id="sidebar-tabs">
-        {#each TAB_LAYOUTS as layout (layout)}
-          <button
-            class="mode-btn"
-            class:active={dashboard.sidebarTabLayout === layout}
-            id="sidebar-tabs-{layout}"
-            role="radio"
-            aria-checked={dashboard.sidebarTabLayout === layout}
-            onclick={() => dashboard.setSidebarTabLayout(layout)}>{LAYOUT_LABELS[layout]}</button
-          >
-        {/each}
-      </div>
+      {#each TAB_SECTIONS as section (section)}
+        <h2 class="settings-label" id="sidebar-tabs-{section}-title">{SECTION_LABELS[section]}</h2>
+        <div
+          class="mode-switch"
+          role="radiogroup"
+          aria-labelledby="sidebar-tabs-{section}-title"
+          id="sidebar-tabs-{section}"
+        >
+          {#each TAB_LAYOUTS as layout (layout)}
+            <button
+              class="mode-btn"
+              class:active={dashboard.sidebarTabLayouts[section] === layout}
+              id="sidebar-tabs-{section}-{layout}"
+              role="radio"
+              aria-checked={dashboard.sidebarTabLayouts[section] === layout}
+              onclick={() => dashboard.setSidebarTabLayout(section, layout)}>{LAYOUT_LABELS[layout]}</button
+            >
+          {/each}
+        </div>
+      {/each}
 
       <h2 class="settings-label" id="sidebar-size-title">Tab size</h2>
       <div class="mode-switch" role="radiogroup" aria-labelledby="sidebar-size-title" id="sidebar-size">
@@ -159,18 +170,18 @@
             <span class="sample-name">{rowLabel(project.key, project.name, shown)}</span>
           </div>
         {/each}
-        {#each [{ label: 'Pinned', tabs: PINNED }, { label: 'Open', tabs: OPEN }] as part (part.label)}
-          {@const list = order(part.tabs)}
-          <div class="sample-heading">{part.label}</div>
-          {#each list as tab, index (`${part.label}${index}`)}
-            {#if grouped && (index === 0 || list[index - 1].project !== tab.project)}
+        {#each TAB_SECTIONS as section (section)}
+          {@const list = order(SAMPLE[section], section)}
+          <div class="sample-heading">{section === 'pinned' ? 'Pinned' : 'Open'}</div>
+          {#each list as tab, index (`${section}${index}`)}
+            {#if groupedIn(section) && (index === 0 || list[index - 1].project !== tab.project)}
               <div class="sample-group" data-sample-group={tab.project ?? ''}>{headerOf(tab.project)}</div>
             {/if}
             {@const card = cards ? tab.card : undefined}
             <div class="sample-tab" class:card={!!card} data-sample-tab style:--project-color={colorOf(tab.project)}>
               {#if colorOf(tab.project)}<span class="sample-mark"></span>{/if}
               <Icon name={tab.icon} size={14} />
-              <span class="sample-name">{titleOf(tab)}</span>
+              <span class="sample-name">{titleOf(tab, section)}</span>
               {#if card}
                 {#if card.status}
                   <span class="sample-status" style:color={card.status.color}

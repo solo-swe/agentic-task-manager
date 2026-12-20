@@ -20,9 +20,11 @@ import { dashboardVersion } from './release-notes';
 import {
   knownProjectName,
   knownTabLayout,
+  knownTabLayouts,
   knownTabSize,
   type ProjectNameShown,
-  type TabLayout,
+  type TabLayouts,
+  type TabSection,
   type TabSize,
 } from './sidebar-look';
 import { knownChoice, type NeedsYouChoice } from './needs-you-choice';
@@ -248,7 +250,10 @@ export class DashboardState {
    * project color at their left edge, how they name a project, and its tabs titled with their project or grouped */
   sidebarStripe = $state(getPref('sidebarStripe', true));
   sidebarProjectName = $state<ProjectNameShown>(knownProjectName(getPref('sidebarProjectName', 'both')));
-  sidebarTabLayout = $state<TabLayout>(knownTabLayout(getPref('sidebarTabLayout', 'titled')));
+  /** Pinned's and Open's layouts, each its own (ATM-1151); until set, the one layout both had before */
+  sidebarTabLayouts = $state<TabLayouts>(
+    knownTabLayouts(getPref('sidebarTabLayouts', {}), getPref('sidebarTabLayout', 'titled')),
+  );
 
   setSidebarStripe(on: boolean) {
     this.sidebarStripe = on;
@@ -260,9 +265,9 @@ export class DashboardState {
     setPref('sidebarProjectName', this.sidebarProjectName);
   }
 
-  setSidebarTabLayout(value: string) {
-    this.sidebarTabLayout = knownTabLayout(value);
-    setPref('sidebarTabLayout', this.sidebarTabLayout);
+  setSidebarTabLayout(section: TabSection, value: string) {
+    this.sidebarTabLayouts = { ...this.sidebarTabLayouts, [section]: knownTabLayout(value) };
+    setPref('sidebarTabLayouts', this.sidebarTabLayouts);
   }
 
   /** The sidebar's tabs one line each, or cards with the title and status of what they show (ATM-1110) */

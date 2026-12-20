@@ -54,8 +54,11 @@ export interface Prefs {
   sidebarStripe: boolean;
   /** How the sidebar names a project: 'key', 'name' or 'both' (lib/sidebar-look.ts, ATM-1091) */
   sidebarProjectName: string;
-  /** The sidebar's tabs: 'titled' (each with its project) or 'grouped' (under a header per project; ATM-1091) */
+  /** The sidebar's tabs before ATM-1151, Pinned and Open alike: 'titled' (each with its project) or 'grouped' (under a
+   * header per project; ATM-1091). Read only as each section's layout until it has its own */
   sidebarTabLayout: string;
+  /** Each sidebar section's tabs, by section ('pinned', 'open'): 'titled' or 'grouped' (ATM-1151) */
+  sidebarTabLayouts: Record<string, string>;
   /** The sidebar's Pinned and Open tabs: 'minimal' (one line) or 'card' (with what they show's title; ATM-1110) */
   sidebarTabSize: string;
   /** The app's icon shows the workspace's needs-you count (T-517's switch, T-518's badge) */
