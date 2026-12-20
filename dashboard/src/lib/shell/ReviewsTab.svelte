@@ -19,6 +19,7 @@
     reopenReview,
     replyTo,
     resolveComment,
+    setReviewBaseline,
     skipReviewTasks,
     submitDecision,
     updateDraft,
@@ -403,6 +404,7 @@
           onskip={(reason) => change(skipReviewTasks(project, review, reason))}
           onpoke={(body) => change(pokeReview(project, review, body), true)}
           onreopen={(reason) => change(reopenReview(project, review, reason), true)}
+          onbaseline={(revision) => change(setReviewBaseline(project, review, revision), true)}
           ondrafts={{
             comment: (path, picked, body) =>
               change(

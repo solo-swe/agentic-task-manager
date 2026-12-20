@@ -366,26 +366,56 @@ describe('ReviewPage: Diffs', () => {
     expect(document.getElementById('review-round-note')).toBeNull();
   });
 
-  it('a live review (ATM-576): Now, its working copy, is offered first and says so; a round picked is that round', async () => {
-    const live = data({}, { round: 4, now: true });
-    live.review = { ...live.review, status: 'live' };
-    const { onround, unmount } = await diffs(live);
-    expect(roundMenu().textContent?.trim()).toBe('Now, as it is being made');
-    await fireEvent.click(roundMenu());
-    await settled();
-    expect(spans()[0]).toEqual(['now', 'Now, as it is being made', 'true']);
+  // ATM-1123: a live review has no rounds; its one view is the working copy against its baseline, which a reader atm
+  // lets compares with another commit or a branch
+  const liveReview = (baselineOk: boolean) => {
+    const live = data({}, { round: 1, now: true });
+    live.rounds = [];
+    live.review = { ...live.review, status: 'live', baseline: 'a1b2c3d4e5'.repeat(4) };
+    live.can = {
+      ...live.can,
+      baseline: baselineOk ? { ok: true } : no('CR-7 is closed: it can’t change its baseline'),
+    };
+    return live;
+  };
+  const baselineForm = () => document.getElementById('review-baseline-form');
+  const compare = () => baselineForm()?.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+  it('a live review: its baseline in place of the round menu; another one asked for is sent, refused it says why', async () => {
+    const onbaseline = vi.fn(async (revision: string) => (revision === 'nope' ? "nope isn't a commit here" : null));
+    const { unmount } = await diffs(liveReview(true), { onbaseline });
+    expect(roundMenu()).toBeNull();
+    const picker = document.getElementById('review-baseline') as HTMLButtonElement;
+    expect(picker.textContent?.trim()).toBe('Working copy against a1b2c3d');
     expect(screen.getByText('Following the working copy')).toBeTruthy();
-    await fireEvent.click(document.querySelector('#review-round-menu [data-span="2-2"]') as HTMLElement);
-    expect(onround.mock.calls).toEqual([[2, 1]]);
+    const ask = async (revision: string) => {
+      await fireEvent.click(picker);
+      await settled();
+      const box = document.getElementById('review-baseline-revision') as HTMLInputElement;
+      await fireEvent.input(box, { target: { value: ` ${revision} ` } });
+      expect(compare().textContent?.trim()).toBe('Compare');
+      await fireEvent.click(compare());
+      await settled();
+    };
+    await ask('nope');
+    expect(baselineForm()?.querySelector('[role="alert"]')?.textContent).toBe("nope isn't a commit here");
+    expect((document.getElementById('review-baseline-revision') as HTMLInputElement).value).toBe(' nope ');
+    await fireEvent.input(document.getElementById('review-baseline-revision') as HTMLInputElement, {
+      target: { value: 'main' },
+    });
+    await fireEvent.click(compare());
+    await settled();
+    expect(onbaseline.mock.calls).toEqual([['nope'], ['main']]);
+    expect(baselineForm()).toBeNull();
     unmount();
-    // A round named: not following
-    const named = data({}, { round: 2, against: 1, now: false });
-    named.review = { ...named.review, status: 'live' };
-    const { onround: picked } = await diffs(named);
-    expect(roundMenu().textContent?.trim()).toBe('Round 2 of 3');
-    expect(screen.queryByText('Following the working copy')).toBeNull();
-    await pick('now');
-    expect(picked.mock.calls).toEqual([[null, null]]);
+  });
+
+  it('a live review atm doesn’t let this reader compare with another commit: its baseline said, nothing to change', async () => {
+    await diffs(liveReview(false), { onbaseline: vi.fn() });
+    const shown = document.getElementById('review-baseline') as HTMLElement;
+    expect(shown.tagName).toBe('SPAN');
+    expect(shown.textContent?.trim()).toBe('Working copy against a1b2c3d');
+    expect(roundMenu()).toBeNull();
   });
 
   it('the files as a tree, each with how it changed and its viewed tick; the ones viewed counted', async () => {

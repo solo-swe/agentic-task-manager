@@ -74,6 +74,14 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.set_author(id, author)
             }
+            fn set_baseline(
+                &mut self,
+                id: &ReviewId,
+                baseline: &atm_common::ObjectId,
+            ) -> Result<HeaderRevision> {
+                let $this = self;
+                $get_mut.set_baseline(id, baseline)
+            }
             fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
                 let $this = self;
                 $get_mut.add_round(id, round)

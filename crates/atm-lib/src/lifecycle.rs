@@ -522,8 +522,13 @@ pub fn can(
         ("reopen", Event::Reopen),
         ("skip", Event::Skip),
     ];
-    Ok(actions
+    let mut answers: BTreeMap<&'static str, Result<()>> = actions
         .into_iter()
         .map(|(name, event)| (name, check(project, &review, &event, by).map(|_| ())))
-        .collect())
+        .collect();
+    // A live review's baseline (ATM-1123): the review's own rule, no task's
+    let baseline =
+        atm_review::rules::review_next(&review, &atm_review::rules::ReviewEvent::SetBaseline, by);
+    answers.insert("baseline", baseline.map(|_| ()));
+    Ok(answers)
 }

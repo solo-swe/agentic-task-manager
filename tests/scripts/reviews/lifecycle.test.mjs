@@ -315,6 +315,12 @@ describe('atm review', () => {
       for (const who of [HAKAN, AGENT]) {
         assert.match(atm(['review', 'round', 'CR-1', '--uncommitted'], root, who).stderr, /can't have a round/);
       }
+      // Its baseline, changed: to the commit a revision names; it needs one, and takes no title then
+      const moved = ok(['review', 'live', 'CR-1', '--baseline', 'HEAD', '--json'], root, HAKAN).json();
+      assert.equal(moved.baseline, header.baseline);
+      assert.notEqual(atm(['review', 'live', 'CR-1'], root, HAKAN).code, 0);
+      assert.notEqual(atm(['review', 'live', 'CR-1', '--baseline', 'HEAD', '--title', 'x'], root, HAKAN).code, 0);
+      assert.match(atm(['review', 'live', 'CR-1', '--baseline', 'nope'], root, HAKAN).stderr, /isn't a commit here/);
       // Closed, it ends
       ok(['review', 'close', 'CR-1', '--reason', 'Seen.'], root, HAKAN);
       assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header.status, 'closed');

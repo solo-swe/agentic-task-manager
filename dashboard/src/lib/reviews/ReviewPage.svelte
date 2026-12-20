@@ -17,6 +17,7 @@
   import ReviewHeader from './ReviewHeader.svelte';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
+  import BaselinePicker from './BaselinePicker.svelte';
   import RoundMenu from './RoundMenu.svelte';
   import { autosaveUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
@@ -81,6 +82,7 @@
     onpoke,
     onreopen,
     onskip,
+    onbaseline,
     ondrafts,
     onautosave,
     onedit,
@@ -142,6 +144,9 @@
     /** A person's *Skip task* (ATM-1111): its tasks in review skipped, the summary the reason, the review closed with
      * them */
     onskip?: (reason: string) => void;
+    /** A live review compared with another commit or a branch (ATM-1123); why it wasn't, if it wasn't (its box keeps
+     * it) */
+    onbaseline?: (revision: string) => Promise<string | null>;
     /** What writing, changing and removing a draft does (ATM-612): every box that writes a comment or a reply then
      * offers *Add to my review*; without it, they send at once */
     ondrafts?: Omit<DraftActions, 'pending'>;
@@ -730,7 +735,13 @@
         onclick={() => (filesOpen = !filesOpen)}><Icon name="folder" size={15} /> Files</button
       >
       <span class="review-round-anchor">
-        <RoundMenu {page} {live} {onround} />
+        {#if page.view.now}
+          <!-- A live review has no rounds: its one view is the working copy against its baseline (ATM-1123). One opened
+               before, with rounds, keeps its round menu -->
+          <BaselinePicker baseline={review.baseline} onbaseline={page.can.baseline?.ok ? onbaseline : undefined} />
+        {:else}
+          <RoundMenu {page} {onround} />
+        {/if}
         <!-- A new round is offered by the button over the menu, taking no room: the bar never moves under the reader
              (ATM-866) -->
         {#if unseen.round !== null}<button

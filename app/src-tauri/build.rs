@@ -57,6 +57,7 @@ const COMMANDS: &[&str] = &[
     "create_review",
     "close_review",
     "set_review_tasks",
+    "set_review_baseline",
     "submit_review_decision",
     "add_review_comment",
     "update_review_comment",

@@ -27,6 +27,7 @@
     "allow-create-review",
     "allow-close-review",
     "allow-set-review-tasks",
+    "allow-set-review-baseline",
     "allow-submit-review-decision",
     "allow-add-review-comment",
     "allow-update-review-comment",

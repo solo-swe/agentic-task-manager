@@ -189,6 +189,8 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
     assert_eq!(page["can"]["skip"], json!({"ok": true}));
     assert_eq!(page["can"]["round"]["ok"], false);
     assert_eq!(page["can"]["reopen"]["ok"], false);
+    // Nor change a baseline: a review of commits has none (ATM-1123)
+    assert_eq!(page["can"]["baseline"]["ok"], false);
     assert_eq!(page["needs_you"], true);
 }
 
@@ -490,6 +492,10 @@ fn a_live_reviews_page_is_its_working_copy_against_its_baseline_never_stored() {
         (&json!(1), &json!(true), &json!([]))
     );
     assert_eq!(page["view"]["files"][0]["before"], json!(BASE));
+    // Its reader may compare it with another commit, comment and close it; never approve it or add a round
+    assert_eq!(page["can"]["baseline"], json!({"ok": true}));
+    assert_eq!(page["can"]["approve"]["ok"], false);
+    assert_eq!(page["can"]["round"]["ok"], false);
     *working.lock().unwrap() = PATCH.replace("+b", "+c");
     let named = review_page(&p, &cr1(), Some(1), None).unwrap();
     assert_eq!(

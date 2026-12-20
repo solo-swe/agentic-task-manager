@@ -2131,11 +2131,11 @@ test.describe('the diff viewer on a review’s page', () => {
         const rust = { kind: 'code', language: 'rust', line_offset: 1 } as const;
         const live = (rev: string) =>
           reviewPage({
-            review: header(5, 'live'),
-            rounds: [{ number: 1, kind: { kind: 'working' }, files: [], by: 'claude:a', at: '' }],
+            review: header(5, 'live', { tasks: [], baseline: 'a1b2c3d4e5'.repeat(4) }),
+            rounds: [],
             chains: [],
             view: {
-              round: 2,
+              round: 1,
               against: null,
               now: true,
               files: [
@@ -4317,13 +4317,14 @@ test.describe('the diff viewer on a review’s page', () => {
 });
 
 test.describe('a live review (ATM-576)', () => {
-  /** CR-5, live: one checkpoint, and the working copy now, after it, with `files` */
+  const BASELINE = 'a1b2c3d4e5'.repeat(4);
+  /** CR-5, live (ATM-1123): no rounds, no task; its working copy against its baseline, with `files` */
   const livePage = (...files: ReturnType<typeof file>[]) =>
     reviewPage({
-      review: header(5, 'live'),
-      rounds: [{ number: 1, kind: { kind: 'working' }, files: [], by: 'claude:a', at: '' }],
+      review: header(5, 'live', { tasks: [], baseline: BASELINE }),
+      rounds: [],
       chains: [],
-      view: { round: 2, against: null, now: true, files },
+      view: { round: 1, against: null, now: true, files },
       needs_you: false,
     });
 
@@ -4337,12 +4338,14 @@ test.describe('a live review (ATM-576)', () => {
     await expect(page.locator('#review-following')).toHaveText('Following the working copy');
     await expect(card(page, 'src/a.rs')).toBeVisible();
     await expect(card(page, 'docs/b.md')).toHaveCount(0);
-    await expect(page.locator('#review-round')).toHaveText('Now, as it is being made');
+    // No round menu: its baseline in its place (ATM-1123)
+    await expect(page.locator('#review-round')).toHaveCount(0);
+    await expect(page.locator('#review-baseline')).toHaveText('Working copy against a1b2c3d');
     // The agent writes another file: the next ask, a moment later, shows it
     tasksServer.setReview('CR-5', livePage(file('src/a.rs', PATCH_A), file('docs/b.md', PATCH_B, 'added', null)));
     await page.clock.fastForward(2000);
     await expect(card(page, 'docs/b.md')).toBeVisible();
-    // A comment: the server keeps what was seen as a checkpoint (atm-lib's tests); the page sends it as on any review
+    // A comment: the server anchors it to its line (atm-lib's tests); the page sends it as on any review
     await page.getByRole('button', { name: 'Comment on the review' }).click();
     await page.locator('#review-comment-body').fill('Keep going.');
     await page.locator('.review-composer').getByRole('button', { name: 'Comment' }).click();
@@ -4448,10 +4451,38 @@ test.describe('a live review (ATM-576)', () => {
         },
       );
 
-  test('ends with Approve or Close review, never sent back; Close sends why', async ({ page, tasksServer }) => {
+  test('the baseline picker compares it with the commit or branch given; refused, it says why', async ({
+    page,
+    tasksServer,
+  }) => {
     tasksServer.setReview('CR-5', livePage(file('README.md', PATCH_C)));
     await openReviews(page, tasksServer, 'CR-5');
-    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
+    tasksServer.answerReviewChanges(400, { error: "nope isn't a commit here" });
+    await page.locator('#review-baseline').click();
+    const form = page.locator('#review-baseline-form');
+    await form.getByLabel('Commit or branch').fill('nope');
+    await form.getByRole('button', { name: 'Compare' }).click();
+    await expect(form.getByRole('alert')).toHaveText("nope isn't a commit here");
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({ method: 'PUT', path: '/CR-5/baseline', body: { baseline: 'nope' } });
+    tasksServer.answerReviewChanges(200, header(5, 'live', { tasks: [], baseline: 'f'.repeat(40) }));
+    await form.getByLabel('Commit or branch').fill('main');
+    await form.getByRole('button', { name: 'Compare' }).click();
+    await expect(form).toHaveCount(0);
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({ method: 'PUT', path: '/CR-5/baseline', body: { baseline: 'main' } });
+  });
+
+  test('ends with Close review or a comment, never approved nor sent back; Close sends why', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setReview('CR-5', livePage(file('README.md', PATCH_C)));
+    await openReviews(page, tasksServer, 'CR-5');
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Submit review/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Request changes' })).toHaveCount(0);
     // Close under More (ATM-1136)
     await page.locator('#review-more').click();
@@ -4465,7 +4496,7 @@ test.describe('a live review (ATM-576)', () => {
       .toMatchObject({ method: 'PATCH', path: '/CR-5', body: { status: 'closed', reason: 'Going another way.' } });
   });
 
-  test('New live review on the list opens one against the commit given, about its task, and shows it', async ({
+  test('New live review on the list opens one against the commit given, of no task, and shows it', async ({
     page,
     tasksServer,
   }) => {
@@ -4475,7 +4506,7 @@ test.describe('a live review (ATM-576)', () => {
     await page.getByRole('button', { name: 'New live review' }).click();
     const form = page.getByRole('form', { name: 'New live review' });
     await form.getByLabel('Title').fill('Watching the port');
-    await form.getByLabel('Task').fill('T-001');
+    await expect(form.getByLabel('Task')).toHaveCount(0);
     await form.getByLabel('Against the commit').fill('main');
     await form.getByRole('button', { name: 'Start' }).click();
     await expect
@@ -4483,8 +4514,9 @@ test.describe('a live review (ATM-576)', () => {
       .toMatchObject({
         method: 'POST',
         path: '',
-        body: { title: 'Watching the port', start: 'live', change: { base: 'main' }, tasks: ['T-001'] },
+        body: { title: 'Watching the port', start: 'live', change: { base: 'main' } },
       });
+    expect(tasksServer.reviewChanges.at(-1)?.body).not.toHaveProperty('tasks');
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-5'));
     await expect(page.locator('#review-following')).toBeVisible();
   });

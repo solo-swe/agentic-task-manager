@@ -62,6 +62,8 @@ export interface ReviewHeader {
   reviewers: string[];
   created: string;
   updated: string;
+  /** A live review's: the commit its working copy is compared with (ATM-1123); absent on others */
+  baseline?: string | null;
 }
 
 /** One review on the reviews page (`GET …/reviews`) */
@@ -195,19 +197,20 @@ export interface ReviewPageData {
   chains: PlacedChain[];
   /** The user's drafts on it (ATM-612). Optional, for an older atm's pages */
   drafts?: PlacedDraft[];
-  /** `now`: a live review's working copy as it is now (ATM-576); its `round` is the one after `rounds` when it changed
-   * since the last checkpoint (a comment on it makes it one) */
+  /** `now`: a live review's working copy against its baseline (ATM-576, ATM-1123), the one view it has, numbered as the
+   * round after `rounds` (none: 1) though it is never stored */
   view: { round: number; against: number | null; now?: boolean; files: ViewFile[] };
   needs_you: boolean;
   you: string;
   /** What this reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2): the server's state
    * machine answering for each action, so the page shows a button for what it allows and never repeats the rules
    * (ATM-723: the page has no rule of its own) */
-  can: Record<ReviewAction, { ok: boolean; why?: string }>;
+  can: Record<ReviewAction, { ok: boolean; why?: string }> & { baseline?: { ok: boolean; why?: string } };
 }
 
 /** The actions a review's page offers, as the server's `can` names them: `reopen` (ATM-1111) an ended review's,
- * `skip` (ATM-1111) a person's skip of its tasks in review, which closes it with them */
+ * `skip` (ATM-1111) a person's skip of its tasks in review, which closes it with them. A live review's `baseline`
+ * (ATM-1123) is answered beside them, optional for an older atm's pages */
 export type ReviewAction = 'approve' | 'request_changes' | 'comment' | 'round' | 'close' | 'reopen' | 'skip';
 
 /** The decisions among them: what the page's Submit review offers */

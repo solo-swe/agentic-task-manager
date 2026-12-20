@@ -4,7 +4,7 @@
 
 use atm_common::review::{BlameOrigin, ChainId};
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Result, TaskHandle};
+use atm_common::{ObjectId, Result, TaskHandle};
 
 use crate::code_review::Rewrite;
 use crate::folder::UnreadableFolder;
@@ -155,6 +155,12 @@ pub trait ReviewStore {
     /// # Errors
     /// No such review, or it can't be written.
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision>;
+
+    /// Compare a live review's working copy with another commit (ATM-1123); the header and version it left.
+    ///
+    /// # Errors
+    /// No such review, or it can't be written.
+    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision>;
 
     /// Add a round; the round as kept (its number) and the review's version.
     ///

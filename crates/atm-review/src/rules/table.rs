@@ -30,6 +30,8 @@ pub enum ReviewEvent<'a> {
     SetTasks,
     /// Its summary changed.
     EditSummary,
+    /// A live review's working copy compared with another commit (ATM-1123).
+    SetBaseline,
 }
 
 /// What an event does to a review, once its rules let it: its next status (none: it stays), the author it takes (a
@@ -129,6 +131,19 @@ pub fn review_next<'a>(
                     header.reference
                 )));
             }
+            Ok(stays)
+        }
+        ReviewEvent::SetBaseline => {
+            if status != Status::Live {
+                return Err(not_now(
+                    review,
+                    "change its baseline (only a live review has one)",
+                ));
+            }
+            author_or_decider(format!(
+                "{}'s baseline is changed by its author or a reviewer",
+                header.reference
+            ))?;
             Ok(stays)
         }
     }

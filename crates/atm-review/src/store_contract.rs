@@ -122,6 +122,16 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
         .unwrap();
     let review = store.get_review(&live.reference).unwrap();
     assert_eq!(review.chains[0].anchor, on_the_working_copy);
+    // Another baseline: kept, its version moved, its chain as it was
+    let other = ObjectId::parse(&"b2".repeat(20)).unwrap();
+    let moved = store.set_baseline(&live.id, &other).unwrap();
+    assert_eq!(moved.header.baseline.as_ref(), Some(&other));
+    assert_ne!(moved.version, review.version());
+    let review = store.get_review(&live.reference).unwrap();
+    assert_eq!(
+        (review.header.baseline, review.chains.len()),
+        (Some(other), 1)
+    );
 }
 
 /// A new review is numbered after the last, keeps what it was given, and its first round with its diff.

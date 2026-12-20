@@ -792,6 +792,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
             create_review,
             close_review,
             set_review_tasks,
+            set_review_baseline,
             submit_review_decision,
             add_review_comment,
             update_review_comment,
@@ -833,6 +834,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
             on(json!({"closing": {"status": "closed", "reason": "No."}})),
         ),
         ("set_review_tasks", on(json!({"tasks": []}))),
+        ("set_review_baseline", on(json!({"baseline": "HEAD"}))),
         ("reopen_review", on(json!({"reason": "Again."}))),
     ];
     for (command, args) in &calls {
@@ -1069,6 +1071,7 @@ fn each_review_command_answers_what_the_page_reads() {
             create_review,
             close_review,
             set_review_tasks,
+            set_review_baseline,
             add_review_comment,
             update_review_comment,
             reply_to_review_comment,
@@ -1127,6 +1130,21 @@ fn each_review_command_answers_what_the_page_reads() {
     )
     .expect("reopened");
     assert_eq!(reopened["status"], json!("waiting"), "{reopened}");
+    // ATM-1123: a live review's baseline, a revision resolved to its commit
+    let live = call(
+        window,
+        "create_review",
+        &on(json!({"opening": {"title": "As it is", "start": "live", "change": {}}})),
+    )
+    .expect("a live review");
+    assert_eq!(live["reference"], json!("CR-2"), "{live}");
+    let based = call(
+        window,
+        "set_review_baseline",
+        &merged(on(json!({"review": "CR-2"})), &json!({"baseline": "HEAD"})),
+    )
+    .expect("its baseline");
+    assert_eq!(based["baseline"], live["baseline"], "{based}");
     // A body of the wrong shape is refused before atm-lib is asked
     let wrong = call(
         window,

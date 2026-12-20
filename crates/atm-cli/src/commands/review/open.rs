@@ -37,14 +37,18 @@ pub enum OpenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
-    /// Open a live review: the working tree against --base, as it is being made, commented on and closed.
+    /// Open a live review: the working tree against --baseline, as it is being made, commented on and closed. With a
+    /// live review named, compare its working tree with --baseline instead.
     Live {
-        /// The commit it is against (HEAD by default)
-        #[arg(long, value_name = "REV")]
-        base: Option<String>,
+        /// The live review whose baseline to change (CR-7); none: open one
+        #[arg(requires = "baseline", conflicts_with_all = ["title", "reviewers"])]
+        review: Option<String>,
+        /// The commit it is against, or a branch, resolved to the commit it is at (HEAD by default)
+        #[arg(long, visible_alias = "base", value_name = "REV")]
+        baseline: Option<String>,
         /// One line saying what it is
-        #[arg(long, default_value = "Live review")]
-        title: String,
+        #[arg(long)]
+        title: Option<String>,
         /// Who decides it (repeatable)
         #[arg(long = "reviewer", value_name = "NAME")]
         reviewers: Vec<String>,
@@ -143,17 +147,36 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             }
         }
         OpenCommand::Live {
-            base,
+            review,
+            baseline: rev,
             title,
             reviewers,
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
+            let rev = rev.as_deref().unwrap_or("HEAD");
+            if let Some(review) = review {
+                // Another baseline for an open live review (ATM-1123)
+                if ctx.dry_run {
+                    say!(project, "[dry-run] would compare {review} with {rev}");
+                    return Ok(0);
+                }
+                let header = reviews::set_baseline(project, &reference(&review), rev)?;
+                if ctx.json {
+                    print_json(&header);
+                } else {
+                    let commit = header.baseline.as_ref().map_or("", |b| &b.as_str()[..7]);
+                    say!(
+                        project,
+                        "{}: the working copy against {commit}",
+                        header.reference
+                    );
+                }
+                return Ok(0);
+            }
+            let title = title.unwrap_or_else(|| "Live review".into());
             // The working copy against its baseline, with no round and no task (ADR-018 §4.7, ATM-1123)
-            let baseline = reviews::rounds::baseline(
-                &reviews::vcs(project)?,
-                base.as_deref().unwrap_or("HEAD"),
-            )?;
+            let baseline = reviews::rounds::baseline(&reviews::vcs(project)?, rev)?;
             if ctx.dry_run {
                 say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);

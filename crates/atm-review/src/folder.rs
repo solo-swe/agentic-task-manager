@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Error, PathText, Result, TaskHandle};
+use atm_common::{Error, ObjectId, PathText, Result, TaskHandle};
 
 use crate::code_review::Rewrite;
 use crate::files::comments_md::{self, CommentsFile};
@@ -808,6 +808,10 @@ impl ReviewStore for FileStore {
 
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
         self.change_header(id, |review| review.header.author = Some(author.clone()))
+    }
+
+    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {
+        self.change_header(id, |review| review.header.baseline = Some(baseline.clone()))
     }
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {

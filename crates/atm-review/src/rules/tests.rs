@@ -118,6 +118,7 @@ fn table_event(name: &str) -> super::ReviewEvent<'static> {
         "close" => ReviewEvent::Close,
         "reopen" => ReviewEvent::Reopen,
         "tasks" => ReviewEvent::SetTasks,
+        "baseline" => ReviewEvent::SetBaseline,
         _ => ReviewEvent::EditSummary,
     }
 }
@@ -164,6 +165,11 @@ fn review_rows() -> Vec<Row> {
         rows.push((status, "reopen", Err("it can't be reopened")));
         rows.push((status, "tasks", Ok(None)));
         rows.push((status, "summary", Ok(None)));
+    }
+    // Only a live review has a baseline to change (ATM-1123)
+    rows.push((Live, "baseline", Ok(None)));
+    for status in [Draft, Waiting, ChangesRequested, Approved, Closed] {
+        rows.push((status, "baseline", Err("it can't change its baseline")));
     }
     let ended_words = [
         ("approve", "it can't be submitted on"),

@@ -472,9 +472,13 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         reopen: { ok: true },
       }
     : {
-        approve: open.length
-          ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
-          : { ok: true },
+        // A live review is commented on and closed, never approved (ATM-1123)
+        approve:
+          status === 'live'
+            ? no(`${reference} is live: it can’t be approved`)
+            : open.length
+              ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
+              : { ok: true },
         request_changes:
           status === 'waiting'
             ? { ok: true }
@@ -483,6 +487,10 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         round: no(`only ${reference}’s author adds its rounds`),
         close: { ok: true },
         reopen: no(`${reference} is ${status.replace('_', ' ')}: it can’t be reopened`),
+        baseline:
+          status === 'live'
+            ? { ok: true }
+            : no(`${reference} is ${status.replace('_', ' ')}: it can’t change its baseline`),
       };
   const mark = (c: CommentFake): CommentFake => ({
     ...c,

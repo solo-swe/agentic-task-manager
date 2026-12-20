@@ -40,8 +40,8 @@ use commands::{
 use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
     poke_review, project_review, project_reviews, remove_review_draft, reopen_review,
-    reply_to_review_comment, set_review_tasks, submit_review_decision, update_review_comment,
-    update_review_draft,
+    reply_to_review_comment, set_review_baseline, set_review_tasks, submit_review_decision,
+    update_review_comment, update_review_draft,
 };
 use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
@@ -114,6 +114,7 @@ macro_rules! app_commands {
             create_review,
             close_review,
             set_review_tasks,
+            set_review_baseline,
             submit_review_decision,
             add_review_comment,
             update_review_comment,

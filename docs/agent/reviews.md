@@ -67,8 +67,9 @@
   working copy against a baseline commit, with no rounds and no task: the reviewer sees your work as you write it, and
   each comment is anchored to its line (by the commit it came from, or by its text while it isn't committed), and
   follows it as you go on and commit. It is a place to talk about the work as it is made, never a gate: it takes no
-  round, is never approved or sent back, and only their closing it ends it. Your task is finished through its own
-  code review.
+  round, is never approved or sent back, and only their closing it ends it. Its baseline is theirs to move (on its
+  page, or `atm review live CR-7 --baseline <commit or branch>`); never move it yourself. Your task is finished
+  through its own code review.
 - **Listening, two ways** (never a loop of your own):
   - `atm review wait CR-7 [--for decision] [--timeout 2h] --json`, in the background, once your task is in review
     (its claim is released then, so there is none to hold): it ends when the reviewer submits (or decides) with what

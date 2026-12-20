@@ -213,6 +213,24 @@ pub fn edit_summary(project: &mut Project, reference: &ReviewRef, summary: &str)
     Reviews::new(&mut reviews).edit_summary(reference, summary, &by)
 }
 
+/// A live review's working copy compared with another revision (ATM-1123): `rev` resolved to its commit here (a branch
+/// to the commit it is at now), kept as the review's baseline; the header it left.
+///
+/// # Errors
+/// A revision that isn't a commit here, what the review's rules refuse (a review that isn't live, someone who may
+/// not), or a store error.
+pub fn set_baseline(
+    project: &mut Project,
+    reference: &ReviewRef,
+    rev: &str,
+) -> Result<ReviewHeader> {
+    let baseline = crate::reviews::rounds::baseline(&crate::reviews::vcs(project)?, rev)?;
+    let by = project.review_actor();
+    let mut reviews = store(project)?;
+    Reviews::new(&mut reviews).set_baseline(reference, &baseline, &by)?;
+    Ok(reviews.get_review(reference)?.header)
+}
+
 /// A reviewer submits (§3.11's *Submit*); approving or sending back is every named task's decision, recorded as the
 /// reviewer: approved, or changes requested with a note linking the review (`atm loop next` then hands the task back).
 /// A task not in review is left as it is. `overriding`: a person's explicit override of who may decide, with why,

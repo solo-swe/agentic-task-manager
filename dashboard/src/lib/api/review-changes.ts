@@ -214,6 +214,18 @@ export function reopenReview(project: string, review: string, reason: string): P
   });
 }
 
+/** A live review's working copy compared with another commit (ATM-1123): `baseline` a commit or a branch, which atm
+ * resolves to the commit it is at; the answer its header */
+export function setReviewBaseline(project: string, review: string, baseline: string): Promise<ChangeResult> {
+  return send(project, {
+    method: 'PUT',
+    resource: `${ref(review)}/baseline`,
+    body: { baseline },
+    command: 'set_review_baseline',
+    args: { review, baseline },
+  });
+}
+
 /** A draft of the user's (ATM-612): a comment (placed as a new comment is) or a reply, only they see until it is sent
  * with their decision (or *Publish comments*) */
 export type Draft = { id: string; at: string; body: string } & (

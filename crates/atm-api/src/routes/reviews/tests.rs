@@ -267,6 +267,78 @@ fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     assert_ne!(after.tag(), tag);
 }
 
+/// ATM-1123: a live review's baseline set by the user is answered as its header, and its page's tag moves; one that
+/// isn't a commit is refused and leaves it, and a review of commits has none to set
+#[test]
+fn a_live_reviews_baseline_is_set_its_header_answered_and_its_page_tag_moved() {
+    let dir = TestDir::new();
+    let mut repo = repository();
+    let first = repo.commit_on_head("first", "first", &[("a.txt", Some(b"one\n"))]);
+    repo.commit_on_head("second", "second", &[("a.txt", Some(b"one\ntwo\n"))]);
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
+    let opened = send(
+        &fixture,
+        &Method::POST,
+        "",
+        json!({"title": "Live", "start": "live", "change": {}}),
+    );
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.json());
+    let live = r(opened.unstamped()["reference"].as_str().unwrap());
+    let tag = || {
+        answer(get_review(
+            &fixture.member("p1"),
+            &live,
+            &query(""),
+            &plain(),
+        ))
+        .tag()
+    };
+    let before = tag();
+    let set = send(
+        &fixture,
+        &Method::PUT,
+        &format!("/{}/baseline", live.0),
+        json!({"baseline": "first"}),
+    );
+    check(&set, StatusCode::OK);
+    assert_eq!(set.unstamped()["baseline"], json!(first.as_str()));
+    assert_ne!(tag(), before, "the page's tag moves with its baseline");
+    let gone = send(
+        &fixture,
+        &Method::PUT,
+        &format!("/{}/baseline", live.0),
+        json!({"baseline": "nowhere"}),
+    );
+    assert_ne!(gone.status, StatusCode::OK, "{}", gone.json());
+    let header = fixture.member("p1").review(&live, None, None).unwrap();
+    assert_eq!(json!(header)["review"]["baseline"], json!(first.as_str()));
+    let of_commits = send(
+        &fixture,
+        &Method::POST,
+        "",
+        json!({"title": "Look", "change": {"uncommitted": true}}),
+    );
+    let reference = of_commits.unstamped()["reference"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let refused = send(
+        &fixture,
+        &Method::PUT,
+        &format!("/{reference}/baseline"),
+        json!({"baseline": "first"}),
+    );
+    assert_ne!(refused.status, StatusCode::OK);
+    assert!(
+        refused.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("only a live review has one"),
+        "{}",
+        refused.json()
+    );
+}
+
 /// ATM-1130: the page places a comment by its line's blame origin; one whose line a later round's commit changed is
 /// answered outdated, naming that commit, where it was made kept
 #[test]
@@ -810,6 +882,7 @@ fn a_body_that_isnt_the_routes_request_is_400_and_writes_nothing() {
         (Method::PATCH, "/CR-1", json!({"status": "closed"})),
         (Method::PUT, "/CR-1/tasks", json!({"tasks": "T-1"})),
         (Method::PUT, "/CR-1/tasks", json!([])),
+        (Method::PUT, "/CR-1/baseline", json!({"baseline": 1})),
         (
             Method::POST,
             "/CR-1/decisions",

@@ -7,27 +7,25 @@
 
   // What the page shows (docs/review-page-design.md §3, ATM-1136): one menu for one round (what it changed since the
   // round before), a span of rounds together, or the whole review, each round's note under its name (ATM-1115), so
-  // choosing what to look at says what each round was. A live review also offers its working copy as it is now
+  // choosing what to look at says what each round was. A live review has none: its page has its baseline instead
+  // (BaselinePicker, ATM-1123)
   let {
     page,
-    live = false,
     onround,
   }: {
     page: Pick<ReviewPageData, 'rounds' | 'view'>;
-    live?: boolean;
-    /** `round` null: a live review's working copy now */
     onround: (round: number | null, against: number | null) => void;
   } = $props();
 
   const latest = $derived(page.rounds.reduce((n, r) => Math.max(n, r.number), 0));
   const shown = $derived(spanOf(page.view));
   const keyOf = (span: RoundSpan) => `${span.from}-${span.to}`;
-  const value = $derived(page.view.now ? 'now' : keyOf(shown));
-  const label = $derived(page.view.now ? 'Now, as it is being made' : spanLabel(shown, latest));
+  const value = $derived(keyOf(shown));
+  const label = $derived(spanLabel(shown, latest));
   /** The spans offered, and the one shown when the address asked for another */
   const spans = $derived.by(() => {
     const offered = offeredSpans(latest);
-    return page.view.now || offered.some((s) => keyOf(s) === keyOf(shown)) ? offered : [...offered, shown];
+    return offered.some((s) => keyOf(s) === keyOf(shown)) ? offered : [...offered, shown];
   });
   const noteOf = (span: RoundSpan) => {
     if (span.from !== span.to) return null;
@@ -36,7 +34,6 @@
   };
   function choose(next: string) {
     if (next === value) return;
-    if (next === 'now') return onround(null, null);
     const [from, to] = next.split('-').map(Number);
     const view = viewOf({ from, to });
     onround(view.round, view.against);
@@ -61,18 +58,6 @@
         <div {...wrapperProps}>
           <div {...props} class="review-menu review-round-list" id="review-round-menu">
             <DropdownMenu.RadioGroup {value} onValueChange={choose} aria-label="Show">
-              {#if live}
-                <DropdownMenu.RadioItem value="now">
-                  {#snippet child({ props, checked })}
-                    <div {...props} class="review-menu-item" data-span="now">
-                      <span class="review-menu-check"
-                        >{#if checked}<Icon name="check" size={13} />{/if}</span
-                      >
-                      <span class="review-menu-text"><span>Now, as it is being made</span></span>
-                    </div>
-                  {/snippet}
-                </DropdownMenu.RadioItem>
-              {/if}
               {#each spans as span (keyOf(span))}
                 {@const note = noteOf(span)}
                 <DropdownMenu.RadioItem value={keyOf(span)}>

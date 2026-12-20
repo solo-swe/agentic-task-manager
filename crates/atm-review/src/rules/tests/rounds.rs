@@ -78,6 +78,45 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
     assert_eq!(review.chains.len(), 3);
 }
 
+/// ATM-1123: a live review's baseline is changed by its author or a reviewer, nobody else, and only while it is live;
+/// a review of commits has none to change
+#[test]
+fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live() {
+    let mut store = MemoryStore::new();
+    let mut reviews = Reviews::new(&mut store);
+    reviews.create_live(new_live()).unwrap();
+    let commit = |c: &str| atm_common::ObjectId::parse(&c.repeat(20)).unwrap();
+    for (by, to) in [(hakan(), "b2"), (agent(), "c3")] {
+        reviews.set_baseline(&cr(1), &commit(to), &by).unwrap();
+        let header = reviews.store().get_review(&cr(1)).unwrap().header;
+        assert_eq!(header.baseline, Some(commit(to)));
+    }
+    let stranger = Actor::from("Ana");
+    assert!(is_refused(&reviews.set_baseline(
+        &cr(1),
+        &commit("d4"),
+        &stranger
+    )));
+    reviews.close(&cr(1), "", &hakan()).unwrap();
+    assert!(is_not_now(&reviews.set_baseline(
+        &cr(1),
+        &commit("d4"),
+        &hakan()
+    )));
+    reviews.create(new_review(Status::Waiting)).unwrap();
+    assert!(is_not_now(&reviews.set_baseline(
+        &cr(2),
+        &commit("d4"),
+        &hakan()
+    )));
+    let header = reviews.store().get_review(&cr(1)).unwrap().header;
+    assert_eq!(
+        header.baseline,
+        Some(commit("c3")),
+        "nothing refused is kept"
+    );
+}
+
 /// ATM-1123: a live review's title is needed, as any review's; a code review's comment on no round is refused
 #[test]
 fn a_live_review_needs_a_title_and_a_code_reviews_comment_a_round() {

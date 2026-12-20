@@ -7,6 +7,7 @@
 //! | POST | `reviews` | open a review |
 //! | PATCH | `reviews/<CR>` | close it |
 //! | PUT | `reviews/<CR>/tasks` | the tasks it reviews |
+//! | PUT | `reviews/<CR>/baseline` | the commit a live review's working copy is compared with (ATM-1123) |
 //! | POST | `reviews/<CR>/decisions` | a reviewer's decision |
 //! | POST | `reviews/<CR>/comments` | a new chain |
 //! | PATCH | `reviews/<CR>/comments/<c>` | a comment's text or resolved box |
@@ -206,6 +207,21 @@ fn put_review_tasks(
         false,
         body.request()
             .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks)),
+    )
+}
+
+/// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123).
+fn put_review_baseline(
+    project: &mut Project,
+    review: &ReviewRef,
+    body: &RequestBody,
+    now: Instant,
+) -> Response {
+    review_answer(
+        now,
+        false,
+        body.request()
+            .and_then(|baseline| review_requests::set_review_baseline(project, review, &baseline)),
     )
 }
 
@@ -413,6 +429,7 @@ enum Route {
     OpenReview,
     CloseReview(ReviewRef),
     SetTasks(ReviewRef),
+    SetBaseline(ReviewRef),
     Decide(ReviewRef),
     Comment(ReviewRef),
     UpdateComment(ReviewRef, CommentId),
@@ -434,6 +451,7 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
         ("POST", []) => Route::OpenReview,
         ("PATCH", [cr]) => Route::CloseReview(review(cr)),
         ("PUT", [cr, "tasks"]) => Route::SetTasks(review(cr)),
+        ("PUT", [cr, "baseline"]) => Route::SetBaseline(review(cr)),
         ("POST", [cr, "decisions"]) => Route::Decide(review(cr)),
         ("POST", [cr, "comments"]) => Route::Comment(review(cr)),
         ("PATCH", [cr, "comments", c]) => Route::UpdateComment(review(cr), comment(c)),
@@ -449,7 +467,7 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
             | [_]
             | [
                 _,
-                "tasks" | "decisions" | "comments" | "pokes" | "reopenings" | "drafts",
+                "tasks" | "baseline" | "decisions" | "comments" | "pokes" | "reopenings" | "drafts",
             ]
             | [_, "comments" | "drafts", _]
             | [_, "comments", _, "replies"],
@@ -499,6 +517,7 @@ pub fn serve_review_change(
         Route::OpenReview => post_review(reviews, body, now),
         Route::CloseReview(review) => patch_review(reviews, &review, body, now),
         Route::SetTasks(review) => put_review_tasks(reviews, &review, body, now),
+        Route::SetBaseline(review) => put_review_baseline(reviews, &review, body, now),
         Route::Decide(review) => post_decision(reviews, &review, body, now),
         Route::Comment(review) => post_comment(reviews, &review, body, now),
         Route::UpdateComment(review, comment) => {

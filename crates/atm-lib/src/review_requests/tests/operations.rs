@@ -1,14 +1,15 @@
-//! What a page does to a review, on the in-memory stores: open one, comment (a live review's checkpointed first),
-//! poke, reply, edit or resolve a comment, decide (with the person's drafts), close, reopen, and name its tasks.
+//! What a page does to a review, on the in-memory stores: open one (a live one of the working copy), comment, poke,
+//! reply, edit or resolve a comment, decide (with the person's drafts), close, reopen, name its tasks, and move a live
+//! review's baseline.
 
 use atm_vcs::Vcs;
 use std::sync::Arc;
 
 use super::super::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
-    ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks, add_comment,
-    close_review, open_review, poke_review, reopen_review, reply_to_comment, set_review_tasks,
-    submit_decision, update_comment,
+    ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks,
+    add_comment, close_review, open_review, poke_review, reopen_review, reply_to_comment,
+    set_review_baseline, set_review_tasks, submit_decision, update_comment,
 };
 use super::repository;
 use crate::project::Project;
@@ -237,6 +238,55 @@ fn a_live_review_naming_a_task_or_a_base_that_isnt_a_commit_is_refused() {
     let gone = open_review(&mut hakan, opening(Vec::new(), Some("nowhere"))).unwrap_err();
     assert!(gone.to_string().contains("isn't a commit here"), "{gone}");
     assert!(!has_review(&hakan, "CR-1"));
+}
+
+/// ATM-1123: a live review's baseline changes to the commit a revision names here; an empty revision, one that isn't a
+/// commit, or a review that isn't live is refused, and leaves it as it was
+#[test]
+fn a_live_reviews_baseline_changes_to_the_commit_a_revision_names() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("first", "first", &[("a.md", Some(b"1\n"))]);
+    repo.commit_on_head("second", "second", &[("a.md", Some(b"1\n2\n"))]);
+    let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
+    let opening = ReviewOpening {
+        title: "As it is".into(),
+        summary: String::new(),
+        tasks: Vec::new(),
+        reviewers: Vec::new(),
+        start: ReviewStart::Live,
+        change: ChangeToReview::default(),
+    };
+    open_review(&mut hakan, opening).unwrap();
+    let to = |rev: &str| ReviewBaseline {
+        baseline: rev.into(),
+    };
+    let header = set_review_baseline(&mut hakan, &cr1(), &to(" first ")).unwrap();
+    assert_eq!(header.baseline, Some(id("first")));
+    for (rev, words) in [
+        ("  ", "the baseline is empty"),
+        ("nowhere", "isn't a commit here"),
+    ] {
+        let refused = set_review_baseline(&mut hakan, &cr1(), &to(rev)).unwrap_err();
+        assert!(refused.to_string().contains(words), "{refused}");
+    }
+    close_review(
+        &mut hakan,
+        &cr1(),
+        &ReviewClosing {
+            status: Status::Closed,
+            reason: "Seen.".into(),
+            reject_tasks: false,
+            skip_tasks: false,
+        },
+    )
+    .unwrap();
+    let closed = set_review_baseline(&mut hakan, &cr1(), &to("second")).unwrap_err();
+    assert!(
+        closed.to_string().contains("can't change its baseline"),
+        "{closed}"
+    );
+    assert_eq!(review(&hakan, "CR-1").header.baseline, Some(id("first")));
 }
 
 #[test]

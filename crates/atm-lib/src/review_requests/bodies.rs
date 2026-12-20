@@ -158,6 +158,14 @@ pub struct ReviewTasks {
     pub tasks: Vec<String>,
 }
 
+/// `PUT …/reviews/<CR>/baseline`: the revision a live review's working copy is compared with (ATM-1123), a commit or
+/// a branch, resolved to its commit.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewBaseline {
+    pub baseline: String,
+}
+
 /// A page's JSON, as `body` reads it (the request's text, or the app's argument), as the request it is.
 ///
 /// # Errors

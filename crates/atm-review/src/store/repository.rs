@@ -65,6 +65,13 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
         self.store.set_author(id, author)
     }
+    fn set_baseline(
+        &mut self,
+        id: &ReviewId,
+        baseline: &atm_common::ObjectId,
+    ) -> Result<HeaderRevision> {
+        self.store.set_baseline(id, baseline)
+    }
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
         self.store.add_round(id, round)
     }

@@ -14,6 +14,7 @@ import {
   replyTo,
   resolveComment,
   sessionToken,
+  setReviewBaseline,
   skipReviewTasks,
   submitDecision,
   updateDraft,
@@ -130,6 +131,8 @@ describe('in the browser', () => {
         reviews,
         { title: 'Live', start: 'live', change: { base: 'main' } },
       ],
+      // ATM-1123: a live review's baseline
+      [() => setReviewBaseline('p1', 'CR-7', 'main'), 'PUT', `${reviews}/CR-7/baseline`, { baseline: 'main' }],
       [
         () => closeReview('p1', 'CR-7', 'Wrong turn.'),
         'PATCH',
@@ -298,6 +301,7 @@ describe('in the app', () => {
     await closeReview('p1', 'CR-7', 'Not needed.', true);
     await skipReviewTasks('p1', 'CR-7', 'Not needed.');
     await reopenReview('p1', 'CR-7', 'Needed after all.');
+    await setReviewBaseline('p1', 'CR-7', 'main');
     await pokeReview('p1', 'CR-7', 'Hello?');
     await pokeReview('p1', 'CR-7');
     await addDraft('p1', 'CR-7', { reply_to: 'c4', body: 'No.' });
@@ -316,6 +320,7 @@ describe('in the app', () => {
       ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', reject_tasks: true } }],
       ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', skip_tasks: true } }],
       ['reopen_review', { ...at, reason: 'Needed after all.' }],
+      ['set_review_baseline', { ...at, baseline: 'main' }],
       ['poke_review', { ...at, body: 'Hello?' }],
       ['poke_review', { ...at, body: null }],
       ['add_review_draft', { ...at, draft: { reply_to: 'c4', body: 'No.' } }],

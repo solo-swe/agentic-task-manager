@@ -217,7 +217,7 @@
     {#if live && view.now}<span
         class="review-following"
         id="review-following"
-        title="The change as it is being made; a comment keeps what you saw as a checkpoint"
+        title="The working copy as it is being made, against its baseline; a comment follows its line"
         >Following the working copy</span
       >{/if}
     {#if pokeable}

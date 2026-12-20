@@ -108,6 +108,30 @@ pub async fn set_review_tasks(
     .map(Json)
 }
 
+/// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123), from a
+/// revision (a commit or a branch).
+///
+/// # Errors
+/// As [`create_review`].
+#[tauri::command]
+#[specta::specta]
+pub async fn set_review_baseline(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    review: String,
+    baseline: String,
+) -> Result<Json, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let wanted = review_requests::ReviewBaseline { baseline };
+    header_json(&review_requests::set_review_baseline(
+        &mut project,
+        &review_ref(&review),
+        &wanted,
+    )?)
+    .map(Json)
+}
+
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision.
 ///
 /// # Errors

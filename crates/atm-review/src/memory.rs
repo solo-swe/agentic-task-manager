@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Clock, Error, FixedClock, Instant, Result, TaskHandle};
+use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle};
 
 use crate::code_review::Rewrite;
 use crate::model::{
@@ -252,6 +252,10 @@ impl ReviewStore for MemoryStore {
 
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
         self.edit_header(id, |review| review.header.author = Some(author.clone()))
+    }
+
+    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.baseline = Some(baseline.clone()))
     }
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {

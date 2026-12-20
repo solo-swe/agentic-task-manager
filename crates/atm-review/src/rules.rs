@@ -509,6 +509,24 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         self.store.set_tasks(&review.header.id, tasks).map(|_| ())
     }
 
+    /// Compare a live review's working copy with another commit (ATM-1123): its author's or a reviewer's. Its chains
+    /// stay as they are anchored: by their line's origin, or by their text while it isn't committed.
+    ///
+    /// # Errors
+    /// A review that isn't live, someone who may not, or the store's.
+    pub fn set_baseline(
+        &mut self,
+        reference: &ReviewRef,
+        baseline: &atm_common::ObjectId,
+        by: &Actor,
+    ) -> Result<()> {
+        let review = self.open(reference)?;
+        review_next(&review, &ReviewEvent::SetBaseline, by)?;
+        self.store
+            .set_baseline(&review.header.id, baseline)
+            .map(|_| ())
+    }
+
     /// Change a review's summary (its Description), its author's: with a round, when the round changes what the
     /// reviewers should check (ATM-587's review: the steps named in it). The title stays.
     ///

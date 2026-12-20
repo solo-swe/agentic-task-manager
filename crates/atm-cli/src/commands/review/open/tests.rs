@@ -280,6 +280,49 @@ fn a_live_review_is_of_the_working_copy_against_its_baseline_and_takes_no_round(
     assert!(at_head.is_some() && at_head != at_base, "{header}");
 }
 
+/// ATM-1123: a live review named with --baseline is compared with that commit from then on; a dry run says so and
+/// writes nothing, and a revision that isn't a commit or a review that isn't live is refused
+#[test]
+fn a_live_review_named_with_a_baseline_is_compared_with_that_commit() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    let opened: Value = serde_json::from_str(&review(&mut f, &["live"], JSON).unwrap()).unwrap();
+    let baseline = |f: &mut WorkingFolder| -> Value {
+        let shown: Value =
+            serde_json::from_str(&review(f, &["show", "CR-1"], JSON).unwrap()).unwrap();
+        shown["header"]["baseline"].clone()
+    };
+    assert_eq!(
+        review(&mut f, &["live", "CR-1", "--baseline", "base"], DRY).unwrap(),
+        "[dry-run] would compare CR-1 with base\n"
+    );
+    assert_eq!(
+        baseline(&mut f),
+        opened["baseline"],
+        "a dry run writes nothing"
+    );
+    let said = review(&mut f, &["live", "CR-1", "--baseline", "base"], TEXT).unwrap();
+    assert!(
+        said.starts_with("CR-1: the working copy against "),
+        "{said}"
+    );
+    let moved = baseline(&mut f);
+    assert_ne!(moved, opened["baseline"]);
+    assert_eq!(
+        refusal(&mut f, &["live", "CR-1", "--baseline", "nope"]),
+        "nope isn't a commit here"
+    );
+    review(
+        &mut f,
+        &["create", "--title", "Commits", "--range", "base..head"],
+        TEXT,
+    )
+    .unwrap();
+    let refused = refusal(&mut f, &["live", "CR-2", "--baseline", "base"]);
+    assert!(refused.contains("only a live review has one"), "{refused}");
+    assert_eq!(baseline(&mut f), moved, "nothing refused is kept");
+}
+
 /// ATM-1123: a live review is never approved, so a task under one is never approved in it at done
 #[test]
 fn a_live_review_is_refused_approval_and_done_says_nothing_of_it() {

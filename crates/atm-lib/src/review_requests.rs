@@ -11,8 +11,8 @@ mod bodies;
 pub(crate) use bodies::checked_text;
 pub use bodies::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,
-    ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks, RulesOverride,
-    request_from,
+    ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks,
+    RulesOverride, request_from,
 };
 
 use atm_common::{Error, ObjectId, Result, TaskHandle};
@@ -362,6 +362,19 @@ pub fn set_review_tasks(
         .cloned()
         .collect();
     reviews::set_tasks(project, review, &add, &remove)
+}
+
+/// The revision a live review's working copy is compared with (ATM-1123): `atm review baseline`, the page's picker.
+///
+/// # Errors
+/// No such review, an empty revision or one that isn't a commit here, or what the review's rules refuse.
+pub fn set_review_baseline(
+    project: &mut Project,
+    review: &ReviewRef,
+    wanted: &ReviewBaseline,
+) -> Result<ReviewHeader> {
+    let rev = checked_text("the baseline", &wanted.baseline)?.trim();
+    reviews::set_baseline(project, review, rev)
 }
 
 #[cfg(test)]
