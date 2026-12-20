@@ -82,18 +82,24 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
 - **A reviewer's skill**, `atm-review-task`, runs that watch in the background. When the watch ends, the skill reviews
   each review it names: it reads the review (`atm review show`, `atm review comments`) and answers by the rule
   (comments, then a decision if one is allowed). Then it starts the watch again, as the loop does with its own. Given
-  a CR (`/atm-review-task CR-7`), it reviews that one and stops. A loop started with `--review` does the same between
-  its tasks. It never reviews its own session's work. The worker's watch tells the worker of the reviewer's comments,
+  a CR (`/atm-review-task CR-7`), it reviews that one and stops. It never reviews its own session's work. The worker's watch tells the worker of the reviewer's comments,
   as it does for a person's.
 - **atm enforces the rule**, not the skill. `atm review submit` from an agent checks `agent_review` and `person`
   before it writes anything, and refuses with the rule's words otherwise. So the skill may pre-approve `atm review
   submit` for agent reviewers once the rule exists: atm's refusal, not the permission prompt, is the guard.
-- **Which reviews** (CR-511 c14): a reviewer agent, the one you start or a loop with `--review`, takes every open
+- **Which reviews** (CR-511 c14): a reviewer agent takes every open
   review it may answer, not only those assigned to you. It skips those it worked on or opened, and those where
   `agent_review` is `off`. Named reviewers are kept as today: only those named decide. So on a review that names only
   you, an agent may comment (with `comment` or more) but never decide; it decides only one that names it
   (`--reviewer claude:…`), or one that names no reviewer. To have agents leave a review alone, name only yourself and
   set its task's `agent_review` to `off`.
+- **Started by another agent** (CR-511 c16): "loop through the sprint's tasks and also start a reviewer agent to watch
+  the CRs and comment on them" works, as long as the reviewer is an agent of its own to atm. atm knows an agent by
+  its session (`claude:…`). A reviewer started as a subagent inside the developer's session may share that session,
+  and then atm takes it for the worker: it would skip the developer's reviews, its own work. So the reviewer runs as
+  a session of its own (another terminal, or the harness's background session), or the build gives a subagent its
+  own name. That name, a reviewer of the same session (`claude:<session>:review`), is set by atm, never by the skill
+  passing `--agent` (I23). Which of the two is the first build's open point.
 
 ## 5. Risks
 
@@ -117,8 +123,9 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
   change.*
 - **Q4.** Should the developer loop (`/atm-loop-tasks`, the one doing the sprint's tasks) also review the other
   agents' tasks between its own, when started with `--review`? Or should reviewing be only a reviewer agent the user
-  starts on purpose (`/atm-review-task`, or "watch the CRs and review")? *Proposed: both, the reviewer first and the
-  loop flag after (CR-511 c10: good). Which reviews either one takes is §4's **Which reviews**.*
+  starts on purpose (`/atm-review-task`, or "watch the CRs and review")? *Decided (CR-511 c16): only a reviewer agent.
+  Developers and reviewers are different agents, so the loop gets no `--review`. A developer session may still start
+  a reviewer beside it (§4, **Started by another agent**).*
 
 ## 7. The build, once approved
 
@@ -128,5 +135,4 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
    and waiting on a person when required.
 3. The reviewer's watch, `atm review watch --reviewing` (§4).
 4. The `atm-review-task` skill, its docs in `docs/agent/reviews.md`, and the agent sandbox run with an injection case.
-5. The loop's `--review`.
-6. The security document: I23 restated, and the accepted risk of `person: none`.
+5. The security document: I23 restated, and the accepted risk of `person: none`.
