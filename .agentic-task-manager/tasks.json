@@ -2771,7 +2771,7 @@
       "description": "The design's open issue 1 ([§5](docs/code-review-design.md#:~:text=Agents%20as%20reviewers)), kept open by Hakan: agents that review, approve sometimes and only comment other times; rules at the project, sprint or task level on what an agent reviewer may do; whether a person's approval is needed besides an agent's; how this fits I23. A design to review with Hakan; until then a review's decision is the user's.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a1e83f-8c1c-74d3-83f6-0e21486f0d88"
       ],
@@ -2779,7 +2779,7 @@
         "docs/code-review-design.md"
       ],
       "created_at": "2026-11-17T06:44:01Z",
-      "updated_at": "2026-12-20T10:02:17Z",
+      "updated_at": "2026-12-20T10:03:22Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -2804,7 +2804,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "330592bb8ef253900b1a6cb295fb87bebf9927d2",
+      "code_reviews": [
+        {
+          "id": "01a292e7-ecb5-7522-93be-796ae7ff7820",
+          "ref": "CR-511"
+        }
+      ],
+      "review_requested_at": "2026-12-20T10:03:22Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T10:03:22Z",
+          "kind": "review",
+          "text": "CR-511: Design: agents as reviewers",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a1e849-7d18-70e6-a36e-15e5d46649df",
