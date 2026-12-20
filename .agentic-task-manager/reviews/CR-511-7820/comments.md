@@ -69,3 +69,9 @@
     - Named reviewers stay as today. On a review that names only you, it may comment but never decide. It decides only a review that names it, or one that names no reviewer.
 
     Does that match what you want, or should a review that names you be left alone by agents entirely?
+    - **Hakan Serce** · 2026-12-20T10:39:23Z · c16
+      No. Developer agent and reviewers will probably be different agents. But again, I guess I would be able to do something like this regardless right: "loop through sprint tasks and also create a reviewer agent to watch CRs and comment on them"?
+      - **claude:04883633** · 2026-12-20T10:40:00Z · c17
+        Agreed. The loop gets no `--review` (Q4 decided, and step 5 of the build is dropped).
+
+        And yes, "loop through the sprint tasks and also create a reviewer agent to watch CRs and comment" works, with one catch, now in §4 **Started by another agent**. atm knows an agent by its session. A reviewer started as a subagent inside the developer's session may share that session, and atm would then take it for the developer: it would skip exactly the reviews you want it to do. So either the reviewer runs as a session of its own (another terminal, or a background session), or atm gives a subagent a reviewer name of its own (`claude:<session>:review`), set by atm and never by the skill passing `--agent`. I'd settle that in the first build. Unless you have a preference?
