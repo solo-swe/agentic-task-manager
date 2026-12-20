@@ -2,12 +2,12 @@
 id = "01a29298-75ce-71d4-9b55-d4135ea7601f"
 number = 504
 title = "Design: reviews that survive sessions, machines and people"
-status = "open"
+status = "approved"
 tasks = ["ATM-974"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:36:34Z
-updated = 2026-12-20T08:36:34Z
+updated = 2026-12-20T08:37:42Z
 +++
 
 The design for ATM-974's two remaining cases: a review that outlives its agent's session (ATM-IN-49), and several people working on both stores.

@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1155,
+    "next_number": 1160,
     "review": "async"
   },
   "tasks": [
@@ -10309,13 +10309,13 @@
       "description": "Getting a reviewed task to done keeps getting stuck: the user has worked around it several times, setting work that was already approved to to do, in review and approved again. This task designs the two cases still open, after a deep look at their causes, before anything is built.\n\nNarrowed on 2026-12-19 (Hakan): an approval staying valid (the old case 3) was built as ATM-1112; overrides are ATM-1116; who is on a task (owner, worker and heartbeat, no lock: the old case 5) is decided in [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4, for every store; and with drafts kept in the review ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §3), a review is one item whatever keeps it.\n\n## The cases to design\n1. **A review outlives its agent's session** (ATM-IN-49).\n   - Authorship ends with the session: CR-415 and CR-413 belonged to `claude:b9a31f8c`, so the next session's watch ignored them. Taking the task over left its review naming the old author too.\n   - No one is told a review is orphaned, although atm knows from the watch's lease whether anyone is listening.\n   - The watch reminder fires only for one's own reviews, so it never fired.\n   - Ideas from the item: `atm review adopt` (and `--orphaned`), recorded in the review's history, carrying over the read position. Starting a task adopts its open review. Status, the stderr nudge and the dashboard say which open reviews have no one listening.\n   - The review's worker follows the task's (ADR-017 §4): a handover of the task hands over its review, with no detour.\n2. **Several people, on both stores.** A task goes into review on one machine; another person reviews it.\n   - **On review folders** (`json-git`): it is pushed, pulled, reviewed and pushed back. Whose decision is it, how does it reach the first machine's agent, and what happens to its worker and watch across clones? It builds on ATM-900's shared branch.\n   - **On sidedb**: reviews sync within a minute with no push (ADR-017 §6). What the first machine's agent is told, and when.\n\n## The design covers\n- Where each case gets stuck today, traced through the code and the skills, with the CMD incidents as examples.\n- One model of who owns a review, who may decide it, and when a decision counts for its task: across sessions, clones and people, under I23 (only a person decides). It uses ADR-017 §4's owner and worker, never a lock.\n- What each front end shows (CLI, status, dashboard), and what the skills and `docs/agent/` say.\n- The build tasks it splits into, in order.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/review-ownership-design.md"
       ],
       "created_at": "2026-12-12T09:52:16Z",
-      "updated_at": "2026-12-20T08:36:34Z",
+      "updated_at": "2026-12-20T08:39:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -10348,6 +10348,18 @@
           "kind": "review",
           "text": "CR-504: Design: reviews that survive sessions, machines and people",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T08:37:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-504 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T08:39:49Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-504 (docs/review-ownership-design.md), proposals Q1 to Q4 as written. Build tasks ATM-1155 to ATM-1159 in this sprint, the sidedb part noted on ATM-1085.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T08:34:13Z",
@@ -10364,7 +10376,19 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:36:34Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-20T08:36:34Z",
+          "to": "2026-12-20T08:37:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T08:39:49Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269b6-b341-738b-8151-98b49d70c682",
@@ -19167,7 +19191,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:56Z",
+      "updated_at": "2026-12-20T08:39:42Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19177,7 +19201,15 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1085
+      "number": 1085,
+      "notes": [
+        {
+          "at": "2026-12-20T08:39:42Z",
+          "kind": "note",
+          "text": "From ATM-974 (docs/review-ownership-design.md §2.4, §5 step 6): a running review watch renews the worker heartbeat with a listening flag, so another machine sees within a minute whether a review’s worker listens. The watch follows the change feed (ADR-017 §6), so a decision made elsewhere reaches it with no push.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94638375c2a6",
@@ -24586,6 +24618,201 @@
       "from": [
         "IN-64"
       ]
+    },
+    {
+      "id": "01a2929b-1925-767a-af63-1b3e290b0bae",
+      "name": "A review answers to its task's worker",
+      "type": "feature",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Build step 1 of [the review ownership design](docs/review-ownership-design.md#5-the-build-in-order) (§2.1).\n\n## Change\n- A `worker` on the review header, beside the `author` (Q1): who answers the review now. Written when its task is taken (start, take over, `atm loop next --claim`) and by `atm review adopt` (the next task). Empty, it falls back to the author, so reviews already open don't change.\n- The rules table's author checks (adding a round, asking for the review, changing its summary) become worker checks. The author stays the \"anyone but its author\" side of who decides, and a worker never decides its own review.\n- The watch, the reminder and the inbox count a review as one's own by its worker, falling back to the author and the tasks one started, as today.\n- Every store keeps it: review folders, memory, and the store contract.\n\n## Tests\nUnit tests per rule (a worker adds a round, the old author no longer can, a review with no worker answers to its author), the store contract, and a CLI suite scenario where a second agent takes over a task and adds a round to its review.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rules/table.rs",
+        "crates/atm-review/src/rules.rs",
+        "crates/atm-review/src/store.rs",
+        "crates/atm-review/src/folder.rs",
+        "crates/atm-review/src/memory.rs",
+        "crates/atm-review/src/store_contract.rs",
+        "crates/atm-lib/src/review_listen/work.rs",
+        "crates/atm-lib/src/review_listen/lease.rs",
+        "tests/scripts/scenarios/"
+      ],
+      "created_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T08:39:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:39:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1155
+    },
+    {
+      "id": "01a2929b-1925-767a-af63-1b3fd58460af",
+      "name": "atm review adopt: taking a task takes its review",
+      "type": "feature",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Build step 2 of [the review ownership design](docs/review-ownership-design.md#22-taking-a-task-takes-its-review) (§2.2, ATM-IN-49).\n\n## Change\n- `atm review adopt CR-7` makes whoever runs it the review's worker. `--orphaned` adopts every open review in the project that no one listens to and whose tasks the agent may take.\n- It informs and never refuses (Q2): adopting from a worker that still listens is allowed, says whose it was, and that worker is told at its next command.\n- Recorded in the review's history (\"taken over by X from Y\") and in its tasks' notes.\n- The read position carries over: the adopter's watch starts that review from the old worker's cursor, so its first run tells it what came since the old worker last read.\n- Starting or taking over a task adopts its open reviews in the same write. A person may adopt too.\n- `atm review show` lists the worker and the history of takes.\n\n## Tests\nUnit: adopt, `--orphaned`, adopting from a listening worker (told), the cursor carried over, a start adopting. The CLI suite: a new session adopts a review and its watch reports what came before.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2929b-1925-767a-af63-1b3e290b0bae"
+      ],
+      "files": [
+        "crates/atm-lib/src/reviews/commands.rs",
+        "crates/atm-lib/src/review_listen/cursor.rs",
+        "crates/atm-cli/src/cli.rs",
+        "crates/atm-cli/src/commands/",
+        "docs/agent/commands.md",
+        "tests/scripts/scenarios/"
+      ],
+      "created_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T08:39:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:39:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1156
+    },
+    {
+      "id": "01a2929b-1925-767a-af63-1b40cc78546b",
+      "name": "Say when no one is listening to an open review",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Build step 3 of [the review ownership design](docs/review-ownership-design.md#24-someone-is-listening-or-everyone-knows-no-one-is) (§2.4, §3).\n\n## Change\n- An open review is **listened to** while its worker's watch lease holds.\n- `atm status` and `atm project status`: \"2 open reviews have no one listening: CR-415, CR-413\".\n- The stderr nudge names unlistened reviews to **any** agent in the project (Q4), once per review per session, with the adopt command.\n- `atm loop next --json`'s `watch` gains `orphaned`.\n- The dashboard: on the review page beside Approve, \"No one is listening: nothing will act on this until an agent takes it over\", and a mark in the review list. On `json-git` a worker on another clone shows as \"not known here\". Approving stays possible.\n\n## Tests\nUnit tests for the signal (lease holds, none, the worker gone, another clone's), the nudge's once-per-session rule, the status line, and component tests for the page and the list; e2e for the review page's notice.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2929b-1925-767a-af63-1b3e290b0bae"
+      ],
+      "files": [
+        "crates/atm-lib/src/review_listen/lease.rs",
+        "crates/atm-lib/src/status/",
+        "crates/atm-cli/src/commands/project/glance.rs",
+        "dashboard/src/lib/reviews/",
+        "dashboard/tests/unit/",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T08:39:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:39:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1157
+    },
+    {
+      "id": "01a2929b-1925-767a-af63-1b4194b42dab",
+      "name": "Docs and skills: reviews follow the task's worker",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Build step 4 of [the review ownership design](docs/review-ownership-design.md#4-what-the-skills-and-docsagent-say) (§4).\n\n## Change\n- `docs/agent/reviews.md`: a review answers to its task's worker; adopt an unlistened review whose task you may take, start your watch, answer it with a round.\n- `docs/agent/claims.md`: taking a task takes its open reviews.\n- `docs/agent/shared.md`: a watch line marked `upstream` means pull before acting (after the cross-clone task).\n- The loop and do-task skills: adopt the reviews `watch.orphaned` names for tasks in the selection before taking new work.\n\n## Done when\nThe docs and skills say the above and the agent sandbox has run on the change before the release PR.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2929b-1925-767a-af63-1b3fd58460af",
+        "01a2929b-1925-767a-af63-1b40cc78546b"
+      ],
+      "files": [
+        "docs/agent/reviews.md",
+        "docs/agent/claims.md",
+        "docs/agent/shared.md",
+        "skills/atm-loop-tasks/SKILL.md",
+        "skills/atm-do-task/SKILL.md"
+      ],
+      "created_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T08:39:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:39:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1158
+    },
+    {
+      "id": "01a2929b-1925-767a-af63-1b423e4b8d17",
+      "name": "Review decisions across clones on the shared branch",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "multi-user"
+      ],
+      "description": "Build step 5 of [the review ownership design](docs/review-ownership-design.md#25-a-decision-reaching-the-first-machine) (§2.5, Q3), for the `json-git` store in a shared project (`meta.workflow.shared`).\n\n## Change\n- A decision made on the dashboard says it goes out with the next pull and push, and the loop commits and pushes the review folder with `tasks.json` (ADR-014 step 4).\n- A running watch fetches the shared branch every five minutes (no merge, no change to the working files), reads the review folders it changed, and ends with a decision or comment found there, marked `\"upstream\": true`. Fetching is in the background: no command waits on it, and a failed fetch is only retried later.\n\n## Tests\nUnit tests for reading upstream review changes from a fake version control; the CLI suite: two clones on a shared branch, a decision on one reaching the other's watch.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2929b-1925-767a-af63-1b3fd58460af"
+      ],
+      "files": [
+        "crates/atm-lib/src/review_listen/watch.rs",
+        "crates/atm-vcs/src/",
+        "skills/atm-loop-tasks/SKILL.md",
+        "tests/scripts/"
+      ],
+      "created_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T08:39:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T08:39:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1159
     }
   ]
 }
