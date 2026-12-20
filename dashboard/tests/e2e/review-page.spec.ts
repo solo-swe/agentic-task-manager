@@ -268,13 +268,14 @@ test.describe('each action within the interaction budget (ATM-982)', { tag: '@ti
     const t1 = fake.data.chains[0];
     const reply = { ...t1.comments[0], id: 'c31', body: 'Timed reply.', resolved: null, replies: [] };
     answering(fake, 'c31', { ...t1, comments: [{ ...t1.comments[0], replies: [reply] }] });
-    const chain = page.locator('.diff-view [data-chain="t1"]');
+    // In the threads (ATM-1137); the diff has only its mark
+    const chain = page.locator('#review-threads [data-chain="t1"]');
     await chain.getByRole('button', { name: 'Reply' }).click();
     await chain.locator('.chain-reply textarea').fill('Timed reply.');
     const ms = await sendTimed(
       page,
-      '.diff-view [data-chain="t1"] .chain-reply textarea',
-      `document.querySelector('.diff-view [data-comment="c31"]')`,
+      '#review-threads [data-chain="t1"] .chain-reply textarea',
+      `document.querySelector('#review-threads [data-comment="c31"]')`,
     );
     expect(ms).toBeLessThan(BUDGET_MS);
   });

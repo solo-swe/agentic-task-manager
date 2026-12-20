@@ -4793,7 +4793,8 @@ test.describe('performance', { tag: '@timed' }, () => {
     await openDiffs(page, tasksServer);
     let answer!: () => void;
     tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
-    const chain = '.diff-view [data-chain="t1"]';
+    // In the threads (ATM-1137); the diff has only its mark
+    const chain = '#review-threads [data-chain="t1"]';
     await expect(page.locator(chain)).not.toHaveAttribute('data-resolved');
     const ms = await page.evaluate(async (chain) => {
       const frame = () => new Promise((r) => requestAnimationFrame(r));
