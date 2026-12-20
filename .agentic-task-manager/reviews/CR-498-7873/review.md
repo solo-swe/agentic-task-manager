@@ -2,12 +2,12 @@
 id = "01a29263-aa4a-7544-b532-6da8644f7873"
 number = 498
 title = "A person finishes a blocked task in one step"
-status = "open"
+status = "approved"
 tasks = ["ATM-1150"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T07:38:54Z
-updated = 2026-12-20T07:38:54Z
+updated = 2026-12-20T07:39:41Z
 +++
 
 A person can now finish a blocked task in one step: `atm task state X done --note '…'`. Skipping a blocked task already worked.

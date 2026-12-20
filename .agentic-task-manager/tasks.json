@@ -2984,7 +2984,7 @@
       "description": "Hakan, 2026-11-19: a live review (ATM-576, following a working copy as it is made) offers **Approve** right away, which means nothing: there is nothing yet to approve, and no task an approval would reach.\n\n## Settled on CR-453 (d30 to d45, 2026-12-19)\n[The live reviews design](docs/live-reviews-design.md), rewritten from Hakan's comments, answers most of this task's questions:\n- A live review is the **current working tree** against a **baseline commit** the reviewer can change. No rounds.\n- It has **no task and no approval**: its decisions are Comment and Close, and it ends by being closed. Tying it to a task and approving it with one go.\n- Comments are anchored as every review's are ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7): a committed line by its blame origin, an uncommitted one `Live`, moved onto the commit at `atm vcs commit` (ATM-1130).\n- Changes to the working tree are held behind the toast, nothing moving while the reader reads (ATM-981).\n\n## What is left here\n1. **Not a review until commented on** (Hakan's first proposal): opening a live view saves nothing (no CR number, no folder); the first comment saves it. Settle with Hakan where an unsaved live view lives (an address of its own?) and where it is opened from.\n2. What the review watch tells the agent at each step (ATM-624): an unsaved view, the first comment saving it, a close.\n\nThe design itself (the baseline, Comment and Close, no approval) is built by ATM-1123, which this task follows.\n\n## Tests\nUnit and route tests for an unsaved view and the first comment saving it; e2e for opening a live view, commenting, and closing it.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
         "01a28be3-9d01-7582-b632-5b0604af3ee5",
@@ -2998,7 +2998,7 @@
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-11-18T21:17:14Z",
-      "updated_at": "2026-12-20T07:41:06Z",
+      "updated_at": "2026-12-20T08:03:17Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -3044,6 +3044,12 @@
           "kind": "answer",
           "text": "Where does an unsaved live view live, and where is it opened from? My proposal: an address of its own, /projects/<id>/reviews/live?base=<commit> (HEAD by default), opened at once by the list’s New live review button, no form first. It shows the review page with Comment, Close and the baseline picker, and no CR number. The first comment saves it as CR-N, titled Live review (renamable), and the address becomes CR-N’s. The watch is silent until then. This, or another place? → Hakan (2026-12-20): its own address, /reviews/live?base=<commit>, opened at once by New live review. Nothing stored until the first comment, which saves it as CR-N. The watch stays quiet until then.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T08:03:17Z",
+          "kind": "review",
+          "text": "CR-499: A live view opens at once, saved as a review by its first comment",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T07:41:06Z",
@@ -3051,7 +3057,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "13cc40c3943a20c7da0b1baa2e34914316349cde",
+      "code_reviews": [
+        {
+          "id": "01a29279-fb17-7751-b018-7a497ddf311c",
+          "ref": "CR-499"
+        }
+      ],
+      "review_requested_at": "2026-12-20T08:03:17Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a944947d1493",
