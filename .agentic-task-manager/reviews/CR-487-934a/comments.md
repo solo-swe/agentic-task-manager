@@ -57,6 +57,10 @@
               - *x open · y resolved* is at the left of the diffs' header, with the document's tools on its right.
 
               ATM-1138 and ATM-1139 were narrowed as c23 said. Screenshots in docs/test-reports/ATM-1136/: `page-*.png`, `round-menu-*.png`, `range-start-*.png` and `panels-closed-*.png`.
+              - **Hakan Serce** · 2026-12-20T04:07:02Z · c27
+                can we also get rid of 1 open 5 resolved on the moddle heading, it is already there next to Conversation heading
+                - **claude:04883633** · 2026-12-20T04:10:04Z · c28
+                  Done in round 8: *x open · y resolved* is gone from the diffs' header. The counts are now in the Conversation heading's All | Open | Resolved filter only, and in the Threads toggle's count while the threads are closed. The diffs' header holds only the Files toggle once the files are closed, with the document's tools on its right.
 
 ## (the review) · round 1 · t4
 - [x] **Hakan Serce** · 2026-12-20T01:21:46Z · c6
