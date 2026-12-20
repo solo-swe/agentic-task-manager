@@ -2,12 +2,12 @@
 id = "01a292df-def6-7222-9d36-134dfe223fc1"
 number = 509
 title = "Review decisions across clones on the shared branch"
-status = "open"
+status = "approved"
 tasks = ["ATM-1159"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T09:54:34Z
-updated = 2026-12-20T09:54:34Z
+updated = 2026-12-20T10:00:16Z
 +++
 
 Step 5 of the review ownership design (§2.5, Q3 as proposed): a decision made on one clone of a shared branch reaches the agent on another.
