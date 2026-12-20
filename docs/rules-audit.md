@@ -72,7 +72,7 @@ until that is built, they are the edge cases this task was opened for.
 | R17 | A comment on a file that isn't one of its round's files | everyone | | — | **Settled**, removed by ATM-1130 ([ADR-018](adr/ADR-018-reviews-redesign.md) §4.4) for rounds ending at a commit. Kept only for the working-copy rounds of reviews opened before ATM-1123, read as they were. |
 | R18 | Comments, replies and edits on an ended review | — | | — | **Settled**, allowed by ATM-1111. A review following its task's decision: ATM-1111; closing a waiting review from its page: ATM-747 (the stale reviews case). |
 | R19 | A person drafts comments; an agent comments at once | agent refused | drafts are a person's batch, sent with a decision | (a) | Keep. |
-| R20 | A person pokes; an agent answers pokes | agent refused | a poke wakes the review's agent | (a) | Keep, and see [question 2](#7-questions-for-hakan). |
+| R20 | A person pokes; an agent answers pokes | agent refused | a poke wakes the review's agent | (a) | Keep, for ATM-577's reviewer agents too (Hakan, CR-512 c3). |
 | R21 | An approval counts until a new commit on the task | everyone | | — | **Settled** (ATM-1112, the CMD-697 case). |
 
 ## 4. The inbox (`crates/atm-lib/src/inbox.rs`)
@@ -120,8 +120,7 @@ an agent ran it (as `--override` does). Rules that need a person are kept that w
 ## 7. Questions for Hakan
 
 1. **T1:** answered (CR-512 c1): refused for everyone; a dependency that is wrong is removed instead.
-2. **R20:** with ATM-577's reviewer agents, may a reviewer agent poke the developer agent on a review it reviews? Today
-   only a person pokes.
+2. **R20:** answered (CR-512 c3): no, a reviewer agent doesn't poke; only a person does.
 3. **C1, C5, C6:** wait for ADR-017's build, or build the small interim now: a person's status command on a task
    another agent claims goes through, dropping that claim with a note naming them?
 
