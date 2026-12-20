@@ -24463,7 +24463,7 @@
       "description": "Frozen tabs (ATM-890: `lib/frozen.ts`, the frozen toggle on a tab, `frozenTabs` in `lib/prefs.ts`) become a feature the user turns on in Settings, **off by default**.\n\n## Change\n- A preference, off by default, with its switch in Settings.\n- Off: no frozen toggle on tabs, no freeze item in the tab menu, and every tab live. Tabs frozen before are shown live, but `frozenTabs` keeps them, so turning it back on freezes them again.\n- On: as today.\n\n## Tests\nUnit tests for the preference and for `frozen.ts` with it off. Component tests for the toggle and the menu item, on and off. The frozen-tab e2e specs turn the setting on first.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/prefs.ts",
@@ -24472,9 +24472,9 @@
         "dashboard/src/lib/context-menus.ts"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:33:33Z",
+      "updated_at": "2026-12-20T08:33:50Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -24503,7 +24503,6 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:32:27Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T08:32:27Z",
@@ -24516,9 +24515,27 @@
           "kind": "note",
           "text": "Approved: in CR-503 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T08:33:50Z",
+          "kind": "outcome",
+          "text": "Frozen tabs is a switch in Settings ▸ Features ▸ Tabs, off by default. Off, no snowflake, no Freeze, every tab live. Projects rows unchanged (CR-503 approved).",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-20T08:33:33Z"
+      "reviews": [
+        {
+          "from": "2026-12-20T08:32:27Z",
+          "to": "2026-12-20T08:33:33Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T08:33:50Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29284-c566-775c-95bd-22edd4dbd6cb",
