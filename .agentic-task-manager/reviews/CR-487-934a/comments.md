@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-20T01:12:16Z · c1
+- [x] **Hakan Serce** · 2026-12-20T01:12:16Z · c1
   Can we have an option to collapse the about box into one line?
   - **claude:04883633** · 2026-12-20T01:29:28Z · c7
     Done: **About** is now a button. Folded, the box is one line: the description's first line, as plain text, cut with an ellipsis. The round's note and the facts line are hidden then. The choice is remembered for every review, as a dashboard preference.
@@ -37,6 +37,15 @@
     Then the title bar keeps only the review's title and its decisions. Shall I add this to those two tasks' descriptions?
     - **Hakan Serce** · 2026-12-20T01:19:58Z · c5
       good
+      - **Hakan Serce** · 2026-12-20T03:45:01Z · c22
+        do it here, and update those tasks
+        - **claude:04883633** · 2026-12-20T03:45:38Z · c23
+          Will do, in the next round of CR-487 with c15's range picker:
+          - Files becomes a slide toggle at the right of the files sidebar's toolbar; Threads one in the threads sidebar's heading.
+          - The round range, the task and *x open · y resolved* go on the left of the diffs' header.
+          - The title bar keeps the title and the decisions; the line above the content goes.
+
+          ATM-1138 and ATM-1139 are updated: their parts of this are dropped, and they say it is ATM-1136's.
 
 ## (the review) · round 1 · t4
 - [x] **Hakan Serce** · 2026-12-20T01:21:46Z · c6
@@ -75,3 +84,7 @@
     - An end that wouldn't make sense (a start after the end) is shown disabled. The address keeps the range as it does today, so links and back still work.
 
     Shall I add this to ATM-1138's description?
+    - **Hakan Serce** · 2026-12-20T03:44:10Z · c20
+      why not do it here?
+      - **claude:04883633** · 2026-12-20T03:44:29Z · c21
+        Fair: it replaces the round menu this review added, so it belongs here. I'll do it in the next round of CR-487: the range on one line in the diffs' header (`Round 4 .. Round 2`, or `Round 4` against the baseline), each end a subtle button opening a popover of the rounds (number, note's first line, who and when; the baseline last), impossible ends disabled, the address as today.

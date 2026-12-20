@@ -22847,14 +22847,14 @@
       "description": "Task 6 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: what is behind a line (§4.8).\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the route, the page or the command: `ReviewIndex`, `ChainIndex`, `annotate()`, `annotate_file()`, `Annotator` and `LineAnnotation`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, reviews, chains and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `ReviewIndex`, `ChainIndex` and `annotate()` / `annotate_file()`: for a line, a range or a file at a commit or the working copy, the tasks that changed it, the reviews and rounds it went through, and the comments on it (those on an earlier version marked). Nothing new stored.\n- A route for a line, a range and a file.\n- The review page ([the review page design](docs/review-page-design.md) §6): an **Annotations** toggle in the document bar, off by default. On, a hovered line shows **CR**, **Task** and **Comment** buttons left of its `+`, each only when the line has one; a click opens a popup listing them, or opens the one item at once; each item opens in a new tab (a comment in the review it was made in).\n- `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` for agents; the skills say to use it before changing a line whose history matters.\n- Not the repository view: that is ATM-1128.\n\n## Security\nThe route and the command are new entry points: `docs/security-architecture.md` is updated with them, and the agent sandbox runs.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm code annotate`.\n- e2e: the toggle, the buttons on hover, a popup with one item and with several.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b05185fb828",
         "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T03:45:54Z",
+      "updated_at": "2026-12-20T03:46:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22875,7 +22875,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "cb0f8abd9b03a444b080be539344d3ed8ba4c2fd"
+      "commit": "b8c1529071aee5c716d694c3442141262b2ae135",
+      "code_reviews": [
+        {
+          "id": "01a2918f-4287-702e-a058-1d134abba6ff",
+          "ref": "CR-490"
+        }
+      ],
+      "review_requested_at": "2026-12-20T03:46:54Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T03:46:54Z",
+          "kind": "review",
+          "text": "CR-490: What is behind a line: the model, the route, atm code annotate and the review page",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28beb-1272-75ad-9de1-47cfecc49dc1",
