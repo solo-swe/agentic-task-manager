@@ -13,7 +13,9 @@
   import { FRONTMATTER_LINES, type DrawnLine } from '../compmd';
   import CompMd from '../documents/CompMd.svelte';
   import LinePlus from '../ui/LinePlus.svelte';
+  import { type FileAnnotator, type LineItems, hasItems, lineItems } from './annotations';
   import { fenced } from './diff';
+  import LineMarks from './LineMarks.svelte';
 
   // A run of a file's lines in the diff viewer (docs/code-review-design.md §3.7, ATM-573): one fenced block of the
   // file's language, rendered by CompMD as the document viewer renders a source file, with the viewer's own gutter
@@ -35,7 +37,10 @@
     onwrapped,
     onpick,
     onover,
+    annotate,
   }: {
+    /** Annotations on (ATM-1133): a line under the pointer, its number on the new side, shows what is behind it */
+    annotate?: FileAnnotator;
     /** Long lines wrap at the column's width (ATM-588): each line's row as tall as CompMD drew it, its number on its
      * first visual line */
     wrap?: boolean;
@@ -79,6 +84,30 @@
   let layout = $state<{ top: number; lineHeight: number } | null>(null);
   /** The line under the pointer: its + shows */
   let hover = $state<number | null>(null);
+
+  /** What is behind a line (ATM-1133), by its index: shown while the pointer is on it, or its list is open */
+  let behind = $state.raw<{ index: number; items: LineItems } | null>(null);
+  let listing = $state(false);
+  /** How long the pointer rests on a line before what is behind it is asked for: passing over lines asks nothing */
+  const ANNOTATE_AFTER_MS = 200;
+  $effect(() => {
+    const [i, annotator] = [hover, annotate];
+    if (i === null || !annotator) return;
+    const number = lines[i]?.new;
+    if (number === null || number === undefined || behind?.index === i) return;
+    const timer = setTimeout(async () => {
+      const annotations = await annotator.load(number);
+      if (hover !== i) return;
+      const items = annotations ? lineItems(annotations, number) : null;
+      behind = items && hasItems(items) ? { index: i, items } : null;
+    }, ANNOTATE_AFTER_MS);
+    return () => clearTimeout(timer);
+  });
+  // Annotations off: nothing kept
+  $effect(() => {
+    if (!annotate) behind = null;
+  });
+  const showsBehind = (i: number) => !!behind && behind.index === i && (hover === i || listing);
 
   /** A line's height when CompMD couldn't draw the code (the text shows as written): the gutter still numbers it */
   const FALLBACK_LINE = 20;
@@ -269,6 +298,7 @@
   class:wrap
   class:both={numbers === 'both'}
   class:pickable={!!onpick}
+  class:annotating={!!annotate}
   bind:this={el}
   data-lines={lines.length}
   onmousemove={move}
@@ -307,11 +337,21 @@
             onmousedown={(e) => press(e, i)}
             >{#each label(line) as n, k (k)}<span>{n}</span>{/each}</button
           >
+          {#if behind && showsBehind(i)}
+            <LineMarks
+              items={behind.items}
+              line={line.new ?? 0}
+              left="calc(var(--gutter) + var(--space-1))"
+              top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}
+              onopen={(target) => annotate?.open(target)}
+              onlist={(open) => (listing = open)}
+            />
+          {/if}
           {#if onpick && (hover === i || isPicked(i))}
             <LinePlus
               line={line.new ?? line.old ?? ''}
               held={isPicked(i)}
-              left="calc(var(--gutter) + var(--space-1))"
+              left="calc(var(--gutter) + var(--marks) + var(--space-1))"
               top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}
               onpress={(e) => press(e, i)}
             />
@@ -339,8 +379,10 @@
     --zoom: var(--diff-zoom, 1);
     --gutter: calc(var(--space-10) * var(--zoom));
     --plus: var(--space-8);
+    /* The room for what is behind a line (ATM-1133): its three buttons, left of the +, with Annotations on */
+    --marks: 0px;
     position: relative;
-    padding-left: calc(var(--gutter) + var(--plus));
+    padding-left: calc(var(--gutter) + var(--marks) + var(--plus));
     /* Nothing of a run is drawn past it (ATM-590): a scroll bar the system lays over the content (macOS's), or a row
        of its gutter, stays inside the run, off the fold row after it */
     overflow: clip;
@@ -351,6 +393,9 @@
   }
   .diff-code.both {
     --gutter: calc(var(--space-10) * 2 * var(--zoom));
+  }
+  .diff-code.annotating {
+    --marks: calc(var(--space-10) * 3);
   }
   .diff-code :global(.compmd-page code),
   .diff-code :global(.compmd-plain) {

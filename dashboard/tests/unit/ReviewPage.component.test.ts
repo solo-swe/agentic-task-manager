@@ -317,6 +317,34 @@ describe('ReviewPage: Diffs', () => {
     await fireEvent.click(document.querySelector(`#review-round-menu [data-span="${span}"]`) as HTMLElement);
   };
 
+  // ATM-1133: Annotations, off by default, kept with the layout; a commit round's files read at the round's commit
+  it('Annotations: offered with a host, off by default; on, a line under the pointer is asked of at its round’s commit', async () => {
+    const commits = data();
+    commits.rounds = commits.rounds.map((r) => ({ ...r, kind: { kind: 'range', base: 'base1', head: 'head2' } }));
+    expect(show(commits).container.querySelector('#review-annotate')).toBeNull();
+    document.body.innerHTML = '';
+    const annotations = { load: vi.fn(async () => null), open: vi.fn() };
+    const { container } = show(commits, { annotations });
+    const toggle = container.querySelector('#review-annotate') as HTMLButtonElement;
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(container.querySelector('.diff-code.annotating')).toBeNull();
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(JSON.parse(localStorage.getItem('atm-review-layout') ?? '{}')).toMatchObject({ annotate: true });
+    const run = (await vi.waitFor(() => {
+      const found = card(container, 'src/a.rs').querySelector('.diff-new .diff-code.annotating');
+      if (!found) throw new Error('not drawn yet');
+      return found;
+    })) as HTMLElement;
+    await fireEvent.mouseMove(run, { clientY: 5 });
+    await vi.waitFor(() => expect(annotations.load).toHaveBeenCalledWith('src/a.rs', 'head2', 1));
+    // A files round's side is a tree, no commit: not annotated
+    document.body.innerHTML = '';
+    const trees = show(data(), { annotations });
+    expect(trees.container.querySelector('#review-annotate')).toHaveAttribute('aria-pressed', 'true');
+    expect(trees.container.querySelector('.diff-code.annotating')).toBeNull();
+  });
+
   it('the round menu: each round alone with its note, rounds up to the last, the whole review; the one shown checked', async () => {
     const page = data();
     page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 2 ? '## Fixed c1\n\nAnd the lexer.' : null }));

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { ProjectDocument } from '../documents';
   import type { DocumentSource } from '../documents/source';
+  import type { FileAnnotator } from './annotations';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
   import DiffCode, { type CodeLine } from './DiffCode.svelte';
@@ -65,7 +66,10 @@
     onviewed,
     onnextfile,
     onprevfile,
+    annotate,
   }: {
+    /** Annotations on (ATM-1133): what is behind the new side's lines, shown on the line under the pointer */
+    annotate?: FileAnnotator;
     path: string;
     oldPath?: string;
     before: DocumentSource | null;
@@ -620,6 +624,7 @@
                   marked={markedIn(segment.rows, s)}
                   onpick={oncomment ? (i, extend) => pick(b, s, segment.first + i, extend) : undefined}
                   onover={(i) => over(b, s, segment.first + i)}
+                  annotate={s === 'new' ? annotate : undefined}
                 />
               </div>
             {/each}
@@ -638,6 +643,7 @@
                 marked={markedIn(segment.rows, 'both')}
                 onpick={oncomment ? (i, extend) => pick(b, 'new', segment.first + i, extend) : undefined}
                 onover={(i) => over(b, 'new', segment.first + i)}
+                {annotate}
               />
             </div>
           {/if}

@@ -9,7 +9,7 @@ import { dashboardVersion } from '../release-notes';
 import { idSegment } from './id-segment';
 import { ipcFetch } from './ipc';
 import { remoteFetch, remoteRoute } from './remote';
-import { workspacePrefix } from './workspace';
+import { apiWorkspace, workspacePrefix } from './workspace';
 
 /** How the dashboard makes a request: the browser's fetch, or a test's */
 export type Fetch = typeof fetch;
@@ -174,6 +174,16 @@ export function v1FileUrl(project: string, path: string, at?: string): string {
     `${projectRoute(project, 'files')}?path=${encodeURIComponent(path)}` +
     (at ? `&at=${encodeURIComponent(at)}${keptFor()}` : '')
   );
+}
+
+/** What is behind a file's lines (ATM-1133, docs/multi-project-api.md §2.6a): `lines` in full (`<n>` or `<a>-<b>`),
+ * as commit `at` has the file, else the working copy's. A v2 route only, `default`'s too */
+export function annotationsUrl(project: string, path: string, at: string | null, lines: string): string {
+  const query = new URLSearchParams({ path });
+  if (at) query.set('at', at);
+  query.set('lines', lines);
+  const workspace = encodeURIComponent(apiWorkspace());
+  return `/api/v2/workspaces/${workspace}/projects/${idSegment(project)}/annotations?${query}`;
 }
 
 /** The current workspace's projects, with their summaries (api/projects for `default`) */

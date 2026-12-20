@@ -53,6 +53,7 @@
   import Icon from '../ui/Icon.svelte';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
+  import type { FileAnnotator } from './annotations';
   import DiffView from './DiffView.svelte';
   import type { DiffMode } from './diff';
   import ReviewImage, { isImage } from './ReviewImage.svelte';
@@ -90,7 +91,10 @@
     onreply,
     onresolve,
     onround,
+    annotate,
   }: {
+    /** Annotations on (ATM-1133): what is behind its new side's lines, on the line under the pointer */
+    annotate?: FileAnnotator;
     file: ViewFile;
     chains: Chain[];
     drifted: PlacedChain[];
@@ -396,6 +400,7 @@
           {onreply}
           {onresolve}
           {onviewed}
+          {annotate}
         />
       {:else}
         <div class="review-file-later" style:height="{estimate}px"></div>

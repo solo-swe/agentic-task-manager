@@ -7,6 +7,7 @@
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, normalized, stepped } from '../find';
   import { clampZoom, storedZoom, storeZoom, zoomIn, zoomKey, zoomOut, ZOOM_MAX, ZOOM_MIN } from '../zoom';
+  import { fileAnnotators, type LineLinks } from './annotations';
   import { Autosaver, type AutosaveStore } from './autosave';
   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
   import { diffKey, isFindKey, type DiffKey } from './keys';
@@ -89,7 +90,10 @@
     ondocument,
     appTab,
     titleHost,
+    annotations,
   }: {
+    /** What is behind a line, read and opened (ATM-1133): the Annotations toggle shows only with it */
+    annotations?: LineLinks;
     page: ReviewPageData;
     /** The project's short name (its key), before the reference */
     project?: string | null;
@@ -216,7 +220,20 @@
   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
   /** This review's lines colored apart from the range's others (ATM-1129), off by default */
   let color = $state(stored.color === true);
-  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, threads: sideWidth, wrap, scope, color }));
+  /** What is behind a line shown on the line under the pointer (ATM-1133), off by default */
+  let annotating = $state(stored.annotate === true);
+  $effect(() =>
+    writeStored(LAYOUT_KEY, {
+      mode,
+      view: rendered,
+      tree: width,
+      threads: sideWidth,
+      wrap,
+      scope,
+      color,
+      annotate: annotating,
+    }),
+  );
   // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it.
   // Of the scope the files sidebar's toggle says (ATM-1129): this review's own files, or every file of its range
   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
@@ -252,6 +269,14 @@
   // A files round's tree holds only its files: a document's other files are the working copy's (ATM-1105)
   const trees = $derived(filesRoundTrees(page));
   const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
+  // What is behind each file's new side's lines (ATM-1133), with Annotations on: one annotator per file, made once per
+  // view, at the round's commit (the working copy, a live review's now); none for a side that is no commit
+  const roundKind = $derived(page.rounds.find((r) => r.number === view.round)?.kind.kind);
+  const annotators = $derived(
+    annotations && annotating && rendered === 'source'
+      ? fileAnnotators(view.files, !!view.now, roundKind, annotations)
+      : null,
+  );
   const totals = $derived(fileTotals(files));
 
   /** The files and the threads shown beside the diffs (§3): their toggles are the header's */
@@ -899,6 +924,16 @@
               onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
             >
           {/if}
+          {#if annotations}
+            <!-- What is behind a line, on the line under the pointer (ATM-1133), off by default -->
+            <button
+              id="review-annotate"
+              aria-pressed={annotating}
+              aria-label="Annotations"
+              title="Annotations: the tasks, reviews and comments behind the line under the pointer"
+              onclick={() => (annotating = !annotating)}><Icon name="history" size={15} /></button
+            >
+          {/if}
         </div>
         {#if hasMarkdown}
           <div class="review-segmented" role="group" aria-label="View">
@@ -977,6 +1012,7 @@
             view={rendered}
             {wrap}
             ours={color ? f.review_lines : undefined}
+            annotate={annotators?.get(f.path)}
             zoom={rendered === 'rendered' ? zoom : 100}
             {busy}
             {docStyle}

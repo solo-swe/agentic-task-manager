@@ -2072,6 +2072,78 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'unified');
   });
 
+  // ATM-1133: what is behind a line, on the line under the pointer, with Annotations on
+  test('Annotations: off by default; on, a line shows a button per kind behind it, one item opening at once, several a list', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setLineAnnotations('src/a.rs', 'head3', 3, {
+      lines: [
+        {
+          line: 3,
+          owner: { Task: 'T-001' },
+          history: [{ commit: 'head3', owner: { Task: 'T-001' } }],
+          reviews: [
+            { review: 'CR-1', round: 1 },
+            { review: 'CR-2', round: 3 },
+          ],
+          chains: [{ chain: { review: 'CR-2', chain: 't1' }, version: { kind: 'current' } }],
+        },
+      ],
+      tasks: [{ key: 'T-001', name: '<b>Set up</b> the project' }],
+      reviews: [
+        { review: 'CR-1', title: 'Review 1' },
+        { review: 'CR-2', title: 'Review 2' },
+      ],
+      comments: [{ review: 'CR-2', chain: 't1', author: 'Ana', excerpt: 'Why upper case?', resolved: false }],
+    });
+    await openDiffs(page, tasksServer);
+    const toggle = page.locator('#review-annotate');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    const newSide = diffOf(page, 'src/a.rs').locator('.diff-new').first();
+    const line3 = newSide.getByRole('button', { name: 'Line 3', exact: true });
+    // Off: nothing asked, whatever the pointer rests on
+    await line3.hover();
+    await page.waitForTimeout(400);
+    expect(tasksServer.annotationRequests).toEqual([]);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await drawn(diffOf(page, 'src/a.rs'));
+    await line3.hover();
+    const marks = newSide.locator('.line-marks');
+    await expect(marks.getByRole('button', { name: 'Open T-001' })).toBeVisible();
+    expect(tasksServer.annotationRequests).toContain('src/a.rs@head3:3');
+    // A task's name is text: its markup shows as written
+    await expect(marks.getByRole('button', { name: 'Open T-001' })).toHaveAttribute(
+      'title',
+      'T-001: <b>Set up</b> the project',
+    );
+
+    // One comment: opened at once, in a tab of its own, in its review
+    const comment = page.context().waitForEvent('page');
+    await marks.getByRole('button', { name: 'Open CR-2 t1' }).click();
+    const commentTab = await comment;
+    await expect.poll(() => decodeURIComponent(commentTab.url())).toMatch(/reviews\/CR-2.*comment=t1/);
+    await commentTab.close();
+
+    // Two reviews: a list, each opening at its round
+    await line3.hover();
+    await marks.getByRole('button', { name: '2 reviews behind line 3' }).click();
+    const list = page.getByRole('dialog', { name: 'The reviews behind line 3' });
+    await expect(list.getByText('Review 1')).toBeVisible();
+    const review = page.context().waitForEvent('page');
+    await list.getByRole('button', { name: /CR-1 round 1/ }).click();
+    const reviewTab = await review;
+    await expect.poll(() => decodeURIComponent(reviewTab.url())).toMatch(/reviews\/CR-1.*round=1/);
+    await reviewTab.close();
+    await expect(list).toHaveCount(0);
+
+    // Kept for the next page
+    await page.reload();
+    await expect(page.locator('#review-annotate')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   // ATM-731 (Hakan): the file as it is after the change, nothing marked
   test('Final: each file as it is after the change, whole and unmarked; its chains on their lines; kept for the next page', async ({
     page,

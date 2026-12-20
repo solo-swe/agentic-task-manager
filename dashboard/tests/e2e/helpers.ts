@@ -43,6 +43,8 @@ const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
 const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)?$/;
 /** The review routes that change something, always v2 (ATM-572): the project, and the path past `reviews` */
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
+/** What is behind a file's lines (ATM-1133), a v2 route only */
+const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
@@ -760,6 +762,16 @@ export class TasksServer {
     return this;
   }
 
+  /** What is behind line `line` of `path` as commit `at` has it (null: the working copy's), served by the annotations
+   * route (ATM-1133) as atm answers `lines=<line>`; a line without one has nothing behind it */
+  setLineAnnotations(path: string, at: string | null, line: number, answer: unknown) {
+    this.lineAnnotations.set(`${path}@${at ?? ''}:${line}`, answer);
+    return this;
+  }
+  private lineAnnotations = new Map<string, unknown>();
+  /** The annotations asked for, as `path@at:lines` */
+  annotationRequests: string[] = [];
+
   /** Serve a file as revision `revision` has it (`documents?path=&at=`) */
   setRevisionDocument(revision: string, doc: { path: string } & Record<string, unknown>) {
     this.revisionDocuments.set(`${revision}:${doc.path}`, doc);
@@ -1219,6 +1231,16 @@ export class TasksServer {
             contentType: 'application/json',
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
+    });
+    await this.page.route(V2_ANNOTATIONS, (route) => {
+      const [, id] = V2_ANNOTATIONS.exec(route.request().url())!;
+      if (decodeURIComponent(id) !== this.projectId)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      const query = new URL(route.request().url()).searchParams;
+      const key = `${query.get('path')}@${query.get('at') ?? ''}:${query.get('lines')}`;
+      this.annotationRequests.push(key);
+      const answer = this.lineAnnotations.get(key) ?? { lines: [], tasks: [], reviews: [], comments: [] };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
     });
     await this.page.route(V2_REVIEW_CHANGES, async (route) => {
       const request = route.request();

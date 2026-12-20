@@ -22854,7 +22854,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T03:25:07Z",
+      "updated_at": "2026-12-20T03:35:39Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22875,7 +22875,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "2ba73750a438f0c377d3295633c7af5e34b3d99b"
+      "commit": "b8ba50f4903b71a2629f0520646597325a40b14d"
     },
     {
       "id": "01a28beb-1272-75ad-9de1-47cfecc49dc1",
@@ -23154,7 +23154,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §3 (the document bar): the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\n## The round on the diff's header (CR-487 c3)\nThe round picker moves from the title bar to the left side of the middle section's header (the diff's), with the task and the *x open · y resolved* counts beside it when the threads sidebar is closed (ATM-1139 puts them in its heading while it is open).\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.\n",
+      "description": "[The review page design](docs/review-page-design.md) §3 (the document bar): the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\nThe round range on the diff's header, with the task and the counts, is ATM-1136's (CR-487 c3, c15, c22): keep it where that put it.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -23165,7 +23165,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T01:20:32Z",
+      "updated_at": "2026-12-20T03:45:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23189,7 +23189,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §3, §5 and §11: the files sidebar and the threads sidebar each open and close by a button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\n## The title bar loses a line (CR-487 c3)\n- The **Files** toggle moves out of the title bar: a slide toggle at the right of the files sidebar's own toolbar.\n- The **Threads** toggle does the same: a slide toggle in the threads sidebar's heading (About, Conversation, Comments).\n- The task's key and the *x open · y resolved* counts go in the threads sidebar's heading.\n- What is left in the title bar is the review's title and its decisions. With ATM-1138 (the round and the counts on the diff's header), the line above the content goes.\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.\n",
+      "description": "[The review page design](docs/review-page-design.md) §3, §5 and §11: the files sidebar and the threads sidebar each open and close by a button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\nThe two toggles already sit in their own panels' headers (ATM-1136, CR-487 c3 and c22: Files at the right of the files sidebar's toolbar, Threads in the threads sidebar's heading): this task adds the keys, keeps the state per review, and the margin marks. A closed sidebar's toggle stays reachable (at the edge of the diffs).\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -23200,7 +23200,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T01:20:31Z",
+      "updated_at": "2026-12-20T03:45:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [

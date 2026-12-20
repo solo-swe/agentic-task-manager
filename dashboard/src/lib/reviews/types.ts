@@ -148,6 +148,30 @@ export interface ReviewLines {
   deleted: number[];
 }
 
+/** Who wrote a line (ATM-1133, atm's `Owner`): the baseline, a task by its key, or a commit no task claims */
+export type LineOwner = 'Baseline' | { Task: string } | { Unknown: string };
+
+/** What is behind one line, in full (ATM-1133, docs/multi-project-api.md §2.6a): its task, the review rounds it went
+ * through, the chains on it. Only what the page shows of it */
+export interface LineAnnotation {
+  line: number;
+  /** None: not committed yet */
+  owner: LineOwner | null;
+  /** The commits that changed it, the latest first, each with who wrote it */
+  history?: { commit: string; owner: LineOwner }[];
+  reviews: { review: string; round: number }[];
+  chains: { chain: { review: string; chain: string } }[];
+}
+
+/** A few lines in full, with the tasks, reviews and comments they name, each once */
+export interface LineAnnotations {
+  lines: LineAnnotation[];
+  tasks: { key: string; name: string | null }[];
+  reviews: { review: string; title: string }[];
+  /** Each chain's author and first line, cut at 120 characters: text, shown as text */
+  comments: { review: string; chain: string; author: string; excerpt: string; resolved: boolean | null }[];
+}
+
 /** A chain, with where it shows in the round shown: its lines there, or drifted (made on another round, its text
  * gone), with the round and lines it was made on */
 export interface PlacedChain extends Chain {

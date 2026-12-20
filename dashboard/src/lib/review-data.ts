@@ -1,12 +1,12 @@
 // The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
 // the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
 // browser by review, round and file content (docs/code-review-design.md §3.11).
-import { type Fetch, browserFetch, request, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
+import { type Fetch, annotationsUrl, browserFetch, request, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
 import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
 import { viewedKey } from './reviews/page';
-import type { ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
+import type { LineAnnotations, ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
 
 async function getJson<T>(url: string, fetchFn: Fetch): Promise<T> {
   const answer = await request<T>(url, { cache: 'no-store' }, fetchFn);
@@ -121,6 +121,36 @@ export function revisionDocuments(
   made.set(id, source);
   if (made.size > SOURCES_CAP) made.delete(made.keys().next().value!);
   return source;
+}
+
+/** What is behind lines, read (ATM-1133), by their address: a commit's never changes; the working copy's is asked
+ * again once this old */
+const annotated = new Map<string, { at: number; answer: Promise<LineAnnotations | null> }>();
+/** At most this many lines' answers are kept; the oldest go first */
+export const ANNOTATIONS_CAP = 500;
+/** How long the working copy's answer for a line is kept */
+export const WORKING_ANNOTATION_MS = 5000;
+
+/** What is behind line `line` of `path` in project `project`, as commit `at` has the file (the working copy's when
+ * null), in full; null when atm can't say (the line isn't in git, the read failed) */
+export function loadLineAnnotations(
+  project: string,
+  path: string,
+  at: string | null,
+  line: number,
+  fetchFn: Fetch = browserFetch,
+  now: () => number = Date.now,
+): Promise<LineAnnotations | null> {
+  const url = annotationsUrl(project, path, at, String(line));
+  const kept = annotated.get(url);
+  if (kept && (at || now() - kept.at < WORKING_ANNOTATION_MS)) return kept.answer;
+  const answer = getJson<LineAnnotations>(url, fetchFn).catch(() => null);
+  annotated.delete(url);
+  annotated.set(url, { at: now(), answer });
+  if (annotated.size > ANNOTATIONS_CAP) annotated.delete(annotated.keys().next().value!);
+  // A failed read is asked again next time
+  void answer.then((a) => a === null && annotated.get(url)?.answer === answer && annotated.delete(url));
+  return answer;
 }
 
 /** Where the ticks are kept in this browser */

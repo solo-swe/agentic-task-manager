@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Fetch } from '../../src/lib/api/http';
 import {
+  ANNOTATIONS_CAP,
   LOADS_AT_ONCE,
   SOURCES_CAP,
+  WORKING_ANNOTATION_MS,
+  loadLineAnnotations,
   sideLoads,
   VIEWED_CAP,
   VIEWED_KEY,
@@ -81,6 +84,50 @@ describe('the reads', () => {
       throw new Error('network down');
     }) as unknown as Fetch;
     await expect(loadReviews('p1', NO_QUERY, failing)).rejects.toThrow('network down');
+  });
+});
+
+// ATM-1133: what is behind a line, read once per commit; the working copy's again once a few seconds old
+describe('what is behind a line', () => {
+  const said = { lines: [{ line: 3, owner: null, reviews: [], chains: [] }], tasks: [], reviews: [], comments: [] };
+
+  it('is the route’s answer for the line, at the commit given, kept for good', async () => {
+    const fetch = fetching(200, JSON.stringify(said));
+    expect(await loadLineAnnotations('p1', 'docs/a b.md', 'c1', 3, fetch)).toEqual(said);
+    expect(urlOf(fetch)).toBe('/api/v2/workspaces/default/projects/p1/annotations?path=docs%2Fa+b.md&at=c1&lines=3');
+    expect(await loadLineAnnotations('p1', 'docs/a b.md', 'c1', 3, fetch)).toEqual(said);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the working copy again once its answer is WORKING_ANNOTATION_MS old', async () => {
+    const fetch = fetching(200, JSON.stringify(said));
+    let now = 1000;
+    const clock = () => now;
+    await loadLineAnnotations('p1', 'w.md', null, 3, fetch, clock);
+    expect(urlOf(fetch)).toBe('/api/v2/workspaces/default/projects/p1/annotations?path=w.md&lines=3');
+    now += WORKING_ANNOTATION_MS - 1;
+    await loadLineAnnotations('p1', 'w.md', null, 3, fetch, clock);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    now += 1;
+    await loadLineAnnotations('p1', 'w.md', null, 3, fetch, clock);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('is null when atm refuses or the read fails, and is asked again next time', async () => {
+    const refusing = fetching(400, '{"error":"no such line"}');
+    expect(await loadLineAnnotations('p1', 'gone.md', 'c1', 3, refusing)).toBeNull();
+    await Promise.resolve();
+    expect(await loadLineAnnotations('p1', 'gone.md', 'c1', 3, refusing)).toBeNull();
+    expect(refusing).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps at most ANNOTATIONS_CAP lines, the oldest going first', async () => {
+    const fetch = fetching(200, JSON.stringify(said));
+    for (let line = 1; line <= ANNOTATIONS_CAP + 1; line++) await loadLineAnnotations('cap', 'a.md', 'c1', line, fetch);
+    await loadLineAnnotations('cap', 'a.md', 'c1', ANNOTATIONS_CAP + 1, fetch);
+    expect(fetch).toHaveBeenCalledTimes(ANNOTATIONS_CAP + 1);
+    await loadLineAnnotations('cap', 'a.md', 'c1', 1, fetch);
+    expect(fetch).toHaveBeenCalledTimes(ANNOTATIONS_CAP + 2);
   });
 });
 

@@ -32,6 +32,7 @@
   import {
     LIVE_MS,
     isViewed,
+    loadLineAnnotations,
     loadReview,
     loadReviews,
     revisionDocuments,
@@ -40,6 +41,7 @@
   } from '../review-data';
   import { isEmptyQuery, keepFilter, keptFilter, queryFrom } from '../review-filter';
   import type { TaskLinks } from '../compmd';
+  import type { LineLinks } from '../reviews/annotations';
   import { learnReviews, learnUnreadable } from '../reviews/known.svelte';
   import ReviewList from '../reviews/ReviewList.svelte';
   import ReviewPage from '../reviews/ReviewPage.svelte';
@@ -341,6 +343,23 @@
       else go(ownPage(key) ?? withTask(currentAddress(), key));
     },
   };
+
+  /** An address in a tab of its own: the app's, else the browser's */
+  function inNewTab(address: string) {
+    if (inApp) tabActions().open(address);
+    else window.open(address, '_blank', 'noopener');
+  }
+  // What is behind a line (ATM-1133): read from atm; each item opens in a tab of its own, a review at its round, a
+  // comment in its review
+  const lineLinks: LineLinks = {
+    load: (path, at, line) => (project ? loadLineAnnotations(project, path, at, line) : Promise.resolve(null)),
+    open(target) {
+      if (target.kind === 'task') taskLinks.open(target.key, true);
+      else if (target.kind === 'review')
+        inNewTab(withReview(currentAddress(), { review: target.review, section: 'diffs', round: target.round }));
+      else inNewTab(withReview(currentAddress(), { review: target.review, comment: target.chain }));
+    },
+  };
 </script>
 
 <svelte:window onfocus={() => void load()} />
@@ -368,6 +387,7 @@
           isViewed={(file: ViewFile) => isViewed(viewed, page.review.id, page.view.round, page.view.against, file)}
           taskHref={taskPage}
           tasks={taskLinks}
+          annotations={lineLinks}
           backHref={inApp ? undefined : (cameFrom ?? listAddress)}
           backLabel={placeName(cameFrom ?? listAddress)}
           onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
