@@ -193,7 +193,7 @@ impl CodeIndexes {
         let chains = kept.iter().flat_map(anchored_chains);
         Ok(Self {
             owners: crate::review_pages::commit_owners(project),
-            reviews: ReviewIndex::build(&rounds, vcs, &store.rewrites()?)?,
+            reviews: ReviewIndex::build(&rounds, vcs, &store.rewrites()?),
             chains: ChainIndex::build(chains),
             kept,
         })

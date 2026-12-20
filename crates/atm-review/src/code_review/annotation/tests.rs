@@ -237,7 +237,7 @@ struct Project {
 impl Project {
     fn new() -> Self {
         let vcs = history().handle();
-        let reviews = ReviewIndex::build(&rounds(), &*vcs, &[rebase()]).unwrap();
+        let reviews = ReviewIndex::build(&rounds(), &*vcs, &[rebase()]);
         Self {
             vcs,
             owners: CommitOwners::default(),
@@ -294,18 +294,29 @@ fn the_review_index_lists_each_commits_rounds_a_rebased_commits_under_its_new_id
         ..rebase()
     };
     let vcs = history().handle();
-    let chained = ReviewIndex::build(&rounds()[4..5], &*vcs, &[rebase(), again, dropped]).unwrap();
+    let chained = ReviewIndex::build(&rounds()[4..5], &*vcs, &[rebase(), again, dropped]);
     assert_eq!(rounds_row(chained.rounds_of(&commit("mv"))), "CR-4.1");
 }
 
 #[test]
-fn a_review_index_whose_rounds_version_control_cant_list_is_refused() {
+fn a_round_version_control_cant_list_is_left_out_and_the_others_indexed() {
+    // CR-490 c1: a round of commits gone from the repository hid every other round's
+    let gone = RoundSpan {
+        round: round("CR-9", 1),
+        commits: RoundCommits::Range {
+            start: commit("gone"),
+            end: commit("t2"),
+        },
+    };
+    let vcs = history().handle();
+    let index = ReviewIndex::build(&[gone, rounds()[0].clone()], &*vcs, &[]);
+    assert_eq!(rounds_row(index.rounds_of(&commit("t1"))), "CR-1.1");
+    assert_eq!(rounds_row(index.rounds_of(&commit("t2"))), "");
+    // Nothing listable at all: an empty index
     let mut repo = history();
     repo.unlisted_history = true;
-    let refused = ReviewIndex::build(&rounds(), &*repo.handle(), &[]).unwrap_err();
-    assert!(refused.to_string().contains("git log failed"), "{refused}");
     assert_eq!(
-        ReviewIndex::build(&[], &*repo.handle(), &[]).unwrap(),
+        ReviewIndex::build(&rounds()[..5], &*repo.handle(), &[]),
         ReviewIndex::default()
     );
 }

@@ -23185,7 +23185,7 @@
       "description": "[The review page design](docs/review-page-design.md) §5: in place of the Comments tab and the Overview's conversation. ATM-984 (collapse and expand a thread by clicking it, ATM-IN-39) is merged here (2026-12-19).\n\n- The About card first: the description folded to three lines with More, the shown round's note, the facts line; foldable to its title, kept per review.\n- *Comment on the review*, then the threads in the document's order; the Open | All toggle, kept per review.\n- Next and Previous thread (`c`, `Shift C`), Jump to its place on each thread and comment, Follow (off by default), the marks in the margin.\n- **A thread collapses and expands by its header** (who, when, the first line); clicks on links, buttons or the reply box don't toggle it. Resolved threads start collapsed, open ones expanded. **Collapse all** and **Expand all** at the top of the sidebar. Which threads are collapsed is kept per review while the page stays open. A collapsed thread still shows how many replies it has and whether it waits on you. Enter or Space on the header toggles it, and the header carries `aria-expanded`.\n\n## Tests\nComponent tests: the card, the toggle, a thread toggled, resolved threads starting collapsed, collapse and expand all, the keyboard, clicks on links and buttons not toggling. e2e: nothing moves unless asked, a thread clicked to collapse and expand. A test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd"
       ],
@@ -23193,7 +23193,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T21:43:18Z",
+      "updated_at": "2026-12-20T04:12:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23207,7 +23207,13 @@
         "01a24d86-2614-7764-b52d-b5e35df38885",
         "01a269ca-26e1-7564-b29a-22d81110d032"
       ],
-      "number": 1137
+      "number": 1137,
+      "started_at": "2026-12-20T04:12:18Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e98ef61f762",

@@ -48,23 +48,23 @@ pub struct ReviewIndex {
 
 impl ReviewIndex {
     /// The index of `rounds`, each commit under its own ID and what each of `rewrites`, in the order they were
-    /// recorded, made of it.
-    ///
-    /// # Errors
-    /// Version control's, when it can't list a round's commits.
-    pub fn build(
-        rounds: &[RoundSpan],
-        vcs: &dyn VersionControl,
-        rewrites: &[Rewrite],
-    ) -> Result<Self> {
+    /// recorded, made of it. A round whose range version control can't list (its commits gone from the repository: a
+    /// history rewritten with no record of it, or a clone that never had them, CR-490 c1) holds none of the commits
+    /// the lines can have, and is left out: one old review never hides every other's.
+    #[must_use]
+    pub fn build(rounds: &[RoundSpan], vcs: &dyn VersionControl, rewrites: &[Rewrite]) -> Self {
         let mut rounds_of = HashMap::<CommitId, Vec<RoundRef>>::new();
         for span in rounds {
             let commits = match &span.commits {
-                RoundCommits::Range { start, end } => vcs
-                    .commits_between(&start.rev(), &end.rev())?
-                    .into_iter()
-                    .map(|(commit, _)| CommitId::new(commit))
-                    .collect(),
+                RoundCommits::Range { start, end } => {
+                    let Ok(listed) = vcs.commits_between(&start.rev(), &end.rev()) else {
+                        continue;
+                    };
+                    listed
+                        .into_iter()
+                        .map(|(commit, _)| CommitId::new(commit))
+                        .collect()
+                }
                 RoundCommits::Listed(commits) => commits.clone(),
             };
             for commit in commits {
@@ -76,7 +76,7 @@ impl ReviewIndex {
                 }
             }
         }
-        Ok(Self { rounds_of })
+        Self { rounds_of }
     }
 
     /// The rounds that hold `commit`, in the order they were given.
