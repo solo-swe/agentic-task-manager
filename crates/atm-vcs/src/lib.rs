@@ -39,6 +39,8 @@ mod keep;
 pub use keep::KeepName;
 mod line_history;
 pub use line_history::{LineRange, LineStep, ParentLines};
+mod merge;
+pub use merge::MergeTrial;
 mod range_comparison;
 pub use range_comparison::{CommitPairing, CommitRange};
 mod paths;

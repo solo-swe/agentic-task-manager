@@ -907,6 +907,13 @@ impl BranchName {
     pub fn main() -> Self {
         Self("main".to_string())
     }
+
+    /// `atm/<KEY>`: the task's own branch, when the project works a branch per task (ADR-018 §5.2). A key is always a
+    /// branch's name: letters, digits, `-` and a number.
+    #[must_use]
+    pub fn of_task(key: &TaskKey) -> Self {
+        Self(format!("atm/{key}"))
+    }
 }
 
 /// A working copy's folder as atm records it in the coordination record (where a task was claimed, finished, waits or
@@ -1120,6 +1127,9 @@ mod tests {
             );
         }
         assert_eq!(BranchName::main().as_str(), "main");
+        let key = TaskKey::parse("ATM-1132").unwrap();
+        assert_eq!(BranchName::of_task(&key).as_str(), "atm/ATM-1132");
+        assert!(BranchName::parse(BranchName::of_task(&key).as_str()).is_ok());
     }
 
     /// A working copy's folder as atm writes it: any path but an empty one or one a line can't hold
