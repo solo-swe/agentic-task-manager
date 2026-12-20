@@ -47,7 +47,8 @@ test.describe('the review page while updates arrive (§3.3)', () => {
       update.make(fake);
       await fake.deliver();
       const icon = page.locator('#review-updates');
-      if (await icon.isVisible()) await icon.press('Enter');
+      // Pressed once the poll's answer has drawn it: a look without waiting could come before, and miss it
+      if (update.held) await icon.press('Enter');
       await expect(icon).toHaveCount(0);
       await expect(box(page)).toHaveValue('Half a thought');
       await expect(page.locator('.diff-composer-where')).toHaveText(/Line 40/);

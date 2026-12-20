@@ -183,14 +183,20 @@ export class ReviewFake {
   }
 }
 
-/** The kinds of update a review gets while it is open (§3.3's list), each as the fake makes it */
-export const UPDATES: { name: string; make: (fake: ReviewFake) => unknown }[] = [
-  { name: 'nothing changed', make: () => undefined },
-  { name: 'another person’s comment on the same file', make: (f) => f.comment('c20', 'src/app.rs', 100, 'And here?') },
-  { name: 'a reply on the open thread', make: (f) => f.reply('t1', 'c21', 'Because it sums.') },
-  { name: 'a comment resolved by someone else', make: (f) => f.resolve('c1') },
-  { name: 'a new round', make: (f) => f.newRound() },
-  { name: 'a decision by someone else', make: (f) => f.decide('changes_requested') },
-  { name: 'the task changing', make: (f) => f.taskChanged() },
-  { name: 'the feed dropping', make: (f) => f.dropFeed() },
+/** The kinds of update a review gets while it is open (§3.3's list), each as the fake makes it. `held`: the page keeps
+ * it behind the updates icon (ATM-1140, `updates.ts`'s `holdRead`); the others it shows at once (the header's fields)
+ * or never gets (the feed dropped) */
+export const UPDATES: { name: string; held: boolean; make: (fake: ReviewFake) => unknown }[] = [
+  { name: 'nothing changed', held: false, make: () => undefined },
+  {
+    name: 'another person’s comment on the same file',
+    held: true,
+    make: (f) => f.comment('c20', 'src/app.rs', 100, 'And here?'),
+  },
+  { name: 'a reply on the open thread', held: true, make: (f) => f.reply('t1', 'c21', 'Because it sums.') },
+  { name: 'a comment resolved by someone else', held: true, make: (f) => f.resolve('c1') },
+  { name: 'a new round', held: true, make: (f) => f.newRound() },
+  { name: 'a decision by someone else', held: false, make: (f) => f.decide('changes_requested') },
+  { name: 'the task changing', held: false, make: (f) => f.taskChanged() },
+  { name: 'the feed dropping', held: false, make: (f) => f.dropFeed() },
 ];

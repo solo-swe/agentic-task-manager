@@ -211,6 +211,11 @@ test.describe('the document viewer', () => {
       expect(wide.lines).toBeGreaterThan(2);
       for (const width of [1100, 800, 600, 400]) {
         await page.setViewportSize({ width, height: 900 });
+        // The viewer laid out for the new width first: in WebKit it can still show the last width's for a moment, and
+        // the sheet, as wide at every width, can't tell (scrolled then, the desk scrolled short of the page's edge)
+        await expect
+          .poll(() => viewer(page).evaluate((el) => Math.round(el.getBoundingClientRect().right)))
+          .toBeLessThanOrEqual(width);
         await expect.poll(async () => (await measure()).width).toBe(wide.width);
         const at = await measure();
         expect(at.lines, `${width} px`).toBe(wide.lines);
