@@ -19,6 +19,7 @@ import {
   lineCounts,
   mergeProjectReviews,
   noteFirstLine,
+  offeredSpans,
   openedTo,
   optimistic,
   otherLines,
@@ -26,12 +27,15 @@ import {
   reviewChangeOf,
   reviewTitle,
   roundNote,
-  roundNotes,
   scopedFiles,
   shownRows,
+  spanLabel,
+  spanOf,
   treeFolders,
   treeOrder,
   treeWidth,
+  turnOf,
+  viewOf,
   viewedKey,
   waitedFor,
   withChange,
@@ -304,21 +308,6 @@ describe('the rounds’ notes', () => {
     const rounds = [round(1, 'Why.\n\n'), round(2), round(3, null), round(4, ' \n\n')];
     expect(roundNote({ rounds }, 1)).toEqual({ round: 1, note: 'Why.', by: 'claude:1', at: '2026-12-11T10:00:00Z' });
     for (const n of [2, 3, 4, 9]) expect(roundNote({ rounds }, n)).toBeNull();
-  });
-
-  it('listed newest first, those without one left out', () => {
-    const rounds = [round(1, 'Why.'), round(2, 'Fixed c1.'), round(3), round(4, 'Fixed c4.')];
-    expect(roundNotes({ rounds, summary: 'Another summary.' }).map((n) => [n.round, n.note])).toEqual([
-      [4, 'Fixed c4.'],
-      [2, 'Fixed c1.'],
-      [1, 'Why.'],
-    ]);
-  });
-
-  it('the first round’s left out while it is still the summary, shown once; a later one the same is listed', () => {
-    const rounds = [round(1, 'Why.\n'), round(2, 'Why.')];
-    expect(roundNotes({ rounds, summary: 'Why.\n\n' }).map((n) => n.round)).toEqual([2]);
-    expect(roundNotes({ rounds: [], summary: '' })).toEqual([]);
   });
 
   it('a folded note shows its first line that says something, without its Markdown marks', () => {
@@ -816,5 +805,84 @@ describe('the file tree’s width', () => {
   it('a page too narrow for half still leaves the tree its least', () => {
     expect(treeWidth(250, 200)).toBe(TREE_WIDTH.least);
     expect(treeWidth(250, 0)).toBe(TREE_WIDTH.least);
+  });
+});
+
+// ATM-1136: the round menu's spans, and the views they are
+describe('the round menu’s spans', () => {
+  it.each([
+    ['the whole review', { round: 3, against: null }, { from: 1, to: 3 }],
+    ['one round', { round: 2, against: 1 }, { from: 2, to: 2 }],
+    ['the first round', { round: 1, against: null }, { from: 1, to: 1 }],
+    ['rounds up to the last', { round: 3, against: 1 }, { from: 2, to: 3 }],
+  ])('%s: a view and its span, each the other’s', (_, view, span) => {
+    expect(spanOf(view)).toEqual(span);
+    expect(viewOf(span)).toEqual(view);
+  });
+
+  it.each([
+    [{ from: 2, to: 2 }, 'Round 2 of 3'],
+    [{ from: 1, to: 1 }, 'Round 1 of 3'],
+    [{ from: 1, to: 3 }, 'The whole review'],
+    [{ from: 2, to: 3 }, 'Rounds 2 to 3'],
+    [{ from: 1, to: 2 }, 'Rounds 1 to 2'],
+  ])('%o is named %s', (span, name) => {
+    expect(spanLabel(span, 3)).toBe(name);
+  });
+
+  it('one round: the whole review is round 1 of 1', () => {
+    expect(spanLabel({ from: 1, to: 1 }, 1)).toBe('Round 1 of 1');
+  });
+
+  it('offers each round alone, newest first, then the spans up to the last, the whole review last', () => {
+    expect(offeredSpans(3)).toEqual([
+      { from: 3, to: 3 },
+      { from: 2, to: 2 },
+      { from: 1, to: 1 },
+      { from: 2, to: 3 },
+      { from: 1, to: 3 },
+    ]);
+    expect(offeredSpans(1)).toEqual([{ from: 1, to: 1 }]);
+    expect(offeredSpans(0)).toEqual([]);
+  });
+});
+
+// ATM-1136, docs/review-page-design.md §1: whose turn it is, in words
+describe('whose turn it is', () => {
+  const turn = (status: ReviewStatus, more: Partial<ReviewHeader> = {}, needsYou = false) =>
+    turnOf({
+      review: {
+        id: 'r1',
+        reference: 'CR-7',
+        number: 7,
+        title: 'T',
+        status,
+        tasks: [],
+        author: 'claude:a',
+        reviewers: ['Ana', 'Bo'],
+        created: '2026-11-17T10:00:00Z',
+        updated: '2026-11-17T10:00:00Z',
+        ...more,
+      },
+      needs_you: needsYou,
+    });
+
+  it('the reader’s, when atm says it needs them', () => {
+    expect(turn('waiting', {}, true)).toBe('Waiting on you');
+    expect(turn('changes_requested', {}, true)).toBe('Waiting on you');
+  });
+
+  it('its reviewers while it waits; anyone’s when none is named', () => {
+    expect(turn('waiting')).toBe('Waiting on Ana, Bo');
+    expect(turn('waiting', { reviewers: [] })).toBe('Waiting on a reviewer');
+  });
+
+  it('its author once changes were asked for; with none yet, so said', () => {
+    expect(turn('changes_requested')).toBe('Waiting on claude:a');
+    expect(turn('changes_requested', { author: null })).toBe('Waiting on its author');
+  });
+
+  it.each(['approved', 'closed', 'live', 'draft'] as const)('%s: where it stands, whoever it would need', (status) => {
+    expect(turn(status, {}, true)).not.toMatch(/^Waiting on/);
   });
 });

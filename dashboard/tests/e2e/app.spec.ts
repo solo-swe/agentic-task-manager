@@ -269,7 +269,7 @@ test.describe('the dashboard in the atm app', () => {
 
   // ATM-700 (docs/tabs-and-navigation-design.md §4.2): a question stays on its tab; the app's own stay above every tab
   // ATM-830 (Hakan, CR-228): tab-focused, a review's title row is up in the title bar, its buttons drawn whole
-  test('tab-focused, a review’s title and decisions are in the title bar: Approve whole, Poke just left of it', async ({
+  test('tab-focused, a review’s title and decisions are in the title bar: Approve whole, Request changes and Poke left of it', async ({
     page,
     tasksServer,
   }) => {
@@ -310,13 +310,15 @@ test.describe('the dashboard in the atm app', () => {
     expect(a.y).toBeGreaterThanOrEqual(b.y);
     expect(a.y + a.height).toBeLessThanOrEqual(b.y + b.height);
     expect(a.width).toBeGreaterThan(60);
-    // Poke, when there is one, right before it
-    const poke = bar.locator('#review-poke');
-    if (await poke.count()) {
-      const p = (await poke.boundingBox())!;
-      expect(a.x - (p.x + p.width)).toBeGreaterThanOrEqual(0);
-      expect(a.x - (p.x + p.width)).toBeLessThanOrEqual(24);
-    }
+    // Request changes right before it (ATM-1136), and Poke, when there is one, right before that
+    const gap = async (left: string, right: { x: number }) => {
+      const l = (await bar.locator(left).boundingBox())!;
+      expect(right.x - (l.x + l.width)).toBeGreaterThanOrEqual(0);
+      expect(right.x - (l.x + l.width)).toBeLessThanOrEqual(24);
+      return l;
+    };
+    const request = await gap('#review-request-changes', a);
+    if (await bar.locator('#review-poke').count()) await gap('#review-poke', request);
   });
 
   // ATM-863 (inbox IN-20): tab-focused, the Submit review form opened from the title bar closed again at once
@@ -894,8 +896,12 @@ test.describe('the dashboard in the atm app', () => {
       const made = tasksServer.reviewChanges.length;
       if (decision === 'approve') await page.locator('#review-approve').click();
       else {
-        await page.locator('.review-submit-anchor button[aria-expanded]').last().click();
-        await page.getByRole('textbox', { name: 'Summary' }).fill('Not this way.');
+        // Request changes beside Approve, Close under More (ATM-1136)
+        if (decision === 'close') {
+          await page.locator('#review-more').click();
+          await page.locator('#review-more-menu [data-more="close"]').click();
+        } else await page.locator('#review-request-changes').click();
+        await page.locator('#review-summary-body').fill('Not this way.');
         await page.locator(`[data-decision="${decision}"]`).click();
       }
       await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);

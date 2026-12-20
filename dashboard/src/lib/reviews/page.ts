@@ -2,7 +2,16 @@
 // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
 import type { ChangeResult } from '../api/review-changes';
 import { elapsedIn } from '../format';
-import type { Chain, PlacedChain, ReviewEntry, ReviewHeader, ReviewLines, ReviewPageData, ViewFile } from './types';
+import {
+  STATUS_LABELS,
+  type Chain,
+  type PlacedChain,
+  type ReviewEntry,
+  type ReviewHeader,
+  type ReviewLines,
+  type ReviewPageData,
+  type ViewFile,
+} from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
 export const RECENT_DAYS = 5;
@@ -245,21 +254,57 @@ export interface RoundNote {
   at: string;
 }
 
+/** What a view shows (ATM-1136): rounds `from` to `to` together, each round what it changed since the round before.
+ * The view's `against` is the round before `from` (none: from the review's baseline) */
+export interface RoundSpan {
+  from: number;
+  to: number;
+}
+
+/** The span a view shows */
+export const spanOf = (view: { round: number; against: number | null }): RoundSpan => ({
+  from: (view.against ?? 0) + 1,
+  to: view.round,
+});
+
+/** The view that shows a span: its last round, against the round before its first */
+export const viewOf = (span: RoundSpan): { round: number; against: number | null } => ({
+  round: span.to,
+  against: span.from > 1 ? span.from - 1 : null,
+});
+
+/** A span's name in the round menu, of a review whose last round is `latest` */
+export function spanLabel(span: RoundSpan, latest: number): string {
+  if (span.from === span.to) return `Round ${span.to} of ${latest}`;
+  if (span.from === 1 && span.to === latest) return 'The whole review';
+  return `Rounds ${span.from} to ${span.to}`;
+}
+
+/** What the round menu offers, of a review whose last round is `latest`: each round alone, newest first, then each span
+ * up to the last round, shortest first, the whole review last */
+export function offeredSpans(latest: number): RoundSpan[] {
+  const alone = Array.from({ length: latest }, (_, i) => ({ from: latest - i, to: latest - i }));
+  const upToLatest = Array.from({ length: Math.max(0, latest - 1) }, (_, i) => ({ from: latest - 1 - i, to: latest }));
+  return [...alone, ...upToLatest];
+}
+
+/** Whose turn it is on a review, in words (ATM-1136): a sign of where it stands, never a gate (docs/review-page-design.md
+ * §1). Ended, its end; else the reader when atm says it needs them, its author once changes were asked for, its
+ * reviewers while it waits */
+export function turnOf(page: Pick<ReviewPageData, 'review' | 'needs_you'>): string {
+  const { status, author, reviewers } = page.review;
+  if (status === 'approved' || status === 'closed' || status === 'live' || status === 'draft')
+    return STATUS_LABELS[status];
+  if (page.needs_you) return 'Waiting on you';
+  if (status === 'changes_requested') return `Waiting on ${author ?? 'its author'}`;
+  return reviewers.length ? `Waiting on ${reviewers.join(', ')}` : 'Waiting on a reviewer';
+}
+
 /** Round `round`'s note, none when it has none (or one that says nothing) */
 export function roundNote(page: Pick<ReviewPageData, 'rounds'>, round: number): RoundNote | null {
   const found = page.rounds.find((r) => r.number === round);
   const note = found?.note?.trimEnd();
   return found && note?.trim() ? { round: found.number, note, by: found.by, at: found.at } : null;
-}
-
-/** The rounds' notes under the review's description, newest first (ATM-1115). The first round's note is the summary it
- * opened with: listed only once the summary has changed, so it isn't shown twice */
-export function roundNotes(page: Pick<ReviewPageData, 'rounds' | 'summary'>): RoundNote[] {
-  const summary = page.summary.trimEnd();
-  return [...page.rounds]
-    .sort((a, b) => b.number - a.number)
-    .map((r) => roundNote(page, r.number))
-    .filter((n): n is RoundNote => !!n && !(n.round === 1 && n.note === summary));
 }
 
 /** What a folded note shows of itself: its first line that says something, as plain text: without the Markdown that

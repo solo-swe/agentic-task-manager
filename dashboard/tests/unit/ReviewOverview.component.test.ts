@@ -1,19 +1,19 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewOverview from '../../src/lib/reviews/ReviewOverview.svelte';
 import type { ReviewPageData } from '../../src/lib/reviews/types';
 import { forgetAllUnsent, openUnsent } from '../../src/lib/reviews/unsent';
 import { chain, pageData } from './review-components.helpers';
 
-// A review page's Overview tab (lib/reviews/ReviewOverview.svelte, ATM-745): its facts, rounds, conversation, and the
-// comment box on the review it owns. CompMD doesn't load here (its fallback text shows)
+// The top of a review page's threads (lib/reviews/ReviewOverview.svelte, ATM-745, ATM-1136): About (the description,
+// the shown round's note, the facts), the conversation, and the comment box on the review it owns. CompMD doesn't load
+// here (its fallback text shows)
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
 
 function show(page: ReviewPageData = pageData(), more: Record<string, unknown> = {}) {
   const handlers = {
     onopen: vi.fn(),
-    onshowround: vi.fn(),
     oncomment: vi.fn(),
     onreply: vi.fn(),
     onresolve: vi.fn(),
@@ -23,15 +23,13 @@ function show(page: ReviewPageData = pageData(), more: Record<string, unknown> =
     chains: page.chains,
     fileCount: 2,
     totals: { added: 5, removed: 3 },
-    counts: { open: 1, resolved: 0 },
     ...handlers,
     ...more,
   });
   return { ...result, ...handlers };
 }
 
-const fact = (name: string) =>
-  screen.getByText(name, { selector: 'dt' }).nextElementSibling?.textContent?.replace(/\s+/g, ' ').trim();
+const facts = () => document.getElementById('review-facts')?.textContent?.replace(/\s+/g, ' ').trim();
 
 beforeEach(() => {
   forgetAllUnsent();
@@ -41,66 +39,44 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe('ReviewOverview: the facts and rounds', () => {
-  it('who and what across the top', () => {
+describe('ReviewOverview: About', () => {
+  it('the facts in one line: its author, who decides it, its branch, the change’s size', () => {
     show();
-    expect(fact('Author')).toBe('claude:a');
-    expect(fact('Decided by')).toBe('Ana');
-    expect(fact('Branch')).toBe('dev/1');
-    expect(fact('Tasks')).toBe('ATM-1');
-    expect(fact('Changes')).toBe('2 files +5 −3');
-    expect(fact('Comments')).toBe('1 open · 0 resolved');
+    expect(facts()).toBe('claude:a · decided by Ana · dev/1 · 2 files, +5 −3');
   });
 
-  it('no reviewers named: anyone but its author; no author yet; no branch: no Branch fact', () => {
+  it('no reviewers named: anyone but its author; no author yet; no branch: none said; one file', () => {
     const page = pageData({ branch: null });
     page.review = { ...page.review, reviewers: [], author: null };
-    show(page);
-    expect(fact('Decided by')).toBe('anyone but its author');
-    expect(fact('Author')).toBe('nobody yet');
-    expect(screen.queryByText('Branch', { selector: 'dt' })).toBeNull();
+    show(page, { fileCount: 1 });
+    expect(facts()).toBe('nobody yet · decided by anyone but its author · 1 file, +5 −3');
   });
 
-  it('the rounds newest first, the one shown marked; a round’s link shows it', async () => {
-    const { onshowround } = show();
-    const rounds = within(screen.getByRole('region', { name: 'Rounds' }));
-    expect(rounds.getAllByRole('button').map((b) => b.textContent)).toEqual(['Round 3', 'Round 2', 'Round 1']);
-    expect(rounds.getByText('shown').closest('li')?.textContent).toMatch(/Round 3/);
-    await fireEvent.click(rounds.getByRole('button', { name: 'Round 1' }));
-    expect(onshowround).toHaveBeenCalledWith(1);
-  });
-
-  // ATM-1115: each round's own note under the description, newest first, folded to its first line
-  it('the rounds’ notes under the description, newest first and folded; the first while it is the summary, not', async () => {
-    const page = pageData();
-    const notes: Record<number, string | null> = {
-      1: 'What changed, **in short**.',
-      2: '## Fixed c1\n\nThe parser now [reads it](docs/x.md).',
-      3: null,
+  // ATM-1115: the shown round's own note under the description, folded to its first line
+  it('the shown round’s note under the description, folded; opened, in full', async () => {
+    const note = {
+      round: 2,
+      note: '## Fixed c1\n\nThe parser now [reads it](docs/x.md).',
+      by: 'claude:a',
+      at: '2026-11-12',
     };
-    page.rounds = page.rounds.map((r) => ({ ...r, note: notes[r.number] }));
-    const first = show(page);
+    show(pageData(), { shownNote: note });
     const description = screen.getByRole('region', { name: 'Description' });
-    const list = within(description).getByRole('list', { name: 'Round notes' });
-    const folds = [...list.querySelectorAll('details')];
-    expect(folds.map((d) => d.getAttribute('data-round'))).toEqual(['2']);
-    expect(folds.every((d) => !d.open)).toBe(true);
-    const line = folds[0].querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim();
-    expect(line).toMatch(/^Round 2 claude:a · .+ Fixed c1$/);
+    const fold = description.querySelector('details#review-round-note') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe("Round 2's note Fixed c1");
     // Opened, the note in full, through CompMD (its fallback text here)
-    await fireEvent.click(folds[0].querySelector('summary')!);
-    expect(folds[0].querySelector('.round-note-body')?.textContent).toContain('The parser now');
-    // The summary changed since: the first round's note is listed too, last
-    page.summary = 'Now about the lexer.';
-    first.unmount();
-    show(page);
-    const listed = within(screen.getByRole('list', { name: 'Round notes' })).getAllByRole('listitem');
-    expect(listed.map((li) => li.querySelector('details')?.getAttribute('data-round'))).toEqual(['2', '1']);
+    await fireEvent.click(fold.querySelector('summary')!);
+    expect(fold.querySelector('.round-note-body')?.textContent).toContain('The parser now');
   });
 
-  it('no round with a note: no list', () => {
-    show();
-    expect(screen.queryByRole('list', { name: 'Round notes' })).toBeNull();
+  it('no note shown: none; nor one that is the description itself (round 1’s, unchanged)', () => {
+    const { unmount } = show();
+    expect(document.getElementById('review-round-note')).toBeNull();
+    unmount();
+    const page = pageData();
+    show(page, { shownNote: { round: 1, note: page.summary, by: 'claude:a', at: '2026-11-11' } });
+    expect(document.getElementById('review-round-note')).toBeNull();
   });
 
   it('no description: says so', () => {

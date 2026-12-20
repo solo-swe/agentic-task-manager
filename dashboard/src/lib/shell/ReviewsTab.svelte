@@ -360,17 +360,7 @@
           titleHost={inTitleBar}
           project={shortName}
           file={at.file}
-          section={shownSection}
           comment={at.comment}
-          onsection={(section) =>
-            go(
-              withReview(currentAddress(), {
-                ...at,
-                section,
-                file: section === 'diffs' ? at.file : null,
-                comment: null,
-              }),
-            )}
           side={(revision, held) => revisionDocuments(project, revision, undefined, held)}
           readText={(path) => projectText(project, path)}
           imageAt={(revision, path) => v1FileUrl(project, path, revision)}

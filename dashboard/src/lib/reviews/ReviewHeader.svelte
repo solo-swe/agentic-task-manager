@@ -1,23 +1,22 @@
 <script lang="ts">
-  import { Popover } from 'bits-ui';
+  import { DropdownMenu, Popover } from 'bits-ui';
   import { onDestroy, untrack, type Snippet } from 'svelte';
-  import type { TaskLinks } from '../compmd';
   import { park, unpark } from '../tab-parked';
   import Icon from '../ui/Icon.svelte';
   import { focusOnShow } from './focus';
-  import { openTaskLink } from './links';
-  import { DECISIONS, STATUS_LABELS, type ReviewPageData } from './types';
+  import { turnOf } from './page';
+  import { DECISIONS, type ReviewPageData } from './types';
   import './review-buttons.css';
 
-  // A review page's title row (ATM-745, from ReviewPage): the way back, its tasks, reference, title and status, and
-  // what this reader may do on it: Poke, Reopen, and the decisions (*Approve*, or *Submit review* while Approve can't
-  // be pressed). Drawn in place, or where the host wants it (`titleHost`: the app's title bar, ATM-830). The forms it
-  // opens are its own, kept for the app's tab they were left open on (ATM-700)
+  // A review page's title row (ATM-745, from ReviewPage; docs/review-page-design.md §3 and §4, ATM-1136): the way back,
+  // its reference and title, whose turn it is in words (a sign only, never a gate), and what this reader may do on it:
+  // *Poke the agent*, *Request changes*, *Approve* (or *Submit review* while Approve can't be pressed) with its ▾, the
+  // rare ones under *More* (Close review, Skip task), each saying what it ends; *Reopen* in place of them on an ended
+  // review. Drawn in place, or where the host wants it (`titleHost`: the app's title bar, ATM-830). The forms it opens
+  // are its own, kept for the app's tab they were left open on (ATM-700)
   let {
     page,
     project = null,
-    taskHref,
-    tasks,
     backHref,
     backLabel = 'Code Reviews',
     busy = false,
@@ -34,10 +33,6 @@
     page: ReviewPageData;
     /** The project's short name (its key), for a review of no task */
     project?: string | null;
-    /** A task's address, for its link */
-    taskHref?: (key: string) => string;
-    /** What a task's key opens (ATM-593) */
-    tasks?: TaskLinks;
     /** Where the back button goes (ATM-686) */
     backHref?: string;
     /** That place's name, on the button (ATM-964) */
@@ -105,9 +100,43 @@
     }
   }
 
-  // Submit: a summary and a decision
+  /** Whose turn it is, in words: it changes no control (§1) */
+  const turn = $derived(turnOf(page));
+  /** Poke the agent (§4): on every open review the reader may act on and doesn't author, whoever's turn it is */
+  const pokeable = $derived(actionable && !!onpoke && review.author !== page.you);
+  /** The rare decisions, under More: each one atm allows this reader */
+  const closable = $derived(page.can.close.ok && !!onclose);
+  const skippable = $derived(!!page.can.skip?.ok && !!onskip);
+
+  // Submit: a summary and a decision. `intent`, what opened the form: Submit review (every decision of a review), or
+  // one decision alone (Request changes, Close review, Skip task), its form saying what it ends
+  type Intent = 'submit' | 'request_changes' | 'close' | 'skip';
+  let intent = $state<Intent>('submit');
   let submitting = $state(false);
   let summary = $state('');
+  /** The form opened for one decision (`submit`: every decision), under the decisions */
+  function openFor(next: Intent) {
+    intent = next;
+    submitting = true;
+  }
+  /** A decision picked under More: its form opens once the menu has closed, as a form opened under the closing menu
+   * was never placed */
+  let afterMore = $state<Intent | null>(null);
+  const FORM_TITLES: Record<Intent, string> = {
+    submit: 'Finish your review',
+    request_changes: 'Request changes: its author changes it, then asks again',
+    close: 'Close review: end it without a decision',
+    skip: 'Skip task: not to be done, the review closes with it',
+  };
+  const placeholder = $derived(
+    intent === 'request_changes'
+      ? 'What to change (optional)'
+      : intent === 'close' || intent === 'skip'
+        ? 'Why (needed)'
+        : pendingDrafts
+          ? 'A summary of your review (optional)'
+          : 'A summary of your review (needed to comment)',
+  );
   /** Close's option (ATM-747): the review's tasks in review rejected with it. A live review has none in review */
   let rejectTasks = $state(false);
   const rejectable = $derived(!live && review.tasks.length > 0);
@@ -123,6 +152,7 @@
   // forms are parked for the tab as they are, and taken back when it is shown again
   interface ParkedForms {
     submitting: boolean;
+    intent: Intent;
     summary: string;
     poking: boolean;
     pokeText: string;
@@ -132,12 +162,14 @@
   const kept = unpark<ParkedForms>(shownOn, parkedAs);
   if (kept) {
     submitting = kept.submitting;
+    intent = kept.intent ?? 'submit';
     summary = kept.summary;
     poking = kept.poking;
     pokeText = kept.pokeText;
   }
   onDestroy(() => {
-    if (submitting || poking || summary || pokeText) park(shownOn, parkedAs, { submitting, summary, poking, pokeText });
+    if (submitting || poking || summary || pokeText)
+      park(shownOn, parkedAs, { submitting, intent, summary, poking, pokeText });
   });
 
   // The user's decision made (sent, then the review's `updated` moves): the summary box starts empty. Anything else that
@@ -170,29 +202,25 @@
       <span class="review-divider" aria-hidden="true"></span>
     {/if}
     <h1 class="review-title">
-      <!-- Its tasks first, each a link, as `[ATM-1] CR-15 Title`: a task's key names the project, so the project's
-             isn't said again; a review of no task names its project -->
-      {#if review.tasks.length}<span class="review-title-tasks"
-          >[{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
-                class="review-title-task"
-                href={taskHref(task)}
-                data-task={task}
-                onclick={(e) => openTaskLink(tasks, e, task)}
-                onauxclick={(e) => e.button === 1 && openTaskLink(tasks, e, task)}>{task}</a
-              >{:else}{task}{/if}{/each}]</span
-        >{:else if project}<span class="review-project">{project}</span>{/if}
+      <!-- Its reference and title; its tasks are on the row below. A review of no task names its project -->
+      {#if !review.tasks.length && project}<span class="review-project">{project}</span>{/if}
       <span class="review-ref">{review.reference}</span>
       <span class="review-name">{review.title}</span>
     </h1>
-    <span class="review-status status-{review.status}" data-status={review.status}>{STATUS_LABELS[review.status]}</span>
-    {#if page.needs_you}<span class="review-needs">Needs you</span>{/if}
+    <!-- Whose turn it is, in words (§1): where the review stands, nothing more -->
+    <span
+      class="review-status status-{review.status}"
+      id="review-turn"
+      data-status={review.status}
+      class:yours={page.needs_you}>{turn}</span
+    >
     {#if live && view.now}<span
         class="review-following"
         id="review-following"
         title="The change as it is being made; a comment keeps what you saw as a checkpoint"
         >Following the working copy</span
       >{/if}
-    {#if (actionable || reopenable) && onpoke}
+    {#if pokeable}
       <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
       <div class="review-submit-anchor">
         <Popover.Root bind:open={poking}>
@@ -202,8 +230,8 @@
                 {...props}
                 class="review-button"
                 id="review-poke"
-                title="Nudge its agent: it answers, saying where the review stands"
-                ><Icon name="bell" size={15} /> Poke</button
+                title="Remind the agent to look at this review: it answers, saying where the review stands"
+                ><Icon name="bell" size={15} /> Poke the agent</button
               >
             {/snippet}
           </Popover.Trigger>
@@ -232,12 +260,23 @@
       </div>
     {/if}
     {#if actionable}
-      <div class="review-submit-anchor">
+      <div class="review-submit-anchor review-decisions">
+        {#if page.can.request_changes.ok}
+          <!-- Request changes (§4): its own form, under the decisions -->
+          <button
+            class="review-button"
+            id="review-request-changes"
+            disabled={busy}
+            title="Ask its author to change it: they change it, then ask again"
+            onclick={() => openFor('request_changes')}>Request changes</button
+          >
+        {/if}
         <!-- Its button is Approve's ▾ while Approve may be pressed, else Submit review: a new popover for each
                  (ATM-886). Bits UI's keeps the button it was given and draws its form against it: once a draft blocked
-                 Approve, the form opened against the ▾ that was gone, unseen -->
+                 Approve, the form opened against the ▾ that was gone, unseen. Request changes and More open the same
+                 form, for their decision alone -->
         {#key !!approveBlocked}
-          <Popover.Root bind:open={submitting}>
+          <Popover.Root bind:open={submitting} onOpenChange={(open) => open && (intent = 'submit')}>
             {#if !approveBlocked}
               <div class="review-split-button">
                 <button
@@ -277,14 +316,85 @@
             {@render floatingForm(submitForm)}
           </Popover.Root>
         {/key}
+        {#if closable || skippable}
+          <!-- The rare decisions (§4), each saying what it ends; picked, its form opens under the decisions -->
+          <DropdownMenu.Root
+            onOpenChangeComplete={(open) => {
+              if (open || !afterMore) return;
+              openFor(afterMore);
+              afterMore = null;
+            }}
+          >
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <button
+                  {...props}
+                  class="review-button"
+                  id="review-more"
+                  title="More decisions: close the review, skip its task"
+                  >More <Icon name="chevron-down" size={15} /></button
+                >
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                side="bottom"
+                align="end"
+                sideOffset={6}
+                preventScroll={false}
+                onCloseAutoFocus={(e) => e.preventDefault()}
+              >
+                {#snippet child({ props, wrapperProps })}
+                  <div {...wrapperProps}>
+                    <div {...props} class="review-menu review-more-menu" id="review-more-menu">
+                      {#if closable}
+                        <DropdownMenu.Item onSelect={() => (afterMore = 'close')}>
+                          {#snippet child({ props })}
+                            <div {...props} class="review-menu-item" data-more="close">
+                              <span class="review-menu-text"
+                                ><span>Close review</span><span class="review-menu-note">End it without a decision</span
+                                ></span
+                              >
+                            </div>
+                          {/snippet}
+                        </DropdownMenu.Item>
+                      {/if}
+                      {#if skippable}
+                        <DropdownMenu.Item onSelect={() => (afterMore = 'skip')}>
+                          {#snippet child({ props })}
+                            <div {...props} class="review-menu-item" data-more="skip">
+                              <span class="review-menu-text"
+                                ><span>{review.tasks.length > 1 ? 'Skip tasks' : 'Skip task'}</span><span
+                                  class="review-menu-note">Not to be done, the review closes with it</span
+                                ></span
+                              >
+                            </div>
+                          {/snippet}
+                        </DropdownMenu.Item>
+                      {/if}
+                    </div>
+                  </div>
+                {/snippet}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        {/if}
       </div>
     {/if}
   </div>
 {/snippet}
 {#snippet submitForm(props: Record<string, unknown>)}
-  <section {...props} class="review-submit floating" aria-label="Submit">
-    <h2 class="review-submit-title">Finish your review</h2>
-    {#if pendingLabel}<p class="review-pending-note" id="review-pending-note">
+  <section
+    {...props}
+    class="review-submit floating"
+    data-intent={intent}
+    aria-label={intent === 'submit' ? 'Submit' : FORM_TITLES[intent]}
+  >
+    <h2 class="review-submit-title">{FORM_TITLES[intent]}</h2>
+    {#if pendingLabel && intent !== 'close' && intent !== 'skip'}<p
+        class="review-pending-note"
+        id="review-pending-note"
+      >
         <Icon name="pencil" size={13} />
         {pendingLabel}
       </p>{/if}
@@ -292,12 +402,10 @@
       id="review-summary-body"
       bind:value={summary}
       rows="4"
-      placeholder={pendingDrafts
-        ? 'A summary of your review (optional)'
-        : 'A summary of your review (needed to comment)'}
-      aria-label="Summary"
+      {placeholder}
+      aria-label={intent === 'close' || intent === 'skip' ? 'Why' : 'Summary'}
       {@attach focusOnShow}></textarea>
-    {#if page.can.close.ok && onclose && rejectable}
+    {#if intent === 'close' && rejectable}
       <label
         class="review-close-option"
         title="They are rejected with it, the summary saying why: then sent back to to do or skipped, as you decide"
@@ -309,7 +417,7 @@
     <div class="review-actions">
       <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
                      already (CR-2: more words are published as comments) -->
-      {#if page.can.comment.ok}
+      {#if intent === 'submit' && page.can.comment.ok}
         <button
           class="review-button"
           data-decision="comment"
@@ -317,7 +425,7 @@
           onclick={() => submit('comment')}>{sentBack ? 'Publish comments' : 'Comment'}</button
         >
       {/if}
-      {#if page.can.request_changes.ok}
+      {#if (intent === 'submit' || intent === 'request_changes') && page.can.request_changes.ok}
         <button
           class="review-button danger"
           data-decision="request_changes"
@@ -325,7 +433,7 @@
           onclick={() => submit('request_changes')}>Request changes</button
         >
       {/if}
-      {#if page.can.close.ok && onclose}
+      {#if intent === 'close' && closable && onclose}
         <!-- Closed unapproved, by whoever atm's rules let close it (ATM-747): a live review's reviewer, and an open
              review's author or reviewers -->
         <button
@@ -341,7 +449,7 @@
           }}>Close review</button
         >
       {/if}
-      {#if page.can.skip?.ok && onskip}
+      {#if intent === 'skip' && skippable && onskip}
         <!-- Skip task (ATM-1111): a person's decision on the task, in one step; the review closes with it -->
         <button
           class="review-button danger"
@@ -356,17 +464,19 @@
       {/if}
       <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
                      disabled button shows no tooltip in every engine, and as its description for screen readers -->
-      <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
-        <button
-          class="review-button primary"
-          data-decision="approve"
-          disabled={busy || !!approveBlocked}
-          aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
-          onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
-        >
-      </span>
+      {#if intent === 'submit'}
+        <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
+          <button
+            class="review-button primary"
+            data-decision="approve"
+            disabled={busy || !!approveBlocked}
+            aria-describedby={approveBlocked ? 'review-approve-why' : undefined}
+            onclick={() => submit('approve')}><Icon name="check" size={14} /> Approve</button
+          >
+        </span>
+      {/if}
     </div>
-    {#if approveBlocked}
+    {#if approveBlocked && intent === 'submit'}
       <p class="review-approve-why" id="review-approve-why">
         <Icon name="info" size={13} />
         {approveBlocked}
@@ -462,7 +572,6 @@
     overflow: hidden;
     white-space: nowrap;
   }
-  :global(#app-titlebar-page) .review-title-tasks,
   :global(#app-titlebar-page) .review-ref {
     font-size: var(--text-sm);
   }
@@ -512,14 +621,6 @@
     font-weight: 600;
     letter-spacing: -0.01em;
   }
-  .review-title-task {
-    color: var(--accent);
-    text-decoration: none;
-  }
-  .review-title-task:hover {
-    text-decoration: underline;
-  }
-  .review-title-tasks,
   .review-project,
   .review-ref {
     font-family: 'SF Mono', Menlo, Consolas, monospace;
@@ -533,8 +634,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .review-status,
-  .review-needs {
+  .review-status {
     padding: var(--space-1) var(--space-5);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
@@ -559,7 +659,8 @@
     border-color: color-mix(in srgb, var(--accent) 50%, transparent);
     background: color-mix(in srgb, var(--accent) 10%, transparent);
   }
-  .review-needs {
+  /* The reader's turn: in the color the dashboard says *Needs you* in */
+  .review-status.yours {
     color: var(--purple);
     border-color: color-mix(in srgb, var(--purple) 50%, transparent);
     background: color-mix(in srgb, var(--purple) 10%, transparent);
@@ -605,6 +706,12 @@
   }
   :global(#app-titlebar-page) .review-submit-anchor + .review-submit-anchor {
     margin-left: 0;
+  }
+  /* Request changes, Approve and More, side by side */
+  .review-decisions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
   }
   .review-split-button {
     display: flex;

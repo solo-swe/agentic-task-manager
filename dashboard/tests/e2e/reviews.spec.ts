@@ -195,10 +195,15 @@ function shown(page: Page): string {
 
 const card = (page: Page, path: string) => page.locator(`.review-file-card[data-file="${path}"]`);
 const diffOf = (page: Page, path: string) => page.locator(`.diff-view[data-path="${path}"]`);
-/** The Diffs tab of CR-2, its first file's lines drawn */
+/** Rounds `span` (`from-to`, or `now`) picked in the round menu (ATM-1136) */
+async function pickRounds(page: Page, span: string) {
+  await page.locator('#review-round').click();
+  await page.locator(`#review-round-menu [data-span="${span}"]`).click();
+  await expect(page.locator('#review-round-menu')).toHaveCount(0);
+}
+/** CR-2's page, its first file's lines drawn */
 async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
   await openReviews(page, tasksServer, `CR-2${rest}`);
-  await page.getByRole('tab', { name: /^Diffs/ }).click();
   await expect(diffOf(page, 'src/a.rs').getByRole('button', { name: 'Line 3', exact: true }).first()).toBeVisible();
   await drawn(diffOf(page, 'src/a.rs'));
 }
@@ -487,8 +492,11 @@ test.describe('the reviews tab', () => {
         const made = tasksServer.reviewChanges.length;
         if (decision === 'approve') await page.locator('#review-approve').click();
         else {
-          await page.locator('.review-submit-anchor button[aria-expanded]').last().click();
-          await page.getByRole('textbox', { name: 'Summary' }).fill('Not this way.');
+          if (decision === 'close') {
+            await page.locator('#review-more').click();
+            await page.locator('#review-more-menu [data-more="close"]').click();
+          } else await page.locator('#review-request-changes').click();
+          await page.locator('#review-summary-body').fill('Not this way.');
           await page.locator(`[data-decision="${decision}"]`).click();
         }
         await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
@@ -530,7 +538,7 @@ test.describe('the reviews tab', () => {
         await page.locator('#detail-review .review-link').first().click();
         await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
         // The last comment is there as written, before its turn
-        const last = page.locator('#review-page .chain-comment[data-comment="c189"]');
+        const last = page.locator('#review-comments .chain-comment[data-comment="c189"]');
         await expect(last).toContainText('## Point 179');
         // Each drawn in its turn
         await expect(last.locator('.compmd')).toHaveAttribute('data-compmd', 'ready', { timeout: 30_000 });
@@ -588,45 +596,33 @@ test.describe('the reviews tab', () => {
 
   // ATM-697 (docs/tabs-and-navigation-design.md §4.4): everything a review's page and the list show has an address
   test.describe('an address for everything the reviews tab shows', () => {
-    const selected = (page: Page, name: RegExp) =>
-      expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+    // ATM-1136: one page, no sub-tabs; the old sub-tabs' addresses still open it
+    test('an old sub-tab’s address opens the review’s one page, the files, the diffs and the threads at once', async ({
+      page,
+      tasksServer,
+    }) => {
+      for (const section of ['diffs', 'comments']) {
+        await openReviews(page, tasksServer, `CR-2/${section}`);
+        await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+        await expect(page.locator('.review-files')).toBeVisible();
+        await expect(card(page, 'src/a.rs')).toBeVisible();
+        await expect(page.locator('#review-threads #review-comments')).toBeVisible();
+        await expect(page.locator('.review-back')).toHaveText('Code Reviews');
+      }
+    });
 
-    test('a review’s sub-tab is in its path: kept over a reload, and each a step for Back and Forward', async ({
+    test('a comment in view is in the query: going to it from the threads, a link to it, Back', async ({
       page,
       tasksServer,
     }) => {
       await openReviews(page, tasksServer, 'CR-2');
-      await selected(page, /^Overview/);
-      await page.getByRole('tab', { name: /^Comments/ }).click();
-      await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2/comments'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
-      await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2/diffs'));
-      await page.reload();
-      await selected(page, /^Diffs/);
-      await page.goBack();
-      await selected(page, /^Comments/);
-      await page.goBack();
-      await selected(page, /^Overview/);
-      await page.goForward();
-      await selected(page, /^Comments/);
-      // A sub-tab is the review's own page: its back button still says where the review came from
-      await expect(page.locator('.review-back')).toHaveText('Code Reviews');
-    });
-
-    test('a comment in view is in the query: going to it from the Comments tab, a link to it, Back', async ({
-      page,
-      tasksServer,
-    }) => {
-      await openReviews(page, tasksServer, 'CR-2/comments');
-      await selected(page, /^Comments/);
-      await page.getByRole('button', { name: 'src/a.rs · Line 3' }).click();
+      await page.locator('#review-comments').getByRole('button', { name: 'src/a.rs · Line 3' }).click();
       await expect.poll(() => shown(page)).toBe(`${reviewPath(tasksServer, '/CR-2/diffs')}?file=src/a.rs&comment=c1`);
       await expect(page.locator('.review-comment-in-view')).toHaveAttribute('data-comment', 'c1');
       await page.goBack();
-      await selected(page, /^Comments/);
-      // A link from outside (as an atm:// link opens it): the review at the comment, on its tab, marked
+      await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
+      // A link from outside (as an atm:// link opens it): the review at the comment, marked
       await page.goto(`${reviewPath(tasksServer, '/CR-2/diffs')}?file=src/a.rs&comment=c1`);
-      await selected(page, /^Diffs/);
       const marked = page.locator('.review-comment-in-view');
       await expect(marked).toHaveAttribute('data-comment', 'c1');
       await expect(marked).toBeInViewport();
@@ -723,8 +719,9 @@ test.describe('a review’s page', () => {
     await expect(page.locator('#review-window #review-page')).toBeVisible();
     await expect(page).toHaveTitle(/^\S.* CR-2: Review 2$/);
     await expect(page.locator('#tab-reviews')).toHaveCount(0);
-    // Its task leads the heading, `[T-1] CR-2 …`, a link: the task's key says the project, so the project's isn't said
-    await expect(page.locator('.review-title .review-title-task').first()).toHaveAttribute('href', /task=/);
+    // Its tasks are links in the bar under the heading (ATM-1136): a task's key says the project, so the project's isn't
+    // said
+    await expect(page.locator('.review-bar-tasks .review-title-task').first()).toHaveAttribute('href', /task=/);
     await expect(page.locator('.review-title .review-project')).toHaveCount(0);
     // Back to the list, in the dashboard again
     await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
@@ -756,8 +753,8 @@ test.describe('a review’s page', () => {
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     const overlay = page.locator('#detail-overlay');
-    // The Overview's Tasks fact: T-001's details over the review, its address the review's with ?task=
-    await page.locator('.review-task[data-task="T-001"]').click();
+    // Its task, on the row under the title: T-001's details over the review, its address the review's with ?task=
+    await page.locator('.review-bar .review-title-task[data-task="T-001"]').click();
     await expect(overlay).toHaveClass(/open/);
     await expect(page.locator('#detail-panel h3')).toContainText('T-001');
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2?task=T-001'));
@@ -766,7 +763,6 @@ test.describe('a review’s page', () => {
     await page.keyboard.press('Escape');
     await expect(overlay).not.toHaveClass(/open/);
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     // A key written in a comment: a link only for a task there is
     const chain = page.locator('.review-conversation [data-chain="t4"]');
     await expect(chain.getByRole('link', { name: 'T-002' })).toBeVisible();
@@ -779,7 +775,7 @@ test.describe('a review’s page', () => {
     const [tab] = await Promise.all([
       page.context().waitForEvent('page'),
       page
-        .locator('.review-task[data-task="T-001"]')
+        .locator('.review-bar .review-title-task[data-task="T-001"]')
         .click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] }),
     ]);
     await expect.poll(() => new URL(tab.url()).searchParams.get('task')).toBe('T-001');
@@ -828,7 +824,7 @@ test.describe('a review’s page', () => {
     tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nHow.\n'));
     tasksServer.setDocument(projectDocument('docs/plan.md', '# The plan\n\nWhen.\n'));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    const summary = page.locator('.review-overview .review-main');
+    const summary = page.locator('#review-about');
     await summary.getByRole('link', { name: 'the design' }).click();
     await expect(page.locator('#doc-title')).toHaveText('The design');
     await page.keyboard.press('Escape');
@@ -837,17 +833,16 @@ test.describe('a review’s page', () => {
     await page.locator('.review-conversation [data-chain="t4"]').getByRole('link', { name: 'the plan' }).click();
     await expect(page.locator('#doc-title')).toHaveText('The plan');
     await page.keyboard.press('Escape');
-    // A file the round changed: its diff, on the Diffs tab
+    // A file the round changed: its diff, scrolled to
     await summary.getByRole('link', { name: 'the change' }).click();
-    await expect(page.getByRole('tab', { name: /^Diffs/ })).toHaveAttribute('aria-selected', 'true');
     await expect(card(page, 'src/a.rs')).toBeInViewport();
     await expect(page.locator('#doc-title')).toHaveCount(0);
   });
 
-  // ATM-1115: each round's own note, listed under the description newest first, folded, rendered when opened; the round
-  // shown's under the Diffs bar, a link in it opening the document viewer
+  // ATM-1115, ATM-1136: each round's note's first line in the round menu; the round shown's in the threads' About,
+  // folded, rendered when opened, a link in it opening the document viewer
   test(
-    'the rounds’ notes under the description, and the round shown’s beside its diff',
+    'the rounds’ notes in the round menu, and the round shown’s in the threads',
     WEBKIT_TOO,
     async ({ page, tasksServer }) => {
       await openReviews(page, tasksServer);
@@ -859,18 +854,17 @@ test.describe('a review’s page', () => {
       const own = reviewPage();
       tasksServer.setReview('CR-2', { ...own, rounds: own.rounds.map((r) => ({ ...r, note: notes[r.number] })) });
       tasksServer.setDocument(projectDocument('docs/plan.md', '# The plan\n\nWhen.\n'));
-      await page.goto(reviewPath(tasksServer, '/CR-2'));
-      const list = page.getByRole('list', { name: 'Round notes' });
-      // Round 1's note is still the summary: shown once, above
-      await expect(list.locator('details')).toHaveCount(2);
-      await expect(list.locator('summary')).toHaveText([/Round 3.*Answered c2: see the plan/, /Round 2.*Fixed c1/]);
-      const second = list.locator('details[data-round="2"]');
-      await second.locator('summary').click();
-      await expect(second.getByRole('heading', { name: 'Fixed c1' })).toBeVisible();
-      await expect(second.locator('strong')).toHaveText('trimmed');
-      // The Diffs tab: round 3's note under the bar, folded; opened, its link opens the viewer
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
-      const shownNote = page.locator('#review-round-note');
+      // Round 3 shown alone, so its note is the one in the threads
+      await page.goto(reviewPath(tasksServer, '/CR-2?round=3&against=2'));
+      await page.locator('#review-round').click();
+      await expect(page.locator('#review-round-menu [data-span] .review-menu-note')).toHaveText([
+        'Answered c2: see the plan.',
+        'Fixed c1',
+        'Trims the names.',
+      ]);
+      await page.keyboard.press('Escape');
+      // Round 3's note in the threads' About, folded; opened, its link opens the viewer
+      const shownNote = page.locator('#review-threads #review-round-note');
       await expect(shownNote.locator('summary')).toHaveText(/Round 3's note\s*Answered c2/);
       await expect(shownNote.getByRole('listitem')).toBeHidden();
       await shownNote.locator('summary').click();
@@ -906,7 +900,6 @@ test.describe('a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch, 'added', null)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       const wrap = page.getByRole('button', { name: 'Wrap' });
       // Unified, wrapped
       await page.getByRole('button', { name: 'Unified' }).click();
@@ -933,7 +926,6 @@ test.describe('a review’s page', () => {
       expect(sideways).toBe(false);
       // Kept for the next page
       await page.reload();
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       await expect(page.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
     },
   );
@@ -961,7 +953,6 @@ test.describe('a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       await page.getByRole('button', { name: 'Split' }).click();
       const wrap = page.getByRole('button', { name: 'Wrap' });
       await expect(wrap).toBeEnabled();
@@ -1070,7 +1061,6 @@ test.describe('a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch, 'added', null)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       const diff = diffOf(page, 'src/long.rs');
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
       /** Each numbered line: its number's text center less its text's (the first character of its first visual line) */
@@ -1126,8 +1116,7 @@ test.describe('a review’s page', () => {
       await wrap.click();
       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
       await expect.poll(async () => (await offsets()).length).toBe(plain.length);
-      const wrapped = await level('unified, wrapped');
-      // Wrap moves no number against its text (it was 4 px: 1.5 above it, then 2.5 below)
+      const wrapped = await level('unified, wrapped'); // Wrap moves no number against its text (it was 4 px: 1.5 above it, then 2.5 below)
       wrapped.forEach((d, i) =>
         expect(Math.abs(d - plain[i]), JSON.stringify({ plain, wrapped })).toBeLessThanOrEqual(1),
       );
@@ -1212,7 +1201,6 @@ test.describe('a review’s page', () => {
       });
       tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       await expect(diffOf(page, files[0].path).locator('.diff-line').first()).toBeVisible();
       /** The file's card top against the pane's, as each frame was drawn (read right after it: a read in the frame's own
        * callback comes before the page holds the file in place for it), for 1.5 s from when the jump brought it in */
@@ -1313,7 +1301,6 @@ test.describe('a review’s page', () => {
       }),
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     const sides = (path: string) => card(page, path).locator('.review-image');
     // Added: its after side; changed: before and after, side by side
     await expect(sides('docs/new.png')).toHaveCount(1);
@@ -1355,7 +1342,6 @@ test.describe('a review’s page', () => {
     await openReviews(page, tasksServer);
     tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file(doc, patch)] } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await page.getByRole('button', { name: 'Rendered', exact: true }).click();
     for (const alt of ['the old flow', 'the new flow'])
       await expect
@@ -1395,7 +1381,6 @@ test.describe('a review’s page', () => {
       }),
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await page.getByRole('button', { name: 'Rendered', exact: true }).click();
     await expect
       .poll(() =>
@@ -1445,7 +1430,6 @@ test.describe('a review’s page', () => {
         }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       await page.getByRole('button', { name: 'Rendered', exact: true }).click();
       const side = diffOf(page, doc).locator('.doc-sheet').last();
       // A new document is all one change, drawn whole; a changed one shows its blocks near the change (ATM-591)
@@ -1490,7 +1474,6 @@ test.describe('a review’s page', () => {
           }),
         );
         await page.goto(reviewPath(tasksServer, '/CR-2'));
-        await page.getByRole('tab', { name: /^Diffs/ }).click();
         await page.getByRole('button', { name: 'Unified' }).click();
         const wrap = page.getByRole('button', { name: 'Wrap' });
         if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
@@ -1576,7 +1559,6 @@ test.describe('a review’s page', () => {
     await openReviews(page, tasksServer);
     tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file('src/e.rs', patch)] } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     const diff = diffOf(page, 'src/e.rs');
     for (const mode of ['Split', 'Unified']) {
       await page.getByRole('button', { name: mode, exact: true }).click();
@@ -1641,7 +1623,6 @@ test.describe('a review’s page', () => {
     await openReviews(page, tasksServer);
     tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file('src/w.rs', patch)] } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     const diff = diffOf(page, 'src/w.rs');
     for (const mode of ['Split', 'Unified']) {
       await page.getByRole('button', { name: mode, exact: true }).click();
@@ -1673,19 +1654,46 @@ test.describe('a review’s page', () => {
     }
   });
 
-  test('Overview: the summary, the facts, the tasks as links, the review’s own chains', async ({
+  // ATM-1136 (docs/review-page-design.md §3): the header on one page, the threads beside the diffs
+  test('the one page: the title, whose turn, the tasks as links, the counts; About and the conversation beside the diffs', async ({
     page,
     tasksServer,
   }) => {
     await openReviews(page, tasksServer, 'CR-2');
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.review-title')).toContainText('Review 2');
-    await expect(page.locator('.review-summary')).toContainText('Trims the names.');
-    await expect(page.locator('.review-facts')).toContainText('dev/1');
-    await expect(page.locator('.review-task', { hasText: 'T-001' })).toHaveAttribute('href', /task=T-001/);
-    await expect(page.locator('.review-conversation [data-chain="t3"]')).toBeVisible();
-    // No diff is made until the Diffs tab is opened
-    await expect(page.locator('.diff-view')).toHaveCount(0);
+    await expect(page.locator('#review-turn')).toHaveText('Waiting on you');
+    await expect(page.locator('.review-bar .review-title-task', { hasText: 'T-001' })).toHaveAttribute(
+      'href',
+      /task=T-001/,
+    );
+    await expect(page.locator('#review-counts')).toHaveText(/\d+ open · \d+ resolved/);
+    const threads = page.locator('#review-threads');
+    await expect(threads.locator('.review-summary')).toContainText('Trims the names.');
+    await expect(threads.locator('#review-facts')).toContainText('dev/1');
+    await expect(threads.locator('.review-conversation [data-chain="t3"]')).toBeVisible();
+    // The diffs at once, in the middle, between the files and the threads
+    await expect(card(page, 'src/a.rs')).toBeVisible();
+    const [files, middle, side] = await Promise.all(
+      ['.review-files', '.review-middle', '#review-threads'].map((s) => page.locator(s).boundingBox()),
+    );
+    expect(files!.x + files!.width).toBeLessThanOrEqual(middle!.x);
+    expect(middle!.x + middle!.width).toBeLessThanOrEqual(side!.x + 1);
+  });
+
+  test('the files and the threads close by their toggles, the diffs taking their room', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer, 'CR-2');
+    const middle = page.locator('.review-middle');
+    const wide = (await middle.boundingBox())!.width;
+    await page.locator('#review-files-toggle').click();
+    await page.locator('#review-threads-toggle').click();
+    await expect(page.locator('.review-files')).toBeHidden();
+    await expect(page.locator('#review-threads')).toBeHidden();
+    await expect.poll(async () => (await middle.boundingBox())!.width).toBeGreaterThan(wide + 300);
+    await page.locator('#review-threads-toggle').click();
+    await expect(page.locator('#review-threads')).toBeVisible();
   });
 
   test('Diffs: the files as a tree beside their cards, each diff’s sides read at their revisions', async ({
@@ -1800,7 +1808,6 @@ test.describe('a review’s page', () => {
       }),
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     const tree = ['docs/b.md', 'src/a.rs', 'README.md'];
     await expect
       .poll(() => page.locator('.review-file-name').evaluateAll((els) => els.map((e) => e.getAttribute('data-file'))))
@@ -1828,7 +1835,6 @@ test.describe('a review’s page', () => {
     await expect(rows).toHaveText(['docs', /A\s*b\.md/, /src\s*1 file/, /M\s*README\.md/]);
     await expect(page.locator('.review-folder[data-folder="src"]')).toHaveAttribute('aria-expanded', 'false');
     await page.reload();
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(rows).toHaveText(['docs', /A\s*b\.md/, /src\s*1 file/, /M\s*README\.md/]);
     await page.getByRole('button', { name: 'Collapse all folders' }).click();
     await expect(rows).toHaveText([/docs\s*1 file/, /src\s*1 file/, /M\s*README\.md/]);
@@ -1843,71 +1849,6 @@ test.describe('a review’s page', () => {
     await expect(rows).toHaveCount(5);
   });
 
-  // ATM-730 (Hakan): switching a review's sub-tabs lost the diffs' place; each tab keeps its own, both ways
-  test(
-    'the diffs keep their place across a switch to Overview or Comments and back, and through Back',
-    WEBKIT_TOO,
-    async ({ page, tasksServer }) => {
-      // 30 files, each changing line 21 of 40 (so each card is a few runs tall)
-      const code = { kind: 'code', language: 'rust', line_offset: 1 } as const;
-      const files = Array.from({ length: 30 }, (_, i) => {
-        const path = `src/f${String(i).padStart(2, '0')}.rs`;
-        const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -18,7 +18,7 @@\n line 18\n line 19\n line 20\n-line 21\n+line 21 changed\n line 22\n line 23\n line 24\n`;
-        tasksServer.setRevisionDocument('base1', projectDocument(path, lines(40), code)).setRevisionDocument(
-          'head3',
-          projectDocument(
-            path,
-            lines(40, (n) => (n === 21 ? 'line 21 changed' : null)),
-            code,
-          ),
-        );
-        return file(path, patch);
-      });
-      await openReviews(page, tasksServer);
-      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
-      await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
-      await expect(diffOf(page, 'src/f00.rs').locator('.diff-line').first()).toBeVisible();
-      const pane = page.locator('.review-diffs');
-      // Scrolled part way into a card far down, its diffs drawn
-      await pane.evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
-      await expect(page.locator('.review-file.current')).toBeVisible();
-      await expect.poll(() => page.locator('.diff-view').count()).toBeGreaterThan(2);
-      const place = () =>
-        pane.evaluate((el) => {
-          const top = el.getBoundingClientRect().top;
-          const card = [...el.querySelectorAll<HTMLElement>('.review-file-card')].find(
-            (c) => c.getBoundingClientRect().bottom > top + 1,
-          );
-          return { file: card?.dataset.file, top: Math.round(card!.getBoundingClientRect().top - top) };
-        });
-      await page.waitForTimeout(100);
-      const before = await place();
-      expect(before.file).not.toBe('src/f00.rs');
-      const near = async () => {
-        const now = await place();
-        return now.file === before.file && Math.abs(now.top - before.top) <= 2;
-      };
-      for (const other of [/^Comments/, /^Overview/]) {
-        await page.getByRole('tab', { name: other }).click();
-        await expect(pane).toHaveCount(0);
-        await page.getByRole('tab', { name: /^Diffs/ }).click();
-        await expect.poll(near).toBe(true);
-      }
-      // Back from the Diffs goes to Overview; Forward comes back to the same place
-      await page.goBack();
-      await expect(page.getByRole('tab', { name: /^Overview/ })).toHaveAttribute('aria-selected', 'true');
-      await page.goForward();
-      await expect(page.getByRole('tab', { name: /^Diffs/ })).toHaveAttribute('aria-selected', 'true');
-      await expect.poll(near).toBe(true);
-      // Going to a file still goes to that file, not back to the place kept
-      await page.getByRole('tab', { name: /^Comments/ }).click();
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
-      await page.locator('.review-file-name[data-file="src/f02.rs"]').click();
-      await expect.poll(async () => (await place()).file).toBe('src/f02.rs');
-    },
-  );
-
   test('the file gone to, the round and the round against are the address’s, and are asked of the server', async ({
     page,
     tasksServer,
@@ -1918,36 +1859,36 @@ test.describe('a review’s page', () => {
     await expect(card(page, 'README.md')).toBeInViewport();
     // The address follows once the page is idle
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2/diffs?file=README.md'));
-    // The address's file opens the Diffs tab at it
+    // The address's file opens the page at it
     await page.reload();
-    await expect(page.getByRole('tab', { name: /^Diffs/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.review-file.current .review-file-name')).toHaveAttribute('data-file', 'README.md');
-    await page.selectOption('#review-against', '1');
+    await pickRounds(page, '2-3');
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=3&against=1');
     expect(shown(page)).toBe(reviewPath(tasksServer, '/CR-2/diffs?round=3&against=1&file=README.md'));
-    await page.selectOption('#review-round', '2');
-    await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=2');
+    await pickRounds(page, '2-2');
+    await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=2&against=1');
   });
 
-  // ATM-725: a round's views are its whole change, what changed since an earlier round, and its own increment
-  test('the picker: Round 3 (whole), Since round 1, Round 3 only; each asked of the server', async ({
+  // ATM-725, ATM-1136: one menu for what is shown: each round alone, the rounds up to the last, the whole review
+  test('the round menu: each round alone, rounds 2 to 3, the whole review; each asked of the server', async ({
     page,
     tasksServer,
   }) => {
     await openDiffs(page, tasksServer);
-    await expect(page.locator('#review-against option')).toHaveText([
-      'Round 3 (whole)',
-      'Since round 1',
-      'Round 3 only',
-    ]);
-    await page.selectOption('#review-against', '2');
+    await expect(page.locator('#review-round')).toHaveText('The whole review');
+    await page.locator('#review-round').click();
+    await expect(page.locator('#review-round-menu [data-span]')).toHaveCount(5);
+    expect(
+      await page.locator('#review-round-menu [data-span]').evaluateAll((items) => items.map((i) => i.dataset.span)),
+    ).toEqual(['3-3', '2-2', '1-1', '2-3', '1-3']);
+    await expect(page.locator('#review-round-menu [data-span="1-3"]')).toHaveAttribute('aria-checked', 'true');
+    await page.locator('#review-round-menu [data-span="3-3"]').click();
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=3&against=2');
-    await page.selectOption('#review-against', '');
-    await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=3');
-    // Round 1 has only its whole change (the fixture serves one page for every view: round 1's, now)
-    tasksServer.setReview('CR-2', reviewPage({ view: { ...reviewPage().view, round: 1 } }));
-    await page.selectOption('#review-round', '1');
-    await expect(page.locator('#review-against option')).toHaveText(['Round 1 (whole)']);
+    // The whole review again: the one the page opened on, asked for then
+    await pickRounds(page, '1-3');
+    await expect(page.locator('#review-round')).toHaveText('The whole review');
+    await pickRounds(page, '1-1');
+    await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
 
   test('a comment on a round the view doesn’t hold is listed, linking to its round, not placed', async ({
@@ -2055,22 +1996,21 @@ test.describe('a review’s page', () => {
     expect(tasksServer.documentRequests.length).toBe(reads);
   });
 
-  test('Comments: every chain, all, open or resolved; a chain’s place goes to its file', async ({
+  test('the threads’ comments: every chain, all, open or resolved; a chain’s place goes to its file', async ({
     page,
     tasksServer,
   }) => {
     await openReviews(page, tasksServer, 'CR-2');
-    await page.getByRole('tab', { name: /^Comments/ }).click();
-    const listed = page.locator('.review-comments .chain');
+    const list = page.locator('#review-comments');
+    const listed = list.locator('.chain');
     await expect(listed).toHaveCount(3);
-    await page.getByRole('button', { name: /^Open/ }).click();
+    await list.getByRole('button', { name: /^Open/ }).click();
     await expect(listed).toHaveCount(2);
-    await page.getByRole('button', { name: /^Resolved/ }).click();
+    await list.getByRole('button', { name: /^Resolved/ }).click();
     await expect(listed).toHaveCount(1);
     await expect(listed.first()).toHaveAttribute('data-chain', 't3');
-    await page.getByRole('button', { name: /^All/ }).click();
-    await page.getByRole('button', { name: 'src/a.rs · Line 3', exact: true }).click();
-    await expect(page.getByRole('tab', { name: /^Diffs/ })).toHaveAttribute('aria-selected', 'true');
+    await list.getByRole('button', { name: /^All/ }).click();
+    await list.getByRole('button', { name: 'src/a.rs · Line 3', exact: true }).click();
     await expect(card(page, 'src/a.rs')).toBeInViewport();
   });
 });
@@ -2096,7 +2036,6 @@ test.describe('the diff viewer on a review’s page', () => {
     await fold.click();
     await expect.poll(() => view.locator('.diff-line').count()).toBeGreaterThan(shownBefore);
     await page.reload();
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'unified');
   });
 
@@ -2119,7 +2058,6 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(view.locator('.diff-run + [data-chain="t1"], .diff-run ~ [data-chain="t1"]').first()).toBeVisible();
     await expect(view.locator('.diff-elsewhere [data-chain="t1"]')).toHaveCount(0);
     await page.reload();
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'final');
     // The Layout group's three, Final pressed
     await expect(page.getByRole('group', { name: 'Layout' }).getByRole('button')).toHaveCount(3);
@@ -2201,7 +2139,6 @@ test.describe('the diff viewer on a review’s page', () => {
           });
         tasksServer.setReview('CR-5', live('a'));
         await openReviews(page, tasksServer, 'CR-5');
-        await page.getByRole('tab', { name: /^Diffs/ }).click();
         await page.getByRole('button', { name: 'Final' }).click();
         if (view === 'rendered') await page.getByRole('button', { name: 'Rendered', exact: true }).click();
         const paths = ['src/long.rs', 'docs/plan.md'];
@@ -2288,7 +2225,7 @@ test.describe('the diff viewer on a review’s page', () => {
 
   // ATM-978: zoom where people read. The source view's code text grows, its rows with it; the rendered view's page is
   // drawn larger as a whole, laid out as at 100% (as a PDF zooms), and the side scrolls sideways. ⌘ or Ctrl with + − 0,
-  // and the bar's buttons; a level per view, kept for the next page; the keys left alone off the Diffs tab and in a box
+  // and the bar's buttons; a level per view, kept for the next page; the keys left alone in a box
   test(
     'zoom: the code’s text in the source view, the page whole in the rendered view; keys and buttons, a level per view',
     WEBKIT_TOO,
@@ -2301,6 +2238,9 @@ test.describe('the diff viewer on a review’s page', () => {
       await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
       const view = diffOf(page, 'docs/plan.md');
       await expect(view.locator('.diff-line').first()).toBeVisible();
+      // The diffs the window's width but the files' (ATM-1136): the zoomed page's heading in its side
+      await page.locator('#review-threads-toggle').click();
+      await expect(page.locator('#review-threads')).toBeHidden();
       const level = page.locator('#review-zoom-level');
       await expect(level).toHaveText('100%');
 
@@ -2365,12 +2305,6 @@ test.describe('the diff viewer on a review’s page', () => {
       await level.click();
       await expect(level).toHaveText('100%');
       await expect(diffOf(page, 'docs/plan.md').locator('.diff-pane.diff-new')).toHaveAttribute('data-zoom', '100');
-
-      // Off the Diffs tab, the keys aren't the review's
-      await page.getByRole('tab', { name: /^Overview/ }).click();
-      await page.keyboard.press('ControlOrMeta+Equal');
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
-      await expect(level).toHaveText('100%');
     },
   );
 
@@ -2392,13 +2326,14 @@ test.describe('the diff viewer on a review’s page', () => {
         'CR-2',
         reviewPage({ view: { round: 3, against: null, files: [{ ...file('docs/long.md', patch), after: 'head3' }] } }),
       );
-      await page.setViewportSize({ width: 2600, height: 900 });
+      // Wide enough for both sides of a split at the page's width, beside the files and the threads (ATM-1136)
+      await page.setViewportSize({ width: 3200, height: 900 });
       await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/long.md'));
       const view = diffOf(page, 'docs/long.md');
       await expect(view.locator('.diff-line').first()).toBeVisible();
       await page.getByRole('button', { name: 'Rendered' }).click();
       for (const layout of ['Split', 'Unified']) {
-        await page.setViewportSize({ width: 2600, height: 900 });
+        await page.setViewportSize({ width: 3200, height: 900 });
         if (layout === 'Unified') await page.getByRole('button', { name: 'Unified' }).click();
         const side = view.locator('.diff-pane.diff-new');
         // The paragraph is near the change: shown, not folded
@@ -2692,7 +2627,7 @@ test.describe('the diff viewer on a review’s page', () => {
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
       // Still round 3, as it was: the comment, the place, the page not drawn again
-      await expect(page.locator('#review-round')).toHaveValue('3');
+      await expect(page.locator('#review-round')).toHaveText('Rounds 1 to 3');
       await expect(box).toHaveValue('Half a comment');
       await expect(box).toBeFocused();
       expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
@@ -2789,7 +2724,6 @@ test.describe('the diff viewer on a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('docs/m.md', patch, 'added', null)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       await page.getByRole('button', { name: 'Unified' }).click();
       const diff = diffOf(page, 'docs/m.md');
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
@@ -2950,6 +2884,9 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
     const view = diffOf(page, 'docs/plan.md');
     await expect(view.locator('.diff-line').first()).toBeVisible();
+    // The diffs the window's width but the files' (ATM-1136): the page's first block whole in its side
+    await page.locator('#review-threads-toggle').click();
+    await expect(page.locator('#review-threads')).toBeHidden();
     await page.getByRole('button', { name: 'Rendered' }).click();
     const newSide = view.locator('.diff-pane.diff-new');
     await newSide.getByRole('button', { name: 'Show 2 unchanged lines' }).click();
@@ -3270,16 +3207,18 @@ test.describe('the diff viewer on a review’s page', () => {
   });
 
   // ATM-733 (Hakan): what came while the review was open shows where it came, until it is seen
-  test('comments and a round arriving while the review is open are badged on their tabs, marked New, cleared once seen', async ({
+  test('comments arriving while the review is open are badged on the threads’ toggle, marked New, cleared once seen', async ({
     page,
     tasksServer,
   }) => {
     await openReviews(page, tasksServer);
     const page_ = reviewPage();
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    const badge = (tab: string) => page.locator(`[data-new="${tab}"]`);
-    await expect(page.locator('#review-tab-overview')).toHaveAttribute('aria-selected', 'true');
+    const badge = page.locator('#review-threads-toggle [data-new="comments"]');
+    await expect(card(page, 'src/a.rs')).toBeVisible();
     await expect(page.locator('.review-new')).toHaveCount(0);
+    // The threads closed: what comes on the review as a whole is out of view
+    await page.locator('#review-threads-toggle').click();
     // An agent replies on src/a.rs, comments on the review as a whole, and adds round 4; the user comments too
     const [t1, t2, t3] = page_.chains as { comments: Record<string, unknown>[] }[];
     const agent = (id: string, body: string) => ({ ...comment(id, body), author: 'claude:b', resolved: null });
@@ -3311,19 +3250,18 @@ test.describe('the diff viewer on a review’s page', () => {
       ],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    // On the Diffs: the reply, and the new round; the Comments: both comments (the user's own, Ana's, isn't new)
-    await expect(badge('diffs')).toHaveText('1 new, round 4');
-    await expect(badge('comments')).toHaveText(/^[12] new$/);
-    // The Overview shows the comment on the review, marked New; in view, it is seen, and its badges go down
-    const general = page.locator('.review-conversation [data-comment="c12"]');
-    await expect(general).toBeVisible();
-    await expect(badge('overview')).toHaveCount(0);
-    await expect(badge('comments')).toHaveText('1 new');
-    await expect(page.locator('.review-conversation [data-comment="c13"] .chain-new')).toHaveCount(0);
-    // The Diffs show round 4 (seen) and the reply under src/a.rs's chain, marked New until it is in view
-    await page.locator('#review-tab-diffs').click();
+    // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new); the reply, in
+    // view in its file's diff, is seen
+    await expect(badge).toHaveText(/^[12] new$/);
     await expect(diffOf(page, 'src/a.rs').locator('[data-comment="c11"]')).toBeVisible();
+    await expect(badge).toHaveText('1 new');
+    // Round 4 is the one shown: seen
     await expect(page.locator('#review-new-round')).toHaveCount(0);
+    // The threads opened: the comment on the review in view, it is seen, and the badge goes
+    await page.locator('#review-threads-toggle').click();
+    await expect(page.locator('.review-conversation [data-comment="c12"]')).toBeVisible();
+    await expect(badge).toHaveCount(0);
+    await expect(page.locator('.review-conversation [data-comment="c13"] .chain-new')).toHaveCount(0);
     await expect(page.locator('.review-new')).toHaveCount(0);
     await expect(page.locator('.chain-new')).toHaveCount(0);
   });
@@ -3567,8 +3505,8 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await page.locator('#review-summary-body').fill('Two notes.');
     // An agent's reply arrives: the form, its summary and the draft count stay
-    const commentsTab = page.getByRole('tab', { name: /^Comments/ });
-    const before = await commentsTab.getAttribute('aria-label');
+    const threads = page.locator('#review-threads-toggle');
+    const before = await threads.getAttribute('aria-label');
     const replied = reviewPage({ drafts: [draft] });
     tasksServer.setReview('CR-2', {
       ...replied,
@@ -3585,7 +3523,7 @@ test.describe('the diff viewer on a review’s page', () => {
       ],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(commentsTab).not.toHaveAttribute('aria-label', before ?? '');
+    await expect(threads).not.toHaveAttribute('aria-label', before ?? '');
     await expect(form).toBeVisible();
     await expect(page.locator('#review-summary-body')).toHaveValue('Two notes.');
     await page.locator('[data-decision="comment"]').click();
@@ -3813,7 +3751,6 @@ test.describe('the diff viewer on a review’s page', () => {
       }
       tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('tab', { name: /^Diffs/ }).click();
       await expect(diffOf(page, 'src/f000.rs').locator('.diff-line').first()).toBeVisible();
       const last = `src/f${String(count - 1).padStart(3, '0')}.rs`;
       await expect(diffOf(page, last)).toHaveCount(0);
@@ -3872,7 +3809,6 @@ test.describe('the diff viewer on a review’s page', () => {
         body: { resolved: true },
       });
     // The review's own chain, resolved: a check above it, folded until shown
-    await page.getByRole('tab', { name: 'Overview' }).click();
     const own = page.locator('.review-conversation [data-chain="t3"]');
     await expect(own.locator('.chain-folded-note')).toContainText('Resolved');
     await own.getByRole('button', { name: 'Show' }).click();
@@ -3933,7 +3869,6 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(diffOf(page, 'src/a.rs')).toHaveCount(0);
     await expect(page.locator('.review-viewed-count')).toHaveText('1 of 3 viewed');
     await page.reload();
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(card(page, 'src/a.rs')).toHaveClass(/folded/);
     await expect(page.locator('.review-files').getByLabel('Viewed src/a.rs')).toBeChecked();
     await page.getByRole('button', { name: 'Show src/a.rs' }).click();
@@ -3974,7 +3909,8 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.keyboard.press('[');
     await expect(page.locator('.review-file.current .review-file-name')).toHaveAttribute('data-file', 'src/a.rs');
     // Not while typing
-    await page.locator('#review-round').focus();
+    await page.getByRole('button', { name: 'Comment on the review' }).click();
+    await page.locator('#review-comment-body').focus();
     await page.keyboard.press(']');
     await expect(page.locator('.review-file.current .review-file-name')).toHaveAttribute('data-file', 'src/a.rs');
   });
@@ -4068,12 +4004,11 @@ test.describe('the diff viewer on a review’s page', () => {
 
   // ATM-723: the controls follow atm's answers on each kind of review, the page keeping no rule of its own
   for (const [status, offered] of [
-    // A reviewer closes any open review (ATM-747), as atm allows
-    ['waiting', ['comment', 'request_changes', 'close', 'approve']],
-    ['live', ['comment', 'close', 'approve']],
-    ['changes_requested', ['comment', 'close', 'approve']],
+    ['waiting', ['comment', 'request_changes', 'approve']],
+    ['live', ['comment', 'approve']],
+    ['changes_requested', ['comment', 'approve']],
   ] as const) {
-    test(`a ${status} review offers ${offered.join(', ')}; Edit on your own comments`, async ({
+    test(`a ${status} review offers ${offered.join(', ')}, and Close under More; Edit on your own comments`, async ({
       page,
       tasksServer,
     }) => {
@@ -4089,6 +4024,11 @@ test.describe('the diff viewer on a review’s page', () => {
       await expect(page.locator('.review-submit [data-decision]')).toHaveCount(offered.length);
       for (const decision of offered) await expect(page.locator(`[data-decision="${decision}"]`)).toBeVisible();
       await expect(page.locator('[data-decision="approve"]')).toBeDisabled(); // c1 is open (ATM-1135)
+      await page.keyboard.press('Escape');
+      // A reviewer closes any open review (ATM-747), as atm allows: under More (ATM-1136)
+      await page.locator('#review-more').click();
+      await expect(page.locator('#review-more-menu [data-more="close"]')).toBeVisible();
+      await page.keyboard.press('Escape');
       const conversation = page.locator('.review-conversation');
       const edit = (id: string) =>
         conversation.locator(`[data-comment="${id}"] > .chain-meta`).getByRole('button', { name: 'Edit comment' });
@@ -4106,10 +4046,11 @@ test.describe('the diff viewer on a review’s page', () => {
       reviewPage({ can: { approve: allowed, request_changes: allowed, comment: allowed, skip: allowed } }),
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    await page.locator('#review-more').click();
+    await page.locator('#review-more-menu [data-more="skip"]').click();
     const skip = page.locator('[data-decision="skip"]');
     await expect(skip).toBeDisabled();
-    await page.getByLabel('Summary').fill('Not needed after the redesign.');
+    await page.getByLabel('Why', { exact: true }).fill('Not needed after the redesign.');
     await skip.click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
@@ -4128,11 +4069,14 @@ test.describe('the diff viewer on a review’s page', () => {
   }) => {
     await openReviews(page, tasksServer);
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    // c1 and c2 are open, so Approve is blocked (ATM-1135): the decisions are in Submit review's form
-    await page.locator('.review-submit-toggle').click();
+    // Close is under More (ATM-1136), its form for it alone
+    await page.locator('#review-more').click();
+    await page.locator('#review-more-menu [data-more="close"]').click();
+    await expect(page.locator('section.review-submit')).toHaveAttribute('data-intent', 'close');
+    await expect(page.locator('section.review-submit [data-decision]')).toHaveCount(1);
     const close = page.locator('[data-decision="close"]');
     await expect(close).toBeDisabled();
-    await page.getByLabel('Summary').fill('Superseded by CR-9.');
+    await page.getByLabel('Why', { exact: true }).fill('Superseded by CR-9.');
     await page.getByLabel(/also reject its task/).check();
     await close.click();
     await expect
@@ -4145,8 +4089,8 @@ test.describe('the diff viewer on a review’s page', () => {
     // atm's answer: closed
     tasksServer.setReview('CR-2', reviewPage({ review: header(2, 'closed') }));
     await page.reload();
-    await expect(page.locator('.review-status')).toHaveText('Closed');
-    await expect(page.getByRole('button', { name: /Submit review|Other decisions/ })).toHaveCount(0);
+    await expect(page.locator('#review-turn')).toHaveText('Closed');
+    await expect(page.getByRole('button', { name: /Submit review|Other decisions|^More/ })).toHaveCount(0);
     await expect(page.locator('#review-reopen')).toBeVisible();
   });
 
@@ -4178,8 +4122,9 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(loading).toHaveCount(0);
   });
 
-  // ATM-1111: an ended review takes no decision; it takes comments, pokes and edits, and a person reopens it, saying why
-  test('an approved review offers no decision; Reopen, Poke and Edit on your own comments', async ({
+  // ATM-1111: an ended review takes no decision; it takes comments and edits, and a person reopens it, saying why.
+  // ATM-1136: no poke on an ended review
+  test('an approved review offers no decision and no poke; Reopen, and Edit on your own comments', async ({
     page,
     tasksServer,
   }) => {
@@ -4190,8 +4135,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ review: header(2, 'approved'), chains }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     await expect(page.locator('#review-page')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Submit review|Approve|Other decisions/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Poke' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Submit review|Approve|Other decisions|Poke/ })).toHaveCount(0);
     await expect(
       page
         .locator('.review-conversation [data-comment="c3"] > .chain-meta')
@@ -4244,7 +4188,6 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect.poll(async () => (await tree.boundingBox())!.width).toBeGreaterThan(before + 100);
     const width = await bar.getAttribute('aria-valuenow');
     await page.reload();
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(page.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', width!);
   });
 
@@ -4332,8 +4275,8 @@ test.describe('the diff viewer on a review’s page', () => {
     // Nothing open: Approve is the decision at hand, pressable
     const approve = page.locator('#review-approve');
     await expect(approve).toBeEnabled();
-    // The Comments tab counts none open (ATM-614): its total only
-    await expect(page.locator('#review-tab-comments .review-count-open')).toHaveCount(0);
+    // None open (ATM-614)
+    await expect(page.locator('#review-counts')).toHaveText(/^0 open · /);
     await approve.click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
@@ -4344,7 +4287,7 @@ test.describe('the diff viewer on a review’s page', () => {
     await openReviews(page, tasksServer, 'CR-2');
     await page.getByRole('button', { name: 'Submit review' }).click();
     await page.getByLabel('Summary').fill('Two things.');
-    await page.getByRole('button', { name: 'Request changes' }).click();
+    await page.locator('section.review-submit').getByRole('button', { name: 'Request changes' }).click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
       .toMatchObject({
@@ -4384,16 +4327,14 @@ test.describe('a live review (ATM-576)', () => {
     tasksServer.setReview('CR-5', livePage(file('src/a.rs', PATCH_A)));
     await openReviews(page, tasksServer, 'CR-5');
     await expect(page.locator('#review-following')).toHaveText('Following the working copy');
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(card(page, 'src/a.rs')).toBeVisible();
     await expect(card(page, 'docs/b.md')).toHaveCount(0);
-    await expect(page.locator('#review-round')).toHaveValue('now');
+    await expect(page.locator('#review-round')).toHaveText('Now, as it is being made');
     // The agent writes another file: the next ask, a moment later, shows it
     tasksServer.setReview('CR-5', livePage(file('src/a.rs', PATCH_A), file('docs/b.md', PATCH_B, 'added', null)));
     await page.clock.fastForward(2000);
     await expect(card(page, 'docs/b.md')).toBeVisible();
     // A comment: the server keeps what was seen as a checkpoint (atm-lib's tests); the page sends it as on any review
-    await page.getByRole('tab', { name: 'Overview' }).click();
     await page.getByRole('button', { name: 'Comment on the review' }).click();
     await page.locator('#review-comment-body').fill('Keep going.');
     await page.locator('.review-composer').getByRole('button', { name: 'Comment' }).click();
@@ -4436,7 +4377,6 @@ test.describe('a live review (ATM-576)', () => {
             Array.from({ length: 14 }, (_, i) => entry(i, `${rev}${i}`, i === grown ? 20 : 0));
           tasksServer.setReview('CR-5', livePage(...files('a')));
           await openReviews(page, tasksServer, 'CR-5');
-          await page.getByRole('tab', { name: /^Diffs/ }).click();
           if (view === 'rendered') await page.getByRole('button', { name: 'Rendered', exact: true }).click();
           const reading = files('a')[8].path;
           // The plan chosen on the left, then read a little into it
@@ -4504,11 +4444,13 @@ test.describe('a live review (ATM-576)', () => {
     tasksServer.setReview('CR-5', livePage(file('README.md', PATCH_C)));
     await openReviews(page, tasksServer, 'CR-5');
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Other decisions' }).click();
     await expect(page.getByRole('button', { name: 'Request changes' })).toHaveCount(0);
+    // Close under More (ATM-1136)
+    await page.locator('#review-more').click();
+    await page.locator('#review-more-menu [data-more="close"]').click();
     const close = page.getByRole('button', { name: 'Close review' });
     await expect(close).toBeDisabled();
-    await page.getByLabel('Summary').fill('Going another way.');
+    await page.getByLabel('Why', { exact: true }).fill('Going another way.');
     await close.click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
@@ -4650,7 +4592,6 @@ test.describe('performance', { tag: '@timed' }, () => {
     }
     tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(page.locator('.review-file')).toHaveCount(300);
     await expect(page.locator('.review-file-card')).toHaveCount(300);
     await expect(diffOf(page, 'src/m00/f000.rs').locator('.diff-line').first()).toBeVisible();
@@ -4702,7 +4643,6 @@ test.describe('performance', { tag: '@timed' }, () => {
       .setRevisionDocument('head3', projectDocument(path, now, { kind: 'code', language: 'rust', line_offset: 1 }));
     tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files: [f] } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(diffOf(page, path).locator('.diff-line').first()).toBeVisible();
 
     /** The pointer over 80 lines of the first run of `side` in turn: each step's time until two frames after, and
@@ -4833,7 +4773,6 @@ test.describe('performance', { tag: '@timed' }, () => {
     });
     tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(diffOf(page, files[0].path).locator('.diff-line').first()).toBeVisible();
     const height = await page.locator('.review-diffs').evaluate((el) => el.scrollHeight);
     expect(height).toBeGreaterThan(100_000);
@@ -4863,11 +4802,8 @@ test.describe('performance', { tag: '@timed' }, () => {
   });
 
   // ATM-587: a review shaped as CompMD's CR-1 (94 files, ~3,000 lines added: a few long files, most short, some long
-  // lines), measured: the Diffs tab opened, then its pane scrolled from top to bottom
-  test('a long review (94 files, ~3,000 lines): the Diffs tab opens and its pane scrolls, measured', async ({
-    page,
-    tasksServer,
-  }) => {
+  // lines), measured: its page opened, then its diffs scrolled from top to bottom
+  test('a long review (94 files, ~3,000 lines): its diffs draw and scroll, measured', async ({ page, tasksServer }) => {
     const sizes = Array.from({ length: 94 }, (_, i) => (i % 31 === 0 ? 600 : i % 7 === 0 ? 120 : 12));
     const files = sizes.map((added, i) => {
       const path = `src/d${String(Math.floor(i / 10)).padStart(2, '0')}/f${String(i).padStart(3, '0')}.rs`;
@@ -4896,12 +4832,14 @@ test.describe('performance', { tag: '@timed' }, () => {
         .setRevisionDocument(`a${i}`, doc([...head, ...added].join('\n') + '\n'));
     });
     tasksServer.setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files } }));
-    await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await expect(page.locator('#review-tab-diffs')).toBeVisible();
+    await page.goto(reviewPath(tasksServer));
+    await expect(page.locator('.review-row[data-review="CR-2"] .review-link')).toBeVisible();
+    // From the review's page drawn (its data read) to its first diff's lines (ATM-1136: the diffs open with the page)
     const opened = await page.evaluate(async () => {
       const frame = () => new Promise((r) => requestAnimationFrame(r));
+      (document.querySelector('.review-row[data-review="CR-2"] .review-link') as HTMLElement).click();
+      while (!document.querySelector('#review-page[data-review="CR-2"] .review-file-card')) await frame();
       const start = performance.now();
-      (document.querySelector('#review-tab-diffs') as HTMLElement).click();
       while (!document.querySelector('.diff-view .diff-line')) await frame();
       const firstDrawn = performance.now() - start;
       await frame();

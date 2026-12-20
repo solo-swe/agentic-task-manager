@@ -186,7 +186,8 @@
   });
   /** Each line's row: measured when wrapped, else the code's one line height; its edges on whole pixels, so the rows
    * tile: a line height of 20.8 px put each edge inside a pixel, which both rows half covered, and their two tints drew
-   * a line between every two lines */
+   * a line between every two lines. `shift` is what rounding moved its top by, taken back by its number, which stays
+   * level with its text: half a pixel off either way, a different way wrapped, Wrap moved it a pixel (ATM-1136) */
   const rowOf = (i: number) => {
     const row =
       wrap && wrapped?.[i]
@@ -196,7 +197,7 @@
           : null;
     if (!row) return null;
     const top = Math.round(row.top);
-    return { top, height: Math.round(row.top + row.height) - top };
+    return { top, height: Math.round(row.top + row.height) - top, shift: row.top - top };
   };
 
   /** The line at a pointer's height in the run, if there is one there */
@@ -296,6 +297,7 @@
         style:top="{row.top}px"
         style:height="{row.height}px"
         style:--line-height="{layout.lineHeight}px"
+        style:--number-shift="{row.shift}px"
       >
         {#if line.kind !== 'pad'}
           <button
@@ -466,6 +468,8 @@
   .diff-number span {
     min-width: var(--space-9);
     text-align: right;
+    /* Where its line's text is, less a whole-pixel row edge's rounding (rowOf) */
+    translate: 0 var(--number-shift, 0px);
   }
   .diff-number:hover,
   .picked .diff-number {

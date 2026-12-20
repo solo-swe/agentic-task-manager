@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
-  import type { ReviewSection } from '../address';
   import type { DocumentRef } from '../documents';
   import type { DocumentSource } from '../documents/source';
   import { readStored, writeStored } from '../prefs';
@@ -11,14 +10,14 @@
   import { Autosaver, type AutosaveStore } from './autosave';
   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
   import { diffKey, isFindKey, type DiffKey } from './keys';
-  import { setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
+  import { openTaskLink, setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
   import type { TaskLinks } from '../compmd';
   import ReviewComments from './ReviewComments.svelte';
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
   import ReviewHeader from './ReviewHeader.svelte';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
-  import RoundNoteCard from './RoundNoteCard.svelte';
+  import RoundMenu from './RoundMenu.svelte';
   import { autosaveUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type ReadState } from './unseen';
@@ -41,26 +40,22 @@
   } from './page';
   import type { LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
 
-  // A review's page (docs/code-review-design.md §3.11, ATM-574), a page of its own: a top bar (the project's short
-  // name, the reference and title, its status, *Submit review*, which is *Approve* once no comment is open) and three
-  // tabs. *Overview*: who and what at the top (author, reviewers, branch, tasks, rounds), the description, and the
-  // conversation on the review beside it. *Diffs*: the round picker (a round's whole change, or a round against an
-  // earlier one), the files as a tree beside the list of their diffs (a splitter between them, its width kept), each
-  // file a card that folds once viewed, the previous and next change and comment, the layout (split, unified) and view
-  // (source, rendered) for all. *Comments*: every chain, all, open or resolved. Keys on the Diffs tab: n / p the next
-  // and previous change, c / C the next and previous comment, ] / [ the next and previous file, v the file at the top
-  // viewed. Everything it does is the page's: the handlers. Which round and file are shown is the address's.
-  // Its parts own their state (ATM-745): the title row and its forms (ReviewHeader), the Overview (ReviewOverview),
-  // the file tree and its folds (ReviewTree), the Comments tab (ReviewComments), which key does what (keys.ts); the
-  // page keeps the tab, the diffs' list and its place, and what outlives a tab's pane (the review's comment box open,
-  // the Comments tab's filter).
+  // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
+  // rows at a fixed height (the title, whose turn it is and the decisions; then the files toggle, the round menu, the
+  // tasks, the counts and the threads toggle), and right under it three panes: the files as a tree, the diffs (a bar
+  // over them: the previous and next change and comment, the layout, the view, zoom), each file a card that folds once
+  // viewed, and the threads (the review's facts, description and the shown round's note, the conversation on the review,
+  // every chain). Keys: n / p the next and previous change, c / C the next and previous comment, ] / [ the next and
+  // previous file, v the file at the top viewed. Everything it does is the page's: the handlers. Which round and file are
+  // shown is the address's.
+  // Its parts own their state (ATM-745): the title row and its forms (ReviewHeader), the round menu (RoundMenu), the
+  // review's facts and conversation (ReviewOverview), the file tree and its folds (ReviewTree), the chains
+  // (ReviewComments), which key does what (keys.ts); the page keeps the diffs' list and its place.
   let {
     page,
     project = null,
     file = null,
-    section,
     comment = null,
-    onsection,
     side,
     readText,
     imageAt,
@@ -94,14 +89,10 @@
     page: ReviewPageData;
     /** The project's short name (its key), before the reference */
     project?: string | null;
-    /** The file in view (its path): the Diffs tab opens at it */
+    /** The file in view (its path): the diffs open at it */
     file?: string | null;
-    /** The sub-tab shown, the address's (ATM-697); none: Diffs with a file, else Overview */
-    section?: ReviewSection;
-    /** A comment in view (the address's `?comment=`, ATM-697): brought into view on the tab shown, and marked */
+    /** A comment in view (the address's `?comment=`, ATM-697): brought into view, and marked */
     comment?: string | null;
-    /** Another sub-tab chosen: a step in the tab's history; without it, the page keeps its sub-tab itself */
-    onsection?: (section: ReviewSection) => void;
     /** A side's files: the commit or tree a round's side is read from; `held`, the only files a files round's tree
      * holds (ATM-1105) */
     side: (revision: string, held?: readonly string[]) => DocumentSource;
@@ -247,61 +238,24 @@
   });
   $effect(() => {
     const round = unseen.round;
-    if (round !== null && tab === 'diffs' && !view.now && view.round === round)
-      untrack(() => (seen = { ...seen, round }));
+    if (round !== null && !view.now && view.round === round) untrack(() => (seen = { ...seen, round }));
   });
   // A files round's tree holds only its files: a document's other files are the working copy's (ATM-1105)
   const trees = $derived(filesRoundTrees(page));
   const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
   const totals = $derived(fileTotals(files));
 
-  // The sub-tab: the address's (ATM-697), followed when it changes (Back, Forward); without one, Diffs when the address
-  // names a file, else Overview. Another chosen is the address's to show, through `onsection`
-  const sectionOf = (named: ReviewSection | undefined) => named ?? (file ? 'diffs' : 'overview');
-  let tab = $state<ReviewSection>(untrack(() => sectionOf(section)));
-  $effect.pre(() => {
-    const next = sectionOf(section);
-    untrack(() => {
-      if (next !== tab && next === 'diffs') backToDiffs = true;
-      tab = next;
-    });
-  });
-  function chooseTab(next: ReviewSection) {
-    if (next === tab) return;
-    if (next === 'diffs') backToDiffs = true;
-    tab = next;
-    onsection?.(next);
-  }
+  /** The files and the threads shown beside the diffs (§3): their toggles are the header's */
+  let filesOpen = $state(true);
+  let threadsOpen = $state(true);
 
-  // Each sub-tab keeps its place (ATM-730): a tab's pane is made again when it is shown, so where it was scrolled is
-  // kept here as it scrolls, and put back when it comes back (the tab's Back and Forward too). The Overview, the
-  // Comments and the tree by their scroll; the diffs by the first card in view and how far up it is scrolled, as
-  // their cards are made again at an estimate's height until drawn (the card is held there while they settle, as a
-  // file gone to is)
+  /** A card in the diffs, and how far its top is below the pane's */
   type Place = { path: string; top: number };
-  const places: { overview: number; comments: number; tree: number; diffs: Place | null } = {
-    overview: 0,
-    comments: 0,
-    tree: 0,
-    diffs: null,
-  };
-  /** The diffs come back on their place: unless a file is gone to (`showFile`) or a change or comment (`jump`) */
-  let backToDiffs = false;
-  /** A pane that keeps its scroll in `places[key]`, put back when the pane is made */
-  function keepsPlace(key: 'overview' | 'comments' | 'tree') {
-    return (el: HTMLElement) => {
-      el.scrollTop = places[key];
-      const save = () => (places[key] = el.scrollTop);
-      el.addEventListener('scroll', save, { passive: true });
-      return () => el.removeEventListener('scroll', save);
-    };
-  }
 
-  // The comment in view (ATM-697): once its tab has drawn it, scrolled to the middle and marked; each comment once
+  // The comment in view (ATM-697): once drawn, scrolled to the middle and marked; each comment once
   let commentShown: string | null = null;
   $effect(() => {
     const id = comment;
-    void tab;
     void allChains;
     if (!id || id === commentShown) return;
     untrack(() => void showComment(id));
@@ -400,9 +354,6 @@
     scrolling = requestAnimationFrame(() => {
       scrolling = 0;
       findTop();
-      // The diffs' place for the way back to them (a pane already gone keeps the last one)
-      const place = firstInView();
-      if (place) places.diffs = place;
     });
   }
 
@@ -439,11 +390,9 @@
     const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - at;
     if (Math.abs(off) >= 1) el.scrollTop += off;
   }
-  /** Go to file `path` on the Diffs tab; with `address`, the address follows (the sub-tab and file, and the comment gone
-   * to from the Comments tab) */
+  /** Go to file `path` in the diffs; with `address`, the address follows (the file, and the comment gone to from the
+   * threads) */
   async function showFile(path: string, address = true, comment: string | null = null) {
-    tab = 'diffs';
-    backToDiffs = false;
     holdNearCards();
     wanted = path;
     pinOffset = 0;
@@ -505,27 +454,6 @@
     opened = true;
     void showFile(file, false);
   });
-  // Back on the Diffs tab: the list where it was left (ATM-730), its first card in view held at the same height while
-  // the cards around it are made; a file the round no longer has leaves the list at its top
-  $effect(() => {
-    if (!list || !backToDiffs) return;
-    backToDiffs = false;
-    const place = places.diffs;
-    if (!place || !files.some((f) => f.path === place.path)) return;
-    untrack(() => void backTo(place));
-  });
-  async function backTo(place: Place) {
-    holdNearCards();
-    wanted = place.path;
-    await tick();
-    const card = cardOf(place.path);
-    if (!card) return;
-    pinOffset = place.top;
-    toTop(card, pinOffset);
-    pinned = place.path;
-    findTop();
-  }
-
   function stepFile(by: number) {
     const i = files.findIndex((f) => f.path === (atFile ?? files[0]?.path));
     const next = files[i + by];
@@ -553,8 +481,6 @@
     return [];
   }
   async function jump(back: boolean, kind: keyof typeof TARGETS = 'change') {
-    chooseTab('diffs');
-    backToDiffs = false;
     holdNearCards();
     if (pinned) release();
     await tick();
@@ -661,9 +587,6 @@
     foundElsewhere = [];
     markMatches([], -1);
   }
-  $effect(() => {
-    if (tab !== 'diffs') untrack(closeFind);
-  });
   const elsewhereSaid = $derived(
     foundElsewhere.length ? `in ${foundElsewhere.length} more file${foundElsewhere.length === 1 ? '' : 's'}` : null,
   );
@@ -671,7 +594,7 @@
   /** The diffs' find, taken before the page's other keys: never the browser's, nor the menu's Find, which the page
    * runs from its keys on Windows and Linux (ATM-1024). A document open over the review keeps its own. */
   function findKey(e: KeyboardEvent) {
-    if (tab !== 'diffs' || document.getElementById('doc-viewer')) return;
+    if (document.getElementById('doc-viewer')) return;
     // The diffs' zoom (ATM-978), not the browser's, which would grow the whole dashboard; a box being typed in keeps
     // its keys
     const zoomed = zoomKey(e, zoom);
@@ -693,7 +616,7 @@
       closeFind();
       return;
     }
-    const key = tab === 'diffs' ? diffKey(e) : null;
+    const key = diffKey(e);
     if (!key) return;
     e.preventDefault();
     void keyActions[key]();
@@ -734,9 +657,8 @@
     width = treeWidth(width + by, pageWidth());
   }
 
-  // What outlives the Overview's and the Comments tab's panes, made again each time they are shown: whether the comment
-  // box on the review is open (open again with what was being typed when the page was last left, ATM-883), and which
-  // chains the Comments tab lists
+  // Whether the comment box on the review is open (open again with what was being typed when the page was last left,
+  // ATM-883), and which chains the threads list
   let composing = $state(!!unsent('review-comment')?.text);
   let filter = $state<ChainFilter>('all');
   const chainCounts = $derived({
@@ -744,51 +666,24 @@
     open: allChains.filter(isOpen).length,
     resolved: allChains.filter((c) => isResolved(c)).length,
   });
-  /** A chain's link on the Comments tab: its file's diff, at it, or the Overview for the review's own */
+  /** A chain's link in the threads: its file's diff, at it, or the conversation on the review for the review's own */
   function showWhere(chain: PlacedChain) {
+    threadsOpen = true;
     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
-    else chooseTab('overview');
+    else document.getElementById('review-conversation')?.scrollIntoView({ block: 'start' });
   }
-
-  // `fresh`: what came under each since the page opened (ATM-733): the review's own comments (the Overview's
-  // conversation), the files' and a new round (the Diffs), all of them (the Comments)
-  const tabs = $derived([
-    { id: 'overview', label: 'Overview', icon: 'info', count: null, open: 0, fresh: unseen.general, round: false },
-    {
-      id: 'diffs',
-      label: 'Diffs',
-      icon: 'file-diff',
-      count: files.length,
-      open: 0,
-      fresh: unseen.onFiles,
-      round: unseen.round !== null,
-    },
-    // The open ones beside the total (ATM-614): *Comments 7 (2 open)*
-    {
-      id: 'comments',
-      label: 'Comments',
-      icon: 'message-square',
-      count: allChains.length,
-      open: chainCounts.open,
-      fresh: unseen.general + unseen.onFiles,
-      round: false,
-    },
-  ] as const);
-  /** A tab's badge's words: how many new comments, and a new round */
-  const freshText = (t: { fresh: number; round: boolean }) =>
-    [t.fresh ? `${t.fresh} new` : '', t.round ? `round ${unseen.round}` : ''].filter(Boolean).join(', ');
+  /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
+  const freshComments = $derived(unseen.general + unseen.onFiles);
 </script>
 
 <svelte:window {onkeydown} />
 <svelte:document onkeydowncapture={findKey} />
 
-<article class="review-page" id="review-page" data-review={review.reference} data-tab={tab} aria-busy={busy}>
+<article class="review-page" id="review-page" data-review={review.reference} aria-busy={busy}>
   <header class="review-top">
     <ReviewHeader
       {page}
       {project}
-      {taskHref}
-      {tasks}
       {backHref}
       {backLabel}
       {busy}
@@ -802,236 +697,65 @@
       {appTab}
       {titleHost}
     />
+    <!-- The header's second row (§3): the files toggle, what is shown, the tasks, the counts, the threads toggle; the same
+         controls on every review, so the header never changes height -->
     <div class="review-top-row review-bar">
-      <div class="review-tabs" role="tablist" aria-label="Review">
-        {#each tabs as t (t.id)}
-          <button
-            role="tab"
-            id="review-tab-{t.id}"
-            aria-selected={tab === t.id}
-            onclick={() => chooseTab(t.id)}
-            aria-label={t.open ? `${t.label}: ${t.count}, ${t.open} open` : undefined}
-            ><Icon name={t.icon} size={15} /><span class="review-tab-label">{t.label}</span>{#if t.count !== null}<span
-                class="review-count">{t.count}</span
-              >{/if}{#if t.open}<span class="review-count-open">({t.open} open)</span>{/if}{#if t.fresh || t.round}<span
-                class="review-new"
-                data-new={t.id}
-                title="Came while you had the review open">{freshText(t)}</span
-              >{/if}</button
-          >
-        {/each}
-      </div>
-      {#if tab === 'diffs'}
-        <div class="review-tools">
-          <label class="review-select">
-            <span>Round</span>
-            <select
-              id="review-round"
-              value={view.now ? 'now' : String(view.round)}
-              onchange={(e) => {
-                const value = e.currentTarget.value;
-                onround(value === 'now' ? null : Number(value), null);
-              }}
-            >
-              {#if live}<option value="now">Now, as it is being made</option>{/if}
-              <!-- A new round is offered by the button beside it, not by a longer option: the picker keeps its width, so
-                   the bar never wraps under the reader (ATM-866) -->
-              {#each rounds as n (n)}<option value={String(n)}>{n} of {rounds.length}</option>{/each}
-            </select>
-          </label>
-          {#if unseen.round !== null}<button
-              class="review-new review-new-round"
-              id="review-new-round"
-              title="Show round {unseen.round}, new since you opened the review"
-              onclick={() => onround(unseen.round, null)}>Round {unseen.round} new</button
-            >{/if}
-          <select
-            class="review-select-bare"
-            id="review-against"
-            aria-label="Showing"
-            value={view.against ?? ''}
-            onchange={(e) => onround(view.round, e.currentTarget.value ? Number(e.currentTarget.value) : null)}
-          >
-            <!-- ATM-725: a round's whole change (from the review's base), what changed since an earlier round, or the
-                 round's own increment (since the round before) -->
-            <option value="">Round {view.round} (whole)</option>
-            {#each rounds.filter((n) => n < view.round) as n (n)}<option value={n}
-                >{n === view.round - 1 ? `Round ${view.round} only` : `Since round ${n}`}</option
-              >{/each}
-          </select>
-          <span class="review-progress" title="{viewedCount} of {files.length} files viewed">
-            <span class="review-meter"
-              ><span style:width="{files.length ? (viewedCount / files.length) * 100 : 0}%"></span></span
-            >
-            <span class="review-viewed-count">{viewedCount} of {files.length} viewed</span>
-          </span>
-          <span class="review-tool-divider" aria-hidden="true"></span>
-          <div class="review-icons" role="group" aria-label="Changes">
-            <Icon name="file-diff" size={14} />
-            <button
-              class="review-icon-button"
-              id="review-prev-change"
-              aria-label="Previous change"
-              title="Previous change (p)"
-              onclick={() => jump(true)}><Icon name="chevron-up" size={16} /></button
-            >
-            <button
-              class="review-icon-button"
-              id="review-next-change"
-              aria-label="Next change"
-              title="Next change (n)"
-              onclick={() => jump(false)}><Icon name="chevron-down" size={16} /></button
-            >
-          </div>
-          <div class="review-icons" role="group" aria-label="Comments">
-            <Icon name="message-square" size={14} />
-            <button
-              class="review-icon-button"
-              id="review-prev-comment"
-              aria-label="Previous comment"
-              title="Previous comment (Shift C)"
-              onclick={() => jump(true, 'comment')}><Icon name="chevron-up" size={16} /></button
-            >
-            <button
-              class="review-icon-button"
-              id="review-next-comment"
-              aria-label="Next comment"
-              title="Next comment (c)"
-              onclick={() => jump(false, 'comment')}><Icon name="chevron-down" size={16} /></button
-            >
-          </div>
-          <span class="review-tool-divider" aria-hidden="true"></span>
-          <div class="review-segmented" role="group" aria-label="Layout">
-            <button aria-pressed={mode === 'split'} aria-label="Split" title="Split" onclick={() => (mode = 'split')}
-              ><Icon name="columns-2" size={15} /></button
-            >
-            <button
-              aria-pressed={mode === 'unified'}
-              aria-label="Unified"
-              title="Unified"
-              onclick={() => (mode = 'unified')}><Icon name="rows-2" size={15} /></button
-            >
-            <!-- The file as it is after the change, nothing marked (ATM-731) -->
-            <button
-              aria-pressed={mode === 'final'}
-              aria-label="Final"
-              title="Final: the file after the change"
-              onclick={() => (mode = 'final')}><Icon name="file-text" size={15} /></button
-            >
-          </div>
-          <div class="review-segmented" role="group" aria-label="Lines">
-            <span class="review-wrap-hint">
-              <button
-                id="review-wrap"
-                aria-pressed={wrap}
-                aria-label="Wrap"
-                title="Wrap long lines"
-                onclick={() => (wrap = !wrap)}><Icon name="wrap-text" size={15} /></button
-              >
-            </span>
-            {#if owned}
-              <!-- This review's lines and the range's others colored apart (ATM-1129), off by default -->
-              <button
-                id="review-color"
-                aria-pressed={color}
-                aria-label="Color this review's lines"
-                title="Color this review's lines: other tasks' changes in gray"
-                onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
-              >
-            {/if}
-          </div>
-          {#if hasMarkdown}
-            <div class="review-segmented" role="group" aria-label="View">
-              <button
-                aria-pressed={rendered === 'source'}
-                aria-label="Source"
-                title="Source"
-                onclick={() => (rendered = 'source')}><Icon name="code" size={15} /></button
-              >
-              <button
-                aria-pressed={rendered === 'rendered'}
-                aria-label="Rendered"
-                title="Rendered, as the document viewer shows it. Its document style and text size are in Settings (⋯)"
-                onclick={() => (rendered = 'rendered')}><Icon name="eye" size={15} /></button
-              >
-            </div>
-          {/if}
-          <!-- Zoom (ATM-978): smaller, the level (a click resets it), larger; the view's own level -->
-          <div class="review-segmented review-zoom" id="review-zoom" role="group" aria-label="Zoom">
-            <button
-              id="review-zoom-out"
-              aria-label="Zoom out"
-              title="Zoom out"
-              disabled={zoom <= ZOOM_MIN}
-              onclick={() => setZoom(zoomOut(zoom))}><Icon name="minus" size={13} /></button
-            >
-            <button
-              class="review-zoom-level"
-              id="review-zoom-level"
-              aria-label="Zoom {zoom}%, reset"
-              title="Reset the zoom"
-              onclick={() => setZoom(100)}>{zoom}%</button
-            >
-            <button
-              id="review-zoom-in"
-              aria-label="Zoom in"
-              title="Zoom in"
-              disabled={zoom >= ZOOM_MAX}
-              onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
-            >
-          </div>
-        </div>
+      <button
+        class="review-toggle"
+        id="review-files-toggle"
+        aria-pressed={filesOpen}
+        title={filesOpen ? 'Hide the files' : 'Show the files'}
+        onclick={() => (filesOpen = !filesOpen)}><Icon name="folder" size={15} /> Files</button
+      >
+      <span class="review-round-anchor">
+        <RoundMenu {page} {live} {onround} />
+        <!-- A new round is offered by the button over the menu, taking no room: the bar never moves under the reader
+             (ATM-866) -->
+        {#if unseen.round !== null}<button
+            class="review-new review-new-round"
+            id="review-new-round"
+            title="Show round {unseen.round}, new since you opened the review"
+            onclick={() => onround(unseen.round, null)}>Round {unseen.round} new</button
+          >{/if}
+      </span>
+      {#if review.tasks.length}
+        <span class="review-bar-tasks"
+          >{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
+                class="review-title-task"
+                href={taskHref(task)}
+                data-task={task}
+                onclick={(e) => openTaskLink(tasks, e, task)}
+                onauxclick={(e) => e.button === 1 && openTaskLink(tasks, e, task)}>{task}</a
+              >{:else}{task}{/if}{/each}</span
+        >
       {/if}
+      <span class="review-bar-counts" id="review-counts">{chainCounts.open} open · {chainCounts.resolved} resolved</span
+      >
+      <button
+        class="review-toggle review-threads-toggle"
+        id="review-threads-toggle"
+        aria-pressed={threadsOpen}
+        aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
+        title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
+        onclick={() => (threadsOpen = !threadsOpen)}
+        ><Icon name="message-square" size={15} /> Threads<span class="review-count">{chainCounts.all}</span
+        >{#if freshComments}<span class="review-new" data-new="comments" title="Came while you had the review open"
+            >{freshComments} new</span
+          >{/if}</button
+      >
     </div>
-    {#if tab === 'diffs' && shownNote}
-      <!-- The round shown's own note, folded (ATM-1115): what this round changed, beside its diff -->
-      <div class="review-top-row review-shown-note">
-        <RoundNoteCard
-          id="review-round-note"
-          note={shownNote}
-          label="Round {shownNote.round}'s note"
-          onopen={openLink}
-          {tasks}
-          {readText}
-        />
-      </div>
-    {/if}
   </header>
 
   {#if problem}<p class="review-problem" role="alert">{problem}</p>{/if}
 
-  {#if tab === 'overview'}
-    <ReviewOverview
-      {page}
-      chains={allChains}
-      fileCount={files.length}
-      {totals}
-      counts={chainCounts}
-      {tasks}
-      {taskHref}
-      {readText}
-      {busy}
-      {pendingDrafts}
-      bind:composing
-      keepsPlace={keepsPlace('overview')}
-      onopen={openLink}
-      onshowround={(round) => {
-        onround(round, null);
-        tab = 'diffs';
-      }}
-      {oncomment}
-      {ondrafts}
-      {onreply}
-      {onresolve}
-    />
-  {:else if tab === 'diffs'}
-    <div
-      class="review-split"
-      role="tabpanel"
-      aria-labelledby="review-tab-diffs"
-      bind:this={split}
-      style:--tree="{width}px"
-    >
+  <div
+    class="review-split"
+    class:no-files={!filesOpen}
+    class:no-threads={!threadsOpen}
+    bind:this={split}
+    style:--tree="{width}px"
+  >
+    <div class="review-pane" hidden={!filesOpen}>
       <ReviewTree
         reviewId={review.id}
         {files}
@@ -1039,7 +763,6 @@
         {totals}
         {atFile}
         {isViewed}
-        keepsPlace={keepsPlace('tree')}
         {scope}
         {others}
         onscope={(s) => (scope = s)}
@@ -1059,6 +782,131 @@
         onpointerdown={drag}
         onkeydown={nudge}
       ></div>
+    </div>
+    <div class="review-middle">
+      <div class="review-tools">
+        <span class="review-progress" title="{viewedCount} of {files.length} files viewed">
+          <span class="review-meter"
+            ><span style:width="{files.length ? (viewedCount / files.length) * 100 : 0}%"></span></span
+          >
+          <span class="review-viewed-count">{viewedCount} of {files.length} viewed</span>
+        </span>
+        <span class="review-tool-divider" aria-hidden="true"></span>
+        <div class="review-icons" role="group" aria-label="Changes">
+          <Icon name="file-diff" size={14} />
+          <button
+            class="review-icon-button"
+            id="review-prev-change"
+            aria-label="Previous change"
+            title="Previous change (p)"
+            onclick={() => jump(true)}><Icon name="chevron-up" size={16} /></button
+          >
+          <button
+            class="review-icon-button"
+            id="review-next-change"
+            aria-label="Next change"
+            title="Next change (n)"
+            onclick={() => jump(false)}><Icon name="chevron-down" size={16} /></button
+          >
+        </div>
+        <div class="review-icons" role="group" aria-label="Comments">
+          <Icon name="message-square" size={14} />
+          <button
+            class="review-icon-button"
+            id="review-prev-comment"
+            aria-label="Previous comment"
+            title="Previous comment (Shift C)"
+            onclick={() => jump(true, 'comment')}><Icon name="chevron-up" size={16} /></button
+          >
+          <button
+            class="review-icon-button"
+            id="review-next-comment"
+            aria-label="Next comment"
+            title="Next comment (c)"
+            onclick={() => jump(false, 'comment')}><Icon name="chevron-down" size={16} /></button
+          >
+        </div>
+        <span class="review-tool-divider" aria-hidden="true"></span>
+        <div class="review-segmented" role="group" aria-label="Layout">
+          <button aria-pressed={mode === 'split'} aria-label="Split" title="Split" onclick={() => (mode = 'split')}
+            ><Icon name="columns-2" size={15} /></button
+          >
+          <button
+            aria-pressed={mode === 'unified'}
+            aria-label="Unified"
+            title="Unified"
+            onclick={() => (mode = 'unified')}><Icon name="rows-2" size={15} /></button
+          >
+          <!-- The file as it is after the change, nothing marked (ATM-731) -->
+          <button
+            aria-pressed={mode === 'final'}
+            aria-label="Final"
+            title="Final: the file after the change"
+            onclick={() => (mode = 'final')}><Icon name="file-text" size={15} /></button
+          >
+        </div>
+        <div class="review-segmented" role="group" aria-label="Lines">
+          <span class="review-wrap-hint">
+            <button
+              id="review-wrap"
+              aria-pressed={wrap}
+              aria-label="Wrap"
+              title="Wrap long lines"
+              onclick={() => (wrap = !wrap)}><Icon name="wrap-text" size={15} /></button
+            >
+          </span>
+          {#if owned}
+            <!-- This review's lines and the range's others colored apart (ATM-1129), off by default -->
+            <button
+              id="review-color"
+              aria-pressed={color}
+              aria-label="Color this review's lines"
+              title="Color this review's lines: other tasks' changes in gray"
+              onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
+            >
+          {/if}
+        </div>
+        {#if hasMarkdown}
+          <div class="review-segmented" role="group" aria-label="View">
+            <button
+              aria-pressed={rendered === 'source'}
+              aria-label="Source"
+              title="Source"
+              onclick={() => (rendered = 'source')}><Icon name="code" size={15} /></button
+            >
+            <button
+              aria-pressed={rendered === 'rendered'}
+              aria-label="Rendered"
+              title="Rendered, as the document viewer shows it. Its document style and text size are in Settings (⋯)"
+              onclick={() => (rendered = 'rendered')}><Icon name="eye" size={15} /></button
+            >
+          </div>
+        {/if}
+        <!-- Zoom (ATM-978): smaller, the level (a click resets it), larger; the view's own level -->
+        <div class="review-segmented review-zoom" id="review-zoom" role="group" aria-label="Zoom">
+          <button
+            id="review-zoom-out"
+            aria-label="Zoom out"
+            title="Zoom out"
+            disabled={zoom <= ZOOM_MIN}
+            onclick={() => setZoom(zoomOut(zoom))}><Icon name="minus" size={13} /></button
+          >
+          <button
+            class="review-zoom-level"
+            id="review-zoom-level"
+            aria-label="Zoom {zoom}%, reset"
+            title="Reset the zoom"
+            onclick={() => setZoom(100)}>{zoom}%</button
+          >
+          <button
+            id="review-zoom-in"
+            aria-label="Zoom in"
+            title="Zoom in"
+            disabled={zoom >= ZOOM_MAX}
+            onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
+          >
+        </div>
+      </div>
       <div
         class="review-diffs"
         class:live
@@ -1111,17 +959,29 @@
         {/each}
       </div>
     </div>
-  {:else}
-    <ReviewComments
-      chains={allChains}
-      counts={chainCounts}
-      bind:filter
-      keepsPlace={keepsPlace('comments')}
-      onwhere={showWhere}
-      {onreply}
-      {onresolve}
-    />
-  {/if}
+    <!-- The threads (§5, rebuilt by ATM-1137): the review's facts, description and the shown round's note, read once;
+         the conversation on the review; then every chain -->
+    <aside class="review-threads" id="review-threads" aria-label="Threads" hidden={!threadsOpen}>
+      <ReviewOverview
+        {page}
+        chains={allChains}
+        fileCount={files.length}
+        {totals}
+        {shownNote}
+        {tasks}
+        {readText}
+        {busy}
+        {pendingDrafts}
+        bind:composing
+        onopen={openLink}
+        {oncomment}
+        {ondrafts}
+        {onreply}
+        {onresolve}
+      />
+      <ReviewComments chains={allChains} counts={chainCounts} bind:filter onwhere={showWhere} {onreply} {onresolve} />
+    </aside>
+  </div>
 </article>
 
 <style>
@@ -1134,7 +994,7 @@
     color: var(--text);
     font-size: var(--text-md);
   }
-  /* The top bar: the title and the decision, then the tabs and the Diffs tab's tools */
+  /* The header: the title and the decisions, then the second row (§3), at a fixed height on every review */
   /* In the page's background, as a project's header: the app's selected tab, in it too, joins it (ATM-608) */
   .review-top {
     flex: none;
@@ -1147,51 +1007,54 @@
     gap: var(--space-5);
     padding: var(--space-6) var(--space-8) 0;
   }
+  /* One line, never wrapping: what doesn't fit is cut short, the header keeps its height */
   .review-bar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     padding-top: var(--space-4);
-    padding-bottom: 0;
-  }
-  /* The round shown's note, under the bar (ATM-1115): opened, it scrolls rather than push the diff off the page */
-  .review-shown-note {
-    padding-top: var(--space-3);
     padding-bottom: var(--space-4);
-    border-top: 1px solid var(--border);
-    margin-top: var(--space-3);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
-  .review-shown-note :global(.round-note) {
-    flex: 1;
-  }
-  .review-shown-note :global(.round-note-body) {
-    max-height: 30vh;
-    overflow: auto;
-  }
-  /* The tabs */
-  .review-tabs {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .review-tabs button {
-    display: flex;
+  .review-toggle {
+    position: relative;
+    display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-4) var(--space-6) var(--space-5);
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: none;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg);
     color: var(--text-muted);
     font: inherit;
-    font-size: var(--text-md);
-    font-weight: 500;
     cursor: pointer;
   }
-  .review-tabs button:hover {
+  .review-toggle:hover {
     color: var(--text);
   }
-  .review-tabs button[aria-selected='true'] {
+  .review-toggle[aria-pressed='true'] {
+    background: var(--surface2);
     color: var(--text);
-    font-weight: 600;
-    border-bottom-color: var(--accent);
+  }
+  .review-threads-toggle {
+    margin-left: auto;
+  }
+  .review-round-anchor {
+    position: relative;
+    flex: none;
+  }
+  .review-bar-tasks {
+    overflow: hidden;
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    text-overflow: ellipsis;
+  }
+  .review-title-task {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .review-title-task:hover {
+    text-decoration: underline;
   }
   .review-count {
     min-width: var(--space-8);
@@ -1203,12 +1066,7 @@
     font-weight: 600;
     text-align: center;
   }
-  /* The open comments beside the total, quieter (ATM-614) */
-  .review-count-open {
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-  }
-  /* What came while the page was open (ATM-733): on its tab, and the round picker's new round */
+  /* What came while the page was open (ATM-733): on the threads' toggle, and the round menu's new round */
   .review-new {
     margin-left: var(--space-2);
     padding: 0 var(--space-3);
@@ -1219,8 +1077,8 @@
     font-size: var(--text-xs);
     font-weight: 600;
   }
-  /* Over the Round picker's top corner, taking no room in the tools either (ATM-866): an agent's new round never makes
-     the bar wrap under the reader */
+  /* Over the round menu's top corner, taking no room (ATM-866): an agent's new round never moves the bar under the
+     reader */
   .review-new-round {
     position: absolute;
     top: 0;
@@ -1231,12 +1089,9 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  /* On a tab, over its top corner, taking no room (ATM-866): appearing while the page is read (an agent's reply), it
-     never makes the bar wrap, which moved the document down under the reader */
-  .review-tabs button {
-    position: relative;
-  }
-  .review-tabs .review-new {
+  /* On the threads' toggle, over its top corner, taking no room (ATM-866): appearing while the page is read (an agent's
+     reply), it never moves the bar */
+  .review-toggle .review-new {
     position: absolute;
     top: 0;
     right: 0;
@@ -1246,32 +1101,19 @@
     white-space: nowrap;
     pointer-events: none;
   }
-  /* The Diffs tab's tools */
+  /* The diffs' tools, over them (the document bar's, ATM-1138) */
   .review-tools {
     position: relative;
     display: flex;
+    flex: none;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-5);
-    margin-left: auto;
-    padding-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-8);
+    border-bottom: 1px solid var(--border);
     font-size: var(--text-sm);
     color: var(--text-muted);
-  }
-  .review-select {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .review-tools select {
-    height: 28px;
-    padding: 0 var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
-    font-size: var(--text-sm);
   }
   .review-progress {
     display: flex;
@@ -1361,12 +1203,44 @@
     background: color-mix(in srgb, var(--red) 10%, transparent);
     color: var(--red);
   }
-  /* Diffs: the tree, the splitter, the list */
+  /* The three panes, right under the header (§1): the tree and its splitter, the diffs, the threads; a pane closed takes
+     no room */
   .review-split {
     flex: 1;
     min-height: 0;
     display: grid;
+    grid-template-columns: var(--tree) 5px minmax(0, 1fr) var(--threads, 340px);
+  }
+  .review-split.no-files {
+    grid-template-columns: minmax(0, 1fr) var(--threads, 340px);
+  }
+  .review-split.no-threads {
     grid-template-columns: var(--tree) 5px minmax(0, 1fr);
+  }
+  .review-split.no-files.no-threads {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The tree and its splitter, grid items of the split; hidden with the Files toggle, kept as they were */
+  .review-pane {
+    display: contents;
+  }
+  .review-pane[hidden] {
+    display: none;
+  }
+  .review-middle {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .review-threads {
+    min-height: 0;
+    overflow: auto;
+    border-left: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .review-threads[hidden] {
+    display: none;
   }
   .review-splitter {
     cursor: col-resize;
@@ -1386,6 +1260,8 @@
     overflow-anchor: none;
   }
   .review-diffs {
+    flex: 1;
+    min-height: 0;
     overflow: auto;
     display: flex;
     flex-direction: column;
@@ -1412,9 +1288,11 @@
     outline-offset: -2px;
   }
   @media (max-width: 720px) {
-    .review-split {
+    .review-split,
+    .review-split.no-files,
+    .review-split.no-threads {
       grid-template-columns: 1fr;
-      grid-template-rows: auto 1fr;
+      grid-template-rows: auto 1fr auto;
     }
     .review-splitter {
       display: none;

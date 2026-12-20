@@ -257,7 +257,8 @@ test.describe('rounds and decisions while composing (§3.10)', () => {
     await typing(page, fake);
     fake.newRound([...fake.data.view.files.filter((f) => f.path !== 'docs/notes.md')]);
     await fake.deliver();
-    await expect(page.locator('#review-round')).toHaveValue('2');
+    // Still up to round 2 (ATM-1136's round menu names it)
+    await expect(page.locator('#review-round')).toHaveText(/^(Round 2 of 3|Rounds 1 to 2)$/);
     await expect(page.locator('#review-new-round')).toContainText('Round 3');
     await expect(diffOf(page, 'docs/notes.md')).toBeAttached();
     await expect(box(page)).toHaveValue('Half a thought');
@@ -350,17 +351,17 @@ test.describe('your own actions (§3.4)', () => {
 test.describe('jumps (§3.8)', () => {
   const NO_JUMPS = 'ATM-913: the page design has no jumps between a thread and its place yet';
 
-  test('a thread on the Comments tab jumps to its line in the diff, and back', async ({ page, tasksServer }) => {
+  test('a thread in the threads jumps to its line in the diff, and back', async ({ page, tasksServer }) => {
     test.fail(true, NO_JUMPS);
     const fake = new ReviewFake(page, tasksServer);
     await fake.open();
-    await page.getByRole('tab', { name: /^Comments/ }).click();
-    const jump = page.locator('[data-chain="t1"]').getByRole('button', { name: 'Show in the diff' });
+    const listed = page.locator('#review-threads [data-chain="t1"]');
+    const jump = listed.getByRole('button', { name: 'Show in the diff' });
     await expect(jump).toBeVisible();
     await jump.click();
     await expect(diffOf(page, 'src/app.rs').locator('[data-chain="t1"]')).toBeInViewport();
     await page.getByRole('button', { name: 'Back to the comments' }).click();
-    await expect(page.getByRole('tab', { name: /^Comments/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(listed).toBeInViewport();
   });
 
   test('next and previous thread, and a thread made on another round', async ({ page, tasksServer }) => {

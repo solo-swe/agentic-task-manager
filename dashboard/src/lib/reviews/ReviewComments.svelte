@@ -1,16 +1,15 @@
 <script lang="ts">
-  import type { Attachment } from 'svelte/attachments';
   import ChainBox from './ChainBox.svelte';
   import { filterChains, type ChainFilter } from './page';
   import type { PlacedChain } from './types';
 
-  // A review page's Comments tab (ATM-745, from ReviewPage): every chain, the review's own and the files', all of them,
-  // the open ones or the resolved ones, each where it was made (a drifted one at its own lines), with a link there
+  // A review page's every chain (ATM-745, from ReviewPage; in its threads since ATM-1136): the review's own and the
+  // files', all of them, the open ones or the resolved ones, each where it was made (a drifted one at its own lines),
+  // with a link there
   let {
     chains,
     counts,
     filter = $bindable('all'),
-    keepsPlace,
     onwhere,
     onreply,
     onresolve,
@@ -18,11 +17,9 @@
     /** The review's chains, the reader's drafts among them */
     chains: PlacedChain[];
     counts: Record<ChainFilter, number>;
-    /** Which are listed: the page's, so it stays across its tabs */
+    /** Which are listed: the page's */
     filter?: ChainFilter;
-    /** Keeps the tab's scroll while it is away (ATM-730) */
-    keepsPlace?: Attachment<HTMLElement>;
-    /** A chain's link to where it was made: its file's diff, or the Overview for the review's own */
+    /** A chain's link to where it was made: its file's diff, or the conversation for the review's own */
     onwhere: (chain: PlacedChain) => void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
@@ -34,10 +31,10 @@
     ...c,
     anchor: { ...c.anchor, lines: c.placed ?? c.drifted?.lines ?? c.anchor.lines },
   });
-  const noPlace: Attachment<HTMLElement> = () => {};
 </script>
 
-<div class="review-comments" role="tabpanel" aria-labelledby="review-tab-comments" {@attach keepsPlace ?? noPlace}>
+<section class="review-comments" id="review-comments" aria-label="Comments">
+  <h2 class="review-comments-title">Comments</h2>
   <div class="review-filter" role="group" aria-label="Show">
     {#each [['all', 'All'], ['open', 'Open'], ['resolved', 'Resolved']] as const as [id, label] (id)}
       <button aria-pressed={filter === id} data-filter={id} onclick={() => (filter = id)}
@@ -53,18 +50,19 @@
   {#each listed as chain (chain.id)}
     <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} />
   {/each}
-</div>
+</section>
 
 <style>
   .review-comments {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: var(--space-8);
-    max-width: 960px;
-    width: 100%;
-    margin: 0 auto;
-    box-sizing: border-box;
+    padding: 0 var(--space-6) var(--space-8);
+  }
+  .review-comments-title {
+    margin: 0 0 var(--space-4);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .review-comments :global(.chain) {
     margin-left: 0;
@@ -73,7 +71,7 @@
   .review-filter {
     align-self: flex-start;
     display: inline-flex;
-    margin-bottom: var(--space-7);
+    margin-bottom: var(--space-5);
     padding: var(--space-1);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);

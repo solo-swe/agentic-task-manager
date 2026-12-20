@@ -37,3 +37,49 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* The header's menus (ATM-1136): the round menu and More, drawn by Bits UI at the document's top level, over the app's
+   title bar */
+.review-menu {
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--overlay) 45%, transparent);
+}
+.review-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  outline: none;
+}
+.review-menu-item[data-highlighted] {
+  background: var(--surface2);
+}
+.review-menu-check {
+  flex: none;
+  width: 14px;
+  color: var(--accent);
+}
+.review-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.review-menu-note {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

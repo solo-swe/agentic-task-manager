@@ -5,6 +5,7 @@ import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
 import type { PlacedChain, PlacedDraft, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
 import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
+import { settled } from './components.helpers';
 
 // A review's page (lib/reviews/ReviewPage.svelte, ATM-574): its data and its sides are given, what the user does is
 // reported through the handlers (stubs). CompMD doesn't load in these tests (its fallback text shows, 20 px a line);
@@ -149,7 +150,6 @@ function show(page: ReviewPageData = data(), more: Record<string, unknown> = {})
   return { ...result, ...handlers, sides };
 }
 
-const tab = (name: RegExp | string) => screen.getByRole('tab', { name });
 const card = (container: HTMLElement, path: string) =>
   container.querySelector(`.review-file-card[data-file="${path}"]`) as HTMLElement;
 
@@ -162,15 +162,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('ReviewPage: the top bar', () => {
-  it('names its task, the reference and the title; the status, needs-you, and a link back to the reviews', async () => {
+  it('names the reference and the title, whose turn it is, its task on the row below, and a link back', async () => {
     const onback = vi.fn();
     const { container } = show(data(), { backHref: '/projects/p1/reviews', onback });
     const top = within(container.querySelector('.review-top') as HTMLElement);
-    // The task's key names the project: the project's isn't said again
-    expect(top.getByRole('heading').textContent?.replace(/\s+/g, ' ').trim()).toBe('[ATM-1] CR-7 Trim the names');
+    // The task's key names the project: the project's isn't said
+    expect(top.getByRole('heading').textContent?.replace(/\s+/g, ' ').trim()).toBe('CR-7 Trim the names');
     expect(container.querySelector('.review-top .review-project')).toBeNull();
-    expect(top.getByText('Waiting for review')).toBeTruthy();
-    expect(top.getByText('Needs you')).toBeTruthy();
+    expect(container.querySelector('.review-bar .review-bar-tasks')?.textContent).toBe('ATM-1');
+    // Whose turn it is, in words (ATM-1136)
+    expect(container.querySelector('#review-turn')?.textContent?.trim()).toBe('Waiting on you');
     const back = top.getByRole('link', { name: 'Code Reviews' });
     expect(back.getAttribute('title')).toBe('Back to Code Reviews');
     expect(back.querySelector('.icon-arrow-left')).not.toBeNull();
@@ -179,10 +180,10 @@ describe('ReviewPage: the top bar', () => {
     expect(onback).toHaveBeenCalledOnce();
   });
 
-  it('its task in the heading is a link: a click opens it as the facts’ link does, ⌘-click in a tab of its own', async () => {
+  it('its task is a link: a click opens it, ⌘-click in a tab of its own', async () => {
     const open = vi.fn();
     const { container } = show(data(), { tasks: { known: () => true, open } });
-    const link = within(container.querySelector('.review-title') as HTMLElement).getByRole('link', { name: 'ATM-1' });
+    const link = within(container.querySelector('.review-bar') as HTMLElement).getByRole('link', { name: 'ATM-1' });
     expect(link.getAttribute('href')).toBe('/projects/p1/list?task=ATM-1');
     await fireEvent.click(link);
     expect(open).toHaveBeenLastCalledWith('ATM-1', false);
@@ -190,13 +191,13 @@ describe('ReviewPage: the top bar', () => {
     expect(open).toHaveBeenLastCalledWith('ATM-1', true);
   });
 
-  it('several tasks: one bracket, each a link; a review of no task names its project instead', () => {
+  it('several tasks: each a link; a review of no task names its project in its title instead', () => {
     const page = data();
     page.review = { ...page.review, tasks: ['ATM-1', 'ATM-2'] };
     const { container, unmount } = show(page);
-    const title = container.querySelector('.review-title') as HTMLElement;
-    expect(title.textContent?.replace(/\s+/g, ' ').trim()).toBe('[ATM-1, ATM-2] CR-7 Trim the names');
-    expect([...title.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['ATM-1', 'ATM-2']);
+    const tasks = container.querySelector('.review-bar-tasks') as HTMLElement;
+    expect(tasks.textContent?.replace(/\s+/g, ' ').trim()).toBe('ATM-1, ATM-2');
+    expect([...tasks.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['ATM-1', 'ATM-2']);
     unmount();
     const none = data();
     none.review = { ...none.review, tasks: [] };
@@ -206,14 +207,15 @@ describe('ReviewPage: the top bar', () => {
     );
   });
 
-  it('without tasks, a project name, a needs-you mark or a way back: the reference and title alone', () => {
+  it('without tasks, a project name, the reader’s turn or a way back: the reference and title alone', () => {
     const page = data({ needs_you: false });
     page.review = { ...page.review, tasks: [] };
-    show(page, { project: null });
+    const { container } = show(page, { project: null });
     expect(screen.getByRole('heading', { level: 1 }).textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'CR-7 Trim the names',
     );
-    expect(screen.queryByText('Needs you')).toBeNull();
+    expect(container.querySelector('#review-turn')?.textContent?.trim()).toBe('Waiting on Ana');
+    expect(container.querySelector('.review-bar-tasks')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Code Reviews' })).toBeNull();
   });
 
@@ -222,66 +224,46 @@ describe('ReviewPage: the top bar', () => {
     expect(screen.getByRole('alert').textContent).toBe("the review's author can't decide it");
   });
 
-  it('three tabs, with the files and the comments counted; Overview first, Diffs when the address names a file', async () => {
-    const { container, unmount } = show(data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null)] }));
-    expect(
-      screen
-        .getAllByRole('tab')
-        .map((t) => [t.querySelector('.review-tab-label')?.textContent, t.querySelector('.review-count')?.textContent]),
-    ).toEqual([
-      ['Overview', undefined],
-      ['Diffs', '3'],
-      ['Comments', '2'],
-    ]);
-    expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
-    expect(container.querySelector('#review-page')).toHaveAttribute('data-tab', 'overview');
-    await fireEvent.click(tab(/^Comments/));
-    expect(container.querySelector('#review-page')).toHaveAttribute('data-tab', 'comments');
-    unmount();
-    show(data(), { file: 'src/a.rs' });
-    await vi.waitFor(() => expect(tab(/^Diffs/)).toHaveAttribute('aria-selected', 'true'));
+  it('one page, no tabs: the files, the diffs and the threads at once; the counts on the row below the title', () => {
+    const { container } = show(
+      data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', {}, true)] }),
+    );
+    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(container.querySelector('.review-files')).not.toBeNull();
+    expect(container.querySelectorAll('.review-file-card')).toHaveLength(3);
+    expect(container.querySelector('#review-threads .review-conversation')).not.toBeNull();
+    expect(container.querySelector('#review-counts')?.textContent).toBe('2 open · 1 resolved');
+    expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
+  });
+
+  it('the files and the threads close and open again by their toggles, the tree as it was', async () => {
+    const { container } = show();
+    const files = screen.getByRole('button', { name: /Files/ });
+    const threads = screen.getByRole('button', { name: /Threads/ });
+    expect([files, threads].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
+    await fireEvent.click(files);
+    await fireEvent.click(threads);
+    expect([files, threads].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+    expect(container.querySelector('.review-pane')).toHaveAttribute('hidden');
+    expect(container.querySelector('#review-threads')).toHaveAttribute('hidden');
+    expect(container.querySelector('.review-split')).toHaveClass('no-files', 'no-threads');
+    await fireEvent.click(files);
+    expect(container.querySelector('.review-pane')).not.toHaveAttribute('hidden');
+    expect(container.querySelector('.review-files')).not.toBeNull();
   });
 });
 
-describe('ReviewPage: Overview', () => {
-  it('the facts across the top, the description and the rounds, the conversation beside them', async () => {
-    const { container, onround } = show(data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null, {}, true)] }));
+describe('ReviewPage: the threads’ About', () => {
+  it('the description, then one line of facts; then the conversation on the review', async () => {
+    const { container } = show(data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null, {}, true)] }));
     // CompMD's to draw; without it, the text as written
     await vi.waitFor(() => expect(container.querySelector('.review-summary')?.textContent).toContain('What changed'));
-    const facts = [...container.querySelectorAll('.review-facts dt')].map((dt) => [
-      dt.textContent?.trim(),
-      dt.nextElementSibling?.textContent?.replace(/\s+/g, ' ').trim(),
-    ]);
-    expect(facts).toEqual([
-      ['Author', 'claude:a'],
-      ['Decided by', 'Ana'],
-      ['Branch', 'dev/1'],
-      ['Tasks', 'ATM-1'],
-      ['Changes', '3 files +3 −3'],
-      ['Comments', '1 open · 1 resolved'],
-    ]);
-    expect(
-      within(container.querySelector('.review-facts') as HTMLElement)
-        .getByRole('link', { name: 'ATM-1' })
-        .getAttribute('href'),
-    ).toBe('/projects/p1/list?task=ATM-1');
-    // The facts first, then the description beside the conversation
-    const overview = container.querySelector('.review-overview') as HTMLElement;
-    expect(overview.firstElementChild).toHaveClass('review-facts');
-    expect(overview.querySelector('.review-overview-body > .review-main .review-summary')).not.toBeNull();
-    expect(overview.querySelector('.review-overview-body > .review-conversation [data-chain="t2"]')).not.toBeNull();
-    // The rounds, the latest first
-    expect(
-      [...container.querySelectorAll('.review-round-list li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim()),
-    ).toEqual([
-      expect.stringMatching(/^Round 3 1 file · claude:a · .+ shown$/),
-      expect.stringMatching(/^Round 2 1 file in the submodule lib · claude:a · /),
-      expect.stringMatching(/^Round 1 1 file · claude:a · /),
-    ]);
-    // A round opens its whole change on the Diffs tab
-    await fireEvent.click(screen.getByRole('button', { name: 'Round 2' }));
-    expect(onround).toHaveBeenCalledWith(2, null);
-    expect(tab(/^Diffs/)).toHaveAttribute('aria-selected', 'true');
+    expect(container.querySelector('#review-facts')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'claude:a · decided by Ana · dev/1 · 3 files, +3 −3',
+    );
+    const threads = container.querySelector('#review-threads') as HTMLElement;
+    expect(threads.querySelector('.review-overview > .review-summary')).not.toBeNull();
+    expect(threads.querySelector('.review-conversation [data-chain="t2"]')).not.toBeNull();
   });
 
   it('says when nobody is named, and that there is no description; no branch, tasks as text without links', () => {
@@ -289,11 +271,11 @@ describe('ReviewPage: Overview', () => {
     page.review = { ...page.review, author: null, reviewers: [] };
     const { container } = show(page, { taskHref: undefined });
     expect(screen.getByText('No description.')).toBeTruthy();
-    expect(screen.getByText('nobody yet')).toBeTruthy();
-    expect(screen.getByText('anyone but its author')).toBeTruthy();
-    expect([...container.querySelectorAll('.review-facts dt')].map((dt) => dt.textContent)).not.toContain('Branch');
+    expect(container.querySelector('#review-facts')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'nobody yet · decided by anyone but its author · 3 files, +3 −3',
+    );
     expect(screen.queryByRole('link', { name: 'ATM-1' })).toBeNull();
-    expect(screen.getByText('ATM-1')).toBeTruthy();
+    expect(container.querySelector('.review-bar-tasks')?.textContent).toBe('ATM-1');
   });
 
   it('the review’s own chains, and a comment of one’s own on it; an empty one isn’t sent, Cancel sends nothing', async () => {
@@ -318,75 +300,92 @@ describe('ReviewPage: Overview', () => {
 });
 
 describe('ReviewPage: Diffs', () => {
-  const diffs = async (page = data(), more: Record<string, unknown> = {}) => {
-    const shown = show(page, more);
-    await fireEvent.click(tab(/^Diffs/));
-    return shown;
+  // One page (ATM-1136): the diffs are there as it opens
+  const diffs = async (page = data(), more: Record<string, unknown> = {}) => show(page, more);
+
+  // ATM-1136: one menu for what is shown: one round, rounds together up to the last, or the whole review
+  const roundMenu = () => document.getElementById('review-round') as HTMLButtonElement;
+  const spans = () =>
+    [...document.querySelectorAll<HTMLElement>('#review-round-menu [data-span]')].map((item) => [
+      item.dataset.span,
+      [...item.querySelectorAll('.review-menu-text > span')].map((s) => s.textContent?.trim()).join(' · '),
+      item.getAttribute('aria-checked'),
+    ]);
+  const pick = async (span: string) => {
+    await fireEvent.click(roundMenu());
+    await settled();
+    await fireEvent.click(document.querySelector(`#review-round-menu [data-span="${span}"]`) as HTMLElement);
   };
 
-  it('picks a round (its whole change), and a round to compare it against: only earlier ones', async () => {
-    const { onround } = await diffs();
-    const round = screen.getByLabelText('Round') as HTMLSelectElement;
-    const against = screen.getByLabelText('Showing') as HTMLSelectElement;
-    expect([...round.options].map((o) => o.textContent)).toEqual(['1 of 3', '2 of 3', '3 of 3']);
-    expect(round.value).toBe('3');
-    expect([...against.options].map((o) => o.value)).toEqual(['', '1', '2']);
-    await fireEvent.change(round, { target: { value: '2' } });
-    await fireEvent.change(against, { target: { value: '1' } });
-    await fireEvent.change(against, { target: { value: '' } });
+  it('the round menu: each round alone with its note, rounds up to the last, the whole review; the one shown checked', async () => {
+    const page = data();
+    page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 2 ? '## Fixed c1\n\nAnd the lexer.' : null }));
+    const { onround } = await diffs(page);
+    expect(roundMenu().textContent?.trim()).toBe('The whole review');
+    await fireEvent.click(roundMenu());
+    await settled();
+    expect(spans()).toEqual([
+      ['3-3', 'Round 3', 'false'],
+      ['2-2', 'Round 2 · Fixed c1', 'false'],
+      ['1-1', 'Round 1', 'false'],
+      ['2-3', 'Rounds 2 to 3', 'false'],
+      ['1-3', 'The whole review', 'true'],
+    ]);
+    await fireEvent.click(document.querySelector('#review-round-menu [data-span="2-2"]') as HTMLElement);
+    await pick('2-3');
+    await pick('1-1');
     expect(onround.mock.calls).toEqual([
-      [2, null],
+      [2, 1],
       [3, 1],
-      [3, null],
+      [1, null],
     ]);
   });
 
-  // ATM-1115: the round shown's own note under the bar, folded; none for a round without one, nor on the Overview
-  it('the round shown’s note under the bar, folded to its first line; a round without one: none', async () => {
+  it('a view the address asked for that the menu doesn’t offer is named and offered; one round is “Round N of M”', async () => {
+    const { unmount } = await diffs(data({}, { round: 2, against: null }));
+    expect(roundMenu().textContent?.trim()).toBe('Rounds 1 to 2');
+    await fireEvent.click(roundMenu());
+    await settled();
+    expect(spans().at(-1)).toEqual(['1-2', 'Rounds 1 to 2', 'true']);
+    unmount();
+    await diffs(data({}, { round: 2, against: 1 }));
+    expect(roundMenu().textContent?.trim()).toBe('Round 2 of 3');
+  });
+
+  // ATM-1115: the round shown's own note, folded, in the threads' About; none for a round without one
+  it('the round shown’s note in the threads, folded to its first line; a round without one: none', async () => {
     const page = data();
     page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 3 ? 'Fixed c1.\n\nAnd the lexer.' : null }));
     const first = await diffs(page);
     const note = document.getElementById('review-round-note') as HTMLDetailsElement;
+    expect(note.closest('#review-threads')).not.toBeNull();
     expect(note.open).toBe(false);
     expect(note.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe("Round 3's note Fixed c1.");
-    await fireEvent.click(tab(/^Overview/));
-    expect(document.getElementById('review-round-note')).toBeNull();
     first.unmount();
     await diffs(data({}, { round: 2 }));
     expect(document.getElementById('review-round-note')).toBeNull();
   });
 
-  it('a live review (ATM-576): Now, its working copy, is picked first and says so; a round picked is that round', async () => {
+  it('a live review (ATM-576): Now, its working copy, is offered first and says so; a round picked is that round', async () => {
     const live = data({}, { round: 4, now: true });
     live.review = { ...live.review, status: 'live' };
     const { onround, unmount } = await diffs(live);
-    const round = screen.getByLabelText('Round') as HTMLSelectElement;
-    expect([...round.options].map((o) => o.textContent)).toEqual([
-      'Now, as it is being made',
-      '1 of 3',
-      '2 of 3',
-      '3 of 3',
-    ]);
-    expect(round.value).toBe('now');
+    expect(roundMenu().textContent?.trim()).toBe('Now, as it is being made');
+    await fireEvent.click(roundMenu());
+    await settled();
+    expect(spans()[0]).toEqual(['now', 'Now, as it is being made', 'true']);
     expect(screen.getByText('Following the working copy')).toBeTruthy();
-    await fireEvent.change(round, { target: { value: '2' } });
-    await fireEvent.change(round, { target: { value: 'now' } });
-    expect(onround.mock.calls).toEqual([
-      [2, null],
-      [null, null],
-    ]);
+    await fireEvent.click(document.querySelector('#review-round-menu [data-span="2-2"]') as HTMLElement);
+    expect(onround.mock.calls).toEqual([[2, 1]]);
     unmount();
     // A round named: not following
-    const named = data({}, { round: 2, now: false });
+    const named = data({}, { round: 2, against: 1, now: false });
     named.review = { ...named.review, status: 'live' };
-    await diffs(named);
-    expect((screen.getByLabelText('Round') as HTMLSelectElement).value).toBe('2');
+    const { onround: picked } = await diffs(named);
+    expect(roundMenu().textContent?.trim()).toBe('Round 2 of 3');
     expect(screen.queryByText('Following the working copy')).toBeNull();
-  });
-
-  it('round 1 has nothing to compare against', async () => {
-    await diffs(data({}, { round: 1 }));
-    expect([...(screen.getByLabelText('Showing') as HTMLSelectElement).options].map((o) => o.value)).toEqual(['']);
+    await pick('now');
+    expect(picked.mock.calls).toEqual([[null, null]]);
   });
 
   it('the files as a tree, each with how it changed and its viewed tick; the ones viewed counted', async () => {
@@ -637,12 +636,10 @@ describe('ReviewPage: Diffs', () => {
     await vi.waitFor(() => expect(onfile.mock.calls.at(-1)).toEqual(['src/b.rs']));
   });
 
-  it('keys are the Diffs tab’s: not on another tab, not while typing', async () => {
+  it('keys are not taken while typing', async () => {
     const { onfile } = show();
-    await fireEvent.keyDown(window, { key: ']' });
-    expect(onfile).not.toHaveBeenCalled();
-    await fireEvent.click(tab(/^Diffs/));
-    await fireEvent.keyDown(screen.getByLabelText('Round'), { key: ']' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Comment on the review' }));
+    await fireEvent.keyDown(screen.getByLabelText('Comment'), { key: ']' });
     expect(onfile).not.toHaveBeenCalled();
   });
 
@@ -706,16 +703,17 @@ describe('ReviewPage: Diffs', () => {
   });
 });
 
-describe('ReviewPage: Comments', () => {
+describe('ReviewPage: the threads’ comments', () => {
   const chains = [
     chain('t1', 'src/a.rs'),
     chain('t2', null, {}, true),
     chain('t3', 'src/b.rs', { drifted: { round: 1, lines: [4, 5] }, placed: null }, false),
   ];
+  /** The threads' list of every chain */
+  const list = (container: HTMLElement) => container.querySelector('#review-comments') as HTMLElement;
 
   it('every chain, open or resolved, each counted; an empty filter says so', async () => {
     const { container } = show(data({ chains }));
-    await fireEvent.click(tab(/^Comments/));
     const listed = () =>
       [...container.querySelectorAll('.review-comments .chain')].map((c) => c.getAttribute('data-chain'));
     expect(
@@ -728,38 +726,37 @@ describe('ReviewPage: Comments', () => {
     expect(listed()).toEqual(['t2']);
     // A drifted chain shows where it was made
     await fireEvent.click(screen.getByRole('button', { name: /^All/ }));
-    expect(container.querySelector('[data-chain="t3"] .chain-where')?.textContent).toContain('src/b.rs · Lines 4–5');
+    expect(list(container).querySelector('[data-chain="t3"] .chain-where')?.textContent).toContain(
+      'src/b.rs · Lines 4–5',
+    );
   });
 
   it('nothing yet, nothing open, nothing resolved', async () => {
-    show(data({ chains: [] }));
-    await fireEvent.click(tab(/^Comments/));
+    const { unmount } = show(data({ chains: [] }));
     expect(screen.getByText('No comments yet.')).toBeTruthy();
-    show(data({ chains: [chain('t2', null, {}, true)] }));
-    await fireEvent.click(screen.getAllByRole('tab', { name: /^Comments/ })[1]);
-    await fireEvent.click(screen.getAllByRole('button', { name: /^Open/ })[0]);
+    unmount();
+    const { container } = show(data({ chains: [chain('t2', null, {}, true)] }));
+    await fireEvent.click(within(list(container)).getByRole('button', { name: /^Open/ }));
     expect(screen.getByText('Nothing open.')).toBeTruthy();
   });
 
-  it('a chain’s place goes to it: its file on the Diffs tab, the review’s to the Overview', async () => {
-    const { onfile } = show(data({ chains }));
-    await fireEvent.click(tab(/^Comments/));
-    await fireEvent.click(screen.getByRole('button', { name: 'src/a.rs · Line 2' }));
-    expect(tab(/^Diffs/)).toHaveAttribute('aria-selected', 'true');
+  it('a chain’s place goes to it: its file in the diffs, the review’s to the conversation on it', async () => {
+    const { container, onfile } = show(data({ chains }));
+    await fireEvent.click(within(list(container)).getByRole('button', { name: 'src/a.rs · Line 2' }));
     // The file and the chain's first comment, for the address (ATM-697: the comment in view)
     await vi.waitFor(() => expect(onfile).toHaveBeenCalledWith('src/a.rs', 'c-t1'));
-    await fireEvent.click(tab(/^Comments/));
-    await fireEvent.click(screen.getByRole('button', { name: 'The review' }));
-    expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    scrolled.mockClear();
+    await fireEvent.click(within(list(container)).getByRole('button', { name: 'The review' }));
+    expect(scrolled.mock.contexts).toContain(document.getElementById('review-conversation'));
   });
 
   it('resolving, reopening and replying are the page’s', async () => {
     const { container, onresolve, onreply } = show(data({ chains }));
-    await fireEvent.click(tab(/^Comments/));
-    const t1 = container.querySelector('[data-chain="t1"]') as HTMLElement;
+    const t1 = list(container).querySelector('[data-chain="t1"]') as HTMLElement;
     await fireEvent.click(within(t1).getByRole('button', { name: /Resolve/ }));
     expect(onresolve).toHaveBeenCalledWith('c-t1', true);
-    const t2 = container.querySelector('[data-chain="t2"]') as HTMLElement;
+    const t2 = list(container).querySelector('[data-chain="t2"]') as HTMLElement;
     await fireEvent.click(within(t2).getByRole('button', { name: 'Show' }));
     await fireEvent.click(within(t2).getByRole('button', { name: 'Reopen' }));
     expect(onresolve).toHaveBeenCalledWith('c-t2', false);
@@ -770,16 +767,15 @@ describe('ReviewPage: Comments', () => {
   });
 });
 
-describe('ReviewPage: the Comments tab’s counts (ATM-614)', () => {
-  it('the total, and the open ones beside it, named for screen readers; none open, the total alone', async () => {
-    const { rerender } = show(
+describe('ReviewPage: the counts (ATM-614)', () => {
+  it('the threads’ total, named with the open ones for screen readers; the open and resolved on the header’s row', async () => {
+    const { rerender, container } = show(
       data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', {}, true)] }),
     );
-    expect(tab('Comments: 3, 2 open')).toHaveTextContent(/Comments\s*3\s*\(2 open\)/);
+    expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/^\s*Threads\s*3$/);
     await rerender({ page: data({ chains: [chain('t3', 'src/b.rs', {}, true)] }) });
-    const comments = tab(/Comments/);
-    expect(comments).not.toHaveAttribute('aria-label');
-    expect(comments).toHaveTextContent(/^Comments\s*1$/);
+    expect(screen.getByRole('button', { name: 'Threads: 1, 0 open' })).toHaveTextContent(/^\s*Threads\s*1$/);
+    expect(container.querySelector('#review-counts')?.textContent).toBe('0 open · 1 resolved');
   });
 });
 
@@ -813,8 +809,7 @@ describe('ReviewPage: drafts (ATM-612)', () => {
     expect(container.querySelector('#review-pending')).toHaveTextContent('2');
     // On the review, in the conversation; the other on its file's lines
     expect(container.querySelector('.review-conversation [data-comment="d2"] .chain-draft')).toBeTruthy();
-    await fireEvent.click(tab(/Comments/));
-    expect(tab(/Comments/)).toHaveTextContent('2');
+    expect(container.querySelector('#review-threads-toggle .review-count')).toHaveTextContent('2');
     await fireEvent.click(screen.getByRole('button', { name: /Submit review/ }));
     // The form is drawn at the page's top level, under its button (ATM-863)
     expect(document.querySelector('#review-pending-note')).toHaveTextContent('2 drafts will be sent with it');
@@ -924,6 +919,24 @@ describe('ReviewPage: submit', () => {
       can: { ...(status === 'live' ? LIVE : SENT_BACK), approve: no(OPEN_WHY) },
     };
   };
+  /** The decision's form, open */
+  const form = () => within(document.querySelector('section.review-submit') as HTMLElement);
+  /** The open form's decisions. A form opened from More is measured by Bits UI before the test reads it, and jsdom's
+   * rects (all zero) leave it `visibility: hidden`, with no accessible names: so by what each decides */
+  const decisions = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('section.review-submit [data-decision]')].map(
+      (button) => button.dataset.decision,
+    );
+  const decision = (which: string) =>
+    document.querySelector(`section.review-submit [data-decision="${which}"]`) as HTMLButtonElement;
+  /** One of More's decisions picked (ATM-1136): its form opens for it alone */
+  const more = async (which: 'close' | 'skip') => {
+    await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    await settled();
+    await fireEvent.click(document.querySelector(`#review-more-menu [data-more="${which}"]`) as HTMLElement);
+    // Its form opens once the menu has closed
+    await vi.waitFor(() => expect(document.querySelector('section.review-submit')).not.toBeNull());
+  };
 
   it('Submit review opens the decision: request changes, with or without a summary; comment only with one', async () => {
     const { onsubmit } = show(open());
@@ -931,14 +944,14 @@ describe('ReviewPage: submit', () => {
     const toggle = screen.getByRole('button', { name: 'Submit review' });
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Comment' })).toBeDisabled();
-    await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+    expect(form().getByRole('button', { name: 'Comment' })).toBeDisabled();
+    await fireEvent.click(form().getByRole('button', { name: 'Request changes' }));
     // A decision made closes it
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull());
+    await vi.waitFor(() => expect(document.querySelector('section.review-submit')).toBeNull());
     await fireEvent.click(toggle);
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Two things. ' } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+    await fireEvent.click(form().getByRole('button', { name: 'Request changes' }));
     await fireEvent.click(toggle);
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Two things. ' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
@@ -947,6 +960,20 @@ describe('ReviewPage: submit', () => {
       ['request_changes', 'Two things.'],
       ['comment', 'Two things.'],
     ]);
+  });
+
+  // ATM-1136 §4: Request changes is a button of its own beside Approve, its form for it alone
+  it('Request changes beside the decisions opens its own form: what to change, optional; only where atm allows it', async () => {
+    const { onsubmit, unmount } = show(open());
+    await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+    expect(document.querySelector('section.review-submit')).toHaveAttribute('data-intent', 'request_changes');
+    expect(form().queryByRole('button', { name: /^(Comment|Approve)$/ })).toBeNull();
+    await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Rename it. ' } });
+    await fireEvent.click(form().getByRole('button', { name: 'Request changes' }));
+    expect(onsubmit.mock.calls).toEqual([['request_changes', 'Rename it.']]);
+    unmount();
+    show(openAs('changes_requested'));
+    expect(document.getElementById('review-request-changes')).toBeNull();
   });
 
   // ATM-863: tab-focused, the bar holding the button is the app's title bar, where the app drew none of a form inside
@@ -984,14 +1011,16 @@ describe('ReviewPage: submit', () => {
     const can = { ...REVIEWER, approve: no(OPEN_WHY), request_changes: no('not now'), close: no('not yours') };
     const live = { ...open({ can }), review: { ...open().review, status: 'live' as const } };
     const { unmount } = show(live, { onclose: vi.fn() });
+    // No More either: nothing under it is allowed
+    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     expect(screen.queryByRole('button', { name: /^(Request changes|Close review)$/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Comment' })).toBeTruthy();
+    expect(form().getByRole('button', { name: 'Comment' })).toBeTruthy();
     unmount();
     show(open({ can: { ...can, comment: no('not yours'), request_changes: yes } }));
     await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
-    expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Request changes' })).toBeTruthy();
+    expect(form().queryByRole('button', { name: 'Comment' })).toBeNull();
+    expect(form().getByRole('button', { name: 'Request changes' })).toBeTruthy();
   });
 
   it('nothing allowed (an ended review, or not yours to decide): no decisions at all', () => {
@@ -1090,11 +1119,11 @@ describe('ReviewPage: submit', () => {
   it('a live review (ATM-576): approved, commented on or closed with why, never sent back', async () => {
     const onclose = vi.fn();
     const { onsubmit } = show(openAs('live'), { onclose });
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
-    const close = screen.getByRole('button', { name: 'Close review' });
+    await more('close');
+    const close = decision('close');
     expect(close).toBeDisabled();
-    await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Wrong turn. ' } });
+    await fireEvent.input(screen.getByLabelText('Why'), { target: { value: ' Wrong turn. ' } });
     await fireEvent.click(close);
     // A live review has no task in review to reject: no such option
     expect(screen.queryByLabelText(/also reject/)).toBeNull();
@@ -1122,13 +1151,17 @@ describe('ReviewPage: submit', () => {
     it.each([
       ['a reviewer', REVIEWER],
       ['its author', AUTHOR],
-    ])('%s: Close beside the decisions, with why; and the option to reject its task too', async (_, can) => {
+    ])('%s: Close under More, with why; and the option to reject its task too', async (_, can) => {
       const onclose = vi.fn();
       show(open({ can: { ...can, approve: no(OPEN_WHY) } }), { onclose });
-      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
-      const close = screen.getByRole('button', { name: 'Close review' });
+      await more('close');
+      expect(document.querySelector('section.review-submit')).toHaveAttribute('data-intent', 'close');
+      // Close alone: no other decision in its form
+      expect(decisions()).toEqual(['close']);
+      const close = decision('close');
+      expect(close).toHaveTextContent('Close review');
       expect(close).toBeDisabled();
-      await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Not needed after all.' } });
+      await fireEvent.input(screen.getByLabelText('Why'), { target: { value: 'Not needed after all.' } });
       expect(close).toBeEnabled();
       const reject = screen.getByLabelText('Closing, also reject its task');
       expect(reject).not.toBeChecked();
@@ -1141,21 +1174,22 @@ describe('ReviewPage: submit', () => {
     it('closed without the option: its tasks left as they are', async () => {
       const onclose = vi.fn();
       show(open(), { onclose });
-      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
-      await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Superseded by CR-9.' } });
-      await fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
+      await more('close');
+      await fireEvent.input(screen.getByLabelText('Why'), { target: { value: 'Superseded by CR-9.' } });
+      await fireEvent.click(decision('close'));
       expect(onclose).toHaveBeenCalledWith('Superseded by CR-9.', false);
     });
 
     it('several tasks: the option names them all', async () => {
       const page = open();
       show({ ...page, review: { ...page.review, tasks: ['ATM-1', 'ATM-2'] } }, { onclose: vi.fn() });
-      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      await more('close');
       expect(screen.getByLabelText('Closing, also reject its tasks in review')).toBeTruthy();
     });
 
     it('someone else, or a decided review: no Close, and no option', async () => {
       const { unmount } = show(open({ can: { ...SOMEONE_ELSE, approve: no(OPEN_WHY) } }), { onclose: vi.fn() });
+      expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
       await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
       expect(screen.queryByRole('button', { name: 'Close review' })).toBeNull();
       expect(screen.queryByLabelText(/also reject/)).toBeNull();
@@ -1168,8 +1202,8 @@ describe('ReviewPage: submit', () => {
     it('a review of no task: Close without the option', async () => {
       const page = open();
       show({ ...page, review: { ...page.review, tasks: [] } }, { onclose: vi.fn() });
-      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
-      expect(screen.getByRole('button', { name: 'Close review' })).toBeTruthy();
+      await more('close');
+      expect(decisions()).toEqual(['close']);
       expect(screen.queryByLabelText(/also reject/)).toBeNull();
     });
   });
@@ -1185,18 +1219,17 @@ describe('ReviewPage: submit', () => {
     show(open(), { busy: true });
     await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+    for (const button of screen.getAllByRole('button', { name: 'Request changes' })) expect(button).toBeDisabled();
   });
 
-  // ATM-1111: a person opens an ended review again, with why; no decision, but the poke goes on
-  it('an ended review a person may reopen: Reopen asks why, then reopens; the poke stays, no decision', async () => {
+  // ATM-1111: a person opens an ended review again, with why; no decision. ATM-1136: no poke on an ended review
+  it('an ended review a person may reopen: Reopen asks why, then reopens; no poke, no decision', async () => {
     const onreopen = vi.fn().mockResolvedValueOnce('CR-7 is waiting: it can’t be reopened').mockResolvedValueOnce(null);
     show(
       { ...data(), review: { ...data().review, status: 'approved' }, can: REOPENABLE },
       { onreopen, onpoke: vi.fn() },
     );
-    expect(screen.queryByRole('button', { name: /Submit review|Approve/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Poke/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Submit review|Approve|Poke/ })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: /Reopen/ }));
     const form = screen.getByRole('form', { name: 'Reopen' });
     const send = within(form).getByRole('button', { name: 'Reopen' });
@@ -1229,28 +1262,33 @@ describe('ReviewPage: submit', () => {
   it('Skip task: offered where atm allows it, the summary its reason; it sends that and closes the form', async () => {
     const onskip = vi.fn();
     show({ ...data(), can: SKIPPABLE }, { onskip });
-    await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
-    const skip = screen.getByRole('button', { name: 'Skip task' });
+    await more('skip');
+    expect(decisions()).toEqual(['skip']);
+    const skip = decision('skip');
+    expect(skip).toHaveTextContent('Skip task');
     expect(skip).toBeDisabled();
-    await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Not needed after all. ' } });
+    await fireEvent.input(screen.getByLabelText('Why'), { target: { value: ' Not needed after all. ' } });
     await fireEvent.click(skip);
     expect(onskip.mock.calls).toEqual([['Not needed after all.']]);
-    await vi.waitFor(() => expect(screen.queryByLabelText('Summary')).toBeNull());
+    await vi.waitFor(() => expect(screen.queryByLabelText('Why')).toBeNull());
   });
 
   it('Skip tasks for a review of several; none where atm allows none or the host offers none', async () => {
     const several = { ...data(), review: { ...data().review, tasks: ['ATM-1', 'ATM-2'] }, can: SKIPPABLE };
     let shown = show(several, { onskip: vi.fn() });
-    await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
-    expect(screen.getByRole('button', { name: 'Skip tasks' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    await settled();
+    expect(document.querySelector('#review-more-menu [data-more="skip"]')).toHaveTextContent(/^Skip tasks/);
     shown.unmount();
     for (const [can, onskip] of [
       [REVIEWER, vi.fn()],
       [SKIPPABLE, undefined],
     ] as const) {
-      shown = show({ ...data(), can }, { onskip });
-      await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
-      expect(screen.queryByRole('button', { name: /Skip task/ })).toBeNull();
+      // Close offered, so More is there
+      shown = show({ ...data(), can }, { onskip, onclose: vi.fn() });
+      await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+      await settled();
+      expect(document.querySelector('#review-more-menu [data-more="skip"]')).toBeNull();
       shown.unmount();
     }
   });
@@ -1264,7 +1302,7 @@ describe('ReviewPage: submit', () => {
     await fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'One more thing.' } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+    await fireEvent.click(form().getByRole('button', { name: 'Request changes' }));
     expect(onsubmit).toHaveBeenLastCalledWith('request_changes', 'One more thing.');
     unmount();
     // No comments at all: nothing left open either
