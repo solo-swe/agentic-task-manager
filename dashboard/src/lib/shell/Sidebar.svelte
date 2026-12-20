@@ -128,6 +128,8 @@
   const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
   /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
+  // Settings ▸ Features ▸ Frozen tabs (ATM-1153): off, no snowflake, and a tab frozen before shows as live
+  const frozenOn = $derived(featureOn(customization.value, 'frozen_tabs'));
   const currentWorkspace = $derived(
     dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
   );
@@ -521,19 +523,22 @@
             tabs.place(tab.id, !tab.pinned);
           }}><Icon name={tab.pinned ? 'pin-off' : 'pin'} size={13} /></button
         >
-        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
-        <button
-          class="app-sidebar-tab-freeze"
-          class:on={!!tab.frozen}
-          aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
-          aria-pressed={!!tab.frozen}
-          title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
-          tabindex="-1"
-          onclick={(e) => {
-            e.stopPropagation();
-            tabs.freeze(tab.id, !tab.frozen);
-          }}><Icon name="snowflake" size={13} /></button
-        >
+        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen; with Frozen tabs on
+             only (ATM-1153) -->
+        {#if frozenOn}
+          <button
+            class="app-sidebar-tab-freeze"
+            class:on={!!tab.frozen}
+            aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
+            aria-pressed={!!tab.frozen}
+            title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+            tabindex="-1"
+            onclick={(e) => {
+              e.stopPropagation();
+              tabs.freeze(tab.id, !tab.frozen);
+            }}><Icon name="snowflake" size={13} /></button
+          >
+        {/if}
         <button
           class="app-sidebar-tab-close"
           aria-label="Close {shown.title}"

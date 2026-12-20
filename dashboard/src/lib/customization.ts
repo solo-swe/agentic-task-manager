@@ -61,6 +61,7 @@ export const FEATURES = [
   'forecasts',
   'activity',
   'workspaces',
+  'frozen_tabs',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 

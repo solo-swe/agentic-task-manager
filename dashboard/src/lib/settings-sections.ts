@@ -296,6 +296,22 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       },
     ],
   },
+  {
+    id: 'app-tabs',
+    title: 'Tabs',
+    icon: 'panel-left',
+    note: 'How the atm app’s tabs behave.',
+    switch: null,
+    rows: [
+      {
+        feature: 'frozen_tabs',
+        label: 'Frozen tabs',
+        detail:
+          'Freeze a tab to keep it as it is: a link followed in it opens in a new tab. A snowflake on each tab and Freeze in its menu.',
+        icon: 'snowflake',
+      },
+    ],
+  },
 ];
 
 /** A Features row's icon: the icon of the tab it shows (a project's, else All Projects'), the same as in the tab bars;

@@ -9,6 +9,8 @@
   import { remoteHome } from '../api/remote';
   import { openWindow } from '../api/shell';
   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
   import { pageActions } from '../menu-actions';
   import { namesWorkspaces } from '../address';
@@ -73,8 +75,12 @@
     // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
-    // Freeze and Unfreeze (ATM-890)
-    freezeTab: (id: string, frozen: boolean) => tabs.freeze(id, frozen),
+    // Freeze and Unfreeze (ATM-890), with Settings ▸ Features ▸ Frozen tabs on (ATM-1153): read when the menu opens
+    get freezeTab() {
+      return featureOn(customization.value, 'frozen_tabs')
+        ? (id: string, frozen: boolean) => tabs.freeze(id, frozen)
+        : undefined;
+    },
     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
     // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
     workspaceItems: (id) =>

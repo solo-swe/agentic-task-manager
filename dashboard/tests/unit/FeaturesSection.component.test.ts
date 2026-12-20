@@ -46,7 +46,7 @@ describe('FeaturesSection', () => {
     const { container } = render(FeaturesSection);
     expect(container.querySelector('#features-always')).toHaveTextContent('Kanban');
     const groups = [...container.querySelectorAll('.feature-group-title')].map((h) => h.textContent);
-    expect(groups).toEqual(['Tasks', 'Code reviews', 'Inbox', 'Timeline', 'Analysis', 'Projects']);
+    expect(groups).toEqual(['Tasks', 'Code reviews', 'Inbox', 'Timeline', 'Analysis', 'Projects', 'Tabs']);
     const boxes = [...container.querySelectorAll<HTMLInputElement>('input[role=switch]')];
     expect(boxes.every((b) => !b.checked)).toBe(true);
     // Tasks has no group switch: what it has always on is its own; Code reviews has Review's (ATM-1119)
@@ -55,6 +55,17 @@ describe('FeaturesSection', () => {
     expect(container.querySelector('#features-always')).not.toHaveTextContent('Review');
     expect(box(container, 'inbox')).toHaveAccessibleName('Inbox');
     expect(box(container, 'live_reviews').closest('label')).toHaveTextContent('before it is committed');
+  });
+
+  it('Frozen tabs, off for a new user, under Tabs; turned on, kept (ATM-1153)', async () => {
+    const { container } = render(FeaturesSection);
+    expect(box(container, 'frozen_tabs').closest('#features-app-tabs')).not.toBeNull();
+    expect(box(container, 'frozen_tabs').closest('label')).toHaveTextContent('opens in a new tab');
+    expect(box(container, 'frozen_tabs').checked).toBe(false);
+    await fireEvent.click(box(container, 'frozen_tabs'));
+    await settle();
+    expect(featureOn(customization.value, 'frozen_tabs')).toBe(true);
+    expect(switchOn(api.saved.at(-1) as Customization, 'frozen_tabs')).toBe(true);
   });
 
   // ATM-1119: the review mode new projects start with, under Review's switch

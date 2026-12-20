@@ -125,6 +125,7 @@ const FEATURES = [
   'forecasts',
   'activity',
   'workspaces',
+  'frozen_tabs',
 ];
 
 /** Every feature on, as atm keeps them; a customization kept without any reads as this */

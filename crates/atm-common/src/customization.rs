@@ -116,8 +116,9 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
 /// `live_reviews` and the features after `analysis`; the dashboard shows a feature when it and its group's switch are
 /// on. What is always on (a project's Kanban, All Projects' Overview) has no switch, and neither does a tab that is
 /// only a tab (Task List, Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature
-/// no longer here reads without it ([`features_from`]).
-pub const FEATURES: [&str; 12] = [
+/// no longer here reads without it ([`features_from`]). `frozen_tabs` (ATM-1153): the app's frozen tabs, off unless
+/// turned on.
+pub const FEATURES: [&str; 13] = [
     "sprints",
     "releases",
     "components",
@@ -130,6 +131,7 @@ pub const FEATURES: [&str; 12] = [
     "forecasts",
     "activity",
     "workspaces",
+    "frozen_tabs",
 ];
 
 /// A feature, and whether its switch is on.

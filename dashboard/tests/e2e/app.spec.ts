@@ -1,7 +1,18 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
 import { fileURLToPath } from 'node:url';
-import { addressOf, atmSummaryOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
+import {
+  addressOf,
+  ALL_FEATURES,
+  atmSummaryOf,
+  EVERYTHING,
+  expect,
+  loadFixture,
+  openSettings,
+  openView,
+  projectDocument,
+  test,
+} from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
 test.describe('the dashboard in the atm app', () => {
@@ -502,6 +513,65 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
     await tabs.nth(1).click();
     await expect.poll(() => addressOf(page)).toBe(overview);
+  });
+
+  // ATM-1153: Frozen tabs off (Settings ▸ Features): an open tab is live, even one frozen before: no snowflake, no
+  // Freeze, its links in place. The Projects rows keep their project's tabs as before: not a frozen tab's rule
+  test('Frozen tabs off: no snowflake or Freeze, a tab frozen before follows its links in place; a project row still keeps its tabs @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer.use(data);
+    const id = tasksServer.projectId;
+    const board = `/projects/${id}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board], active: 0 };
+    // The board tab was frozen before Frozen tabs was off (beside what asApp keeps there)
+    await page.addInitScript(
+      ([key, address]) => {
+        const kept = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+        localStorage.setItem(key, JSON.stringify({ ...kept, frozenTabs: [address] }));
+      },
+      [PREFS_KEY, board],
+    );
+    await tasksServer.customize({ ...EVERYTHING, features: ALL_FEATURES.filter((f) => f.feature !== 'frozen_tabs') });
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const open = page.locator('#app-sidebar-open [role="tab"]');
+    await expect(open).toHaveCount(1);
+    const row = page.locator('#app-sidebar-open .app-sidebar-tab').first();
+    await row.hover();
+    await expect(row.locator('.app-sidebar-tab-pin')).toBeVisible();
+    await expect(row.locator('.app-sidebar-tab-freeze')).toHaveCount(0);
+    await open.nth(0).click({ button: 'right' });
+    const menu = page.locator('#app-context-menu');
+    await expect(menu.locator('[data-item="pin"]')).toBeVisible();
+    await expect(menu.locator('[data-item="freeze"], [data-item="unfreeze"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // The open tab, frozen before: a card's review link goes in the same tab
+    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
+    await expect(open).toHaveCount(1);
+    // The project's row: its own pages in place, a task's page in a new tab, the row staying at its board
+    const projectRow = page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${id}"]`);
+    await projectRow.locator('[role="tab"]').click();
+    await page.locator('#tab-list').click();
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/list`));
+    await page.locator('#tab-kanban').click();
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(open).toHaveCount(1);
+    await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
+    await expect.poll(() => addressOf(page)).toMatch(/\/tasks\/T-001/);
+    await expect(open).toHaveCount(2);
+    await expect(projectRow).toHaveAttribute('data-address', new RegExp(`^${board}`));
   });
 
   // ATM-894: the filters and the search are the tab's, in its address: two tabs of one project never share them

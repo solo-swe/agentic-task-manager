@@ -93,13 +93,15 @@
   // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
   if (inApp)
     useElsewhere((address, from) => {
-      // A Projects row (ATM-904) keeps its project's tabs: a step out of them opens a new tab
+      // A Projects row (ATM-904) keeps its project's tabs: a step out of them opens a new tab. Its own rule, not a
+      // frozen tab's: Frozen tabs off (ATM-1153) changes nothing here
       if (appTabs.current?.home !== undefined) {
         if (!leavesRow(from, address)) return false;
         tabs.open(address);
         return true;
       }
-      // Only the page decides (lib/frozen.ts, CR-269)
+      // Only the page decides (lib/frozen.ts, CR-269); with Frozen tabs off (ATM-1153), every tab is live
+      if (!featureOn(customization.value, 'frozen_tabs')) return false;
       if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
       tabs.open(address);
       return true;

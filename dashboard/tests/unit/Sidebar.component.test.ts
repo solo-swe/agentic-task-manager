@@ -148,6 +148,22 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(rows(container, 'open')).toContain('ALP - Inbox');
   });
 
+  it('Frozen tabs off (a new user’s, ATM-1153): no snowflake, even on a tab frozen before; on, the snowflake freezes', async () => {
+    appTabs.freeze(appTabs.tabs.find((t) => t.address === '/projects/a/inbox')!.id, true);
+    customization.value = defaultCustomization();
+    const { container } = render(Sidebar);
+    expect(container.querySelector('.app-sidebar-tab-freeze')).toBeNull();
+    customization.value = withFeature(defaultCustomization(), 'frozen_tabs', true);
+    flushSync();
+    // The tab frozen before is still frozen: turned back on, it shows so
+    const snowflake = (address: string) =>
+      row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-freeze')!;
+    expect(snowflake('/projects/a/inbox')).toHaveClass('on');
+    await fireEvent.click(snowflake('/projects/b/kanban'));
+    expect(appTabs.tabs.find((t) => t.address === '/projects/b/kanban')!.frozen).toBe(true);
+    customization.value = defaultCustomization();
+  });
+
   it('pinned tabs are a section of their own, first; dragged rows move within a section and between them', async () => {
     appTabs.place(appTabs.tabs[3].id, true);
     const { container } = render(Sidebar);
