@@ -1,0 +1,1394 @@
+diff --git a/dashboard/src/lib/reviews/ChainBox.svelte b/dashboard/src/lib/reviews/ChainBox.svelte
+index 4f58ab19..e6a4e1fa 100644
+--- a/dashboard/src/lib/reviews/ChainBox.svelte
++++ b/dashboard/src/lib/reviews/ChainBox.svelte
+@@ -7,6 +7,8 @@
+   import { untrack } from 'svelte';
+   import { focusOnShow } from './focus';
+   import { commentEdits, documentLinks, fileTexts, taskLinks } from './links';
++  import { threadGist } from './page';
++  import type { ThreadFolds } from './thread-folds.svelte';
+   import type { Chain, ReviewComment } from './types';
+   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
+   import { seenInView, unseenMarks } from './unseen';
+@@ -26,10 +28,16 @@
+     onresolve,
+     onwhere,
+     onselect,
++    folds,
++    you = '',
+   }: {
+     chain: Chain;
+     detailed?: boolean;
+     selected?: boolean;
++    /** In the threads sidebar (ATM-1137): which threads are collapsed, the review's; its header opens or collapses it */
++    folds?: ThreadFolds;
++    /** The reader, for whether the thread waits on them */
++    you?: string;
+     onreply?: (to: string, body: string) => void;
+     onresolve?: (comment: string, resolved: boolean) => void;
+     onwhere?: () => void;
+@@ -133,7 +141,10 @@
+   const resolved = $derived(chain.comments.length > 0 && chain.comments.every((c) => c.resolved === true));
+   /** A resolved chain opened to read it */
+   let opened = $state(false);
+-  const folded = $derived(resolved && !opened);
++  /** In the sidebar, as its folds say; under its lines, a resolved one until opened */
++  const folded = $derived(folds ? folds.collapsed(chain) : resolved && !opened);
++  /** Who began it, when, its first line, its replies and whether it waits on you: its header in the sidebar */
++  const gist = $derived(folds ? threadGist(chain, you) : null);
+   const first = $derived(chain.comments[0]);
+ 
+   const when = (at: string) => {
+@@ -302,7 +313,14 @@
+     {#if onwhere}<button class="chain-link chain-where-link" onclick={onwhere}>{where}</button>{:else}<span
+         >{where}</span
+       >{/if}
+-    {#if resolved}
++    {#if folds && resolved}
++      <span class="chain-folded-note"><Icon name="circle-check" size={13} /> Resolved</span>
++      {#if folded && onresolve && first}
++        <button class="chain-button" onclick={() => onresolve?.(first.id, false)}
++          ><Icon name="rotate-ccw" size={13} /> Reopen</button
++        >
++      {/if}
++    {:else if resolved}
+       <span class="chain-folded-note"
+         ><Icon name="circle-check" size={13} /> Resolved{folded && first ? ` · ${first.author}` : ''}</span
+       >
+@@ -316,6 +334,35 @@
+       >
+     {/if}
+   </header>
++  {#if folds && gist}
++    <!-- Its header in the sidebar (ATM-1137, ATM-984): who, when, the first line; a click or Enter or Space on it opens
++         or collapses the thread, and moves nothing else. Links and buttons are outside it, so they never toggle -->
++    <div
++      class="chain-gist"
++      class:folded
++      role="button"
++      tabindex="0"
++      aria-expanded={!folded}
++      title={folded ? 'Show the thread' : 'Collapse the thread'}
++      onclick={() => folds.toggle(chain)}
++      onkeydown={(e) => {
++        if (e.key !== 'Enter' && e.key !== ' ') return;
++        e.preventDefault();
++        folds.toggle(chain);
++      }}
++    >
++      <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
++      <strong class="chain-gist-author">{gist.author}</strong>
++      <time class="chain-time" datetime={gist.at}>{when(gist.at)}</time>
++      {#if folded}<span class="chain-gist-line">{gist.firstLine}</span>{/if}
++      {#if folded && gist.replies}<span class="chain-gist-replies"
++          >{gist.replies} {gist.replies === 1 ? 'reply' : 'replies'}</span
++        >{/if}
++      {#if gist.waitsOnYou}<span class="chain-gist-waits" title="Open, and its latest comment isn’t yours"
++          >Waits on you</span
++        >{/if}
++    </div>
++  {/if}
+   {#if !folded}
+     {#if detailed && a.quote}<blockquote class="chain-quote">{a.quote}</blockquote>{/if}
+     <ul class="chain-comments">
+@@ -387,6 +434,51 @@
+     gap: var(--space-2);
+     color: var(--green);
+   }
++  /* Its header in the sidebar (ATM-1137): one line, the first line cut short, the whole of it a toggle */
++  .chain-gist {
++    display: flex;
++    flex-wrap: wrap;
++    align-items: center;
++    gap: var(--space-3);
++    min-width: 0;
++    margin: var(--space-2) calc(-1 * var(--space-3)) 0;
++    padding: var(--space-2) var(--space-3);
++    border-radius: var(--radius-sm);
++    color: var(--text-muted);
++    font-size: var(--text-sm);
++    cursor: pointer;
++  }
++  .chain-gist:hover,
++  .chain-gist:focus-visible {
++    background: var(--surface2);
++  }
++  .chain-gist-author {
++    color: var(--text);
++    white-space: nowrap;
++  }
++  /* A row of its own under who and when, so a narrow sidebar still shows what it says */
++  .chain-gist-line {
++    order: 1;
++    flex: 1 0 100%;
++    min-width: 0;
++    padding-left: var(--space-6);
++    overflow: hidden;
++    color: var(--text);
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  .chain-gist-replies {
++    white-space: nowrap;
++  }
++  .chain-gist-waits {
++    padding: 0 var(--space-3);
++    border-radius: var(--radius-pill);
++    background: color-mix(in srgb, var(--purple) 12%, transparent);
++    color: var(--purple);
++    font-size: var(--text-xs);
++    font-weight: 600;
++    white-space: nowrap;
++  }
+   .chain-toggle {
+     margin-left: auto;
+   }
+diff --git a/dashboard/src/lib/reviews/DiffView.svelte b/dashboard/src/lib/reviews/DiffView.svelte
+index 7d9206ef..2b35a418 100644
+--- a/dashboard/src/lib/reviews/DiffView.svelte
++++ b/dashboard/src/lib/reviews/DiffView.svelte
+@@ -9,6 +9,7 @@
+   import { draftActions } from './drafts';
+   import { focusOnShow, focusWhenPlaced } from './focus';
+   import RenderedSide from './RenderedSide.svelte';
++  import ThreadMark from './ThreadMark.svelte';
+   import {
+     changeStarts,
+     changedLines,
+@@ -67,7 +68,14 @@
+     onnextfile,
+     onprevfile,
+     annotate,
++    onthread,
++    you = '',
+   }: {
++    /** Where the threads are read elsewhere (the review page's sidebar, ATM-1137): each shows here as its mark, which
++     * opens it there; without it, each thread's box is in place */
++    onthread?: (chain: Chain) => void;
++    /** The reader, for whether a thread waits on them */
++    you?: string;
+     /** Annotations on (ATM-1133): what is behind the new side's lines, shown on the line under the pointer */
+     annotate?: FileAnnotator;
+     path: string;
+@@ -499,13 +507,27 @@
+ <svelte:window {onkeydown} onmouseup={() => (dragging = false)} />
+ 
+ {#snippet chainBox(chain: Chain)}
+-  <ChainBox
+-    {chain}
+-    {onreply}
+-    {onresolve}
+-    selected={selectedId === chain.id}
+-    onselect={(on, keep) => select(chain.id, on, keep)}
+-  />
++  {#if onthread}
++    <!-- The review page's threads are in its sidebar (ATM-1137): here, only each one's mark -->
++    <ThreadMark
++      {chain}
++      {you}
++      selected={selectedId === chain.id}
++      onopen={() => {
++        kept = chain.id;
++        onthread(chain);
++      }}
++      onselect={(on) => select(chain.id, on, false)}
++    />
++  {:else}
++    <ChainBox
++      {chain}
++      {onreply}
++      {onresolve}
++      selected={selectedId === chain.id}
++      onselect={(on, keep) => select(chain.id, on, keep)}
++    />
++  {/if}
+ {/snippet}
+ 
+ {#snippet renderedComposer()}
+diff --git a/dashboard/src/lib/reviews/ReviewComments.svelte b/dashboard/src/lib/reviews/ReviewComments.svelte
+index 50c6f0e3..792147b7 100644
+--- a/dashboard/src/lib/reviews/ReviewComments.svelte
++++ b/dashboard/src/lib/reviews/ReviewComments.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import ChainBox from './ChainBox.svelte';
+   import { filterChains, type ChainFilter } from './page';
++  import type { ThreadFolds } from './thread-folds.svelte';
+   import type { PlacedChain } from './types';
+ 
+   // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
+@@ -13,9 +14,15 @@
+     onwhere,
+     onreply,
+     onresolve,
++    folds,
++    you = '',
+   }: {
+     /** The review's chains, the reader's drafts among them: those on its files are listed */
+     chains: PlacedChain[];
++    /** Which threads are collapsed (ATM-1137): the review's */
++    folds?: ThreadFolds;
++    /** The reader, for whether a thread waits on them */
++    you?: string;
+     /** Which are listed: the page's */
+     filter?: ChainFilter;
+     /** A chain's link to where it was made: its file's diff */
+@@ -45,7 +52,7 @@
+     </p>
+   {/if}
+   {#each listed as chain (chain.id)}
+-    <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} />
++    <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} {folds} {you} />
+   {/each}
+ </section>
+ 
+diff --git a/dashboard/src/lib/reviews/ReviewFile.svelte b/dashboard/src/lib/reviews/ReviewFile.svelte
+index 6836c838..bef6e08a 100644
+--- a/dashboard/src/lib/reviews/ReviewFile.svelte
++++ b/dashboard/src/lib/reviews/ReviewFile.svelte
+@@ -52,6 +52,7 @@
+   import { submoduleCommitUrl } from '../repo';
+   import Icon from '../ui/Icon.svelte';
+   import ChainBox from './ChainBox.svelte';
++  import ThreadMark from './ThreadMark.svelte';
+   import ComposerActions from './ComposerActions.svelte';
+   import type { FileAnnotator } from './annotations';
+   import DiffView from './DiffView.svelte';
+@@ -92,9 +93,15 @@
+     onresolve,
+     onround,
+     annotate,
++    onthread,
++    you = '',
+   }: {
+     /** Annotations on (ATM-1133): what is behind its new side's lines, on the line under the pointer */
+     annotate?: FileAnnotator;
++    /** Where its threads are read (the page's sidebar, ATM-1137): each shows here as its mark, which opens it there */
++    onthread?: (chain: Chain) => void;
++    /** The reader, for whether a thread waits on them */
++    you?: string;
+     file: ViewFile;
+     chains: Chain[];
+     drifted: PlacedChain[];
+@@ -334,7 +341,11 @@
+             {/if}
+           </p>
+           {#each chains as chain (chain.id)}
+-            <ChainBox {chain} {onreply} {onresolve} />
++            {#if onthread}<ThreadMark {chain} {you} onopen={() => onthread(chain)} />{:else}<ChainBox
++                {chain}
++                {onreply}
++                {onresolve}
++              />{/if}
+           {/each}
+           {#if writing}
+             <form
+@@ -401,6 +412,8 @@
+           {onresolve}
+           {onviewed}
+           {annotate}
++          {onthread}
++          {you}
+         />
+       {:else}
+         <div class="review-file-later" style:height="{estimate}px"></div>
+diff --git a/dashboard/src/lib/reviews/ReviewOverview.svelte b/dashboard/src/lib/reviews/ReviewOverview.svelte
+index acad7607..e9e6290e 100644
+--- a/dashboard/src/lib/reviews/ReviewOverview.svelte
++++ b/dashboard/src/lib/reviews/ReviewOverview.svelte
+@@ -12,6 +12,7 @@
+   import ChainFilterToggle from './ChainFilterToggle.svelte';
+   import { filterChains, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
+   import RoundNoteCard from './RoundNoteCard.svelte';
++  import type { ThreadFolds } from './thread-folds.svelte';
+   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
+   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
+   import './review-buttons.css';
+@@ -38,8 +39,11 @@
+     onreply,
+     onresolve,
+     after,
++    folds,
+   }: {
+     page: ReviewPageData;
++    /** Which threads are collapsed (ATM-1137): the review's */
++    folds?: ThreadFolds;
+     /** The review's chains, the reader's drafts among them */
+     chains: PlacedChain[];
+     /** The round shown's files, and the lines they add and remove */
+@@ -161,10 +165,37 @@
+   <div class="review-overview-body">
+     <div class="review-conversation-heading" id="review-threads-heading">
+       <h2 class="review-card-title" id="review-conversation-title">Conversation</h2>
++      {#if folds}
++        <!-- Every thread listed collapsed, or expanded (ATM-1137) -->
++        <span class="review-fold-all">
++          <button
++            class="review-button"
++            id="review-threads-collapse"
++            aria-label="Collapse all threads"
++            title="Collapse all threads"
++            onclick={() => folds.setAll(filterChains(chains, filter), true)}
++            ><Icon name="chevrons-down-up" size={14} /></button
++          >
++          <button
++            class="review-button"
++            id="review-threads-expand"
++            aria-label="Expand all threads"
++            title="Expand all threads"
++            onclick={() => folds.setAll(filterChains(chains, filter), false)}
++            ><Icon name="chevrons-up-down" size={14} /></button
++          >
++        </span>
++      {/if}
+       <ChainFilterToggle {chains} bind:filter />
+     </div>
+     <section class="review-conversation" id="review-conversation" aria-labelledby="review-conversation-title">
+-      {#each shownOnTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
++      {#each shownOnTheReview as chain (chain.id)}<ChainBox
++          {chain}
++          {onreply}
++          {onresolve}
++          {folds}
++          you={page.you}
++        />{/each}
+       {#if !shownOnTheReview.length && !composing}
+         <p class="review-empty">
+           {!onTheReview.length
+@@ -268,6 +299,20 @@
+     padding: var(--space-3) var(--space-6);
+     background: var(--bg);
+   }
++  .review-fold-all {
++    display: inline-flex;
++    gap: var(--space-1);
++    margin-right: auto;
++  }
++  .review-fold-all .review-button {
++    padding: var(--space-2);
++    border-color: transparent;
++    background: none;
++    color: var(--text-muted);
++  }
++  .review-fold-all .review-button:hover {
++    color: var(--text);
++  }
+   .review-summary.folded {
+     padding-block: var(--space-4);
+   }
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 2e1c9680..3cc548c6 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -41,7 +41,8 @@
+     type ChainFilter,
+     type FileScope,
+   } from './page';
+-  import type { LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
++  import { foldsFor } from './thread-folds.svelte';
++  import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
+ 
+   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
+   // rows at a fixed height (the title, whose turn it is and the decisions; then the files toggle, the round menu, the
+@@ -294,15 +295,24 @@
+     untrack(() => void showComment(id));
+   });
+   async function showComment(id: string) {
++    // Its thread opened in the sidebar (ATM-1137), and its mark in the document, when on a file, scrolled to
++    const has = (list: Chain['comments']): boolean => list.some((c) => c.id === id || has(c.replies));
++    const thread = allChains.find((c) => has(c.comments));
++    if (thread) threadFolds.open(thread);
+     for (let i = 0; i < 120; i++) {
+       const el = document.querySelector<HTMLElement>(`#review-page [data-comment="${CSS.escape(id)}"]`);
+-      if (el) {
++      const mark = thread?.anchor.path
++        ? document.querySelector<HTMLElement>(`#review-page .thread-mark[data-chain="${CSS.escape(thread.id)}"]`)
++        : null;
++      if (el && (mark || !thread?.anchor.path)) {
+         commentShown = id;
+         if (pinned) release();
+         for (const old of document.querySelectorAll('.review-comment-in-view'))
+           old.classList.remove('review-comment-in-view');
+         el.classList.add('review-comment-in-view');
+-        el.scrollIntoView({ block: 'center' });
++        el.scrollIntoView({ block: 'nearest' });
++        mark?.classList.add('review-comment-in-view');
++        mark?.scrollIntoView({ block: 'center' });
+         return;
+       }
+       await new Promise((r) => requestAnimationFrame(r));
+@@ -497,10 +507,11 @@
+   // or the top of the list; a file not made yet is made first, and its first (or last) one gone to
+   const TARGETS = {
+     change: { marks: '[data-change]', pending: '.review-file-card[data-pending]', inside: '[data-change]' },
++    // A thread's mark in the document (ATM-1137): the thread is in the sidebar
+     comment: {
+-      marks: '.review-file-card .chain',
++      marks: '.review-file-card .thread-mark',
+       pending: '.review-file-card[data-pending][data-comments]',
+-      inside: '.chain',
++      inside: '.thread-mark',
+     },
+   } as const;
+   let at: Element | null = null;
+@@ -540,6 +551,9 @@
+     at = to;
+     chosen = null;
+     findTop();
++    // The next or previous thread (§5): opened in the sidebar too, both sides together
++    const thread = kind === 'comment' ? allChains.find((c) => c.id === (to as HTMLElement).dataset.chain) : null;
++    if (thread) void openThread(thread, false);
+   }
+ 
+   // Find in the diffs (ATM-794): ⌘F (Ctrl+F) on the Diffs tab. The files drawn are searched as they read (lib/find.ts),
+@@ -722,6 +736,19 @@
+     threadsOpen = true;
+     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
+   }
++  /** Which threads the sidebar shows collapsed (ATM-1137): this review's, kept while the page stays open */
++  const threadFolds = $derived(foldsFor(review.reference));
++  /** A thread's mark in the document clicked (§5): the sidebar opened, the thread listed, opened and scrolled to */
++  async function openThread(chain: Chain, focus = true) {
++    threadsOpen = true;
++    if (filter === 'open' && !isOpen(chain)) filter = 'all';
++    threadFolds.open(chain);
++    await tick();
++    const box = document.querySelector<HTMLElement>(`#review-threads .chain[data-chain="${CSS.escape(chain.id)}"]`);
++    box?.scrollIntoView({ block: 'nearest' });
++    // Clicked, the focus goes to it; gone to by a key, it stays in the document, for the next key
++    if (focus) box?.querySelector<HTMLElement>('.chain-gist')?.focus({ preventScroll: true });
++  }
+   /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
+   const freshComments = $derived(unseen.general + unseen.onFiles);
+ </script>
+@@ -1044,6 +1071,8 @@
+             {onreply}
+             {onresolve}
+             onround={(round) => onround(round, null)}
++            onthread={(chain) => void openThread(chain)}
++            you={page.you}
+           />
+         {/each}
+       </div>
+@@ -1086,9 +1115,18 @@
+         {ondrafts}
+         {onreply}
+         {onresolve}
++        folds={threadFolds}
+       >
+         {#snippet after()}
+-          <ReviewComments chains={allChains} {filter} onwhere={showWhere} {onreply} {onresolve} />
++          <ReviewComments
++            chains={allChains}
++            {filter}
++            onwhere={showWhere}
++            {onreply}
++            {onresolve}
++            folds={threadFolds}
++            you={page.you}
++          />
+         {/snippet}
+       </ReviewOverview>
+     </aside>
+diff --git a/dashboard/src/lib/reviews/ThreadMark.svelte b/dashboard/src/lib/reviews/ThreadMark.svelte
+new file mode 100644
+index 00000000..d0ea9f25
+--- /dev/null
++++ b/dashboard/src/lib/reviews/ThreadMark.svelte
+@@ -0,0 +1,105 @@
++<script lang="ts">
++  import Icon from '../ui/Icon.svelte';
++  import { isResolved, threadGist } from './page';
++  import type { Chain } from './types';
++
++  // A thread's mark in the document (docs/review-page-design.md §5, ATM-1137): the thread itself is read and answered
++  // in the threads sidebar, so the document shows only this, after the thread's last line: how many comments it has,
++  // whether it is resolved or waits on you. Clicking it opens the thread in the sidebar (`onopen`); hovering or
++  // focusing it marks its lines (`onselect`), as the thread's box did
++  let {
++    chain,
++    you = '',
++    selected = false,
++    onopen,
++    onselect,
++  }: {
++    chain: Chain;
++    /** The reader, for whether the thread waits on them */
++    you?: string;
++    selected?: boolean;
++    onopen: () => void;
++    /** Selected (true) while hovered or focused; let go (false) */
++    onselect?: (selected: boolean) => void;
++  } = $props();
++
++  const gist = $derived(threadGist(chain, you));
++  const resolved = $derived(isResolved(chain));
++  const count = $derived(gist ? gist.replies + 1 : 0);
++</script>
++
++{#if gist}
++  <div class="thread-mark-row">
++    <button
++      class="thread-mark"
++      class:resolved
++      class:waits={gist.waitsOnYou}
++      class:selected
++      data-chain={chain.id}
++      data-resolved={resolved ? '' : undefined}
++      aria-label="{resolved ? 'Resolved thread' : 'Thread'} by {gist.author}, {count} {count === 1
++        ? 'comment'
++        : 'comments'}{gist.waitsOnYou ? ', waits on you' : ''}: open it in the threads"
++      title="{gist.author}: {gist.firstLine}"
++      onclick={onopen}
++      onmouseenter={() => onselect?.(true)}
++      onmouseleave={() => onselect?.(false)}
++      onfocus={() => onselect?.(true)}
++      onblur={() => onselect?.(false)}
++    >
++      <Icon name={resolved ? 'circle-check' : 'message-square'} size={12} />
++      <span class="thread-mark-count">{count}</span>
++      <span class="thread-mark-author">{gist.author}</span>
++      {#if gist.waitsOnYou}<span class="thread-mark-waits">Waits on you</span>{/if}
++    </button>
++  </div>
++{/if}
++
++<style>
++  .thread-mark-row {
++    padding: var(--space-1) var(--space-6) var(--space-1) var(--space-10);
++    font-family: var(--font-sans);
++    white-space: normal;
++  }
++  .thread-mark {
++    display: inline-flex;
++    align-items: center;
++    gap: var(--space-2);
++    max-width: 100%;
++    padding: var(--space-1) var(--space-4);
++    border: 1px solid var(--border);
++    border-left: 3px solid var(--accent);
++    border-radius: var(--radius-pill);
++    background: var(--surface);
++    color: var(--text-muted);
++    font: inherit;
++    font-size: var(--text-xs);
++    cursor: pointer;
++  }
++  .thread-mark:hover,
++  .thread-mark:focus-visible,
++  .thread-mark.selected {
++    border-color: var(--accent);
++    color: var(--text);
++  }
++  .thread-mark.resolved {
++    border-left-color: var(--green);
++  }
++  .thread-mark.waits {
++    border-left-color: var(--purple);
++  }
++  .thread-mark-count {
++    color: var(--text);
++    font-weight: 600;
++  }
++  .thread-mark-author {
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  .thread-mark-waits {
++    color: var(--purple);
++    font-weight: 600;
++    white-space: nowrap;
++  }
++</style>
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index 62154495..4b52dfaa 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -8,6 +8,7 @@ import {
+   type PlacedChain,
+   type ReviewEntry,
+   type ReviewHeader,
++  type ReviewComment,
+   type ReviewLines,
+   type ReviewPageData,
+   type ViewFile,
+@@ -326,6 +327,39 @@ export function isOpen(chain: Chain): boolean {
+   return chain.comments.some((c) => c.resolved === false);
+ }
+ 
++/** A thread at a glance, as the threads sidebar shows it collapsed (docs/review-page-design.md §5, ATM-1137) */
++export interface ThreadGist {
++  /** Who began it */
++  author: string;
++  /** When it was begun */
++  at: string;
++  /** Its first comment's first line, its Markdown taken off */
++  firstLine: string;
++  /** Every comment after the first, replies to replies too */
++  replies: number;
++  /** Open, and its latest comment someone else's: an answer of yours is due */
++  waitsOnYou: boolean;
++}
++
++/** Thread `chain`'s gist for reader `you`; none for a chain with no comment */
++export function threadGist(chain: Chain, you: string): ThreadGist | null {
++  const first = chain.comments[0];
++  if (!first) return null;
++  const all = (list: ReviewComment[]): ReviewComment[] => list.flatMap((c) => [c, ...all(c.replies)]);
++  const sent = all(chain.comments).filter((c) => !c.draft);
++  const latest = sent.reduce<ReviewComment | null>(
++    (last, c) => (!last || Date.parse(c.at) >= Date.parse(last.at) ? c : last),
++    null,
++  );
++  return {
++    author: first.author,
++    at: first.at,
++    firstLine: noteFirstLine(first.body),
++    replies: all(chain.comments).length - 1,
++    waitsOnYou: isOpen(chain) && !!latest && latest.author !== you,
++  };
++}
++
+ /** Whether a chain is resolved: a box ticked, and none left open (a chain of pokes is neither) */
+ export function isResolved(chain: Chain): boolean {
+   return chain.comments.some((c) => c.resolved === true) && !isOpen(chain);
+diff --git a/dashboard/src/lib/reviews/thread-folds.svelte.ts b/dashboard/src/lib/reviews/thread-folds.svelte.ts
+new file mode 100644
+index 00000000..3a1e88a9
+--- /dev/null
++++ b/dashboard/src/lib/reviews/thread-folds.svelte.ts
+@@ -0,0 +1,47 @@
++// Which of a review's threads the sidebar shows collapsed (docs/review-page-design.md §5, ATM-1137, ATM-984): a thread
++// the reader opened or collapsed stays so; one they haven't touched starts collapsed when resolved and open otherwise.
++// Kept per review while the page stays open (until it is loaded again), so going to another review and back keeps them.
++import { SvelteMap } from 'svelte/reactivity';
++import { isResolved } from './page';
++import type { Chain } from './types';
++
++/** A review's threads, each collapsed or open as the reader left it */
++export class ThreadFolds {
++  /** The threads the reader collapsed (true) or opened (false); one not listed follows whether it is resolved */
++  readonly #chosen = new SvelteMap<string, boolean>();
++
++  /** Whether `chain` is shown collapsed */
++  collapsed(chain: Chain): boolean {
++    return this.#chosen.get(chain.id) ?? isResolved(chain);
++  }
++
++  /** `chain` collapsed if it was open, opened if it was collapsed */
++  toggle(chain: Chain): void {
++    this.#chosen.set(chain.id, !this.collapsed(chain));
++  }
++
++  /** `chain` opened, whatever it was (its mark in the document clicked) */
++  open(chain: Chain): void {
++    this.#chosen.set(chain.id, false);
++  }
++
++  /** Every one of `chains` collapsed (`collapsed`) or opened */
++  setAll(chains: readonly Chain[], collapsed: boolean): void {
++    for (const chain of chains) this.#chosen.set(chain.id, collapsed);
++  }
++}
++
++/** Each review's folds, by its reference, for as long as the page is open: a cache, not state (it is filled from a
++ * `$derived`, where a reactive map's write would be refused); each review's folds are reactive themselves */
++// eslint-disable-next-line svelte/prefer-svelte-reactivity
++const byReview = new Map<string, ThreadFolds>();
++
++/** Review `reference`'s folds: the same ones each time it is asked for while the page is open */
++export function foldsFor(reference: string): ThreadFolds {
++  let folds = byReview.get(reference);
++  if (!folds) {
++    folds = new ThreadFolds();
++    byReview.set(reference, folds);
++  }
++  return folds;
++}
+diff --git a/dashboard/tests/e2e/review-page.spec.ts b/dashboard/tests/e2e/review-page.spec.ts
+index 097402c5..b747c4b2 100644
+--- a/dashboard/tests/e2e/review-page.spec.ts
++++ b/dashboard/tests/e2e/review-page.spec.ts
+@@ -54,8 +54,6 @@ async function place(page: Page) {
+ const MOVES: Record<string, string> = {
+   'another person’s comment on the same file':
+     'ATM-981: others’ updates are applied at once, not held behind the toast: the new thread is drawn in the diff',
+-  'a reply on the open thread': 'ATM-981: a reply above the reader is inserted at once and pushes line 60 down',
+-  'a comment resolved by someone else': 'ATM-981: a thread resolved elsewhere folds at once and moves line 60',
+   'the feed dropping': 'ATM-981: the problem line is put above the diff and pushes it down',
+ };
+ 
+@@ -158,7 +156,8 @@ test.describe('a change shown from atm’s answer (ATM-982)', () => {
+       },
+     });
+     const reads = () => tasksServer.reviewRequests.filter((r) => r.startsWith(fake.reference)).length;
+-    const chain = page.locator('.diff-view [data-chain="t1"]');
++    // In the threads (ATM-1137)
++    const chain = page.locator('#review-threads [data-chain="t1"]');
+     await chain.getByRole('button', { name: 'Reply' }).click();
+     const before = reads();
+     expect(before, 'the page was read once').toBeGreaterThan(0);
+@@ -327,9 +326,14 @@ test.describe('your own actions (§3.4)', () => {
+   test('a Resolve shows at once, and a slow answer confirms it later', async ({ page, tasksServer }) => {
+     const fake = new ReviewFake(page, tasksServer);
+     await fake.open('?file=src/app.rs');
+-    const chain = diffOf(page, 'src/app.rs').locator('[data-chain="t1"]');
++    // In the threads (ATM-1137); its mark in the diff follows
++    const chain = page.locator('#review-threads [data-chain="t1"]');
+     const release = fake.holdWrites();
+     await chain.getByRole('button', { name: /Resolve/ }).click();
++    await expect(diffOf(page, 'src/app.rs').locator('.thread-mark[data-chain="t1"]')).toHaveAttribute(
++      'data-resolved',
++      '',
++    );
+     await expect(chain).toHaveAttribute('data-resolved', '');
+     release();
+     await expect
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 033b9777..0ea4a655 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -623,14 +623,17 @@ test.describe('the reviews tab', () => {
+       await openReviews(page, tasksServer, 'CR-2');
+       await page.locator('#review-comments').getByRole('button', { name: 'src/a.rs · Line 3' }).click();
+       await expect.poll(() => shown(page)).toBe(`${reviewPath(tasksServer, '/CR-2/diffs')}?file=src/a.rs&comment=c1`);
+-      await expect(page.locator('.review-comment-in-view')).toHaveAttribute('data-comment', 'c1');
++      // Marked in the threads, and its thread's mark in the diff (ATM-1137)
++      await expect(page.locator('#review-threads .review-comment-in-view')).toHaveAttribute('data-comment', 'c1');
++      await expect(page.locator('.thread-mark.review-comment-in-view')).toHaveAttribute('data-chain', 't1');
+       await page.goBack();
+       await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
+-      // A link from outside (as an atm:// link opens it): the review at the comment, marked
++      // A link from outside (as an atm:// link opens it): the review at the comment, marked, both in view
+       await page.goto(`${reviewPath(tasksServer, '/CR-2/diffs')}?file=src/a.rs&comment=c1`);
+-      const marked = page.locator('.review-comment-in-view');
++      const marked = page.locator('#review-threads .review-comment-in-view');
+       await expect(marked).toHaveAttribute('data-comment', 'c1');
+       await expect(marked).toBeInViewport();
++      await expect(page.locator('.thread-mark.review-comment-in-view')).toBeInViewport();
+     });
+ 
+     test('the list’s filter and search are in its address: kept over a reload, and Back goes to the one before', async ({
+@@ -1977,7 +1980,8 @@ test.describe('a review’s page', () => {
+     tasksServer.setReview('CR-2', reviewPage({ chains }));
+     await page.reload();
+     const a = card(page, 'src/a.rs');
+-    await expect(a.locator('[data-comment="c1"]')).toBeVisible();
++    // Its mark on src/a.rs (the chain itself in the threads, ATM-1137)
++    await expect(a.locator('.thread-mark[data-chain="t1"]')).toBeVisible();
+     const outdated = a.locator('.review-drifted.review-outdated[data-chain="t2"]');
+     await expect(outdated).toContainText("Commit abcdef0 changed a comment's line");
+     await expect(a.locator('.review-snippet[data-chain="t2"]')).toHaveText('gone');
+@@ -2179,8 +2183,8 @@ test.describe('the diff viewer on a review’s page', () => {
+     for (const marked of ['.diff-removed', '.diff-added', '.diff-changed'])
+       await expect(view.locator(`.diff-line${marked}`), marked).toHaveCount(0);
+     await expect(view.locator('.diff-code.both')).toHaveCount(0);
+-    // The chain on LINE 3 (new side) stays under its line, in the file
+-    await expect(view.locator('.diff-run + [data-chain="t1"], .diff-run ~ [data-chain="t1"]').first()).toBeVisible();
++    // The chain on LINE 3 (new side): its mark stays under its line, in the file
++    await expect(view.locator('.diff-run + .thread-mark-row [data-chain="t1"]').first()).toBeVisible();
+     await expect(view.locator('.diff-elsewhere [data-chain="t1"]')).toHaveCount(0);
+     await page.reload();
+     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'final');
+@@ -2213,7 +2217,9 @@ test.describe('the diff viewer on a review’s page', () => {
+     tasksServer.setReview('CR-2', replied);
+     await watchRedraws(page, paths);
+     await page.clock.runFor(10_000);
+-    await expect(diffOf(page, 'src/a.rs').locator('[data-chain="t1"]').getByText('Because.')).toBeVisible();
++    // In the threads (ATM-1137); its mark in the diff counts it
++    await expect(page.locator('#review-threads [data-chain="t1"]').getByText('Because.')).toBeVisible();
++    await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
+     for (const [p, seen] of Object.entries(await redraws(page)))
+       expect(seen, p).toEqual({ ...nothing, lines: seen.lines, fewest: seen.lines });
+   });
+@@ -2632,10 +2638,12 @@ test.describe('the diff viewer on a review’s page', () => {
+       await expect(view.locator('.diff-line').first()).toBeVisible();
+       await page.getByRole('button', { name: 'Rendered' }).click();
+       const newSide = view.locator('.diff-pane.diff-new');
+-      await expect(newSide.locator('[data-chain="t5"]')).toBeVisible();
++      // The chain's mark on the page; the chain itself in the threads (ATM-1137)
++      await expect(newSide.locator('.thread-mark[data-chain="t5"]')).toBeVisible();
++      const thread = page.locator('#review-threads [data-chain="t5"]');
+       // A reply half written on the chain, and a new comment half written on line 3, its cursor inside it
+-      await newSide.locator('[data-chain="t5"]').getByRole('button', { name: 'Reply' }).click();
+-      const reply = newSide.getByLabel('Reply to Ana');
++      await thread.getByRole('button', { name: 'Reply' }).click();
++      const reply = thread.getByLabel('Reply to Ana');
+       await reply.fill('Half a reply');
+       await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
+       await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
+@@ -2657,7 +2665,7 @@ test.describe('the diff viewer on a review’s page', () => {
+         }),
+       );
+       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+-      await expect(newSide.locator('[data-chain="t5"]')).toContainText('It closes the plan.');
++      await expect(thread).toContainText('It closes the plan.');
+       // Nothing moved under the reader (the tabs' "new" badges take no room); both boxes kept their text, the comment
+       // its focus and cursor
+       expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
+@@ -3375,16 +3383,17 @@ test.describe('the diff viewer on a review’s page', () => {
+       ],
+     });
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+-    // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new); the reply, in
+-    // view in its file's diff, is seen
+-    await expect(badge).toHaveText(/^[12] new$/);
+-    await expect(diffOf(page, 'src/a.rs').locator('[data-comment="c11"]')).toBeVisible();
+-    await expect(badge).toHaveText('1 new');
++    // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new): both in the
++    // threads (ATM-1137), closed, so neither is seen yet; the diff shows only the reply's thread's mark
++    await expect(badge).toHaveText('2 new');
++    await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
+     // Round 4 is the one shown: seen
+     await expect(page.locator('#review-new-round')).toHaveCount(0);
+-    // The threads opened: the comment on the review in view, it is seen, and the badge goes
++    // The threads opened: the comment on the review in view, it is seen; the reply, further down the threads, once
++    // scrolled to; then the badge goes
+     await page.locator('#review-threads-toggle').click();
+     await expect(page.locator('.review-conversation [data-comment="c12"]')).toBeVisible();
++    await page.locator('#review-threads [data-comment="c11"]').scrollIntoViewIfNeeded();
+     await expect(badge).toHaveCount(0);
+     await expect(page.locator('.review-conversation [data-comment="c13"] .chain-new')).toHaveCount(0);
+     await expect(page.locator('.review-new')).toHaveCount(0);
+@@ -3401,9 +3410,11 @@ test.describe('the diff viewer on a review’s page', () => {
+     const page_ = reviewPage();
+     await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
+     const view = diffOf(page, 'src/a.rs');
+-    // A reply to the chain on line 3, half written, then a comment on line 31, being written, its cursor inside it
+-    await view.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
+-    const reply = view.getByLabel('Reply to Ana');
++    const threads = page.locator('#review-threads');
++    // A reply to the chain on line 3 (in the threads, ATM-1137), half written, then a comment on line 31, being
++    // written, its cursor inside it
++    await threads.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
++    const reply = threads.getByLabel('Reply to Ana');
+     await reply.fill('Half a reply');
+     await view.locator('.diff-new').getByRole('button', { name: 'Line 31', exact: true }).first().click();
+     const box = page.locator('.diff-composer textarea');
+@@ -3427,7 +3438,7 @@ test.describe('the diff viewer on a review’s page', () => {
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+     await expect(view.locator('[data-chain="t8"]')).toBeVisible();
+     await expect(view.locator('[data-chain="t9"]')).toBeVisible();
+-    await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
++    await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+     await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
+     await expect(page.locator('.diff-composer textarea')).toBeFocused();
+     expect(
+@@ -3474,7 +3485,9 @@ test.describe('the diff viewer on a review’s page', () => {
+     };
+     tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+-    const box = view.locator('[data-chain="draft-d1"]');
++    // In the threads (ATM-1137); a mark on its line in the diff
++    await expect(view.locator('.thread-mark[data-chain="draft-d1"]')).toBeVisible();
++    const box = page.locator('#review-threads [data-chain="draft-d1"]');
+     await expect(box.locator('.chain-draft')).toHaveText('Draft');
+     await expect(page.locator('#review-pending')).toHaveText('1');
+     // With a draft, a new comment's box adds one more by default (⌘ Enter)
+@@ -3567,8 +3580,11 @@ test.describe('the diff viewer on a review’s page', () => {
+       .poll(() => tasksServer.reviewChanges.at(-1))
+       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
+     // Read again: d2 a comment now, d1 still a draft saying why, and the message kept
+-    await expect(view.locator('[data-chain="t9"]')).toContainText('Draft d2.');
+-    await expect(view.locator('[data-chain="draft-d1"] .chain-draft-refused')).toHaveText(`Not sent: ${refusal}`);
++    // In the threads (ATM-1137); each a mark in the diff
++    const threads = page.locator('#review-threads');
++    await expect(view.locator('.thread-mark[data-chain="t9"]')).toBeVisible();
++    await expect(threads.locator('[data-chain="t9"]')).toContainText('Draft d2.');
++    await expect(threads.locator('[data-chain="draft-d1"] .chain-draft-refused')).toHaveText(`Not sent: ${refusal}`);
+     await expect(page.locator('#review-pending')).toHaveText('1');
+     await expect(page.getByText(message)).toBeVisible();
+   });
+@@ -3690,6 +3706,8 @@ test.describe('the diff viewer on a review’s page', () => {
+         const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
+         await page.goto(address);
+         const view = diffOf(page, 'src/a.rs');
++        /** The threads sidebar, where a reply is written (ATM-1137) */
++        const threads = page.locator('#review-threads');
+         /** What the page asked atm for, each change's draft or body (the routes' bodies, the app commands' arguments) */
+         const asked = () =>
+           tasksServer.reviewChanges.map((c) => {
+@@ -3708,8 +3726,8 @@ test.describe('the diff viewer on a review’s page', () => {
+           );
+         // A reply to c1, half typed: its own draft
+         tasksServer.answerReviewChanges(201, { id: 'd6' });
+-        await view.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
+-        await view.getByLabel('Reply to Ana').fill('Half a reply');
++        await threads.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
++        await threads.getByLabel('Reply to Ana').fill('Half a reply');
+         await expect
+           .poll(asked)
+           .toContainEqual(expect.objectContaining({ reply_to: 'c1', body: 'Half a reply', unfinished: true }));
+@@ -3741,13 +3759,13 @@ test.describe('the diff viewer on a review’s page', () => {
+           await tasksServer.pushLink('/board');
+           await expect(page.locator('#review-page')).toHaveCount(0);
+           await tasksServer.chooseMenu({ kind: 'previous_tab' });
+-          await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
++          await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+           await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
+         }
+ 
+         // Opened again from nothing (a reload, a new window): each box opens again with its text, where it was
+         await page.goto(address);
+-        await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
++        await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+         await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
+         await expect(page.locator('.diff-composer')).toContainText('Line 2');
+         // Not shown as drafts, nor counted
+@@ -3755,7 +3773,7 @@ test.describe('the diff viewer on a review’s page', () => {
+         await expect(page.locator('#review-pending')).toHaveCount(0);
+ 
+         // Typed on: the same draft updated
+-        await view.getByLabel('Reply to Ana').fill('Half a reply, finished');
++        await threads.getByLabel('Reply to Ana').fill('Half a reply, finished');
+         await expect.poll(asked).toContainEqual(expect.objectContaining({ body: 'Half a reply, finished' }));
+         const update = tasksServer.reviewChanges.at(-1)!;
+         expect(layout ? update.method : `${update.method} ${update.path}`).toBe(
+@@ -3765,7 +3783,7 @@ test.describe('the diff viewer on a review’s page', () => {
+ 
+         // Sent at once: the reply goes, then its unfinished draft
+         tasksServer.answerReviewChanges(201, { comment: 'c9' });
+-        await view.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
++        await threads.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
+         const removed = (id: string) =>
+           tasksServer.reviewChanges.some((c) =>
+             layout
+@@ -3896,7 +3914,8 @@ test.describe('the diff viewer on a review’s page', () => {
+   // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
+   test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
+     await openDiffs(page, tasksServer);
+-    const inPlace = page.locator('.diff-view [data-chain="t1"]');
++    // In the threads sidebar (ATM-1137): the diff shows only its mark
++    const inPlace = page.locator('#review-threads [data-chain="t1"]');
+     let answer!: () => void;
+     tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
+     tasksServer.answerReviewChanges(409, { error: 'The review has ended.' });
+@@ -3908,12 +3927,14 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(page.getByText('The review has ended.')).toBeVisible();
+   });
+ 
+-  test('chains in place: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
++  test('chains in the threads: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openDiffs(page, tasksServer);
+-    const inPlace = page.locator('.diff-view [data-chain="t1"]');
++    // The thread in the sidebar (ATM-1137); in the diff, its mark
++    await expect(page.locator('.diff-view .thread-mark[data-chain="t1"]')).toBeVisible();
++    const inPlace = page.locator('#review-threads [data-chain="t1"]');
+     await expect(inPlace).toBeVisible();
+     await inPlace.getByRole('button', { name: 'Reply' }).click();
+     await inPlace.getByLabel('Reply to Ana').fill('Shouting, on purpose.');
+@@ -3933,10 +3954,10 @@ test.describe('the diff viewer on a review’s page', () => {
+         path: '/CR-2/comments/c1',
+         body: { resolved: true },
+       });
+-    // The review's own chain, resolved: a check above it, folded until shown
++    // The review's own chain, resolved: a check above it, collapsed until its header is clicked
+     const own = page.locator('.review-conversation [data-chain="t3"]');
+     await expect(own.locator('.chain-folded-note')).toContainText('Resolved');
+-    await own.getByRole('button', { name: 'Show' }).click();
++    await own.locator('.chain-gist').click();
+     await expect(own.locator('.chain-state.resolved')).toContainText('Resolved');
+     await page.getByRole('button', { name: 'Comment on the review' }).click();
+     await page.locator('#review-comment-body').fill('Overall, fine.');
+@@ -4057,7 +4078,8 @@ test.describe('the diff viewer on a review’s page', () => {
+     tasksServer.setReview('CR-2', reviewPage({ chains: [...(base.chains as object[]), elsewhere] }));
+     await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
+     await expect(diffOf(page, 'src/a.rs').locator('[data-chain="t1"]')).toBeVisible();
+-    const current = page.locator('.chain.review-current-change');
++    // Each thread's mark in the document (ATM-1137), and the thread opened in the sidebar with it
++    const current = page.locator('.thread-mark.review-current-change');
+     // src/a.rs's two (t1 in place, t2 on lines folded away, below the file), then README.md's
+     await page.locator('#review-next-comment').click();
+     await expect(current).toHaveAttribute('data-chain', 't1');
+@@ -4072,23 +4094,34 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(current).toHaveAttribute('data-chain', 't4');
+     await page.keyboard.press('Shift+C');
+     await expect(current).toHaveAttribute('data-chain', 't2');
++    await expect(page.locator('#review-threads [data-chain="t2"] .chain-gist')).toHaveAttribute(
++      'aria-expanded',
++      'true',
++    );
+   });
+ 
+-  test('a chain hovered or clicked marks its lines; it shows its lines only, not its file or text', async ({
++  // ATM-1137: the thread is read in the sidebar; in the document, its mark
++  test('a thread’s mark hovered marks its lines; clicked, it opens the thread in the threads and keeps them marked', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openDiffs(page, tasksServer);
+-    const chain = diffOf(page, 'src/a.rs').locator('[data-chain="t1"]');
+-    await expect(chain.locator('.chain-where')).toHaveText('Line 3');
+-    await expect(chain).not.toContainText('src/a.rs');
+-    await expect(chain.locator('.chain-quote')).toHaveCount(0);
+-    await chain.hover();
++    const mark = diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"]');
++    await expect(mark).toBeVisible();
++    await expect(diffOf(page, 'src/a.rs').locator('.chain')).toHaveCount(0);
++    await mark.hover();
+     await expect(diffOf(page, 'src/a.rs').locator('.diff-new .diff-line.commented')).toHaveCount(1);
+     await page.mouse.move(0, 0);
+     await expect(page.locator('.diff-line.commented')).toHaveCount(0);
+-    await chain.locator('.chain-body').click();
++    // The threads closed: the click opens them, at the thread, expanded
++    await page.locator('#review-threads-toggle').click();
++    await expect(page.locator('#review-threads')).toBeHidden();
++    await mark.click();
+     await page.mouse.move(0, 0);
++    const thread = page.locator('#review-threads [data-chain="t1"]');
++    await expect(thread).toBeInViewport();
++    await expect(thread.locator('.chain-gist')).toHaveAttribute('aria-expanded', 'true');
++    await expect(thread.locator('.chain-gist')).toBeFocused();
+     await expect(diffOf(page, 'src/a.rs').locator('.diff-new .diff-line.commented')).toHaveCount(1);
+   });
+ 
+diff --git a/dashboard/tests/unit/ChainBox.component.test.ts b/dashboard/tests/unit/ChainBox.component.test.ts
+index cd59ecff..e04cbcd6 100644
+--- a/dashboard/tests/unit/ChainBox.component.test.ts
++++ b/dashboard/tests/unit/ChainBox.component.test.ts
+@@ -1,6 +1,7 @@
+ import { fireEvent, render, screen, within } from '@testing-library/svelte';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import ChainBox from '../../src/lib/reviews/ChainBox.svelte';
++import { ThreadFolds } from '../../src/lib/reviews/thread-folds.svelte';
+ import type { Chain, ReviewComment } from '../../src/lib/reviews/types';
+ import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
+ 
+@@ -329,6 +330,63 @@ describe('ChainBox: selecting it', () => {
+   });
+ });
+ 
++describe('ChainBox: in the threads sidebar, collapsed and expanded by its header (ATM-1137, ATM-984)', () => {
++  const header = (container: HTMLElement) => container.querySelector('.chain-gist') as HTMLElement;
++  const bodies = (container: HTMLElement) => container.querySelectorAll('.chain-body').length;
++  const thread = () =>
++    chain([comment('c1', { body: '**Rename** it\n\nplease', replies: [comment('c2', { author: 'Me' })] })]);
++
++  it('its header says who began it and when; collapsed, its first line, its replies and whether it waits on you', async () => {
++    const folds = new ThreadFolds();
++    const { container } = show(chain([comment('c1', { body: '**Rename** it' })]), { folds, you: 'Me' });
++    expect(header(container).getAttribute('aria-expanded')).toBe('true');
++    expect(header(container).textContent?.replace(/\s+/g, ' ').trim()).toBe('Ana Nov 17, 10:00 AM Waits on you');
++    await fireEvent.click(header(container));
++    expect(header(container).getAttribute('aria-expanded')).toBe('false');
++    expect(header(container).textContent?.replace(/\s+/g, ' ').trim()).toBe(
++      'Ana Nov 17, 10:00 AM Rename it Waits on you',
++    );
++    expect(bodies(container)).toBe(0);
++  });
++
++  it('a click on its header, or Enter or Space on it, toggles it; links, buttons and the reply box never do', async () => {
++    const folds = new ThreadFolds();
++    const { container } = show(thread(), { folds, you: 'Me', onwhere: vi.fn() });
++    expect(within(header(container)).queryByText(/repl/)).toBeNull();
++    await fireEvent.keyDown(header(container), { key: 'Enter' });
++    expect(header(container).getAttribute('aria-expanded')).toBe('false');
++    expect(header(container).textContent).toContain('1 reply');
++    await fireEvent.keyDown(header(container), { key: ' ' });
++    expect(header(container).getAttribute('aria-expanded')).toBe('true');
++    await fireEvent.keyDown(header(container), { key: 'a' });
++    expect(header(container).getAttribute('aria-expanded')).toBe('true');
++    await fireEvent.click(screen.getByRole('button', { name: 'Lines 3–5' }));
++    await fireEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0]);
++    await fireEvent.click(screen.getByRole('textbox'));
++    await fireEvent.click(screen.getAllByRole('button', { name: /Resolve/ })[0]);
++    expect(header(container).getAttribute('aria-expanded')).toBe('true');
++  });
++
++  it('a resolved one starts collapsed, Reopen at hand; its folds are the review’s, kept when it is made again', async () => {
++    const folds = new ThreadFolds();
++    const resolved = chain([comment('c1', { resolved: true })]);
++    const { container, onresolve, unmount } = show(resolved, { folds });
++    expect(header(container).getAttribute('aria-expanded')).toBe('false');
++    expect(header(container).textContent).not.toContain('Waits on you');
++    await fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
++    expect(onresolve).toHaveBeenCalledWith('c1', false);
++    await fireEvent.click(header(container));
++    unmount();
++    const again = show(resolved, { folds });
++    expect(header(again.container).getAttribute('aria-expanded')).toBe('true');
++  });
++
++  it('under its lines, without folds, it has no such header', () => {
++    const { container } = show(thread());
++    expect(header(container)).toBeNull();
++  });
++});
++
+ describe('ChainBox: replies', () => {
+   it('Reply opens a box under that comment; an empty reply isn’t sent; Cancel and Escape close it', async () => {
+     const { container, onreply } = show(chain([comment('c1', { replies: [comment('r1', { resolved: null })] })]));
+diff --git a/dashboard/tests/unit/DiffView.component.test.ts b/dashboard/tests/unit/DiffView.component.test.ts
+index 940c1310..c2cb1ce0 100644
+--- a/dashboard/tests/unit/DiffView.component.test.ts
++++ b/dashboard/tests/unit/DiffView.component.test.ts
+@@ -688,6 +688,31 @@ describe('DiffView: chains and keys', () => {
+     expect(marked()).toEqual([]);
+   });
+ 
++  it('where the threads are read elsewhere (ATM-1137), each is a mark after its last line: hovered it marks its lines, clicked it opens the thread there and keeps them marked', async () => {
++    const onthread = vi.fn();
++    const t1 = chain('t1', 'new', [7, 9], 'Three lines.');
++    const { container } = show({
++      chains: [t1, chain('t2', 'old', [1, 1], 'A folded line.', true)],
++      onthread,
++      you: 'Me',
++    });
++    await numbers();
++    const marked = () => [...container.querySelectorAll('.diff-line.commented .diff-number')].map((n) => n.textContent);
++    expect(container.querySelector('.chain')).toBeNull();
++    const mark = container.querySelector('.thread-mark[data-chain="t1"]') as HTMLElement;
++    expect(mark.closest('.thread-mark-row')?.previousElementSibling).toHaveClass('diff-run');
++    expect(mark.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Hakan Serce Waits on you');
++    // One on a line folded away, resolved: below the file, marked resolved
++    expect(container.querySelector('.diff-elsewhere .thread-mark[data-chain="t2"]')).toHaveAttribute('data-resolved');
++    await fireEvent.mouseEnter(mark);
++    expect(marked()).toEqual(['7', '8', '9']);
++    await fireEvent.mouseLeave(mark);
++    expect(marked()).toEqual([]);
++    await fireEvent.click(mark);
++    expect(onthread).toHaveBeenCalledWith(t1);
++    expect(marked()).toEqual(['7', '8', '9']);
++  });
++
+   it('a comment on a line inside another chain’s lines opens right under that line; both chains show, each on its own', async () => {
+     const wide = chain('tw', 'new', [7, 9], 'Three lines.');
+     const { container, rerender } = show({ chains: [wide] });
+diff --git a/dashboard/tests/unit/ReviewFile.component.test.ts b/dashboard/tests/unit/ReviewFile.component.test.ts
+index cc7e66a4..4d03aa06 100644
+--- a/dashboard/tests/unit/ReviewFile.component.test.ts
++++ b/dashboard/tests/unit/ReviewFile.component.test.ts
+@@ -250,6 +250,21 @@ describe('ReviewFile: a submodule’s move (ATM-583)', () => {
+     expect(screen.queryByLabelText('Comment on lib')).toBeNull();
+   });
+ 
++  it('where the threads are read in the sidebar (ATM-1137), its comments are a mark that opens them there', async () => {
++    const chain = {
++      id: 't1',
++      anchor: { round: 1, path: 'lib', side: 'new', lines: null, quote: null },
++      comments: [{ id: 'c1', author: 'Ana', at: '2026-11-18T10:00:00Z', body: 'Why?', resolved: false, replies: [] }],
++    } as unknown as PlacedChain;
++    const onthread = vi.fn();
++    const { container } = show({ file: moved('1111111aaaa', '2222222bbbb'), chains: [chain], onthread, you: 'Me' });
++    expect(container.querySelector('.review-submodule .chain')).toBeNull();
++    await fireEvent.click(
++      screen.getByRole('button', { name: 'Thread by Ana, 1 comment, waits on you: open it in the threads' }),
++    );
++    expect(onthread).toHaveBeenCalledWith(chain);
++  });
++
+   it('a comment refused stays, saying why; Cancel and Escape close the box', async () => {
+     const oncomment = vi.fn(async () => 'the review is closed');
+     show({ file: moved('1111111aaaa', '2222222bbbb'), oncomment });
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index c48f485e..809ee6d0 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -866,13 +866,31 @@ describe('ReviewPage: the threads’ comments', () => {
+     await vi.waitFor(() => expect(onfile).toHaveBeenCalledWith('src/a.rs', 'c-t1'));
+   });
+ 
++  it('each thread collapses by its header; Collapse all and Expand all fold every thread listed (ATM-1137)', async () => {
++    // A review of its own: the folds are kept per review while the page is open
++    const { container } = show(data({ review: { ...data().review, reference: 'CR-folding' }, chains }));
++    const expanded = () =>
++      [...container.querySelectorAll('#review-threads .chain')].map(
++        (c) => `${c.getAttribute('data-chain')}:${c.querySelector('.chain-gist')?.getAttribute('aria-expanded')}`,
++      );
++    // The resolved one starts collapsed
++    expect(expanded()).toEqual(['t4:true', 't1:true', 't2:false', 't3:true']);
++    await fireEvent.click(screen.getByRole('button', { name: 'Collapse all threads' }));
++    expect(expanded()).toEqual(['t4:false', 't1:false', 't2:false', 't3:false']);
++    await fireEvent.click(screen.getByRole('button', { name: 'Expand all threads' }));
++    expect(expanded()).toEqual(['t4:true', 't1:true', 't2:true', 't3:true']);
++    await fireEvent.click(container.querySelector('#review-threads [data-chain="t1"] .chain-gist') as HTMLElement);
++    expect(expanded()).toEqual(['t4:true', 't1:false', 't2:true', 't3:true']);
++  });
++
+   it('resolving, reopening and replying are the page’s', async () => {
+     const { container, onresolve, onreply } = show(data({ chains }));
+     const t1 = list(container).querySelector('[data-chain="t1"]') as HTMLElement;
+     await fireEvent.click(within(t1).getByRole('button', { name: /Resolve/ }));
+     expect(onresolve).toHaveBeenCalledWith('c-t1', true);
+     const t2 = list(container).querySelector('[data-chain="t2"]') as HTMLElement;
+-    await fireEvent.click(within(t2).getByRole('button', { name: 'Show' }));
++    // Collapsed, being resolved (ATM-1137), with Reopen still at hand
++    expect(t2.querySelector('.chain-gist')?.getAttribute('aria-expanded')).toBe('false');
+     await fireEvent.click(within(t2).getByRole('button', { name: 'Reopen' }));
+     expect(onresolve).toHaveBeenCalledWith('c-t2', false);
+     await fireEvent.click(within(t1).getByRole('button', { name: 'Reply' }));
+diff --git a/dashboard/tests/unit/page.test.ts b/dashboard/tests/unit/page.test.ts
+index 6fb68c46..b34077a9 100644
+--- a/dashboard/tests/unit/page.test.ts
++++ b/dashboard/tests/unit/page.test.ts
+@@ -28,6 +28,7 @@ import {
+   roundNote,
+   scopedFiles,
+   shownRows,
++  threadGist,
+   treeFolders,
+   treeOrder,
+   threadsWidth,
+@@ -584,6 +585,67 @@ describe('a viewed tick’s key', () => {
+   });
+ });
+ 
++// ATM-1137: a thread collapsed in the sidebar still says who began it, what it says, how many replied, and whether it
++// waits on you
++describe('a thread’s gist', () => {
++  type Said = { id: string; author: string; at: string; resolved?: boolean | null; draft?: boolean; replies?: Said[] };
++  const said = (c: Said): Chain['comments'][number] => ({
++    id: c.id,
++    author: c.author,
++    at: c.at,
++    body: `**${c.id}** said\n\nmore`,
++    resolved: c.resolved ?? null,
++    draft: c.draft,
++    replies: (c.replies ?? []).map(said),
++  });
++  const thread = (...comments: Said[]) => chain('t', 'a.rs', null, { comments: comments.map(said) });
++  const at = (minute: number) => `2026-12-20T10:${String(minute).padStart(2, '0')}:00Z`;
++
++  it('who began it, when, its first line without Markdown, and its replies, replies to replies too', () => {
++    const t = thread(
++      { id: 'c1', author: 'ana', at: at(1), resolved: false, replies: [{ id: 'c2', author: 'me', at: at(2) }] },
++      { id: 'c3', author: 'bo', at: at(3), replies: [{ id: 'c4', author: 'ana', at: at(4) }] },
++    );
++    expect(threadGist(t, 'me')).toEqual({
++      author: 'ana',
++      at: at(1),
++      firstLine: 'c1 said',
++      replies: 3,
++      waitsOnYou: true,
++    });
++    expect(threadGist(thread(), 'me')).toBeNull();
++  });
++
++  it('waits on you while open with someone else’s comment the latest, never your draft’s', () => {
++    for (const [name, comments, waits] of [
++      ['open, theirs last', [{ id: 'c1', author: 'ana', at: at(1), resolved: false }], true],
++      [
++        'open, yours last',
++        [{ id: 'c1', author: 'ana', at: at(1), resolved: false, replies: [{ id: 'c2', author: 'me', at: at(2) }] }],
++        false,
++      ],
++      ['open, yours alone', [{ id: 'c1', author: 'me', at: at(1), resolved: false }], false],
++      [
++        'open, your draft last',
++        [
++          {
++            id: 'c1',
++            author: 'ana',
++            at: at(1),
++            resolved: false,
++            replies: [{ id: 'd1', author: 'me', at: at(2), draft: true }],
++          },
++        ],
++        true,
++      ],
++      ['resolved', [{ id: 'c1', author: 'ana', at: at(1), resolved: true }], false],
++      ['a poke', [{ id: 'c1', author: 'ana', at: at(1), resolved: null }], false],
++    ] as [string, Said[], boolean][]) {
++      expect(threadGist(thread(...comments), 'me')?.waitsOnYou, name).toBe(waits);
++    }
++  });
++});
++
+ describe('the Comments tab’s filter', () => {
+   const comment = (resolved: boolean | null) => ({ id: 'c', author: 'a', at: '', body: '', resolved, replies: [] });
+   const withComments = (id: string, ...resolved: (boolean | null)[]) =>
+diff --git a/dashboard/tests/unit/thread-folds.test.ts b/dashboard/tests/unit/thread-folds.test.ts
+new file mode 100644
+index 00000000..2f4c3d39
+--- /dev/null
++++ b/dashboard/tests/unit/thread-folds.test.ts
+@@ -0,0 +1,52 @@
++import { describe, expect, it } from 'vitest';
++import { foldsFor, ThreadFolds } from '../../src/lib/reviews/thread-folds.svelte';
++import type { Chain } from '../../src/lib/reviews/types';
++
++// ATM-1137 (ATM-984): which threads the sidebar shows collapsed, as the reader left them, per review
++const thread = (id: string, resolved: boolean | null): Chain => ({
++  id,
++  anchor: { round: 1, path: 'a.rs', side: 'new', lines: [1, 1], quote: null },
++  comments: [{ id: `c-${id}`, author: 'ana', at: '', body: '', resolved, replies: [] }],
++});
++
++describe('the threads’ folds', () => {
++  const open = thread('open', false);
++  const resolved = thread('resolved', true);
++  const poke = thread('poke', null);
++
++  it('a resolved thread starts collapsed, an open one, or a poke, expanded', () => {
++    const folds = new ThreadFolds();
++    expect([open, resolved, poke].map((c) => folds.collapsed(c))).toEqual([false, true, false]);
++  });
++
++  it('a toggled thread stays as the reader left it, whatever it starts as; opening one opens it', () => {
++    const folds = new ThreadFolds();
++    folds.toggle(open);
++    folds.toggle(resolved);
++    expect([folds.collapsed(open), folds.collapsed(resolved)]).toEqual([true, false]);
++    folds.toggle(open);
++    expect(folds.collapsed(open)).toBe(false);
++    folds.toggle(open);
++    folds.open(open);
++    folds.open(resolved);
++    expect([folds.collapsed(open), folds.collapsed(resolved)]).toEqual([false, false]);
++  });
++
++  it('collapse all and expand all, of the threads given only', () => {
++    const folds = new ThreadFolds();
++    folds.setAll([open, poke], true);
++    expect([open, resolved, poke].map((c) => folds.collapsed(c))).toEqual([true, true, true]);
++    folds.setAll([resolved, poke], false);
++    expect([open, resolved, poke].map((c) => folds.collapsed(c))).toEqual([true, false, false]);
++    folds.setAll([], true);
++    expect(folds.collapsed(resolved)).toBe(false);
++  });
++
++  it('each review its own, the same ones each time it is asked for', () => {
++    const one = foldsFor('CR-folds-1');
++    one.toggle(open);
++    expect(foldsFor('CR-folds-1')).toBe(one);
++    expect(foldsFor('CR-folds-1').collapsed(open)).toBe(true);
++    expect(foldsFor('CR-folds-2').collapsed(open)).toBe(false);
++  });
++});
+diff --git a/docs/test-reports/ATM-1137/collapsed-dark.png b/docs/test-reports/ATM-1137/collapsed-dark.png
+new file mode 100644
+index 00000000..6bd0a8cc
+Binary files /dev/null and b/docs/test-reports/ATM-1137/collapsed-dark.png differ
+diff --git a/docs/test-reports/ATM-1137/collapsed-light.png b/docs/test-reports/ATM-1137/collapsed-light.png
+new file mode 100644
+index 00000000..bf81026d
+Binary files /dev/null and b/docs/test-reports/ATM-1137/collapsed-light.png differ
+diff --git a/docs/test-reports/ATM-1137/marks-dark.png b/docs/test-reports/ATM-1137/marks-dark.png
+new file mode 100644
+index 00000000..2f0f58df
+Binary files /dev/null and b/docs/test-reports/ATM-1137/marks-dark.png differ
+diff --git a/docs/test-reports/ATM-1137/marks-light.png b/docs/test-reports/ATM-1137/marks-light.png
+new file mode 100644
+index 00000000..3856449f
+Binary files /dev/null and b/docs/test-reports/ATM-1137/marks-light.png differ
+diff --git a/docs/test-reports/ATM-1137/opened-dark.png b/docs/test-reports/ATM-1137/opened-dark.png
+new file mode 100644
+index 00000000..0492947d
+Binary files /dev/null and b/docs/test-reports/ATM-1137/opened-dark.png differ
+diff --git a/docs/test-reports/ATM-1137/opened-light.png b/docs/test-reports/ATM-1137/opened-light.png
+new file mode 100644
+index 00000000..58f59d85
+Binary files /dev/null and b/docs/test-reports/ATM-1137/opened-light.png differ
+diff --git a/docs/test-reports/ATM-1137/page-dark.png b/docs/test-reports/ATM-1137/page-dark.png
+new file mode 100644
+index 00000000..41f5a25d
+Binary files /dev/null and b/docs/test-reports/ATM-1137/page-dark.png differ
+diff --git a/docs/test-reports/ATM-1137/page-light.png b/docs/test-reports/ATM-1137/page-light.png
+new file mode 100644
+index 00000000..715f342e
+Binary files /dev/null and b/docs/test-reports/ATM-1137/page-light.png differ
