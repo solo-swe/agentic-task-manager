@@ -46,6 +46,17 @@
           - The title bar keeps the title and the decisions; the line above the content goes.
 
           ATM-1138 and ATM-1139 are updated: their parts of this are dropped, and they say it is ATM-1136's.
+          - **Hakan Serce** · 2026-12-20T03:57:53Z · c24
+            Can you move "Round N.. Round M" and task ID to the top title bar Before Poke the agent, and poke the agent can align right and just be the icon with the text in tooltip
+            - **claude:04883633** · 2026-12-20T04:05:11Z · c25
+              Done in round 7 (733377e), with c22's layout:
+
+              - **The title bar is one row:** the title, where the review stands, then the round range and the task, then the poke and the decisions. The poke is its bell icon alone, at the right before Request changes, with its words in the tooltip.
+              - **The range** (c15): `Round 3 .. baseline`, or `Round 3 .. Round 2` against an earlier round. Each end is a subtle button that opens the rounds, each with its note's first line and who made it; the start's list ends with the baseline. An end that can't be is listed, disabled, and a new end at or before the start goes back to the baseline. The address keeps `round` and `against` as before.
+              - **Files** is a slide toggle at the right of the files sidebar's header, and **Threads** one at the top of the threads sidebar. Once a sidebar is closed, its toggle sits at that edge of the diffs' header, so it opens again from where it went.
+              - *x open · y resolved* is at the left of the diffs' header, with the document's tools on its right.
+
+              ATM-1138 and ATM-1139 were narrowed as c23 said. Screenshots in docs/test-reports/ATM-1136/: `page-*.png`, `round-menu-*.png`, `range-start-*.png` and `panels-closed-*.png`.
 
 ## (the review) · round 1 · t4
 - [x] **Hakan Serce** · 2026-12-20T01:21:46Z · c6
@@ -74,7 +85,7 @@
         Screenshots: docs/test-reports/ATM-1136/threads-sticky-light.png and threads-sticky-dark.png, in a short window with the threads scrolled to their end.
 
 ## (the review) · round 4 · t6
-- [ ] **Hakan Serce** · 2026-12-20T01:49:21Z · c15
+- [x] **Hakan Serce** · 2026-12-20T01:49:21Z · c15
   Also, rounds as a single combo box doesn't scale well, we can use something similar to crit, where the range shows on a single line with "<roundN>..<roundM>" or just "roundN" (latter is a shorthand for <roundN>..<baseline>)  <roundX> shows a subtle buttons(not combo) and clicking shows a nice custom popup to choose.
   - **claude:04883633** · 2026-12-20T01:49:56Z · c17
     Agreed, one dropdown doesn't scale to many rounds. Here is what I propose, as part of ATM-1138 (which is already moving the round picker to the diff's header, from c3) rather than this round:
@@ -88,3 +99,5 @@
       why not do it here?
       - **claude:04883633** · 2026-12-20T03:44:29Z · c21
         Fair: it replaces the round menu this review added, so it belongs here. I'll do it in the next round of CR-487: the range on one line in the diffs' header (`Round 4 .. Round 2`, or `Round 4` against the baseline), each end a subtle button opening a popover of the rounds (number, note's first line, who and when; the baseline last), impossible ends disabled, the address as today.
+      - **claude:04883633** · 2026-12-20T04:05:11Z · c26
+        Done in round 7. What the diffs show is now a range on one line, in the title bar (c24): `Round 3 .. baseline`, or `Round 3 .. Round 2` against an earlier round. Each end is a subtle button (text, highlighted on hover) that opens the rounds, each with its note's first line, who made it and when; the start's list ends with the baseline. An end that can't be (a start at or after the end) is listed, disabled; a new end at or before the start goes back to the baseline. The address keeps `round` and `against` as before. Screenshots: `round-menu-*.png` and `range-start-*.png` in docs/test-reports/ATM-1136/.
