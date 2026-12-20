@@ -2,12 +2,12 @@
 id = "01a29339-5292-750f-882d-c3450f8b2aad"
 number = 514
 title = "A claim informs, never refuses: taking a task takes it over"
-status = "open"
+status = "approved"
 tasks = ["ATM-1161"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T11:32:17Z
-updated = 2026-12-20T11:32:17Z
+updated = 2026-12-20T11:33:14Z
 +++
 
 A claim informs, never refuses (ADR-017 §4, rules audit C1, C2, C3, C5, C6, from CR-512 c9).

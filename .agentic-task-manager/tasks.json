@@ -25252,7 +25252,7 @@
       "description": "Ship the sprint *Code Reviews That Work* as 0.52.0, as AGENTS.md's *Versions* and *CI* sections describe. It contains:\n- review rounds that record how to compute their diff, comments anchored to their line's blame origin, followed through rebases and squashes, line annotations (`atm code annotate`), each line owned by the task that wrote it;\n- the review page redesigned and fast: one header, the threads sidebar, the document bar, closing sidebars, the update toast, a fixed page with zoom, `?` for the keys, drafts that survive every update and are all sent, pages that load in a fraction of a second;\n- review rules that just work: an approval counts until a new commit on the task, approving needs every comment resolved, live reviews of the working tree against a baseline, closing a waiting review from its page, Review turned off in Features;\n- reviews that survive sessions, machines and people: a review answers to its task's worker, `atm review adopt`, \"no one listening\" everywhere, decisions reaching other clones of a shared branch;\n- `atm status`, a blocked task finished in one step, the resume skill and skills-first docs;\n- the sidebar and tabs: each project's own tab, closing a tab returns to the previous one, open tabs focused not duplicated, minimal or card tabs, pin buttons, separate grouping for pinned and open tabs, frozen tabs behind a setting, distinct project colors;\n- removing a remote project from a workspace; the store's groundwork for sidedb (ADR-017, the spikes).\n\n## Change\n- **The version:** 0.52.0 in `Cargo.toml` (`[workspace.package]`), and `Cargo.lock` agreeing.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.52.0]` entries, dated the release day. The changelog has every done sprint task, with a Security section from the sprint's entries in `docs/security-architecture.md` (the review worker and adopt, the no-one-listening fields, the watch's background fetch of the shared branch, the rewrite hook `atm db init` installs, `atm code annotate`). WHATS-NEW keeps 3-6 plain-language bullets.\n- **Help:** `docs/help.md` gets what a user needs about what changed for them (the review page's layout and keys, live reviews, no one listening), where it has no topic for it yet.\n- **Screenshots:** regenerate the Linux baselines the sprint changed with `pnpm run test:e2e:visual:update` (Docker), look at them, commit them, and delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.52.0 entry. This release changes `skills/` and `docs/agent/`; Hakan decided not to run the agent sandbox for this release (2026-12-20): record that in the entry.\n- **Verify:** in `dashboard/`, the full `pnpm run test:e2e` and the screenshots; `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and `cargo deny check`; CI green on the branch.\n\n## Push\nPushing this task's commits to the sprint branch is fine. The release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "Cargo.toml",
@@ -25264,7 +25264,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-20T10:02:13Z",
-      "updated_at": "2026-12-20T10:46:39Z",
+      "updated_at": "2026-12-20T11:32:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25289,7 +25289,13 @@
           "text": "Paused for ATM-1020 and ATM-977, at the user’s word. Uncommitted in the tree: version 0.52.0, CHANGELOG, WHATS-NEW, help topic, security entry, 10 screenshot baselines. Left: full e2e (root-owned dashboard/.svelte-kit), clippy, nextest, CLI suite, commit, push, review.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-20T11:32:37Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29328-ba40-7268-ab1b-87dfa0bd0822",
@@ -25303,7 +25309,7 @@
       "description": "ADR-017 §4 on today's claims, for every store: a claim says who works on a task, never a lock ([rules audit](docs/rules-audit.md) C1, C2, C3, C5, C6; CR-512 c9).\n\n## Change\n- **Taking over:** a status command on a task another agent claims goes through: the claim moves to whoever ran it, recorded in the task's notes (who took it from whom), and the old agent is told at its next command on it (exit code 4, as an overtaken claim is today, ATM-900). A person is never refused by an agent's claim.\n- **A lease run out never refuses:** its own agent's next command goes on, the task taken back if it went to to do, instead of exit code 4 and a restart.\n- **`atm loop next`** still skips a task with a live claim of another agent: on purpose only.\n- **Reviews:** opening a review of a task another agent claims takes it over the same way.\n- **Sprints:** a sprint closes or is deleted with tasks in progress (carried with their claims), and a task in progress moves sprints.\n- `check_holder` (`crates/atm-lib/src/leases.rs`) and its test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` change with it; `docs/agent/claims.md`, `states.md` and the skills say it.\n\n## Done when\nNo command refuses because of another's claim or a lapsed lease; the takeover is in the task's history; every suite is green.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/leases.rs",
@@ -25314,7 +25320,7 @@
         "docs/agent/states.md"
       ],
       "created_at": "2026-12-20T11:14:09Z",
-      "updated_at": "2026-12-20T11:32:17Z",
+      "updated_at": "2026-12-20T11:34:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25343,15 +25349,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T11:32:17Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T11:32:17Z",
           "kind": "review",
           "text": "CR-514: A claim informs, never refuses: taking a task takes it over",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T11:33:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-514 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T11:34:02Z",
+          "kind": "outcome",
+          "text": "A claim informs, never refuses: a status change on a claimed task takes it over, with a note, the old agent told. A lapsed lease takes the task back. Reviews and sprints take tasks in progress. Approved in CR-514.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T11:32:17Z",
+          "to": "2026-12-20T11:33:14Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T11:34:02Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
