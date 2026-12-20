@@ -575,8 +575,23 @@ fn a_projects_reviews_are_atm_libs_and_one_not_there_its_refusal() {
             p1(),
             "CR-9".into(),
             None,
+            None,
             None
         )),
         Err(AppError::from(missing))
     );
+    // ATM-628: `live`, the working copy as an unsaved live view, nothing stored
+    let unsaved = member(&atm).unsaved_live(None).expect("the working copy");
+    let served = block_on(project_review(
+        app.state(),
+        default(),
+        p1(),
+        "live".into(),
+        None,
+        None,
+        None,
+    ))
+    .expect("the unsaved view");
+    assert_eq!(served.0["review"], as_json(&unsaved).0["review"]);
+    assert_eq!(served.0["can"], as_json(&unsaved).0["can"]);
 }

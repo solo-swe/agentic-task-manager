@@ -6,10 +6,11 @@ use atm_vcs::Vcs;
 use std::sync::Arc;
 
 use super::super::{
-    ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
-    ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks,
-    add_comment, close_review, open_review, poke_review, reopen_review, reply_to_comment,
-    set_review_baseline, set_review_tasks, submit_decision, update_comment,
+    ChangeToReview, CommentUpdate, Decision, DecisionKind, FirstLiveComment, NewComment, NewPoke,
+    NewReply, ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart,
+    ReviewTasks, add_comment, close_review, open_review, poke_review, reopen_review,
+    reply_to_comment, save_live_review, set_review_baseline, set_review_tasks, submit_decision,
+    update_comment,
 };
 use super::repository;
 use crate::project::Project;
@@ -238,6 +239,80 @@ fn a_live_review_naming_a_task_or_a_base_that_isnt_a_commit_is_refused() {
     let gone = open_review(&mut hakan, opening(Vec::new(), Some("nowhere"))).unwrap_err();
     assert!(gone.to_string().contains("isn't a commit here"), "{gone}");
     assert!(!has_review(&hakan, "CR-1"));
+}
+
+/// ATM-628: an unsaved live view's first comment saves it as a live review, titled Live review, against the base the
+/// view had (HEAD when none), and is its first chain, anchored as a live review's comment is
+#[test]
+fn an_unsaved_live_views_first_comment_saves_it_as_a_live_review() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n"))]);
+    repo.commit_on_head("next", "next", &[("a.md", Some(b"1\n2\n3\n"))]);
+    let file = repo.file("a.md");
+    file.data = b"1\n2\n3\nnew\n".to_vec();
+    file.tracked = true;
+    let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
+    let first = |base: Option<&str>, line: u32| FirstLiveComment {
+        base: base.map(Into::into),
+        path: Some("a.md".into()),
+        lines: Some((line, line)),
+        side: Side::New,
+        quote: None,
+        body: "Why this line?".into(),
+    };
+    let (header, comment) = save_live_review(&mut hakan, &first(None, 4)).unwrap();
+    assert_eq!(
+        (
+            header.reference.0.as_str(),
+            header.title.as_str(),
+            header.status,
+            header.baseline.as_ref()
+        ),
+        ("CR-1", "Live review", Status::Live, Some(&id("next")))
+    );
+    assert_eq!(comment, CommentId("c1".into()));
+    let saved = review(&hakan, "CR-1");
+    assert!(saved.rounds.is_empty(), "a live review has no round");
+    assert_eq!(saved.chains.len(), 1);
+    let anchor = &saved.chains[0].anchor;
+    assert_eq!((anchor.round, anchor.lines), (None, Some((4, 4))));
+    assert_eq!(saved.chains[0].comments[0].body, "Why this line?");
+    // Against another base: that one
+    let (based, _) = save_live_review(&mut hakan, &first(Some("base"), 2)).unwrap();
+    assert_eq!(
+        (based.reference.0.as_str(), based.baseline.as_ref()),
+        ("CR-2", Some(&id("base")))
+    );
+}
+
+/// ATM-628: a first comment refused (empty, on a file the working copy hasn't, against a base that isn't a commit)
+/// saves nothing
+#[test]
+fn a_refused_first_comment_saves_nothing() {
+    use atm_vcs::fake::FakeRepository;
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n"))]);
+    let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
+    let first = |base: Option<&str>, path: &str, body: &str| FirstLiveComment {
+        base: base.map(Into::into),
+        path: Some(path.into()),
+        lines: Some((1, 1)),
+        side: Side::New,
+        quote: None,
+        body: body.into(),
+    };
+    let empty = save_live_review(&mut hakan, &first(None, "a.md", " ")).unwrap_err();
+    assert_eq!(empty.to_string(), "the comment is empty");
+    let gone = save_live_review(&mut hakan, &first(None, "gone.md", "Here.")).unwrap_err();
+    assert!(gone.to_string().contains("gone.md"), "{gone}");
+    let nowhere =
+        save_live_review(&mut hakan, &first(Some("nowhere"), "a.md", "Here.")).unwrap_err();
+    assert!(
+        nowhere.to_string().contains("isn't a commit here"),
+        "{nowhere}"
+    );
+    assert!(!has_review(&hakan, "CR-1"), "nothing saved");
 }
 
 /// ATM-1123: a live review's baseline changes to the commit a revision names here; an empty revision, one that isn't a

@@ -92,6 +92,33 @@ fn page(atm: &MemoryRuntime) -> String {
     .to_string()
 }
 
+/// ATM-628: a comment on `live`, an unsaved live view's first, saves it as a live review with the comment, answered with
+/// the review saved; a refused one saves nothing
+#[test]
+fn a_first_comment_on_an_unsaved_live_view_saves_it() {
+    let dir = TestDir::new();
+    let atm = fixture(&dir);
+    let app = app_on(&atm);
+    let first = |body: &str| {
+        block_on(add_review_comment(
+            app.state(),
+            default(),
+            p1(),
+            "live".into(),
+            request(json!({"path": "a.txt", "lines": [1, 1], "body": body})),
+        ))
+    };
+    assert!(first(" ").is_err());
+    assert!(written(&atm)["page"].is_null(), "nothing saved");
+    let saved = first("Why one?").expect("saved");
+    assert_eq!(
+        (&saved.0["review"], &saved.0["comment"]),
+        (&json!("CR-1"), &json!("c1"))
+    );
+    assert_eq!(saved.0["change"]["review"]["status"], "live");
+    assert!(page(&atm).contains("Why one?"));
+}
+
 /// A review opened is its header; its tasks, comments, replies, pokes and a comment resolved are each written as the
 /// user and answer what they made or changed
 #[test]

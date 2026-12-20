@@ -249,6 +249,117 @@ fn working_copy(
     rounds::from_working(vcs, baseline.as_str(), &project.review_actor())
 }
 
+/// What an unsaved live view is served at (ATM-628): `reviews/live`, never a review's reference (those are `CR-N`).
+pub const UNSAVED_LIVE: &str = "live";
+
+/// The title a live review is saved with by its first comment (ATM-628).
+pub const LIVE_TITLE: &str = "Live review";
+
+/// An unsaved live view as a review (ATM-628): the working copy against `base` (else `HEAD`), the reader its reviewer,
+/// no comments, nothing stored. What its page shows, and what its first comment is checked on before it is saved.
+///
+/// # Errors
+/// The project isn't in git, or `base` isn't a commit here.
+pub(crate) fn unsaved_live_review(
+    project: &Project,
+    base: Option<&str>,
+) -> Result<atm_common::review::Review> {
+    let baseline = rounds::baseline(&reviews::vcs(project)?, base.unwrap_or("HEAD"))?;
+    let now = project.now();
+    Ok(atm_common::review::Review {
+        header: ReviewHeader {
+            id: ReviewId(UNSAVED_LIVE.into()),
+            reference: ReviewRef(UNSAVED_LIVE.into()),
+            number: 0,
+            title: LIVE_TITLE.into(),
+            status: atm_common::review::Status::Live,
+            tasks: Vec::new(),
+            author: None,
+            reviewers: vec![me(project)],
+            baseline: Some(baseline),
+            created: now,
+            updated: now,
+        },
+        summary: String::new(),
+        chains: Vec::new(),
+        rounds: Vec::new(),
+    })
+}
+
+/// What an unsaved view's page is made from (ATM-628): the working copy's state, as a live review's, so the page's
+/// poll costs nothing while it is the same. None when the working copy's state can't be read.
+///
+/// # Errors
+/// The project isn't in git.
+pub fn unsaved_live_stamp(project: &Project, base: Option<&str>) -> Result<Option<LivePageStamp>> {
+    let Some(working_copy) = reviews::vcs(project)?.working_state() else {
+        return Ok(None);
+    };
+    Ok(Some(LivePageStamp {
+        review: format!("{UNSAVED_LIVE}:{}", base.unwrap_or("HEAD")),
+        against: None,
+        reviews: None,
+        working_copy,
+        reader: project.actor().cloned(),
+        drafts: Vec::new(),
+    }))
+}
+
+/// An unsaved live view's page (ATM-628): the working copy against `base` (else `HEAD`) as a live review's page shows
+/// it, with no CR number and nothing stored. The reader may comment (the first comment saves it) and set its baseline
+/// (the page's own address); nothing else until it is saved.
+///
+/// # Errors
+/// The project isn't in git, `base` isn't a commit here, or git fails.
+pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<ReviewPage> {
+    let mut review = unsaved_live_review(project, base)?;
+    let vcs = reviews::vcs(project)?;
+    let store = reviews::store(project)?;
+    let me = me(project);
+    let new = working_copy(project, &vcs, &review)?;
+    let (unstored, patch) = rounds::unstored(1, new, project.now());
+    review.rounds.push(unstored);
+    let diffs = RoundSequence {
+        store: &*store,
+        number: 1,
+        patch,
+    };
+    let (mut view, chains, drafts) = shown_with(&vcs, &diffs, &review, (1, None), &[], &me)?;
+    view.now = true;
+    let not_saved = || ActionPermission {
+        ok: false,
+        why: Some("This live view isn't saved: your first comment saves it as a review".into()),
+    };
+    let allowed = || ActionPermission {
+        ok: true,
+        why: None,
+    };
+    let can = [
+        ("approve", not_saved()),
+        ("request_changes", not_saved()),
+        ("comment", allowed()),
+        ("round", not_saved()),
+        ("close", allowed()),
+        ("reopen", not_saved()),
+        ("skip", not_saved()),
+        ("baseline", allowed()),
+    ]
+    .into_iter()
+    .collect();
+    Ok(ReviewPage {
+        needs_you: false,
+        review: review.header,
+        summary: review.summary,
+        branch: project.store().branch(),
+        rounds: Vec::new(),
+        chains,
+        drafts,
+        view,
+        you: me,
+        can,
+    })
+}
+
 /// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review is its
 /// working copy against its baseline (`view.now`, ADR-018 §4.7, ATM-1123), shown as round 1, which it never stores.
 ///

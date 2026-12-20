@@ -213,6 +213,25 @@ impl Member {
         crate::review_pages::review_page(&self.project_as_user()?, review, round, against)
     }
 
+    /// The working copy against `base` as an unsaved live view (ATM-628), as the user.
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::unsaved_live_page`].
+    pub fn unsaved_live(&self, base: Option<&str>) -> Result<crate::review_pages::ReviewPage> {
+        crate::review_pages::unsaved_live_page(&self.project_as_user()?, base)
+    }
+
+    /// What an unsaved live view's page is made from (ATM-628).
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::unsaved_live_stamp`].
+    pub fn unsaved_live_stamp(
+        &self,
+        base: Option<&str>,
+    ) -> Result<Option<crate::review_pages::LivePageStamp>> {
+        crate::review_pages::unsaved_live_stamp(&self.project_as_user()?, base)
+    }
+
     /// What a live review's page of its working copy now is made from (ATM-607); none for any other page.
     ///
     /// # Errors

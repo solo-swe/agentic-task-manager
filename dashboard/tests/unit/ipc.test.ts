@@ -81,11 +81,16 @@ describe('the IPC transport (T-457)', () => {
     });
     expect(callFor('/api/v2/workspaces/w/projects/p1/reviews/CR-7?round=3&against=1')).toEqual({
       command: 'project_review',
-      args: { ...at('w'), review: 'CR-7', round: 3, against: 1 },
+      args: { ...at('w'), review: 'CR-7', round: 3, against: 1, base: undefined },
     });
     expect(callFor('/api/v1/projects/p1/reviews/CR%208.2')).toEqual({
       command: 'project_review',
-      args: { ...at('default'), review: 'CR 8.2', round: undefined, against: undefined },
+      args: { ...at('default'), review: 'CR 8.2', round: undefined, against: undefined, base: undefined },
+    });
+    // An unsaved live view, against its base (ATM-628)
+    expect(callFor('/api/v1/projects/p1/reviews/live?base=main')).toEqual({
+      command: 'project_review',
+      args: { ...at('default'), review: 'live', round: undefined, against: undefined, base: 'main' },
     });
     // A round that isn't a number goes to the command as it is, which refuses it as the route does
     expect(callFor('/api/v1/projects/p1/reviews/CR-7?round=x')!.args.round).toBeNaN();

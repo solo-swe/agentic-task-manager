@@ -92,7 +92,14 @@ function projectCall(workspace: string, project: string, route: string[], query:
     if (review === '') return null;
     return {
       command: 'project_review',
-      args: { ...at, review, round: roundOf(query, 'round'), against: roundOf(query, 'against') },
+      // `live`: an unsaved live view, against its `base` (ATM-628)
+      args: {
+        ...at,
+        review,
+        round: roundOf(query, 'round'),
+        against: roundOf(query, 'against'),
+        base: query.get('base') || undefined,
+      },
     };
   }
   // Asked of you (ATM-814): the questions other projects' inboxes ask about what this one left there

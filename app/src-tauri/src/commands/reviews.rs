@@ -155,7 +155,8 @@ pub async fn submit_review_decision(
     .map(Json)
 }
 
-/// `POST …/reviews/<CR>/comments`: a new chain.
+/// `POST …/reviews/<CR>/comments`: a new chain; on `live`, an unsaved live view's first comment, which saves it as a
+/// live review (ATM-628), answered with the review saved.
 ///
 /// # Errors
 /// As [`create_review`].
@@ -168,7 +169,15 @@ pub async fn add_review_comment(
     review: String,
     comment: ReviewRequest,
 ) -> Result<Json, AppError> {
-    let project = as_user(&state.workspaces, &workspace, &project)?;
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    if review == review_pages::UNSAVED_LIVE {
+        let first = review_requests::request_from(comment.0)?;
+        let (header, id) = review_requests::save_live_review(&mut project, &first)?;
+        let change = change_of(&project, &header.reference.0, &id);
+        return Ok(Json(
+            json!({ "review": header.reference, "comment": id, "change": change }),
+        ));
+    }
     let comment = review_requests::request_from(comment.0)?;
     let id = review_requests::add_comment(&project, &review_ref(&review), comment)?;
     let change = change_of(&project, &review, &id);

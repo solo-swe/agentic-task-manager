@@ -466,10 +466,11 @@ pub async fn project_reviews(
     reviews_of(&state.workspaces, &workspace, &project, filters).map(Json)
 }
 
-/// A review's page, for one view of it.
+/// A review's page, for one view of it; `live`, the working copy against `base` (else `HEAD`) as an unsaved live view
+/// (ATM-628), nothing stored.
 ///
 /// # Errors
-/// As [`review_of`].
+/// As [`review_of`]; for `live`, as [`atm_lib::review_pages::unsaved_live_page`].
 #[tauri::command]
 #[specta::specta]
 pub async fn project_review(
@@ -479,7 +480,12 @@ pub async fn project_review(
     review: String,
     round: Option<u32>,
     against: Option<u32>,
+    base: Option<String>,
 ) -> Result<Json, AppError> {
+    if review == atm_lib::review_pages::UNSAVED_LIVE {
+        let member = state.workspaces.workspace(&workspace)?.member(&project)?;
+        return Ok(Json(json!(member.unsaved_live(base.as_deref())?)));
+    }
     review_of(
         &state.workspaces,
         &workspace,

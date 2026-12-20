@@ -2,7 +2,15 @@
   import { page as router } from '$app/state';
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import InTitleBar from './InTitleBar.svelte';
-  import { addressOf, reviewListOf, reviewOf, taskPageAddress, withReview, withReviewList } from '../address';
+  import {
+    UNSAVED_LIVE,
+    addressOf,
+    reviewListOf,
+    reviewOf,
+    taskPageAddress,
+    withReview,
+    withReviewList,
+  } from '../address';
   import { watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
   import { setWindowTitle } from '../api/shell';
@@ -13,17 +21,18 @@
     addDraft,
     closeReview,
     editComment,
-    openReview,
     pokeReview,
     removeDraft,
     reopenReview,
     replyTo,
     resolveComment,
+    saveLiveReview,
     setReviewBaseline,
     skipReviewTasks,
     submitDecision,
     updateDraft,
     type ChangeResult,
+    type FirstLiveComment,
   } from '../api/review-changes';
   import { latest } from '../latest';
   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
@@ -35,6 +44,7 @@
     loadLineAnnotations,
     loadReview,
     loadReviews,
+    loadUnsavedLive,
     revisionDocuments,
     toggleViewed,
     viewedKeys,
@@ -69,6 +79,8 @@
   // layer).
   const project = $derived(dashboard.projectId);
   const at = $derived(reviewOf(addressOf(router.url)));
+  // An unsaved live view (ATM-628): the working copy, nothing stored until its first comment saves it
+  const unsaved = $derived(at.review === UNSAVED_LIVE);
 
   // The list, by the filter and search its address names (ATM-697: Back, Forward, a reload and a link bring it back);
   // an address naming none opens it with the project's last filter, kept in this browser (ATM-604), written into the
@@ -140,8 +152,10 @@
     if (!at.review) loading = !entries.length;
     try {
       if (at.review) {
-        const page = await loadReview(id, at.review, at.round, at.against);
-        learnReviews(id, [page.review]);
+        const page = unsaved
+          ? await loadUnsavedLive(id, at.base)
+          : await loadReview(id, at.review, at.round, at.against);
+        if (!unsaved) learnReviews(id, [page.review]);
         const text = JSON.stringify(page);
         if (ask.current() && text !== shownText) {
           shownText = text;
@@ -182,7 +196,7 @@
 
   // Another project, review, round or query: ask again (another file in the address is the page's to go to: nothing
   // to ask)
-  const asking = $derived(JSON.stringify([project, at.review, at.round, at.against, query]));
+  const asking = $derived(JSON.stringify([project, at.review, at.round, at.against, at.base, query]));
   $effect(() => {
     void asking;
     untrack(() => {
@@ -310,18 +324,29 @@
     return null;
   }
 
-  /** A live review opened from the list (ATM-576), of the working copy against `base`, with no task (ATM-1123), then
-   * shown; or why it was refused */
-  async function startLive(live: { title: string; base: string }): Promise<string | null> {
+  /** A live view opened from the list (ATM-576, ATM-628): the working copy against `HEAD`, shown at once and stored
+   * only by its first comment */
+  function startLive() {
+    go(withReview(currentAddress(), { review: UNSAVED_LIVE }));
+  }
+
+  /** An unsaved live view's base moved (ATM-628): its own address, nothing stored */
+  async function moveUnsavedBase(revision: string): Promise<string | null> {
+    go(withReview(currentAddress(), { ...at, base: revision }), true);
+    return null;
+  }
+
+  /** An unsaved live view's first comment (ATM-628): saved as a live review, whose own address then replaces the
+   * view's; or why it was refused, the view as it was */
+  async function saveLive(first: FirstLiveComment): Promise<string | null> {
     if (!project) return 'No project is open.';
-    const result = await openReview(project, {
-      title: live.title,
-      start: 'live',
-      change: live.base ? { base: live.base } : {},
-    });
+    busy = true;
+    const result = await saveLiveReview(project, first);
+    busy = false;
     if (!result.ok) return result.message;
-    const reference = result.body.reference;
-    if (typeof reference === 'string') open(reference);
+    problem = null;
+    const reference = result.body.review;
+    if (typeof reference === 'string') go(withReview(currentAddress(), { ...at, review: reference, base: null }), true);
     return null;
   }
 
@@ -435,69 +460,84 @@
             go(withReview(currentAddress(), { ...at, section: 'diffs', round, against, comment: null }))}
           onviewed={(file) => (viewed = toggleViewed(page.review.id, page.view.round, page.view.against, file))}
           oncomment={({ path, picked, body }) =>
-            change(
-              addComment(project, review, {
-                path,
-                lines: picked?.lines ?? null,
-                side: picked?.side ?? 'new',
-                quote: picked?.quote ?? null,
-                round: path ? page.view.round : null,
-                body,
-              }),
-              true,
-            )}
+            unsaved
+              ? saveLive({
+                  base: at.base,
+                  path,
+                  lines: picked?.lines ?? null,
+                  side: picked?.side ?? 'new',
+                  quote: picked?.quote ?? null,
+                  body,
+                })
+              : change(
+                  addComment(project, review, {
+                    path,
+                    lines: picked?.lines ?? null,
+                    side: picked?.side ?? 'new',
+                    quote: picked?.quote ?? null,
+                    round: path ? page.view.round : null,
+                    body,
+                  }),
+                  true,
+                )}
           onreply={(to, body) => change(replyTo(project, review, to, body), true)}
           onresolve={(comment, resolved) => resolve(comment, resolved)}
           onedit={(comment, body) => change(editComment(project, review, comment, body), true)}
           onsubmit={(decision, body) =>
             decide(submitDecision(project, review, body ? { decision, body } : { decision }))}
-          onclose={(reason, rejectTasks) => change(closeReview(project, review, reason, rejectTasks))}
+          onclose={(reason, rejectTasks) =>
+            unsaved ? go(listAddress) : change(closeReview(project, review, reason, rejectTasks))}
           onskip={(reason) => change(skipReviewTasks(project, review, reason))}
           onpoke={(body) => change(pokeReview(project, review, body), true)}
           onreopen={(reason) => change(reopenReview(project, review, reason), true)}
-          onbaseline={(revision) => change(setReviewBaseline(project, review, revision), true)}
-          ondrafts={{
-            comment: (path, picked, body) =>
-              change(
-                addDraft(project, review, {
-                  path,
-                  lines: picked?.lines ?? null,
-                  side: picked?.side ?? 'new',
-                  quote: picked?.quote ?? null,
-                  round: path ? page.view.round : null,
-                  body,
-                }),
-                true,
-              ),
-            reply: (to, body) => change(addDraft(project, review, { reply_to: to, body }), true),
-            edit: (id, body) => change(updateDraft(project, review, id, body), true),
-            remove: (id) => change(removeDraft(project, review, id)),
-          }}
-          onautosave={{
-            // Quietly, as it is typed (ATM-883): nothing busy, no reload
-            add: async (place, body) => {
-              const result = await addDraft(
-                project,
-                review,
-                place.kind === 'reply'
-                  ? { reply_to: place.to, body, unfinished: true }
-                  : {
-                      path: place.path,
-                      lines: place.picked?.lines ?? null,
-                      side: place.picked?.side ?? 'new',
-                      quote: place.picked?.quote ?? null,
-                      round: place.path ? page.view.round : null,
+          onbaseline={(revision) =>
+            unsaved ? moveUnsavedBase(revision) : change(setReviewBaseline(project, review, revision), true)}
+          ondrafts={unsaved
+            ? undefined
+            : {
+                comment: (path, picked, body) =>
+                  change(
+                    addDraft(project, review, {
+                      path,
+                      lines: picked?.lines ?? null,
+                      side: picked?.side ?? 'new',
+                      quote: picked?.quote ?? null,
+                      round: path ? page.view.round : null,
                       body,
-                      unfinished: true,
-                    },
-              );
-              return result.ok && typeof result.body.id === 'string' ? result.body.id : null;
-            },
-            update: async (id, body) => (await updateDraft(project, review, id, body)).ok,
-            remove: async (id) => {
-              await removeDraft(project, review, id);
-            },
-          }}
+                    }),
+                    true,
+                  ),
+                reply: (to, body) => change(addDraft(project, review, { reply_to: to, body }), true),
+                edit: (id, body) => change(updateDraft(project, review, id, body), true),
+                remove: (id) => change(removeDraft(project, review, id)),
+              }}
+          onautosave={unsaved
+            ? undefined
+            : {
+                // Quietly, as it is typed (ATM-883): nothing busy, no reload
+                add: async (place, body) => {
+                  const result = await addDraft(
+                    project,
+                    review,
+                    place.kind === 'reply'
+                      ? { reply_to: place.to, body, unfinished: true }
+                      : {
+                          path: place.path,
+                          lines: place.picked?.lines ?? null,
+                          side: place.picked?.side ?? 'new',
+                          quote: place.picked?.quote ?? null,
+                          round: place.path ? page.view.round : null,
+                          body,
+                          unfinished: true,
+                        },
+                  );
+                  return result.ok && typeof result.body.id === 'string' ? result.body.id : null;
+                },
+                update: async (id, body) => (await updateDraft(project, review, id, body)).ok,
+                remove: async (id) => {
+                  await removeDraft(project, review, id);
+                },
+              }}
           ondocument={(ref) => dashboard.openDocument(ref)}
         />
       {/key}

@@ -18,6 +18,7 @@ import {
   sameAddress,
   taskPageAddress,
   taskPageOf,
+  UNSAVED_LIVE,
   withBoardHidden,
   withReview,
   withReviewList,
@@ -750,6 +751,7 @@ describe('a review in the address (ATM-574)', () => {
       against: 1,
       file: 'a.md',
       comment: null,
+      base: null,
     });
     expect(reviewOf('/projects/abc/reviews/CR-7')).toEqual({
       review: 'CR-7',
@@ -758,6 +760,7 @@ describe('a review in the address (ATM-574)', () => {
       against: null,
       file: null,
       comment: null,
+      base: null,
     });
     // A round that isn't a round's number is none
     for (const round of ['0', '-1', 'x', '1.5', ''])
@@ -770,6 +773,7 @@ describe('a review in the address (ATM-574)', () => {
       against: null,
       file: null,
       comment: null,
+      base: null,
     });
     expect(reviewOf('/projects/abc/list').review).toBeNull();
   });
@@ -810,6 +814,16 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
     expect(withReview('/projects/abc/reviews/CR-7/diffs', { review: 'CR-7', section: 'overview' })).toBe(
       '/projects/abc/reviews/CR-7',
     );
+  });
+
+  it('an unsaved live view keeps its base in the query; any other review or the list has none (ATM-628)', () => {
+    const address = '/projects/abc/reviews/live?base=main';
+    expect(reviewOf(address)).toMatchObject({ review: UNSAVED_LIVE, base: 'main' });
+    expect(withReview('/projects/abc/reviews', { review: UNSAVED_LIVE, base: 'main' })).toBe(address);
+    expect(withReview('/projects/abc/reviews', { review: UNSAVED_LIVE })).toBe('/projects/abc/reviews/live');
+    expect(reviewOf('/projects/abc/reviews/CR-7?base=main').base).toBeNull();
+    expect(withReview(address, { review: 'CR-8', base: 'main' })).toBe('/projects/abc/reviews/CR-8');
+    expect(withReview(address, { review: null })).toBe('/projects/abc/reviews');
   });
 
   it('reads and writes the comment in view in the query, never as an anchor', () => {

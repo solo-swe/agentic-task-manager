@@ -210,8 +210,9 @@
     <h1 class="review-title">
       <!-- Its reference and title; its tasks are on the row below. A review of no task names its project -->
       {#if !review.tasks.length && project}<span class="review-project">{project}</span>{/if}
-      <span class="review-ref">{review.reference}</span>
-      <span class="review-name">{review.title}</span>
+      <!-- An unsaved live view (ATM-628) has no reference yet: its first comment saves it -->
+      {#if review.number}<span class="review-ref">{review.reference}</span>{/if}
+      <span class="review-name">{review.number ? review.title : `${review.title} (not saved)`}</span>
     </h1>
     <!-- Whose turn it is, in words (§1): where the review stands, nothing more -->
     <span
@@ -268,7 +269,15 @@
         </Popover.Root>
       </div>
     {/if}
-    {#if actionable}
+    {#if !review.number && onclose}
+      <!-- An unsaved live view (ATM-628): nothing to decide, nothing to give a reason for; Close leaves it -->
+      <button
+        class="review-button"
+        id="review-close-unsaved"
+        title="Leave this live view: nothing was saved"
+        onclick={() => onclose('', false)}>Close</button
+      >
+    {:else if actionable}
       <div class="review-submit-anchor review-decisions">
         {#if page.can.request_changes.ok}
           <!-- Request changes (§4): its own form, under the decisions -->

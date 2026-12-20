@@ -101,6 +101,26 @@ pub(super) fn get_review(
     }
 }
 
+/// `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (else `HEAD`) as an unsaved live view, nothing
+/// stored; tagged from the working copy's state as a live review's page is, so the page's poll gets a 304 while it is
+/// the same.
+pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &HeaderMap) -> Response {
+    let base = query.first("base").filter(|b| !b.is_empty());
+    let tag = match project.unsaved_live_stamp(base) {
+        Ok(stamp) => stamp.map(|s| etag(&s)),
+        Err(e) => return error_response(&e),
+    };
+    if let Some(tag) = &tag
+        && unchanged(request, tag)
+    {
+        return not_modified(tag, &[]);
+    }
+    match project.unsaved_live(base) {
+        Ok(page) => ok_json(&stamped(page, now_of(project)), tag.as_deref()),
+        Err(e) => error_response(&e),
+    }
+}
+
 /// A comment made or changed: its review, its ID, and what the change left a page to show (ATM-982), so the page
 /// applies it without reading the review again; none when that couldn't be read, and the page reads it.
 #[derive(Serialize)]
@@ -258,6 +278,31 @@ fn post_comment(
                 comment: id,
             }),
     )
+}
+
+/// `POST …/reviews/live/comments` (ATM-628): an unsaved live view's first comment, which saves it as a live review;
+/// answered as a comment is, its review the one saved. A refused comment saves nothing.
+fn post_first_live_comment(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
+    review_answer(
+        now,
+        true,
+        body.request()
+            .and_then(|first| review_requests::save_live_review(project, &first))
+            .map(|(header, id)| FirstLiveAnswer {
+                change: change_of(project, &header.reference, &id),
+                review: header.reference,
+                comment: id,
+            }),
+    )
+}
+
+/// An unsaved live view's first comment made: the review it saved, the comment's ID, and what the page shows now.
+#[derive(Serialize)]
+struct FirstLiveAnswer {
+    review: ReviewRef,
+    comment: CommentId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<ReviewChange>,
 }
 
 /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text, or its resolved box.
@@ -427,6 +472,7 @@ pub fn is_reviews_path(path: &str) -> bool {
 /// One of the routes of the table above.
 enum Route {
     OpenReview,
+    SaveLive,
     CloseReview(ReviewRef),
     SetTasks(ReviewRef),
     SetBaseline(ReviewRef),
@@ -449,6 +495,8 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
     let draft = |d: &str| DraftId(d.to_string());
     Ok(match (method.as_str(), resource) {
         ("POST", []) => Route::OpenReview,
+        // An unsaved live view's first comment saves it (ATM-628): `live` is never a review's reference
+        ("POST", [review_pages::UNSAVED_LIVE, "comments"]) => Route::SaveLive,
         ("PATCH", [cr]) => Route::CloseReview(review(cr)),
         ("PUT", [cr, "tasks"]) => Route::SetTasks(review(cr)),
         ("PUT", [cr, "baseline"]) => Route::SetBaseline(review(cr)),
@@ -515,6 +563,7 @@ pub fn serve_review_change(
     let reviews = &mut project;
     match route {
         Route::OpenReview => post_review(reviews, body, now),
+        Route::SaveLive => post_first_live_comment(reviews, body, now),
         Route::CloseReview(review) => patch_review(reviews, &review, body, now),
         Route::SetTasks(review) => put_review_tasks(reviews, &review, body, now),
         Route::SetBaseline(review) => put_review_baseline(reviews, &review, body, now),

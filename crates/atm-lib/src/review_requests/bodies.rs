@@ -74,6 +74,39 @@ pub struct NewComment {
     pub body: String,
 }
 
+/// `POST …/reviews/live/comments` (ATM-628): an unsaved live view's first comment, which saves it, against `base`
+/// (else `HEAD`). A live review's comment is on no round.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FirstLiveComment {
+    #[serde(default)]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub lines: Option<(u32, u32)>,
+    #[serde(default)]
+    pub side: Side,
+    #[serde(default)]
+    pub quote: Option<String>,
+    pub body: String,
+}
+
+impl FirstLiveComment {
+    /// The comment it carries, on no round.
+    #[must_use]
+    pub fn comment(&self) -> NewComment {
+        NewComment {
+            path: self.path.clone(),
+            lines: self.lines,
+            side: self.side,
+            quote: self.quote.clone(),
+            round: None,
+            body: self.body.clone(),
+        }
+    }
+}
+
 /// `POST …/comments/<c>/replies`: a reply.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

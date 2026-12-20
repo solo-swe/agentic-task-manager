@@ -9,6 +9,7 @@ import {
   request,
   reviewUrl,
   reviewsUrl,
+  unsavedLiveUrl,
   v1DocumentAtUrl,
   v1FileUrl,
   v1TasksUrl,
@@ -270,6 +271,9 @@ describe('the review routes’ addresses', () => {
     expect(reviewUrl('p1', 'CR-7', 3, 1)).toBe('/api/v1/projects/p1/reviews/CR-7?round=3&against=1');
     expect(reviewUrl('p1', 'CR-7', null, 1)).toBe('/api/v1/projects/p1/reviews/CR-7?against=1');
     expect(reviewUrl('p1', 'CR 8/2', null, null)).toBe('/api/v1/projects/p1/reviews/CR%208%2F2');
+    // An unsaved live view (ATM-628), its base when one is chosen
+    expect(unsavedLiveUrl('p1', null)).toBe('/api/v1/projects/p1/reviews/live');
+    expect(unsavedLiveUrl('p1', 'dev/v4')).toBe('/api/v1/projects/p1/reviews/live?base=dev%2Fv4');
     setApiWorkspace('w');
     expect(reviewUrl('p1', 'CR-7', 2)).toBe('/api/v2/workspaces/w/projects/p1/reviews/CR-7?round=2');
   });

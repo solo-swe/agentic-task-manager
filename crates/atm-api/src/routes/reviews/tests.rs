@@ -219,6 +219,82 @@ fn a_page_atm_lib_refuses_is_its_status() {
     }
 }
 
+/// ATM-628: an unsaved live view's page is the working copy, tagged; asked again with the tag while the working copy is
+/// the same, a 304; nothing is stored, and a base that isn't a commit is refused
+#[test]
+fn an_unsaved_live_view_is_served_tagged_and_stores_nothing() {
+    let dir = TestDir::new();
+    let fixture = fixture(&dir);
+    let member = fixture.member("p1");
+    let first = answer(get_unsaved_live(&member, &query(""), &plain()));
+    assert_eq!(first.status, StatusCode::OK, "{}", first.json());
+    let page = first.unstamped();
+    assert_eq!(page["review"]["reference"], "live");
+    assert_eq!(page["can"]["comment"]["ok"], true);
+    assert_eq!(page["can"]["approve"]["ok"], false);
+    let tag = first.tag();
+    assert_ne!(tag, "", "tagged");
+    let again = answer(get_unsaved_live(&member, &query(""), &having(&tag)));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    let gone = answer(get_unsaved_live(&member, &query("base=nowhere"), &plain()));
+    assert_eq!(gone.status, StatusCode::BAD_REQUEST, "{}", gone.json());
+    assert_eq!(
+        written(&fixture)["reviews"]["reviews"],
+        json!([]),
+        "nothing stored"
+    );
+}
+
+/// ATM-628: an unsaved live view's first comment saves it as CR-1 with that comment, answered with its reference; a
+/// refused one saves nothing; only a POST is taken there
+#[test]
+fn an_unsaved_live_views_first_comment_saves_it() {
+    let dir = TestDir::new();
+    let fixture = fixture(&dir);
+    let empty = send(
+        &fixture,
+        &Method::POST,
+        "/live/comments",
+        json!({"path": "a.txt", "lines": [1, 1], "body": " "}),
+    );
+    assert_eq!(empty.status, StatusCode::BAD_REQUEST, "{}", empty.json());
+    assert_eq!(
+        written(&fixture)["reviews"]["reviews"],
+        json!([]),
+        "nothing saved"
+    );
+    let saved = send(
+        &fixture,
+        &Method::POST,
+        "/live/comments",
+        json!({"path": "a.txt", "lines": [1, 1], "body": "Why one?"}),
+    );
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.json());
+    let body = saved.unstamped();
+    assert_eq!(
+        (&body["review"], &body["comment"]),
+        (&json!("CR-1"), &json!("c1"))
+    );
+    let written = written(&fixture);
+    assert_eq!(written["page"]["review"]["status"], "live");
+    assert_eq!(written["page"]["review"]["title"], "Live review");
+    assert_eq!(
+        written["page"]["chains"][0]["comments"][0]["body"],
+        "Why one?"
+    );
+    let unknown = send(
+        &fixture,
+        &Method::POST,
+        "/live/comments",
+        json!({"body": "x", "round": 1}),
+    );
+    assert_eq!(
+        unknown.status,
+        StatusCode::BAD_REQUEST,
+        "a live comment is on no round"
+    );
+}
+
 /// ATM-607: a live review's page of its working copy now is tagged from what it is made of; asked again with the tag
 /// while that is the same, a 304; once a file changes, the page and a new tag
 #[test]

@@ -1,7 +1,16 @@
 // The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
 // the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
 // browser by review, round and file content (docs/code-review-design.md §3.11).
-import { type Fetch, annotationsUrl, browserFetch, request, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
+import {
+  type Fetch,
+  annotationsUrl,
+  browserFetch,
+  request,
+  reviewUrl,
+  reviewsUrl,
+  unsavedLiveUrl,
+  v1FileUrl,
+} from './api/http';
 import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
@@ -36,7 +45,20 @@ export async function loadReview(
   against: number | null,
   fetchFn: Fetch = browserFetch,
 ): Promise<ReviewPageData> {
-  const url = reviewUrl(project, review, round, against);
+  return loadPage(reviewUrl(project, review, round, against), fetchFn);
+}
+
+/** An unsaved live view's page (ATM-628): the working copy against `base` (else `HEAD`), nothing stored; tagged as a
+ * live review's page is, so following it costs a 304 while the working copy is the same */
+export function loadUnsavedLive(
+  project: string,
+  base: string | null,
+  fetchFn: Fetch = browserFetch,
+): Promise<ReviewPageData> {
+  return loadPage(unsavedLiveUrl(project, base), fetchFn);
+}
+
+async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPageData> {
   const kept = tagged?.url === url ? tagged : null;
   const answer = await request<ReviewPageData>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
   if (!answer.ok) throw new Error(answer.message);

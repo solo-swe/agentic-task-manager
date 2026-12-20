@@ -4731,29 +4731,55 @@ test.describe('a live review (ATM-576)', () => {
       .toMatchObject({ method: 'PATCH', path: '/CR-5', body: { status: 'closed', reason: 'Going another way.' } });
   });
 
-  test('New live review on the list opens one against the commit given, of no task, and shows it', async ({
+  // ATM-628: an unsaved live view, the working copy as a review's page with no number, nothing stored
+  const unsavedPage = (...files: ReturnType<typeof file>[]) =>
+    reviewPage({
+      review: {
+        ...header(5, 'live', { tasks: [], baseline: BASELINE }),
+        reference: 'live',
+        number: 0,
+        title: 'Live review',
+      },
+      rounds: [],
+      chains: [],
+      view: { round: 1, against: null, now: true, files },
+      needs_you: false,
+    });
+
+  test('New live review opens the working copy at once, saved by its first comment as a review of its own', async ({
     page,
     tasksServer,
   }) => {
+    tasksServer.setReview('live', unsavedPage(file('README.md', PATCH_C)));
     tasksServer.setReview('CR-5', livePage(file('README.md', PATCH_C)));
     await openReviews(page, tasksServer);
-    tasksServer.answerReviewChanges(201, { reference: 'CR-5' });
     await page.getByRole('button', { name: 'New live review' }).click();
-    const form = page.getByRole('form', { name: 'New live review' });
-    await form.getByLabel('Title').fill('Watching the port');
-    await expect(form.getByLabel('Task')).toHaveCount(0);
-    await form.getByLabel('Against the commit').fill('main');
-    await form.getByRole('button', { name: 'Start' }).click();
+    await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/live'));
+    await expect(page.locator('.review-title')).toContainText('Live review (not saved)');
+    await expect(page.locator('#review-following')).toBeVisible();
+    expect(tasksServer.reviewChanges).toHaveLength(0);
+    // Its first comment saves it: the review's own address replaces the view's
+    tasksServer.answerReviewChanges(201, { review: 'CR-5', comment: 'c1' });
+    await page.getByRole('button', { name: 'Comment on the review' }).click();
+    await page.locator('#review-comment-body').fill('Keep going.');
+    await page.locator('.review-composer').getByRole('button', { name: 'Comment' }).click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
-      .toMatchObject({
-        method: 'POST',
-        path: '',
-        body: { title: 'Watching the port', start: 'live', change: { base: 'main' } },
-      });
-    expect(tasksServer.reviewChanges.at(-1)?.body).not.toHaveProperty('tasks');
+      .toMatchObject({ method: 'POST', path: '/live/comments', body: { body: 'Keep going.', base: null } });
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-5'));
-    await expect(page.locator('#review-following')).toBeVisible();
+    await expect(page.locator('.review-title')).not.toContainText('not saved');
+  });
+
+  test('an unsaved live view closed goes back to the list, nothing sent', async ({ page, tasksServer }) => {
+    tasksServer.setReview('live', unsavedPage(file('README.md', PATCH_C)));
+    await openReviews(page, tasksServer, 'live');
+    await expect(page.locator('.review-title')).toContainText('not saved');
+    // Nothing to decide on it: no Approve, no More, only Close, with no reason to give
+    await expect(page.locator('#review-approve')).toHaveCount(0);
+    await expect(page.locator('#review-more')).toHaveCount(0);
+    await page.locator('#review-close-unsaved').click();
+    await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, ''));
+    expect(tasksServer.reviewChanges).toHaveLength(0);
   });
 });
 

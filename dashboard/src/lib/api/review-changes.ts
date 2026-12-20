@@ -111,6 +111,27 @@ export function addComment(project: string, review: string, comment: NewComment)
   });
 }
 
+/** An unsaved live view's first comment (ATM-628): it saves the view as a live review against `base` (else `HEAD`),
+ * answered with the review saved (`review`, its reference). A live review's comment is on no round */
+export interface FirstLiveComment {
+  base: string | null;
+  path?: string | null;
+  lines?: [number, number] | null;
+  side?: 'new' | 'old';
+  quote?: string | null;
+  body: string;
+}
+
+export function saveLiveReview(project: string, first: FirstLiveComment): Promise<ChangeResult> {
+  return send(project, {
+    method: 'POST',
+    resource: '/live/comments',
+    body: first,
+    command: 'add_review_comment',
+    args: { review: 'live', comment: first },
+  });
+}
+
 export function replyTo(project: string, review: string, comment: string, body: string): Promise<ChangeResult> {
   return send(project, {
     method: 'POST',

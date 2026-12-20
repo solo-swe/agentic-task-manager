@@ -239,6 +239,8 @@ enum ProjectRead {
     Worktrees,
     Logo,
     Reviews,
+    /// The working copy as an unsaved live view (ATM-628), nothing stored
+    UnsavedLive,
     Review(ReviewRef),
     /// The user's drafts on a review (ATM-612)
     Drafts(ReviewRef),
@@ -266,6 +268,8 @@ impl ProjectRead {
             ["worktrees"] => Self::Worktrees,
             ["logo"] => Self::Logo,
             ["reviews"] => Self::Reviews,
+            // An unsaved live view (ATM-628): `live` is never a review's reference
+            ["reviews", atm_lib::review_pages::UNSAVED_LIVE] => Self::UnsavedLive,
             ["reviews", cr] if !cr.is_empty() => Self::Review(review(cr)),
             ["reviews", cr, "drafts"] if !cr.is_empty() => Self::Drafts(review(cr)),
             ["inbox"] => Self::Inbox,
@@ -299,6 +303,7 @@ fn serve_project_read(
         ProjectRead::Worktrees => claims::get_worktrees(project, request),
         ProjectRead::Claims => claims::get_claims(project, request),
         ProjectRead::Reviews => reviews::get_reviews(project, query),
+        ProjectRead::UnsavedLive => reviews::get_unsaved_live(project, query, request),
         ProjectRead::Review(review) => reviews::get_review(project, &review, query, request),
         ProjectRead::Drafts(review) => reviews::get_drafts(project, &review),
         ProjectRead::Inbox => inbox::get_inbox(project, query, request),

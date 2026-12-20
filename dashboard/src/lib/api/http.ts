@@ -167,6 +167,11 @@ export function reviewUrl(project: string, review: string, round?: number | null
   return `${projectRoute(project, 'reviews')}/${idSegment(review)}` + (search ? `?${search}` : '');
 }
 
+/** An unsaved live view's page (ATM-628): `reviews/live`, `?base=` when one is chosen (else `HEAD`) */
+export function unsavedLiveUrl(project: string, base: string | null): string {
+  return `${projectRoute(project, 'reviews')}/live` + (base ? `?base=${encodeURIComponent(base)}` : '');
+}
+
 /** An image file of the project, its bytes, for an <img> (T-392); `at`: as that commit or tree has it (a review's
  * image file's side, ATM-689) */
 export function v1FileUrl(project: string, path: string, at?: string): string {

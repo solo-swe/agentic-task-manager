@@ -531,6 +531,79 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
     );
 }
 
+/// Hakan's project with no review, its working copy's diff `PATCH` (ATM-628)
+fn unsaved() -> Project {
+    let working = Arc::new(Mutex::new(PATCH.to_owned()));
+    project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working))
+}
+
+/// ATM-628: an unsaved live view is the working copy against its base (HEAD when none), shown as a live review's page,
+/// with no CR number; its reader may comment and set its base, nothing else; nothing is stored
+#[test]
+fn an_unsaved_live_view_is_the_working_copy_against_its_base_with_nothing_stored() {
+    let p = unsaved();
+    let page = json!(super::super::unsaved_live_page(&p, Some(BASE)).unwrap());
+    assert_eq!(page["review"]["reference"], "live");
+    assert_eq!(page["review"]["number"], 0);
+    assert_eq!(page["review"]["title"], "Live review");
+    assert_eq!(page["review"]["status"], "live");
+    assert_eq!(page["review"]["baseline"], BASE);
+    assert_eq!(
+        (
+            &page["view"]["round"],
+            &page["view"]["now"],
+            &page["rounds"]
+        ),
+        (&json!(1), &json!(true), &json!([]))
+    );
+    assert_eq!(page["view"]["files"][0]["path"], "a.rs");
+    assert_eq!(page["view"]["files"][0]["before"], BASE);
+    for allowed in ["comment", "close", "baseline"] {
+        assert_eq!(page["can"][allowed], json!({"ok": true}), "{allowed}");
+    }
+    for refused in ["approve", "request_changes", "round", "reopen", "skip"] {
+        assert_eq!(page["can"][refused]["ok"], false, "{refused}");
+        assert!(
+            page["can"][refused]["why"]
+                .as_str()
+                .unwrap()
+                .contains("first comment saves it"),
+            "{refused}"
+        );
+    }
+    assert_eq!(page["needs_you"], false);
+    assert!(
+        crate::reviews::store(&p)
+            .unwrap()
+            .list_reviews(&crate::reviews::ReviewFilter::default())
+            .unwrap()
+            .is_empty(),
+        "nothing stored"
+    );
+    // A base that isn't a commit here is refused
+    assert!(super::super::unsaved_live_page(&p, Some("not-a-commit")).is_err());
+}
+
+/// ATM-628: an unsaved view's page is stamped from its base and the working copy's state, nothing else
+#[test]
+fn an_unsaved_live_view_is_stamped_from_its_base_and_the_working_copy() {
+    let p = unsaved();
+    let stamp = super::super::unsaved_live_stamp(&p, None).unwrap().unwrap();
+    assert_eq!(
+        (
+            stamp.review.as_str(),
+            stamp.working_copy.as_str(),
+            stamp.reviews,
+            stamp.drafts.len()
+        ),
+        ("live:HEAD", "clean", None, 0)
+    );
+    let based = super::super::unsaved_live_stamp(&p, Some(BASE))
+        .unwrap()
+        .unwrap();
+    assert_ne!(based, stamp, "another base, another stamp");
+}
+
 /// A live review whose working copy's state can't be read: no stamp, the page made each time
 #[test]
 fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
@@ -545,4 +618,5 @@ fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
     );
     crate::reviews::create_live(&mut p, new_live(HAKAN)).unwrap();
     assert_eq!(live_page_stamp(&p, &cr1(), None, None).unwrap(), None);
+    assert_eq!(super::super::unsaved_live_stamp(&p, None).unwrap(), None);
 }
