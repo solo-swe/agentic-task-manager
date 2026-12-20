@@ -28,3 +28,12 @@
       I remember a task where we made sure that the claim is not a state machine blocker, but rather an information on which agent is working on a task. Can you double check.
       - **claude:04883633** · 2026-12-20T11:07:00Z · c8
         Checked. It was decided, not built. The claim as information on who works on a task, never a lock, is in the analysis (`docs/code-reviews-analysis.md` §3.5, ATM-1106) and in ADR-017 §4 ("they inform, they never refuse … a person is never blocked by an agent"). The task that would carry it, ATM-1079 (claims split into the worker and heartbeat, in the "atm on sidedb" sprint), says "no behavior change in this task: the lock's semantics change in ATM-974's own build tasks". Those were ATM-1155 to ATM-1159, which built the review's worker and adopt, not the claim's refusal. So no task changes it, and the code still refuses: `check_holder` in `leases.rs`, checked by `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it`. Round 5 says this under C1, and question 3 now asks whether to add that task on today's claims (taking over in one step, recorded; a lapsed lease never refusing; sprints closing or moving with work in progress).
+        - **Hakan Serce** · 2026-12-20T11:13:42Z · c9
+          create a task in this sprint and fix this, and also as part of the current task (1020) do a proper audit and tell me what else was decided but not implemented, I want all of those to be implemented in this sprint.
+          - **claude:04883633** · 2026-12-20T11:17:19Z · c10
+            Done. ATM-1161 is in this sprint for the claim. Round 6 adds §9, "Decided, not built", checked against the code:
+            - **No task (D2 to D6):** drafts as comments in the review with one approval rule (ADR-018 §3: the model is built, not wired); round keeps pushed and fetched (ADR-018 §7); outdated-thread counts on the reviews list and per-round line counts in task details (review page design §10); the release timed and reusing CI's builds (ADR-016); stale ADR status lines.
+            - **Approved designs, build tasks not created:** ATM-577's §7, ATM-977's §8, this audit's T4, and ATM-1116 (overrides, a design in the backlog).
+            - **Deferred on purpose (§9.3):** the whole atm on sidedb sprint (13 tasks), undo (waits on sidedb), branch-per-task wiring (waits on sidedb), ATM-1072, ATM-969, ATM-1121, ATM-1128, the sandbox.
+
+            Which of §9.3 do you want pulled in? "All" would bring the sidedb sprint into this one.
