@@ -121,6 +121,11 @@
         "shared": {
           "type": "boolean",
           "description": "Several people work on one shared branch (ATM-900, ADR-014): the loops pull before taking a task and push its start"
+        },
+        "branches": {
+          "type": "string",
+          "enum": ["shared", "task"],
+          "description": "Where a task's commits land (ADR-018 §5.1): on the shared branch (the default), or on a branch of its own, atm/<KEY>, merged into the shared branch on approval"
         }
       }
     },

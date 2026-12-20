@@ -1,6 +1,6 @@
 //! `atm project config|workflow|logo`: the project's settings.
 
-use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
+use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::code::default_base;
@@ -72,6 +72,10 @@ pub struct WorkflowArgs {
     /// Several people work on one shared branch: the loops pull before a task and push its start (true|false)
     #[arg(long)]
     pub(super) shared: Option<String>,
+    /// Where tasks' commits land: shared (one branch, the default) or task (a branch per task, atm/<KEY>, merged on
+    /// approval)
+    #[arg(long)]
+    pub(super) branches: Option<String>,
 }
 
 fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
@@ -116,6 +120,13 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
                 "no"
             }
         ),
+        format!(
+            "  branches: {}",
+            match w.branches_or_default() {
+                Branches::Shared => "shared (each task's commits on one branch)",
+                Branches::Task => "task (a branch per task, atm/<KEY>, merged on approval)",
+            }
+        ),
     ]
     .join("\n")
 }
@@ -128,6 +139,11 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
     choice("action", args.action.as_deref(), &["set"])?;
     choice("--verify", args.verify.as_deref(), &["true", "false"])?;
     choice("--shared", args.shared.as_deref(), &["true", "false"])?;
+    choice(
+        "--branches",
+        args.branches.as_deref(),
+        &Branches::ALL.map(Branches::as_str),
+    )?;
     choice(
         "--trailers",
         args.trailers.as_deref(),
@@ -162,6 +178,7 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
             trailers: args.trailers,
             trailer: args.trailer,
             shared: args.shared.as_deref().map(|s| s == "true"),
+            branches: args.branches.as_deref().and_then(Branches::parse),
         };
         Some(set_workflow(project, args.wf_type.as_deref(), &change)?)
     };

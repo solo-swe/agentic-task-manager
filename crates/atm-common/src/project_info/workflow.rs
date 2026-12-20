@@ -37,6 +37,37 @@ impl WorkflowType {
     }
 }
 
+/// Where a task's commits land (ADR-018 §5.1, `meta.workflow.branches`): any review mode works with either.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Branches {
+    /// One shared branch: each task's commits land on it among the others' (the default, ADR-014).
+    #[default]
+    Shared,
+    /// A branch per task, `atm/<KEY>`, made from the shared branch and merged back into it on approval (§5.2).
+    Task,
+}
+
+impl Branches {
+    /// Every way, in the order atm lists them.
+    pub const ALL: [Branches; 2] = [Branches::Shared, Branches::Task];
+
+    /// Its name, as the task file writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Shared => "shared",
+            Self::Task => "task",
+        }
+    }
+
+    /// The way named `name`, if there is one.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.as_str() == name)
+    }
+}
+
 /// The trailer lines a commit must have (`{"require": [...]}`): every line a text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
@@ -169,6 +200,12 @@ pub struct Workflow {
         skip_serializing_if = "Option::is_none"
     )]
     shared: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    branches: Option<Branches>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -217,6 +254,27 @@ impl Workflow {
     #[must_use]
     pub fn shared(&self) -> Option<bool> {
         self.shared
+    }
+
+    /// Where tasks' commits land (ADR-018 §5.1), as the file says it: none when absent or not one atm knows, which
+    /// [`Workflow::branches_or_default`] reads as the shared branch.
+    #[must_use]
+    pub fn branches(&self) -> Option<Branches> {
+        self.branches
+    }
+
+    /// Where tasks' commits land: the file's way, else the shared branch (the default; a malformed value read as
+    /// absent, `atm doctor` names it).
+    #[must_use]
+    pub fn branches_or_default(&self) -> Branches {
+        self.branches.unwrap_or_default()
+    }
+
+    /// Tasks' commits land as `branches` says.
+    pub fn set_branches(&mut self, branches: Branches) {
+        self.layout.forget("branches");
+        self.layout.place("branches");
+        self.branches = Some(branches);
     }
 
     /// Whether the branch is shared is `shared`.

@@ -290,13 +290,21 @@ fn the_workflow_is_checked_when_set() {
             json!({"type": "direct", "shared": "yes"}),
             "meta.workflow.shared must be true or false",
         ),
+        (
+            json!({"type": "direct", "branches": "feature"}),
+            "meta.workflow.branches must be \"shared\" or \"task\"",
+        ),
+        (
+            json!({"type": "direct", "branches": 1}),
+            "meta.workflow.branches must be \"shared\" or \"task\"",
+        ),
     ] {
         assert_eq!(error(json!({"workflow": workflow})), message, "{workflow}");
     }
     assert!(
         Vocabulary::of_info(&info(json!({"workflow": {
             "type": "pull-request", "base": "main", "verify": false, "max_rounds": 3,
-            "commit_template": "x", "trailers": "forbid", "shared": true
+            "commit_template": "x", "trailers": "forbid", "shared": true, "branches": "task"
         }})))
         .is_ok()
     );

@@ -39,6 +39,7 @@ fn workflow(action: Option<&str>, wf_type: Option<&str>) -> WorkflowArgs {
         trailers: None,
         trailer: vec![],
         shared: None,
+        branches: None,
     }
 }
 
@@ -663,7 +664,8 @@ fn the_workflow_says_none_is_set_or_describes_it() {
     assert_eq!(
         printed(),
         "workflow: pull-request\n  base: dev\n  verify before pushing: yes\n  CI fix rounds: 3\n  \
-         commit message: feat({id}): {name}\n  trailers: required: A: b\n  shared branch: no\n"
+         commit message: feat({id}): {name}\n  trailers: required: A: b\n  shared branch: no\n  \
+         branches: shared (each task's commits on one branch)\n"
     );
 }
 
@@ -746,7 +748,7 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
         ..workflow(Some("set"), Some("direct"))
     };
     run(ProjectCommand::Workflow(shared), TEXT, &mut f).unwrap();
-    assert!(printed().ends_with("  shared branch: yes\n"));
+    assert!(printed().contains("  shared branch: yes\n"));
     assert_eq!(meta_now(&mut f)["workflow"]["shared"], json!(true));
     let odd = WorkflowArgs {
         shared: Some("often".into()),
@@ -758,6 +760,28 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
             .to_string(),
         "--shared: invalid choice 'often' (choose from true, false)"
     );
+    // ADR-018 §5.1: a branch per task, and an unknown way refused before anything is written
+    let task = WorkflowArgs {
+        branches: Some("task".into()),
+        ..workflow(Some("set"), Some("direct"))
+    };
+    run(ProjectCommand::Workflow(task), TEXT, &mut f).unwrap();
+    assert!(
+        printed()
+            .ends_with("  branches: task (a branch per task, atm/<KEY>, merged on approval)\n")
+    );
+    assert_eq!(meta_now(&mut f)["workflow"]["branches"], json!("task"));
+    let unknown = WorkflowArgs {
+        branches: Some("feature".into()),
+        ..workflow(Some("set"), Some("direct"))
+    };
+    assert_eq!(
+        run(ProjectCommand::Workflow(unknown), TEXT, &mut f)
+            .unwrap_err()
+            .to_string(),
+        "--branches: invalid choice 'feature' (choose from shared, task)"
+    );
+    assert_eq!(meta_now(&mut f)["workflow"]["branches"], json!("task"));
     let mut g = folder(json!([]), json!([]), json!({}));
     run(
         ProjectCommand::Workflow(workflow(Some("set"), Some("direct"))),
