@@ -332,6 +332,20 @@ describe('ReviewPage: Diffs', () => {
       item.hasAttribute('data-disabled'),
     ]);
 
+  // ATM-1138: the document bar's Layout menu, opened once, kept open as its items are picked
+  const layout = async () => {
+    const trigger = document.getElementById('review-layout') as HTMLButtonElement;
+    if (trigger.dataset.state === 'open') return;
+    await fireEvent.click(trigger);
+    await settled();
+  };
+  const pickLayout = async (name: 'Split' | 'Unified' | 'Final') => {
+    await layout();
+    const item = document.querySelector(`#review-layout-menu [data-layout="${name.toLowerCase()}"]`);
+    await fireEvent.click(item as HTMLElement);
+    await settled();
+  };
+
   // ATM-1133: Annotations, off by default, kept with the layout; a commit round's files read at the round's commit
   it('Annotations: offered with a host, off by default; on, a line under the pointer is asked of at its round’s commit', async () => {
     const commits = data();
@@ -738,30 +752,32 @@ describe('ReviewPage: Diffs', () => {
     localStorage.removeItem('atm-review-layout');
     const { container, unmount } = await diffs(data({}, { files: [file('src/a.rs')] }));
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
-    const wrap = () => screen.getByRole('button', { name: 'Wrap' });
-    await fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
-    expect(wrap()).toBeEnabled();
-    expect(wrap()).toHaveAttribute('aria-pressed', 'false');
-    await fireEvent.click(wrap());
-    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
+    const wrap = async () => {
+      await layout();
+      return document.getElementById('review-wrap') as HTMLElement;
+    };
+    await pickLayout('Unified');
+    expect(await wrap()).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(await wrap());
+    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(container.querySelector('.diff-code.wrap')).not.toBeNull());
     // Split: still wrapped, both sides
-    await fireEvent.click(screen.getByRole('button', { name: 'Split' }));
-    expect(wrap()).toBeEnabled();
-    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
+    await pickLayout('Split');
+    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(container.querySelectorAll('.diff-old .diff-code.wrap').length).toBeGreaterThan(0));
     expect(container.querySelectorAll('.diff-new .diff-code.wrap').length).toBeGreaterThan(0);
-    await fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
+    await pickLayout('Unified');
     unmount();
     await diffs(data({}, { files: [file('src/a.rs')] }));
-    expect(screen.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: /^Layout: Unified/ })).toBeInTheDocument();
   });
 
   it('Split or Unified for every file, kept for the next review page; Source or Rendered only with a Markdown file', async () => {
     const { container, unmount } = await diffs(data({}, { files: [file('src/b.rs'), file('src/a.rs')] }));
     await vi.waitFor(() => expect(container.querySelectorAll('.diff-view')).toHaveLength(2));
     expect(screen.queryByRole('button', { name: 'Rendered' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
+    await pickLayout('Unified');
     expect([...container.querySelectorAll('.diff-view')].map((v) => v.getAttribute('data-mode'))).toEqual([
       'unified',
       'unified',

@@ -123,6 +123,14 @@
 <nav class="review-files" aria-label="Files" {@attach keepsPlace ?? noPlace}>
   <div class="review-files-head">
     <span>Files</span>
+    {#if files.length}
+      <!-- How many of the files listed are viewed (the review page design §3, ATM-1138) -->
+      <span
+        class="review-viewed-count"
+        class:all={viewedCount === files.length}
+        title="{viewedCount} of {files.length} files viewed">{viewedCount} of {files.length} viewed</span
+      >
+    {/if}
     <span class="review-files-total"
       ><span class="added">+{totals.added}</span> <span class="removed">−{totals.removed}</span></span
     >
@@ -312,6 +320,21 @@
   }
   .review-folder-sum {
     font-size: var(--text-xs);
+  }
+  .review-viewed-count {
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--surface2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+    white-space: nowrap;
+  }
+  .review-viewed-count.all {
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+    color: var(--green);
   }
   .review-files-folds {
     display: inline-flex;

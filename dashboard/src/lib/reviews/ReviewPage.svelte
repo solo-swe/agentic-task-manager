@@ -18,6 +18,7 @@
   import ReviewHeader from './ReviewHeader.svelte';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
+  import LayoutMenu from './LayoutMenu.svelte';
   import BaselinePicker from './BaselinePicker.svelte';
   import RoundRange from './RoundRange.svelte';
   import { autosaveUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
@@ -340,7 +341,6 @@
     folds = rest;
     onviewed(f);
   }
-  const viewedCount = $derived(files.filter((f) => isViewed(f)).length);
 
   // The list of diffs, and the file at its top (the tree marks it; ] [ and v act on it)
   let list = $state<HTMLElement | null>(null);
@@ -889,15 +889,34 @@
     <div class="review-middle">
       <div class="review-tools">
         {@render diffsHead()}
-        <span class="review-progress" title="{viewedCount} of {files.length} files viewed">
-          <span class="review-meter"
-            ><span style:width="{files.length ? (viewedCount / files.length) * 100 : 0}%"></span></span
+        <!-- The document bar (the review page design §3, ATM-1138): what is about the file read; how many are viewed
+             is the files sidebar's -->
+        <LayoutMenu bind:mode bind:wrap bind:color colorable={owned} />
+        {#if annotations}
+          <!-- What is behind a line, on the line under the pointer (ATM-1133), off by default -->
+          <button
+            class="review-tool-toggle"
+            id="review-annotate"
+            aria-pressed={annotating}
+            title="Annotations: the tasks, reviews and comments behind the line under the pointer"
+            onclick={() => (annotating = !annotating)}><Icon name="history" size={14} />Annotations</button
           >
-          <span class="review-viewed-count">{viewedCount} of {files.length} viewed</span>
-        </span>
-        <span class="review-tool-divider" aria-hidden="true"></span>
+        {/if}
+        {#if hasMarkdown}
+          <div class="review-segmented review-labeled" role="group" aria-label="View">
+            <button aria-pressed={rendered === 'source'} title="Source" onclick={() => (rendered = 'source')}
+              >Source</button
+            >
+            <button
+              aria-pressed={rendered === 'rendered'}
+              title="Rendered, as the document viewer shows it. Its document style and text size are in Settings (⋯)"
+              onclick={() => (rendered = 'rendered')}>Rendered</button
+            >
+          </div>
+        {/if}
+        <span class="review-tool-gap" aria-hidden="true"></span>
         <div class="review-icons" role="group" aria-label="Changes">
-          <Icon name="file-diff" size={14} />
+          <span class="review-tool-label">Change</span>
           <button
             class="review-icon-button"
             id="review-prev-change"
@@ -914,7 +933,7 @@
           >
         </div>
         <div class="review-icons" role="group" aria-label="Comments">
-          <Icon name="message-square" size={14} />
+          <span class="review-tool-label">Thread</span>
           <button
             class="review-icon-button"
             id="review-prev-comment"
@@ -930,72 +949,6 @@
             onclick={() => jump(false, 'comment')}><Icon name="chevron-down" size={16} /></button
           >
         </div>
-        <span class="review-tool-divider" aria-hidden="true"></span>
-        <div class="review-segmented" role="group" aria-label="Layout">
-          <button aria-pressed={mode === 'split'} aria-label="Split" title="Split" onclick={() => (mode = 'split')}
-            ><Icon name="columns-2" size={15} /></button
-          >
-          <button
-            aria-pressed={mode === 'unified'}
-            aria-label="Unified"
-            title="Unified"
-            onclick={() => (mode = 'unified')}><Icon name="rows-2" size={15} /></button
-          >
-          <!-- The file as it is after the change, nothing marked (ATM-731) -->
-          <button
-            aria-pressed={mode === 'final'}
-            aria-label="Final"
-            title="Final: the file after the change"
-            onclick={() => (mode = 'final')}><Icon name="file-text" size={15} /></button
-          >
-        </div>
-        <div class="review-segmented" role="group" aria-label="Lines">
-          <span class="review-wrap-hint">
-            <button
-              id="review-wrap"
-              aria-pressed={wrap}
-              aria-label="Wrap"
-              title="Wrap long lines"
-              onclick={() => (wrap = !wrap)}><Icon name="wrap-text" size={15} /></button
-            >
-          </span>
-          {#if owned}
-            <!-- This review's lines and the range's others colored apart (ATM-1129), off by default -->
-            <button
-              id="review-color"
-              aria-pressed={color}
-              aria-label="Color this review's lines"
-              title="Color this review's lines: other tasks' changes in gray"
-              onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
-            >
-          {/if}
-          {#if annotations}
-            <!-- What is behind a line, on the line under the pointer (ATM-1133), off by default -->
-            <button
-              id="review-annotate"
-              aria-pressed={annotating}
-              aria-label="Annotations"
-              title="Annotations: the tasks, reviews and comments behind the line under the pointer"
-              onclick={() => (annotating = !annotating)}><Icon name="history" size={15} /></button
-            >
-          {/if}
-        </div>
-        {#if hasMarkdown}
-          <div class="review-segmented" role="group" aria-label="View">
-            <button
-              aria-pressed={rendered === 'source'}
-              aria-label="Source"
-              title="Source"
-              onclick={() => (rendered = 'source')}><Icon name="code" size={15} /></button
-            >
-            <button
-              aria-pressed={rendered === 'rendered'}
-              aria-label="Rendered"
-              title="Rendered, as the document viewer shows it. Its document style and text size are in Settings (⋯)"
-              onclick={() => (rendered = 'rendered')}><Icon name="eye" size={15} /></button
-            >
-          </div>
-        {/if}
         <!-- Zoom (ATM-978): smaller, the level (a click resets it), larger; the view's own level -->
         <div class="review-segmented review-zoom" id="review-zoom" role="group" aria-label="Zoom">
           <button
@@ -1281,27 +1234,34 @@
     font-size: var(--text-sm);
     color: var(--text-muted);
   }
-  .review-progress {
-    display: flex;
+  /* What is about the file's lines on the left, moving through them and the zoom on the right */
+  .review-tool-gap {
+    flex: 1;
+  }
+  .review-tool-label {
+    padding-right: var(--space-1);
+    font-size: var(--text-xs);
+  }
+  .review-tool-toggle {
+    display: inline-flex;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    cursor: pointer;
   }
-  .review-meter {
-    width: 64px;
-    height: var(--space-3);
-    border-radius: var(--radius-pill);
-    background: var(--surface2);
-    overflow: hidden;
+  .review-tool-toggle:hover {
+    color: var(--text);
   }
-  .review-meter span {
-    display: block;
-    height: 100%;
-    background: var(--green);
-  }
-  .review-tool-divider {
-    width: 1px;
-    height: var(--space-8);
-    background: var(--border);
+  .review-tool-toggle[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+    color: var(--text);
   }
   .review-icons {
     display: flex;

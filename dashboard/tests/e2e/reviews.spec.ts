@@ -206,6 +206,37 @@ async function pickRounds(page: Page, round: number, against: number) {
   await expect(page.locator('#review-against-menu')).toHaveCount(0);
   await expect(page.locator('#review-against')).toHaveText(against ? `Round ${against}` : 'baseline');
 }
+/** The document bar's Layout menu (ATM-1138): open, a layout or line option picked, closed again */
+async function inLayoutMenu(page: Page, pick: (menu: Locator) => Promise<void>) {
+  await page.locator('#review-layout').click();
+  const menu = page.locator('#review-layout-menu');
+  await expect(menu).toBeVisible();
+  await pick(menu);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+}
+async function pickLayout(page: Page, name: 'Split' | 'Unified' | 'Final') {
+  await inLayoutMenu(page, (menu) => menu.locator(`[data-layout="${name.toLowerCase()}"]`).click());
+  await expect(page.locator('#review-layout')).toContainText(name);
+}
+/** Wrap long lines turned on or off */
+async function toggleWrap(page: Page) {
+  await inLayoutMenu(page, (menu) => menu.locator('#review-wrap').click());
+}
+/** Wrap long lines set on or off, whichever it was */
+async function setWrap(page: Page, on: boolean) {
+  await inLayoutMenu(page, async (menu) => {
+    const item = menu.locator('#review-wrap');
+    if ((await item.getAttribute('aria-checked')) !== String(on)) await item.click();
+    await expect(item).toHaveAttribute('aria-checked', String(on));
+  });
+}
+/** Whether Wrap long lines is on, read in the menu */
+async function expectWrap(page: Page, on: boolean) {
+  await inLayoutMenu(page, (menu) =>
+    expect(menu.locator('#review-wrap')).toHaveAttribute('aria-checked', on ? 'true' : 'false'),
+  );
+}
 /** CR-2's page, its first file's lines drawn */
 async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
   await openReviews(page, tasksServer, `CR-2${rest}`);
@@ -933,11 +964,10 @@ test.describe('a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch, 'added', null)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      const wrap = page.getByRole('button', { name: 'Wrap' });
       // Unified, wrapped
-      await page.getByRole('button', { name: 'Unified' }).click();
-      await wrap.click();
-      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+      await pickLayout(page, 'Unified');
+      await toggleWrap(page);
+      await expectWrap(page, true);
       const diff = diffOf(page, 'src/long.rs');
       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
@@ -959,7 +989,7 @@ test.describe('a review’s page', () => {
       expect(sideways).toBe(false);
       // Kept for the next page
       await page.reload();
-      await expect(page.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
+      await expectWrap(page, true);
     },
   );
 
@@ -986,11 +1016,9 @@ test.describe('a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('button', { name: 'Split' }).click();
-      const wrap = page.getByRole('button', { name: 'Wrap' });
-      await expect(wrap).toBeEnabled();
-      await wrap.click();
-      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+      await pickLayout(page, 'Split');
+      await toggleWrap(page);
+      await expectWrap(page, true);
       const diff = diffOf(page, 'src/long.rs');
       await expect(diff.locator('.diff-old .diff-code.wrap [data-compmd="ready"]').first()).toBeAttached();
       await expect(diff.locator('.diff-new .diff-code.wrap [data-compmd="ready"]').first()).toBeAttached();
@@ -1057,7 +1085,7 @@ test.describe('a review’s page', () => {
       };
       await tiled();
       // Unwrapped again: one line height each, the two sides level as before
-      await wrap.click();
+      await toggleWrap(page);
       await expect
         .poll(async () => {
           const t = await sides();
@@ -1141,12 +1169,11 @@ test.describe('a review’s page', () => {
         for (const d of found) expect(Math.abs(d), `${what}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(1);
         return found;
       };
-      await page.getByRole('button', { name: 'Split' }).click();
+      await pickLayout(page, 'Split');
       await level('split');
-      await page.getByRole('button', { name: 'Unified' }).click();
+      await pickLayout(page, 'Unified');
       const plain = await level('unified');
-      const wrap = page.getByRole('button', { name: 'Wrap' });
-      await wrap.click();
+      await toggleWrap(page);
       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
       await expect.poll(async () => (await offsets()).length).toBe(plain.length);
       const wrapped = await level('unified, wrapped'); // Wrap moves no number against its text (it was 4 px: 1.5 above it, then 2.5 below)
@@ -1507,9 +1534,8 @@ test.describe('a review’s page', () => {
           }),
         );
         await page.goto(reviewPath(tasksServer, '/CR-2'));
-        await page.getByRole('button', { name: 'Unified' }).click();
-        const wrap = page.getByRole('button', { name: 'Wrap' });
-        if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
+        await pickLayout(page, 'Unified');
+        await setWrap(page, wrapped);
         const diff = diffOf(page, 'docs/a.md');
         await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
         // Hakan: no line drawn between two lines. Its 40 added lines are tinted by one box, from the first line's top to
@@ -1593,8 +1619,8 @@ test.describe('a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file('src/e.rs', patch)] } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     const diff = diffOf(page, 'src/e.rs');
-    for (const mode of ['Split', 'Unified']) {
-      await page.getByRole('button', { name: mode, exact: true }).click();
+    for (const mode of ['Split', 'Unified'] as const) {
+      await pickLayout(page, mode);
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
       const fold = diff.locator('.diff-fold').last();
       await expect(fold).toContainText('Show 9 unchanged lines');
@@ -1657,8 +1683,8 @@ test.describe('a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file('src/w.rs', patch)] } }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     const diff = diffOf(page, 'src/w.rs');
-    for (const mode of ['Split', 'Unified']) {
-      await page.getByRole('button', { name: mode, exact: true }).click();
+    for (const mode of ['Split', 'Unified'] as const) {
+      await pickLayout(page, mode);
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
       const fold = diff.locator('.diff-fold').last();
       await expect(fold).toContainText('Show 9 unchanged lines');
@@ -2017,15 +2043,21 @@ test.describe('a review’s page', () => {
     // Off by default; on, a.rs's line 31, another task's, is gray, its line 3 the review's; README.md, whose lines
     // atm didn't attribute, has none apart
     const a = diffOf(page, 'src/a.rs');
-    const color = page.locator('#review-color');
-    await expect(color).toHaveAttribute('aria-pressed', 'false');
+    // In the Layout menu (ATM-1138)
+    const color = async (on: boolean) =>
+      inLayoutMenu(page, async (menu) => {
+        const item = menu.locator('#review-color');
+        await expect(item).toHaveAttribute('aria-checked', String(!on));
+        await item.click();
+        await expect(item).toHaveAttribute('aria-checked', String(on));
+      });
     await expect(page.locator('.diff-line.other')).toHaveCount(0);
-    await color.click();
+    await color(true);
     await expect(a.locator('.diff-line.other')).toHaveCount(1);
     await expect(a.locator('.diff-line.other .diff-number')).toHaveText('31');
     await expect(a.locator('.diff-tint.other')).toHaveCount(1);
     await expect(diffOf(page, 'README.md').locator('.diff-line.other')).toHaveCount(0);
-    await color.click();
+    await color(false);
     await expect(page.locator('.diff-line.other')).toHaveCount(0);
   });
 
@@ -2081,7 +2113,7 @@ test.describe('the diff viewer on a review’s page', () => {
     const view = diffOf(page, 'src/a.rs');
     await expect(view).toHaveAttribute('data-mode', 'split');
     await expect(view.locator('.diff-run').first().locator('.diff-column')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Unified' }).click();
+    await pickLayout(page, 'Unified');
     await expect(page.locator('.diff-view[data-mode="unified"]')).toHaveCount(3);
     await expect(view.locator('.diff-run').first().locator('.diff-column')).toHaveCount(1);
     // CompMD done drawing the file again in Unified, as openDiffs waits (ATM-780): until then its rows are still being
@@ -2174,7 +2206,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer,
   }) => {
     await openDiffs(page, tasksServer);
-    await page.getByRole('button', { name: 'Final' }).click();
+    await pickLayout(page, 'Final');
     const view = diffOf(page, 'src/a.rs');
     await expect(page.locator('.diff-view[data-mode="final"]')).toHaveCount(3);
     // src/a.rs after round 3: 41 lines (40, and line 30b added), each numbered once, nothing folded or marked
@@ -2188,9 +2220,12 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(view.locator('.diff-elsewhere [data-chain="t1"]')).toHaveCount(0);
     await page.reload();
     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'final');
-    // The Layout group's three, Final pressed
-    await expect(page.getByRole('group', { name: 'Layout' }).getByRole('button')).toHaveCount(3);
-    await expect(page.getByRole('button', { name: 'Final' })).toHaveAttribute('aria-pressed', 'true');
+    // The Layout menu's three, Final checked and named on its button (ATM-1138)
+    await expect(page.locator('#review-layout')).toContainText('Final');
+    await inLayoutMenu(page, async (menu) => {
+      await expect(menu.locator('[data-layout]')).toHaveCount(3);
+      await expect(menu.locator('[data-layout="final"]')).toHaveAttribute('aria-checked', 'true');
+    });
   });
 
   // ATM-910: Final flickered now and then, as the page asked for the review again
@@ -2200,7 +2235,7 @@ test.describe('the diff viewer on a review’s page', () => {
   }) => {
     await page.clock.install();
     await openDiffs(page, tasksServer);
-    await page.getByRole('button', { name: 'Final' }).click();
+    await pickLayout(page, 'Final');
     const paths = ['src/a.rs', 'docs/b.md', 'README.md'];
     for (const p of paths) await drawn(diffOf(page, p));
     // Settled first: what is drawn when the page is idle drawn
@@ -2270,7 +2305,7 @@ test.describe('the diff viewer on a review’s page', () => {
           });
         tasksServer.setReview('CR-5', live('a'));
         await openReviews(page, tasksServer, 'CR-5');
-        await page.getByRole('button', { name: 'Final' }).click();
+        await pickLayout(page, 'Final');
         if (view === 'rendered') await page.getByRole('button', { name: 'Rendered', exact: true }).click();
         const paths = ['src/long.rs', 'docs/plan.md'];
         for (const p of paths) await drawn(diffOf(page, p));
@@ -2349,7 +2384,7 @@ test.describe('the diff viewer on a review’s page', () => {
         return Math.abs(n.y + n.height / 2 - (await headingText()));
       })
       .toBeLessThan(4);
-    await page.getByRole('button', { name: 'Unified' }).click();
+    await pickLayout(page, 'Unified');
     await expect(view.locator('.diff-pane')).toHaveCount(1);
     await expect(view.locator('.diff-pane')).toHaveClass(/diff-new/);
   });
@@ -2465,7 +2500,7 @@ test.describe('the diff viewer on a review’s page', () => {
       await page.getByRole('button', { name: 'Rendered' }).click();
       for (const layout of ['Split', 'Unified']) {
         await page.setViewportSize({ width: 3200, height: 900 });
-        if (layout === 'Unified') await page.getByRole('button', { name: 'Unified' }).click();
+        if (layout === 'Unified') await pickLayout(page, 'Unified');
         const side = view.locator('.diff-pane.diff-new');
         // The paragraph is near the change: shown, not folded
         await expect(side.locator('.compmd-page p').first()).toBeVisible();
@@ -2550,7 +2585,7 @@ test.describe('the diff viewer on a review’s page', () => {
         return (await balloon.boundingBox())!;
       };
       for (const layout of ['Split', 'Unified'] as const) {
-        await page.getByRole('button', { name: layout }).click();
+        await pickLayout(page, layout);
         const first = await beside('t6', 'First step.');
         await beside('t5', 'New ending.', first.y + first.height);
         // A callout per chain, from its text to its balloon
@@ -2567,7 +2602,7 @@ test.describe('the diff viewer on a review’s page', () => {
         expect(ending.y - (step.y + step.height)).toBeLessThan(60);
       }
       // A new comment: written in a balloon beside its text, and shown there once the page has it
-      await page.getByRole('button', { name: 'Split' }).click();
+      await pickLayout(page, 'Split');
       const plus = newSide.locator('.doc-gutter-lines [data-line="3"]');
       await plus.hover();
       await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
@@ -2857,7 +2892,7 @@ test.describe('the diff viewer on a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('docs/m.md', patch, 'added', null)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('button', { name: 'Unified' }).click();
+      await pickLayout(page, 'Unified');
       const diff = diffOf(page, 'docs/m.md');
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
       /** How far the rows are from meeting (the most any row's top is off the one before it's bottom), and the tints */
@@ -2868,9 +2903,8 @@ test.describe('the diff viewer on a review’s page', () => {
           for (let i = 1; i < rows.length; i++) off = Math.max(off, Math.abs(rows[i].top - rows[i - 1].bottom));
           return { off, tints: d.querySelectorAll('.diff-tint').length, tall: rows[2]?.height ?? 0 };
         });
-      const wrap = page.getByRole('button', { name: 'Wrap' });
       for (const wrapped of [true, false]) {
-        if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
+        await setWrap(page, wrapped);
         // Wrapped: once the rows are placed from the text (a paragraph's line is then more than one line tall)
         await expect
           .poll(async () => {
@@ -2930,7 +2964,7 @@ test.describe('the diff viewer on a review’s page', () => {
     expect(Math.abs(numberBox.y - text.y)).toBeLessThan(text.height);
     // ATM-645: in Unified, as wide as the document viewer's page (its style's, GitHub's 980 px by default since
     // ATM-706; ATM-983: whatever room the desk has), its margin the viewer's: one component
-    await page.getByRole('button', { name: 'Unified' }).click();
+    await pickLayout(page, 'Unified');
     const one = view.locator('.diff-pane.diff-new');
     const widths = await one.evaluate((desk) => {
       const page = desk.querySelector<HTMLElement>('.doc-page')!;
@@ -2971,7 +3005,7 @@ test.describe('the diff viewer on a review’s page', () => {
       await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/long.md'));
       const view = diffOf(page, 'docs/long.md');
       await expect(view.locator('.diff-line').first()).toBeVisible();
-      if (unified) await page.getByRole('button', { name: 'Unified' }).click();
+      if (unified) await pickLayout(page, 'Unified');
       await page.getByRole('button', { name: 'Rendered' }).click();
       const newSide = view.locator('.diff-pane.diff-new');
       // The whole document, so the text picked is far from its end
@@ -4880,8 +4914,8 @@ test.describe('performance', { tag: '@timed' }, () => {
       expect(diffOf(page, path).locator('.compmd[data-compmd="loading"]')).toHaveCount(0, { timeout: 20_000 });
     await drawn();
     const split = await sweep('old');
-    await page.getByRole('button', { name: 'Unified' }).click();
-    await page.getByRole('button', { name: 'Wrap' }).click();
+    await pickLayout(page, 'Unified');
+    await toggleWrap(page);
     await expect(diffOf(page, path).locator('.diff-code.wrap').first()).toBeVisible();
     await drawn();
     const wrapped = await sweep('unified');

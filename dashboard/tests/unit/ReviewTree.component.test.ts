@@ -51,6 +51,20 @@ describe('ReviewTree', () => {
     expect(onviewed).toHaveBeenCalledWith(expect.objectContaining({ path: 'src/a.rs' }));
   });
 
+  // ATM-1138: the header counts the files viewed, marked once all are; none with no files
+  it('its header counts the files viewed of those listed, marked when every one is', () => {
+    const count = (container: HTMLElement) => container.querySelector('.review-viewed-count');
+    const some = show();
+    expect(count(some.container)?.textContent).toBe('1 of 3 viewed');
+    expect(count(some.container)).not.toHaveClass('all');
+    some.unmount();
+    const all = show({ isViewed: () => true });
+    expect(count(all.container)?.textContent).toBe('3 of 3 viewed');
+    expect(count(all.container)).toHaveClass('all');
+    all.unmount();
+    expect(count(show({ files: [] }).container)).toBeNull();
+  });
+
   it('a file’s name goes to its diff', async () => {
     const { container, onshow } = show();
     await fireEvent.click(container.querySelector('[data-file="src/b.rs"]')!);
