@@ -37,6 +37,25 @@ test.describe('the review page while updates arrive (§3.3)', () => {
       await page.keyboard.type('XY');
       await expect(box(page)).toHaveValue('Half a thouXYght');
     });
+
+  // ATM-980: the updates held behind the icon (ATM-1140) shown while the comment is open: the page made again under
+  // it, the box stays on its lines with its text; the caret comes back with a press in the box
+  for (const update of UPDATES)
+    test(`a comment being typed stays when the updates are shown: ${update.name}`, async ({ page, tasksServer }) => {
+      const fake = new ReviewFake(page, tasksServer);
+      await typing(page, fake);
+      update.make(fake);
+      await fake.deliver();
+      const icon = page.locator('#review-updates');
+      if (await icon.isVisible()) await icon.press('Enter');
+      await expect(icon).toHaveCount(0);
+      await expect(box(page)).toHaveValue('Half a thought');
+      await expect(page.locator('.diff-composer-where')).toHaveText(/Line 40/);
+      await box(page).focus();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      await expect(box(page)).toHaveValue('Half a thought!');
+    });
 });
 
 /** Where the reader is: the window's scroll, line 60's place on screen, the file in the address, the open threads */

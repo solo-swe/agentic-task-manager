@@ -10620,7 +10620,7 @@
       "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review reloading. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n[The analysis](docs/code-reviews-analysis.md) §3.3 and §3.10 found the causes. Narrowed on 2026-12-19 (Hakan) to the page's part:\n- **Where a draft is kept and placed is ATM-1130's:** a draft is a comment in the review in the `Draft` state ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §3), placed by its line's blame origin (§4.4) as every comment is, so a new round moves it with its line. The drafts kept beside the review go there.\n- **Here:** a draft is resumed after every re-creation of its box, not once per file (`resumed === path`), and is never addressed by `picked = { block, from, to }`, indices into the diff's current blocks.\n- **Others' updates are held** behind the toast (ATM-1140), so a draft is never touched by them; Show merges them by ID and leaves the draft, its text and caret alone.\n- Built after ATM-745's review-page split, on ATM-1114's suite, whose typing-while-updating cases it makes pass.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page and ATM-1114's Playwright cases.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03",
         "01a2874d-99ae-7091-aebf-8b093fa4eba3",
@@ -10629,7 +10629,7 @@
       ],
       "files": [],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-19T08:29:37Z",
+      "updated_at": "2026-12-20T07:16:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -10642,7 +10642,13 @@
       "number": 980,
       "from": [
         "IN-43"
-      ]
+      ],
+      "started_at": "2026-12-20T07:16:26Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269c5-6c8d-76d9-bdb1-227d3fe946cc",
@@ -23245,7 +23251,7 @@
       "description": "[The review page design](docs/review-page-design.md) §7, with Hakan's rule: **while a review is open, nothing moves** (no scroll, no flicker, nothing) except by the reader's hand. ATM-981 (the page updates without flicker, ATM-IN-43) is merged here (2026-12-19).\n\n- **Others' updates are held** behind one toast at the page's bottom right, over the page (*2 replies · round 4 · Show*), a decision by someone else included, no banner. It stays until answered; closing it leaves a small mark in the header. Only the header's counts change at once, in place, with no change of size.\n- **Your own actions show at once** (ATM-982: a write answers with what it changed).\n- **Built on ATM-982's change feed:** the page keeps aside what arrived and counts it.\n- **A new round never switches the view** (*Round 4 is in* in the round menu).\n- **Show keeps the place:** it merges by ID (chains by ID, rounds by number, the header by field), with stable keys (a chain's ID; a row's file, side and line, not `${b}-${segment.first}`), and keeps the element at the top of the view where it was, open threads and a box being typed in too.\n- **A decision made on a stale view is refused,** the toast saying why (the review's version, ATM-982); the decision buttons change to what is still possible.\n- **One model for every update:** applying one at once where it can't move anything (a thread out of view) only if a simple viewport abstraction makes it safe; otherwise everything goes through the toast.\n- Built after ATM-745's review-page split, on ATM-1114's suite.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was; nothing moves until Show. ATM-1114's Playwright cases for nothing moving, the toast, a new round and someone else's decision. A test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd",
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40",
@@ -23256,9 +23262,9 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T07:16:07Z",
+      "updated_at": "2026-12-20T07:16:22Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -23285,7 +23291,6 @@
         }
       ],
       "review_requested_at": "2026-12-20T06:52:17Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T06:52:17Z",
@@ -23298,9 +23303,27 @@
           "kind": "note",
           "text": "Approved: in CR-494 (round 3)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T07:16:22Z",
+          "kind": "outcome",
+          "text": "Others updates held behind an icon beside Poke and a gray toast that goes after 5 seconds, one press shows them (CR-494, approved).",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-20T07:16:07Z"
+      "reviews": [
+        {
+          "from": "2026-12-20T06:52:17Z",
+          "to": "2026-12-20T07:16:07Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T07:16:22Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9b40b8dd5f",
@@ -23362,7 +23385,7 @@
       "description": "[The review page design](docs/review-page-design.md) §11: `?` opens a list of the page's keys (the table there); a key is never taken while typing in a box.\n\n## Tests\nComponent test; e2e for `?` and for a key typed in a box; a test report with a screenshot.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e9933631f80"
       ],
@@ -23370,7 +23393,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:55:24Z",
+      "updated_at": "2026-12-20T07:18:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23398,15 +23421,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T06:55:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T06:55:24Z",
           "kind": "review",
           "text": "CR-495: Review page: ? lists the keys",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:17:59Z",
+          "kind": "note",
+          "text": "Approved: in CR-495 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T07:18:27Z",
+          "kind": "outcome",
+          "text": "The question mark opens a list of the review page keys (CR-495, approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T06:55:24Z",
+          "to": "2026-12-20T07:17:59Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T07:18:27Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d39-3a5d-7105-8e39-c02fa54551ea",
