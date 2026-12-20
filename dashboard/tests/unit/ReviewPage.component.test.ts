@@ -730,22 +730,31 @@ describe('ReviewPage: the threads’ comments', () => {
   /** The threads' list of the chains on files */
   const list = (container: HTMLElement) => container.querySelector('#review-comments') as HTMLElement;
 
-  it('every chain on a file, open or resolved, each counted; the review’s own in the conversation only', async () => {
+  it('one filter by the Conversation heading, for the conversation and the files’ comments alike', async () => {
     const { container } = show(data({ chains }));
     const listed = () =>
       [...container.querySelectorAll('.review-comments .chain')].map((c) => c.getAttribute('data-chain'));
-    expect(
-      [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
-    ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
+    const inConversation = () =>
+      [...container.querySelectorAll('#review-conversation .chain')].map((c) => c.getAttribute('data-chain'));
+    // CR-487 c12: the filter is the Conversation heading's, the only one, counting every chain
+    const filters = container.querySelectorAll('.review-filter');
+    expect(filters).toHaveLength(1);
+    expect(container.querySelector('.review-conversation-heading .review-filter')).toBe(filters[0]);
+    expect([...filters[0].querySelectorAll('button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'All 4',
+      'Open 3',
+      'Resolved 1',
+    ]);
     expect(listed()).toEqual(['t1', 't2', 't3']);
     expect(container.querySelectorAll('[data-chain="t4"]')).toHaveLength(1);
-    expect(container.querySelector('#review-conversation [data-chain="t4"]')).toBeTruthy();
+    expect(inConversation()).toEqual(['t4']);
     // The header counts every chain, the review's own too
     expect(container.querySelector('#review-counts')?.textContent).toBe('3 open · 1 resolved');
     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
-    expect(listed()).toEqual(['t1', 't3']);
+    expect([listed(), inConversation()]).toEqual([['t1', 't3'], ['t4']]);
     await fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
-    expect(listed()).toEqual(['t2']);
+    expect([listed(), inConversation()]).toEqual([['t2'], []]);
+    expect(screen.getByText('Nothing resolved on the review as a whole yet.')).toBeTruthy();
     // A drifted chain shows where it was made
     await fireEvent.click(screen.getByRole('button', { name: /^All/ }));
     expect(list(container).querySelector('[data-chain="t3"] .chain-where')?.textContent).toContain(
@@ -757,9 +766,9 @@ describe('ReviewPage: the threads’ comments', () => {
     const { unmount } = show(data({ chains: [] }));
     expect(screen.getByText('No comments on the files yet.')).toBeTruthy();
     unmount();
-    const { container } = show(data({ chains: [chain('t2', 'src/a.rs', {}, true)] }));
-    await fireEvent.click(within(list(container)).getByRole('button', { name: /^Open/ }));
-    expect(screen.getByText('Nothing open.')).toBeTruthy();
+    show(data({ chains: [chain('t2', 'src/a.rs', {}, true)] }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+    expect(screen.getByText('Nothing open on the files.')).toBeTruthy();
   });
 
   it('a chain’s place goes to it: its file in the diffs', async () => {

@@ -1011,13 +1011,14 @@
         {busy}
         {pendingDrafts}
         bind:composing
+        bind:filter
         onopen={openLink}
         {oncomment}
         {ondrafts}
         {onreply}
         {onresolve}
       />
-      <ReviewComments chains={allChains} bind:filter onwhere={showWhere} {onreply} {onresolve} />
+      <ReviewComments chains={allChains} {filter} onwhere={showWhere} {onreply} {onresolve} />
     </aside>
   </div>
 </article>

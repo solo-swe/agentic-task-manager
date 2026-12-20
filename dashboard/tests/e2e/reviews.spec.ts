@@ -2006,12 +2006,18 @@ test.describe('a review’s page', () => {
     // t3, on the review as a whole, is the conversation's only (CR-487 c2)
     await expect(listed).toHaveCount(2);
     await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
-    await list.getByRole('button', { name: /^Open/ }).click();
+    // The filter is the Conversation heading's, for both (CR-487 c12)
+    // t3, resolved, goes under Open and stays under Resolved
+    const filter = page.locator('#review-conversation .review-filter');
+    await filter.getByRole('button', { name: /^Open/ }).click();
     await expect(listed).toHaveCount(2);
-    await list.getByRole('button', { name: /^Resolved/ }).click();
+    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(0);
+    await expect(page.locator('#review-conversation')).toContainText('Nothing open on the review as a whole.');
+    await filter.getByRole('button', { name: /^Resolved/ }).click();
     await expect(listed).toHaveCount(0);
-    await expect(list).toContainText('Nothing resolved yet.');
-    await list.getByRole('button', { name: /^All/ }).click();
+    await expect(list).toContainText('Nothing resolved on the files yet.');
+    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
+    await filter.getByRole('button', { name: /^All/ }).click();
     await list.getByRole('button', { name: 'src/a.rs · Line 3', exact: true }).click();
     await expect(card(page, 'src/a.rs')).toBeInViewport();
   });

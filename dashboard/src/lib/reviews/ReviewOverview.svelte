@@ -8,7 +8,8 @@
   import type { DraftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { getPref, setPref } from '../prefs';
-  import { noteFirstLine, reviewChains, type FileTotals, type RoundNote } from './page';
+  import ChainFilterToggle from './ChainFilterToggle.svelte';
+  import { filterChains, noteFirstLine, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
   import RoundNoteCard from './RoundNoteCard.svelte';
   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
@@ -29,6 +30,7 @@
     busy = false,
     pendingDrafts = 0,
     composing = $bindable(false),
+    filter = $bindable('all'),
     onopen,
     oncomment,
     ondrafts,
@@ -52,6 +54,8 @@
     pendingDrafts?: number;
     /** The comment box open: the page's */
     composing?: boolean;
+    /** Which threads the panel shows, the conversation's and the files' (CR-487 c12): the page's */
+    filter?: ChainFilter;
     /** A link in the description to a document of the project (ATM-586) */
     onopen: (ref: DocumentRef) => void;
     /** A comment on the review sent; why it wasn't saved, if it wasn't (its box keeps it) */
@@ -68,6 +72,7 @@
 
   const review = $derived(page.review);
   const onTheReview = $derived(reviewChains(chains));
+  const shownOnTheReview = $derived(filterChains(onTheReview, filter));
   // The About box folded to the description's first line (CR-487 c1), as the reader last left it on any review
   let aboutFolded = $state(getPref('reviewAboutFolded', false));
   const oneLine = $derived(noteFirstLine(page.summary));
@@ -149,10 +154,19 @@
 
   <div class="review-overview-body">
     <section class="review-conversation" id="review-conversation" aria-label="Comments on the review">
-      <h2 class="review-card-title">Conversation</h2>
-      {#each onTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
-      {#if !onTheReview.length && !composing}
-        <p class="review-empty">No comments on the review as a whole yet.</p>
+      <div class="review-conversation-heading">
+        <h2 class="review-card-title">Conversation</h2>
+        <ChainFilterToggle {chains} bind:filter />
+      </div>
+      {#each shownOnTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
+      {#if !shownOnTheReview.length && !composing}
+        <p class="review-empty">
+          {!onTheReview.length
+            ? 'No comments on the review as a whole yet.'
+            : filter === 'open'
+              ? 'Nothing open on the review as a whole.'
+              : 'Nothing resolved on the review as a whole yet.'}
+        </p>
       {/if}
       {#if composing}
         <form
@@ -222,6 +236,14 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--text-muted);
+  }
+  /* The Conversation heading and the threads' filter on one line (CR-487 c12) */
+  .review-conversation-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-4);
   }
   .review-summary .review-card-title {
     display: flex;

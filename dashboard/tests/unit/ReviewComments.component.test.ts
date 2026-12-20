@@ -33,34 +33,25 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('ReviewComments', () => {
-  it('lists every chain on a file, counted under each filter, and none on the review as a whole', () => {
+  it('lists every chain on a file and none on the review as a whole, with no filter of its own (CR-487 c12)', () => {
     const { container } = show();
     expect(listed(container)).toEqual(['t1', 't3', 't4']);
-    expect(
-      [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
-    ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
+    expect(container.querySelector('.review-filter')).toBeNull();
   });
 
   it.each([
     ['open', ['t1', 't4']],
     ['resolved', ['t3']],
-  ] as const)('the %s filter lists only those', async (filter, ids) => {
-    const { container } = show();
-    await fireEvent.click(container.querySelector(`[data-filter="${filter}"]`)!);
-    expect(container.querySelector(`[data-filter="${filter}"]`)).toHaveAttribute('aria-pressed', 'true');
+  ] as const)('the page’s %s filter lists only those', (filter, ids) => {
+    const { container } = show({ filter });
     expect(listed(container)).toEqual(ids);
-  });
-
-  it('starts on the filter it is given (the page keeps it across its tabs)', () => {
-    const { container } = show({ filter: 'resolved' });
-    expect(listed(container)).toEqual(['t3']);
   });
 
   it.each([
     ['all', [], 'No comments on the files yet.'],
     ['all', [chain('t2', null)], 'No comments on the files yet.'],
-    ['open', [chain('t3', 'src/b.rs', true)], 'Nothing open.'],
-    ['resolved', [chain('t1', 'src/a.rs')], 'Nothing resolved yet.'],
+    ['open', [chain('t3', 'src/b.rs', true)], 'Nothing open on the files.'],
+    ['resolved', [chain('t1', 'src/a.rs')], 'Nothing resolved on the files yet.'],
   ] as const)('nothing under %s: says so', (filter, chains, said) => {
     show({ filter, chains });
     expect(screen.getByText(said)).toBeTruthy();
