@@ -43,11 +43,18 @@ pub fn is_author(header: &ReviewHeader, who: &Actor) -> bool {
     header.author.as_ref() == Some(who)
 }
 
-/// Whether `who` decides `header`'s review: one of its reviewers; with none named, anyone but its author.
+/// Whether `who` answers `header`'s review now (ATM-1155): its worker, else its author.
+#[must_use]
+pub fn answers(header: &ReviewHeader, who: &Actor) -> bool {
+    header.answerer() == Some(who)
+}
+
+/// Whether `who` decides `header`'s review: one of its reviewers; with none named, anyone but its author and its worker
+/// (no one decides work they answer for, ATM-1155).
 #[must_use]
 pub fn decides(header: &ReviewHeader, who: &Actor) -> bool {
     if header.reviewers.is_empty() {
-        !is_author(header, who)
+        !is_author(header, who) && header.worker.as_ref() != Some(who)
     } else {
         header.reviewers.contains(who)
     }

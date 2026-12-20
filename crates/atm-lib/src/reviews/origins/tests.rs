@@ -55,6 +55,7 @@ fn review(rounds: Vec<Round>) -> Review {
             status: Status::Waiting,
             tasks: Vec::new(),
             author: None,
+            worker: None,
             reviewers: Vec::new(),
             baseline: Some(id("base")),
             created: at,

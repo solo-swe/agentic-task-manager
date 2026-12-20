@@ -156,6 +156,12 @@ pub trait ReviewStore {
     /// No such review, or it can't be written.
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision>;
 
+    /// Name who answers it now (ATM-1155): who took its task; the header and version it left.
+    ///
+    /// # Errors
+    /// No such review, or it can't be written.
+    fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision>;
+
     /// Compare a live review's working copy with another commit (ATM-1123); the header and version it left.
     ///
     /// # Errors

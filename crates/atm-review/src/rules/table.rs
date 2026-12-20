@@ -3,7 +3,7 @@
 
 use atm_common::{Error, Result};
 
-use super::{Verdict, decides, is_author, not_now, refused};
+use super::{Verdict, answers, decides, is_author, not_now, refused};
 use crate::model::{Actor, Review, ReviewHeader, Status};
 
 /// What happens to a review, the events whose rules are the review's own (ATM-633, docs/task-review-state-machine.md
@@ -69,8 +69,10 @@ pub fn review_next<'a>(
         status: Some(status),
         ..Transition::default()
     };
+    // Who answers the review (ATM-1155): its worker once its task was taken, else its author
+    let whose = whose(header);
     let author_or_decider = |what: String| -> Result<()> {
-        if is_author(header, by) || decides(header, by) {
+        if answers(header, by) || decides(header, by) {
             Ok(())
         } else {
             Err(refused(what))
@@ -81,9 +83,9 @@ pub fn review_next<'a>(
             if status != Status::Draft {
                 return Err(not_now(review, "be asked for again"));
             }
-            if !is_author(header, by) {
+            if !answers(header, by) {
                 return Err(refused(format!(
-                    "only {}'s author asks for its review",
+                    "only {}'s {whose} asks for its review",
                     header.reference
                 )));
             }
@@ -110,7 +112,7 @@ pub fn review_next<'a>(
         ReviewEvent::Close => {
             ended("be closed")?;
             author_or_decider(format!(
-                "{} is closed by its author or a reviewer",
+                "{} is closed by its {whose} or a reviewer",
                 header.reference
             ))?;
             Ok(to(Status::Closed))
@@ -118,16 +120,16 @@ pub fn review_next<'a>(
         ReviewEvent::SetTasks => {
             ended("change its tasks")?;
             author_or_decider(format!(
-                "{}'s tasks are changed by its author or a reviewer",
+                "{}'s tasks are changed by its {whose} or a reviewer",
                 header.reference
             ))?;
             Ok(stays)
         }
         ReviewEvent::EditSummary => {
             ended("change its summary")?;
-            if !is_author(header, by) {
+            if !answers(header, by) {
                 return Err(refused(format!(
-                    "{}'s summary is its author's to change",
+                    "{}'s summary is its {whose}'s to change",
                     header.reference
                 )));
             }
@@ -141,7 +143,7 @@ pub fn review_next<'a>(
                 ));
             }
             author_or_decider(format!(
-                "{}'s baseline is changed by its author or a reviewer",
+                "{}'s baseline is changed by its {whose} or a reviewer",
                 header.reference
             ))?;
             Ok(stays)
@@ -149,7 +151,18 @@ pub fn review_next<'a>(
     }
 }
 
-/// A round: its author's (one not known yet takes the round's maker, unless a reviewer); a review sent back or ended
+/// Who answers `header`'s review, as its refusals name them: its worker once its task was taken (ATM-1155), else its
+/// author.
+fn whose(header: &ReviewHeader) -> &'static str {
+    if header.worker.is_some() {
+        "worker"
+    } else {
+        "author"
+    }
+}
+
+/// A round: its worker's, else its author's (ATM-1155; one not known yet takes the round's maker, unless a reviewer),
+/// so a review outlives the session that opened it; a review sent back or ended
 /// (approved or closed: reopened, ATM-1111) is waiting on its reviewers again. A live review has none: it is the working
 /// copy as it is, commented on and closed (ATM-1123).
 pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'a>> {
@@ -160,11 +173,12 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
             "have a round (a live review is the working copy as it is, commented on and closed)",
         ));
     }
-    let author = match &header.author {
-        Some(author) if author != by => {
+    let author = match header.answerer() {
+        Some(answerer) if answerer != by => {
             return Err(refused(format!(
-                "only {}'s author adds its rounds",
-                header.reference
+                "only {}'s {} adds its rounds",
+                header.reference,
+                whose(header)
             )));
         }
         None if header.reviewers.contains(by) => {

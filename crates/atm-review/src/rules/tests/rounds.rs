@@ -21,6 +21,61 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
     assert!(decides(&header, &hakan()) && !decides(&header, &agent()));
 }
 
+/// ATM-1155: once its task is taken, the review answers to its worker: the worker adds its rounds, asks for it and
+/// changes its summary, and the session that opened it no longer may; the author stays, and neither decides
+#[test]
+fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
+    let next = Actor::from("claude:310896f7");
+    let mut store = MemoryStore::new();
+    let header = store.create_review(new_review(Status::Draft)).unwrap();
+    store.set_worker(&header.id, &next).unwrap();
+    let mut reviews = Reviews::new(&mut store);
+    let refused = reviews.ask_for_review(&cr(1), &agent()).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("only CR-1's worker asks for its review"),
+        "{refused}"
+    );
+    reviews.ask_for_review(&cr(1), &next).unwrap();
+    let refused = reviews.add_round(&cr(1), round(&agent())).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("only CR-1's worker adds its rounds"),
+        "{refused}"
+    );
+    reviews.add_round(&cr(1), round(&next)).unwrap();
+    assert!(
+        reviews
+            .edit_summary(&cr(1), "Its summary, from the worker.", &agent())
+            .is_err()
+    );
+    reviews
+        .edit_summary(&cr(1), "Its summary, from the worker.", &next)
+        .unwrap();
+    let header = reviews.store().get_review(&cr(1)).unwrap().header;
+    assert_eq!(
+        (header.author, header.worker),
+        (Some(agent()), Some(next.clone()))
+    );
+}
+
+/// ATM-1155: with no reviewer named, anyone decides but the author and the worker; with no worker, its author answers it
+#[test]
+fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answers() {
+    let next = Actor::from("claude:310896f7");
+    let mut header = MemoryStore::new()
+        .create_review(new_review(Status::Waiting))
+        .unwrap();
+    header.reviewers = Vec::new();
+    assert!(rules::answers(&header, &agent()) && !rules::answers(&header, &next));
+    header.worker = Some(next.clone());
+    assert!(rules::answers(&header, &next) && !rules::answers(&header, &agent()));
+    assert!(!decides(&header, &agent()) && !decides(&header, &next));
+    assert!(decides(&header, &hakan()));
+}
+
 /// ATM-1123: a live review is the working copy against its baseline, opened with no round; it never takes one, is never
 /// sent back or approved, and is commented on, on no round, and closed
 #[test]

@@ -128,6 +128,10 @@ pub fn change_task_status(
     let changed = move_task_status(project, change, task_id, status)?;
     // A person's decision on the task ends the reviews still waiting on it the same way (ATM-1111)
     crate::reviews::follow_task_decision(project, task_id, change)?;
+    // Taking it takes its open reviews (ATM-1155)
+    if command == Command::Start {
+        crate::reviews::take_reviews(project, task_id)?;
+    }
     Ok(changed)
 }
 

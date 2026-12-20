@@ -102,6 +102,7 @@ impl Scenario {
                 status: Status::Waiting,
                 tasks: Vec::new(),
                 author: None,
+                worker: None,
                 reviewers: Vec::new(),
                 baseline: self.baseline.clone(),
                 created: atm_common::Instant::EPOCH,

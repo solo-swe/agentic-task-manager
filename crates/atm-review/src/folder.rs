@@ -761,6 +761,7 @@ impl ReviewStore for FileStore {
             status: new.status,
             tasks: new.tasks,
             author: new.author,
+            worker: None,
             reviewers: new.reviewers,
             baseline: new.baseline,
             created: now,
@@ -778,6 +779,7 @@ impl ReviewStore for FileStore {
             status: Status::Live,
             tasks: Vec::new(),
             author: new.author,
+            worker: None,
             reviewers: new.reviewers,
             baseline: Some(new.baseline),
             created: now,
@@ -808,6 +810,10 @@ impl ReviewStore for FileStore {
 
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
         self.change_header(id, |review| review.header.author = Some(author.clone()))
+    }
+
+    fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision> {
+        self.change_header(id, |review| review.header.worker = Some(worker.clone()))
     }
 
     fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {

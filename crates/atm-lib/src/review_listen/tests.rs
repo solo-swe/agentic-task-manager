@@ -44,6 +44,7 @@ fn review(status: Status, tasks: &[&str]) -> Review {
                 .map(|t| atm_common::TaskHandle::parse(t).unwrap())
                 .collect(),
             author: Some(Actor::from("claude:me")),
+            worker: None,
             reviewers: Vec::new(),
             baseline: None,
             created: Instant::EPOCH,

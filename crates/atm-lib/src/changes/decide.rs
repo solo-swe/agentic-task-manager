@@ -18,7 +18,7 @@ pub enum TaskDecision {
     /// On the task itself: no code review waits on it.
     OnTask(Box<StatusChange>),
     /// In the code review that waits on it, as it is now; the review moved its tasks.
-    InReview(ReviewHeader),
+    InReview(Box<ReviewHeader>),
 }
 
 /// `change` (a decision, or any other status command, which goes to the task as it is) on task `id`. A decision on a
@@ -66,9 +66,9 @@ pub fn decide_task(
         )));
     }
     decision.made_in(project, &review)?;
-    Ok(TaskDecision::InReview(
+    Ok(TaskDecision::InReview(Box::new(
         reviews::store(project)?.get_review(&review)?.header,
-    ))
+    )))
 }
 
 /// A status command that decides a task in review, with its words: what a code review waiting on the task makes.

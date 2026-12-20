@@ -275,6 +275,7 @@ pub(crate) fn unsaved_live_review(
             status: atm_common::review::Status::Live,
             tasks: Vec::new(),
             author: None,
+            worker: None,
             reviewers: vec![me(project)],
             baseline: Some(baseline),
             created: now,

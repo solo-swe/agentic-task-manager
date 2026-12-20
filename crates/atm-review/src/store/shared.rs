@@ -74,6 +74,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.set_author(id, author)
             }
+            fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision> {
+                let $this = self;
+                $get_mut.set_worker(id, worker)
+            }
             fn set_baseline(
                 &mut self,
                 id: &ReviewId,

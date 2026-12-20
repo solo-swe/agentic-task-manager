@@ -61,6 +61,15 @@ pub struct WatchState {
     pub since_last_watch: Vec<ReviewRef>,
 }
 
+/// Whether `me` answers `header`'s review (ATM-1155): its worker once its task was taken; before that, its author or
+/// whoever worked one of its tasks (`mine`, ATM-600).
+pub(super) fn answered_by(header: &ReviewHeader, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
+    match &header.worker {
+        Some(worker) => worker == me,
+        None => header.author.as_ref() == Some(me) || header.tasks.iter().any(|t| mine.contains(t)),
+    }
+}
+
 /// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch`.
 pub(super) fn open_and_changed(
     headers: &[ReviewHeader],
@@ -71,9 +80,7 @@ pub(super) fn open_and_changed(
     let mut open: Vec<&ReviewHeader> = headers
         .iter()
         .filter(|h| h.status.in_play())
-        .filter(|h| {
-            h.author.as_ref().is_some_and(|a| *a == *me) || h.tasks.iter().any(|t| mine.contains(t))
-        })
+        .filter(|h| answered_by(h, mine, me))
         .collect();
     open.sort_by_key(|h| h.number);
     let changed = open

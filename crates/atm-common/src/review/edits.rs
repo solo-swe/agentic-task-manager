@@ -228,6 +228,7 @@ mod tests {
                 status: Status::Waiting,
                 tasks: Vec::new(),
                 author: None,
+                worker: None,
                 reviewers: Vec::new(),
                 baseline: None,
                 created: AT,

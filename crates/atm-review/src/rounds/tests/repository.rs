@@ -127,6 +127,7 @@ fn review(rounds: Vec<Round>) -> Review {
             status: Status::Waiting,
             tasks: Vec::new(),
             author: None,
+            worker: None,
             reviewers: Vec::new(),
             baseline: None,
             created: atm_common::Instant::EPOCH,

@@ -54,6 +54,7 @@ fn review(baseline: Option<&str>, rounds: Vec<Round>, chains: Vec<Chain>) -> Rev
             status: Status::Waiting,
             tasks: Vec::new(),
             author: None,
+            worker: None,
             reviewers: Vec::new(),
             baseline: baseline.map(id),
             created: at,

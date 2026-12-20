@@ -150,6 +150,7 @@ fn header() -> ReviewHeader {
         status: Status::ChangesRequested,
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(Actor::from("claude:0f56a916")),
+        worker: None,
         reviewers: vec![Actor::from("Hakan Serce")],
         baseline: None,
         created: at("2026-11-17T03:20:00Z"),
@@ -226,6 +227,23 @@ fn review_md_is_the_header_in_toml_then_the_summary_and_reads_back() {
     assert!(!text.contains("author"), "{text}");
     assert_eq!(review_md::read(&text).unwrap().0.author, None);
     assert!(!text.contains("baseline"), "none: left out\n{text}");
+}
+
+/// ATM-1155: a taken review keeps its worker after its author, read back; none left out, so an older atm reads the
+/// file as before
+#[test]
+fn a_reviews_worker_is_written_after_its_author_and_read_back_and_none_is_left_out() {
+    let taken = ReviewHeader {
+        worker: Some(Actor::from("claude:310896f7")),
+        ..header()
+    };
+    let text = review_md::write(&taken, "").unwrap();
+    assert!(
+        text.contains("author = \"claude:0f56a916\"\nworker = \"claude:310896f7\"\n"),
+        "{text}"
+    );
+    assert_eq!(review_md::read(&text).unwrap().0, taken);
+    assert!(!review_md::write(&header(), "").unwrap().contains("worker"));
 }
 
 /// ADR-018 §7: a review of commit rounds keeps its baseline, written after its reviewers and read back

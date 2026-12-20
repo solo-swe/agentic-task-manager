@@ -24,6 +24,9 @@ pub mod review_md {
         /// None (left out) while whose change it is isn't known
         #[serde(default, skip_serializing_if = "Option::is_none")]
         author: Option<String>,
+        /// None (left out) until its task is taken (ATM-1155): an older atm reads the review as its author's
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worker: Option<String>,
         #[serde(default)]
         reviewers: Vec<String>,
         /// None (left out) for a review whose first round isn't a commit round
@@ -96,6 +99,7 @@ pub mod review_md {
             status: stored(header.status).to_string(),
             tasks: header.tasks.iter().map(ToString::to_string).collect(),
             author: header.author.as_ref().map(ToString::to_string),
+            worker: header.worker.as_ref().map(ToString::to_string),
             reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
             baseline: header.baseline.as_ref().map(ToString::to_string),
             created: date(header.created, "creation time")?,
@@ -151,6 +155,7 @@ pub mod review_md {
                     .map(|t| task_of(t))
                     .collect::<Result<_>>()?,
                 author: header.author.map(Actor::from),
+                worker: header.worker.map(Actor::from),
                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
                 // It reaches the VCS: a full object ID only, never a name git could read as an option (ATM-659)
                 baseline: header

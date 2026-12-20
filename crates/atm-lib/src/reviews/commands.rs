@@ -9,9 +9,10 @@ use crate::lifecycle::Event;
 use crate::state::SkipResolution;
 
 use super::{
-    Error, Kind, NewLiveReview, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef,
-    ReviewStore, Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work,
-    agent_of_tasks, ask_review, change_task_status, key_of_id, link, resolve, review_keys, store,
+    Error, Kind, NewLiveReview, NewReview, NewRound, Project, Result, ReviewFilter, ReviewHeader,
+    ReviewRef, ReviewStore, Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work,
+    agent_of_tasks, ask_review, change_task_status, key_of_id, link, names_task, resolve,
+    review_keys, store,
 };
 
 /// Open a review, link its tasks, and put them in review (one waiting on its reviewers; a draft or a live one leaves
@@ -446,6 +447,34 @@ pub(crate) fn follow_task_decision(
         reviews.set_status(&review.header.id, status, &by)?;
     }
     Ok(())
+}
+
+/// Taking a task takes its open reviews (ATM-1155, docs/review-ownership-design.md §2.2): the agent that starts it
+/// answers them from then on (adds their rounds, hears their comments), so a review outlives the session that opened
+/// it. A person's start takes none: an agent goes on answering until a person adopts the review. The reviews taken.
+///
+/// # Errors
+/// A store error.
+pub(crate) fn take_reviews(project: &Project, id: &TaskId) -> Result<Vec<ReviewRef>> {
+    if !project.by_agent() {
+        return Ok(Vec::new());
+    }
+    let by = project.review_actor();
+    let key = key_of_id(project, id);
+    let mut reviews = store(project)?;
+    let mut taken = Vec::new();
+    for header in reviews.list_reviews(&ReviewFilter::default())? {
+        let open = !header.status.ended() && header.status != Status::Live;
+        if !open
+            || header.answerer() == Some(&by)
+            || !names_task(project, Some(&*reviews), &header, &key)
+        {
+            continue;
+        }
+        reviews.set_worker(&header.id, &by)?;
+        taken.push(header.reference);
+    }
+    Ok(taken)
 }
 
 /// Name more tasks, or fewer (§3.2 ③): added ones are linked (and, for an open review, those in progress go in

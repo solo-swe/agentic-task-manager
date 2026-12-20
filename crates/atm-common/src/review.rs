@@ -160,6 +160,10 @@ pub struct ReviewHeader {
     /// Whose change it is: who asked for it, or, for a live review a person opened on an agent's working copy, the
     /// agent at work there; none until it is known (a task linked, or the first round of the change, names it).
     pub author: Option<Actor>,
+    /// Who answers it now (ATM-1155, docs/review-ownership-design.md §2.1): who took its task last, so a review
+    /// outlives the session that opened it. None until someone takes it: its author answers it then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<Actor>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
     /// The commit its work starts from (ADR-018 §7), where its first commit round starts; none for a review whose
@@ -170,6 +174,14 @@ pub struct ReviewHeader {
     pub created: Instant,
     /// When it last changed.
     pub updated: Instant,
+}
+
+impl ReviewHeader {
+    /// Who answers the review now: its worker, else its author (ATM-1155): who adds its rounds and hears its comments.
+    #[must_use]
+    pub fn answerer(&self) -> Option<&Actor> {
+        self.worker.as_ref().or(self.author.as_ref())
+    }
 }
 
 /// A whole review: its header, the author's summary, its chains of comments and its rounds.
@@ -863,6 +875,7 @@ mod tests {
                 status: Status::Waiting,
                 tasks: Vec::new(),
                 author: None,
+                worker: None,
                 reviewers: Vec::new(),
                 baseline: None,
                 created: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),

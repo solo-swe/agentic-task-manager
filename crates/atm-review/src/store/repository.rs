@@ -65,6 +65,9 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
         self.store.set_author(id, author)
     }
+    fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision> {
+        self.store.set_worker(id, worker)
+    }
     fn set_baseline(
         &mut self,
         id: &ReviewId,

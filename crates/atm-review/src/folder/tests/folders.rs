@@ -265,6 +265,7 @@ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHead
         status: Status::Waiting,
         tasks: Vec::new(),
         author: Some(agent()),
+        worker: None,
         reviewers: Vec::new(),
         baseline: None,
         created: atm_common::Instant::parse(created).unwrap(),

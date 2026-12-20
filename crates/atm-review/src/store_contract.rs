@@ -496,6 +496,13 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
     assert_eq!(tasks.header, seen(store, tasks.version).header);
     let author = store.set_author(&id, &Actor::from("Someone")).unwrap();
     assert_eq!(author.header, seen(store, author.version).header);
+    // Who answers it now (ATM-1155), kept beside its author
+    let worker = store.set_worker(&id, &agent()).unwrap();
+    assert_eq!(worker.header, seen(store, worker.version).header);
+    assert_eq!(
+        (worker.header.author, worker.header.worker),
+        (Some(Actor::from("Someone")), Some(agent()))
+    );
 }
 
 /// Every method on a review the store hasn't is `NotFound`.
@@ -516,6 +523,7 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
         ),
         ("set_tasks", store.set_tasks(&id, Vec::new()).map(|_| ())),
         ("set_author", store.set_author(&id, &agent()).map(|_| ())),
+        ("set_worker", store.set_worker(&id, &agent()).map(|_| ())),
         ("add_round", store.add_round(&id, round("")).map(|_| ())),
         ("round_diff", store.round_diff(&id, 1).map(|_| ())),
         (

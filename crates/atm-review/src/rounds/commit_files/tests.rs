@@ -74,6 +74,7 @@ fn review(baseline: Option<&str>, rounds: Vec<Round>) -> Review {
             status: Status::Waiting,
             tasks: Vec::new(),
             author: None,
+            worker: None,
             reviewers: Vec::new(),
             baseline: baseline.map(|b| ObjectId::parse(id(b).as_ref()).unwrap()),
             created: Instant::EPOCH,

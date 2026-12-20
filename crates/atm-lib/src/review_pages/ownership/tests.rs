@@ -97,6 +97,7 @@ fn review(tasks: &[&str], rounds: Vec<Round>) -> Review {
                 .map(|t| TaskHandle::parse(t).unwrap())
                 .collect(),
             author: None,
+            worker: None,
             reviewers: Vec::new(),
             baseline: Some(id("base")),
             created: at,

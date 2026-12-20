@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 68,
+  "next": 69,
   "items": [
     {
       "id": "IN-32",
@@ -815,6 +815,14 @@
           "body": "Became ATM-1151, in the Code Reviews That Work sprint: the Pinned and Open sections each get their own tab layout setting, with today's value carried over to both."
         }
       ]
+    },
+    {
+      "id": "IN-68",
+      "text": "Inbox UI is clunky. Adding longer text, and especially editing is a weird ux.",
+      "state": "created",
+      "created_at": "2026-12-20T08:41:58Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-20T08:41:58Z"
     }
   ]
 }

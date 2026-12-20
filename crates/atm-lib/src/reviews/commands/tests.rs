@@ -20,6 +20,7 @@ use crate::state::Command;
 use crate::state::test_support::plain;
 
 mod following;
+mod taking;
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())

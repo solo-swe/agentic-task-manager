@@ -117,6 +117,7 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark() 
             .map(|k| atm_lib::reviews::task_handle(k).unwrap())
             .collect(),
         author: None,
+        worker: None,
         reviewers: Vec::new(),
         baseline: None,
         created: atm_common::Instant::EPOCH,
