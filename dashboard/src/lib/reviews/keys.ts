@@ -2,9 +2,16 @@
 // next and previous comment, ] / [ the next and previous file, v the file at the top viewed; and ⌘F (Ctrl+F) its own
 // find (ATM-794). Which key does what is here; what each does is the page's.
 
-/** What a key on the Diffs tab does */
+/** What a key on the Diffs tab does; `keys`, the list of them (ATM-1142) */
 export type DiffKey =
-  'next-change' | 'previous-change' | 'next-comment' | 'previous-comment' | 'next-file' | 'previous-file' | 'viewed';
+  | 'next-change'
+  | 'previous-change'
+  | 'next-comment'
+  | 'previous-comment'
+  | 'next-file'
+  | 'previous-file'
+  | 'viewed'
+  | 'keys';
 
 const DIFF_KEYS: Record<string, DiffKey> = {
   n: 'next-change',
@@ -14,7 +21,31 @@ const DIFF_KEYS: Record<string, DiffKey> = {
   ']': 'next-file',
   '[': 'previous-file',
   v: 'viewed',
+  '?': 'keys',
 };
+
+/** One row of the page's keys as `?` lists them (§11): the keys, as written for this machine, and what they do */
+export interface KeyRow {
+  keys: readonly string[];
+  does: string;
+}
+
+/** The page's keys (§11), ⌘ written as Ctrl where the machine isn't a Mac */
+export function pageKeys(mac: boolean): readonly KeyRow[] {
+  const cmd = mac ? '⌘' : 'Ctrl+';
+  const alt = mac ? '⌥' : 'Alt+';
+  return [
+    { keys: ['n', 'p'], does: 'The next and previous change' },
+    { keys: ['c', 'Shift+C'], does: 'The next and previous thread' },
+    { keys: [']', '['], does: 'The next and previous file' },
+    { keys: ['v'], does: 'The file at the top viewed' },
+    { keys: [`${cmd}F`], does: 'Find in the review' },
+    { keys: [`${cmd}B`], does: 'The files sidebar, open or closed' },
+    { keys: [`${cmd}${alt}B`], does: 'The threads sidebar, open or closed' },
+    { keys: [`${cmd}+`, `${cmd}−`, `${cmd}0`], does: 'Zoom in, out, and back to 100%' },
+    { keys: ['?'], does: 'This list' },
+  ];
+}
 
 /** The key pressed on the Diffs tab, if it is one of the page's: never with ⌘, Ctrl or Alt, nor typed in a field */
 export function diffKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'target'>): DiffKey | null {

@@ -1771,6 +1771,27 @@ test.describe('a review’s page', () => {
     await expect(page.locator('.review-tools #review-threads-toggle')).toBeVisible();
   });
 
+  // ATM-1142: ? lists the page's keys; typed in a box it is the box's, as every key is
+  test('? lists the page’s keys, Escape closes it; typed in a comment box, ? and n are text', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer, 'CR-2');
+    await expect(card(page, 'src/a.rs')).toBeVisible();
+    const list = page.locator('#review-keys-panel');
+    await page.keyboard.press('Shift+Slash');
+    await expect(list).toBeVisible();
+    await expect(list.locator('tr')).toHaveCount(9);
+    await expect(list.getByRole('row', { name: /The threads sidebar/ })).toContainText('Ctrl+Alt+B');
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await page.getByRole('button', { name: 'Comment on the review' }).click();
+    const box = page.locator('#review-comment-body');
+    await box.pressSequentially('?n');
+    await expect(box).toHaveValue('?n');
+    await expect(list).toBeHidden();
+  });
+
   test('Diffs: the files as a tree beside their cards, each diff’s sides read at their revisions', async ({
     page,
     tasksServer,

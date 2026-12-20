@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffKey, isFindKey, sidebarKey } from '../../src/lib/reviews/keys';
+import { diffKey, isFindKey, pageKeys, sidebarKey } from '../../src/lib/reviews/keys';
 
 // A review page's keys on its Diffs tab (lib/reviews/keys.ts): which key does what, and when a key is the page's at all
 
@@ -26,6 +26,7 @@ describe('a key on the Diffs tab', () => {
     [']', 'next-file'],
     ['[', 'previous-file'],
     ['v', 'viewed'],
+    ['?', 'keys'],
   ] as const)('%s is %s', (key, action) => {
     expect(diffKey(press(key))).toBe(action);
   });
@@ -47,6 +48,15 @@ describe('a key on the Diffs tab', () => {
 
   it('pressed on the page, outside a field, is the page’s', () => {
     expect(diffKey(press('n', { target: inside(null) as unknown as EventTarget }))).toBe('next-change');
+  });
+});
+
+describe('the keys as ? lists them (ATM-1142)', () => {
+  it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, ? too', () => {
+    const keysOf = (mac: boolean) => pageKeys(mac).flatMap((row) => row.keys);
+    expect(keysOf(true)).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌘⌥B', '⌘+', '⌘−', '⌘0', '?']);
+    expect(keysOf(false)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
+    expect(keysOf(false).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
   });
 });
 

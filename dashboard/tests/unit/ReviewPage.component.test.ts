@@ -251,9 +251,9 @@ describe('ReviewPage: the top bar', () => {
     expect(toast).toHaveTextContent('2 new replies · round 4');
     expect(first.container.querySelector('[data-updates]')).toBeNull();
     expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await fireEvent.click(within(toast).getByRole('button', { name: 'Show' }));
     expect(onshowupdates).toHaveBeenCalledOnce();
-    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await fireEvent.click(within(toast).getByRole('button', { name: 'Close' }));
     expect(ontoast).toHaveBeenLastCalledWith(false);
     first.unmount();
     const closed = show(data(), { updates: { ...updates, closed: true }, onshowupdates, ontoast });
@@ -266,6 +266,23 @@ describe('ReviewPage: the top bar', () => {
     show(data());
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('button', { name: /Round \d new/ })).toBeNull();
+  });
+
+  // ATM-1142: ? lists the page's keys; typed in a box, it is the box's
+  it('? opens the list of keys, Escape or Close closes it; a ? typed in a box is only text', async () => {
+    const { container } = show();
+    const list = () => document.querySelector('#review-keys-overlay.open');
+    const box = document.createElement('textarea');
+    container.append(box);
+    await fireEvent.keyDown(box, { key: '?' });
+    expect(list()).toBeNull();
+    await fireEvent.keyDown(window, { key: '?' });
+    expect(list()).not.toBeNull();
+    const rows = [...document.querySelectorAll('#review-keys-panel tr')].map((r) => r.textContent ?? '');
+    expect(rows).toHaveLength(9);
+    expect(rows[0]).toContain('The next and previous change');
+    await fireEvent.click(within(document.querySelector('#review-keys-panel')!).getByRole('button', { name: 'Close' }));
+    expect(list()).toBeNull();
   });
 
   // ATM-1139: ⌘B the files, ⌘⌥B the threads; what is closed is kept for the review, not for another

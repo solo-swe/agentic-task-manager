@@ -45,6 +45,7 @@
   } from './page';
   import { foldsFor } from './thread-folds.svelte';
   import type { UpdatesNotice } from './updates';
+  import ReviewKeys from './ReviewKeys.svelte';
   import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
 
   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
@@ -714,7 +715,11 @@
       const top = files.find((f) => f.path === (atFile ?? files[0]?.path));
       if (top) toggleViewed(top);
     },
+    keys: () => (keysOpen = true),
   };
+  // `?`: the page's keys listed (ATM-1142), ⌘ on a Mac and Ctrl elsewhere
+  let keysOpen = $state(false);
+  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.userAgent ?? '');
 
   // The splitter: dragged, or moved with the arrow keys
   let split = $state<HTMLElement>();
@@ -1128,6 +1133,8 @@
       </ReviewOverview>
     </aside>
   </div>
+  <ReviewKeys open={keysOpen} {mac} onclose={() => (keysOpen = false)} />
+
   <!-- Others' updates held (ATM-1140, §7): one toast over the page, bottom right, until the reader answers it -->
   {#if updates && !updates.closed}
     <div class="review-toast" role="status" aria-live="polite">
