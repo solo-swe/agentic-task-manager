@@ -19,19 +19,34 @@
     - nothing but its prompt keeps it from approving.
 
     The reviewer's watch, the skill and atm's rule fix those, in that order. Round 3 says this at the top of §4.
+    - **Hakan Serce** · 2026-12-20T10:31:49Z · c9
+      I mean what is the concrete difference between saying yes and no to this question.
+      - **claude:04883633** · 2026-12-20T10:32:18Z · c11
+        Sorry, I read c3 as being about §4. On the sprint level, the concrete difference:
+        - **Yes:** one setting on the sprint, for example "agents may approve", covers every task while it is in that sprint, whatever its component. It goes with the sprint: a task moved out loses it, and the next sprint starts with its own.
+        - **No:** the same takes the project's setting, which stays until you change it back and also covers the backlog and later sprints, or a setting on each task, one by one.
+
+        So it only helps for "this sprint is low-risk, let agents approve it". A component already says that about a kind of work, such as docs or tests. Round 4 spells this out in §3. I still propose leaving it out until such a sprint comes up: it is cheap to add later (a field on the sprint and one more step in task, component, sprint, project).
 
 ## docs/agent-reviewers-design.md:84-85 · round 1 · t3
 > - **Q1.** Are the four levels in §3 right, or are `comment` and `request_changes` enough for now (no agent
 >   approvals)? *Proposed: build all four; `approve` with `person: required` is the useful step.*
 
-- [ ] **Hakan Serce** · 2026-12-20T10:23:49Z · c4
+- [x] **Hakan Serce** · 2026-12-20T10:23:49Z · c4
   good
 
 ## docs/agent-reviewers-design.md:93-94 · round 2 · t4
 > - **Q2.** With `person: required`, should the agent's verdict be required **before** the person's (an agent pass
 >   first), or only optional help? *Proposed: optional; a project can make it a step with a review mode later.*
 
-- [ ] **Hakan Serce** · 2026-12-20T10:23:49Z · c6
+- [x] **Hakan Serce** · 2026-12-20T10:23:49Z · c6
   optional
   - **claude:04883633** · 2026-12-20T10:28:26Z · c8
     Recorded as decided in Q2 (round 3): the agent's verdict is optional help, never a required first pass.
+
+## docs/agent-reviewers-design.md:96-97 · round 3 · t5
+> - **Q1.** Are the four levels in §3 right, or are `comment` and `request_changes` enough for now (no agent
+>   approvals)? *Proposed: build all four; `approve` with `person: required` is the useful step.*
+
+- [ ] **Hakan Serce** · 2026-12-20T10:32:16Z · c10
+  good
