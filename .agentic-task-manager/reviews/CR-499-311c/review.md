@@ -2,12 +2,12 @@
 id = "01a29279-fb17-7751-b018-7a497ddf311c"
 number = 499
 title = "A live view opens at once, saved as a review by its first comment"
-status = "open"
+status = "approved"
 tasks = ["ATM-628"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:03:17Z
-updated = 2026-12-20T08:03:17Z
+updated = 2026-12-20T08:06:58Z
 +++
 
 New live review now opens the working copy at once (`reviews/live`), with nothing stored. The first comment saves it as a live review (CR-N), and the page moves to that review's address.

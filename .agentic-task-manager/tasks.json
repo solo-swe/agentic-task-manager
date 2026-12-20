@@ -2984,7 +2984,7 @@
       "description": "Hakan, 2026-11-19: a live review (ATM-576, following a working copy as it is made) offers **Approve** right away, which means nothing: there is nothing yet to approve, and no task an approval would reach.\n\n## Settled on CR-453 (d30 to d45, 2026-12-19)\n[The live reviews design](docs/live-reviews-design.md), rewritten from Hakan's comments, answers most of this task's questions:\n- A live review is the **current working tree** against a **baseline commit** the reviewer can change. No rounds.\n- It has **no task and no approval**: its decisions are Comment and Close, and it ends by being closed. Tying it to a task and approving it with one go.\n- Comments are anchored as every review's are ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7): a committed line by its blame origin, an uncommitted one `Live`, moved onto the commit at `atm vcs commit` (ATM-1130).\n- Changes to the working tree are held behind the toast, nothing moving while the reader reads (ATM-981).\n\n## What is left here\n1. **Not a review until commented on** (Hakan's first proposal): opening a live view saves nothing (no CR number, no folder); the first comment saves it. Settle with Hakan where an unsaved live view lives (an address of its own?) and where it is opened from.\n2. What the review watch tells the agent at each step (ATM-624): an unsaved view, the first comment saving it, a close.\n\nThe design itself (the baseline, Comment and Close, no approval) is built by ATM-1123, which this task follows.\n\n## Tests\nUnit and route tests for an unsaved view and the first comment saving it; e2e for opening a live view, commenting, and closing it.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
         "01a28be3-9d01-7582-b632-5b0604af3ee5",
@@ -2998,7 +2998,7 @@
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-11-18T21:17:14Z",
-      "updated_at": "2026-12-20T08:03:17Z",
+      "updated_at": "2026-12-20T08:07:15Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -3050,6 +3050,18 @@
           "kind": "review",
           "text": "CR-499: A live view opens at once, saved as a review by its first comment",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T08:06:58Z",
+          "kind": "note",
+          "text": "Approved: in CR-499 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T08:07:15Z",
+          "kind": "outcome",
+          "text": "New live review opens the working copy at once, and its first comment saves it as a live review (CR-499 approved).",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T07:41:06Z",
@@ -3066,7 +3078,19 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:03:17Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-20T08:03:17Z",
+          "to": "2026-12-20T08:06:58Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T08:07:15Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a944947d1493",
@@ -23784,14 +23808,14 @@
       "description": "A top-level `atm status` command: what a person or an agent needs to see first, short. Hakan's request.\n\n## It shows, in order\n1. **The active sprint**, if any: its name, goal and due date; or that none is active.\n2. **The project's progress:** *x of y tasks done* (skipped ones counted apart).\n3. **The sprint's progress**, if one is active: *x of y done*, with how many are to do, in progress, in review and blocked.\n4. **The tasks in progress** (who has each), **in review** (its review, and whom it waits on) and **blocked** (on whom, its first question).\n\nEach list says *none* when empty. `--json` gives the same.\n\n## Today\n`atm project status` comes close but lists neither the tasks in progress nor those in review, leads with every task waiting on dependencies, and has the overall counts at its end. Decide in the task whether `atm status` is its own view of the same data (`atm project status` staying the long report) or `atm project status` changes to this; either way the two share one source in atm-lib, unit-tested, and `docs/agent/commands.md` says which to use when.\n\n## Tests\natm-lib's unit tests for each part (no sprint, an empty sprint, each list empty and full); the CLI's on a `WorkingFolder`; a scenario in `tests/scripts/scenarios/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/cli.rs",
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-19T07:37:52Z",
-      "updated_at": "2026-12-20T07:55:16Z",
+      "updated_at": "2026-12-20T08:03:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1145,
@@ -23801,7 +23825,13 @@
           "from": "2026-12-20T07:55:16Z"
         }
       ],
-      "sprint": "Code Reviews That Work"
+      "sprint": "Code Reviews That Work",
+      "started_at": "2026-12-20T08:03:34Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d6b-37d1-7101-a6d0-84ee94da145c",
