@@ -22837,13 +22837,13 @@
       "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([the review page design](docs/review-page-design.md) §10).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b05185fb828"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T06:01:00Z",
+      "updated_at": "2026-12-20T06:08:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22857,7 +22857,7 @@
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
       ],
       "number": 1132,
-      "commit": "eb08fa036807124f755a948465cda65c94a7c976",
+      "commit": "da39646f72680ec499bc50b5246a48aa5b883b62",
       "blocks": [
         {
           "from": "2026-12-20T04:09:41Z",
@@ -22878,6 +22878,12 @@
           "kind": "answer",
           "text": "Merge on approval (ADR-018 §5.2): approval comes from the dashboard, where the shared branch is usually checked out in your worktree. Proposal: atm merges with no worktree (git merge-tree, git 2.38+) and moves the shared branch only if no worktree has it checked out. If one does, the agent merges it with atm vcs merge in that worktree when the approved task comes back. A conflict goes back to the agent as a round. OK, or merge in your worktree? → Hakan (2026-12-20): merge with no worktree (git merge-tree, git 2.38+), moving the shared branch only if no worktree has it checked out. Otherwise the agent merges it in that worktree when the approved task comes back.; The setting is committed (4d522d3). Should a worktree with uncommitted changes refuse the switch to atm/KEY at claim time (my proposal), or carry the changes over? → Hakan (2026-12-20): refuse. A worktree with uncommitted changes refuses the switch to atm/KEY at claim time, saying what is uncommitted.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T06:08:11Z",
+          "kind": "note",
+          "text": "Done: the rules with no I/O (eb08fa0: claim switch and its refusal, approval merge), git and fake ops (da39646: switch, merge base, trial merge, landing with no worktree). Left: claim wiring, round range from the merge base, merge on approval and the conflict round, task details showing the branch, the Workflow setting in Project settings, skills and docs, ADR-014 warning withdrawn, security doc, CLI suite, sandbox.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T05:56:51Z",
@@ -22885,7 +22891,12 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Task branches and tasks.json: each task branch has its own atm files (its commits carry its statuses), and a claim writes tasks.json, so switching between task branches meets an uncommitted tasks.json that differs, and git refuses. Proposal: atm carries its folder across a switch itself: sets it aside, switches, then merges the carried state into the new branch with its merge driver. Or commit it on the branch left first, or keep statuses on the shared branch only?"
+      ],
+      "blocked_at": "2026-12-20T06:08:15Z"
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b09def6e29a",
