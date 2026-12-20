@@ -2,7 +2,7 @@
 > 1. **T1:** may a person start a task whose dependencies are open, with a note, or should that stay refused for
 >    everyone?
 
-- [ ] **Hakan Serce** · 2026-12-20T10:59:12Z · c1
+- [x] **Hakan Serce** · 2026-12-20T10:59:12Z · c1
   refused, instead, agent should remve dependencies if needed.
   - **claude:04883633** · 2026-12-20T10:59:47Z · c2
     Done in round 2: T1 is kept, refused for everyone. Its recommendation now says a dependency that shouldn't hold the task is removed with `atm task edit <id> --remove-dep <dep>`, by an agent too where needed. Question 1 is marked answered and its build task is gone.
@@ -11,7 +11,16 @@
 > 2. **R20:** with ATM-577's reviewer agents, may a reviewer agent poke the developer agent on a review it reviews? Today
 >    only a person pokes.
 
-- [ ] **Hakan Serce** · 2026-12-20T10:59:58Z · c3
+- [x] **Hakan Serce** · 2026-12-20T10:59:58Z · c3
   no
   - **claude:04883633** · 2026-12-20T11:00:19Z · c4
     Done in round 3: R20 is kept as it is, for ATM-577's reviewer agents too: only a person pokes. Question 2 is marked answered.
+
+## docs/rules-audit.md:126-127 · round 1 · t3
+> 3. **C1, C5, C6:** wait for ADR-017's build, or build the small interim now: a person's status command on a task
+>    another agent claims goes through, dropping that claim with a note naming them?
+
+- [ ] **Hakan Serce** · 2026-12-20T11:00:34Z · c5
+  isn't this already built???
+  - **claude:04883633** · 2026-12-20T11:01:19Z · c6
+    Only partly. Built: ATM-900 (a claim overtaken by another working copy's start is dropped, and a person may finish that task) and ATM-1112 (an approved task is done from where it is, the CMD-639 case). Not built: a person acting on a task another agent still claims, with its lease running. `check_holder` in `crates/atm-lib/src/leases.rs` refuses anyone but the claim's agent, a person too (exit code 4), and the test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` checks exactly that. So a person waits out the lease (two hours, or as long as an `atm claim hold` shell lives) when a session crashes. Round 4 says this under C1; question 3 stays: build that small change now, or wait for ADR-017's build?

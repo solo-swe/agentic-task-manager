@@ -7,7 +7,7 @@ tasks = ["ATM-1020"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T10:50:43Z
-updated = 2026-12-20T11:00:20Z
+updated = 2026-12-20T11:01:20Z
 +++
 
 The audit of every rule atm enforces that refuses a workflow step, from the code as it is today: task states, claims, reviews, the inbox, sprints, version control and the server.
