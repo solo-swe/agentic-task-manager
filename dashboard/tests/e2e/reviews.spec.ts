@@ -2008,7 +2008,7 @@ test.describe('a review’s page', () => {
     await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
     // The filter is the Conversation heading's, for both (CR-487 c12)
     // t3, resolved, goes under Open and stays under Resolved
-    const filter = page.locator('#review-conversation .review-filter');
+    const filter = page.locator('#review-threads-heading .review-filter');
     await filter.getByRole('button', { name: /^Open/ }).click();
     await expect(listed).toHaveCount(2);
     await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(0);

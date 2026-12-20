@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewOverview from '../../src/lib/reviews/ReviewOverview.svelte';
 import type { ReviewPageData } from '../../src/lib/reviews/types';
@@ -116,6 +117,34 @@ describe('ReviewOverview: the conversation', () => {
     const { container } = show(page);
     const aside = container.querySelector('.review-conversation') as HTMLElement;
     expect([...aside.querySelectorAll('[data-chain]')].map((c) => c.getAttribute('data-chain'))).toEqual(['t1']);
+  });
+
+  it('its heading and filter head the box the page’s comments follow in, so they stick over both (CR-487 c14)', () => {
+    const after = createRawSnippet(() => ({ render: () => '<section id="files-comments">On the files</section>' }));
+    const { container } = show(pageData(), { after });
+    const body = container.querySelector('.review-overview-body') as HTMLElement;
+    expect([...body.children].map((c) => c.id)).toEqual([
+      'review-threads-heading',
+      'review-conversation',
+      'files-comments',
+    ]);
+    expect(body.firstElementChild?.querySelector('.review-filter')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Conversation' })).toBe(
+      container.querySelector('#review-conversation'),
+    );
+  });
+
+  it('a filter picked shows only the review’s own chains it keeps, saying when none', async () => {
+    const page = pageData({ chains: [chain('t1', null), chain('t2', null, true)] });
+    const { container } = show(page);
+    const listed = () =>
+      [...container.querySelectorAll('.review-conversation [data-chain]')].map((c) => c.getAttribute('data-chain'));
+    await fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
+    expect(listed()).toEqual(['t2']);
+    await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+    expect(listed()).toEqual(['t1']);
+    const { container: onlyResolved } = show(pageData({ chains: [chain('t2', null, true)] }), { filter: 'open' });
+    expect(onlyResolved.textContent).toContain('Nothing open on the review as a whole.');
   });
 
   it('none: says so, and the box opens on its button', async () => {

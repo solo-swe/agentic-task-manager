@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { TaskLinks } from '../compmd';
   import CompMd from '../documents/CompMd.svelte';
   import type { DocumentRef } from '../documents';
@@ -36,6 +37,7 @@
     ondrafts,
     onreply,
     onresolve,
+    after,
   }: {
     page: ReviewPageData;
     /** The review's chains, the reader's drafts among them */
@@ -68,6 +70,8 @@
     ondrafts?: Pick<DraftActions, 'comment'>;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
+    /** What follows the conversation under the same sticky heading: the page's comments on its files */
+    after?: Snippet;
   } = $props();
 
   const review = $derived(page.review);
@@ -152,12 +156,14 @@
     </p>
   </section>
 
+  <!-- The heading and its filter stick to the threads' top over the conversation and the comments under it alike
+       (CR-487 c14): their box holds both -->
   <div class="review-overview-body">
-    <section class="review-conversation" id="review-conversation" aria-label="Comments on the review">
-      <div class="review-conversation-heading">
-        <h2 class="review-card-title">Conversation</h2>
-        <ChainFilterToggle {chains} bind:filter />
-      </div>
+    <div class="review-conversation-heading" id="review-threads-heading">
+      <h2 class="review-card-title" id="review-conversation-title">Conversation</h2>
+      <ChainFilterToggle {chains} bind:filter />
+    </div>
+    <section class="review-conversation" id="review-conversation" aria-labelledby="review-conversation-title">
       {#each shownOnTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
       {#if !shownOnTheReview.length && !composing}
         <p class="review-empty">
@@ -201,6 +207,7 @@
         >
       {/if}
     </section>
+    {@render after?.()}
   </div>
 </div>
 
@@ -237,13 +244,29 @@
     text-transform: uppercase;
     color: var(--text-muted);
   }
-  /* The Conversation heading and the threads' filter on one line (CR-487 c12) */
+  /* The conversation, then the comments on the files, one under the other */
+  .review-overview-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .review-overview-body :global(.review-comments) {
+    padding: var(--space-4) 0 var(--space-8);
+  }
+  /* The Conversation heading and the threads' filter on one line (CR-487 c12), stuck to the threads' top while the
+     conversation and the comments scroll under it (c14) */
   .review-conversation-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-4);
+    margin-inline: calc(-1 * var(--space-6));
+    padding: var(--space-3) var(--space-6);
+    background: var(--bg);
   }
   .review-summary .review-card-title {
     display: flex;

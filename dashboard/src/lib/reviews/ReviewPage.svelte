@@ -1017,8 +1017,11 @@
         {ondrafts}
         {onreply}
         {onresolve}
-      />
-      <ReviewComments chains={allChains} {filter} onwhere={showWhere} {onreply} {onresolve} />
+      >
+        {#snippet after()}
+          <ReviewComments chains={allChains} {filter} onwhere={showWhere} {onreply} {onresolve} />
+        {/snippet}
+      </ReviewOverview>
     </aside>
   </div>
 </article>
