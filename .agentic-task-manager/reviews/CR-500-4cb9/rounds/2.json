@@ -1,0 +1,32 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "5ce91da46035397e300ff83545c19db61a8ff403",
+    "head": "b3f90432c12f1b1112e7275b93932c78e6e9ce2f",
+    "commits": [
+      "d7a602c3aefff019984d193692eadc4349115bb3",
+      "d9db93536c40187f0284628020ea0f95d5523041",
+      "b3f90432c12f1b1112e7275b93932c78e6e9ce2f"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-cli/src/commands/project/glance.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/project/glance/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/scenarios/glance.json",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-20T08:22:17Z"
+}
