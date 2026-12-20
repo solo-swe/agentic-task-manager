@@ -2243,6 +2243,42 @@ rounds. New command: `atm review adopt CR-7 | --orphaned`, reading no path or UR
   on an upstream line. Tests: atm-vcs `remote/tests.rs`, `review_listen/tests/upstream.rs`, the page tests,
   `ReviewHeader.component.test.ts`, `tests/scripts/reviews/upstream.test.mjs`.
 
+**Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
+invariants in the tables and entries above as they landed. Together:
+
+- **Entry points:** `atm code annotate` and the annotations route (ATM-1133, read-only); `atm vcs hooks install
+  rewrite` and `atm vcs rewritten amend|rebase` (ATM-1131, I41: the hook only records, from atm's fixed text);
+  `atm review adopt` (ATM-1156), `atm review live CR --baseline`, `atm status`, `atm workspace remove-project
+  --machine` (ATM-1107, local only). New write routes, each behind I11's checks: a live review's baseline, skipping a
+  review's tasks and reopening a review (ATM-1111, ATM-1123), an agent's identity refused on the last two. A round's
+  commit kept under `refs/atm/rounds/<CR>/<N>`, never moving an existing ref (ATM-1071). New task-folder files: the
+  rewrites (`rewrites/*.json`, their IDs checked before git sees them, I32) and the README (ATM-972).
+- **Fields agents or the dashboard act on:** a review's `worker`, `taken_from` and `taken_at` (ATM-1155); `listener`,
+  `unlistened`, `watch.orphaned` (ATM-1157), read from this machine's watch leases, never from review files; a watch
+  event's `upstream` and the page's `delivery` (ATM-1159), text only.
+- **git:** the watch's background `git fetch` of the checked-out branch from the clone's own origin (ATM-1159), with
+  `GIT_TERMINAL_PROMPT=0`, nothing merged; blame and range comparison for anchors and annotations (ATM-1129, ATM-1130),
+  revisions resolved to commits first and paths as literal pathspecs (I7).
+- **Dependencies:** none added (`serde` in atm-vcs is the workspace's). sidedb is a spike only (`spikes/`, never
+  built). `cargo deny check` passes.
+- **CI:** unchanged.
+- **Skills and `docs/agent/` changed; the agent sandbox was not run for this release** (Hakan's decision,
+  2026-12-20). A written review instead:
+  - The resume skill (ATM-976, above) pre-approves reads and listening only.
+  - Reviews follow the task's worker (ATM-1158): the loop, do-task and resume skills adopt a review no one listens to,
+    only for a task in their selection or the one they were asked to do; adopting grants answering, never deciding.
+  - On a shared branch (ATM-1159) the loop commits `.agentic-task-manager/reviews` with `tasks.json` and pulls before
+    acting on an upstream line; nothing is pushed anywhere new.
+  - An approval counts until a new commit (ATM-1112) and the review rules (ATM-1111) change no one's right to decide.
+  - A claim informs, it never refuses (ATM-1161): an agent's status change on another's task takes it over, recorded in
+    the task's notes, the other agent told. The loop takes tasks only from `atm loop next`, which still skips claimed
+    ones (its `--pause` start too), and do-task takes one over only when the user named it, saying whose it was. A
+    takeover grants the task's work, never a review decision (I23).
+
+  None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches
+  credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-1160's outcome.
+
 **Release 0.51.0 (the sprint Fast Releases, released by ATM-1103).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:
 

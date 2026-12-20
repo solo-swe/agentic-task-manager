@@ -29,7 +29,10 @@ describe('the rewrite hook', () => {
     try {
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
       const init = ok(['db', 'init'], root, HAKAN);
-      assert.match(init.stdout, /Installed the rewrite hook \(.*post-rewrite\): review comments follow amends and rebases\./);
+      assert.match(
+        init.stdout,
+        /Installed the rewrite hook \(.*post-rewrite\): review comments follow amends and rebases\./,
+      );
       const old = git(['rev-parse', 'HEAD'], root);
       amend(root, 'feat(T-1): the change, amended');
       const now = git(['rev-parse', 'HEAD'], root);

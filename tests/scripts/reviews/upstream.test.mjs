@@ -83,7 +83,10 @@ test('a decision pushed from another clone ends the watch, marked upstream, befo
     push(bob);
     // Ana's watch fetches the shared branch and tells it, marked: pull before acting
     const heard = ok(['review', 'watch', '--once', '--json', '--timeout', '30s'], ana, ANA);
-    const lines = heard.stdout.trim().split('\n').map((line) => JSON.parse(line));
+    const lines = heard.stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     assert.deepEqual(
       lines.map((l) => [l.review, l.body ?? l.decision, l.upstream]),
       [

@@ -19,7 +19,11 @@
         ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
         ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 todo --note 'My session ends here.'"],
         ["sh", "-c", "ATM_AGENT=claude:bbbb2222 \"$ATM\" task state T-1 in_progress"],
-        ["sh", "-c", "printf 'the named columns\\n' > a.txt && ATM_AGENT=claude:bbbb2222 \"$ATM\" review round CR-1 --uncommitted"]
+        [
+          "sh",
+          "-c",
+          "printf 'the named columns\\n' > a.txt && ATM_AGENT=claude:bbbb2222 \"$ATM\" review round CR-1 --uncommitted"
+        ]
       ]
     },
     "args": ["review", "list", "--json"],
