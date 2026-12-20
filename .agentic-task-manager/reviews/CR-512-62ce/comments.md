@@ -20,7 +20,7 @@
 > 3. **C1, C5, C6:** wait for ADR-017's build, or build the small interim now: a person's status command on a task
 >    another agent claims goes through, dropping that claim with a note naming them?
 
-- [ ] **Hakan Serce** · 2026-12-20T11:00:34Z · c5
+- [x] **Hakan Serce** · 2026-12-20T11:00:34Z · c5
   isn't this already built???
   - **claude:04883633** · 2026-12-20T11:01:19Z · c6
     Only partly. Built: ATM-900 (a claim overtaken by another working copy's start is dropped, and a person may finish that task) and ATM-1112 (an approved task is done from where it is, the CMD-639 case). Not built: a person acting on a task another agent still claims, with its lease running. `check_holder` in `crates/atm-lib/src/leases.rs` refuses anyone but the claim's agent, a person too (exit code 4), and the test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` checks exactly that. So a person waits out the lease (two hours, or as long as an `atm claim hold` shell lives) when a session crashes. Round 4 says this under C1; question 3 stays: build that small change now, or wait for ADR-017's build?
@@ -37,3 +37,5 @@
             - **Deferred on purpose (§9.3):** the whole atm on sidedb sprint (13 tasks), undo (waits on sidedb), branch-per-task wiring (waits on sidedb), ATM-1072, ATM-969, ATM-1121, ATM-1128, the sandbox.
 
             Which of §9.3 do you want pulled in? "All" would bring the sidedb sprint into this one.
+            - **Hakan Serce** · 2026-12-20T11:24:13Z · c11
+              ok it seems the only missing one is 1161. good

@@ -2,12 +2,12 @@
 id = "01a29313-43f8-7517-b268-0d040a4162ce"
 number = 512
 title = "The rules audit: every refusal, its reason and class"
-status = "open"
+status = "approved"
 tasks = ["ATM-1020"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T10:50:43Z
-updated = 2026-12-20T11:17:20Z
+updated = 2026-12-20T11:24:19Z
 +++
 
 The audit of every rule atm enforces that refuses a workflow step, from the code as it is today: task states, claims, reviews, the inbox, sprints, version control and the server.
