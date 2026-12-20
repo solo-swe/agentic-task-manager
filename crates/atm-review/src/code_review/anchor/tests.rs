@@ -209,6 +209,51 @@ fn a_comment_on_lines_not_committed_is_anchored_live_to_its_first_line_and_its_t
     );
 }
 
+/// C12: a comment on the working copy, as a live review shows it: a line committed already by its origin, as on any
+/// commit; one typed since, or in a file never committed, live
+#[test]
+fn a_comment_on_the_working_copy_is_anchored_by_origin_where_committed_and_live_where_not() {
+    let mut repo = history();
+    // b.md at HEAD (del) is 0 1 TWO 3 4 5: a line typed after TWO, and 4 changed
+    repo.file("b.md").data = b"0\n1\nTWO\ntyped\n3\nfour\n5\n".to_vec();
+    repo.file("new.md").data = b"x\ny\n".to_vec();
+    let vcs = repo.handle();
+    let cases = [
+        ("b.md", (3, 3), "line c3:a.md:3", "TWO"),
+        ("b.md", (4, 4), "live b.md:4 \"typed\"", "typed"),
+        // many lines: the first one's anchor, every line in the snippet
+        ("b.md", (4, 5), "live b.md:4 \"typed\"", "typed\n3"),
+        ("b.md", (5, 6), "line base:a.md:3", "3\nfour"),
+        ("b.md", (6, 6), "live b.md:6 \"four\"", "four"),
+        ("new.md", (2, 2), "live new.md:2 \"y\"", "y"),
+    ];
+    for (file, (first, last), anchor, snippet) in cases {
+        let (got, kept) = working_anchor_at(&path(file), lines(first, last), &*vcs).unwrap();
+        assert_eq!(anchor_row(&got), anchor, "{file} {first}-{last}");
+        assert_eq!(kept.text(), snippet, "{file} {first}-{last}");
+    }
+    // Lines past the end, and a file the working copy hasn't
+    let past = working_anchor_at(&path("new.md"), lines(2, 3), &*vcs).unwrap_err();
+    assert!(past.to_string().contains("aren't in new.md"), "{past}");
+    assert!(working_anchor_at(&path("gone.md"), lines(1, 1), &*vcs).is_err());
+}
+
+#[test]
+fn a_working_copy_blame_version_control_cant_make_is_refused() {
+    let mut failing = MockVersionControl::new();
+    failing
+        .expect_read_file()
+        .returning(|_| Ok(b"1\n2\n".to_vec()));
+    failing
+        .expect_working_line_origins()
+        .returning(|_| Err(Error::failed("git blame failed")));
+    let refused = working_anchor_at(&path("a.md"), lines(1, 1), &failing).unwrap_err();
+    assert!(
+        refused.to_string().contains("git blame failed"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn a_whole_file_or_the_whole_review_is_an_anchor_of_its_own() {
     assert_eq!(

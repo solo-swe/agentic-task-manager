@@ -173,15 +173,11 @@ describe('atm review: refusals', () => {
       git(['mv', 'éé/README.md', 'éé/x.md'], root);
       const shown = ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json();
       assert.equal(shown.header.status, 'live');
-      // A comment on it now checkpoints the working copy: the rename is in it, by both its paths
+      // Its working copy against its baseline (ATM-1123): the rename is in it, by both its paths
+      const diff = ok(['review', 'show', 'CR-1', '--round', '1'], root, HAKAN).stdout;
+      assert.match(diff, /rename from éé\/README\.md\nrename to éé\/x\.md/);
       ok(['review', 'comment', 'CR-1', '--body', 'Why move it?'], root, HAKAN);
-      const round = ok(['review', 'show', 'CR-1', '--json'], root, HAKAN)
-        .json()
-        .rounds.find((r) => r.number === 2);
-      assert.deepEqual(
-        round.files.map((f) => [f.path, f.status]),
-        [['éé/x.md', { renamed: { from: 'éé/README.md' } }]],
-      );
+      assert.deepEqual(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().rounds, []);
     } finally {
       removeDir(root);
     }

@@ -688,7 +688,7 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
     repo.commit_on_head("c", "c", &[("a.rs", Some(b"x\ny\n1\n2\n3\n4\nfive\n"))]);
     let r = review(vec![round(1, range("a", "b")), round(2, range("b", "c"))]);
     let anchor = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("a.rs".into()),
         lines: Some((5, 5)),
         quote: Some("five".into()),
@@ -729,7 +729,7 @@ fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_ba
     let paths: Vec<&str> = since.diff.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["b.rs"]);
     let anchor = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("a.rs".into()),
         lines: Some((1, 1)),
         quote: Some("one".into()),
@@ -818,7 +818,7 @@ fn three_rounds(vcs: &Vcs) -> (Review, HashMap<u32, Patch>) {
 /// What a review's page asks of its rounds: round 3's view since round 1, and an anchor on round 1 placed in round 3
 fn page_load<S: RoundDiffs + ?Sized>(vcs: &Vcs, rounds: &S, r: &Review) {
     let anchor = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("a.rs".into()),
         lines: Some((1, 1)),
         quote: Some("one".into()),

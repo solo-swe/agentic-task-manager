@@ -49,7 +49,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
     let mut hakan = reopen(&dir.0, "Hakan");
     let mut reviews = atm_lib::reviews::store(&hakan).unwrap();
     let anchor = atm_lib::reviews::Anchor {
-        round: 1,
+        round: Some(1),
         ..atm_lib::reviews::Anchor::default()
     };
     atm_lib::reviews::Reviews::new(&mut reviews)
@@ -132,7 +132,7 @@ fn the_list_reads_each_review_whole_from_its_own_working_copy() {
         .comment(
             &cr,
             atm_lib::reviews::Anchor {
-                round: 1,
+                round: Some(1),
                 ..atm_lib::reviews::Anchor::default()
             },
             "Why a walrus?",

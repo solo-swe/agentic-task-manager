@@ -372,9 +372,7 @@ fn a_watch_tells_a_comment_made_while_it_waits() {
 fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
     let state = TestDir::new();
     let (mut p, clock) = reviewed_on_clock(&state);
-    let mut live = new_review(&["T-1"], Status::Live, Some(AGENT));
-    live.title = "Live".into();
-    create(&mut p, live).unwrap();
+    crate::reviews::create_live(&mut p, crate::reviews::test_support::new_live(AGENT)).unwrap();
     comments_meanwhile(&p, &clock, HAKAN, "Why?");
     let once = WatchOptions {
         once: true,

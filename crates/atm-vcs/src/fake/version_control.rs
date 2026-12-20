@@ -562,6 +562,11 @@ impl VersionControl for FakeGit {
         }
         Ok(origins)
     }
+    fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>> {
+        let working = self.read_file(path)?;
+        let head = self.head();
+        blame::working_line_origins(&self.repo().commits, head.as_ref(), path, &working)
+    }
     fn blame_reverse(
         &self,
         from: &Rev,

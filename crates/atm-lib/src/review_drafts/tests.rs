@@ -11,9 +11,9 @@ use super::{
 use crate::project::Project;
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
+    AGENT, HAKAN, as_actor, in_progress, new_live, new_review, project, review, tasks,
 };
-use crate::reviews::{ReviewRef, Side, Status, create};
+use crate::reviews::{ReviewRef, Side, Status, create, create_live};
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
@@ -97,16 +97,28 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
     );
 }
 
+/// ATM-1123: a live review has no round: a draft on it is on none, a round named or not, and is anchored when it is
+/// sent
 #[test]
-fn a_draft_on_a_live_review_about_what_is_there_now_is_placed_when_it_is_sent() {
+fn a_draft_on_a_live_review_is_on_no_round_and_placed_when_it_is_sent() {
     let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN);
-    create(&mut p, new_review(&["T-1"], Status::Live, Some(HAKAN))).unwrap();
-    let added = add_draft(&p, &cr1(), draft("Now.")).unwrap();
-    assert!(
-        matches!(added.place, Place::Comment { round: None, .. }),
-        "{:?}",
-        added.place
-    );
+    create_live(&mut p, new_live(HAKAN)).unwrap();
+    for round in [None, Some(1)] {
+        let added = add_draft(
+            &p,
+            &cr1(),
+            NewDraft {
+                round,
+                ..draft("Now.")
+            },
+        )
+        .unwrap();
+        assert!(
+            matches!(added.place, Place::Comment { round: None, .. }),
+            "{:?}",
+            added.place
+        );
+    }
 }
 
 #[test]

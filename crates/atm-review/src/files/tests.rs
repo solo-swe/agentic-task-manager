@@ -399,7 +399,7 @@ fn a_heading_names_a_line_a_range_a_whole_file_or_the_review_on_either_side() {
         let chain = Chain {
             id: ChainId("t1".into()),
             anchor: Anchor {
-                round: 2,
+                round: Some(2),
                 path: path.map(String::from),
                 side,
                 lines,

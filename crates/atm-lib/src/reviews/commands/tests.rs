@@ -7,12 +7,14 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::super::test_support::{
-    AGENT, HAKAN, LATER, NOW, as_actor, claim, has_review, in_progress, new_review, notes, project,
-    project_at, review, round, task, tasks, tid, with_status,
+    AGENT, HAKAN, LATER, NOW, as_actor, claim, has_review, in_progress, new_live, new_review,
+    notes, project, project_at, review, round, task, tasks, tid, with_status,
 };
-use super::{add_round, check_decision, close, create, edit_summary, set_tasks, submit};
+use super::{
+    add_round, check_decision, close, create, create_live, edit_summary, set_tasks, submit,
+};
 use crate::project::Project;
-use crate::reviews::{Actor, ReviewRef, Status, Verdict};
+use crate::reviews::{Actor, NewLiveReview, ReviewRef, Status, Verdict};
 use crate::runtime::MemoryRuntime;
 use crate::state::Command;
 use crate::state::test_support::plain;
@@ -60,14 +62,12 @@ fn an_agents_open_review_links_its_tasks_and_puts_them_in_review() {
 }
 
 #[test]
-fn a_draft_or_live_review_links_its_tasks_and_leaves_them_as_they_are() {
-    for status in [Status::Draft, Status::Live] {
-        let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-        create(&mut p, new_review(&["T-1"], status, Some(AGENT))).unwrap();
-        let t = task(&p, "T-1");
-        assert_eq!(t["status"], "in_progress", "{status:?}");
-        assert_eq!(t["code_reviews"][0]["ref"], "CR-1", "{status:?}");
-    }
+fn a_draft_links_its_tasks_and_leaves_them_as_they_are() {
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Draft, Some(AGENT))).unwrap();
+    let t = task(&p, "T-1");
+    assert_eq!(t["status"], "in_progress");
+    assert_eq!(t["code_reviews"][0]["ref"], "CR-1");
 }
 
 #[test]
@@ -89,18 +89,34 @@ fn a_persons_review_puts_the_tasks_in_progress_in_review_and_links_the_rest_as_t
     );
 }
 
+/// ATM-1123: a live review is opened with no round and no task: its tasks are left as they are, and a person opening
+/// one reviews it, the working copy the agent's at work in it, here none (a project with no folder has no copy)
 #[test]
-fn a_live_review_a_person_opens_is_of_the_agents_work_and_the_person_reviews_it() {
+fn a_live_review_opens_with_no_round_or_task_and_the_person_opening_it_reviews_it() {
     let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN);
-    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    opening.reviewers = Vec::new();
-    let header = create(&mut p, opening).unwrap();
-    assert_eq!(header.author.unwrap(), AGENT);
-    assert_eq!(header.reviewers, [Actor::from(HAKAN)]);
-    // Of a task no agent started: nobody's change yet
-    let mut p = project(&tasks(&[with_status("T-1", "in_progress")]), HAKAN);
-    let header = create(&mut p, new_review(&["T-1"], Status::Live, Some(HAKAN))).unwrap();
-    assert_eq!(header.author, None);
+    let header = create_live(&mut p, new_live(HAKAN)).unwrap();
+    assert_eq!(
+        (header.status, header.author, header.reviewers),
+        (Status::Live, None, vec![Actor::from(HAKAN)])
+    );
+    let opened = review(&p, "CR-1");
+    assert!(opened.rounds.is_empty() && opened.header.tasks.is_empty());
+    assert_eq!(task(&p, "T-1")["status"], "in_progress");
+    assert_eq!(task(&p, "T-1").get("code_reviews"), None);
+    // An agent's is its own, its reviewers as it named them
+    let mut p = project(&tasks(&[]), AGENT);
+    let header = create_live(&mut p, new_live(AGENT)).unwrap();
+    assert_eq!(
+        (header.author, header.reviewers),
+        (Some(Actor::from(AGENT)), Vec::new())
+    );
+    // An untitled one is refused, and nothing written
+    let untitled = NewLiveReview {
+        title: " ".into(),
+        ..new_live(AGENT)
+    };
+    assert!(create_live(&mut p, untitled).is_err());
+    assert!(!has_review(&p, "CR-2"));
 }
 
 #[test]

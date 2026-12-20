@@ -64,6 +64,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>>;
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>>;
     fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>>;
+    fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>>;
     fn blame_reverse(
         &self,
         from: &Rev,
@@ -252,6 +253,9 @@ impl VersionControl for GitVcs {
     }
     fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>> {
         GitVcs::line_origins(self, at, path)
+    }
+    fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>> {
+        GitVcs::working_line_origins(self, path)
     }
     fn blame_reverse(
         &self,

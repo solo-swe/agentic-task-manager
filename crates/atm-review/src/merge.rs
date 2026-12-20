@@ -268,7 +268,7 @@ mod tests {
         Chain {
             id: ChainId(id.into()),
             anchor: Anchor {
-                round: 1,
+                round: Some(1),
                 path: path.map(String::from),
                 lines: path.map(|_| (1, 2)),
                 ..Anchor::default()

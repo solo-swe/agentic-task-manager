@@ -58,7 +58,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
     assert_eq!(header.reference, ReviewRef::numbered(1));
     let cr = header.reference.clone();
     let anchor = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
         quote: Some("let shell = 0;".into()),
@@ -572,6 +572,12 @@ mod contract {
     fn a_new_review_is_kept_numbered_with_its_first_round() {
         let (_dir, mut store) = fresh();
         contract::a_new_review_is_kept_numbered_with_its_first_round(&mut store);
+    }
+
+    #[test]
+    fn a_new_live_review_is_kept_with_its_baseline_and_no_round() {
+        let (_dir, mut store) = fresh();
+        contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut store);
     }
 
     #[test]

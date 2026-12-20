@@ -79,6 +79,40 @@ impl GitVcs {
         Ok(lines.into_iter().map(|record| record.origin).collect())
     }
 
+    /// Where each line of `path` (as the project shows it) in the working copy was put by its last change, as
+    /// [`Self::line_origins`] has it for a commit: none for a line not committed yet (a live review's, ADR-018 §4.7).
+    ///
+    /// # Errors
+    /// A path outside this repository; the file isn't in the working copy, or git fails.
+    pub fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>> {
+        let inside = self
+            .inside_path(path.as_str())
+            .ok_or_else(|| Error::Invalid(format!("{path} isn't in this repository")))?;
+        // A file `HEAD` hasn't (new, untracked) has no line committed: git refuses to blame it
+        let committed = self
+            .head()
+            .and_then(|head| self.blob_in(&Rev::of(&head), path.as_str()));
+        if committed.is_none() {
+            let text = self.read_file(path.as_str())?;
+            return Ok(vec![None; String::from_utf8_lossy(&text).lines().count()]);
+        }
+        // No revision: git blames the file as the working copy has it, a line not committed yet its all-zero commit's
+        let args = [
+            "-c",
+            "core.quotepath=off",
+            "blame",
+            "--line-porcelain",
+            "--ignore-revs-file=",
+            "--",
+            inside,
+        ];
+        let lines = porcelain_lines(&self.step(&args, true)?, &|p| self.shown_path(p))?;
+        Ok(lines
+            .into_iter()
+            .map(|record| (!record.origin.commit.is_zero()).then_some(record.origin))
+            .collect())
+    }
+
     /// The reverse blame of `path` (as the project shows it) at `from`, over `from..to`.
     ///
     /// # Errors

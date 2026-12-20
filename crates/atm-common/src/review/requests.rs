@@ -25,6 +25,20 @@ pub struct NewReview {
     pub first: NewRound,
 }
 
+/// A new live review (ADR-018 §3, C12; ATM-1123): the working copy against `baseline`, with no round, no task and no
+/// summary. It is commented on and closed, never approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLiveReview {
+    /// One line.
+    pub title: String,
+    /// Whose working copy it is: the agent at work there, or the person who opened it.
+    pub author: Option<Actor>,
+    /// Who looks at it; empty: anyone but the author.
+    pub reviewers: Vec<Actor>,
+    /// The commit the working copy is shown against.
+    pub baseline: crate::ObjectId,
+}
+
 /// A new round: what it was made from, its files and its diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRound {

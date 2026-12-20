@@ -44,7 +44,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
         .comment(
             &cr,
             atm_lib::reviews::Anchor {
-                round: 1,
+                round: Some(1),
                 ..atm_lib::reviews::Anchor::default()
             },
             "Fix it.",
@@ -117,7 +117,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
     let mut project = reopen(&dir.0, "Hakan");
     let mut reviews = atm_lib::reviews::store(&project).unwrap();
     let anchor = atm_lib::reviews::Anchor {
-        round: 1,
+        round: Some(1),
         ..atm_lib::reviews::Anchor::default()
     };
     atm_lib::reviews::Reviews::new(&mut reviews)

@@ -309,7 +309,7 @@ mod tests {
     fn a_new_chain_is_one_open_top_level_comment_its_text_trimmed_at_the_end() {
         let mut review = empty();
         let anchor = Anchor {
-            round: 2,
+            round: Some(2),
             path: Some("a.rs".into()),
             lines: Some((3, 4)),
             ..Anchor::default()

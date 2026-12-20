@@ -7,8 +7,8 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
 use super::{
-    ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RoundRevision,
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, RoundRevision,
 };
 use crate::folder::UnreadableFolder;
 use crate::model::{
@@ -39,6 +39,10 @@ macro_rules! held_store {
             fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
                 let $this = self;
                 $get_mut.create_review(new)
+            }
+            fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+                let $this = self;
+                $get_mut.create_live_review(new)
             }
             fn set_status(
                 &mut self,

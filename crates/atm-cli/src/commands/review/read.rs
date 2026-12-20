@@ -163,16 +163,35 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             if let Some(round) = round {
-                // The same views as the page's (ATM-725): the whole change from the review's base, or since round M
-                let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-                // Each round's tree rebuilt once: round M's is on the way to round N's (ATM-1134)
-                let trees = rounds::RoundTrees::new(&store);
                 let vcs = vcs_of(project)?;
-                let view = rounds::between(&vcs, &trees, &found, since, round)?;
-                let patch = view.diff.patch;
-                // Whose each file's lines are (ATM-1129): known for a view between commits of a review of tasks
-                let lines =
-                    atm_lib::review_pages::review_lines(project, &vcs, &found, (round, against));
+                let (patch, lines) = if reviews::is_live_review(&found) {
+                    // A live review's one view, as its page's: the working copy against its baseline (ATM-1123)
+                    let baseline = found.header.baseline.as_ref().ok_or_else(|| {
+                        atm_common::Error::NotFound(format!(
+                            "{} has no baseline",
+                            found.header.reference
+                        ))
+                    })?;
+                    let working =
+                        rounds::from_working(&vcs, baseline.as_str(), &project.review_actor())?;
+                    (working.patch.0, None)
+                } else {
+                    // The same views as the page's (ATM-725): the whole change from the review's base, or since
+                    // round M
+                    let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
+                    // Each round's tree rebuilt once: round M's is on the way to round N's (ATM-1134)
+                    let trees = rounds::RoundTrees::new(&store);
+                    let view = rounds::between(&vcs, &trees, &found, since, round)?;
+                    // Whose each file's lines are (ATM-1129): known for a view between commits of a review of
+                    // tasks
+                    let lines = atm_lib::review_pages::review_lines(
+                        project,
+                        &vcs,
+                        &found,
+                        (round, against),
+                    );
+                    (view.diff.patch, lines)
+                };
                 if ctx.json {
                     print_json(&ReviewDiff {
                         review: &found.header.reference,
@@ -221,6 +240,17 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 }
             }
             println!();
+            // A live review: the working copy against its baseline, with no rounds (ATM-1123)
+            if reviews::is_live_review(&found)
+                && let Some(baseline) = &found.header.baseline
+            {
+                let baseline = baseline.as_str();
+                say!(
+                    project,
+                    "  the working copy against {}",
+                    &baseline[..baseline.len().min(7)]
+                );
+            }
             for r in &found.rounds {
                 let what = match &r.kind {
                     RoundKind::Range { base, head } => format!(

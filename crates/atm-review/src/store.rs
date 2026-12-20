@@ -14,7 +14,9 @@ use crate::model::{
     Round, Status,
 };
 
-pub use crate::model::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewVersion};
+pub use crate::model::{
+    CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewVersion,
+};
 
 /// What a write to a review's header (its status, title and summary, tasks or author) left (ATM-1147): the header as
 /// it is now, and the review's new version, so the caller shows it without reading the review again.
@@ -120,6 +122,13 @@ pub trait ReviewStore {
     /// # Errors
     /// When it can't be written.
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader>;
+
+    /// Keep a new live review (ATM-1123): its header, live, with the baseline and no round; the store gives it its ID,
+    /// number and reference.
+    ///
+    /// # Errors
+    /// When it can't be written.
+    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader>;
 
     /// Change its status; the header and version it left.
     ///

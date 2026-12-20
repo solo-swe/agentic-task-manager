@@ -1,52 +1,10 @@
-//! Live reviews (§3.5): the working copy as a round, and checkpoints. A live review is commented on and closed, never
-//! approved, and never finishes a task (ATM-1123).
+//! Live reviews (ADR-018 §4.7): the working copy against a baseline, with no rounds, its chains anchored to their
+//! lines. A live review is commented on and closed, never approved, and never finishes a task (ATM-1123).
 
-use super::{
-    Error, NewRound, Project, Result, Review, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
-    TASK_DIR, rounds, store, vcs,
-};
+use super::{Error, Project, Result, TASK_DIR, vcs};
 use atm_vcs::Vcs;
 
 mod watch;
-
-/// A live review's working copy now (§3.5, ATM-576): the working tree against its base (its last checkpoint's), as a
-/// round, when it differs from that checkpoint. None when it doesn't, or the review isn't live.
-///
-/// # Errors
-/// The project isn't in git, the base is gone from this clone, or the store's.
-pub fn working_now(project: &Project, review: &Review) -> Result<Option<NewRound>> {
-    if review.header.status != Status::Live {
-        return Ok(None);
-    }
-    let Some(last) = review.rounds.last() else {
-        return Ok(None);
-    };
-    let RoundKind::Working { base } = &last.kind else {
-        return Ok(None);
-    };
-    let vcs = rounds::repository(&vcs(project)?, last)?;
-    let now = rounds::from_working(&vcs, base, &project.review_actor())?;
-    if now.patch == store(project)?.round_diff(&review.header.id, last.number)? {
-        return Ok(None);
-    }
-    Ok(Some(now))
-}
-
-/// Before a person's comment on a live review (§3.5, ATM-576): the working copy as it is now made a checkpoint, so
-/// what they saw is what it is anchored to. The round to anchor to: the new checkpoint, else the last round (nothing
-/// changed since it, or the review isn't live).
-///
-/// # Errors
-/// No such review, the working copy can't be read, or the review's rules refuse the checkpoint.
-pub fn checkpoint_now(project: &Project, reference: &ReviewRef) -> Result<u32> {
-    let mut reviews = store(project)?;
-    let review = reviews.get_review(reference)?;
-    let last = review.rounds.last().map_or(1, |r| r.number);
-    match working_now(project, &review)? {
-        Some(now) => Reviews::new(&mut reviews).checkpoint(reference, now),
-        None => Ok(last),
-    }
-}
 
 /// Be told when the project's working copy changes in a way a live review shows (ATM-607), until the subscription is
 /// dropped: a settled burst of changes in its folder that touches a file git doesn't ignore, outside `.git/` and atm's

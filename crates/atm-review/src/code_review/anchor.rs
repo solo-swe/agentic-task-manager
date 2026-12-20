@@ -118,6 +118,28 @@ pub fn live_anchor_at(
     Ok((Anchor::Live(at), snippet))
 }
 
+/// The anchor of a comment made on `lines` of `path` as the working copy has it (a live review's, ADR-018 §4.7, C12):
+/// the first line's blame origin when it is committed already, as on any commit; otherwise `Live`, by its number and
+/// text. The snippet is kept with it.
+///
+/// # Errors
+/// The working copy hasn't the file, or the lines aren't all in it; version control's, when it can't blame the file.
+pub fn working_anchor_at(
+    path: &ProjectPath,
+    lines: LineRange,
+    vcs: &dyn VersionControl,
+) -> Result<(Anchor, Snippet)> {
+    let bytes = vcs.read_file(path)?;
+    let working = String::from_utf8_lossy(&bytes);
+    let (live, snippet) = live_anchor_at(path, lines, &working)?;
+    let committed = vcs
+        .working_line_origins(path)?
+        .into_iter()
+        .nth(lines.first().0 as usize - 1)
+        .flatten();
+    Ok((committed.map_or(live, Anchor::Line), snippet))
+}
+
 /// Where a line-anchored chain shows in a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {

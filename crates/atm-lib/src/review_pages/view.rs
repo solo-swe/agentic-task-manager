@@ -285,9 +285,16 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
     (shown, against): (u32, Option<u32>),
 ) -> ViewPlacement {
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-    let in_view = rounds::in_view(since, shown, anchor.round);
-    if let Some(found) = by_origin(vcs, review, anchor, shown) {
-        return of_origin(anchor, found, in_view);
+    // Every chain of a review with rounds was made on one (atm-review's rules); one written by hand as a live review's
+    // is read as made on the round shown
+    let made_on = anchor.round.unwrap_or(shown);
+    let anchor = &Anchor {
+        round: Some(made_on),
+        ..anchor.clone()
+    };
+    let in_view = rounds::in_view(since, shown, made_on);
+    if let Some(found) = by_origin(vcs, review, anchor, (shown, made_on)) {
+        return of_origin(anchor, made_on, found, in_view);
     }
     let (placed, drifted) = match rounds::place(vcs, store, review, anchor, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
@@ -307,7 +314,7 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
         Err(_) => (
             None,
             Some(CommentOrigin {
-                round: anchor.round,
+                round: made_on,
                 lines: anchor.lines,
             }),
         ),
@@ -329,10 +336,10 @@ fn by_origin(
     vcs: &atm_vcs::Vcs,
     review: &Review,
     anchor: &Anchor,
-    shown: u32,
+    (shown, made_on): (u32, u32),
 ) -> Option<code_review::Placement> {
     let origin = anchor.origin.as_ref()?;
-    if anchor.side != reviews::Side::New || shown < anchor.round {
+    if anchor.side != reviews::Side::New || shown < made_on {
         return None;
     }
     let round = round_of(review, shown).ok()?;
@@ -348,9 +355,14 @@ fn by_origin(
 
 /// [`by_origin`]'s placement in the view: on its line (its span kept), or drifted to where it was made, naming the
 /// commit that changed its line when that is why.
-fn of_origin(anchor: &Anchor, found: code_review::Placement, in_view: bool) -> ViewPlacement {
+fn of_origin(
+    anchor: &Anchor,
+    made_on: u32,
+    found: code_review::Placement,
+    in_view: bool,
+) -> ViewPlacement {
     let made = Some(CommentOrigin {
-        round: anchor.round,
+        round: made_on,
         lines: anchor.lines,
     });
     let (placed, drifted, path, outdated_by) = match found {
@@ -412,7 +424,7 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
                     round,
                 } => {
                     let anchor = Anchor {
-                        round: round.unwrap_or(newest),
+                        round: Some(round.unwrap_or(newest)),
                         path: path.clone(),
                         side: *side,
                         lines: *lines,

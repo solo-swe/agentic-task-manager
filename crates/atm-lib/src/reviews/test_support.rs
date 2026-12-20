@@ -9,7 +9,8 @@ use atm_vcs::Vcs;
 use serde_json::{Value, json};
 
 use super::{
-    Actor, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind, Status, store,
+    Actor, NewLiveReview, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind,
+    Status, store,
 };
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
@@ -187,6 +188,17 @@ pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
         baseline: None,
         status,
         first: round(author.unwrap_or(HAKAN)),
+    }
+}
+
+/// A live review titled "As it is", opened by `author`, of the working copy against `1111…` (ATM-1123): no round, no
+/// task, no reviewer named
+pub(crate) fn new_live(author: &str) -> NewLiveReview {
+    NewLiveReview {
+        title: "As it is".into(),
+        author: Some(Actor::from(author)),
+        reviewers: Vec::new(),
+        baseline: atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
     }
 }
 

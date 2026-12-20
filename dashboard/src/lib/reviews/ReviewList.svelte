@@ -46,7 +46,7 @@
     /** `entry`: the row's, for a list of several projects' reviews (ATM-575), where a reference names one in each */
     onopen: (reference: string, newTab: boolean, entry?: ReviewEntry) => void;
     /** A live review opened (ATM-576): why it was refused, or null once it is open */
-    onlive?: (live: { title: string; base: string; task: string }) => Promise<string | null>;
+    onlive?: (live: { title: string; base: string }) => Promise<string | null>;
     /** A row's review poked (ATM-611): a nudge its agent answers; why it wasn't, if it wasn't */
     onpoke?: (entry: ReviewEntry) => Promise<string | null>;
     /** A row's tasks (ATM-593): each key that names a task a link (`taskHref` its address, `taskLinks.open` what a
@@ -66,19 +66,19 @@
     taskLinks.open(key, e.metaKey || e.ctrlKey || e.button === 1);
   }
 
-  // New live review: a title, the task it is about, the commit it is against (HEAD when none)
+  // New live review: a title, and the commit the working copy is against (HEAD when none); it names no task (ATM-1123)
   let starting = $state(false);
-  let live = $state({ title: 'Live review', base: '', task: '' });
+  let live = $state({ title: 'Live review', base: '' });
   let refused = $state<string | null>(null);
   let opening = $state(false);
   async function startLive() {
     if (!onlive || !live.title.trim()) return;
     opening = true;
-    refused = await onlive({ title: live.title.trim(), base: live.base.trim(), task: live.task.trim() });
+    refused = await onlive({ title: live.title.trim(), base: live.base.trim() });
     opening = false;
     if (!refused) {
       starting = false;
-      live = { title: 'Live review', base: '', task: '' };
+      live = { title: 'Live review', base: '' };
     }
   }
 
@@ -177,14 +177,6 @@
     >
       <label
         ><span>Title</span><input id="review-live-title" bind:value={live.title} required aria-label="Title" /></label
-      >
-      <label
-        ><span>Task</span><input
-          id="review-live-task"
-          bind:value={live.task}
-          placeholder="ATM-12 (optional)"
-          aria-label="Task"
-        /></label
       >
       <label
         ><span>Against</span><input

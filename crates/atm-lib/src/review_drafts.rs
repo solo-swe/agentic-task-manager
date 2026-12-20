@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::project::Project;
 use crate::review_requests::{self, NewComment, NewReply};
-use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Side, Status};
+use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Side};
 
 /// `POST …/reviews/<CR>/drafts`: a draft comment, as a new comment is given (its file, lines, side, quote and round),
 /// or a draft reply, with `reply_to`.
@@ -110,9 +110,8 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
     } else {
         let last = found.rounds.last().map_or(1, |r| r.number);
         // On the round it was written on (the latest when none is named), so it stays with that round's lines; on a
-        // live review, what is there now is anchored when it is sent
-        let now = new.round.is_none_or(|r| r > last);
-        let round = if found.header.status == Status::Live && now {
+        // live review, which has none, what is there now is anchored when it is sent (ATM-1123)
+        let round = if reviews::is_live_review(&found) {
             None
         } else {
             let round = new.round.unwrap_or(last);
@@ -125,7 +124,7 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
             // Checked now as sending will check it, so a draft atm won't take is refused while it is being written
             // (ATM-1127), never found out at Submit: the review's rule, then its commit's file and lines (ATM-1130)
             let anchor = reviews::Anchor {
-                round,
+                round: Some(round),
                 path: new.path.clone(),
                 side: new.side,
                 lines: new.lines,

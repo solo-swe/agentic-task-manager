@@ -220,6 +220,8 @@ pub mod comments_md {
     /// A poke's mark, where a top-level comment has its resolved box (ATM-611)
     const POKE: &str = "[poke] ";
     const OLD_SIDE: &str = "old side";
+    /// Where a round's number is, for a chain of a live review, which has no rounds (ATM-1123)
+    const LIVE: &str = "live";
 
     fn heading(chain: &Chain) -> String {
         let anchor = &chain.anchor;
@@ -236,10 +238,11 @@ pub mod comments_md {
         } else {
             String::new()
         };
-        format!(
-            "## {what}{SEP}round {}{side}{SEP}{}",
-            anchor.round, chain.id.0
-        )
+        let made_in = match anchor.round {
+            Some(round) => format!("round {round}"),
+            None => LIVE.to_string(),
+        };
+        format!("## {what}{SEP}{made_in}{side}{SEP}{}", chain.id.0)
     }
 
     /// The mark before a body line that would read as a comment's first line (ATM-658).
@@ -375,7 +378,10 @@ pub mod comments_md {
         } else {
             Side::New
         };
-        let round: u32 = parts.pop()?.strip_prefix("round ")?.parse().ok()?;
+        let round = match parts.pop()? {
+            LIVE => None,
+            made_in => Some(made_in.strip_prefix("round ")?.parse::<u32>().ok()?),
+        };
         let what = parts.join(SEP);
         let (path, lines) = if what == THE_REVIEW {
             (None, None)

@@ -58,7 +58,10 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
     reviews.poke(&cr(1), "", &hakan()).unwrap();
     let review = reviews.store().get_review(&cr(1)).unwrap();
     let chain = &review.chains[0];
-    assert_eq!((chain.anchor.round, chain.anchor.path.clone()), (1, None));
+    assert_eq!(
+        (chain.anchor.round, chain.anchor.path.clone()),
+        (Some(1), None)
+    );
     let c = &chain.comments[0];
     assert_eq!((c.id.clone(), c.poke, c.resolved), (poke, true, None));
     assert_eq!(review.open_comments().count(), 0, "a poke is never open");
@@ -98,7 +101,7 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
             .unwrap();
     }
     let whole = Anchor {
-        round: 1,
+        round: Some(1),
         ..Anchor::default()
     };
     reviews
@@ -175,7 +178,7 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     }
     let review = reviews.store().get_review(&cr(1)).unwrap();
     assert_eq!(review.chains.len(), 2);
-    assert!(review.chains.iter().all(|c| c.anchor.round == 2));
+    assert!(review.chains.iter().all(|c| c.anchor.round == Some(2)));
 }
 
 /// ATM-1130: on rounds that end at a commit, a comment is taken on any file the page shows: one a later round changes,
@@ -366,7 +369,7 @@ fn a_review_takes_comments_and_replies_whatever_its_status() {
         let reference = at(&mut store, status);
         let mut reviews = Reviews::new(&mut store);
         let anchor = Anchor {
-            round: 1,
+            round: Some(1),
             ..Anchor::default()
         };
         let id = reviews

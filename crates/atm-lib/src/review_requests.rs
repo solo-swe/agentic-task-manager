@@ -19,8 +19,8 @@ use atm_common::{Error, ObjectId, Result, TaskHandle};
 
 use crate::project::Project;
 use crate::reviews::{
-    self, Actor, Anchor, CommentId, NewReview, NewRound, ReviewHeader, ReviewRef, ReviewStore,
-    Reviews, Status, Verdict, rounds,
+    self, Actor, Anchor, CommentId, NewLiveReview, NewReview, NewRound, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, Status, Verdict, rounds,
 };
 
 /// The first round of a review of `change`, made by `by`, and the commit its work starts from when it is a commit
@@ -53,17 +53,13 @@ fn first_round(
 /// # Errors
 /// No change named, one git can't diff, an empty title, or what the review's rules refuse.
 pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<ReviewHeader> {
-    let by = project.review_actor();
-    let change = if opening.start == ReviewStart::Live {
-        ChangeToReview {
-            uncommitted: true,
-            base: opening.change.base,
-            ..ChangeToReview::default()
-        }
-    } else {
-        opening.change
+    let status = match opening.start {
+        ReviewStart::Draft => Status::Draft,
+        ReviewStart::Open => Status::Waiting,
+        ReviewStart::Live => return open_live_review(project, opening),
     };
-    let (first, baseline) = first_round(project, &change, &by)?;
+    let by = project.review_actor();
+    let (first, baseline) = first_round(project, &opening.change, &by)?;
     reviews::create(
         project,
         NewReview {
@@ -73,12 +69,32 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
             author: Some(by),
             reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
             baseline,
-            status: match opening.start {
-                ReviewStart::Open => Status::Waiting,
-                ReviewStart::Draft => Status::Draft,
-                ReviewStart::Live => Status::Live,
-            },
+            status,
             first,
+        },
+    )
+}
+
+/// A new live review: the working copy against its baseline (`base`, else `HEAD`), with no round and no task
+/// (ADR-018 §4.7, ATM-1123).
+///
+/// # Errors
+/// A task named, a base that isn't a commit here, an empty title, or what the review's rules refuse.
+fn open_live_review(project: &mut Project, opening: ReviewOpening) -> Result<ReviewHeader> {
+    if !opening.tasks.is_empty() {
+        return Err(Error::Invalid(
+            "a live review names no task: it is of the working copy as it is".into(),
+        ));
+    }
+    let base = opening.change.base.as_deref().unwrap_or("HEAD");
+    let baseline = rounds::baseline(&reviews::vcs(project)?, base)?;
+    reviews::create_live(
+        project,
+        NewLiveReview {
+            title: checked_text("the title", &opening.title)?.to_string(),
+            author: Some(project.review_actor()),
+            reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
+            baseline,
         },
     )
 }
@@ -95,33 +111,34 @@ pub fn add_comment(
     let mut store = reviews::store(project)?;
     let found = store.get_review(review)?;
     let body = checked_text("the comment", &comment.body)?;
-    let last = found.rounds.last().map_or(1, |r| r.number);
-    // On a live review, a comment on what is there now (no round, or the working copy shown after the last
-    // checkpoint) makes it a checkpoint first, and is anchored to it (§3.5, ATM-576)
-    let now = comment.round.is_none_or(|r| r > last);
-    let round = if found.header.status == Status::Live && now {
-        reviews::checkpoint_now(project, &found.header.reference)?
-    } else {
-        comment.round.unwrap_or(last)
-    };
     let mut anchor = Anchor {
-        round,
+        // On the round it was written on, the latest when none is named; a live review has none, whatever its page
+        // numbered its working copy (ATM-1123)
+        round: if reviews::is_live_review(&found) {
+            None
+        } else {
+            Some(
+                comment
+                    .round
+                    .unwrap_or_else(|| found.rounds.last().map_or(1, |r| r.number)),
+            )
+        },
         path: comment.path,
         side: comment.side,
         lines: comment.lines,
         quote: comment.quote,
         origin: None,
     };
-    // Its first line's blame origin, what finds it again in every later round (ATM-1130); the review read again when a
-    // checkpoint was just made, so its round is there
+    // Where it is found again (ATM-1130, ADR-018 §4.7): its first line's blame origin, on a round; on a live review's
+    // working copy, that or the line's text
     if let Some(vcs) = project.vcs() {
-        let read = if round > last {
-            store.get_review(review)?
+        reviews::check_anchor(&found, &anchor)?;
+        anchor = if anchor.round.is_none() {
+            reviews::on_working_copy(&found, anchor, &*vcs)?
         } else {
-            found.clone()
+            let origin = reviews::blame_origin(&found, &anchor, &*vcs)?;
+            Anchor { origin, ..anchor }
         };
-        reviews::check_anchor(&read, &anchor)?;
-        anchor.origin = reviews::blame_origin(&read, &anchor, &*vcs)?;
     }
     Reviews::new(&mut store)
         .comment(

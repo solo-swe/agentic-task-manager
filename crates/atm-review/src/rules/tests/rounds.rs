@@ -1,4 +1,5 @@
-//! Rounds and checkpoints: whose they are, the author a first round makes, what a round does to the status.
+//! Rounds and live reviews: whose rounds are, the author a first round makes, what a round does to the status; a live
+//! review's opening, with no round, and what it takes.
 
 use super::*;
 
@@ -6,13 +7,13 @@ use super::*;
 fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    // A live review Hakan opened on an agent's working copy, nobody's change yet
-    let mut live = new_review(Status::Live);
-    live.author = None;
-    reviews.create(live).unwrap();
+    // An open review nobody's change yet
+    let mut open = new_review(Status::Waiting);
+    open.author = None;
+    reviews.create(open).unwrap();
     // Hakan reviews it: his round would make him the change's author, so it is refused
     assert!(reviews.add_round(&cr(1), round(&hakan())).is_err());
-    // The agent ends it with a round: it becomes the author, and Hakan, a reviewer, decides
+    // The agent adds a round: it becomes the author, and Hakan, a reviewer, decides
     reviews.add_round(&cr(1), round(&agent())).unwrap();
     let header = reviews.store().get_review(&cr(1)).unwrap().header;
     assert_eq!(header.author, Some(agent()));
@@ -20,43 +21,101 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
     assert!(decides(&header, &hakan()) && !decides(&header, &agent()));
 }
 
+/// ATM-1123: a live review is the working copy against its baseline, opened with no round; it never takes one, is never
+/// sent back or approved, and is commented on, on no round, and closed
 #[test]
-fn a_live_review_takes_checkpoints_is_never_approved_and_is_ended_with_a_round() {
+fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Live)).unwrap();
-    let checkpoint = NewRound {
-        kind: RoundKind::Working { base: "a1".into() },
-        ..round(&hakan())
-    };
-    assert_eq!(reviews.checkpoint(&cr(1), checkpoint.clone()).unwrap(), 2);
-    assert_eq!(status(reviews.store(), 1), Status::Live);
-    // Sending back is for an open review; a live one is commented on as it grows
+    let live = reviews.create_live(new_live()).unwrap();
+    assert_eq!((live.status, live.number), (Status::Live, 1));
     assert!(
         reviews
-            .submit(&cr(1), Verdict::RequestChanges, None, None, &hakan())
-            .is_err()
+            .store()
+            .get_review(&cr(1))
+            .unwrap()
+            .rounds
+            .is_empty(),
+        "opened with no round"
     );
-
-    // Nor approved: it has no task for an approval to reach (ATM-1123)
-    reviews.create(new_review(Status::Live)).unwrap();
+    // No round, from its author or anyone
+    for by in [agent(), hakan()] {
+        assert!(is_not_now(
+            &reviews.add_round(&cr(1), round(&by)).map(|_| ())
+        ));
+    }
+    // Never sent back nor approved
+    for verdict in [Verdict::RequestChanges, Verdict::Approve] {
+        assert!(
+            reviews
+                .submit(&cr(1), verdict, None, None, &hakan())
+                .is_err(),
+            "{verdict:?}"
+        );
+    }
+    // A comment on its working copy is made on no round; one naming a round is refused
+    let working = Anchor {
+        round: None,
+        ..on("a.rs", 1)
+    };
+    reviews
+        .comment(&cr(1), working.clone(), "Here.", &hakan())
+        .unwrap();
     let refused = reviews
-        .submit(&cr(2), Verdict::Approve, None, None, &hakan())
+        .comment(&cr(1), on("a.rs", 1), "On round 1.", &hakan())
         .unwrap_err();
-    assert!(refused.to_string().contains("never approved"), "{refused}");
-    assert_eq!(status(reviews.store(), 2), Status::Live);
+    assert!(
+        refused.to_string().contains("CR-1 has no round 1"),
+        "{refused}"
+    );
+    // A poke and a reason are on the review as a whole, on no round either
+    reviews.poke(&cr(1), "Still there?", &hakan()).unwrap();
+    reviews.close(&cr(1), "Seen enough.", &hakan()).unwrap();
+    let review = reviews.store().get_review(&cr(1)).unwrap();
+    assert_eq!(review.header.status, Status::Closed);
+    assert_eq!(review.chains[0].anchor, working);
+    assert!(review.chains[1..].iter().all(|c| c.anchor.round.is_none()));
+    assert_eq!(review.chains.len(), 3);
+}
 
-    reviews.add_round(&cr(1), round(&agent())).unwrap();
-    assert_eq!(status(reviews.store(), 1), Status::Waiting);
-    assert!(reviews.checkpoint(&cr(1), checkpoint).is_err());
+/// ATM-1123: a live review's title is needed, as any review's; a code review's comment on no round is refused
+#[test]
+fn a_live_review_needs_a_title_and_a_code_reviews_comment_a_round() {
+    let mut store = MemoryStore::new();
+    let mut reviews = Reviews::new(&mut store);
+    let untitled = NewLiveReview {
+        title: "  ".into(),
+        ..new_live()
+    };
+    assert!(matches!(
+        reviews.create_live(untitled),
+        Err(Error::Invalid(_))
+    ));
+    reviews.create(new_review(Status::Waiting)).unwrap();
+    let refused = reviews
+        .comment(
+            &cr(1),
+            Anchor {
+                round: None,
+                ..on("a.rs", 1)
+            },
+            "Where?",
+            &hakan(),
+        )
+        .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("a comment on CR-1 is made on one of its rounds"),
+        "{refused}"
+    );
 }
 
 #[test]
-fn a_round_reopens_a_review_sent_back_or_live_and_leaves_a_draft_or_open_one_as_it_is() {
+fn a_round_reopens_a_review_sent_back_and_leaves_a_draft_or_open_one_as_it_is() {
     for (before, after) in [
         (Status::Draft, Status::Draft),
         (Status::Waiting, Status::Waiting),
-        (Status::Live, Status::Waiting),
         (Status::ChangesRequested, Status::Waiting),
     ] {
         let mut store = MemoryStore::new();
@@ -93,34 +152,13 @@ fn a_round_is_its_authors_and_someone_elses_is_refused_and_not_kept() {
 fn a_review_without_an_author_yet_and_no_reviewers_takes_anyones_round_as_theirs() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let mut live = new_review(Status::Live);
-    live.author = None;
-    live.reviewers.clear();
-    reviews.create(live).unwrap();
+    let mut open = new_review(Status::Waiting);
+    open.author = None;
+    open.reviewers.clear();
+    reviews.create(open).unwrap();
     reviews.add_round(&cr(1), round(&someone())).unwrap();
     let header = reviews.store().get_review(&cr(1)).unwrap().header;
     assert_eq!(header.author, Some(someone()));
     // And from then on its rounds are theirs only
     assert!(is_refused(&reviews.add_round(&cr(1), round(&agent()))));
-}
-
-#[test]
-fn a_checkpoint_is_only_a_live_reviews_and_anyone_taking_part_makes_one() {
-    for status in [Status::Draft, Status::Waiting, Status::ChangesRequested] {
-        let mut store = MemoryStore::new();
-        let reference = at(&mut store, status);
-        assert!(
-            is_not_now(&Reviews::new(&mut store).checkpoint(&reference, round(&hakan()))),
-            "{status:?}"
-        );
-        assert_eq!(store.get_review(&reference).unwrap().rounds.len(), 1);
-    }
-    let mut store = MemoryStore::new();
-    let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Live)).unwrap();
-    // Not the author, not a reviewer, and the author is unchanged
-    assert_eq!(reviews.checkpoint(&cr(1), round(&someone())).unwrap(), 2);
-    let review = reviews.store().get_review(&cr(1)).unwrap();
-    assert_eq!(review.header.author, Some(agent()));
-    assert_eq!(review.rounds[1].by, someone());
 }

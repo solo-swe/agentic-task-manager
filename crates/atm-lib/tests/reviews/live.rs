@@ -1,4 +1,4 @@
-//! Live reviews (§3.5): the working copy, its checkpoints, and an approval that covers a task.
+//! Live reviews (ADR-018 §4.7): the working copy against a baseline, its comments on their lines, and no approval.
 
 use serde_json::json;
 
@@ -73,7 +73,7 @@ fn a_live_reviews_page_says_what_its_reader_may_do_and_why_not() {
     assert!(
         can["round"]["why"]
             .as_str()
-            .is_some_and(|why| why.contains("rounds")),
+            .is_some_and(|why| why.contains("can't have a round")),
         "{can}"
     );
 }
@@ -85,10 +85,7 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
     let dir = dir();
     let (mut hakan, cr) = live(&dir.0);
     let mut reviews = atm_lib::reviews::store(&hakan).unwrap();
-    let anchor = atm_lib::reviews::Anchor {
-        round: 1,
-        ..atm_lib::reviews::Anchor::default()
-    };
+    let anchor = atm_lib::reviews::Anchor::default();
     let mut rules = atm_lib::reviews::Reviews::new(&mut reviews);
     let mine = rules
         .comment(&cr, anchor, "Why?", &"Hakan".into())
@@ -99,7 +96,7 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
         .unwrap();
     rules.poke(&cr, "Where are we?", &"Hakan".into()).unwrap();
     let editable = |project: &atm_lib::Project| {
-        let page = review_page(project, &cr, Some(1), None).unwrap();
+        let page = review_page(project, &cr, None, None).unwrap();
         let mut seen = Vec::new();
         for chain in page["chains"].as_array().unwrap() {
             for comment in chain["comments"].as_array().unwrap() {
@@ -126,122 +123,61 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
     assert_eq!(editable(&hakan)[0], (json!("Why?"), json!(true)));
 }
 
-/// ATM-576: the page shows a live review's working copy as it is now, after its checkpoints, not stored; a
-/// comment on it makes it a checkpoint first, and is anchored there; a named round is that round
+/// ATM-1123 (ADR-018 §4.7): the page shows a live review's working copy against its baseline, as it is now and never
+/// stored; a comment on it is made on no round and anchored to its line: by its text while it isn't committed, by its
+/// blame origin once it is
 #[test]
-fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpoint() {
+fn a_live_reviews_page_follows_the_working_copy_and_its_comments_follow_their_lines() {
     let dir = dir();
     let (hakan, cr) = live(&dir.0);
     let page = || review_page(&hakan, &cr, None, None).unwrap();
-    // ATM-607: what its page now is made from: the same while nothing changes, another once a file is written; a
-    // round named isn't the page now, and isn't tagged
+    // ATM-607: what its page now is made from: the same while nothing changes, another once a file is written
     let stamp = || atm_lib::review_pages::live_page_stamp(&hakan, &cr, None, None).unwrap();
     let before = stamp().expect("a live review's page now is tagged");
     assert_eq!(stamp(), Some(before.clone()));
+    let first = page();
     assert_eq!(
-        atm_lib::review_pages::live_page_stamp(&hakan, &cr, Some(1), None).unwrap(),
-        None
-    );
-    // Nothing changed since its first round: that round, now
-    let unchanged = page();
-    assert_eq!(
-        (
-            unchanged["view"]["round"].clone(),
-            unchanged["view"]["now"].clone()
-        ),
+        (first["view"]["round"].clone(), first["view"]["now"].clone()),
         (json!(1), json!(true))
     );
-    // ATM-710: the round after the stored ones asked for, nothing changed: the last one, the working copy
-    let unchanged_named = review_page(&hakan, &cr, Some(2), None).unwrap();
-    assert_eq!(
-        (
-            unchanged_named["view"]["round"].clone(),
-            unchanged_named["view"]["now"].clone()
-        ),
-        (json!(1), json!(true))
-    );
-    // Changed: the working copy as the round after the stored ones, which `rounds` doesn't list
+    assert_eq!(first["rounds"], json!([]));
+    let patch = first["view"]["files"][0]["patch"].as_str().unwrap();
+    assert!(patch.contains("+two"), "{patch}");
     std::fs::write(dir.0.join("a.txt"), "one\ntwo\nthree\n").unwrap();
     assert_ne!(stamp(), Some(before), "a file written: another tag");
     let changed = page();
-    assert_eq!(changed["view"]["round"], 2);
-    assert_eq!(changed["rounds"].as_array().unwrap().len(), 1);
     let patch = changed["view"]["files"][0]["patch"].as_str().unwrap();
     assert!(patch.contains("+three"), "{patch}");
-    // ATM-710 (Hakan): the page shows that round by its number, and asks for it so when compared against an
-    // earlier one; it is the working copy then too, not a round "the review hasn't"
-    let named = review_page(&hakan, &cr, Some(2), None).unwrap();
-    assert_eq!(
-        (named["view"]["round"].clone(), named["view"]["now"].clone()),
-        (json!(2), json!(true))
-    );
-    assert_eq!(named["view"]["files"], changed["view"]["files"]);
-    let against = review_page(&hakan, &cr, Some(2), Some(1)).unwrap();
-    assert_eq!(
-        (
-            against["view"]["round"].clone(),
-            against["view"]["against"].clone(),
-            against["view"]["now"].clone()
-        ),
-        (json!(2), json!(1), json!(true))
-    );
-    let between = against["view"]["files"][0]["patch"].as_str().unwrap();
-    assert!(between.contains("+three"), "{between}");
-    // A round past that one is none
-    assert!(
-        review_page(&hakan, &cr, Some(3), None)
-            .unwrap_err()
-            .to_string()
-            .contains("has no round 3")
-    );
-    // Read again, nothing is stored
-    assert_eq!(
-        atm_lib::reviews::store(&hakan)
-            .unwrap()
-            .get_review(&cr)
-            .unwrap()
-            .rounds
-            .len(),
-        1
-    );
-    // A comment on what is shown: the checkpoint, round 2, then the comment on it
-    let comment = atm_lib::review_requests::NewComment {
+    // On a line not committed: live, by its text; on a committed one: by its blame origin
+    let on = |line: u32, quote: &str| atm_lib::review_requests::NewComment {
         path: Some("a.txt".into()),
-        lines: Some((3, 3)),
+        lines: Some((line, line)),
         side: atm_lib::reviews::Side::default(),
-        quote: Some("three".into()),
-        round: Some(2),
-        body: "Why three?".into(),
+        quote: Some(quote.into()),
+        round: Some(1),
+        body: "Why?".into(),
     };
-    atm_lib::review_requests::add_comment(&hakan, &cr, comment.clone()).unwrap();
+    atm_lib::review_requests::add_comment(&hakan, &cr, on(3, "three")).unwrap();
+    atm_lib::review_requests::add_comment(&hakan, &cr, on(1, "one")).unwrap();
     let review = atm_lib::reviews::store(&hakan)
         .unwrap()
         .get_review(&cr)
         .unwrap();
-    assert_eq!(review.rounds.len(), 2);
-    assert_eq!(review.chains[0].anchor.round, 2);
-    assert_eq!(page()["view"]["round"], 2);
-    // Another comment with nothing changed since: no other checkpoint
-    atm_lib::review_requests::add_comment(&hakan, &cr, comment).unwrap();
+    assert!(review.rounds.is_empty(), "nothing stored");
+    let (live_line, committed) = (&review.chains[0].anchor, &review.chains[1].anchor);
     assert_eq!(
-        atm_lib::reviews::store(&hakan)
-            .unwrap()
-            .get_review(&cr)
-            .unwrap()
-            .rounds
-            .len(),
-        2
+        (live_line.round, live_line.origin.is_none(), live_line.lines),
+        (None, true, Some((3, 3)))
     );
-    // A round named: that round, not now
-    let first = review_page(&hakan, &cr, Some(1), None).unwrap();
-    assert_eq!(
-        (first["view"]["round"].clone(), first["view"]["now"].clone()),
-        (json!(1), json!(false))
-    );
+    assert_eq!(committed.round, None);
+    assert_eq!(committed.origin.as_ref().map(|o| o.line.get()), Some(1));
+    // The page places both on the working copy's lines
+    let chains = page()["chains"].clone();
+    assert_eq!(chains.as_array().unwrap().len(), 2, "{chains}");
 }
 
-/// ATM-1123: a live review a person opens on an agent's work, in a real repository, is never approved: the refusal
-/// takes no checkpoint, and its task stays in progress, with no approval for done to find
+/// ATM-1123: a live review a person opens on an agent's work, in a real repository, is never approved: it takes no
+/// round, and its task stays in progress, with no approval for done to find
 #[test]
 fn a_live_review_is_never_approved_and_finishes_no_task() {
     let dir = dir();
@@ -256,7 +192,7 @@ fn a_live_review_is_never_approved_and_finishes_no_task() {
         .unwrap();
     assert_eq!(
         (review.header.status, review.rounds.len()),
-        (Status::Live, 1)
+        (Status::Live, 0)
     );
     let mut agent = reopen(&dir.0, "claude:1");
     assert_eq!(

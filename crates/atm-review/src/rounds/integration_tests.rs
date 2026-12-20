@@ -58,7 +58,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
         })
         .unwrap();
     let on = |lines: (u32, u32), quote: &str| Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("a.rs".into()),
         lines: Some(lines),
         quote: Some(quote.into()),
@@ -450,7 +450,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     assert!(!between.0.contains("+# Plan"), "{}", between.0);
     // A comment on the kept line stays on it
     let kept = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("docs/plan.md".into()),
         lines: Some((4, 4)),
         quote: Some("Kept step.".into()),

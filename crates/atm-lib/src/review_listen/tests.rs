@@ -23,7 +23,7 @@ fn chain(path: Option<&str>, comments: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId("t1".into()),
         anchor: Anchor {
-            round: 1,
+            round: Some(1),
             path: path.map(String::from),
             lines: path.map(|_| (3, 4)),
             ..Anchor::default()

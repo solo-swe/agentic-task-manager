@@ -123,12 +123,12 @@ describe('in the browser', () => {
         `${reviews}/CR-7/decisions`,
         { decision: 'approve' },
       ],
-      // ATM-576: a live review opened, and a review closed
+      // ATM-576: a live review opened, with no task (ATM-1123), and a review closed
       [
-        () => openReview('p1', { title: 'Live', tasks: ['ATM-1'], start: 'live', change: { base: 'main' } }),
+        () => openReview('p1', { title: 'Live', start: 'live', change: { base: 'main' } }),
         'POST',
         reviews,
-        { title: 'Live', tasks: ['ATM-1'], start: 'live', change: { base: 'main' } },
+        { title: 'Live', start: 'live', change: { base: 'main' } },
       ],
       [
         () => closeReview('p1', 'CR-7', 'Wrong turn.'),

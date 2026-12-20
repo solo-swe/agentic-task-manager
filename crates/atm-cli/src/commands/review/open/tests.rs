@@ -244,43 +244,40 @@ fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
     assert!(round.starts_with("CR-1: round 2\n"), "{round}");
 }
 
+/// ATM-1123 (ADR-018 §4.7): a live review is the working copy against its baseline (`--base`, else `HEAD`), with no
+/// round and no task; it takes no round, and a base that isn't a commit is refused, writing nothing
 #[test]
-fn a_live_review_is_of_the_working_copy_and_its_next_round_is_too() {
+fn a_live_review_is_of_the_working_copy_against_its_baseline_and_takes_no_round() {
     let dir = TestDir::new();
-    dir.with_file("summary.md", "Now this.\n");
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
     assert_eq!(
-        review(&mut f, &["live", "--task", "T-1"], DRY).unwrap(),
+        review(&mut f, &["live"], DRY).unwrap(),
         "[dry-run] would open a live review “Live review”\n"
     );
     assert_eq!(
-        review(&mut f, &["live", "--task", "T-1", "--base", "base"], TEXT).unwrap(),
-        "Opened CR-1 · live · Live review · T-1\n"
+        refusal(&mut f, &["live", "--base", "nope"]),
+        "nope isn't a commit here"
     );
-    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
-    assert!(shown.contains("uncommitted, on "), "{shown}");
     assert_eq!(
-        review(
-            &mut f,
-            &["round", "CR-1", "--summary-file", "summary.md"],
-            DRY
-        )
-        .unwrap(),
-        "[dry-run] would add a round to CR-1, with a new summary\n"
+        review(&mut f, &["live", "--base", "base"], TEXT).unwrap(),
+        "Opened CR-1 · live · Live review\n"
     );
-    let round = review(
-        &mut f,
-        &["round", "CR-1", "--summary-file", "summary.md"],
-        TEXT,
-    )
-    .unwrap();
-    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
-    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
-    assert!(shown.contains("Now this."), "{shown}");
+    let shown: Value =
+        serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
+    assert_eq!(shown["rounds"], json!([]));
+    let refused = refusal(&mut f, &["round", "CR-1", "--uncommitted"]);
+    assert!(refused.contains("can't have a round"), "{refused}");
+    // Against HEAD by default: `head`, not `base`
     let header: Value =
         serde_json::from_str(&review(&mut f, &["live", "--title", "Again"], JSON).unwrap())
             .unwrap();
     assert_eq!(header["status"], json!("live"));
+    let (at_base, at_head) = (
+        shown["header"]["baseline"].as_str(),
+        header["baseline"].as_str(),
+    );
+    assert!(at_base.is_some_and(|b| b.len() == 40), "{shown}");
+    assert!(at_head.is_some() && at_head != at_base, "{header}");
 }
 
 /// ATM-1123: a live review is never approved, so a task under one is never approved in it at done
@@ -288,7 +285,7 @@ fn a_live_review_is_of_the_working_copy_and_its_next_round_is_too() {
 fn a_live_review_is_refused_approval_and_done_says_nothing_of_it() {
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    review(&mut f, &["live", "--task", "T-1", "--base", "base"], TEXT).unwrap();
+    review(&mut f, &["live", "--base", "base"], TEXT).unwrap();
     let person = ["submit", "CR-1", "--approve", "--agent", "Hakan Serce"];
     let refused = review(&mut f, &person, TEXT).unwrap_err();
     assert!(refused.to_string().contains("never approved"), "{refused}");

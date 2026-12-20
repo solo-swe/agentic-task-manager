@@ -173,6 +173,31 @@ pub(super) fn line_origins(
     Ok(origins.into_iter().flatten().collect())
 }
 
+/// Where each line of the working copy's `working` text of `path` was put by its last change: a line `head` has too,
+/// unchanged, `head`'s origin of it; one it hasn't (not committed yet), none. All none without a `head`, or when it
+/// hasn't the file.
+///
+/// # Errors
+/// `head` isn't held, as git refuses it.
+pub(super) fn working_line_origins(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    head: Option<&ObjectId>,
+    path: &ProjectPath,
+    working: &[u8],
+) -> Result<Vec<Option<LineOrigin>>> {
+    let lines = lines_of(working);
+    let Some(committed) = head.and_then(|h| Some((h, commits.get(h)?.files.get(path.as_str())?)))
+    else {
+        return Ok(vec![None; lines.len()]);
+    };
+    let (head, data) = committed;
+    let origins = line_origins(commits, head, path)?;
+    Ok(old_lines(&lines_of(data), &lines)
+        .into_iter()
+        .map(|at_head| at_head.and_then(|n| origins.get(n).cloned()))
+        .collect())
+}
+
 /// Each line of `path` at `to`, the commit that last changed it: walked back from `to` through each commit's parent,
 /// stopping at a commit of `boundary` (whose lines are left with none) or where the file was added (or the root).
 ///

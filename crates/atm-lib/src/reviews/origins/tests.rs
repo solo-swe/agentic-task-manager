@@ -68,7 +68,7 @@ fn review(rounds: Vec<Round>) -> Review {
 
 fn anchor(round: u32, side: Side, path: Option<&str>, lines: Option<(u32, u32)>) -> Anchor {
     Anchor {
-        round,
+        round: Some(round),
         path: path.map(str::to_owned),
         side,
         lines,

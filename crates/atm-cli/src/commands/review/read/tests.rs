@@ -225,10 +225,11 @@ fn a_review_is_shown_with_who_decides_it_and_each_rounds_kind() {
         shown.contains(&format!("  by {AGENT} · decided by {PERSON} · ")),
         "{shown}"
     );
-    // A round from where the one before ended: its own commits
+    // A live review: the working copy against its baseline, no round (ATM-1123)
     review(&mut f, &["live", "--title", "Live", "--base", "base"], TEXT);
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
-    assert!(shown.contains("round 1 · uncommitted, on "), "{shown}");
+    assert!(shown.contains("\n  the working copy against "), "{shown}");
+    assert!(!shown.contains("round 1"), "{shown}");
 }
 
 #[test]

@@ -23,7 +23,8 @@ fn review_page(
 use crate::review_requests::{NewComment, NewReply, add_comment, reply_to_comment};
 use crate::reviews::CommentId;
 use crate::reviews::test_support::{
-    AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
+    AGENT, HAKAN, NOW, as_actor, in_progress, new_live, new_review, project, project_on,
+    project_on_in, review, tasks,
 };
 use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
 use crate::runtime::MemoryRuntime;
@@ -466,46 +467,36 @@ fn a_projects_page_outside_git_is_refused() {
     );
 }
 
-/// CR-1, Hakan's live review of the agent's T-1, its checkpoint the working copy at "one"; and that working copy
+/// CR-1, Hakan's live review of the working copy against [`BASE`] (ATM-1123); and that working copy's diff
 fn live() -> (Project, Arc<Mutex<String>>) {
-    let working = Arc::new(Mutex::new("one".to_owned()));
+    let working = Arc::new(Mutex::new(PATCH.to_owned()));
     let mut p = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working));
-    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    opening.first.kind = RoundKind::Working { base: BASE.into() };
-    opening.first.patch = crate::reviews::Patch("one".into());
-    create(&mut p, opening).unwrap();
+    crate::reviews::create_live(&mut p, new_live(HAKAN)).unwrap();
     (p, working)
 }
 
+/// ATM-1123: a live review's page is its working copy against its baseline, as round 1, now, never stored; a round
+/// named changes nothing (the working copy's real diff on the page: the integration tests')
 #[test]
-fn a_live_reviews_working_copy_changed_since_its_checkpoint_is_the_round_after_the_stored_ones() {
+fn a_live_reviews_page_is_its_working_copy_against_its_baseline_never_stored() {
     let (p, working) = live();
-    let unchanged = review_page(&p, &cr1(), None, None).unwrap();
+    let page = review_page(&p, &cr1(), None, None).unwrap();
     assert_eq!(
-        (&unchanged["view"]["round"], &unchanged["view"]["now"]),
+        (
+            &page["view"]["round"],
+            &page["view"]["now"],
+            &page["rounds"]
+        ),
+        (&json!(1), &json!(true), &json!([]))
+    );
+    assert_eq!(page["view"]["files"][0]["before"], json!(BASE));
+    *working.lock().unwrap() = PATCH.replace("+b", "+c");
+    let named = review_page(&p, &cr1(), Some(1), None).unwrap();
+    assert_eq!(
+        (&named["view"]["round"], &named["view"]["now"]),
         (&json!(1), &json!(true))
     );
-    *working.lock().unwrap() = "two".into();
-    let changed = review_page(&p, &cr1(), None, None).unwrap();
-    assert_eq!(
-        (&changed["view"]["round"], &changed["view"]["now"]),
-        (&json!(2), &json!(true))
-    );
-    assert_eq!(
-        changed["rounds"].as_array().unwrap().len(),
-        1,
-        "the working copy isn't stored"
-    );
-    // Asked for by the number the page shows it as
-    assert_eq!(
-        review_page(&p, &cr1(), Some(2), Some(1)).unwrap()["view"]["round"],
-        2
-    );
-    // A stored round: not now
-    assert_eq!(
-        review_page(&p, &cr1(), Some(1), None).unwrap()["view"]["now"],
-        false
-    );
+    assert!(review(&p, "CR-1").rounds.is_empty(), "nothing stored");
 }
 
 #[test]
@@ -522,14 +513,10 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
         (None, "clean", Some(HAKAN), 0)
     );
     assert!(stamp.reviews.is_some());
-    // Against an earlier round, another page
-    let against = live_page_stamp(&p, &cr1(), None, Some(1)).unwrap().unwrap();
-    assert_eq!(against.against, Some(1));
-    assert_ne!(against, stamp);
     assert_eq!(
         live_page_stamp(&p, &cr1(), Some(1), None).unwrap(),
         None,
-        "a stored round"
+        "a round named"
     );
     assert_eq!(
         live_page_stamp(&opened(), &cr1(), None, None).unwrap(),
@@ -550,8 +537,6 @@ fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
         HAKAN,
         Vcs::new(Arc::new(git)),
     );
-    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    opening.first.kind = RoundKind::Working { base: BASE.into() };
-    create(&mut p, opening).unwrap();
+    crate::reviews::create_live(&mut p, new_live(HAKAN)).unwrap();
     assert_eq!(live_page_stamp(&p, &cr1(), None, None).unwrap(), None);
 }

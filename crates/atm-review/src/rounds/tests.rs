@@ -300,7 +300,7 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
     // None of these asks the repository: a mock with nothing expected fails any call
     let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
     let on = |path: Option<&str>, lines| Anchor {
-        round: 1,
+        round: Some(1),
         path: path.map(String::from),
         lines,
         ..Anchor::default()

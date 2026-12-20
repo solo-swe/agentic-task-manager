@@ -14,8 +14,6 @@ pub enum ReviewEvent<'a> {
     AskForReview,
     /// The author's next round: on an ended review, it reopens it (ATM-1111).
     Round,
-    /// A live review's checkpoint (§3.5).
-    Checkpoint,
     /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
     /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-612).
     Submit {
@@ -90,15 +88,6 @@ pub fn review_next<'a>(
             Ok(to(Status::Waiting))
         }
         ReviewEvent::Round => round_next(review, by),
-        ReviewEvent::Checkpoint => {
-            if status != Status::Live {
-                return Err(not_now(
-                    review,
-                    "take a checkpoint (only a live review does)",
-                ));
-            }
-            Ok(stays)
-        }
         ReviewEvent::Submit {
             verdict,
             overriding,
@@ -145,10 +134,17 @@ pub fn review_next<'a>(
     }
 }
 
-/// A round: its author's (one not known yet takes the round's maker, unless a reviewer); a review sent back, live or
-/// ended (approved or closed: reopened, ATM-1111) is waiting on its reviewers again.
+/// A round: its author's (one not known yet takes the round's maker, unless a reviewer); a review sent back or ended
+/// (approved or closed: reopened, ATM-1111) is waiting on its reviewers again. A live review has none: it is the working
+/// copy as it is, commented on and closed (ATM-1123).
 pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'a>> {
     let header = &review.header;
+    if header.status == Status::Live {
+        return Err(not_now(
+            review,
+            "have a round (a live review is the working copy as it is, commented on and closed)",
+        ));
+    }
     let author = match &header.author {
         Some(author) if author != by => {
             return Err(refused(format!(
@@ -167,7 +163,7 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
     };
     let next = matches!(
         header.status,
-        Status::ChangesRequested | Status::Live | Status::Approved | Status::Closed
+        Status::ChangesRequested | Status::Approved | Status::Closed
     )
     .then_some(Status::Waiting);
     Ok(Transition {

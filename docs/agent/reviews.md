@@ -63,12 +63,12 @@
   `--override-rules '<why>'` lets a person decide a review the rules wouldn't let them (their own, with feedback
   received elsewhere), recorded in the review: the user's call, never yours. Don't use it unless the user asks for it
   in the session; it is never pre-approved, so they are asked every time.
-- **A live review a person opens** is of your work: they are its reviewer, and the change is yours (the agent
-  holding a task in that working copy, or the one whose task it names; nobody's until then). Your first
-  `atm review round` names you its author. The reviewer sees your working copy as you write it; each comment records
-  what they saw as a checkpoint round, so its lines stay anchored as you go on. It is a place to talk about the work as
-  it is made, never a gate: it is never approved, and an old approved one doesn't finish a task. It ends with your
-  `atm review round` (it becomes waiting) or their closing it. Your task is finished through its own code review.
+- **A live review a person opens** is of your work: they are its reviewer, and the working copy is yours. It is the
+  working copy against a baseline commit, with no rounds and no task: the reviewer sees your work as you write it, and
+  each comment is anchored to its line (by the commit it came from, or by its text while it isn't committed), and
+  follows it as you go on and commit. It is a place to talk about the work as it is made, never a gate: it takes no
+  round, is never approved or sent back, and only their closing it ends it. Your task is finished through its own
+  code review.
 - **Listening, two ways** (never a loop of your own):
   - `atm review wait CR-7 [--for decision] [--timeout 2h] --json`, in the background, once your task is in review
     (its claim is released then, so there is none to hold): it ends when the reviewer submits (or decides) with what
@@ -133,7 +133,7 @@ go on after a decision as before.
 |---|---|---|
 | round | draft | draft |
 | round | waiting | waiting |
-| round | live, changes_requested, approved, closed | waiting |
+| round | changes_requested, approved, closed | waiting |
 | reopen | approved, closed | waiting |
 | approve | waiting, changes_requested | approved |
 | request changes | waiting | changes_requested |

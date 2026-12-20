@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 mod anchor;
 pub use anchor::{
     Anchor, FileVersion, LivePosition, Placement, Snippet, anchor_at, live_anchor_at, place,
+    working_anchor_at,
 };
 mod chain;
 pub use chain::{Chain, Comment, CommentState, Resolution};

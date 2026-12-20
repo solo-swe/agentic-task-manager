@@ -159,11 +159,11 @@ export function editComment(project: string, review: string, comment: string, bo
   });
 }
 
-/** A review opened from the page: a live one follows the working copy against `base` (HEAD by default; ATM-576) */
+/** A review opened from the page: a live one follows the working copy against `base` (HEAD by default; ATM-576), and
+ * names no task (ATM-1123) */
 export interface Opening {
   title: string;
   summary?: string;
-  tasks?: string[];
   start: 'live';
   change: { base?: string };
 }

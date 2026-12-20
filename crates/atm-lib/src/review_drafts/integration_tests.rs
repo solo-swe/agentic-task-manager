@@ -142,7 +142,7 @@ fn comment(s: &Setup, by: &str) -> CommentId {
         .comment(
             &cr(),
             Anchor {
-                round: 1,
+                round: Some(1),
                 ..Anchor::default()
             },
             "Why?",
@@ -290,18 +290,66 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
     }
 }
 
+/// ATM-1123: a draft on a live review is on no round, and sent, it is anchored to its line of the working copy as it
+/// is then: by the line's text, the line not committed
 #[test]
-fn a_live_review_drafts_what_is_there_now_for_when_it_is_sent() {
-    let s = setup(Status::Live);
-    let draft = super::add_draft(&open(&s.repo, "Hakan"), &cr(), on_lines("x")).unwrap();
-    assert!(matches!(draft.place, Place::Comment { round: None, .. }));
-    // An earlier round named stays it
-    let earlier = NewDraft {
-        round: Some(1),
-        ..on_lines("y")
+fn a_live_review_drafts_what_is_there_now_and_anchors_it_when_it_is_sent() {
+    let s = setup(Status::Waiting);
+    let git = |args: &[&str]| {
+        assert!(
+            atm_db::git::Git::system().ask(args, &s.repo).is_some(),
+            "{args:?}"
+        );
     };
-    let draft = super::add_draft(&open(&s.repo, "Hakan"), &cr(), earlier).unwrap();
-    assert!(matches!(draft.place, Place::Comment { round: Some(1), .. }));
+    std::fs::create_dir_all(s.repo.join("src")).unwrap();
+    std::fs::write(s.repo.join("src/a.rs"), "one\n").unwrap();
+    git(&["add", "src/a.rs"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "-m",
+        "base",
+    ]);
+    std::fs::write(s.repo.join("src/a.rs"), "one\ntwo\n").unwrap();
+    let mut hakan = open(&s.repo, "Hakan");
+    let opening = crate::review_requests::ReviewOpening {
+        title: "As it is".into(),
+        summary: String::new(),
+        tasks: Vec::new(),
+        reviewers: Vec::new(),
+        start: crate::review_requests::ReviewStart::Live,
+        change: crate::review_requests::ChangeToReview::default(),
+    };
+    let live = crate::review_requests::open_review(&mut hakan, opening).unwrap();
+    let on_two = NewDraft {
+        path: Some("src/a.rs".into()),
+        lines: Some((2, 2)),
+        quote: Some("two".into()),
+        ..on_lines("Why two?")
+    };
+    let draft = super::add_draft(&hakan, &live.reference, on_two).unwrap();
+    assert!(matches!(draft.place, Place::Comment { round: None, .. }));
+    assert_eq!(
+        super::send_drafts(&hakan, &live.reference)
+            .unwrap()
+            .sent
+            .len(),
+        1
+    );
+    let sent = reviews::store(&hakan)
+        .unwrap()
+        .get_review(&live.reference)
+        .unwrap();
+    let anchor = &sent.chains[0].anchor;
+    assert_eq!(
+        (anchor.round, anchor.origin.is_none(), anchor.lines),
+        (None, true, Some((2, 2)))
+    );
+    assert!(sent.rounds.is_empty(), "sending stores no round");
 }
 
 #[test]

@@ -14,8 +14,8 @@ use crate::model::{
     Round, Status,
 };
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RewriteRecording, RoundRevision,
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, RewriteRecording, RoundRevision,
 };
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
@@ -197,6 +197,39 @@ impl ReviewStore for MemoryStore {
         Ok(header)
     }
 
+    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+        let number = self
+            .reviews
+            .iter()
+            .map(|r| r.header.number)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let now = self.clock.now();
+        let header = ReviewHeader {
+            id: ReviewId::new(),
+            reference: ReviewRef::numbered(number),
+            number,
+            title: new.title,
+            status: Status::Live,
+            tasks: Vec::new(),
+            author: new.author,
+            reviewers: new.reviewers,
+            baseline: Some(new.baseline),
+            created: now,
+            updated: now,
+        };
+        self.reviews.push(Review {
+            header: header.clone(),
+            summary: String::new(),
+            chains: Vec::new(),
+            rounds: Vec::new(),
+        });
+        self.changes += 1;
+        tell(&self.listeners);
+        Ok(header)
+    }
+
     fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {
         self.edit_header(id, |review| review.header.status = status)
     }
@@ -356,6 +389,11 @@ mod tests {
     #[test]
     fn a_new_review_is_kept_numbered_with_its_first_round() {
         contract::a_new_review_is_kept_numbered_with_its_first_round(&mut MemoryStore::new());
+    }
+
+    #[test]
+    fn a_new_live_review_is_kept_with_its_baseline_and_no_round() {
+        contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut MemoryStore::new());
     }
 
     #[test]

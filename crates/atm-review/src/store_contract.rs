@@ -8,7 +8,8 @@ use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
 };
 use crate::store::{
-    CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion, RewriteRecording,
+    CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion,
+    RewriteRecording,
 };
 
 fn agent() -> Actor {
@@ -56,7 +57,7 @@ fn new_review(title: &str, status: Status, tasks: &[&str]) -> NewReview {
 
 fn anchor() -> Anchor {
     Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
         quote: Some("let shell = 0;".into()),
@@ -74,6 +75,53 @@ pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore
         store.get_review(&ReviewRef::numbered(1)),
         Err(Error::NotFound(_))
     ));
+}
+
+/// ATM-1123: a new live review is numbered after the last, live, with its baseline, no round, task or summary; a
+/// comment on it, made on no round, is kept so, and read back so.
+pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
+    store: &mut dyn ReviewStore,
+) {
+    store
+        .create_review(new_review("Before", Status::Waiting, &[]))
+        .unwrap();
+    let baseline = ObjectId::parse(&base()).unwrap();
+    let live = store
+        .create_live_review(NewLiveReview {
+            title: "Live".into(),
+            author: Some(agent()),
+            reviewers: vec![hakan()],
+            baseline: baseline.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        (live.number, live.status, live.baseline.as_ref()),
+        (2, Status::Live, Some(&baseline))
+    );
+    let review = store.get_review(&live.reference).unwrap();
+    assert_eq!(review.header, live);
+    assert_eq!(
+        (
+            review.header.title.as_str(),
+            review.header.tasks.len(),
+            review.summary.as_str(),
+            review.rounds.len()
+        ),
+        ("Live", 0, "", 0)
+    );
+    assert_eq!(
+        (review.header.author, review.header.reviewers),
+        (Some(agent()), vec![hakan()])
+    );
+    let on_the_working_copy = Anchor {
+        round: None,
+        ..anchor()
+    };
+    store
+        .add_comment(&live.id, on_the_working_copy.clone(), "Here.", &hakan())
+        .unwrap();
+    let review = store.get_review(&live.reference).unwrap();
+    assert_eq!(review.chains[0].anchor, on_the_working_copy);
 }
 
 /// A new review is numbered after the last, keeps what it was given, and its first round with its diff.

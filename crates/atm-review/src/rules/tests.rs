@@ -5,7 +5,7 @@ use crate::model::{
     RoundKind, Status,
 };
 use crate::rules;
-use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::store::{NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore};
 use atm_common::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -50,9 +50,18 @@ fn new_review(status: Status) -> NewReview {
         first: round(&agent()),
     }
 }
+/// A live review of the agent's working copy against `a1…`, Hakan looking at it (ATM-1123)
+fn new_live() -> NewLiveReview {
+    NewLiveReview {
+        title: "Working on it".into(),
+        author: Some(agent()),
+        reviewers: vec![hakan()],
+        baseline: atm_common::ObjectId::parse(&"a1".repeat(20)).unwrap(),
+    }
+}
 fn on(path: &str, round: u32) -> Anchor {
     Anchor {
-        round,
+        round: Some(round),
         path: Some(path.into()),
         lines: Some((40, 52)),
         quote: Some("let shell = 0;".into()),
@@ -85,17 +94,8 @@ const TABLE_STATUSES: [Status; 6] = [
     Status::Approved,
     Status::Closed,
 ];
-const TABLE_EVENTS: [&str; 10] = [
-    "ask",
-    "round",
-    "checkpoint",
-    "approve",
-    "request",
-    "comment",
-    "close",
-    "reopen",
-    "tasks",
-    "summary",
+const TABLE_EVENTS: [&str; 9] = [
+    "ask", "round", "approve", "request", "comment", "close", "reopen", "tasks", "summary",
 ];
 /// A row of the review table: the status, the event, and the next status (`Ok(None)`: it stays) or words the
 /// refusal says
@@ -106,7 +106,6 @@ fn table_event(name: &str) -> super::ReviewEvent<'static> {
     match name {
         "ask" => ReviewEvent::AskForReview,
         "round" => ReviewEvent::Round,
-        "checkpoint" => ReviewEvent::Checkpoint,
         "approve" | "request" | "comment" => ReviewEvent::Submit {
             verdict: match name {
                 "approve" => Verdict::Approve,
@@ -125,7 +124,7 @@ fn table_event(name: &str) -> super::ReviewEvent<'static> {
 /// Who does it: the author for its own events, the reviewer for the others
 fn table_by(name: &str) -> Actor {
     match name {
-        "ask" | "round" | "checkpoint" | "summary" => agent(),
+        "ask" | "round" | "summary" => agent(),
         _ => hakan(),
     }
 }
@@ -141,23 +140,14 @@ fn review_rows() -> Vec<Row> {
         (Closed, "ask", Err("it can't be asked for again")),
         (Draft, "round", Ok(None)),
         (Waiting, "round", Ok(None)),
-        (Live, "round", Ok(Some(Waiting))),
+        // The working copy as it is: no round (ATM-1123)
+        (Live, "round", Err("it can't have a round")),
         (ChangesRequested, "round", Ok(Some(Waiting))),
         // A round reopens an ended review (ATM-1111)
         (Approved, "round", Ok(Some(Waiting))),
         (Closed, "round", Ok(Some(Waiting))),
         (Approved, "reopen", Ok(Some(Waiting))),
         (Closed, "reopen", Ok(Some(Waiting))),
-        (Draft, "checkpoint", Err("it can't take a checkpoint")),
-        (Waiting, "checkpoint", Err("it can't take a checkpoint")),
-        (Live, "checkpoint", Ok(None)),
-        (
-            ChangesRequested,
-            "checkpoint",
-            Err("it can't take a checkpoint"),
-        ),
-        (Approved, "checkpoint", Err("it can't take a checkpoint")),
-        (Closed, "checkpoint", Err("it can't take a checkpoint")),
         (Draft, "approve", Err("it can't be approved")),
         (Waiting, "approve", Ok(Some(Approved))),
         // Commented on and closed, never approved (ATM-1123)

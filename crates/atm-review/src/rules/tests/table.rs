@@ -150,12 +150,13 @@ fn the_review_table_writes_nothing() {
     assert_eq!(status(&store, 1), Status::Waiting);
 }
 
+/// A code review starts as a draft or open; a live review is opened as one, with no round (ATM-1123)
 #[test]
-fn only_draft_open_and_live_are_statuses_a_review_starts_in() {
+fn only_draft_and_open_are_statuses_a_code_review_starts_in() {
     for (status, starts) in [
         (Status::Draft, true),
         (Status::Waiting, true),
-        (Status::Live, true),
+        (Status::Live, false),
         (Status::ChangesRequested, false),
         (Status::Approved, false),
         (Status::Closed, false),
@@ -182,7 +183,6 @@ fn a_review_that_isnt_there_is_not_found_by_every_rule() {
     let results = [
         reviews.ask_for_review(&missing, &agent()),
         reviews.add_round(&missing, round(&agent())).map(|_| ()),
-        reviews.checkpoint(&missing, round(&agent())).map(|_| ()),
         reviews
             .comment(&missing, on("a.rs", 1), "x", &hakan())
             .map(|_| ()),
@@ -314,11 +314,11 @@ fn a_status_is_named_in_words_when_a_rule_says_it_cant() {
     let mut store = MemoryStore::new();
     let reference = at(&mut store, Status::ChangesRequested);
     let message = Reviews::new(&mut store)
-        .checkpoint(&reference, round(&hakan()))
+        .ask_for_review(&reference, &agent())
         .unwrap_err()
         .to_string();
     assert!(
-        message.starts_with("CR-1 is changes requested: it can't take a checkpoint"),
+        message.starts_with("CR-1 is changes requested: it can't be asked for again"),
         "{message}"
     );
 }

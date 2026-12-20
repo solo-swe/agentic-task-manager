@@ -969,6 +969,12 @@ impl ObjectId {
             )))
         }
     }
+
+    /// Whether it is git's all-zero ID, which names no object: what blame gives a line not committed yet.
+    #[must_use]
+    pub fn is_zero(&self) -> bool {
+        self.0.bytes().all(|b| b == b'0')
+    }
 }
 
 text_id!(ObjectId);

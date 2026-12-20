@@ -14,7 +14,7 @@ use super::repository;
 use crate::project::Project;
 use crate::review_drafts::{NewDraft, add_draft, list_drafts};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project, project_on, review, tasks,
+    AGENT, HAKAN, as_actor, has_review, in_progress, new_review, project, project_on, review, tasks,
 };
 use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
 
@@ -75,24 +75,22 @@ fn a_page_opens_a_review_of_the_change_it_names_as_the_project_s_actor() {
     let opened = review(&agent, "CR-2");
     assert_eq!(opened.summary.as_str(), "Read these.");
     assert!(matches!(opened.rounds[0].kind, RoundKind::Working { .. }));
-    // A draft, and a live review of the working copy
-    for (start, status) in [
-        (ReviewStart::Draft, Status::Draft),
-        (ReviewStart::Live, Status::Live),
-    ] {
-        let opening = ReviewOpening {
-            title: "T".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            reviewers: Vec::new(),
-            start,
-            change: ChangeToReview {
-                uncommitted: true,
-                ..ChangeToReview::default()
-            },
-        };
-        assert_eq!(open_review(&mut agent, opening).unwrap().status, status);
-    }
+    // A draft
+    let opening = ReviewOpening {
+        title: "T".into(),
+        summary: String::new(),
+        tasks: Vec::new(),
+        reviewers: Vec::new(),
+        start: ReviewStart::Draft,
+        change: ChangeToReview {
+            uncommitted: true,
+            ..ChangeToReview::default()
+        },
+    };
+    assert_eq!(
+        open_review(&mut agent, opening).unwrap().status,
+        Status::Draft
+    );
 }
 
 #[test]
@@ -100,9 +98,9 @@ fn a_comment_goes_on_the_round_named_else_the_latest() {
     let hakan = reviewed();
     let first = add_comment(&hakan, &cr1(), comment("On one.", None)).unwrap();
     assert_eq!(first, CommentId("c1".into()));
-    assert_eq!(review(&hakan, "CR-1").chains[0].anchor.round, 1);
+    assert_eq!(review(&hakan, "CR-1").chains[0].anchor.round, Some(1));
     add_comment(&hakan, &cr1(), comment("Also one.", Some(1))).unwrap();
-    assert_eq!(review(&hakan, "CR-1").chains[1].anchor.round, 1);
+    assert_eq!(review(&hakan, "CR-1").chains[1].anchor.round, Some(1));
     assert_eq!(
         add_comment(&hakan, &cr1(), comment(" ", None))
             .unwrap_err()
@@ -161,24 +159,84 @@ fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
     assert_eq!(review(&hakan, "CR-1").chains.len(), 2, "nothing added");
 }
 
+/// ATM-1123: a live review is opened at `HEAD` with no round; a comment on its working copy is made on no round (one its
+/// page numbered too), anchored by its line's blame origin where the line is committed and by the line's text where it
+/// isn't
 #[test]
-fn a_comment_on_a_live_review_about_what_is_there_now_makes_it_a_checkpoint_first() {
-    let mut hakan = project_on(
-        &tasks(&[in_progress("T-1")]),
-        HAKAN,
-        Vcs::new(Arc::new(repository())),
-    );
-    let mut live = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    live.first.kind = RoundKind::Working {
-        base: "main".into(),
+fn a_comment_on_a_live_review_is_anchored_to_its_line_in_the_working_copy() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n"))]);
+    let file = repo.file("a.md");
+    file.data = b"1\n2\nnew\n".to_vec();
+    file.tracked = true;
+    let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
+    let opening = ReviewOpening {
+        title: "As it is".into(),
+        summary: String::new(),
+        tasks: Vec::new(),
+        reviewers: Vec::new(),
+        start: ReviewStart::Live,
+        change: ChangeToReview::default(),
     };
-    create(&mut hakan, live).unwrap();
-    add_comment(&hakan, &cr1(), comment("Now.", None)).unwrap();
-    let after = review(&hakan, "CR-1");
-    assert_eq!((after.rounds.len(), after.chains[0].anchor.round), (2, 2));
-    // On the round shown before it, named: no checkpoint
-    add_comment(&hakan, &cr1(), comment("Then.", Some(1))).unwrap();
-    assert_eq!(review(&hakan, "CR-1").rounds.len(), 2);
+    let header = open_review(&mut hakan, opening).unwrap();
+    assert_eq!(
+        (header.status, header.baseline.as_ref()),
+        (Status::Live, Some(&id("base")))
+    );
+    assert!(
+        review(&hakan, "CR-1").rounds.is_empty(),
+        "opened with no round"
+    );
+    let on = |line: u32, round: Option<u32>| NewComment {
+        path: Some("a.md".into()),
+        lines: Some((line, line)),
+        ..comment("Here.", round)
+    };
+    add_comment(&hakan, &cr1(), on(2, None)).unwrap();
+    add_comment(&hakan, &cr1(), on(3, Some(1))).unwrap();
+    let chains = review(&hakan, "CR-1").chains;
+    let committed = &chains[0].anchor;
+    assert_eq!(committed.round, None);
+    let origin = committed.origin.as_ref().unwrap();
+    assert_eq!(
+        (&origin.commit, origin.path.as_str(), origin.line.get()),
+        (&id("base"), "a.md", 2)
+    );
+    let live = &chains[1].anchor;
+    assert_eq!(
+        (live.round, live.origin.is_none(), live.lines),
+        (None, true, Some((3, 3)))
+    );
+    assert!(
+        live.quote.as_deref().unwrap().starts_with("new"),
+        "{live:?}"
+    );
+}
+
+/// ATM-1123: a live review names no task, and its baseline is a commit here; a refusal opens nothing
+#[test]
+fn a_live_review_naming_a_task_or_a_base_that_isnt_a_commit_is_refused() {
+    use atm_vcs::fake::FakeRepository;
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n"))]);
+    let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
+    let opening = |tasks: Vec<String>, base: Option<&str>| ReviewOpening {
+        title: "As it is".into(),
+        summary: String::new(),
+        tasks,
+        reviewers: Vec::new(),
+        start: ReviewStart::Live,
+        change: ChangeToReview {
+            base: base.map(Into::into),
+            ..ChangeToReview::default()
+        },
+    };
+    let named = open_review(&mut hakan, opening(vec!["T-1".into()], None)).unwrap_err();
+    assert!(named.to_string().contains("names no task"), "{named}");
+    let gone = open_review(&mut hakan, opening(Vec::new(), Some("nowhere"))).unwrap_err();
+    assert!(gone.to_string().contains("isn't a commit here"), "{gone}");
+    assert!(!has_review(&hakan, "CR-1"));
 }
 
 #[test]

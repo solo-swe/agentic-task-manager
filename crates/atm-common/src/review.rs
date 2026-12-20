@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 mod edits;
 mod requests;
 
-pub use requests::{CommentFilter, NewReview, NewRound, ReviewFilter};
+pub use requests::{CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter};
 
 /// A review's identity: a UUID, which merges and references use underneath (§3.3). Stores give it; it never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -342,10 +342,14 @@ pub enum Side {
 
 /// What a chain is about (§3.6): a round, a file and its lines on one side, and the text quoted; or the review as a
 /// whole (no file).
+///
+/// In a live review, which has no rounds (ADR-018 §4.7, ATM-1123), a chain on lines is where its first line is: a line
+/// committed already by its `origin`; one not committed yet by its path, first line and the quote's first line (the
+/// line's text), until the commit that takes it in gives it an origin.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Anchor {
-    /// The round it was made on.
-    pub round: u32,
+    /// The round it was made on; none in a live review, which has none.
+    pub round: Option<u32>,
     /// The file, none for a chain about the whole review.
     pub path: Option<String>,
     /// Which text of the diff the lines are in: the old or the new.

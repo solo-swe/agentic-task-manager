@@ -304,7 +304,7 @@ fn a_submits_words_are_about_the_last_round_and_blank_words_are_none() {
         )
         .unwrap();
     let review = reviews.store().get_review(&cr(1)).unwrap();
-    assert_eq!(review.chains[0].anchor.round, 2);
+    assert_eq!(review.chains[0].anchor.round, Some(2));
     assert_eq!(review.chains[0].comments[0].resolved, Some(false));
 }
 

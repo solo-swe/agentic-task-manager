@@ -294,6 +294,58 @@ fn a_files_line_origins_are_gits_and_the_fake_says_the_same() {
     assert!(fake.line_origins(&r("four"), &gone).is_err());
 }
 
+/// ADR-018 §4.7: the working copy's lines, edited after the last commit, as git blames them with no revision and as
+/// the fake says: a committed line its origin, one typed since none; a new file's lines all none
+#[test]
+fn the_working_copy_s_line_origins_are_gits_and_the_fake_says_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let ids = build(&vcs, &mut fake);
+    // b.md at HEAD (trim) is 0 1 4: a line typed between, the last changed
+    for (path, text) in [("b.md", "0\n1\ntyped\nfour\n"), ("new.md", "x\n")] {
+        write(&vcs, path, text);
+        fake.file(path).data = text.as_bytes().to_vec();
+    }
+    let fake = fake.handle();
+    let by_git_id = |id: &ObjectId| ids.iter().find(|(_, sha)| *sha == id).unwrap().0.clone();
+    let by_fake_id = |id: &ObjectId| {
+        HISTORY
+            .iter()
+            .find(|commit| crate::fake::id(commit.name) == *id)
+            .unwrap()
+            .name
+            .to_owned()
+    };
+    let named = |origins: Vec<Option<crate::LineOrigin>>, name_of: &dyn Fn(&ObjectId) -> String| {
+        origins
+            .into_iter()
+            .map(|o| {
+                o.map_or_else(
+                    || "-".to_owned(),
+                    |o| format!("{}:{}:{}", name_of(&o.commit), o.path, o.line.0),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let b = atm_common::ProjectPath::parse("b.md").unwrap();
+    let by_git = named(vcs.working_line_origins(&b).unwrap(), &by_git_id);
+    assert_eq!(by_git, ["four:b.md:1", "base:a.md:1", "-", "-"]);
+    assert_eq!(
+        named(fake.working_line_origins(&b).unwrap(), &by_fake_id),
+        by_git
+    );
+    let new = atm_common::ProjectPath::parse("new.md").unwrap();
+    assert_eq!(
+        named(vcs.working_line_origins(&new).unwrap(), &by_git_id),
+        ["-"]
+    );
+    assert_eq!(
+        named(fake.working_line_origins(&new).unwrap(), &by_fake_id),
+        ["-"]
+    );
+}
+
 #[test]
 fn a_submodules_blame_names_its_paths_from_the_projects_root_in_git_and_the_fake() {
     let dir = scratch();

@@ -376,3 +376,70 @@ fn line_origins_are_where_each_line_was_last_changed_the_roots_lines_the_roots()
     let refused = vcs.line_origins(&rev("tip"), &path("gone.md")).unwrap_err();
     assert!(refused.to_string().contains("no such path"), "{refused}");
 }
+
+/// ADR-018 §4.7: the working copy blamed with no revision, a line not committed yet git's all-zero commit's, read as
+/// none
+#[test]
+fn the_working_copy_s_lines_are_their_origins_and_none_where_not_committed_yet() {
+    const NOT_COMMITTED: &str = "0000000000000000000000000000000000000000";
+    let porcelain = [
+        record(C1, 1, 1, Mark::Neither, "a.md", "committed"),
+        record(NOT_COMMITTED, 2, 2, Mark::Previous(C1), "a.md", "typed now"),
+    ]
+    .concat();
+    let blamed = |path: &'static str| {
+        vec![
+            "-c",
+            "core.quotepath=off",
+            "blame",
+            "--line-porcelain",
+            "--ignore-revs-file=",
+            "--",
+            path,
+        ]
+    };
+    // HEAD is C2, and has a.md: git blames it
+    let in_head = |path: &'static str| {
+        vec![
+            "ls-tree",
+            "-z",
+            "--long",
+            "--end-of-options",
+            C2,
+            "--",
+            path,
+        ]
+    };
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&["rev-parse", "--git-dir"], ".git\n")
+            .answers(
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--end-of-options",
+                    "HEAD^{commit}",
+                ],
+                C2,
+            )
+            .answers(
+                &in_head("a.md"),
+                &format!("100644 blob {C1}       9\ta.md\0"),
+            )
+            .answers(
+                &in_head("b.md"),
+                &format!("100644 blob {C1}       9\tb.md\0"),
+            )
+            .answers(&blamed("a.md"), &porcelain)
+            .fails(&blamed("b.md"), 128, "fatal: unable to read b.md"),
+    );
+    let vcs = vcs(&git);
+    assert_eq!(
+        vcs.working_line_origins(&path("a.md")).unwrap(),
+        [Some(origin(C1, "a.md", 1)), None]
+    );
+    // git's failure is the answer's
+    let refused = vcs.working_line_origins(&path("b.md")).unwrap_err();
+    assert!(refused.to_string().contains("unable to read"), "{refused}");
+}

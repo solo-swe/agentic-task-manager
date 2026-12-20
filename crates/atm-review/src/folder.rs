@@ -31,8 +31,8 @@ use crate::model::{
     Round, RoundKind, Status,
 };
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RewriteRecording, RoundRevision,
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, RewriteRecording, RoundRevision,
 };
 
 /// The folder of reviews in the task folder.
@@ -660,6 +660,39 @@ impl FileStore {
         write_text_atomic(&path, &text).map_err(io(&path))?;
         Ok(number)
     }
+
+    /// A new review's folder: its next number and a new ID, the header `header` makes of them and the time, its summary,
+    /// and its first round when it has one (a live review has none, ATM-1123).
+    fn write_new(
+        &mut self,
+        header: impl FnOnce(u32, ReviewId, atm_common::Instant) -> ReviewHeader,
+        summary: String,
+        first: Option<&NewRound>,
+    ) -> Result<ReviewHeader> {
+        let now = self.now()?;
+        let number = self.take_number()?;
+        let id = ReviewId::new();
+        let folder = self.reviews_dir.join(folder_name(number, &id));
+        std::fs::create_dir_all(&folder).map_err(io(&folder))?;
+        let _lock = atm_fs::lock::lock(&folder, None)?;
+        let header = header(number, id, now);
+        let mut review = Review {
+            header: header.clone(),
+            summary,
+            chains: Vec::new(),
+            rounds: Vec::new(),
+        };
+        if let Some(first) = first {
+            review.push_round(first, now);
+            Self::write_round(&folder, &review.rounds[0], &first.patch)?;
+        }
+        Self::write_review(&StoredReview {
+            folder,
+            review,
+            comments: CommentsFile::default(),
+        })?;
+        Ok(header)
+    }
 }
 
 impl ReviewStore for FileStore {
@@ -719,13 +752,8 @@ impl ReviewStore for FileStore {
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
-        let now = self.now()?;
-        let number = self.take_number()?;
-        let id = ReviewId::new();
-        let folder = self.reviews_dir.join(folder_name(number, &id));
-        std::fs::create_dir_all(&folder).map_err(io(&folder))?;
-        let _lock = atm_fs::lock::lock(&folder, None)?;
-        let header = ReviewHeader {
+        let first = new.first;
+        let header = |number, id, now| ReviewHeader {
             id,
             reference: ReviewRef::numbered(number),
             number,
@@ -738,20 +766,24 @@ impl ReviewStore for FileStore {
             created: now,
             updated: now,
         };
-        let mut review = Review {
-            header: header.clone(),
-            summary: new.summary,
-            chains: Vec::new(),
-            rounds: Vec::new(),
+        self.write_new(header, new.summary, Some(&first))
+    }
+
+    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+        let header = |number, id, now| ReviewHeader {
+            id,
+            reference: ReviewRef::numbered(number),
+            number,
+            title: new.title,
+            status: Status::Live,
+            tasks: Vec::new(),
+            author: new.author,
+            reviewers: new.reviewers,
+            baseline: Some(new.baseline),
+            created: now,
+            updated: now,
         };
-        review.push_round(&new.first, now);
-        Self::write_round(&folder, &review.rounds[0], &new.first.patch)?;
-        Self::write_review(&StoredReview {
-            folder,
-            review,
-            comments: CommentsFile::default(),
-        })?;
-        Ok(header)
+        self.write_new(header, String::new(), None)
     }
 
     fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {

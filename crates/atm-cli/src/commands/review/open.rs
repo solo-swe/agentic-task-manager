@@ -6,8 +6,8 @@ use atm_lib::reviews::rounds::RangeRound;
 
 use super::RoundRecord;
 use super::{
-    Actor, Change, Context, NewReview, Result, ReviewStore, Status, WorkingFolder, new_round,
-    print_json, reference, reviews, summary_line, task_list,
+    Actor, Change, Context, NewLiveReview, NewReview, Result, ReviewStore, Status, WorkingFolder,
+    new_round, print_json, reference, reviews, summary_line, task_list,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
@@ -37,14 +37,11 @@ pub enum OpenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
-    /// Open a live review: the working tree against --base, as it is being made.
+    /// Open a live review: the working tree against --base, as it is being made, commented on and closed.
     Live {
         /// The commit it is against (HEAD by default)
         #[arg(long, value_name = "REV")]
         base: Option<String>,
-        /// A task it reviews (repeatable; its key)
-        #[arg(long = "task", value_name = "KEY")]
-        tasks: Vec<String>,
         /// One line saying what it is
         #[arg(long, default_value = "Live review")]
         title: String,
@@ -147,36 +144,30 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
         }
         OpenCommand::Live {
             base,
-            tasks,
             title,
             reviewers,
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            let change = Change {
-                uncommitted: true,
-                base,
-                ..Change::default()
-            };
-            let (first, baseline) = new_round(project, &change, cwd, None)?;
+            // The working copy against its baseline, with no round and no task (ADR-018 §4.7, ATM-1123)
+            let baseline = reviews::rounds::baseline(
+                &reviews::vcs(project)?,
+                base.as_deref().unwrap_or("HEAD"),
+            )?;
             if ctx.dry_run {
                 say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);
             }
             let author = project.review_actor();
-            let live = NewReview {
+            let live = NewLiveReview {
                 title,
-                summary: String::new(),
-                tasks: reviews::task_handles(&tasks)?,
-                // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
+                // A person opening it reviews an agent's work: atm-lib names the author
                 author: Some(author),
                 reviewers: reviewers.into_iter().map(Actor::from).collect(),
                 baseline,
-                status: Status::Live,
-                first,
             };
             // Refused only by a review store that can't be written (atm-lib's tests)
-            let header = reviews::create(project, live);
+            let header = reviews::create_live(project, live);
             let header = header?;
             if ctx.json {
                 print_json(&header);

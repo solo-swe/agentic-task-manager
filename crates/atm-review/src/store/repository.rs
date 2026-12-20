@@ -7,8 +7,8 @@ use atm_common::{Result, TaskHandle};
 use atm_vcs::Vcs;
 
 use super::{
-    ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RoundRevision,
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, RoundRevision,
 };
 use crate::folder::UnreadableFolder;
 use crate::model::{
@@ -44,6 +44,9 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     }
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
         self.store.create_review(new)
+    }
+    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+        self.store.create_live_review(new)
     }
     fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<HeaderRevision> {
         self.store.set_status(id, status, by)

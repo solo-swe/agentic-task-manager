@@ -201,6 +201,47 @@ fn each_lines_origin_is_the_last_commit_to_change_it_back_to_the_files_first() {
     }
 }
 
+/// ADR-018 §4.7: the working copy's lines, each where `HEAD`'s history put it, or none when it isn't committed yet
+#[test]
+fn the_working_copy_s_lines_are_head_s_origins_and_none_where_not_committed() {
+    let shown = |origins: Vec<Option<crate::LineOrigin>>| -> Vec<String> {
+        origins
+            .iter()
+            .map(|o| {
+                o.as_ref().map_or_else(
+                    || "-".to_owned(),
+                    |o| {
+                        let name = NAMES.iter().find(|name| id(name) == o.commit).unwrap();
+                        format!("{name}:{}:{}", o.path, o.line.0)
+                    },
+                )
+            })
+            .collect()
+    };
+    let mut repo = history();
+    // b.md at HEAD is 0 1 three 3 4: a line changed, one added, one removed
+    repo.file("b.md").data = b"0\n1\nnew\n3\nadded\n".to_vec();
+    // A file HEAD hasn't: every line not committed yet
+    repo.file("d.md").data = b"x\ny\n".to_vec();
+    // As committed: every line HEAD's history's
+    repo.file("c.md").data = b"c\n".to_vec();
+    let vcs = repo.handle();
+    assert_eq!(
+        shown(vcs.working_line_origins(&path("b.md")).unwrap()),
+        ["four:b.md:1", "base:a.md:1", "-", "base:a.md:3", "-"]
+    );
+    assert_eq!(
+        shown(vcs.working_line_origins(&path("d.md")).unwrap()),
+        ["-", "-"]
+    );
+    assert_eq!(
+        shown(vcs.working_line_origins(&path("c.md")).unwrap()),
+        ["added:c.md:1"]
+    );
+    // A file the working copy hasn't, as git refuses it
+    assert!(vcs.working_line_origins(&path("gone.md")).is_err());
+}
+
 #[test]
 fn line_origins_refuse_a_file_not_there_and_a_commit_not_held_and_name_a_submodules_paths() {
     let vcs = history().handle();

@@ -286,14 +286,14 @@
     return null;
   }
 
-  /** A live review opened from the list (ATM-576), then shown; or why it was refused */
-  async function startLive(live: { title: string; base: string; task: string }): Promise<string | null> {
+  /** A live review opened from the list (ATM-576), of the working copy against `base`, with no task (ATM-1123), then
+   * shown; or why it was refused */
+  async function startLive(live: { title: string; base: string }): Promise<string | null> {
     if (!project) return 'No project is open.';
     const result = await openReview(project, {
       title: live.title,
       start: 'live',
       change: live.base ? { base: live.base } : {},
-      ...(live.task ? { tasks: [live.task] } : {}),
     });
     if (!result.ok) return result.message;
     const reference = result.body.reference;

@@ -226,6 +226,15 @@ fn commit(vcs: &Vcs, rev: &str) -> Result<Rev> {
         .ok_or_else(|| Error::Invalid(format!("{rev} isn't a commit here")))
 }
 
+/// The commit a live review's working copy is compared with (ATM-1123): `rev`, as its commit's ID.
+///
+/// # Errors
+/// `rev` isn't a commit here.
+pub fn baseline(vcs: &Vcs, rev: &str) -> Result<ObjectId> {
+    vcs.resolve(&Rev::new(rev)?)
+        .ok_or_else(|| Error::Invalid(format!("{rev} isn't a commit here")))
+}
+
 /// A round's commit, as `rounds/N.json` has it: a full object ID (ATM-659; a round's files are read with
 /// [`RoundKind::check`] first, and atm writes only SHAs there).
 fn recorded(id: &str) -> Result<Rev> {
@@ -787,10 +796,16 @@ pub fn place<S: RoundDiffs + ?Sized>(
     let (Some(path), Some(lines)) = (&anchor.path, anchor.lines) else {
         return Ok(Placement::Whole);
     };
-    if anchor.round == to {
+    // A live review's chain was made on no round: it is placed in the working copy (ATM-1123), never followed here
+    let Some(made_on) = anchor.round else {
+        return Err(Error::Invalid(
+            "a live review's comment was made on no round to follow it from".into(),
+        ));
+    };
+    if made_on == to {
         return Ok(Placement::At(lines));
     }
-    let (a, b) = (round_of(review, anchor.round)?, round_of(review, to)?);
+    let (a, b) = (round_of(review, made_on)?, round_of(review, to)?);
     let repo = shared_repository(vcs, a, b)?;
     let tree_a = round_tree(vcs, store, review, a.number)?;
     let tree_b = round_tree(vcs, store, review, b.number)?;
@@ -802,7 +817,7 @@ pub fn place<S: RoundDiffs + ?Sized>(
         anchor.quote.as_deref(),
         &hunks(&between),
         new_text.as_deref(),
-        anchor.round,
+        made_on,
     ))
 }
 

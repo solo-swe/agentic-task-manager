@@ -9,9 +9,9 @@ use crate::lifecycle::Event;
 use crate::state::SkipResolution;
 
 use super::{
-    Error, Kind, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
-    Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
-    change_task_status, key_of_id, link, resolve, review_keys, store,
+    Error, Kind, NewLiveReview, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work,
+    agent_of_tasks, ask_review, change_task_status, key_of_id, link, resolve, review_keys, store,
 };
 
 /// Open a review, link its tasks, and put them in review (one waiting on its reviewers; a draft or a live one leaves
@@ -32,17 +32,6 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     let taken_back = crate::lifecycle::check_open(project, new.status, &ids)?;
     for id in &taken_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
-    }
-    // A live review a person opens is of an agent's work (§3.5): the person reviews it; the change is the agent's at
-    // work in this copy, else its tasks', else nobody's yet (an agent's first round, or a task linked later, names it)
-    if new.status == Status::Live
-        && let Some(opener) = new.author.clone()
-        && !opener.is_agent()
-    {
-        if !new.reviewers.contains(&opener) {
-            new.reviewers.push(opener);
-        }
-        new.author = agent_at_work(project).or_else(|| agent_of_tasks(project, &ids));
     }
     // The review names its tasks by key, without the `~` of a provisional one (ATM-594): a reference atm resolves
     new.tasks = ids.iter().map(|id| key_of_id(project, id)).collect();
@@ -65,6 +54,29 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     }
     let opened = store(project)?.get_review(&header.reference)?;
     keep_round(project, &opened, 1)?;
+    Ok(header)
+}
+
+/// Open a live review (ADR-018 §4.7, ATM-1123): the working copy against its baseline, with no round and no task. One a
+/// person opens is of an agent's work: the person reviews it, and the working copy is the agent's at work in it, else
+/// nobody's yet.
+///
+/// # Errors
+/// What the review's rules refuse, or a store error.
+pub fn create_live(project: &mut Project, mut new: NewLiveReview) -> Result<ReviewHeader> {
+    if let Some(opener) = new.author.clone()
+        && !opener.is_agent()
+    {
+        if !new.reviewers.contains(&opener) {
+            new.reviewers.push(opener);
+        }
+        new.author = agent_at_work(project);
+    }
+    let mut reviews = store(project)?;
+    let header = Reviews::new(&mut reviews).create_live(new)?;
+    if let Some(maintenance) = project.store_maintenance() {
+        let _ = maintenance.track_reviews();
+    }
     Ok(header)
 }
 
@@ -407,10 +419,7 @@ pub(crate) fn follow_task_decision(
     let mut reviews = store(project)?;
     for reference in waiting {
         let review = reviews.get_review(&reference)?;
-        let anchor = crate::reviews::Anchor {
-            round: review.rounds.last().map_or(1, |r| r.number),
-            ..crate::reviews::Anchor::default()
-        };
+        let anchor = crate::reviews::on_the_review(&review);
         let body = format!("Its task {key} {what}{why}.");
         let comment = reviews
             .add_comment(&review.header.id, anchor, &body, &by)?

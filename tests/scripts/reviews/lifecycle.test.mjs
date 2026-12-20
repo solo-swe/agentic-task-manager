@@ -280,7 +280,9 @@ describe('atm review', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      ok(['review', 'live', '--task', 'T-1'], root, AGENT);
+      // It names no task: it is of the working copy as it is
+      assert.match(atm(['review', 'live', '--task', 'T-1'], root, AGENT).stderr, /unexpected argument '--task'/);
+      ok(['review', 'live'], root, AGENT);
       assert.equal(task(root, 'T-1').status, 'in_progress');
       const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
       assert.notEqual(refused.code, 0);
@@ -295,24 +297,27 @@ describe('atm review', () => {
     }
   });
 
-  test('a live review a person opens is theirs to decide; the change is the agent’s, whose first round names it', () => {
+  test('a live review a person opens is theirs to look at, the working copy against its baseline, with no round (ATM-1123)', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      // Hakan opens it on the working copy, no agent at work there and no task named: nobody's change yet
-      let header = ok(['review', 'live', '--json'], root, HAKAN).json();
-      assert.deepEqual([header.author, header.reviewers], [null, ['Hakan Serce']]);
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /by nobody yet/);
+      // Hakan opens it on the working copy, no agent at work there: nobody's yet, and he reviews it
+      const header = ok(['review', 'live', '--json'], root, HAKAN).json();
+      assert.deepEqual([header.author, header.reviewers, header.tasks], [null, ['Hakan Serce'], []]);
+      assert.match(header.baseline, /^[0-9a-f]{40}$/);
+      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /the working copy against [0-9a-f]{7}/);
+      // A comment on a line: made on no round, the review still has none
       ok(['review', 'comment', 'CR-1', '--file', 'a.txt', '--lines', '1', '--body', 'Why one?'], root, HAKAN);
-      // His own round would make him the change's author: refused. The agent ends it with its round: its author now
-      assert.match(atm(['review', 'round', 'CR-1'], root, HAKAN).stderr, /not a reviewer's/);
-      ok(['review', 'round', 'CR-1'], root, AGENT);
-      header = ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header;
-      assert.deepEqual([header.author, header.status], [AGENT.ATM_AGENT, 'waiting']);
-      // Hakan decides it, as its reviewer, once his comment is resolved; the agent can't
-      ok(['review', 'resolve', 'CR-1', 'c1'], root, HAKAN);
-      assert.notEqual(atm(['review', 'submit', 'CR-1', '--approve'], root, AGENT).code, 0);
-      ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
+      const shown = ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json();
+      assert.deepEqual(shown.rounds, []);
+      assert.equal(shown.chains[0].anchor.round, null);
+      // Nobody adds a round to it, the agent neither
+      for (const who of [HAKAN, AGENT]) {
+        assert.match(atm(['review', 'round', 'CR-1', '--uncommitted'], root, who).stderr, /can't have a round/);
+      }
+      // Closed, it ends
+      ok(['review', 'close', 'CR-1', '--reason', 'Seen.'], root, HAKAN);
+      assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header.status, 'closed');
     } finally {
       removeDir(root);
     }

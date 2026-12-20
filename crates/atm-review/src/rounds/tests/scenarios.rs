@@ -211,7 +211,7 @@ fn text(s: &str) -> Option<&[u8]> {
 
 fn anchor(round: u32, path: &str, side: Side, line: u32, quote: &str) -> Anchor {
     Anchor {
-        round,
+        round: Some(round),
         path: Some(path.into()),
         side,
         lines: Some((line, line)),

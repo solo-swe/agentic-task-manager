@@ -118,7 +118,7 @@ fn writes_reach_the_store() {
     reviews.set_tasks(&id, Vec::new()).unwrap();
     reviews.set_author(&id, &by).unwrap();
     let anchor = crate::model::Anchor {
-        round: 1,
+        round: Some(1),
         ..crate::model::Anchor::default()
     };
     let chain = reviews

@@ -64,7 +64,7 @@ fn reviewed() -> (FakeRepository, Review) {
 
 fn on_line_two(round: u32) -> Anchor {
     Anchor {
-        round,
+        round: Some(round),
         path: Some("a.rs".into()),
         lines: Some((2, 2)),
         quote: Some("TWO".into()),

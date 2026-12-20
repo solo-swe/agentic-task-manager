@@ -26,7 +26,11 @@ pub fn blame_origin(
     let (Some(path), Some((first, last))) = (&anchor.path, anchor.lines) else {
         return Ok(None);
     };
-    let Some(round) = review.rounds.iter().find(|r| r.number == anchor.round) else {
+    // A live review's comment, made on no round, is anchored on the working copy ([`on_working_copy`])
+    let Some(round) = anchor
+        .round
+        .and_then(|made_on| review.rounds.iter().find(|r| r.number == made_on))
+    else {
         return Ok(None);
     };
     let Some(commit) = shown_at(review, round, anchor.side) else {
@@ -69,6 +73,59 @@ pub fn blame_origin(
         path: origin.path,
         line,
     }))
+}
+
+/// A live review's comment (`anchor`, made on no round) as it lands on the working copy against `review`'s baseline
+/// (ADR-018 §4.7, C12): on lines of the working copy, its first line's blame origin when it is committed already,
+/// otherwise none (`Live`: its path, first line and the line's text); on the old side, lines of the baseline, their
+/// origin there. Its quote is the lines as they are, what it is found by at the commit that takes it in and shown with
+/// once they are gone. On a whole file or the review, as it is.
+///
+/// # Errors
+/// The file isn't there (the working copy, or the baseline), or the lines aren't all in it; a review with no baseline
+/// commented on its old side; version control's, when it can't blame the file.
+pub fn on_working_copy(
+    review: &Review,
+    anchor: Anchor,
+    vcs: &dyn VersionControl,
+) -> Result<Anchor> {
+    let (Some(path), Some((first, last))) = (&anchor.path, anchor.lines) else {
+        return Ok(anchor);
+    };
+    let range = LineRange::new(LineNumber(first), LineNumber(last))
+        .ok_or_else(|| Error::Invalid(format!("lines {first}-{last} don't run from line 1")))?;
+    let path = ProjectPath::parse(path)?;
+    let (at, snippet) = match anchor.side {
+        Side::New => code_review::working_anchor_at(&path, range, vcs)?,
+        Side::Old => {
+            let baseline = review.header.baseline.clone().ok_or_else(|| {
+                Error::Invalid(format!(
+                    "{} has no baseline to comment on",
+                    review.header.reference
+                ))
+            })?;
+            let shown = FileVersion {
+                commit: CommitId::new(baseline),
+                path,
+            };
+            code_review::anchor_at(&shown, range, vcs)?
+        }
+    };
+    let origin = match at {
+        code_review::Anchor::Line(origin) => {
+            NonZeroU32::new(origin.line.0).map(|line| BlameOrigin {
+                commit: origin.commit,
+                path: origin.path,
+                line,
+            })
+        }
+        _ => None,
+    };
+    Ok(Anchor {
+        quote: Some(snippet.text().to_owned()),
+        origin,
+        ..anchor
+    })
 }
 
 /// At commit `commit` atm made (ADR-018 §4.7): each live review's comment on lines of its working copy, with no blame
@@ -166,11 +223,15 @@ fn live_origin(
     ) else {
         return Ok(None);
     };
-    let working = review.rounds.iter().any(|r| {
-        r.number == anchor.round
-            && matches!(r.kind, RoundKind::Working { .. })
-            && r.submodule.is_none()
-    });
+    // A live review's comment on the working copy: made on no round since ATM-1123, on a working round before
+    let working = match anchor.round {
+        None => super::is_live_review(review),
+        Some(made_on) => review.rounds.iter().any(|r| {
+            r.number == made_on
+                && matches!(r.kind, RoundKind::Working { .. })
+                && r.submodule.is_none()
+        }),
+    };
     let Some(wanted) = quote.lines().map(str::trim).find(|l| !l.is_empty()) else {
         return Ok(None);
     };

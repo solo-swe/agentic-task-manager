@@ -1,4 +1,5 @@
-//! A review's page, and a live review's working copy as the round after the stored ones (ATM-576).
+//! A review's page, and a live review's working copy against its baseline, shown as a round it never stores
+//! (ATM-1123).
 
 use std::collections::BTreeMap;
 
@@ -9,10 +10,10 @@ use serde::Serialize;
 use super::{
     Actor, Anchor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId,
     ReviewRef, ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownComment, ShownDraft,
-    Status, drafts_of, me, needs, reviews, reviews_stamp, rounds, shown_with,
+    drafts_of, me, needs, reviews, reviews_stamp, rounds, shown_with,
 };
 
-/// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
+/// A store's rounds, and a live review's working copy now as the round after them, not stored (ATM-1123)
 pub(super) struct RoundSequence<'a> {
     store: &'a dyn ReviewStore,
     number: u32,
@@ -61,7 +62,7 @@ pub fn live_page_stamp(
         return Ok(None);
     }
     let review = reviews::store(project)?.get_review(reference)?;
-    if review.header.status != Status::Live {
+    if !reviews::is_live_review(&review) {
         return Ok(None);
     }
     let Some(working_copy) = reviews::vcs(project)?.working_state() else {
@@ -231,9 +232,25 @@ pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<C
         .collect())
 }
 
-/// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review shown with
-/// no round is its working copy now (`view.now`, §3.5, ATM-576): when it changed since the last checkpoint, as the
-/// round after the stored ones, which a comment on it makes a checkpoint.
+/// A live review's working copy now (ADR-018 §4.7, ATM-1123): the working tree against its baseline, the one view it
+/// has, shown as its round 1 and never stored.
+///
+/// # Errors
+/// It has no baseline, the baseline is gone from this clone, or git fails.
+fn working_copy(
+    project: &Project,
+    vcs: &atm_vcs::Vcs,
+    review: &atm_common::review::Review,
+) -> Result<atm_review::NewRound> {
+    let baseline =
+        review.header.baseline.as_ref().ok_or_else(|| {
+            Error::NotFound(format!("{} has no baseline", review.header.reference))
+        })?;
+    rounds::from_working(vcs, baseline.as_str(), &project.review_actor())
+}
+
+/// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review is its
+/// working copy against its baseline (`view.now`, ADR-018 §4.7, ATM-1123), shown as round 1, which it never stores.
 ///
 /// # Errors
 /// No such review, round, or the round against itself; the project isn't in git; a round's tree can't be had here.
@@ -248,22 +265,23 @@ pub fn review_page(
     let mut review = store.get_review(reference)?;
     drop(reading);
     let stored = review.rounds.clone();
-    let latest = review
-        .rounds
-        .last()
-        .map(|r| r.number)
-        .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
     let vcs = reviews::vcs(project)?;
-    // The working copy: asked with no round, or by the number the page shows it as, the round after the stored ones
-    // (ATM-710: compared against an earlier round, the page names it, and it isn't stored)
-    let now = review.header.status == Status::Live && round.is_none_or(|r| r == latest + 1);
+    let now = reviews::is_live_review(&review);
     let working = if now {
-        reviews::working_now(project, &review)?
+        Some(working_copy(project, &vcs, &review)?)
     } else {
         None
     };
-    // Unchanged since the last checkpoint, there is no round after it: that one is the working copy
-    let round = round.filter(|r| working.is_some() || *r != latest + 1 || !now);
+    let latest = match review.rounds.last() {
+        Some(last) => last.number,
+        None if now => 0,
+        None => {
+            return Err(Error::NotFound(format!(
+                "{} has no rounds",
+                review.header.reference
+            )));
+        }
+    };
     let drafts = drafts_of(project, &review);
     let me = me(project);
     let showing = atm_common::timings::phase("review page: the round shown");

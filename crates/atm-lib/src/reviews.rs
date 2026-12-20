@@ -17,10 +17,11 @@ pub use atm_review::{
     model::{FileStatus, Round},
 };
 
-pub use atm_review::rules::{Verdict, check_anchor};
+pub use atm_review::rules::{Verdict, check_anchor, is_live_review, on_the_review};
 pub use atm_review::{
-    Actor, Anchor, Chain, Comment, CommentFilter, CommentId, NewReview, NewRound, Patch, Review,
-    ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
+    Actor, Anchor, Chain, Comment, CommentFilter, CommentId, NewLiveReview, NewReview, NewRound,
+    Patch, Review, ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews,
+    RoundKind, Status,
 };
 
 // The reviews' own moves: each as a review asks it, so not refused as an agent's review without one (ATM-770)
@@ -59,7 +60,9 @@ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
 pub use linking::{task_handle, task_handles};
 pub use live::*;
 pub use naming::*;
-pub use origins::{RewriteApplication, blame_origin, reanchor_live, record_rewrite};
+pub use origins::{
+    RewriteApplication, blame_origin, on_working_copy, reanchor_live, record_rewrite,
+};
 mod rewritten;
 pub use atm_review::RewriteRecording;
 pub use atm_review::code_review::HistoryEdit;
