@@ -206,6 +206,13 @@ async function pickRounds(page: Page, round: number, against: number) {
   await expect(page.locator('#review-against-menu')).toHaveCount(0);
   await expect(page.locator('#review-against')).toHaveText(against ? `Round ${against}` : 'baseline');
 }
+/** Others' updates held behind the toast (ATM-1140): Show puts them on the page. Pressed from the keyboard, so the
+ * mouse stays where the reader left it (over a line, its hover button stays) */
+async function showUpdates(page: Page) {
+  const show = page.getByRole('status').getByRole('button', { name: 'Show' });
+  await show.press('Enter');
+  await expect(show).toHaveCount(0);
+}
 /** The toolbar's Layout combo (ATM-1138): open, `pick` done in it, closed again */
 async function inLayoutMenu(page: Page, pick: (menu: Locator) => Promise<void>) {
   await page.locator('#review-layout').click();
@@ -2262,7 +2269,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', replied);
     await watchRedraws(page, paths);
     await page.clock.runFor(10_000);
-    // In the threads (ATM-1137); its mark in the diff counts it
+    // In the threads (ATM-1137); its mark in the diff counts it (the reader's own: shown at once, ATM-1140)
     await expect(page.locator('#review-threads [data-chain="t1"]').getByText('Because.')).toBeVisible();
     await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
     for (const [p, seen] of Object.entries(await redraws(page)))
@@ -2710,6 +2717,12 @@ test.describe('the diff viewer on a review’s page', () => {
         }),
       );
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      // Held behind the toast (ATM-1140) until the reader's Show, which keeps the place and both boxes
+      await expect(page.getByRole('status')).toContainText('1 new reply');
+      await expect(thread).not.toContainText('It closes the plan.');
+      await showUpdates(page);
+      // Show took the focus; the reader goes back to their comment, its cursor where they left it
+      await box.focus();
       await expect(thread).toContainText('It closes the plan.');
       // Nothing moved under the reader (the tabs' "new" badges take no room); both boxes kept their text, the comment
       // its focus and cursor
@@ -2752,67 +2765,61 @@ test.describe('the diff viewer on a review’s page', () => {
   );
 
   // ATM-979 (Hakan, CR-443 c1; ATM-IN-43: "flickers", "looses draft comments … when there is an update"): ATM-866's case
-  // with the update atm really sends. The address names no round, so the next ask gets the latest: round 4's page
-  test.fail(
-    'a new round arriving while round 3 is read keeps round 3: the comment being written, the place and the file stay, round 4 offered',
-    {
-      annotation: {
-        type: 'problem',
-        description:
-          'the page moves to the latest round under the reader: with no round in its address, its next ask is answered with round 4, which replaces round 3 with no offer, a file added above the one read (§3.10; ATM-980, ATM-981)',
-      },
-    },
-    async ({ page, tasksServer }) => {
-      const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
-      const round = (number: number) => ({
-        number,
-        kind: { kind: 'range', base: 'base1', head: `head${number}` },
-        files: [],
-        by: 'claude:a',
-        at: '',
-      });
-      await openReviews(page, tasksServer);
-      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
-      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
-      const view = diffOf(page, 'docs/plan.md');
-      await expect(view.locator('.diff-line').first()).toBeVisible();
-      await page.getByRole('button', { name: 'Rendered' }).click();
-      const newSide = view.locator('.diff-pane.diff-new');
-      // A comment half written on line 3
-      await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
-      await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
-      const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
-      await box.fill('Half a comment');
-      const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
-      const before = (await ending.boundingBox())!.y;
-      // The page drawn now, marked: drawn again, the mark is gone
-      await newSide.locator('.compmd-page').evaluate((el) => el.setAttribute('data-seen', ''));
-      // The agent adds round 4, another file changed; atm answers round 4 to an ask naming no round, round 3 to one
-      // naming it
-      const rounds = [1, 2, 3, 4].map(round);
-      const updated = { ...header(2), updated: '2026-11-19T12:05:00Z' };
-      tasksServer
-        .setReview(
-          'CR-2',
-          reviewPage({
-            review: updated,
-            rounds,
-            chains: [],
-            view: { round: 4, against: null, files: [file('docs/plan.md', PATCH_D), file('src/a.rs', PATCH_A)] },
-          }),
-        )
-        .setReviewRound('CR-2', 3, reviewPage({ review: updated, rounds, chains: [], view: view3 }));
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
-      // Still round 3, as it was: the comment, the place, the page not drawn again
-      await expect(page.locator('#review-round')).toHaveText('Round 3');
-      await expect(box).toHaveValue('Half a comment');
-      await expect(box).toBeFocused();
-      expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
-      await expect(newSide.locator('.compmd-page[data-seen]')).toHaveCount(1);
-      await expect(card(page, 'src/a.rs')).toHaveCount(0);
-    },
-  );
+  // with the update atm really sends. The address names no round, so the next ask gets the latest: round 4's page, held
+  // behind the toast (ATM-1140)
+  test('a new round arriving while round 3 is read keeps round 3: the comment being written, the place and the file stay, round 4 offered', async ({
+    page,
+    tasksServer,
+  }) => {
+    const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
+    const round = (number: number) => ({
+      number,
+      kind: { kind: 'range', base: 'base1', head: `head${number}` },
+      files: [],
+      by: 'claude:a',
+      at: '',
+    });
+    await openReviews(page, tasksServer);
+    tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
+    await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+    const view = diffOf(page, 'docs/plan.md');
+    await expect(view.locator('.diff-line').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Rendered' }).click();
+    const newSide = view.locator('.diff-pane.diff-new');
+    // A comment half written on line 3
+    await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
+    await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
+    const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
+    await box.fill('Half a comment');
+    const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
+    const before = (await ending.boundingBox())!.y;
+    // The page drawn now, marked: drawn again, the mark is gone
+    await newSide.locator('.compmd-page').evaluate((el) => el.setAttribute('data-seen', ''));
+    // The agent adds round 4, another file changed; atm answers round 4 to an ask naming no round, round 3 to one
+    // naming it
+    const rounds = [1, 2, 3, 4].map(round);
+    const updated = { ...header(2), updated: '2026-11-19T12:05:00Z' };
+    tasksServer
+      .setReview(
+        'CR-2',
+        reviewPage({
+          review: updated,
+          rounds,
+          chains: [],
+          view: { round: 4, against: null, files: [file('docs/plan.md', PATCH_D), file('src/a.rs', PATCH_A)] },
+        }),
+      )
+      .setReviewRound('CR-2', 3, reviewPage({ review: updated, rounds, chains: [], view: view3 }));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
+    // Still round 3, as it was: the comment, the place, the page not drawn again
+    await expect(page.locator('#review-round')).toHaveText('Round 3');
+    await expect(box).toHaveValue('Half a comment');
+    await expect(box).toBeFocused();
+    expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
+    await expect(newSide.locator('.compmd-page[data-seen]')).toHaveCount(1);
+    await expect(card(page, 'src/a.rs')).toHaveCount(0);
+  });
 
   // ATM-692 (Hakan): the numbers in the margin are subtle gray, a changed line's only a little darker (it was bold blue);
   // a row of several lines (a paragraph's two short lines on one visual line) shows its first, not a range
@@ -3427,6 +3434,8 @@ test.describe('the diff viewer on a review’s page', () => {
       ],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // Held behind the toast until Show (ATM-1140), which goes to the round the address leaves to the latest
+    await showUpdates(page);
     // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new): both in the
     // threads (ATM-1137), closed, so neither is seen yet; the diff shows only the reply's thread's mark
     await expect(badge).toHaveText('2 new');
@@ -3480,6 +3489,9 @@ test.describe('the diff viewer on a review’s page', () => {
       chains: [...page_.chains, agents('t8', 2, 'c8'), agents('t9', 30, 'c9')],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // Held behind the toast (ATM-1140); Show took the focus, and the reader goes back to their comment
+    await showUpdates(page);
+    await box.focus();
     await expect(view.locator('[data-chain="t8"]')).toBeVisible();
     await expect(view.locator('[data-chain="t9"]')).toBeVisible();
     await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
@@ -3689,9 +3701,7 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(form).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await page.locator('#review-summary-body').fill('Two notes.');
-    // An agent's reply arrives: the form, its summary and the draft count stay
-    const threads = page.locator('#review-threads-toggle');
-    const before = await threads.getAttribute('aria-label');
+    // An agent's reply arrives (held behind the toast, ATM-1140): the form, its summary and the draft count stay
     const replied = reviewPage({ drafts: [draft] });
     tasksServer.setReview('CR-2', {
       ...replied,
@@ -3708,7 +3718,7 @@ test.describe('the diff viewer on a review’s page', () => {
       ],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(threads).not.toHaveAttribute('aria-label', before ?? '');
+    await expect(page.getByRole('status')).toContainText('1 comment');
     await expect(form).toBeVisible();
     await expect(page.locator('#review-summary-body')).toHaveValue('Two notes.');
     await page.locator('[data-decision="comment"]').click();
@@ -4539,6 +4549,8 @@ test.describe('a live review (ATM-576)', () => {
     // The agent writes another file: the next ask, a moment later, shows it
     tasksServer.setReview('CR-5', livePage(file('src/a.rs', PATCH_A), file('docs/b.md', PATCH_B, 'added', null)));
     await page.clock.fastForward(2000);
+    // Held behind the toast until the reader's Show (ATM-1140)
+    await showUpdates(page);
     await expect(card(page, 'docs/b.md')).toBeVisible();
     // A comment: the server anchors it to its line (atm-lib's tests); the page sends it as on any review
     await page.getByRole('button', { name: 'Comment on the review' }).click();
@@ -4631,8 +4643,13 @@ test.describe('a live review (ATM-576)', () => {
           const which = { 'far above': 2, 'just above': 7, here: 8 }[grown];
           const frames = sample(4500);
           tasksServer.setReview('CR-5', livePage(...files('n', which)));
-          const all = await frames;
-          // The update arrived: the grown file's header counts its 50 lines
+          const arrived = await frames;
+          // Held behind the toast (ATM-1140); the reader's Show puts it on the page, and still nothing moves
+          await expect(page.getByRole('status')).toContainText('1 file changed');
+          const shown = sample(1500);
+          await showUpdates(page);
+          const all = [...arrived, ...(await shown)];
+          // The update shown: the grown file's header counts its 50 lines
           await expect(card(page, files('n')[which].path).locator('.review-file-head')).toContainText('+50');
           const first = all[0];
           const why = JSON.stringify(all.filter((f, i) => i === 0 || JSON.stringify(f) !== JSON.stringify(all[i - 1])));

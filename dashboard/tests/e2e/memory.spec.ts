@@ -122,6 +122,8 @@ test('a review’s Diffs: read again 100 times with a change each time, the page
   const readAgain = async (version: number) => {
     tasksServer.setReview('CR-2', reviewOf(version));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // Held behind the toast (ATM-1140): Show puts it on the page, so the toast's coming and going is measured too
+    await page.getByRole('status').getByRole('button', { name: 'Show' }).press('Enter');
     await expect(page.getByText(`Comment 3, version ${version}`).first()).toBeVisible();
   };
   // The first reads settle what the page keeps once (measured: 24 listeners more by the 60th, none after)

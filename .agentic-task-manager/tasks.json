@@ -23330,7 +23330,7 @@
       "description": "[The review page design](docs/review-page-design.md) §3 (the document bar): the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\nThe round range on the diff's header, with the task and the counts, is ATM-1136's (CR-487 c3, c15, c22): keep it where that put it.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd"
       ],
@@ -23338,7 +23338,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:34:32Z",
+      "updated_at": "2026-12-20T06:38:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23366,15 +23366,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T06:19:40Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T06:19:40Z",
           "kind": "review",
           "text": "CR-492: Review page: the document bar",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T06:38:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-492 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T06:38:48Z",
+          "kind": "outcome",
+          "text": "The toolbar as it was, with Split, Unified, Final, Wrap, Annotations and which lines are colored in one Layout combo (CR-492, approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T06:19:40Z",
+          "to": "2026-12-20T06:38:32Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T06:38:48Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9933631f80",
@@ -23388,7 +23412,7 @@
       "description": "[The review page design](docs/review-page-design.md) §3, §5 and §11: the files sidebar and the threads sidebar each open and close by a button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\nThe two toggles already sit in their own panels' headers (ATM-1136, CR-487 c3 and c22: Files at the right of the files sidebar's toolbar, Threads in the threads sidebar's heading): this task adds the keys, keeps the state per review, and the margin marks. A closed sidebar's toggle stays reachable (at the edge of the diffs).\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e97080c2f5c"
       ],
@@ -23396,7 +23420,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:24:48Z",
+      "updated_at": "2026-12-20T06:39:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23424,15 +23448,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T06:24:48Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T06:24:48Z",
           "kind": "review",
           "text": "CR-493: Review page: both sidebars close",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T06:39:15Z",
+          "kind": "note",
+          "text": "Approved: in CR-493 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T06:39:28Z",
+          "kind": "outcome",
+          "text": "Cmd+B and Cmd+Alt+B close and open the files and threads sidebars, kept per review for the session (CR-493, approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T06:24:48Z",
+          "to": "2026-12-20T06:39:15Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T06:39:28Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9a1a7668f4",

@@ -44,6 +44,7 @@
     type FileScope,
   } from './page';
   import { foldsFor } from './thread-folds.svelte';
+  import type { UpdatesNotice } from './updates';
   import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
 
   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
@@ -72,6 +73,9 @@
     backLabel = 'Code Reviews',
     busy = false,
     problem = null,
+    updates = null,
+    onshowupdates,
+    ontoast,
     docStyle = null,
     onback,
     onfile,
@@ -123,6 +127,12 @@
     backLabel?: string;
     busy?: boolean;
     problem?: string | null;
+    /** Others' updates held behind the toast (ATM-1140): nothing on the page moves until the reader's Show */
+    updates?: UpdatesNotice | null;
+    /** Show: what is held put on the page */
+    onshowupdates?: () => void;
+    /** The toast closed (its count left on the title row), or opened again from that count */
+    ontoast?: (open: boolean) => void;
     /** The document style picked in Settings, for a Markdown file's rendered view */
     docStyle?: string | null;
     onback?: () => void;
@@ -258,6 +268,8 @@
     ),
   );
   const unseen = $derived(unseenOf(seen, page.chains, rounds, page.you));
+  /** A round new since the page opened, or one held behind the toast (ATM-1140): offered, never switched to */
+  const newRound = $derived(unseen.round ?? updates?.round ?? null);
   setUnseenMarks({
     isNew: (id) => unseen.comments.has(id),
     seen: (id) => {
@@ -842,13 +854,21 @@
         {/if}
         <!-- A new round is offered by the button over the menu, taking no room: the bar never moves under the reader
              (ATM-866) -->
-        {#if unseen.round !== null}<button
+        {#if newRound !== null}<button
             class="review-new review-new-round"
             id="review-new-round"
-            title="Show round {unseen.round}, new since you opened the review"
-            onclick={() => onround(unseen.round, null)}>Round {unseen.round} new</button
+            title="Show round {newRound}, new since you opened the review"
+            onclick={() => onround(newRound, null)}>Round {newRound} new</button
           >{/if}
       </span>
+      <!-- Updates held, the toast closed (ATM-1140): their count, which opens the toast again -->
+      {#if updates?.closed}<button
+          class="review-new review-updates-mark"
+          data-updates
+          title="{updates.words}: show the toast again"
+          aria-label="{updates.total} updates held: {updates.words}"
+          onclick={() => ontoast?.(true)}>{updates.total}</button
+        >{/if}
       {#if review.tasks.length}
         <span class="review-bar-tasks"
           >{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
@@ -1108,6 +1128,19 @@
       </ReviewOverview>
     </aside>
   </div>
+  <!-- Others' updates held (ATM-1140, §7): one toast over the page, bottom right, until the reader answers it -->
+  {#if updates && !updates.closed}
+    <div class="review-toast" role="status" aria-live="polite">
+      <span class="review-toast-words">{updates.words}</span>
+      <button class="review-button primary" onclick={() => onshowupdates?.()}>Show</button>
+      <button
+        class="review-icon-button"
+        aria-label="Close"
+        title="Close: keep them for later"
+        onclick={() => ontoast?.(false)}><Icon name="x" size={14} /></button
+      >
+    </div>
+  {/if}
 </article>
 
 <style>
@@ -1338,13 +1371,39 @@
     color: var(--text);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 25%, transparent);
   }
+  /* Over the page, bottom left, as the toast is bottom right (ATM-1140): saying so moves nothing under the reader */
   .review-problem {
-    margin: var(--space-5) var(--space-8) 0;
+    position: fixed;
+    left: var(--space-8);
+    bottom: var(--space-8);
+    z-index: 30;
+    max-width: min(560px, calc(100vw - 2 * var(--space-8)));
+    margin: 0;
     padding: var(--space-4) var(--space-6);
     border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--red) 10%, transparent);
+    background: color-mix(in srgb, var(--red) 10%, var(--surface));
     color: var(--red);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 30%, transparent);
+  }
+  .review-toast {
+    position: fixed;
+    right: var(--space-8);
+    bottom: var(--space-8);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-sm);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 30%, transparent);
+  }
+  .review-updates-mark {
+    min-width: 1.6em;
   }
   /* The three panes, right under the header (§1): the tree and its splitter, the diffs, the threads; a pane closed takes
      no room */

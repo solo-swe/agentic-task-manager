@@ -277,15 +277,21 @@ What else a line can show, in the popups and the coloring:
 
 As the analysis decided (§3.10): **a review you are looking at changes only by your hand.**
 
-- **Your own actions** show at once.
-- **Others' updates are held** behind a **toast**, at the page's bottom right, over the page, one at a time: *2 replies
-  · round 4 · Show*. It stays until answered. Closed, a dot on the header's counts stays until the updates are shown.
-- **A new round** never switches the view. The round menu says *Round 4 is in*, and the round shown stays.
-- **A decision by someone else** (approved, changes requested, closed) is in the toast like any update. Once shown, the
-  header says the new state, the decisions change to what is still possible, and a draft is kept. This replaces the
-  banner under the header the analysis proposed: a banner would push the page down, and nothing may move.
-- **Show** merges by ID and keeps the line at the top of the view where it was. The open file, open threads and a box
-  being typed in stay.
+- **Your own actions** show at once, and so do your own comments and replies however they arrive.
+- **Others' updates are held** behind a **toast**, at the page's bottom right, over the page, one at a time: *2 new
+  replies · 1 comment · 1 file changed · round 4 · Show*. It counts new threads, replies, comments resolved, edited or
+  gone, a live review's files changed, came or went (by their change, not the revision they are read at: a new tree of
+  the same text is no update), and a new round. It stays until answered. Closed, its count stays on the title row,
+  beside the round menu, and opens it again.
+- **A new round** never switches the view. *Round 4 new* is offered over the round menu, and the round shown stays. A
+  page whose address names no round shows the latest once the reader presses Show.
+- **A decision by someone else** (approved, changes requested, closed) moves nothing, so it shows at once (ATM-1140):
+  the header says the new state, the decisions change to what is still possible, and a draft is kept. So do what the
+  reader may do and their drafts. This replaces the banner under the header the analysis proposed: a banner would push
+  the page down, and nothing may move.
+- **Show** puts the held read on the page, which keeps the line at the top of the view where it was (ATM-576's
+  anchoring). The open file, open threads and a box being typed in stay.
+- **The feed dropping** says so over the page, at its bottom left, pushing nothing down.
 
 ## 8. The document: a fixed page, and zoom
 

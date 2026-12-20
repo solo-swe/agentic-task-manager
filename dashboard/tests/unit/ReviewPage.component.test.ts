@@ -240,6 +240,34 @@ describe('ReviewPage: the top bar', () => {
     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
   });
 
+  // ATM-1140: others' updates held behind one toast; closed, their count on the title row, which opens it again; a held
+  // round offered, never switched to
+  it('updates held: one toast with Show and Close; closed, a count that opens it again; a held round offered', async () => {
+    const onshowupdates = vi.fn();
+    const ontoast = vi.fn();
+    const updates = { words: '2 new replies · round 4', total: 3, closed: false, round: 4 };
+    const first = show(data(), { updates, onshowupdates, ontoast });
+    const toast = screen.getByRole('status');
+    expect(toast).toHaveTextContent('2 new replies · round 4');
+    expect(first.container.querySelector('[data-updates]')).toBeNull();
+    expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(onshowupdates).toHaveBeenCalledOnce();
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(ontoast).toHaveBeenLastCalledWith(false);
+    first.unmount();
+    const closed = show(data(), { updates: { ...updates, closed: true }, onshowupdates, ontoast });
+    expect(screen.queryByRole('status')).toBeNull();
+    const mark = closed.container.querySelector('[data-updates]') as HTMLButtonElement;
+    expect(mark).toHaveTextContent('3');
+    await fireEvent.click(mark);
+    expect(ontoast).toHaveBeenLastCalledWith(true);
+    closed.unmount();
+    show(data());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Round \d new/ })).toBeNull();
+  });
+
   // ATM-1139: ⌘B the files, ⌘⌥B the threads; what is closed is kept for the review, not for another
   it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
     const first = show();

@@ -54,6 +54,7 @@
     type UnreadableReview,
     type ViewFile,
   } from '../reviews/types';
+  import { anyHeld, heldTotal, heldWords, holdRead, type HeldRead } from '../reviews/updates';
   import { reviewWindow } from '../reviews/window.svelte';
   import { withTask } from '../routes';
   import { tabActions } from '../tab-actions';
@@ -109,6 +110,10 @@
 
   // What was last shown, as text: a refresh that changed nothing changes nothing on the page
   let shownText = '';
+  // Others' updates held behind the toast (ATM-1140): the last read that brought them, and whether the toast was
+  // closed (its count left on the header)
+  let held = $state.raw<HeldRead | null>(null);
+  let toastClosed = $state(false);
   let entriesText = '';
 
   // A review being read for long says so, counting the seconds, rather than a bare "Loading…" (ATM-1134)
@@ -126,7 +131,9 @@
 
   // Only the latest ask's answer is shown (ATM-675)
   const loads = latest();
-  async function load() {
+  /** Read the page again. `now`: shown as it comes (the reader's own change, another view they chose); otherwise a
+   * read that would move the page is held behind the toast (ATM-1140), the page taking only what moves nothing */
+  async function load(now = false) {
     const id = project;
     if (!id) return;
     const ask = loads.ask();
@@ -138,7 +145,12 @@
         const text = JSON.stringify(page);
         if (ask.current() && text !== shownText) {
           shownText = text;
-          [shown, choices] = [page, []];
+          const kept = !now && shown ? holdRead(shown, page) : null;
+          if (kept && anyHeld(kept.counts)) {
+            if (heldTotal(kept.counts) !== (held ? heldTotal(held.counts) : 0)) toastClosed = false;
+            [shown, held] = [kept.shown, kept];
+          } else [shown, held] = [page, null];
+          choices = [];
         }
       } else {
         const listed = await loadReviews(id, query);
@@ -178,7 +190,9 @@
         shown = null;
         shownText = '';
       }
-      void load();
+      // Another review, round or what it is against: the reader's choice, shown as it comes, nothing held from before
+      held = null;
+      void load(true);
     });
   });
 
@@ -240,8 +254,15 @@
       return result.message;
     }
     problem = null;
-    if (!applied(result.body)) await load();
+    if (!applied(result.body)) await load(true);
     return null;
+  }
+
+  /** Show (ATM-1140): what was held put on the page, by the reader's hand */
+  function showHeld() {
+    if (!held) return;
+    shownText = JSON.stringify(held.held);
+    [shown, held, toastClosed] = [held.held, null, false];
   }
 
   /** The change atm answered with shown on the page (ATM-982): a comment, a reply, a resolve or an edit, without
@@ -264,7 +285,7 @@
   async function decide(made: Promise<ChangeResult>): Promise<string | null> {
     const refused = await change(made);
     if (refused) {
-      await load();
+      await load(true);
       problem = refused;
     }
     return refused;
@@ -285,7 +306,7 @@
       return result.message;
     }
     problem = null;
-    if (!applied(result.body)) await load();
+    if (!applied(result.body)) await load(true);
     return null;
   }
 
@@ -393,6 +414,16 @@
           onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
           {busy}
           {problem}
+          updates={held
+            ? {
+                words: heldWords(held.counts),
+                total: heldTotal(held.counts),
+                closed: toastClosed,
+                round: held.counts.round,
+              }
+            : null}
+          onshowupdates={showHeld}
+          ontoast={(open) => (toastClosed = !open)}
           docStyle={dashboard.docStyle === 'auto' ? null : dashboard.docStyle}
           onfile={(path, comment) =>
             go(

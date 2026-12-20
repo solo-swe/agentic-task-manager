@@ -50,17 +50,9 @@ async function place(page: Page) {
   };
 }
 
-/** What the page does today that §3.10 says it shouldn't, by update, with the task that fixes it */
-const MOVES: Record<string, string> = {
-  'another person’s comment on the same file':
-    'ATM-981: others’ updates are applied at once, not held behind the toast: the new thread is drawn in the diff',
-  'the feed dropping': 'ATM-981: the problem line is put above the diff and pushes it down',
-};
-
 test.describe('nothing moves while updates arrive (§3.10)', () => {
   for (const update of UPDATES)
     test(`the scroll, the open file and the threads stay: ${update.name}`, async ({ page, tasksServer }) => {
-      test.fail(update.name in MOVES, MOVES[update.name]);
       const fake = new ReviewFake(page, tasksServer);
       await fake.open('?file=src/app.rs');
       const line = diffOf(page, 'src/app.rs')
@@ -84,12 +76,11 @@ test.describe('nothing moves while updates arrive (§3.10)', () => {
 const toast = (page: Page) => page.getByRole('status').filter({ hasText: 'Show' });
 
 test.describe('the toast (§3.10)', () => {
-  const NO_TOAST = 'ATM-981: the page has no toast yet: every update is applied as it arrives';
-
   test('counts what came, one toast for all of it', async ({ page, tasksServer }) => {
-    test.fail(true, NO_TOAST);
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
+    // The page's first read in, before anything changes
+    await expect(diffOf(page, 'src/app.rs')).toBeVisible();
     fake.reply('t1', 'c21', 'Because it sums.').reply('t1', 'c22', 'And starts empty.');
     fake.comment('c23', 'src/app.rs', 100, 'And here?').newRound();
     await fake.deliver();
@@ -100,7 +91,6 @@ test.describe('the toast (§3.10)', () => {
   });
 
   test('Show applies them, the reader’s line kept', async ({ page, tasksServer }) => {
-    test.fail(true, NO_TOAST);
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
     const line = diffOf(page, 'src/app.rs').locator('.diff-new').getByRole('button', { name: 'Line 60', exact: true });
@@ -110,21 +100,27 @@ test.describe('the toast (§3.10)', () => {
     await expect(toast(page)).toBeVisible();
     const before = (await line.first().boundingBox())!.y;
     await toast(page).getByRole('button', { name: 'Show' }).click();
-    await expect(page.locator('[data-chain="t-c23"]')).toBeAttached();
+    await expect(page.locator('.thread-mark[data-chain="t-c23"]')).toBeAttached();
     expect(Math.abs((await line.first().boundingBox())!.y - before)).toBeLessThan(2);
     await expect(toast(page)).toHaveCount(0);
   });
 
   test('closing it keeps a mark on the header until the updates are shown', async ({ page, tasksServer }) => {
-    test.fail(true, NO_TOAST);
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
+    await expect(diffOf(page, 'src/app.rs')).toBeVisible();
     fake.reply('t1', 'c21', 'Because it sums.');
     await fake.deliver();
     await expect(toast(page)).toBeVisible();
     await toast(page).getByRole('button', { name: 'Close' }).click();
     await expect(toast(page)).toHaveCount(0);
-    await expect(page.locator('.review-header [data-updates]')).toHaveText('1');
+    const mark = page.locator('.review-top [data-updates]');
+    await expect(mark).toHaveText('1');
+    // The mark opens the toast again; Show takes both away
+    await mark.click();
+    await toast(page).getByRole('button', { name: 'Show' }).click();
+    await expect(toast(page)).toHaveCount(0);
+    await expect(mark).toHaveCount(0);
   });
 });
 
@@ -248,16 +244,12 @@ test.describe('rounds and decisions while composing (§3.10)', () => {
     page,
     tasksServer,
   }) => {
-    test.fail(
-      true,
-      'ATM-981: with no round in its address the page asks for the latest, so round 3 replaces round 2 under the reader',
-    );
     const fake = new ReviewFake(page, tasksServer);
     await typing(page, fake);
     fake.newRound([...fake.data.view.files.filter((f) => f.path !== 'docs/notes.md')]);
     await fake.deliver();
-    // Still up to round 2 (ATM-1136's round menu names it)
-    await expect(page.locator('#review-round')).toHaveText(/^(Round 2 of 3|Rounds 1 to 2)$/);
+    // Still round 2 (ATM-1140: the new round held behind the toast, offered over the round menu)
+    await expect(page.locator('#review-round')).toHaveText('Round 2');
     await expect(page.locator('#review-new-round')).toContainText('Round 3');
     await expect(diffOf(page, 'docs/notes.md')).toBeAttached();
     await expect(box(page)).toHaveValue('Half a thought');
