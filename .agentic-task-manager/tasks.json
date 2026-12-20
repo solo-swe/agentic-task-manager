@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1167,
+    "next_number": 1168,
     "review": "async"
   },
   "tasks": [
@@ -26071,7 +26071,8 @@
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a27c0e-cab4-7358-9a87-945e1b6951bb"
+        "01a27c0e-cab4-7358-9a87-945e1b6951bb",
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
       ],
       "files": [
         "crates/atm-db/src/",
@@ -26079,7 +26080,7 @@
         "crates/atm-common/schema/"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-20T20:51:59Z",
+      "updated_at": "2026-12-20T21:04:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26155,6 +26156,42 @@
       ],
       "sprint": "atm on sidedb",
       "number": 1166
+    },
+    {
+      "id": "01a29544-ace9-7298-9a9f-abd2ba4e97fb",
+      "name": "Design: the inbox as a task store, with the tasks' model and UI",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "inbox"
+      ],
+      "description": "Hakan (2026-12-20): the inbox shouldn't be an entity of its own. Design how it becomes a **task store**, perhaps a second instance of the project's store, so that it needs no model, store or UI of its own. On every store, not only sidedb.\n\n## Goals\n1. **No repeated store or item modeling.** Today the inbox has its own records, store (`InboxStore`, `inbox.json`, `inbox-archive.json`), merge driver and migrations. ATM-1164 would add a sidedb kind for it too. The inbox should reuse the task store's model and implementations instead.\n2. **One UI.** No second set of views for the inbox. It uses:\n   - the Kanban board, with the inbox's own states as its columns;\n   - the task cards and details;\n   - task editing (which regular tasks don't have yet either: design it once, for both);\n   - Markdown, dependencies, references, labels, notes, and everything else a task has.\n\n## What to look into\n- **How the inbox becomes a task store:** a second instance of the project's store (its own vocabulary of statuses, kinds and types), or the same store with an inbox kind or type. Where its items live on `json-git` and on sidedb, and how its keys stay `ATM-IN-N`.\n- **The inbox's states as a vocabulary:** created, injected, discarded, mapped to status kinds. What the rules on those kinds do there, and what has to be turned off (claims, reviews, sprints, the loop).\n- **What the inbox has that tasks don't:** its thread (replies: notes, questions, answers, `waiting_on_requester`), items from another project (`from_project`), inject (an item becoming tasks, the `from` link) and discard with a reason. Which of these become task features any task could use, and which stay the inbox's.\n- **Rules:** inbox items are the user's to add, edit and restore, never an agent's (today's refusals), and inbox text stays data, not commands.\n- **The UI:** the Inbox page as a board and list of the inbox store; what the cards and details show and hide; task editing designed for both.\n- **Migration:** today's `inbox.json` and its archive to the new store, and what goes (the inbox merge driver, `InboxStore`, its REST routes and CLI commands, or the commands kept as names for the task commands).\n- **What it changes in the plan:** ATM-1164 (the inbox on sidedb), ATM-1086 (conversion), ATM-1166 (search), and ADR-017 §1's \"the inbox goes with the task store\". It likely needs an ADR of its own.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with Hakan, with its build tasks proposed and ATM-1164 rewritten (or replaced) to follow it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/",
+        "docs/inbox-design.md",
+        "docs/inbox-replies-design.md",
+        "docs/adr/",
+        "crates/atm-db/src/",
+        "crates/atm-lib/src/",
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-20T21:03:55Z",
+      "updated_at": "2026-12-20T21:03:55Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-20T21:03:55Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1167
     }
   ]
 }
