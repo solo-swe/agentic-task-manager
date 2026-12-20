@@ -23433,7 +23433,7 @@
       "description": "[The review page design](docs/review-page-design.md) §8: a rendered page has a fixed width and scrolls sideways rather than reflowing (ATM-983), in the viewer, the diff's rendered view and split view; zoom (ATM-978) in the document bar (−, the level, +; `⌘+`, `⌘−`, `⌘0` while a viewer is open), kept per viewer and view. Where ATM-983 or ATM-978 already built a part, this places it on the new page.\n\n## Tests\nComponent and e2e tests; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "done",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e98ef61f762"
       ],
@@ -23441,9 +23441,9 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T07:22:52Z",
+      "updated_at": "2026-12-20T07:39:26Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -23461,6 +23461,11 @@
         {
           "from": "2026-12-20T06:56:09Z",
           "to": "2026-12-20T07:22:41Z",
+          "on": "user"
+        },
+        {
+          "from": "2026-12-20T07:22:52Z",
+          "to": "2026-12-20T07:39:26Z",
           "on": "user"
         }
       ],
@@ -23485,11 +23490,12 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "waiting_on": "user",
-      "questions": [
-        "Nothing to review (built by ATM-983 and ATM-978), and atm lets only a person mark an async task done without a review. Mark it done yourself: atm task state ATM-1141 done"
-      ],
-      "blocked_at": "2026-12-20T07:22:52Z"
+      "completed_at": "2026-12-20T07:39:26Z",
+      "completed_by": "Hakan Serce",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9c355d3cc3",
@@ -24114,11 +24120,11 @@
       "description": "Today `atm task state X done` refuses a blocked task (\"it is blocked, not in_progress or in_review\"), so a person has to answer the block, start the task and only then finish it (ATM-1141, 2026-12-20). A rule with no real reason (ATM-1020).\n\n## Change\n- A person may move a blocked task to `done` (with `--note`) or `skipped` (with `--reason`) in one step. Its open questions are closed with that note or reason, as an answer would close them.\n- Agents are still refused: an agent's way out of a block is the person's answer.\n- The dashboard's status change follows the same rule.\n\n## Tests\nUnit tests in atm-lib for each case (a person: done, skipped; an agent: refused; the questions closed), and a CLI scenario.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-20T07:35:06Z",
-      "updated_at": "2026-12-20T07:38:54Z",
+      "updated_at": "2026-12-20T07:39:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24147,15 +24153,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T07:38:54Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T07:38:54Z",
           "kind": "review",
           "text": "CR-498: A person finishes a blocked task in one step",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:39:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-498 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T07:39:48Z",
+          "kind": "outcome",
+          "text": "A person finishes a blocked task in one step, an agent waits for the answer (CR-498, approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T07:38:54Z",
+          "to": "2026-12-20T07:39:41Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T07:39:48Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
