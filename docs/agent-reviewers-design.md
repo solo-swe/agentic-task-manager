@@ -53,12 +53,23 @@ makes atm refuse an agent's change to it, at every level.
 - `none`: an agent's approval decides the review, as a person's would, and its task goes on. This is only for work
   the person chose not to look at (it suits `async` and `batch`, where a person still sees the work later).
 
-A sprint level (Hakan's question on levels) is left out of the first build. A sprint holds tasks of every kind, and a
-component says what kind of work a task is. It can be added the way the review mode would get one.
+A sprint level (Hakan's question on levels) is left out of the first build. What it would change, concretely
+(CR-511 c3, c9):
+
+- **With it:** `atm sprint edit 'S' --agent-review approve` lets agents approve every task while it is in sprint S,
+  whatever its component. A task moved into S gets the rule, and one moved out loses it. When S closes, the next
+  sprint starts with its own setting, or none.
+- **Without it:** the same takes the project's setting, which lasts until it is changed back and covers the backlog
+  and later sprints too, or each task's own `atm task edit T --agent-review approve`, one by one.
+
+So a sprint level is worth it for "this sprint is low-risk work, let agents approve it" and nothing else. A component
+already says that of a kind of work (docs, tests), and stays right across sprints. *Proposed: leave it out until a
+sprint like that comes up. It is a field on the sprint and one more step in the precedence (task, component, sprint,
+project).*
 
 ## 4. How it runs
 
-For the user it is that simple (CR-511 c3): they tell an agent "watch the CRs and review", or run
+For the user it is that simple (CR-511 c1): they tell an agent "watch the CRs and review", or run
 `/atm-review-task`, and it does. What this section adds is what makes those words work: today an agent told that has
 nothing to watch, so it would poll `atm review list`; nothing tells it how to review, what to leave alone or when to
 stop; and nothing but its prompt keeps it from approving. Below: the watch, the skill and atm's rule.
@@ -98,7 +109,7 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
 - **Q2.** With `person: required`, should the agent's verdict be required **before** the person's (an agent pass
   first), or only optional help? *Decided (CR-511 c6): optional; a project can make it a step with a review mode
   later.*
-- **Q3.** Should a sprint-level `agent_review` come now? *Proposed: no (§3).*
+- **Q3.** Should a sprint-level `agent_review` come now? *Proposed: no; §3 says what it would change.*
 - **Q4.** Should a loop review others' tasks (`--review`), or only a session the user starts? *Proposed: both: the
   skill first, the loop flag after.*
 
