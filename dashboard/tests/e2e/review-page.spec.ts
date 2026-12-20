@@ -155,6 +155,19 @@ test.describe('the toast (§3.10)', () => {
 // ATM-982: a reply, a resolve or an edit is shown from atm's answer, which carries the chain it changed: the review isn't
 // read again (its round's diff is what made each action wait). The fake's routes don't change, so a read would take
 // the reply away again
+// ATM-1157: a review no one listens to says so beside its decisions, which stay
+test.describe('no one listening (ATM-1157)', () => {
+  test('the review page says no one is listening, and Approve stays', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    fake.data.listener = { kind: 'away', actor: 'claude:a' };
+    await fake.open();
+    const notice = page.locator('#review-listening');
+    await expect(notice).toHaveText('No one is listening');
+    await expect(notice).toHaveAttribute('title', /atm review adopt CR-/);
+    await expect(page.locator('#review-turn')).toBeVisible();
+  });
+});
+
 test.describe('a change shown from atm’s answer (ATM-982)', () => {
   test('a reply shows at once in its chain, the header and what the reader may do follow, nothing read again', async ({
     page,

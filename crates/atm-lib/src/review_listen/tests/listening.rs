@@ -203,19 +203,19 @@ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_t
         (now.running, now.open.clone()),
         (false, vec![ReviewRef("CR-1".to_string())])
     );
-    let first = reminder(&p, &the_agent()).unwrap();
+    let first = reminder(&p, &the_agent());
     assert!(
-        first.starts_with("you aren't watching your reviews (1 open: CR-1)"),
-        "{first}"
+        first.len() == 1 && first[0].starts_with("you aren't watching your reviews (1 open: CR-1)"),
+        "{first:?}"
     );
     assert_eq!(
         reminder(&p, &the_agent()),
-        None,
+        Vec::<String>::new(),
         "not again within ten minutes"
     );
     assert_eq!(
         reminder(&as_actor(p, HAKAN), &Actor::from(HAKAN)),
-        None,
+        Vec::<String>::new(),
         "a person isn't reminded"
     );
 }

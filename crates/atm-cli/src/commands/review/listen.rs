@@ -209,15 +209,19 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
 
 /// `CR-7 is yours now (taken over from claude:1, who still listens: told now)`.
 pub(super) fn adoption_line(adoption: &atm_lib::reviews::Adoption) -> String {
-    use atm_lib::reviews::FormerWorker;
+    use atm_lib::review_listen::ReviewListener;
     let from = match &adoption.from {
-        FormerWorker::NoOne => String::new(),
-        FormerWorker::Away(who) => {
+        ReviewListener::NoOne => String::new(),
+        ReviewListener::Away(who) => {
             format!(" (taken over from {who}, told when it next runs atm)")
         }
-        FormerWorker::Listening(who) => {
+        ReviewListener::Watching(who) => {
             format!(" (taken over from {who}, who still listens: told now)")
         }
+        ReviewListener::Elsewhere(who) => {
+            format!(" (taken over from {who}, not known here: told once the review reaches it)")
+        }
+        ReviewListener::Person(who) => format!(" (taken over from {who})"),
     };
     format!("{} is yours now{from}", adoption.review)
 }

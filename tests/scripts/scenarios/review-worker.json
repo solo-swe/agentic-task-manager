@@ -46,7 +46,7 @@
         [
           "sh",
           "-c",
-          "printf 'the columns\\n' > a.txt && ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+          "printf 'the columns\\n' > a.txt && ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
         ]
       ]
     },
@@ -54,6 +54,54 @@
     "env": { "ATM_AGENT": "Hakan" },
     "expect": {
       "stdoutIncludes": ["CR-1 is yours now (taken over from claude:aaaa1111, told when it next runs atm)"]
+    }
+  },
+  {
+    "name": "no one listening (ATM-1157): atm status names the open review whose agent's watch doesn't run",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ]
+      ]
+    },
+    "args": ["status"],
+    "env": { "ATM_AGENT": "Hakan" },
+    "expect": {
+      "stdoutIncludes": ["1 open review has no one listening: CR-1 (atm review adopt CR-1)"]
+    }
+  },
+  {
+    "name": "no one listening (ATM-1157): another agent hears of it on stderr, with the command that takes it",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ]
+      ]
+    },
+    "args": ["task", "list"],
+    "env": { "ATM_AGENT": "claude:bbbb2222" },
+    "expect": {
+      "stderrIncludes": ["atm: CR-1 has no one listening: `atm review adopt CR-1` if its task is yours to take"]
     }
   },
   {

@@ -253,7 +253,7 @@
         },
         "claim": null,
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       }
     },
     "env": {
@@ -511,7 +511,7 @@
           "lease_expires_at": "2026-05-01T12:00:00Z"
         },
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       },
       "files": {
         ".agentic-task-manager/tasks.json": {

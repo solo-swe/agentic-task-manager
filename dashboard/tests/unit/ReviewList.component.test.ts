@@ -135,6 +135,20 @@ describe('ReviewList', () => {
     expect(container.querySelector('.review-poke')).toBeNull();
   });
 
+  // ATM-1157: a review no one listens to is marked; one whose agent listens, or isn't known here, isn't
+  it('marks the reviews no one listens to', () => {
+    const { container } = show([
+      entry(3, 'waiting', {}, { listener: { kind: 'away', actor: 'claude:a' } }),
+      entry(2, 'waiting', {}, { listener: { kind: 'watching', actor: 'claude:a' } }),
+      entry(1, 'waiting', {}, { listener: { kind: 'elsewhere', actor: 'claude:b' } }),
+    ]);
+    const marked = [...container.querySelectorAll('.review-unheard')].map((m) =>
+      m.closest('.review-row')?.getAttribute('data-review'),
+    );
+    expect(marked).toEqual(['CR-3']);
+    expect(container.querySelector('.review-unheard')).toHaveTextContent('No one listening');
+  });
+
   // ATM-575: on the overview's list of every project's reviews, each row says its project, and its link is its own
   it('a row of another project’s list says its project, and its link and opening carry the row', async () => {
     const theirs = { ...entry(1, 'waiting'), project: { id: 'p2', name: 'CompMD' } };

@@ -134,6 +134,8 @@ pub struct ListedReview {
     pub waiting_since: Option<atm_common::Instant>,
     /// Decided, approved or closed (ATM-714): atm's rule, which the list's groups read instead of their own copy.
     pub ended: bool,
+    /// Who answers it and whether they listen, as this machine knows (ATM-1157); none for a live or ended review.
+    pub listener: Option<crate::review_listen::ReviewListener>,
 }
 
 /// The reviews list a page shows.
@@ -190,6 +192,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
             waiting: waiting_for(&review, &me),
             waiting_since: review.rounds.last().map(|r| r.at),
             ended: review.header.status.ended(),
+            listener: crate::review_listen::open_listener(project, &review.header),
             review: review.header,
         });
     }

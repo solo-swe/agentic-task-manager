@@ -32,6 +32,7 @@ mod cursor;
 mod event;
 mod inbox;
 mod lease;
+mod listener;
 mod wait;
 mod watch;
 mod work;
@@ -43,6 +44,7 @@ use cursor::{
 pub use event::*;
 pub use inbox::*;
 pub use lease::*;
+pub use listener::*;
 pub use wait::*;
 pub use watch::*;
 use work::{Ownership, about_my_work, decision_about_my_work, keyed_now, work_of};

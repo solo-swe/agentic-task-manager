@@ -406,6 +406,10 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             // other registered projects' about what this one left there
             let questions = atm_lib::inbox::questions_waiting(project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
+            // The open reviews no one listens to (ATM-1157); reviews that can't be read name none
+            let unlistened = atm_lib::review_listen::unlistened(project)
+                .map(|found| atm_lib::review_listen::references(&found))
+                .unwrap_or_default();
             if ctx.json {
                 let output = StatusOutput {
                     report: &status.report,
@@ -420,6 +424,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                             questions: *questions,
                         })
                         .collect(),
+                    unlistened_reviews: &unlistened,
                 };
                 print_json(&output);
                 return Ok(());
@@ -446,6 +451,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 say!(labels, "{line}");
             }
             for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+                say!(labels, "{line}");
+            }
+            if let Some(line) = glance::unlistened_line(&unlistened) {
                 say!(labels, "{line}");
             }
             if let Some(warning) = shared {
@@ -588,6 +596,8 @@ struct StatusOutput<'a> {
     inbox_open: usize,
     inbox_questions: usize,
     inbox_asked_elsewhere: Vec<QuestionsElsewhere<'a>>,
+    /// The open reviews no one listens to (ATM-1157), by number.
+    unlistened_reviews: &'a [atm_common::review::ReviewRef],
 }
 
 /// Another registered project's questions about what this one left there (ATM-810).

@@ -101,6 +101,8 @@ pub struct ReviewPage {
     pub view: ReviewView,
     pub needs_you: bool,
     pub you: Actor,
+    /// Who answers it and whether they listen, as this machine knows (ATM-1157); none for a live or ended review.
+    pub listener: Option<crate::review_listen::ReviewListener>,
     /// What the reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2), by action: the
     /// machine's answer, so the page shows a button for what the server allows and never repeats the rules.
     pub can: BTreeMap<&'static str, ActionPermission>,
@@ -349,6 +351,7 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
     .collect();
     Ok(ReviewPage {
         needs_you: false,
+        listener: None,
         review: review.header,
         summary: review.summary,
         branch: project.store().branch(),
@@ -441,6 +444,7 @@ pub fn review_page(
     let can = permissions(project, &review.header.reference, &me, &drafts)?;
     Ok(ReviewPage {
         needs_you: needs(&review.header, &me),
+        listener: crate::review_listen::open_listener(project, &review.header),
         review: review.header,
         summary: review.summary,
         branch,

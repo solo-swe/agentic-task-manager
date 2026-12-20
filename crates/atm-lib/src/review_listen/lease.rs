@@ -59,6 +59,9 @@ pub struct WatchState {
     /// Of those, the ones changed since its last watch stopped: a comment or a decision it hasn't been told. None
     /// before its first watch (that one starts from then).
     pub since_last_watch: Vec<ReviewRef>,
+    /// Others' open reviews no one listens to that the agent may take over (ATM-1157, `atm review adopt`): their
+    /// tasks held by no other agent's claim. By number, whether or not its own watch runs.
+    pub orphaned: Vec<ReviewRef>,
 }
 
 /// Whether `who` listens on `project` now: a watch of theirs holds its lease (ATM-642, ATM-1156). Known on this machine
@@ -105,9 +108,14 @@ pub(super) fn open_and_changed(
 /// The reviews or the tasks can't be read.
 pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let key = watch_key(project, me);
+    let orphaned = crate::reviews::orphaned(project, me)?
+        .into_iter()
+        .map(|h| h.reference)
+        .collect();
     if watches(project).any_lease_holds(&key, Instant::real_now()) {
         return Ok(WatchState {
             running: true,
+            orphaned,
             ..WatchState::default()
         });
     }
@@ -132,7 +140,37 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         running: false,
         open,
         since_last_watch,
+        orphaned,
     })
+}
+
+/// The line naming `orphaned` reviews to an agent (ATM-1157, Q4: to any agent in the project, so a new session hears
+/// of its predecessor's on its first command): those not `named` before, each once. The line and the reviews it names;
+/// none when nothing new is orphaned.
+pub(super) fn orphan_line_for(
+    orphaned: &[ReviewRef],
+    named: &[ReviewRef],
+) -> Option<(String, Vec<ReviewRef>)> {
+    let new: Vec<ReviewRef> = orphaned
+        .iter()
+        .filter(|r| !named.contains(r))
+        .cloned()
+        .collect();
+    let line = match new.as_slice() {
+        [] => return None,
+        [one] => format!(
+            "{one} has no one listening: `atm review adopt {one}` if its task is yours to take"
+        ),
+        many => format!(
+            "{} have no one listening: `atm review adopt <review>` for one whose task is yours to take, or `atm \
+             review adopt --orphaned` for all of them",
+            many.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    Some((line, new))
 }
 
 /// The reminder for `state` at `now`, after the one `last`: none while a watch runs or nothing of the agent's is
@@ -184,19 +222,39 @@ pub(super) fn reminder_for(
     ))
 }
 
-/// What atm says on stderr when agent `me` runs a command with no watch of its reviews running and one of them open
-/// (ATM-642), at most every ten minutes unless one changed; none otherwise. Never in the way of the command: a state
-/// that can't be read says nothing.
+/// What atm says on stderr when agent `me` runs a command: with no watch of its reviews running and one of them open
+/// (ATM-642), at most every ten minutes unless one changed; and others' open reviews no one listens to that it may
+/// take, each once (ATM-1157). No line otherwise. Never in the way of the command: a state that can't be read says
+/// nothing.
 #[must_use]
-pub fn reminder(project: &Project, me: &Actor) -> Option<String> {
+pub fn reminder(project: &Project, me: &Actor) -> Vec<String> {
     if !me.is_agent() {
-        return None;
+        return Vec::new();
     }
-    let state = watch_state(project, me).ok()?;
+    let Ok(state) = watch_state(project, me) else {
+        return Vec::new();
+    };
     let key = watch_key(project, me);
     let last = watches(project).reminder(&key);
     let now = Instant::real_now();
-    let line = reminder_for(&state, last.as_ref(), now)?;
-    watches(project).keep_reminder(&key, &WatchReminder::new(now, state.since_last_watch));
-    Some(line)
+    let mut lines = Vec::new();
+    let mut kept = last.clone();
+    if let Some(line) = reminder_for(&state, last.as_ref(), now) {
+        lines.push(line);
+        let mut next = WatchReminder::new(now, state.since_last_watch.clone());
+        next.orphans_named = last
+            .as_ref()
+            .map(|l| l.orphans_named.clone())
+            .unwrap_or_default();
+        kept = Some(next);
+    }
+    let named = last.as_ref().map_or(&[][..], |l| &l.orphans_named[..]);
+    if let Some((line, new)) = orphan_line_for(&state.orphaned, named) {
+        lines.push(line);
+        kept.get_or_insert_default().orphans_named.extend(new);
+    }
+    if let Some(kept) = kept.filter(|k| Some(k) != last.as_ref()) {
+        watches(project).keep_reminder(&key, &kept);
+    }
+    lines
 }

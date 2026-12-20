@@ -2223,6 +2223,13 @@ rounds. New command: `atm review adopt CR-7 | --orphaned`, reading no path or UR
   as before); a take written without `taken_at` reads as taken when the review last changed.
 - **Tests:** `atm-review` (`rules/tests/rounds.rs`, `files/tests.rs`, `store_contract.rs`), `atm-lib`
   (`reviews/adoption/tests.rs`, `reviews/commands/tests/taking.rs`), and `tests/scripts/scenarios/review-worker.json`.
+- **No one listening (ATM-1157):** the reviews list and page gain `listener` (`{kind, actor}`: watching, away,
+  elsewhere, person, no one), `atm status --json` `unlistened`, `atm project status --json` `unlistened_reviews`,
+  `atm loop next --json` `watch.orphaned`. Read from this machine's watch leases and cursors in the state folder,
+  never from the review files: a review can't claim to be listened to. The dashboard only shows it (it changes no
+  control; Approve stays). The stderr line names others' reviews to any agent, once per review, saying to adopt one
+  only if its task is the agent's to take; it runs nothing. Tests: `review_listen/tests/listener.rs`,
+  `listening.test.ts`, the list's and header's component tests, `review-page.spec.ts`.
 
 **Release 0.51.0 (the sprint Fast Releases, released by ATM-1103).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:

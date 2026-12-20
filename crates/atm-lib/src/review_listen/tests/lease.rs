@@ -130,6 +130,7 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
         running,
         open: refs(open),
         since_last_watch: refs(changed),
+        orphaned: Vec::new(),
     };
     let at = |at: Instant, changed: &[&str]| {
         atm_common::review_watch::WatchReminder::new(at, refs(changed))

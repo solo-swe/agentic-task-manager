@@ -4,6 +4,7 @@
   import { formatAgoOrDate } from '../format';
   import { readStored, writeStored } from '../prefs';
   import Icon from '../ui/Icon.svelte';
+  import { listeningNotice } from './listening';
   import { groupReviews, waitedFor } from './page';
   import { offerReviewSearch } from './search.svelte';
   import {
@@ -230,6 +231,7 @@
 
 {#snippet row(entry: ReviewEntry, waited: boolean)}
   {@const r = entry.review}
+  {@const notice = listeningNotice(entry.listener, r.reference)}
   <li class="review-row" class:needs-you={entry.needs_you || entry.waiting === 'answered'} data-review={r.reference}>
     <a class="review-link" href={href(r.reference, entry)} onclick={(e) => open(e, entry)}>
       <span class="review-ref">{r.reference}</span>
@@ -241,6 +243,7 @@
         class="review-needs answered"
         title="Someone wrote in it after you last did">New reply</span
       >{/if}
+    {#if notice?.kind === 'unheard'}<span class="review-unheard" title={notice.title}>No one listening</span>{/if}
     {#if waited && entry.waiting_since}<span class="review-waited" title="Waiting since {entry.waiting_since}"
         >Waited {waitedFor(entry.waiting_since, Date.now())}</span
       >{/if}
@@ -528,6 +531,12 @@
   }
   .review-waited {
     color: var(--purple);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+  /* No one listening (ATM-1157): nothing acts on it until an agent takes it over */
+  .review-unheard {
+    color: var(--orange);
     font-size: var(--text-xs);
     font-weight: 600;
   }

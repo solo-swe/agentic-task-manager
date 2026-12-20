@@ -66,6 +66,11 @@ export interface ReviewHeader {
   baseline?: string | null;
 }
 
+/** Who answers an open review (its worker, else its author) and whether they listen, as atm's machine knows
+ * (ATM-1157): their watch runs, an agent known there whose watch doesn't, one never seen there (on another clone,
+ * perhaps), a person, or no one */
+export type ReviewListener = { kind: 'watching' | 'away' | 'elsewhere' | 'person'; actor: string } | { kind: 'no_one' };
+
 /** One review on the reviews page (`GET …/reviews`) */
 export interface ReviewEntry {
   review: ReviewHeader;
@@ -80,6 +85,9 @@ export interface ReviewEntry {
   waiting_since?: string | null;
   /** Decided: approved or closed, as atm says it (ATM-714) */
   ended: boolean;
+  /** Who answers it, and whether they listen (ATM-1157); none for a live or ended review. Optional, for an older
+   * atm's lists */
+  listener?: ReviewListener | null;
   /** The project it is in, on a list of several projects' reviews (ATM-575, the overview's Reviews); the page's own */
   project?: { id: string; name: string };
 }
@@ -226,6 +234,9 @@ export interface ReviewPageData {
   view: { round: number; against: number | null; now?: boolean; files: ViewFile[] };
   needs_you: boolean;
   you: string;
+  /** Who answers it, and whether they listen (ATM-1157); none for a live or ended review. Optional, for an older
+   * atm's pages */
+  listener?: ReviewListener | null;
   /** What this reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2): the server's state
    * machine answering for each action, so the page shows a button for what it allows and never repeats the rules
    * (ATM-723: the page has no rule of its own) */

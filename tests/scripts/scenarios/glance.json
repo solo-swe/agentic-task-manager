@@ -54,7 +54,8 @@
         "project": { "done": 0, "tasks": 1, "skipped": 0 },
         "in_progress": [],
         "in_review": [],
-        "blocked": []
+        "blocked": [],
+        "unlistened": []
       }
     }
   }

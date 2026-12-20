@@ -152,9 +152,12 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "view",
             "needs_you",
             "you",
+            "listener",
             "can"
         ]
     );
+    // Its author never ran atm here: whether it listens isn't known here (ATM-1157)
+    assert_eq!(page["listener"]["kind"], json!("elsewhere"));
     assert_eq!(keys(&page["view"]), ["round", "against", "files", "now"]);
     assert_eq!(
         keys(&page["view"]["files"][0]),

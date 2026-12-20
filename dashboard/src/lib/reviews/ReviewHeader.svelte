@@ -4,6 +4,7 @@
   import { park, unpark } from '../tab-parked';
   import Icon from '../ui/Icon.svelte';
   import { focusOnShow } from './focus';
+  import { listeningNotice } from './listening';
   import { turnOf } from './page';
   import { DECISIONS, type ReviewPageData } from './types';
   import './review-buttons.css';
@@ -108,6 +109,8 @@
 
   /** Whose turn it is, in words: it changes no control (§1) */
   const turn = $derived(turnOf(page));
+  /** No one listening, or not known here (ATM-1157): said beside the actions; it changes no control */
+  const notice = $derived(listeningNotice(page.listener, review.reference));
   /** Poke the agent (§4): on every open review the reader may act on and doesn't author, whoever's turn it is */
   const pokeable = $derived(actionable && !!onpoke && review.author !== page.you);
   /** The rare decisions, under More: each one atm allows this reader */
@@ -226,6 +229,13 @@
         id="review-following"
         title="The working copy as it is being made, against its baseline; a comment follows its line"
         >Following the working copy</span
+      >{/if}
+    {#if notice}<span
+        class="review-listening"
+        class:unheard={notice.kind === 'unheard'}
+        id="review-listening"
+        data-listening={notice.kind}
+        title={notice.title}>{notice.text}</span
       >{/if}
     {@render info?.()}
     {@render updates?.()}
@@ -688,6 +698,19 @@
     font-size: var(--text-xs);
     color: var(--text-muted);
     white-space: nowrap;
+  }
+  /* No one listening (ATM-1157): nothing acts on the review until an agent takes it over */
+  .review-listening {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .review-listening.unheard {
+    padding: var(--space-1) var(--space-5);
+    border-radius: var(--radius-pill);
+    font-weight: 600;
+    color: var(--orange);
+    border: 1px solid color-mix(in srgb, var(--orange) 50%, transparent);
   }
   /* The drafts a decision sends (ATM-612): counted on the button, said in its box */
   .review-pending {

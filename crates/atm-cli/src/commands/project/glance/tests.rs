@@ -72,6 +72,26 @@ fn its_json_is_the_glance() {
     assert_eq!(
         printed_json(),
         json!({"sprint": null, "project": {"done": 0, "tasks": 1, "skipped": 0},
-            "in_progress": [{"id": "T-1", "name": "Working", "by": "ana"}], "in_review": [], "blocked": []})
+            "in_progress": [{"id": "T-1", "name": "Working", "by": "ana"}], "in_review": [], "blocked": [],
+            "unlistened": []})
+    );
+}
+
+/// ATM-1157: the open reviews no one listens to, one or many, with the command that takes them; none, no line
+#[test]
+fn the_unlistened_reviews_line_names_them_and_how_to_take_them() {
+    use atm_common::review::ReviewRef;
+    let refs =
+        |list: &[&str]| -> Vec<ReviewRef> { list.iter().map(|r| ReviewRef((*r).into())).collect() };
+    assert_eq!(super::unlistened_line(&[]), None);
+    assert_eq!(
+        super::unlistened_line(&refs(&["CR-4"])).as_deref(),
+        Some("1 open review has no one listening: CR-4 (atm review adopt CR-4)")
+    );
+    assert_eq!(
+        super::unlistened_line(&refs(&["CR-4", "CR-9"])).as_deref(),
+        Some(
+            "2 open reviews have no one listening: CR-4, CR-9 (atm review adopt <review>, or --orphaned)"
+        )
     );
 }

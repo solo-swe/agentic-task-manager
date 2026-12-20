@@ -12,42 +12,19 @@ use super::{
     Actor, Error, Project, Result, ReviewFilter, ReviewHeader, ReviewRef, Status, key_of_id,
     names_task, store,
 };
+use crate::review_listen::{ReviewListener, answerable, listener, unlistened};
 
-/// Whom a review was taken from, as the taker is told.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", content = "actor", rename_all = "snake_case")]
-pub enum FormerWorker {
-    /// No one answered it: no author was known.
-    NoOne,
-    /// Its worker or author, with no watch running: told at its next command.
-    Away(Actor),
-    /// Its worker or author, whose watch runs: told at once.
-    Listening(Actor),
-}
-
-/// A review taken over, and whom from.
+/// A review taken over, and whom from: who answered it, as this machine knew whether they listened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Adoption {
     pub review: ReviewRef,
-    pub from: FormerWorker,
-}
-
-/// Whether `header`'s review is open to answer: neither ended nor live (a live review follows the working copy it was
-/// opened on).
-fn answerable(header: &ReviewHeader) -> bool {
-    !header.status.ended() && header.status != Status::Live
+    pub from: ReviewListener,
 }
 
 /// `by` takes `header`'s review over, now.
 fn take(project: &mut Project, header: &ReviewHeader, by: &Actor) -> Result<Adoption> {
     let take = header.taken_by(by, project.now());
-    let from = match &take.from {
-        None => FormerWorker::NoOne,
-        Some(former) if crate::review_listen::listens(project, former) => {
-            FormerWorker::Listening(former.clone())
-        }
-        Some(former) => FormerWorker::Away(former.clone()),
-    };
+    let from = listener(project, header);
     store(project)?.take_over(&header.id, &take)?;
     if let Some(former) = &take.from {
         crate::review_listen::carry_cursor(project, header, former, by)?;
@@ -119,36 +96,40 @@ pub fn adopt(project: &mut Project, reference: &ReviewRef) -> Result<Adoption> {
     take(project, &header, &by)
 }
 
-/// `atm review adopt --orphaned` (ATM-1156): every open review no one listens to (its worker's or author's watch isn't
-/// running, or it has none) whose tasks no one else holds a claim on, taken over by whoever runs it. The reviews
-/// taken, by number; none is no error.
+/// The open reviews no one listens to ([`unlistened`]) that `by` may take: not its own already, and none of whose
+/// tasks another agent's live claim holds. By number.
+///
+/// # Errors
+/// The reviews can't be read.
+pub fn orphaned(project: &Project, by: &Actor) -> Result<Vec<ReviewHeader>> {
+    let now = project.now();
+    let claims = crate::query::list_claims(project);
+    Ok(unlistened(project)?
+        .into_iter()
+        .map(|(h, _)| h)
+        .filter(|h| h.answerer() != Some(by))
+        .filter(|h| {
+            !h.tasks.iter().any(|key| {
+                project.resolve_task(&key.to_string()).is_ok_and(|id| {
+                    claims.iter().any(|c| {
+                        c.task() == Some(&id) && c.holder(now).is_some_and(|holder| holder != by)
+                    })
+                })
+            })
+        })
+        .collect())
+}
+
+/// `atm review adopt --orphaned` (ATM-1156): every open review no one listens to whose tasks no one else holds
+/// ([`orphaned`]), taken over by whoever runs it. A review of an agent this machine doesn't know (on another clone,
+/// perhaps) is left alone, and so is a person's. The reviews taken, by number; none is no error.
 ///
 /// # Errors
 /// A store error.
 pub fn adopt_orphaned(project: &mut Project) -> Result<Vec<Adoption>> {
     let by = project.review_actor();
-    let now = project.now();
-    let claims = crate::query::list_claims(project);
-    let mut orphaned: Vec<ReviewHeader> = store(project)?
-        .list_reviews(&ReviewFilter::default())?
-        .into_iter()
-        .filter(|h| answerable(h) && h.answerer() != Some(&by))
-        .filter(|h| {
-            h.answerer()
-                .is_none_or(|a| !crate::review_listen::listens(project, a))
-        })
-        .collect();
-    orphaned.retain(|h| {
-        !h.tasks.iter().any(|key| {
-            project.resolve_task(&key.to_string()).is_ok_and(|id| {
-                claims.iter().any(|c| {
-                    c.task() == Some(&id) && c.holder(now).is_some_and(|holder| *holder != by)
-                })
-            })
-        })
-    });
-    orphaned.sort_by_key(|h| h.number);
-    orphaned.iter().map(|h| take(project, h, &by)).collect()
+    let found = orphaned(project, &by)?;
+    found.iter().map(|h| take(project, h, &by)).collect()
 }
 
 #[cfg(test)]

@@ -68,6 +68,8 @@ pub struct Glance {
     pub in_progress: Vec<WorkInProgress>,
     pub in_review: Vec<ReviewWait>,
     pub blocked: Vec<BlockWait>,
+    /// The open reviews no one listens to (ATM-1157), by number: nothing acts on them until someone takes them over.
+    pub unlistened: Vec<ReviewRef>,
 }
 
 /// `tasks`' progress: done, not skipped, skipped.
@@ -151,6 +153,10 @@ pub fn glance(project: &Project) -> Result<Glance> {
         in_progress: report.in_progress,
         in_review,
         blocked,
+        // Reviews that can't be read here name none: the glance is about the tasks first
+        unlistened: crate::review_listen::unlistened(project)
+            .map(|found| crate::review_listen::references(&found))
+            .unwrap_or_default(),
     })
 }
 

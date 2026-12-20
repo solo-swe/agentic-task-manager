@@ -32,7 +32,7 @@ fn a_project_with_no_sprint_and_no_task_shows_none_of_each() {
     assert_eq!(
         shown(&p),
         json!({"sprint": null, "project": {"done": 0, "tasks": 0, "skipped": 0},
-            "in_progress": [], "in_review": [], "blocked": []})
+            "in_progress": [], "in_review": [], "blocked": [], "unlistened": []})
     );
 }
 

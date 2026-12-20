@@ -1,6 +1,6 @@
 //! `atm status` (ATM-1145): where the project stands, short. atm-lib's glance, as text or `--json`.
 
-use atm_common::review::Actor;
+use atm_common::review::{Actor, ReviewRef};
 use atm_common::{BlockedOn, Result, TaskId};
 use atm_lib::status::{Glance, Progress, glance as glance_of};
 
@@ -38,6 +38,26 @@ fn waits_on(reviewers: &[Actor], author: Option<&Actor>) -> String {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", "),
+    }
+}
+
+/// `2 open reviews have no one listening: CR-415, CR-413` (ATM-1157), with the command that takes one; none without
+/// any.
+#[must_use]
+pub fn unlistened_line(reviews: &[ReviewRef]) -> Option<String> {
+    let listed = reviews
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    match reviews.len() {
+        0 => None,
+        1 => Some(format!(
+            "1 open review has no one listening: {listed} (atm review adopt {listed})"
+        )),
+        n => Some(format!(
+            "{n} open reviews have no one listening: {listed} (atm review adopt <review>, or --orphaned)"
+        )),
     }
 }
 
@@ -136,6 +156,10 @@ pub fn glance_lines(at: &Glance) -> Vec<String> {
             })
             .collect(),
     ));
+    if let Some(line) = unlistened_line(&at.unlistened) {
+        lines.push(String::new());
+        lines.push(line);
+    }
     lines
 }
 

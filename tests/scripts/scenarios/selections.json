@@ -19,7 +19,7 @@
         "task": { "id": "T-3", "status": "todo", "sprint": "A", "priority": "P3" },
         "claim": null,
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       }
     }
   },
@@ -58,7 +58,7 @@
         "task": { "id": "T-2", "status": "todo", "sprint": "B" },
         "claim": null,
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       }
     }
   },
@@ -91,7 +91,7 @@
         "task": { "id": "T-3", "status": "todo" },
         "claim": null,
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       }
     }
   },
@@ -122,7 +122,7 @@
         "task": { "id": "T-3", "status": "todo", "sprint": "B" },
         "claim": null,
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       }
     }
   },
@@ -145,7 +145,7 @@
         "task": { "id": "T-2", "status": "todo" },
         "claim": null,
         "reason": null,
-        "watch": { "running": false, "open": [], "since_last_watch": [] }
+        "watch": { "running": false, "open": [], "since_last_watch": [], "orphaned": [] }
       }
     }
   },

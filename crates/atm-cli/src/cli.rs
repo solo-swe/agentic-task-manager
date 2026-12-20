@@ -416,7 +416,7 @@ fn remind_to_watch(folder: &mut commands::WorkingFolder) {
     let Ok((me, project)) = found else {
         return;
     };
-    if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
+    for line in atm_lib::review_listen::reminder(project, &me) {
         esay!(project, "atm: {line}");
     }
     // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went to a

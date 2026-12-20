@@ -47,6 +47,20 @@ describe('ReviewHeader: the title row', () => {
     expect(document.getElementById('review-turn')).not.toHaveClass('yours');
   });
 
+  // ATM-1157: beside the actions, no one listening or not known here; nothing while its agent listens; Approve stays
+  it('says when no one listens, or it isn’t known here, and Approve stays', async () => {
+    const { rerender } = show(pageData({ listener: { kind: 'away', actor: 'claude:a' } }));
+    const notice = () => document.getElementById('review-listening');
+    expect(notice()).toHaveTextContent('No one is listening');
+    expect(notice()).toHaveAttribute('data-listening', 'unheard');
+    expect(notice()?.title).toContain('atm review adopt CR-7');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    await rerender({ page: pageData({ listener: { kind: 'elsewhere', actor: 'claude:a' } }) });
+    expect(notice()).toHaveTextContent('Listening: not known here');
+    await rerender({ page: pageData({ listener: { kind: 'watching', actor: 'claude:a' } }) });
+    expect(notice()).toBeNull();
+  });
+
   it('a review of no task names its project; with no project, the reference and title alone', async () => {
     const none = pageData();
     none.review = { ...none.review, tasks: [] };

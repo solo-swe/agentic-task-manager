@@ -115,6 +115,13 @@
   over by …` on its watch or inbox), at once if its watch runs; a note on each task keeps who took it from whom.
   `atm review show CR-7` names who answers it now. A live review is never taken over; an ended one has nothing left
   to answer.
+- **No one listening** (ATM-1157): an open review is listened to while its worker's (else its author's) watch runs.
+  One whose agent's watch doesn't, or that no one answers, is said everywhere: `atm status` and `atm project status`
+  (`2 open reviews have no one listening: CR-415, CR-413`), `atm loop next --json`'s `watch.orphaned` (those you may
+  take: their tasks held by no other agent), the dashboard, and a line on stderr to **any** agent, once per review:
+  `CR-415 has no one listening: atm review adopt CR-415 if its task is yours to take`. If its task is yours to take
+  (in your selection, or you were asked to), adopt it, then answer what your watch tells you. Known on this machine
+  only: an agent atm has never seen here (on another clone) isn't said to be away.
 - **A poke** (`kind: "poke"` on the watch's line; every other comment is `kind: "comment"`): a person nudging you
   about the review as a whole, with a message or none. Answer it by looking at where the review stands, and replying to
   the poke (`atm review reply CR-7 <its comment> --body '…'`) with what you did or what you are waiting for: the open

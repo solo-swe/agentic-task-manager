@@ -13,9 +13,9 @@ use super::super::test_support::{
     project_at, review, tasks,
 };
 use super::super::{Anchor, close, create, create_live, store};
-use super::{Adoption, FormerWorker, adopt, adopt_orphaned};
+use super::{Adoption, adopt, adopt_orphaned};
 use crate::project::Project;
-use crate::review_listen::{ReviewEvent, inbox};
+use crate::review_listen::{ReviewEvent, ReviewListener, inbox};
 use crate::reviews::{Actor, ReviewRef, Status};
 use crate::runtime::MemoryRuntime;
 
@@ -33,6 +33,8 @@ fn opened_with(claims: &serde_json::Value) -> Project {
     let list = tasks(&[in_progress("T-1"), in_progress("T-2"), theirs]);
     let mut p = project_at(&list, claims, AGENT, MemoryRuntime::default().at_iso(NOW));
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    // As after each of its commands, the agent's inbox read: it is known here
+    assert_eq!(told(&p, AGENT), Vec::new());
     p
 }
 
@@ -69,7 +71,7 @@ fn a_person_adopts_a_review_from_an_agent_away_and_its_task_notes_it() {
         adopted,
         Adoption {
             review: cr(1),
-            from: FormerWorker::Away(Actor::from(AGENT)),
+            from: ReviewListener::Away(Actor::from(AGENT)),
         }
     );
     let take = review(&hakan, "CR-1").header.worker.expect("taken");
@@ -96,7 +98,7 @@ fn adopting_from_a_worker_that_listens_is_allowed_said_and_told() {
     listening(&agent, AGENT);
     let mut next = as_actor(agent, NEXT);
     let adopted = adopt(&mut next, &cr(1)).unwrap();
-    assert_eq!(adopted.from, FormerWorker::Listening(Actor::from(AGENT)));
+    assert_eq!(adopted.from, ReviewListener::Watching(Actor::from(AGENT)));
     let events = told(&next, AGENT);
     assert_eq!(
         events.iter().map(ReviewEvent::line).collect::<Vec<_>>(),

@@ -197,6 +197,9 @@ fn the_reviews_list_is_served_in_its_order() {
             waiting: Some(WaitReason::Review),
             waiting_since: None,
             ended: false,
+            listener: Some(crate::review_listen::ReviewListener::Away(
+                "claude:1".into(),
+            )),
         }],
         unreadable: Vec::new(),
         you: "Bo".into(),
@@ -214,8 +217,13 @@ fn the_reviews_list_is_served_in_its_order() {
             "needs_you",
             "waiting",
             "waiting_since",
-            "ended"
+            "ended",
+            "listener"
         ]
+    );
+    assert_eq!(
+        served["reviews"][0]["listener"],
+        json!({"kind": "away", "actor": "claude:1"})
     );
 }
 
