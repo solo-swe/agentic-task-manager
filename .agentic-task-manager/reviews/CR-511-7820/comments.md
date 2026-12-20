@@ -59,7 +59,7 @@
 > - **Q4.** Should a loop review others' tasks (`--review`), or only a session the user starts? *Proposed: both: the
 >   skill first, the loop flag after.*
 
-- [ ] **Hakan Serce** · 2026-12-20T10:36:20Z · c14
+- [x] **Hakan Serce** · 2026-12-20T10:36:20Z · c14
   clarify this one, are you saying the (developer) loop should do reviews for others? Or are you saying when I tell an agent to watch for CRs and review, they should review only assigned to me or others?
   - **claude:04883633** · 2026-12-20T10:36:53Z · c15
     Q4 was the first one: should the developer loop (`/atm-loop-tasks`) also review other agents' tasks between its own, with a `--review` flag, or should reviewing only be a reviewer agent you start on purpose. Round 6 rewrites Q4 to say that.
