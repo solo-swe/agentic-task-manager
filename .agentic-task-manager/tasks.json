@@ -24380,16 +24380,16 @@
       "description": "Each tab in the sidebar shows a pin button when hovered (and on keyboard focus), as the frozen toggle shows today. Clicking it does what the tab menu's **Pin** / **Unpin** item does (`lib/tab-actions.ts`, `lib/context-menus.ts`): an open tab is pinned, a pinned one unpinned. Its icon and tooltip say which.\n\n## Change\n- The button in `shell/Sidebar.svelte`, beside the frozen toggle, calling the same action as the menu item.\n- An accessible name (\"Pin tab\" / \"Unpin tab\"), reachable by keyboard.\n\n## Tests\nA component test (hover shows it, a click pins and unpins), and an e2e spec in the sidebar's specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/Sidebar.svelte",
         "dashboard/src/lib/tab-actions.ts"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:26:29Z",
+      "updated_at": "2026-12-20T08:26:48Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -24418,7 +24418,6 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:24:31Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T08:24:31Z",
@@ -24431,9 +24430,27 @@
           "kind": "note",
           "text": "Approved: in CR-502 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T08:26:48Z",
+          "kind": "outcome",
+          "text": "Each Pinned and Open tab in the sidebar has a pin button on hover that pins or unpins it, as its menu does (CR-502 approved).",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-20T08:26:29Z"
+      "reviews": [
+        {
+          "from": "2026-12-20T08:24:31Z",
+          "to": "2026-12-20T08:26:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T08:26:48Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29284-c566-775c-95bd-22ec5b05bfb1",
