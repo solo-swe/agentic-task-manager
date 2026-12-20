@@ -25264,7 +25264,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-20T10:02:13Z",
-      "updated_at": "2026-12-20T12:11:41Z",
+      "updated_at": "2026-12-20T18:17:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25302,7 +25302,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "2cac4f1a03d3fa0229ee0d37b3af0df4b3b06be7",
+      "commit": "b43bb965a46408269dc2fe5709b58839e4bb5de2",
       "code_reviews": [
         {
           "id": "01a2935d-67d3-7764-8a89-439dfd1b296f",

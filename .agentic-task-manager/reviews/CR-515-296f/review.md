@@ -7,7 +7,7 @@ tasks = ["ATM-1160"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T12:11:41Z
-updated = 2026-12-20T12:11:41Z
+updated = 2026-12-20T18:17:45Z
 +++
 
 Release 0.52.0, the sprint Code Reviews That Work.
