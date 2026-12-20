@@ -1,0 +1,614 @@
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index ba69d3d3..f6ee6da0 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -80,6 +80,8 @@ export interface Prefs {
+   rowsUpgraded: string[];
+   /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
+   projectTabs: Record<string, string>;
++  /** A review page's About box shows one line only, the description's first (CR-487 c1) */
++  reviewAboutFolded: boolean;
+ }
+ 
+ /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
+diff --git a/dashboard/src/lib/reviews/ReviewComments.svelte b/dashboard/src/lib/reviews/ReviewComments.svelte
+index e17529a8..726680d6 100644
+--- a/dashboard/src/lib/reviews/ReviewComments.svelte
++++ b/dashboard/src/lib/reviews/ReviewComments.svelte
+@@ -1,31 +1,35 @@
+ <script lang="ts">
+   import ChainBox from './ChainBox.svelte';
+-  import { filterChains, type ChainFilter } from './page';
++  import { filterChains, isOpen, isResolved, type ChainFilter } from './page';
+   import type { PlacedChain } from './types';
+ 
+-  // A review page's every chain (ATM-745, from ReviewPage; in its threads since ATM-1136): the review's own and the
+-  // files', all of them, the open ones or the resolved ones, each where it was made (a drifted one at its own lines),
+-  // with a link there
++  // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
++  // open ones or the resolved ones, each where it was made (a drifted one at its own lines), with a link there. The
++  // review's own are the conversation's, above it (CR-487 c2: never listed twice)
+   let {
+     chains,
+-    counts,
+     filter = $bindable('all'),
+     onwhere,
+     onreply,
+     onresolve,
+   }: {
+-    /** The review's chains, the reader's drafts among them */
++    /** The review's chains, the reader's drafts among them: those on its files are listed */
+     chains: PlacedChain[];
+-    counts: Record<ChainFilter, number>;
+     /** Which are listed: the page's */
+     filter?: ChainFilter;
+-    /** A chain's link to where it was made: its file's diff, or the conversation for the review's own */
++    /** A chain's link to where it was made: its file's diff */
+     onwhere: (chain: PlacedChain) => void;
+     onreply: (to: string, body: string) => void;
+     onresolve: (comment: string, resolved: boolean) => void;
+   } = $props();
+ 
+-  const listed = $derived(filterChains(chains, filter));
++  const onFiles = $derived(chains.filter((c) => !!c.anchor.path));
++  const counts = $derived<Record<ChainFilter, number>>({
++    all: onFiles.length,
++    open: onFiles.filter(isOpen).length,
++    resolved: onFiles.filter((c) => isResolved(c)).length,
++  });
++  const listed = $derived(filterChains(onFiles, filter));
+   /** A chain as the tab shows it: where it was made (a drifted one at its own lines) */
+   const asMade = (c: PlacedChain) => ({
+     ...c,
+@@ -44,7 +48,11 @@
+   </div>
+   {#if !listed.length}
+     <p class="review-empty">
+-      {filter === 'all' ? 'No comments yet.' : filter === 'open' ? 'Nothing open.' : 'Nothing resolved yet.'}
++      {filter === 'all'
++        ? 'No comments on the files yet.'
++        : filter === 'open'
++          ? 'Nothing open.'
++          : 'Nothing resolved yet.'}
+     </p>
+   {/if}
+   {#each listed as chain (chain.id)}
+diff --git a/dashboard/src/lib/reviews/ReviewOverview.svelte b/dashboard/src/lib/reviews/ReviewOverview.svelte
+index c6bea099..b96348f5 100644
+--- a/dashboard/src/lib/reviews/ReviewOverview.svelte
++++ b/dashboard/src/lib/reviews/ReviewOverview.svelte
+@@ -7,7 +7,8 @@
+   import ComposerActions from './ComposerActions.svelte';
+   import type { DraftActions } from './drafts';
+   import { focusOnShow } from './focus';
+-  import { reviewChains, type FileTotals, type RoundNote } from './page';
++  import { getPref, setPref } from '../prefs';
++  import { noteFirstLine, reviewChains, type FileTotals, type RoundNote } from './page';
+   import RoundNoteCard from './RoundNoteCard.svelte';
+   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
+   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
+@@ -67,6 +68,13 @@
+ 
+   const review = $derived(page.review);
+   const onTheReview = $derived(reviewChains(chains));
++  // The About box folded to the description's first line (CR-487 c1), as the reader last left it on any review
++  let aboutFolded = $state(getPref('reviewAboutFolded', false));
++  const oneLine = $derived(noteFirstLine(page.summary));
++  function toggleAbout() {
++    aboutFolded = !aboutFolded;
++    setPref('reviewAboutFolded', aboutFolded);
++  }
+   /** The shown round's note, unless it is the description itself (round 1's, unchanged) */
+   const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
+ 
+@@ -98,12 +106,23 @@
+ </script>
+ 
+ <div class="review-overview">
+-  <section class="review-card review-summary" id="review-about" aria-label="Description">
+-    <h2 class="review-card-title">About</h2>
+-    {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
+-        No description.
+-      </p>{/if}
+-    {#if roundNoteShown}
++  <section class="review-card review-summary" class:folded={aboutFolded} id="review-about" aria-label="Description">
++    <h2 class="review-card-title">
++      <button
++        class="review-about-toggle"
++        id="review-about-toggle"
++        aria-expanded={!aboutFolded}
++        title={aboutFolded ? 'Show the whole description' : 'Fold the description to one line'}
++        onclick={toggleAbout}><Icon name={aboutFolded ? 'chevron-right' : 'chevron-down'} size={12} /> About</button
++      >
++      {#if aboutFolded}<span class="review-about-line" id="review-about-line">{oneLine || 'No description.'}</span>{/if}
++    </h2>
++    {#if !aboutFolded}
++      {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
++          No description.
++        </p>{/if}
++    {/if}
++    {#if roundNoteShown && !aboutFolded}
+       <!-- The round shown's own note, folded (ATM-1115): what this round changed -->
+       <RoundNoteCard
+         id="review-round-note"
+@@ -115,7 +134,7 @@
+       />
+     {/if}
+     <!-- The facts, one line, read once (§3) -->
+-    <p class="review-facts" id="review-facts">
++    <p class="review-facts" id="review-facts" hidden={aboutFolded}>
+       <span>{review.author ?? 'nobody yet'}</span> ·
+       <span>decided by {review.reviewers.length ? review.reviewers.join(', ') : 'anyone but its author'}</span>
+       {#if page.branch}· <span class="review-branch">{page.branch}</span>{/if}
+@@ -204,6 +223,44 @@
+     text-transform: uppercase;
+     color: var(--text-muted);
+   }
++  .review-summary .review-card-title {
++    display: flex;
++    align-items: baseline;
++    gap: var(--space-4);
++    min-width: 0;
++  }
++  .review-summary.folded {
++    padding-block: var(--space-4);
++  }
++  .review-about-toggle {
++    display: inline-flex;
++    flex: none;
++    align-items: center;
++    gap: var(--space-2);
++    padding: 0;
++    border: 0;
++    background: none;
++    color: inherit;
++    font: inherit;
++    letter-spacing: inherit;
++    text-transform: inherit;
++    cursor: pointer;
++  }
++  .review-about-toggle:hover {
++    color: var(--text);
++  }
++  /* The description's first line, as it is written: not the title's capitals */
++  .review-about-line {
++    overflow: hidden;
++    min-width: 0;
++    color: var(--text);
++    font-size: var(--text-sm);
++    font-weight: 400;
++    letter-spacing: normal;
++    text-overflow: ellipsis;
++    text-transform: none;
++    white-space: nowrap;
++  }
+   .review-summary :global(.compmd) {
+     line-height: 1.6;
+   }
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 6734cd7b..3cdc8854 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -33,6 +33,8 @@
+     roundNote,
+     scopedFiles,
+     treeOrder,
++    threadsWidth,
++    THREADS_WIDTH,
+     treeWidth,
+     TREE_WIDTH,
+     type ChainFilter,
+@@ -201,13 +203,15 @@
+   let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
+   let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
+   let width = $state(typeof stored.tree === 'number' ? stored.tree : TREE_WIDTH.default);
++  /** The threads sidebar's width (CR-487 c6) */
++  let sideWidth = $state(typeof stored.threads === 'number' ? stored.threads : THREADS_WIDTH.default);
+   /** Long lines wrap (ATM-588), in Split too, its two sides kept level (ATM-616) */
+   let wrap = $state(stored.wrap === true);
+   /** The files listed (ATM-1129): this review's, the default, or everything in the range */
+   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
+   /** This review's lines colored apart from the range's others (ATM-1129), off by default */
+   let color = $state(stored.color === true);
+-  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, wrap, scope, color }));
++  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, threads: sideWidth, wrap, scope, color }));
+   // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it.
+   // Of the scope the files sidebar's toggle says (ATM-1129): this review's own files, or every file of its range
+   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
+@@ -656,6 +660,25 @@
+     e.preventDefault();
+     width = treeWidth(width + by, pageWidth());
+   }
++  // The threads' splitter (CR-487 c6): the same, measured from the page's right edge
++  function dragThreads(e: PointerEvent) {
++    const bar = e.currentTarget as HTMLElement;
++    bar.setPointerCapture(e.pointerId);
++    const right = split?.getBoundingClientRect().right ?? window.innerWidth;
++    const move = (m: PointerEvent) => (sideWidth = threadsWidth(right - m.clientX, pageWidth()));
++    const up = () => {
++      bar.removeEventListener('pointermove', move);
++      bar.removeEventListener('pointerup', up);
++    };
++    bar.addEventListener('pointermove', move);
++    bar.addEventListener('pointerup', up);
++  }
++  function nudgeThreads(e: KeyboardEvent) {
++    const by = { ArrowLeft: 16, ArrowRight: -16 }[e.key];
++    if (!by) return;
++    e.preventDefault();
++    sideWidth = threadsWidth(sideWidth + by, pageWidth());
++  }
+ 
+   // Whether the comment box on the review is open (open again with what was being typed when the page was last left,
+   // ATM-883), and which chains the threads list
+@@ -666,11 +689,10 @@
+     open: allChains.filter(isOpen).length,
+     resolved: allChains.filter((c) => isResolved(c)).length,
+   });
+-  /** A chain's link in the threads: its file's diff, at it, or the conversation on the review for the review's own */
++  /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
+   function showWhere(chain: PlacedChain) {
+     threadsOpen = true;
+     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
+-    else document.getElementById('review-conversation')?.scrollIntoView({ block: 'start' });
+   }
+   /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
+   const freshComments = $derived(unseen.general + unseen.onFiles);
+@@ -754,6 +776,7 @@
+     class:no-threads={!threadsOpen}
+     bind:this={split}
+     style:--tree="{width}px"
++    style:--threads="{sideWidth}px"
+   >
+     <div class="review-pane" hidden={!filesOpen}>
+       <ReviewTree
+@@ -961,6 +984,21 @@
+     </div>
+     <!-- The threads (§5, rebuilt by ATM-1137): the review's facts, description and the shown round's note, read once;
+          the conversation on the review; then every chain -->
++    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a splitter is
++         dragged, and moved with the arrow keys) -->
++    <div
++      class="review-splitter review-threads-splitter"
++      id="review-threads-splitter"
++      role="separator"
++      aria-orientation="vertical"
++      aria-label="Resize the threads"
++      aria-valuenow={sideWidth}
++      aria-valuemin={THREADS_WIDTH.least}
++      tabindex="0"
++      hidden={!threadsOpen}
++      onpointerdown={dragThreads}
++      onkeydown={nudgeThreads}
++    ></div>
+     <aside class="review-threads" id="review-threads" aria-label="Threads" hidden={!threadsOpen}>
+       <ReviewOverview
+         {page}
+@@ -979,7 +1017,7 @@
+         {onreply}
+         {onresolve}
+       />
+-      <ReviewComments chains={allChains} counts={chainCounts} bind:filter onwhere={showWhere} {onreply} {onresolve} />
++      <ReviewComments chains={allChains} bind:filter onwhere={showWhere} {onreply} {onresolve} />
+     </aside>
+   </div>
+ </article>
+@@ -1209,10 +1247,10 @@
+     flex: 1;
+     min-height: 0;
+     display: grid;
+-    grid-template-columns: var(--tree) 5px minmax(0, 1fr) var(--threads, 340px);
++    grid-template-columns: var(--tree) 5px minmax(0, 1fr) 5px var(--threads, 340px);
+   }
+   .review-split.no-files {
+-    grid-template-columns: minmax(0, 1fr) var(--threads, 340px);
++    grid-template-columns: minmax(0, 1fr) 5px var(--threads, 340px);
+   }
+   .review-split.no-threads {
+     grid-template-columns: var(--tree) 5px minmax(0, 1fr);
+@@ -1236,12 +1274,17 @@
+   .review-threads {
+     min-height: 0;
+     overflow: auto;
+-    border-left: 1px solid var(--border);
+     background: var(--bg);
+   }
+-  .review-threads[hidden] {
++  .review-threads[hidden],
++  .review-threads-splitter[hidden] {
+     display: none;
+   }
++  /* Its line on the side of the diffs, as the tree's splitter has it on the tree's */
++  .review-threads-splitter {
++    border-left: 0;
++    border-right: 1px solid var(--border);
++  }
+   .review-splitter {
+     cursor: col-resize;
+     border-left: 1px solid var(--border);
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index 3e1c1d7d..391a2f77 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -457,6 +457,14 @@ export function treeWidth(width: number, page: number): number {
+   return Math.round(Math.min(most, Math.max(TREE_WIDTH.least, Number.isFinite(width) ? width : TREE_WIDTH.default)));
+ }
+ 
++/** The threads sidebar's width (CR-487 c6), kept between its least and at most half the page, as the tree's */
++export const THREADS_WIDTH = { least: 260, default: 340 } as const;
++export function threadsWidth(width: number, page: number): number {
++  const most = Math.max(THREADS_WIDTH.least, Math.floor(page / 2));
++  const asked = Number.isFinite(width) ? width : THREADS_WIDTH.default;
++  return Math.round(Math.min(most, Math.max(THREADS_WIDTH.least, asked)));
++}
++
+ /** A short hash of a text (FNV-1a), for a key that changes with a file's change */
+ export function hashOf(text: string): string {
+   let hash = 0x811c9dc5;
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 97afe0f4..2d602a01 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -538,7 +538,7 @@ test.describe('the reviews tab', () => {
+         await page.locator('#detail-review .review-link').first().click();
+         await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+         // The last comment is there as written, before its turn
+-        const last = page.locator('#review-comments .chain-comment[data-comment="c189"]');
++        const last = page.locator('#review-conversation .chain-comment[data-comment="c189"]');
+         await expect(last).toContainText('## Point 179');
+         // Each drawn in its turn
+         await expect(last.locator('.compmd')).toHaveAttribute('data-compmd', 'ready', { timeout: 30_000 });
+@@ -1996,19 +1996,21 @@ test.describe('a review’s page', () => {
+     expect(tasksServer.documentRequests.length).toBe(reads);
+   });
+ 
+-  test('the threads’ comments: every chain, all, open or resolved; a chain’s place goes to its file', async ({
++  test('the threads’ comments: every chain on a file, all, open or resolved; a chain’s place goes to its file', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openReviews(page, tasksServer, 'CR-2');
+     const list = page.locator('#review-comments');
+     const listed = list.locator('.chain');
+-    await expect(listed).toHaveCount(3);
++    // t3, on the review as a whole, is the conversation's only (CR-487 c2)
++    await expect(listed).toHaveCount(2);
++    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
+     await list.getByRole('button', { name: /^Open/ }).click();
+     await expect(listed).toHaveCount(2);
+     await list.getByRole('button', { name: /^Resolved/ }).click();
+-    await expect(listed).toHaveCount(1);
+-    await expect(listed.first()).toHaveAttribute('data-chain', 't3');
++    await expect(listed).toHaveCount(0);
++    await expect(list).toContainText('Nothing resolved yet.');
+     await list.getByRole('button', { name: /^All/ }).click();
+     await list.getByRole('button', { name: 'src/a.rs · Line 3', exact: true }).click();
+     await expect(card(page, 'src/a.rs')).toBeInViewport();
+diff --git a/dashboard/tests/unit/ReviewComments.component.test.ts b/dashboard/tests/unit/ReviewComments.component.test.ts
+index 88951da1..fcde1855 100644
+--- a/dashboard/tests/unit/ReviewComments.component.test.ts
++++ b/dashboard/tests/unit/ReviewComments.component.test.ts
+@@ -3,19 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import ReviewComments from '../../src/lib/reviews/ReviewComments.svelte';
+ import { chain } from './review-components.helpers';
+ 
+-// A review page's Comments tab (lib/reviews/ReviewComments.svelte, ATM-745): every chain, filtered, each with its link
+-// to where it was made. CompMD doesn't load here (its fallback text shows)
++// A review page's comments on its files (lib/reviews/ReviewComments.svelte, ATM-745): every chain on a file, filtered,
++// each with its link to where it was made; the review's own are the conversation's, never listed here too (CR-487
++// c2). CompMD doesn't load here (its fallback text shows)
+ const loadCompmd = vi.hoisted(() => vi.fn());
+ vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
+ 
+-const CHAINS = [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', true)];
+-const COUNTS = { all: 3, open: 2, resolved: 1 };
++const CHAINS = [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', true), chain('t4', 'src/c.rs')];
+ 
+ function show(more: Record<string, unknown> = {}) {
+   const onwhere = vi.fn();
+   const result = render(ReviewComments, {
+     chains: CHAINS,
+-    counts: COUNTS,
+     onwhere,
+     onreply: vi.fn(),
+     onresolve: vi.fn(),
+@@ -34,16 +33,16 @@ beforeEach(() => {
+ afterEach(() => vi.restoreAllMocks());
+ 
+ describe('ReviewComments', () => {
+-  it('lists every chain, counted under each filter', () => {
++  it('lists every chain on a file, counted under each filter, and none on the review as a whole', () => {
+     const { container } = show();
+-    expect(listed(container)).toEqual(['t1', 't2', 't3']);
++    expect(listed(container)).toEqual(['t1', 't3', 't4']);
+     expect(
+       [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
+     ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
+   });
+ 
+   it.each([
+-    ['open', ['t1', 't2']],
++    ['open', ['t1', 't4']],
+     ['resolved', ['t3']],
+   ] as const)('the %s filter lists only those', async (filter, ids) => {
+     const { container } = show();
+@@ -58,7 +57,8 @@ describe('ReviewComments', () => {
+   });
+ 
+   it.each([
+-    ['all', [], 'No comments yet.'],
++    ['all', [], 'No comments on the files yet.'],
++    ['all', [chain('t2', null)], 'No comments on the files yet.'],
+     ['open', [chain('t3', 'src/b.rs', true)], 'Nothing open.'],
+     ['resolved', [chain('t1', 'src/a.rs')], 'Nothing resolved yet.'],
+   ] as const)('nothing under %s: says so', (filter, chains, said) => {
+@@ -68,8 +68,8 @@ describe('ReviewComments', () => {
+ 
+   it('each chain’s link reports it, the page going to where it was made', async () => {
+     const { container, onwhere } = show();
+-    await fireEvent.click(container.querySelector('[data-chain="t2"] .chain-where-link')!);
+-    expect(onwhere).toHaveBeenCalledWith(CHAINS[1]);
++    await fireEvent.click(container.querySelector('[data-chain="t3"] .chain-where-link')!);
++    expect(onwhere).toHaveBeenCalledWith(CHAINS[2]);
+   });
+ 
+   it('a chain drifted from its lines is listed where it was made', () => {
+diff --git a/dashboard/tests/unit/ReviewOverview.component.test.ts b/dashboard/tests/unit/ReviewOverview.component.test.ts
+index e3cac8e1..63f246ee 100644
+--- a/dashboard/tests/unit/ReviewOverview.component.test.ts
++++ b/dashboard/tests/unit/ReviewOverview.component.test.ts
+@@ -32,6 +32,7 @@ function show(page: ReviewPageData = pageData(), more: Record<string, unknown> =
+ const facts = () => document.getElementById('review-facts')?.textContent?.replace(/\s+/g, ' ').trim();
+ 
+ beforeEach(() => {
++  localStorage.clear();
+   forgetAllUnsent();
+   openUnsent('r1');
+   vi.spyOn(console, 'error').mockImplementation(() => {});
+@@ -83,6 +84,30 @@ describe('ReviewOverview: About', () => {
+     show(pageData({ summary: '  ' }));
+     expect(screen.getByText('No description.')).toBeTruthy();
+   });
++
++  // CR-487 c1: About folded to one line, the description's first, and kept so on the next review the reader opens
++  it('folded: one line, the description’s first, no note or facts; opened again, all of it; remembered', async () => {
++    const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
++    const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
++    const toggle = screen.getByRole('button', { name: /About/ });
++    expect(toggle).toHaveAttribute('aria-expanded', 'true');
++    await fireEvent.click(toggle);
++    expect(toggle).toHaveAttribute('aria-expanded', 'false');
++    expect(document.getElementById('review-about-line')?.textContent).toBe('Parse it');
++    expect(document.getElementById('review-round-note')).toBeNull();
++    expect(document.getElementById('review-facts')).not.toBeVisible();
++    expect(screen.queryByText(/The parser/)).toBeNull();
++    unmount();
++    // Another review: still folded; no description says so on its line
++    show(pageData({ summary: '' }));
++    const again = screen.getByRole('button', { name: /About/ });
++    expect(again).toHaveAttribute('aria-expanded', 'false');
++    expect(document.getElementById('review-about-line')?.textContent).toBe('No description.');
++    await fireEvent.click(again);
++    expect(document.getElementById('review-about-line')).toBeNull();
++    expect(document.getElementById('review-facts')).toBeVisible();
++    expect(localStorage.getItem('atm-dashboard')).toContain('"reviewAboutFolded":false');
++  });
+ });
+ 
+ describe('ReviewOverview: the conversation', () => {
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index ebdf467f..575e6711 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -699,20 +699,38 @@ describe('ReviewPage: Diffs', () => {
+     expect(bar).toHaveAttribute('aria-valuenow', '176');
+     unmount();
+     await diffs();
+-    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '176');
++    expect(screen.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', '176');
++  });
++
++  // CR-487 c6: the threads' splitter, as the tree's, its arrows the other way round (it is on the page's right)
++  it('the threads’ splitter moves with the arrow keys, kept between its least and half the page, and kept', async () => {
++    const { unmount } = await diffs();
++    const bar = screen.getByRole('separator', { name: 'Resize the threads' });
++    expect(bar).toHaveAttribute('aria-valuenow', '340');
++    await fireEvent.keyDown(bar, { key: 'ArrowLeft' });
++    expect(bar).toHaveAttribute('aria-valuenow', '356');
++    for (let i = 0; i < 20; i++) await fireEvent.keyDown(bar, { key: 'ArrowRight' });
++    expect(bar).toHaveAttribute('aria-valuenow', '260');
++    await fireEvent.keyDown(bar, { key: 'ArrowLeft' });
++    await fireEvent.keyDown(bar, { key: 'Enter' });
++    expect(bar).toHaveAttribute('aria-valuenow', '276');
++    unmount();
++    await diffs();
++    expect(screen.getByRole('separator', { name: 'Resize the threads' })).toHaveAttribute('aria-valuenow', '276');
+   });
+ });
+ 
+ describe('ReviewPage: the threads’ comments', () => {
+   const chains = [
+     chain('t1', 'src/a.rs'),
+-    chain('t2', null, {}, true),
++    chain('t2', 'src/c.rs', {}, true),
+     chain('t3', 'src/b.rs', { drifted: { round: 1, lines: [4, 5] }, placed: null }, false),
++    chain('t4', null),
+   ];
+-  /** The threads' list of every chain */
++  /** The threads' list of the chains on files */
+   const list = (container: HTMLElement) => container.querySelector('#review-comments') as HTMLElement;
+ 
+-  it('every chain, open or resolved, each counted; an empty filter says so', async () => {
++  it('every chain on a file, open or resolved, each counted; the review’s own in the conversation only', async () => {
+     const { container } = show(data({ chains }));
+     const listed = () =>
+       [...container.querySelectorAll('.review-comments .chain')].map((c) => c.getAttribute('data-chain'));
+@@ -720,6 +738,10 @@ describe('ReviewPage: the threads’ comments', () => {
+       [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
+     ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
+     expect(listed()).toEqual(['t1', 't2', 't3']);
++    expect(container.querySelectorAll('[data-chain="t4"]')).toHaveLength(1);
++    expect(container.querySelector('#review-conversation [data-chain="t4"]')).toBeTruthy();
++    // The header counts every chain, the review's own too
++    expect(container.querySelector('#review-counts')?.textContent).toBe('3 open · 1 resolved');
+     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+     expect(listed()).toEqual(['t1', 't3']);
+     await fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
+@@ -733,22 +755,18 @@ describe('ReviewPage: the threads’ comments', () => {
+ 
+   it('nothing yet, nothing open, nothing resolved', async () => {
+     const { unmount } = show(data({ chains: [] }));
+-    expect(screen.getByText('No comments yet.')).toBeTruthy();
++    expect(screen.getByText('No comments on the files yet.')).toBeTruthy();
+     unmount();
+-    const { container } = show(data({ chains: [chain('t2', null, {}, true)] }));
++    const { container } = show(data({ chains: [chain('t2', 'src/a.rs', {}, true)] }));
+     await fireEvent.click(within(list(container)).getByRole('button', { name: /^Open/ }));
+     expect(screen.getByText('Nothing open.')).toBeTruthy();
+   });
+ 
+-  it('a chain’s place goes to it: its file in the diffs, the review’s to the conversation on it', async () => {
++  it('a chain’s place goes to it: its file in the diffs', async () => {
+     const { container, onfile } = show(data({ chains }));
+     await fireEvent.click(within(list(container)).getByRole('button', { name: 'src/a.rs · Line 2' }));
+     // The file and the chain's first comment, for the address (ATM-697: the comment in view)
+     await vi.waitFor(() => expect(onfile).toHaveBeenCalledWith('src/a.rs', 'c-t1'));
+-    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+-    scrolled.mockClear();
+-    await fireEvent.click(within(list(container)).getByRole('button', { name: 'The review' }));
+-    expect(scrolled.mock.contexts).toContain(document.getElementById('review-conversation'));
+   });
+ 
+   it('resolving, reopening and replying are the page’s', async () => {
+diff --git a/dashboard/tests/unit/page.test.ts b/dashboard/tests/unit/page.test.ts
+index 2bbf5155..1911afd8 100644
+--- a/dashboard/tests/unit/page.test.ts
++++ b/dashboard/tests/unit/page.test.ts
+@@ -33,6 +33,8 @@ import {
+   spanOf,
+   treeFolders,
+   treeOrder,
++  threadsWidth,
++  THREADS_WIDTH,
+   treeWidth,
+   turnOf,
+   viewOf,
+@@ -808,6 +810,18 @@ describe('the file tree’s width', () => {
+   });
+ });
+ 
++// CR-487 c6: the threads sidebar is resized as the tree is
++describe('the threads’ width', () => {
++  it('kept between its least and half the page, whole pixels; anything not a number is the default', () => {
++    expect(threadsWidth(400, 1200)).toBe(400);
++    expect(threadsWidth(400.4, 1200)).toBe(400);
++    expect(threadsWidth(100, 1200)).toBe(THREADS_WIDTH.least);
++    expect(threadsWidth(900, 1200)).toBe(600);
++    expect(threadsWidth(Number.NaN, 1200)).toBe(THREADS_WIDTH.default);
++    expect(threadsWidth(400, 300)).toBe(THREADS_WIDTH.least);
++  });
++});
++
+ // ATM-1136: the round menu's spans, and the views they are
+ describe('the round menu’s spans', () => {
+   it.each([
