@@ -13,3 +13,13 @@
         - **The feed problem line:** it now sits above the footer too.
 
         The shake is off when the system asks for reduced motion.
+        - **Hakan Serce** · 2026-12-20T07:06:11Z · c5
+          good, let's try again, respond to this, so I can check
+          - **claude:04883633** · 2026-12-20T07:06:20Z · c6
+            Here is the test reply. The speech-bubble icon beside Poke should shake and show 1, with the toast under it for 5 seconds. Click the toast to dismiss it, or click the icon to show this reply on the page.
+            - **claude:04883633** · 2026-12-20T07:12:59Z · c7
+              Done in round 3:
+
+              - **No more lone Show button.** The whole toast is one button: "There are new comments or updates on this review. Click to show them.", with what came on a smaller muted line under it (2 new replies · round 4). Clicking anywhere on it shows them, as the icon does. It still goes by itself after 5 seconds.
+              - **Look:** a solid panel in the theme's panel gray, with a border and a drop shadow, and the text a dark gray (a softened ink, not full black). In a dark theme it is the dark version of the same.
+              - **Font:** you were right. The Show button carried the page's button style, a little bigger than the text around it. The toast now uses the page's small text size throughout.
