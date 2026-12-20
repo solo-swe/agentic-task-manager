@@ -114,7 +114,7 @@ fn a_taken_review_is_open_for_its_worker_and_no_longer_for_the_session_before() 
         &["ATM-1"],
         "2026-11-19T05:00:00Z",
     );
-    taken.worker = Some(Actor::from("claude:next"));
+    taken.worker = Some(taken.taken_by(&Actor::from("claude:next"), taken.updated));
     let headers = vec![taken];
     let mine: HashSet<TaskHandle> = [TaskHandle::parse("ATM-1").unwrap()].into();
     let (before, _) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);

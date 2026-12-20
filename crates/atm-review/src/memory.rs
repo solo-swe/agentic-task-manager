@@ -11,7 +11,7 @@ use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle
 use crate::code_review::Rewrite;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, Status, Takeover,
 };
 use crate::store::{
     ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
@@ -256,8 +256,8 @@ impl ReviewStore for MemoryStore {
         self.edit_header(id, |review| review.header.author = Some(author.clone()))
     }
 
-    fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| review.header.worker = Some(worker.clone()))
+    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.worker = Some(takeover.clone()))
     }
 
     fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {

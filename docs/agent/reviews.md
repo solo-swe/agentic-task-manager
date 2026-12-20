@@ -107,6 +107,14 @@
     - In Claude Code, the user can install atm's hook (`atm agents hooks install`, theirs to run, never yours): your
       unread events then come into your context on each prompt and tool call, and your reply waits while there are
       some.
+- **Taking a review over** (ATM-1156): whoever answers a review is its worker, its author until someone takes it.
+  Taking a task (`atm loop next --claim`, `atm task state <key> in_progress`) takes its open reviews; `atm review
+  adopt CR-7` takes one, and `atm review adopt --orphaned` every open review no one listens to whose tasks no one
+  else holds (a new session's first step, picking up an earlier session's work). Your watch then starts each where
+  its last worker's was, so it tells what they never read. The one it was taken from is told (`CR-7 (T-1): taken
+  over by …` on its watch or inbox), at once if its watch runs; a note on each task keeps who took it from whom.
+  `atm review show CR-7` names who answers it now. A live review is never taken over; an ended one has nothing left
+  to answer.
 - **A poke** (`kind: "poke"` on the watch's line; every other comment is `kind: "comment"`): a person nudging you
   about the review as a whole, with a message or none. Answer it by looking at where the review stands, and replying to
   the poke (`atm review reply CR-7 <its comment> --body '…'`) with what you did or what you are waiting for: the open

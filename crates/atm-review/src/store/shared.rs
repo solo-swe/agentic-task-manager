@@ -13,7 +13,7 @@ use super::{
 use crate::folder::UnreadableFolder;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, Status, Takeover,
 };
 
 /// The shared store, locked for one call; a lock a panic left behind is still the store's.
@@ -74,9 +74,9 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.set_author(id, author)
             }
-            fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision> {
+            fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
                 let $this = self;
-                $get_mut.set_worker(id, worker)
+                $get_mut.take_over(id, takeover)
             }
             fn set_baseline(
                 &mut self,

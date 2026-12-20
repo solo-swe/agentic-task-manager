@@ -135,12 +135,36 @@ impl HeardDecision {
     }
 }
 
-/// What a watch and the inbox tell: each comment heard, then each decision. Served as the one it is.
+/// A review taken over from the agent (ATM-1156): it no longer answers it, and hears no more of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HeardTakeover {
+    pub review: ReviewRef,
+    pub task: Option<TaskHandle>,
+    pub taken_by: Actor,
+    pub at: Instant,
+    pub title: String,
+}
+
+impl HeardTakeover {
+    pub(super) fn of(review: &ReviewHeader, take: &super::Takeover) -> Self {
+        Self {
+            review: review.reference.clone(),
+            task: review.tasks.first().cloned(),
+            taken_by: take.by.clone(),
+            at: take.at,
+            title: review.title.clone(),
+        }
+    }
+}
+
+/// What a watch and the inbox tell: each comment heard, then each decision, then each review taken from the agent.
+/// Served as the one it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum ReviewEvent {
     Comment(HeardComment),
     Decision(HeardDecision),
+    Takeover(HeardTakeover),
 }
 
 impl ReviewEvent {
@@ -151,6 +175,7 @@ impl ReviewEvent {
         match self {
             Self::Comment(c) => format!("{} {} by {}", c.review, c.kind.name(), c.author),
             Self::Decision(d) => format!("{} {}", d.review, d.said()),
+            Self::Takeover(t) => format!("{} taken over by {}", t.review, t.taken_by),
         }
     }
 
@@ -167,6 +192,15 @@ impl ReviewEvent {
                     .map(|t| format!(" ({t})"))
                     .unwrap_or_default(),
                 d.said()
+            ),
+            Self::Takeover(t) => format!(
+                "{}{}: taken over by {}",
+                t.review,
+                t.task
+                    .as_ref()
+                    .map(|task| format!(" ({task})"))
+                    .unwrap_or_default(),
+                t.taken_by
             ),
         }
     }

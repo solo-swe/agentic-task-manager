@@ -65,7 +65,7 @@ fn unread_text(unread: &[ReviewEvent]) -> String {
     )];
     for event in unread {
         let line = match event {
-            ReviewEvent::Decision(_) => event.line(),
+            ReviewEvent::Decision(_) | ReviewEvent::Takeover(_) => event.line(),
             ReviewEvent::Comment(c) => {
                 let body: String = c.body.chars().take(BODY_CHARS).collect();
                 let task = c

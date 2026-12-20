@@ -233,6 +233,25 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 },
                 found.header.created
             );
+            // Who answers it, once taken over (ATM-1156), and whether they listen, as this machine knows
+            if let Some(take) = &found.header.worker {
+                let from = take
+                    .from
+                    .as_ref()
+                    .map(|f| format!(" from {f}"))
+                    .unwrap_or_default();
+                let listening = if atm_lib::review_listen::listens(project, &take.by) {
+                    "listening"
+                } else {
+                    "not listening here"
+                };
+                say!(
+                    project,
+                    "  answered by {} since {} (taken over{from}) · {listening}",
+                    take.by,
+                    take.at
+                );
+            }
             if !found.summary.is_empty() {
                 println!();
                 for line in found.summary.lines() {

@@ -21,6 +21,7 @@ use crate::project::Project;
 use crate::reviews::{
     self, Actor, Chain, Comment, Review, ReviewFilter, ReviewHeader, ReviewRef, ReviewStore, Status,
 };
+use atm_review::Takeover;
 
 /// How often a watch wakes with nothing told (ATM-727), only to see whether its time is up or its shell is gone, and to
 /// renew its lease: it looks only when told of a change. A watcher that missed events says so (a rescan), which counts
@@ -35,8 +36,9 @@ mod wait;
 mod watch;
 mod work;
 
+pub(crate) use cursor::carry_cursor;
 use cursor::{
-    all_reviews, old_seen_key, save_cursor, seen_key, starting_point, watch_key, watches,
+    all_reviews, old_seen_key, save_cursor, seen_key, starting_point, take_key, watch_key, watches,
 };
 pub use event::*;
 pub use inbox::*;

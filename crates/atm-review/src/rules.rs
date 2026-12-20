@@ -54,7 +54,7 @@ pub fn answers(header: &ReviewHeader, who: &Actor) -> bool {
 #[must_use]
 pub fn decides(header: &ReviewHeader, who: &Actor) -> bool {
     if header.reviewers.is_empty() {
-        !is_author(header, who) && header.worker.as_ref() != Some(who)
+        !is_author(header, who) && header.worker() != Some(who)
     } else {
         header.reviewers.contains(who)
     }

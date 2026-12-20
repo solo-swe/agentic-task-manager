@@ -30,7 +30,7 @@ mod test_support;
 pub use atm_common::review as model;
 pub use model::{
     Actor, Anchor, Chain, ChainId, Comment, CommentId, FileChange, FileStatus, Patch, Review,
-    ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status,
+    ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status, Takeover,
 };
 pub use rules::Reviews;
 #[cfg(feature = "mock")]

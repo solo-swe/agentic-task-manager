@@ -24,7 +24,138 @@
     },
     "args": ["review", "list", "--json"],
     "expect": {
-      "stdoutIncludes": ["\"author\": \"claude:aaaa1111\"", "\"worker\": \"claude:bbbb2222\"", "\"status\": \"waiting\""]
+      "stdoutIncludes": [
+        "\"author\": \"claude:aaaa1111\"",
+        "\"by\": \"claude:bbbb2222\"",
+        "\"from\": \"claude:aaaa1111\"",
+        "\"status\": \"waiting\""
+      ]
+    }
+  },
+  {
+    "name": "atm review adopt (ATM-1156): a person takes a review over, from an agent that isn't listening, and show says so",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ]
+      ]
+    },
+    "args": ["review", "adopt", "CR-1"],
+    "env": { "ATM_AGENT": "Hakan" },
+    "expect": {
+      "stdoutIncludes": ["CR-1 is yours now (taken over from claude:aaaa1111, told when it next runs atm)"]
+    }
+  },
+  {
+    "name": "a review adopted (ATM-1156): show names who answers it, whom from and whether they listen; its task notes the take",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ],
+        ["sh", "-c", "ATM_AGENT=Hakan \"$ATM\" review adopt CR-1"]
+      ]
+    },
+    "args": ["review", "show", "CR-1"],
+    "env": { "ATM_AGENT": "Hakan" },
+    "expect": {
+      "stdoutIncludes": ["answered by Hakan since ", "(taken over from claude:aaaa1111) · not listening here"]
+    }
+  },
+  {
+    "name": "a review adopted (ATM-1156): its task's notes keep the take",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ],
+        ["sh", "-c", "ATM_AGENT=Hakan \"$ATM\" review adopt CR-1"]
+      ]
+    },
+    "args": ["task", "details", "T-1"],
+    "expect": {
+      "stdoutIncludes": ["CR-1 taken over by Hakan from claude:aaaa1111"]
+    }
+  },
+  {
+    "name": "a new session adopts a review (ATM-1156): its inbox tells what came since the old one read, and the old one hears it was taken",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ],
+        ["sh", "-c", "ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:aaaa1111 \"$ATM\" review inbox"],
+        ["sh", "-c", "ATM_AGENT=Hakan \"$ATM\" review comment CR-1 --body 'Name the columns.'"],
+        ["sh", "-c", "ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:bbbb2222 \"$ATM\" review adopt CR-1"]
+      ]
+    },
+    "args": ["review", "inbox"],
+    "env": { "ATM_AGENT": "claude:bbbb2222" },
+    "expect": {
+      "stdoutIncludes": ["Hakan: Name the columns."]
+    }
+  },
+  {
+    "name": "a review adopted from an agent (ATM-1156): its inbox says it was taken over, and by whom",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo" }] },
+        "a.txt": "columns\n"
+      },
+      "commands": [
+        ["sh", "-c", "ATM_AGENT=claude:aaaa1111 \"$ATM\" task state T-1 in_progress"],
+        [
+          "sh",
+          "-c",
+          "printf 'the columns\\n' > a.txt && ATM_AGENT=claude:aaaa1111 \"$ATM\" review create --title 'Check the columns' --task T-1 --uncommitted"
+        ],
+        ["sh", "-c", "ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:aaaa1111 \"$ATM\" review inbox"],
+        ["sh", "-c", "ATM_HOME=\"$(pwd -P)/.atm-home\" ATM_AGENT=claude:bbbb2222 \"$ATM\" review adopt CR-1"]
+      ]
+    },
+    "args": ["review", "inbox"],
+    "env": { "ATM_AGENT": "claude:aaaa1111" },
+    "expect": {
+      "stdoutIncludes": ["CR-1 (T-1): taken over by claude:bbbb2222"]
     }
   },
   {

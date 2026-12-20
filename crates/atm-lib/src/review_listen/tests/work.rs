@@ -41,7 +41,7 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
 fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
     let taken = |worker: &str, tasks: &[&str]| {
         let mut r = review(Status::Waiting, tasks);
-        r.header.worker = Some(Actor::from(worker));
+        r.header.worker = Some(r.header.taken_by(&Actor::from(worker), r.header.updated));
         r
     };
     // Taken over by the agent: a task it never held (ATM-3) is about that task

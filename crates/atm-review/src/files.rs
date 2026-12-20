@@ -9,7 +9,7 @@ pub mod review_md {
     use serde::{Deserialize, Serialize};
     use toml::value::Datetime;
 
-    use crate::model::{Actor, ReviewHeader, ReviewId, ReviewRef, Status};
+    use crate::model::{Actor, ReviewHeader, ReviewId, ReviewRef, Status, Takeover};
 
     /// The header as written: the dates as TOML dates, the reference left to the store (`CR-8.1` on a clash).
     #[derive(Serialize, Deserialize)]
@@ -27,6 +27,11 @@ pub mod review_md {
         /// None (left out) until its task is taken (ATM-1155): an older atm reads the review as its author's
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worker: Option<String>,
+        /// Whom its worker took it from, and when (ATM-1156); left out with no worker, or no one to take it from
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        taken_from: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        taken_at: Option<Datetime>,
         #[serde(default)]
         reviewers: Vec<String>,
         /// None (left out) for a review whose first round isn't a commit round
@@ -99,7 +104,17 @@ pub mod review_md {
             status: stored(header.status).to_string(),
             tasks: header.tasks.iter().map(ToString::to_string).collect(),
             author: header.author.as_ref().map(ToString::to_string),
-            worker: header.worker.as_ref().map(ToString::to_string),
+            worker: header.worker().map(ToString::to_string),
+            taken_from: header
+                .worker
+                .as_ref()
+                .and_then(|t| t.from.as_ref())
+                .map(ToString::to_string),
+            taken_at: header
+                .worker
+                .as_ref()
+                .map(|t| date(t.at, "take time"))
+                .transpose()?,
             reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
             baseline: header.baseline.as_ref().map(ToString::to_string),
             created: date(header.created, "creation time")?,
@@ -140,6 +155,23 @@ pub mod review_md {
             .unwrap_or(after)
             .trim_end()
             .to_string();
+        let updated = instant(&header.updated, "update time")?;
+        // A take with no time (ATM-1155's, before takes were timed) counts as made when the review last changed
+        let worker = header
+            .worker
+            .map(|by| -> Result<Takeover> {
+                Ok(Takeover {
+                    by: Actor::from(by),
+                    from: header.taken_from.map(Actor::from),
+                    at: header
+                        .taken_at
+                        .as_ref()
+                        .map(|at| instant(at, "take time"))
+                        .transpose()?
+                        .unwrap_or(updated),
+                })
+            })
+            .transpose()?;
         Ok((
             ReviewHeader {
                 id: ReviewId(header.id),
@@ -155,7 +187,7 @@ pub mod review_md {
                     .map(|t| task_of(t))
                     .collect::<Result<_>>()?,
                 author: header.author.map(Actor::from),
-                worker: header.worker.map(Actor::from),
+                worker,
                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
                 // It reaches the VCS: a full object ID only, never a name git could read as an option (ATM-659)
                 baseline: header
@@ -169,7 +201,7 @@ pub mod review_md {
                     })
                     .transpose()?,
                 created: instant(&header.created, "creation time")?,
-                updated: instant(&header.updated, "update time")?,
+                updated,
             },
             summary,
         ))

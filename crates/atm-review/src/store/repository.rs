@@ -13,7 +13,7 @@ use super::{
 use crate::folder::UnreadableFolder;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, Status, Takeover,
 };
 use crate::rounds::with_commit_files;
 
@@ -65,8 +65,8 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
         self.store.set_author(id, author)
     }
-    fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision> {
-        self.store.set_worker(id, worker)
+    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
+        self.store.take_over(id, takeover)
     }
     fn set_baseline(
         &mut self,

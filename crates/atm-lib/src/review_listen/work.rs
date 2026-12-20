@@ -136,7 +136,7 @@ pub(super) fn about_my_work(
     }
     // Its worker answers it (ATM-1155): another's review isn't the agent's, whatever tasks it held; its own is, even
     // of a task it never started (a review it took over)
-    match &review.header.worker {
+    match review.header.worker() {
         Some(worker) if worker != me => return No,
         Some(_) if mine.is_empty() => return About(review.header.tasks.first().cloned()),
         _ => {}
@@ -195,7 +195,7 @@ pub(super) fn decision_about_my_work(work: &Work, me: &Actor, review: &ReviewHea
         .map(|(key, _)| key)
         .find(|key| review.tasks.contains(key))
         .cloned();
-    if let Some(worker) = &review.worker {
+    if let Some(worker) = review.worker() {
         return if worker == me {
             Ownership::About(task.or_else(|| review.tasks.first().cloned()))
         } else {

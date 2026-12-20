@@ -101,7 +101,7 @@ fn bodies(events: &[ReviewEvent]) -> Vec<&str> {
         .iter()
         .filter_map(|e| match e {
             ReviewEvent::Comment(c) => Some(c.body.as_str()),
-            ReviewEvent::Decision(_) => None,
+            ReviewEvent::Decision(_) | ReviewEvent::Takeover(_) => None,
         })
         .collect()
 }

@@ -11,7 +11,7 @@ use crate::folder::UnreadableFolder;
 
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, Status, Takeover,
 };
 
 pub use crate::model::{
@@ -156,11 +156,11 @@ pub trait ReviewStore {
     /// No such review, or it can't be written.
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision>;
 
-    /// Name who answers it now (ATM-1155): who took its task; the header and version it left.
+    /// Record a take (ATM-1155, ATM-1156): its taker answers the review from now; the header and version it left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_worker(&mut self, id: &ReviewId, worker: &Actor) -> Result<HeaderRevision>;
+    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision>;
 
     /// Compare a live review's working copy with another commit (ATM-1123); the header and version it left.
     ///

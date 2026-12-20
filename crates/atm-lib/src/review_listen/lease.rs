@@ -61,10 +61,17 @@ pub struct WatchState {
     pub since_last_watch: Vec<ReviewRef>,
 }
 
+/// Whether `who` listens on `project` now: a watch of theirs holds its lease (ATM-642, ATM-1156). Known on this machine
+/// only: another clone's watches aren't.
+#[must_use]
+pub fn listens(project: &Project, who: &Actor) -> bool {
+    watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
+}
+
 /// Whether `me` answers `header`'s review (ATM-1155): its worker once its task was taken; before that, its author or
 /// whoever worked one of its tasks (`mine`, ATM-600).
 pub(super) fn answered_by(header: &ReviewHeader, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
-    match &header.worker {
+    match header.worker() {
         Some(worker) => worker == me,
         None => header.author.as_ref() == Some(me) || header.tasks.iter().any(|t| mine.contains(t)),
     }

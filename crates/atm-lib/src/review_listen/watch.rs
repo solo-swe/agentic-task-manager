@@ -6,11 +6,11 @@ use atm_common::WakeUp;
 use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 
 use super::{
-    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Lease, Ownership, Path,
-    PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
-    Status, about_my_work, all_reviews, channel, decided, decision_about_my_work, keyed_now,
-    old_seen_key, reviews, save_cursor, seen_key, starting_point, watch_key, watches, with_parents,
-    work_of,
+    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
+    Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent,
+    ReviewFilter, ReviewStore, Status, about_my_work, all_reviews, channel, decided,
+    decision_about_my_work, keyed_now, old_seen_key, reviews, save_cursor, seen_key,
+    starting_point, take_key, watch_key, watches, with_parents, work_of,
 };
 use atm_common::review_watch::WatchReader;
 
@@ -289,6 +289,23 @@ pub(super) fn look(
             told.push(ReviewEvent::Decision(HeardDecision::of(
                 &header,
                 task.as_ref(),
+            )));
+        }
+    }
+    // Taken from the agent (ATM-1156): told once, whatever its work, so it stops answering the review
+    for review in &reviews {
+        let Some(take) = review
+            .header
+            .worker
+            .as_ref()
+            .filter(|t| t.from.as_ref() == Some(me) && t.by != *me)
+        else {
+            continue;
+        };
+        if seen.insert(take_key(&review.header, take)) {
+            told.push(ReviewEvent::Takeover(HeardTakeover::of(
+                &review.header,
+                take,
             )));
         }
     }

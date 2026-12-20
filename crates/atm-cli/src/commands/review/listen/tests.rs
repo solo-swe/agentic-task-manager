@@ -214,6 +214,47 @@ fn the_inbox_lists_what_is_unread_until_it_is_read() {
     assert_eq!(listen(&mut f, &["inbox"], JSON).1, "", "read");
 }
 
+/// `review adopt` (ATM-1156): the review is yours, said with whom it was taken from; again, it is refused; with
+/// `--orphaned` and nothing left, said so; JSON lists what it took
+#[test]
+fn adopt_takes_a_review_over_and_says_whom_from() {
+    let dir = TestDir::new();
+    let (mut f, _clock) = reviewed(&dir);
+    let adopt = ["adopt", "CR-1", "--agent", PERSON];
+    assert_eq!(
+        listen(&mut f, &adopt, TEXT).1,
+        format!("CR-1 is yours now (taken over from {AGENT}, told when it next runs atm)\n")
+    );
+    let again = run(command::<ReviewCommand>(&adopt), TEXT, &mut f).unwrap_err();
+    assert_eq!(again.to_string(), "CR-1 is yours already");
+    assert_eq!(
+        listen(&mut f, &["adopt", "--orphaned", "--agent", PERSON], TEXT).1,
+        "No open review is left with no one listening.\n"
+    );
+    let (code, out) = listen(&mut f, &["adopt", "--orphaned"], JSON);
+    assert_eq!(code, 0);
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!([{"review": "CR-1", "from": {"kind": "away", "actor": PERSON}}])
+    );
+}
+
+#[test]
+fn adoption_lines_say_whether_the_last_worker_listens() {
+    use atm_lib::reviews::{Adoption, FormerWorker, ReviewRef};
+    let line = |from| {
+        super::adoption_line(&Adoption {
+            review: ReviewRef("CR-7".into()),
+            from,
+        })
+    };
+    assert_eq!(line(FormerWorker::NoOne), "CR-7 is yours now");
+    assert_eq!(
+        line(FormerWorker::Listening(Actor::from("claude:1"))),
+        "CR-7 is yours now (taken over from claude:1, who still listens: told now)"
+    );
+}
+
 /// Claude Code's hook: what is unread for the session its input names is its answer, once, as context for the agent;
 /// an input that isn't a hook's, or an event the hook isn't for, gets no answer, with exit code 0 always
 #[test]

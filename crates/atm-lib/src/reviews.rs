@@ -43,6 +43,7 @@ pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
     })
 }
 
+mod adoption;
 mod annotations;
 mod approvals;
 mod commands;
@@ -53,6 +54,8 @@ mod naming;
 mod origins;
 mod repo;
 
+pub(crate) use adoption::take_reviews;
+pub use adoption::{Adoption, FormerWorker, adopt, adopt_orphaned};
 pub use annotations::{
     Annotations, EXCERPT_CHARS, LineAnnotations, LineComment, LineReview, LineTask,
     MOST_LINES_ANNOTATED, annotate_lines, annotate_whole_file, annotations, line_range, shown_file,

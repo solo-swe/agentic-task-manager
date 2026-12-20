@@ -28,7 +28,9 @@ fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
     let next = Actor::from("claude:310896f7");
     let mut store = MemoryStore::new();
     let header = store.create_review(new_review(Status::Draft)).unwrap();
-    store.set_worker(&header.id, &next).unwrap();
+    store
+        .take_over(&header.id, &header.taken_by(&next, header.updated))
+        .unwrap();
     let mut reviews = Reviews::new(&mut store);
     let refused = reviews.ask_for_review(&cr(1), &agent()).unwrap_err();
     assert!(
@@ -56,8 +58,8 @@ fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
         .unwrap();
     let header = reviews.store().get_review(&cr(1)).unwrap().header;
     assert_eq!(
-        (header.author, header.worker),
-        (Some(agent()), Some(next.clone()))
+        (header.author.as_ref(), header.worker()),
+        (Some(&agent()), Some(&next))
     );
 }
 
@@ -70,7 +72,7 @@ fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answe
         .unwrap();
     header.reviewers = Vec::new();
     assert!(rules::answers(&header, &agent()) && !rules::answers(&header, &next));
-    header.worker = Some(next.clone());
+    header.worker = Some(header.taken_by(&next, header.updated));
     assert!(rules::answers(&header, &next) && !rules::answers(&header, &agent()));
     assert!(!decides(&header, &agent()) && !decides(&header, &next));
     assert!(decides(&header, &hakan()));

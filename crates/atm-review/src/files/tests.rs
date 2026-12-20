@@ -229,21 +229,36 @@ fn review_md_is_the_header_in_toml_then_the_summary_and_reads_back() {
     assert!(!text.contains("baseline"), "none: left out\n{text}");
 }
 
-/// ATM-1155: a taken review keeps its worker after its author, read back; none left out, so an older atm reads the
-/// file as before
+/// ATM-1155, ATM-1156: a taken review keeps its worker after its author, whom it was taken from and when, read back;
+/// none left out, so an older atm reads the file as before
 #[test]
 fn a_reviews_worker_is_written_after_its_author_and_read_back_and_none_is_left_out() {
+    let base = header();
+    let take = base.taken_by(
+        &Actor::from("claude:310896f7"),
+        Instant::parse("2026-12-20T09:00:00Z").unwrap(),
+    );
     let taken = ReviewHeader {
-        worker: Some(Actor::from("claude:310896f7")),
-        ..header()
+        worker: Some(take),
+        ..base
     };
     let text = review_md::write(&taken, "").unwrap();
     assert!(
-        text.contains("author = \"claude:0f56a916\"\nworker = \"claude:310896f7\"\n"),
+        text.contains(
+            "author = \"claude:0f56a916\"\nworker = \"claude:310896f7\"\ntaken_from = \
+             \"claude:0f56a916\"\ntaken_at = 2026-12-20T09:00:00Z\n"
+        ),
         "{text}"
     );
     assert_eq!(review_md::read(&text).unwrap().0, taken);
     assert!(!review_md::write(&header(), "").unwrap().contains("worker"));
+    // ATM-1155's take, untimed and from no one named: made when the review last changed
+    let untimed = text
+        .replace("taken_from = \"claude:0f56a916\"\n", "")
+        .replace("taken_at = 2026-12-20T09:00:00Z\n", "");
+    let read = review_md::read(&untimed).unwrap().0;
+    let take = read.worker.expect("its worker");
+    assert_eq!((take.from, take.at), (None, read.updated));
 }
 
 /// ADR-018 §7: a review of commit rounds keeps its baseline, written after its reviewers and read back

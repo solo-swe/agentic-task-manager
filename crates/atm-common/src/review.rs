@@ -160,10 +160,11 @@ pub struct ReviewHeader {
     /// Whose change it is: who asked for it, or, for a live review a person opened on an agent's working copy, the
     /// agent at work there; none until it is known (a task linked, or the first round of the change, names it).
     pub author: Option<Actor>,
-    /// Who answers it now (ATM-1155, docs/review-ownership-design.md §2.1): who took its task last, so a review
-    /// outlives the session that opened it. None until someone takes it: its author answers it then.
+    /// Who answers it now (ATM-1155, docs/review-ownership-design.md §2.1): the last take, by whoever took its task
+    /// or adopted it (ATM-1156), so a review outlives the session that opened it. None until someone takes it: its
+    /// author answers it then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worker: Option<Actor>,
+    pub worker: Option<Takeover>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
     /// The commit its work starts from (ADR-018 §7), where its first commit round starts; none for a review whose
@@ -176,11 +177,37 @@ pub struct ReviewHeader {
     pub updated: Instant,
 }
 
+/// A review taken over (ATM-1156): who took it, from whom (who answered it then: its worker or its author; none when
+/// no one did), and when. A review keeps its last; each take is also a note on its tasks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Takeover {
+    pub by: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Actor>,
+    pub at: Instant,
+}
+
 impl ReviewHeader {
+    /// Its worker: who took it last (ATM-1155); none before anyone did.
+    #[must_use]
+    pub fn worker(&self) -> Option<&Actor> {
+        self.worker.as_ref().map(|t| &t.by)
+    }
+
     /// Who answers the review now: its worker, else its author (ATM-1155): who adds its rounds and hears its comments.
     #[must_use]
     pub fn answerer(&self) -> Option<&Actor> {
-        self.worker.as_ref().or(self.author.as_ref())
+        self.worker().or(self.author.as_ref())
+    }
+
+    /// The take of the review by `by` at `at`, from whoever answers it now.
+    #[must_use]
+    pub fn taken_by(&self, by: &Actor, at: Instant) -> Takeover {
+        Takeover {
+            by: by.clone(),
+            from: self.answerer().cloned(),
+            at,
+        }
     }
 }
 

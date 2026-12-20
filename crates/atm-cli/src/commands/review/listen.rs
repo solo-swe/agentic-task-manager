@@ -53,6 +53,20 @@ pub enum ListenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
+    /// Take a review over (ATM-1156): you answer it from now on (its rounds, its comments), whoever opened it. Its
+    /// worker is told, at once if it still listens; your watch starts it where theirs was. Taking a task takes its
+    /// open reviews the same way.
+    Adopt {
+        /// The review (CR-7)
+        #[arg(required_unless_present = "orphaned")]
+        review: Option<String>,
+        /// Every open review no one listens to whose tasks no one else holds
+        #[arg(long, conflicts_with = "review")]
+        orphaned: bool,
+        /// Who takes it
+        #[arg(long)]
+        agent: Option<String>,
+    },
 }
 
 /// Run a command that listens to the reviews, in `folder`; Claude Code's hook in the folder its input names.
@@ -160,7 +174,52 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             }
             Ok(0)
         }
+        ListenCommand::Adopt {
+            review,
+            orphaned,
+            agent,
+        } => {
+            let project = folder.project_as(agent.as_deref())?;
+            let what = review.as_deref().unwrap_or("the orphaned reviews");
+            if let Some(review) = &review {
+                // Found first, so a dry run refuses an unknown one as the real run does
+                atm_lib::reviews::store(project)?.get_review(&reference(review))?;
+            }
+            if ctx.dry(&format!("adopt {what}")) {
+                return Ok(0);
+            }
+            let adopted = match &review {
+                Some(review) => vec![atm_lib::reviews::adopt(project, &reference(review))?],
+                None if orphaned => atm_lib::reviews::adopt_orphaned(project)?,
+                None => return Err(Error::Invalid("adopt CR-7, or --orphaned".into())),
+            };
+            if ctx.json {
+                print_json(&adopted);
+            } else if adopted.is_empty() {
+                say!(project, "No open review is left with no one listening.");
+            } else {
+                for adoption in &adopted {
+                    say!(project, "{}", adoption_line(adoption));
+                }
+            }
+            Ok(0)
+        }
     }
+}
+
+/// `CR-7 is yours now (taken over from claude:1, who still listens: told now)`.
+pub(super) fn adoption_line(adoption: &atm_lib::reviews::Adoption) -> String {
+    use atm_lib::reviews::FormerWorker;
+    let from = match &adoption.from {
+        FormerWorker::NoOne => String::new(),
+        FormerWorker::Away(who) => {
+            format!(" (taken over from {who}, told when it next runs atm)")
+        }
+        FormerWorker::Listening(who) => {
+            format!(" (taken over from {who}, who still listens: told now)")
+        }
+    };
+    format!("{} is yours now{from}", adoption.review)
 }
 
 /// `atm review inbox --hook` (ATM-708): Claude Code's hook. Its input on stdin names the session, its folder and the

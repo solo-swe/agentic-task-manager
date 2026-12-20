@@ -2210,6 +2210,20 @@ agent sandbox runs before the release PR merges (AGENTS.md, Security); until the
   decided). No skill gains a pre-approval but the new one's, and nothing new is run, fetched or pushed.
 - **No new entry point or field.**
 
+**Taking a review over (ATM-1155, ATM-1156).** A review's `worker` (in `review.md`: `worker`, `taken_from`,
+`taken_at`) names who answers it once someone took it over; the rules let only the worker (else the author) add its
+rounds. New command: `atm review adopt CR-7 | --orphaned`, reading no path or URL.
+- **Who may take one:** anyone who may work in the project, as anyone may take a task; nothing is granted but
+  answering. Deciding stays the reviewers' (the author and the worker still never decide it, I23), and a live review,
+  which follows the working copy it was opened on, is never taken. `--orphaned` passes over a review whose worker's
+  watch holds its lease, and one whose task another agent's live claim holds.
+- **Nothing is hidden:** the one it was taken from is told on its watch or inbox, and each task gets a note naming
+  who took it from whom; the read position copied to the taker is the review's only, within the same state folder.
+- **The fields are data:** read as the header's other fields are (one of the wrong type, and the review doesn't read,
+  as before); a take written without `taken_at` reads as taken when the review last changed.
+- **Tests:** `atm-review` (`rules/tests/rounds.rs`, `files/tests.rs`, `store_contract.rs`), `atm-lib`
+  (`reviews/adoption/tests.rs`, `reviews/commands/tests/taking.rs`), and `tests/scripts/scenarios/review-worker.json`.
+
 **Release 0.51.0 (the sprint Fast Releases, released by ATM-1103).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:
 

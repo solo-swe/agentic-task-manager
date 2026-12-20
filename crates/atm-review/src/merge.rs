@@ -454,8 +454,13 @@ mod tests {
     #[test]
     fn a_take_on_one_side_reaches_the_merge() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
+        let take = crate::model::Takeover {
+            by: Actor::from("claude:B"),
+            from: Some(Actor::from("claude:A")),
+            at: at_time(T2),
+        };
         let taken = ReviewHeader {
-            worker: Some(Actor::from("claude:B")),
+            worker: Some(take.clone()),
             ..header(Status::Waiting, "Title", T2)
         };
         let ours = review_md::write(&taken, "Summary.").unwrap();
@@ -463,7 +468,7 @@ mod tests {
         let (merged, _) = review_md::read(&merge_review(&base, &ours, &theirs).unwrap()).unwrap();
         assert_eq!(
             (merged.worker, merged.status),
-            (Some(Actor::from("claude:B")), Status::Approved)
+            (Some(take), Status::Approved)
         );
     }
 
