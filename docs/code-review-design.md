@@ -653,7 +653,8 @@ That needs authentication of its own; no task for it yet.
 1. **Agents as reviewers** (open, Hakan): there is a lot of opportunity here. Agents might review and approve
    sometimes, and only comment other times; there could be rules at the project, sprint or task level on what an agent
    reviewer may do, or whether a person's approval is needed besides an agent's. Until that is designed, a review's
-   decision is the user's (I23); an agent may comment and reply.
+   decision is the user's (I23); an agent may comment and reply. Designed in
+   [agent-reviewers-design.md](agent-reviewers-design.md) (ATM-577).
 2. **The folders' names:** `CR-7-3fa1` (proposed: no merge ever collides), or plain `CR-7` with a merge that stops on
    a clash and an `atm review resolve-merge` that splits the two into `CR-7.1/` and `CR-7.2/`.
 3. **Who resolves:** as proposed (a reviewer any top-level comment, its author their own), or only reviewers.
