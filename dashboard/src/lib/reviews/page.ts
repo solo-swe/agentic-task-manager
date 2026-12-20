@@ -8,6 +8,7 @@ import {
   type PlacedChain,
   type ReviewEntry,
   type ReviewHeader,
+  type ReviewComment,
   type ReviewLines,
   type ReviewPageData,
   type ViewFile,
@@ -324,6 +325,39 @@ export function driftedOf(chains: PlacedChain[], file: ViewFile): PlacedChain[] 
  * box (`resolved` null, ATM-611), so a chain of pokes is never open, and never keeps the review from an approval */
 export function isOpen(chain: Chain): boolean {
   return chain.comments.some((c) => c.resolved === false);
+}
+
+/** A thread at a glance, as the threads sidebar shows it collapsed (docs/review-page-design.md §5, ATM-1137) */
+export interface ThreadGist {
+  /** Who began it */
+  author: string;
+  /** When it was begun */
+  at: string;
+  /** Its first comment's first line, its Markdown taken off */
+  firstLine: string;
+  /** Every comment after the first, replies to replies too */
+  replies: number;
+  /** Open, and its latest comment someone else's: an answer of yours is due */
+  waitsOnYou: boolean;
+}
+
+/** Thread `chain`'s gist for reader `you`; none for a chain with no comment */
+export function threadGist(chain: Chain, you: string): ThreadGist | null {
+  const first = chain.comments[0];
+  if (!first) return null;
+  const all = (list: ReviewComment[]): ReviewComment[] => list.flatMap((c) => [c, ...all(c.replies)]);
+  const sent = all(chain.comments).filter((c) => !c.draft);
+  const latest = sent.reduce<ReviewComment | null>(
+    (last, c) => (!last || Date.parse(c.at) >= Date.parse(last.at) ? c : last),
+    null,
+  );
+  return {
+    author: first.author,
+    at: first.at,
+    firstLine: noteFirstLine(first.body),
+    replies: all(chain.comments).length - 1,
+    waitsOnYou: isOpen(chain) && !!latest && latest.author !== you,
+  };
 }
 
 /** Whether a chain is resolved: a box ticked, and none left open (a chain of pokes is neither) */

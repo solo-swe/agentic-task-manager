@@ -52,6 +52,7 @@
   import { submoduleCommitUrl } from '../repo';
   import Icon from '../ui/Icon.svelte';
   import ChainBox from './ChainBox.svelte';
+  import ThreadMark from './ThreadMark.svelte';
   import ComposerActions from './ComposerActions.svelte';
   import type { FileAnnotator } from './annotations';
   import DiffView from './DiffView.svelte';
@@ -92,9 +93,15 @@
     onresolve,
     onround,
     annotate,
+    onthread,
+    you = '',
   }: {
     /** Annotations on (ATM-1133): what is behind its new side's lines, on the line under the pointer */
     annotate?: FileAnnotator;
+    /** Where its threads are read (the page's sidebar, ATM-1137): each shows here as its mark, which opens it there */
+    onthread?: (chain: Chain) => void;
+    /** The reader, for whether a thread waits on them */
+    you?: string;
     file: ViewFile;
     chains: Chain[];
     drifted: PlacedChain[];
@@ -334,7 +341,11 @@
             {/if}
           </p>
           {#each chains as chain (chain.id)}
-            <ChainBox {chain} {onreply} {onresolve} />
+            {#if onthread}<ThreadMark {chain} {you} onopen={() => onthread(chain)} />{:else}<ChainBox
+                {chain}
+                {onreply}
+                {onresolve}
+              />{/if}
           {/each}
           {#if writing}
             <form
@@ -401,6 +412,8 @@
           {onresolve}
           {onviewed}
           {annotate}
+          {onthread}
+          {you}
         />
       {:else}
         <div class="review-file-later" style:height="{estimate}px"></div>

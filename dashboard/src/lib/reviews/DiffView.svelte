@@ -9,6 +9,7 @@
   import { draftActions } from './drafts';
   import { focusOnShow, focusWhenPlaced } from './focus';
   import RenderedSide from './RenderedSide.svelte';
+  import ThreadMark from './ThreadMark.svelte';
   import {
     changeStarts,
     changedLines,
@@ -67,7 +68,14 @@
     onnextfile,
     onprevfile,
     annotate,
+    onthread,
+    you = '',
   }: {
+    /** Where the threads are read elsewhere (the review page's sidebar, ATM-1137): each shows here as its mark, which
+     * opens it there; without it, each thread's box is in place */
+    onthread?: (chain: Chain) => void;
+    /** The reader, for whether a thread waits on them */
+    you?: string;
     /** Annotations on (ATM-1133): what is behind the new side's lines, shown on the line under the pointer */
     annotate?: FileAnnotator;
     path: string;
@@ -499,13 +507,27 @@
 <svelte:window {onkeydown} onmouseup={() => (dragging = false)} />
 
 {#snippet chainBox(chain: Chain)}
-  <ChainBox
-    {chain}
-    {onreply}
-    {onresolve}
-    selected={selectedId === chain.id}
-    onselect={(on, keep) => select(chain.id, on, keep)}
-  />
+  {#if onthread}
+    <!-- The review page's threads are in its sidebar (ATM-1137): here, only each one's mark -->
+    <ThreadMark
+      {chain}
+      {you}
+      selected={selectedId === chain.id}
+      onopen={() => {
+        kept = chain.id;
+        onthread(chain);
+      }}
+      onselect={(on) => select(chain.id, on, false)}
+    />
+  {:else}
+    <ChainBox
+      {chain}
+      {onreply}
+      {onresolve}
+      selected={selectedId === chain.id}
+      onselect={(on, keep) => select(chain.id, on, keep)}
+    />
+  {/if}
 {/snippet}
 
 {#snippet renderedComposer()}

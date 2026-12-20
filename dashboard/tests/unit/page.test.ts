@@ -28,6 +28,7 @@ import {
   roundNote,
   scopedFiles,
   shownRows,
+  threadGist,
   treeFolders,
   treeOrder,
   threadsWidth,
@@ -581,6 +582,67 @@ describe('a viewed tick’s key', () => {
       expect(hashOf(text)).toBe(hashOf(text));
     }
     expect(hashOf('a')).not.toBe(hashOf('b'));
+  });
+});
+
+// ATM-1137: a thread collapsed in the sidebar still says who began it, what it says, how many replied, and whether it
+// waits on you
+describe('a thread’s gist', () => {
+  type Said = { id: string; author: string; at: string; resolved?: boolean | null; draft?: boolean; replies?: Said[] };
+  const said = (c: Said): Chain['comments'][number] => ({
+    id: c.id,
+    author: c.author,
+    at: c.at,
+    body: `**${c.id}** said\n\nmore`,
+    resolved: c.resolved ?? null,
+    draft: c.draft,
+    replies: (c.replies ?? []).map(said),
+  });
+  const thread = (...comments: Said[]) => chain('t', 'a.rs', null, { comments: comments.map(said) });
+  const at = (minute: number) => `2026-12-20T10:${String(minute).padStart(2, '0')}:00Z`;
+
+  it('who began it, when, its first line without Markdown, and its replies, replies to replies too', () => {
+    const t = thread(
+      { id: 'c1', author: 'ana', at: at(1), resolved: false, replies: [{ id: 'c2', author: 'me', at: at(2) }] },
+      { id: 'c3', author: 'bo', at: at(3), replies: [{ id: 'c4', author: 'ana', at: at(4) }] },
+    );
+    expect(threadGist(t, 'me')).toEqual({
+      author: 'ana',
+      at: at(1),
+      firstLine: 'c1 said',
+      replies: 3,
+      waitsOnYou: true,
+    });
+    expect(threadGist(thread(), 'me')).toBeNull();
+  });
+
+  it('waits on you while open with someone else’s comment the latest, never your draft’s', () => {
+    for (const [name, comments, waits] of [
+      ['open, theirs last', [{ id: 'c1', author: 'ana', at: at(1), resolved: false }], true],
+      [
+        'open, yours last',
+        [{ id: 'c1', author: 'ana', at: at(1), resolved: false, replies: [{ id: 'c2', author: 'me', at: at(2) }] }],
+        false,
+      ],
+      ['open, yours alone', [{ id: 'c1', author: 'me', at: at(1), resolved: false }], false],
+      [
+        'open, your draft last',
+        [
+          {
+            id: 'c1',
+            author: 'ana',
+            at: at(1),
+            resolved: false,
+            replies: [{ id: 'd1', author: 'me', at: at(2), draft: true }],
+          },
+        ],
+        true,
+      ],
+      ['resolved', [{ id: 'c1', author: 'ana', at: at(1), resolved: true }], false],
+      ['a poke', [{ id: 'c1', author: 'ana', at: at(1), resolved: null }], false],
+    ] as [string, Said[], boolean][]) {
+      expect(threadGist(thread(...comments), 'me')?.waitsOnYou, name).toBe(waits);
+    }
   });
 });
 

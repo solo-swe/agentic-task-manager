@@ -623,14 +623,17 @@ test.describe('the reviews tab', () => {
       await openReviews(page, tasksServer, 'CR-2');
       await page.locator('#review-comments').getByRole('button', { name: 'src/a.rs · Line 3' }).click();
       await expect.poll(() => shown(page)).toBe(`${reviewPath(tasksServer, '/CR-2/diffs')}?file=src/a.rs&comment=c1`);
-      await expect(page.locator('.review-comment-in-view')).toHaveAttribute('data-comment', 'c1');
+      // Marked in the threads, and its thread's mark in the diff (ATM-1137)
+      await expect(page.locator('#review-threads .review-comment-in-view')).toHaveAttribute('data-comment', 'c1');
+      await expect(page.locator('.thread-mark.review-comment-in-view')).toHaveAttribute('data-chain', 't1');
       await page.goBack();
       await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
-      // A link from outside (as an atm:// link opens it): the review at the comment, marked
+      // A link from outside (as an atm:// link opens it): the review at the comment, marked, both in view
       await page.goto(`${reviewPath(tasksServer, '/CR-2/diffs')}?file=src/a.rs&comment=c1`);
-      const marked = page.locator('.review-comment-in-view');
+      const marked = page.locator('#review-threads .review-comment-in-view');
       await expect(marked).toHaveAttribute('data-comment', 'c1');
       await expect(marked).toBeInViewport();
+      await expect(page.locator('.thread-mark.review-comment-in-view')).toBeInViewport();
     });
 
     test('the list’s filter and search are in its address: kept over a reload, and Back goes to the one before', async ({
@@ -1977,7 +1980,8 @@ test.describe('a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ chains }));
     await page.reload();
     const a = card(page, 'src/a.rs');
-    await expect(a.locator('[data-comment="c1"]')).toBeVisible();
+    // Its mark on src/a.rs (the chain itself in the threads, ATM-1137)
+    await expect(a.locator('.thread-mark[data-chain="t1"]')).toBeVisible();
     const outdated = a.locator('.review-drifted.review-outdated[data-chain="t2"]');
     await expect(outdated).toContainText("Commit abcdef0 changed a comment's line");
     await expect(a.locator('.review-snippet[data-chain="t2"]')).toHaveText('gone');
@@ -2179,8 +2183,8 @@ test.describe('the diff viewer on a review’s page', () => {
     for (const marked of ['.diff-removed', '.diff-added', '.diff-changed'])
       await expect(view.locator(`.diff-line${marked}`), marked).toHaveCount(0);
     await expect(view.locator('.diff-code.both')).toHaveCount(0);
-    // The chain on LINE 3 (new side) stays under its line, in the file
-    await expect(view.locator('.diff-run + [data-chain="t1"], .diff-run ~ [data-chain="t1"]').first()).toBeVisible();
+    // The chain on LINE 3 (new side): its mark stays under its line, in the file
+    await expect(view.locator('.diff-run + .thread-mark-row [data-chain="t1"]').first()).toBeVisible();
     await expect(view.locator('.diff-elsewhere [data-chain="t1"]')).toHaveCount(0);
     await page.reload();
     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'final');
@@ -2213,7 +2217,9 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', replied);
     await watchRedraws(page, paths);
     await page.clock.runFor(10_000);
-    await expect(diffOf(page, 'src/a.rs').locator('[data-chain="t1"]').getByText('Because.')).toBeVisible();
+    // In the threads (ATM-1137); its mark in the diff counts it
+    await expect(page.locator('#review-threads [data-chain="t1"]').getByText('Because.')).toBeVisible();
+    await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
     for (const [p, seen] of Object.entries(await redraws(page)))
       expect(seen, p).toEqual({ ...nothing, lines: seen.lines, fewest: seen.lines });
   });
@@ -2632,10 +2638,12 @@ test.describe('the diff viewer on a review’s page', () => {
       await expect(view.locator('.diff-line').first()).toBeVisible();
       await page.getByRole('button', { name: 'Rendered' }).click();
       const newSide = view.locator('.diff-pane.diff-new');
-      await expect(newSide.locator('[data-chain="t5"]')).toBeVisible();
+      // The chain's mark on the page; the chain itself in the threads (ATM-1137)
+      await expect(newSide.locator('.thread-mark[data-chain="t5"]')).toBeVisible();
+      const thread = page.locator('#review-threads [data-chain="t5"]');
       // A reply half written on the chain, and a new comment half written on line 3, its cursor inside it
-      await newSide.locator('[data-chain="t5"]').getByRole('button', { name: 'Reply' }).click();
-      const reply = newSide.getByLabel('Reply to Ana');
+      await thread.getByRole('button', { name: 'Reply' }).click();
+      const reply = thread.getByLabel('Reply to Ana');
       await reply.fill('Half a reply');
       await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
       await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
@@ -2657,7 +2665,7 @@ test.describe('the diff viewer on a review’s page', () => {
         }),
       );
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await expect(newSide.locator('[data-chain="t5"]')).toContainText('It closes the plan.');
+      await expect(thread).toContainText('It closes the plan.');
       // Nothing moved under the reader (the tabs' "new" badges take no room); both boxes kept their text, the comment
       // its focus and cursor
       expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
@@ -3375,16 +3383,17 @@ test.describe('the diff viewer on a review’s page', () => {
       ],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new); the reply, in
-    // view in its file's diff, is seen
-    await expect(badge).toHaveText(/^[12] new$/);
-    await expect(diffOf(page, 'src/a.rs').locator('[data-comment="c11"]')).toBeVisible();
-    await expect(badge).toHaveText('1 new');
+    // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new): both in the
+    // threads (ATM-1137), closed, so neither is seen yet; the diff shows only the reply's thread's mark
+    await expect(badge).toHaveText('2 new');
+    await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
     // Round 4 is the one shown: seen
     await expect(page.locator('#review-new-round')).toHaveCount(0);
-    // The threads opened: the comment on the review in view, it is seen, and the badge goes
+    // The threads opened: the comment on the review in view, it is seen; the reply, further down the threads, once
+    // scrolled to; then the badge goes
     await page.locator('#review-threads-toggle').click();
     await expect(page.locator('.review-conversation [data-comment="c12"]')).toBeVisible();
+    await page.locator('#review-threads [data-comment="c11"]').scrollIntoViewIfNeeded();
     await expect(badge).toHaveCount(0);
     await expect(page.locator('.review-conversation [data-comment="c13"] .chain-new')).toHaveCount(0);
     await expect(page.locator('.review-new')).toHaveCount(0);
@@ -3401,9 +3410,11 @@ test.describe('the diff viewer on a review’s page', () => {
     const page_ = reviewPage();
     await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
     const view = diffOf(page, 'src/a.rs');
-    // A reply to the chain on line 3, half written, then a comment on line 31, being written, its cursor inside it
-    await view.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
-    const reply = view.getByLabel('Reply to Ana');
+    const threads = page.locator('#review-threads');
+    // A reply to the chain on line 3 (in the threads, ATM-1137), half written, then a comment on line 31, being
+    // written, its cursor inside it
+    await threads.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
+    const reply = threads.getByLabel('Reply to Ana');
     await reply.fill('Half a reply');
     await view.locator('.diff-new').getByRole('button', { name: 'Line 31', exact: true }).first().click();
     const box = page.locator('.diff-composer textarea');
@@ -3427,7 +3438,7 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(view.locator('[data-chain="t8"]')).toBeVisible();
     await expect(view.locator('[data-chain="t9"]')).toBeVisible();
-    await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+    await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
     await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
     await expect(page.locator('.diff-composer textarea')).toBeFocused();
     expect(
@@ -3474,7 +3485,9 @@ test.describe('the diff viewer on a review’s page', () => {
     };
     tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    const box = view.locator('[data-chain="draft-d1"]');
+    // In the threads (ATM-1137); a mark on its line in the diff
+    await expect(view.locator('.thread-mark[data-chain="draft-d1"]')).toBeVisible();
+    const box = page.locator('#review-threads [data-chain="draft-d1"]');
     await expect(box.locator('.chain-draft')).toHaveText('Draft');
     await expect(page.locator('#review-pending')).toHaveText('1');
     // With a draft, a new comment's box adds one more by default (⌘ Enter)
@@ -3567,8 +3580,11 @@ test.describe('the diff viewer on a review’s page', () => {
       .poll(() => tasksServer.reviewChanges.at(-1))
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
     // Read again: d2 a comment now, d1 still a draft saying why, and the message kept
-    await expect(view.locator('[data-chain="t9"]')).toContainText('Draft d2.');
-    await expect(view.locator('[data-chain="draft-d1"] .chain-draft-refused')).toHaveText(`Not sent: ${refusal}`);
+    // In the threads (ATM-1137); each a mark in the diff
+    const threads = page.locator('#review-threads');
+    await expect(view.locator('.thread-mark[data-chain="t9"]')).toBeVisible();
+    await expect(threads.locator('[data-chain="t9"]')).toContainText('Draft d2.');
+    await expect(threads.locator('[data-chain="draft-d1"] .chain-draft-refused')).toHaveText(`Not sent: ${refusal}`);
     await expect(page.locator('#review-pending')).toHaveText('1');
     await expect(page.getByText(message)).toBeVisible();
   });
@@ -3690,6 +3706,8 @@ test.describe('the diff viewer on a review’s page', () => {
         const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
         await page.goto(address);
         const view = diffOf(page, 'src/a.rs');
+        /** The threads sidebar, where a reply is written (ATM-1137) */
+        const threads = page.locator('#review-threads');
         /** What the page asked atm for, each change's draft or body (the routes' bodies, the app commands' arguments) */
         const asked = () =>
           tasksServer.reviewChanges.map((c) => {
@@ -3708,8 +3726,8 @@ test.describe('the diff viewer on a review’s page', () => {
           );
         // A reply to c1, half typed: its own draft
         tasksServer.answerReviewChanges(201, { id: 'd6' });
-        await view.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
-        await view.getByLabel('Reply to Ana').fill('Half a reply');
+        await threads.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
+        await threads.getByLabel('Reply to Ana').fill('Half a reply');
         await expect
           .poll(asked)
           .toContainEqual(expect.objectContaining({ reply_to: 'c1', body: 'Half a reply', unfinished: true }));
@@ -3741,13 +3759,13 @@ test.describe('the diff viewer on a review’s page', () => {
           await tasksServer.pushLink('/board');
           await expect(page.locator('#review-page')).toHaveCount(0);
           await tasksServer.chooseMenu({ kind: 'previous_tab' });
-          await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+          await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
           await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
         }
 
         // Opened again from nothing (a reload, a new window): each box opens again with its text, where it was
         await page.goto(address);
-        await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+        await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
         await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
         await expect(page.locator('.diff-composer')).toContainText('Line 2');
         // Not shown as drafts, nor counted
@@ -3755,7 +3773,7 @@ test.describe('the diff viewer on a review’s page', () => {
         await expect(page.locator('#review-pending')).toHaveCount(0);
 
         // Typed on: the same draft updated
-        await view.getByLabel('Reply to Ana').fill('Half a reply, finished');
+        await threads.getByLabel('Reply to Ana').fill('Half a reply, finished');
         await expect.poll(asked).toContainEqual(expect.objectContaining({ body: 'Half a reply, finished' }));
         const update = tasksServer.reviewChanges.at(-1)!;
         expect(layout ? update.method : `${update.method} ${update.path}`).toBe(
@@ -3765,7 +3783,7 @@ test.describe('the diff viewer on a review’s page', () => {
 
         // Sent at once: the reply goes, then its unfinished draft
         tasksServer.answerReviewChanges(201, { comment: 'c9' });
-        await view.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
+        await threads.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
         const removed = (id: string) =>
           tasksServer.reviewChanges.some((c) =>
             layout
@@ -3896,7 +3914,8 @@ test.describe('the diff viewer on a review’s page', () => {
   // ATM-787: shown resolved at once; atm refusing it, the chain is open again and the page says why
   test('a Resolve atm refuses is put back, saying why', async ({ page, tasksServer }) => {
     await openDiffs(page, tasksServer);
-    const inPlace = page.locator('.diff-view [data-chain="t1"]');
+    // In the threads sidebar (ATM-1137): the diff shows only its mark
+    const inPlace = page.locator('#review-threads [data-chain="t1"]');
     let answer!: () => void;
     tasksServer.reviewChangesHeld = new Promise<void>((resolve) => (answer = resolve));
     tasksServer.answerReviewChanges(409, { error: 'The review has ended.' });
@@ -3908,12 +3927,14 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.getByText('The review has ended.')).toBeVisible();
   });
 
-  test('chains in place: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
+  test('chains in the threads: Resolve above the comment, then a resolved check; a reply and a comment on the review are sent', async ({
     page,
     tasksServer,
   }) => {
     await openDiffs(page, tasksServer);
-    const inPlace = page.locator('.diff-view [data-chain="t1"]');
+    // The thread in the sidebar (ATM-1137); in the diff, its mark
+    await expect(page.locator('.diff-view .thread-mark[data-chain="t1"]')).toBeVisible();
+    const inPlace = page.locator('#review-threads [data-chain="t1"]');
     await expect(inPlace).toBeVisible();
     await inPlace.getByRole('button', { name: 'Reply' }).click();
     await inPlace.getByLabel('Reply to Ana').fill('Shouting, on purpose.');
@@ -3933,10 +3954,10 @@ test.describe('the diff viewer on a review’s page', () => {
         path: '/CR-2/comments/c1',
         body: { resolved: true },
       });
-    // The review's own chain, resolved: a check above it, folded until shown
+    // The review's own chain, resolved: a check above it, collapsed until its header is clicked
     const own = page.locator('.review-conversation [data-chain="t3"]');
     await expect(own.locator('.chain-folded-note')).toContainText('Resolved');
-    await own.getByRole('button', { name: 'Show' }).click();
+    await own.locator('.chain-gist').click();
     await expect(own.locator('.chain-state.resolved')).toContainText('Resolved');
     await page.getByRole('button', { name: 'Comment on the review' }).click();
     await page.locator('#review-comment-body').fill('Overall, fine.');
@@ -4057,7 +4078,8 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ chains: [...(base.chains as object[]), elsewhere] }));
     await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
     await expect(diffOf(page, 'src/a.rs').locator('[data-chain="t1"]')).toBeVisible();
-    const current = page.locator('.chain.review-current-change');
+    // Each thread's mark in the document (ATM-1137), and the thread opened in the sidebar with it
+    const current = page.locator('.thread-mark.review-current-change');
     // src/a.rs's two (t1 in place, t2 on lines folded away, below the file), then README.md's
     await page.locator('#review-next-comment').click();
     await expect(current).toHaveAttribute('data-chain', 't1');
@@ -4072,23 +4094,34 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(current).toHaveAttribute('data-chain', 't4');
     await page.keyboard.press('Shift+C');
     await expect(current).toHaveAttribute('data-chain', 't2');
+    await expect(page.locator('#review-threads [data-chain="t2"] .chain-gist')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 
-  test('a chain hovered or clicked marks its lines; it shows its lines only, not its file or text', async ({
+  // ATM-1137: the thread is read in the sidebar; in the document, its mark
+  test('a thread’s mark hovered marks its lines; clicked, it opens the thread in the threads and keeps them marked', async ({
     page,
     tasksServer,
   }) => {
     await openDiffs(page, tasksServer);
-    const chain = diffOf(page, 'src/a.rs').locator('[data-chain="t1"]');
-    await expect(chain.locator('.chain-where')).toHaveText('Line 3');
-    await expect(chain).not.toContainText('src/a.rs');
-    await expect(chain.locator('.chain-quote')).toHaveCount(0);
-    await chain.hover();
+    const mark = diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"]');
+    await expect(mark).toBeVisible();
+    await expect(diffOf(page, 'src/a.rs').locator('.chain')).toHaveCount(0);
+    await mark.hover();
     await expect(diffOf(page, 'src/a.rs').locator('.diff-new .diff-line.commented')).toHaveCount(1);
     await page.mouse.move(0, 0);
     await expect(page.locator('.diff-line.commented')).toHaveCount(0);
-    await chain.locator('.chain-body').click();
+    // The threads closed: the click opens them, at the thread, expanded
+    await page.locator('#review-threads-toggle').click();
+    await expect(page.locator('#review-threads')).toBeHidden();
+    await mark.click();
     await page.mouse.move(0, 0);
+    const thread = page.locator('#review-threads [data-chain="t1"]');
+    await expect(thread).toBeInViewport();
+    await expect(thread.locator('.chain-gist')).toHaveAttribute('aria-expanded', 'true');
+    await expect(thread.locator('.chain-gist')).toBeFocused();
     await expect(diffOf(page, 'src/a.rs').locator('.diff-new .diff-line.commented')).toHaveCount(1);
   });
 

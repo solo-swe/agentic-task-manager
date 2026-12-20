@@ -41,7 +41,8 @@
     type ChainFilter,
     type FileScope,
   } from './page';
-  import type { LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
+  import { foldsFor } from './thread-folds.svelte';
+  import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
 
   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
   // rows at a fixed height (the title, whose turn it is and the decisions; then the files toggle, the round menu, the
@@ -294,15 +295,24 @@
     untrack(() => void showComment(id));
   });
   async function showComment(id: string) {
+    // Its thread opened in the sidebar (ATM-1137), and its mark in the document, when on a file, scrolled to
+    const has = (list: Chain['comments']): boolean => list.some((c) => c.id === id || has(c.replies));
+    const thread = allChains.find((c) => has(c.comments));
+    if (thread) threadFolds.open(thread);
     for (let i = 0; i < 120; i++) {
       const el = document.querySelector<HTMLElement>(`#review-page [data-comment="${CSS.escape(id)}"]`);
-      if (el) {
+      const mark = thread?.anchor.path
+        ? document.querySelector<HTMLElement>(`#review-page .thread-mark[data-chain="${CSS.escape(thread.id)}"]`)
+        : null;
+      if (el && (mark || !thread?.anchor.path)) {
         commentShown = id;
         if (pinned) release();
         for (const old of document.querySelectorAll('.review-comment-in-view'))
           old.classList.remove('review-comment-in-view');
         el.classList.add('review-comment-in-view');
-        el.scrollIntoView({ block: 'center' });
+        el.scrollIntoView({ block: 'nearest' });
+        mark?.classList.add('review-comment-in-view');
+        mark?.scrollIntoView({ block: 'center' });
         return;
       }
       await new Promise((r) => requestAnimationFrame(r));
@@ -497,10 +507,11 @@
   // or the top of the list; a file not made yet is made first, and its first (or last) one gone to
   const TARGETS = {
     change: { marks: '[data-change]', pending: '.review-file-card[data-pending]', inside: '[data-change]' },
+    // A thread's mark in the document (ATM-1137): the thread is in the sidebar
     comment: {
-      marks: '.review-file-card .chain',
+      marks: '.review-file-card .thread-mark',
       pending: '.review-file-card[data-pending][data-comments]',
-      inside: '.chain',
+      inside: '.thread-mark',
     },
   } as const;
   let at: Element | null = null;
@@ -540,6 +551,9 @@
     at = to;
     chosen = null;
     findTop();
+    // The next or previous thread (§5): opened in the sidebar too, both sides together
+    const thread = kind === 'comment' ? allChains.find((c) => c.id === (to as HTMLElement).dataset.chain) : null;
+    if (thread) void openThread(thread, false);
   }
 
   // Find in the diffs (ATM-794): ⌘F (Ctrl+F) on the Diffs tab. The files drawn are searched as they read (lib/find.ts),
@@ -721,6 +735,19 @@
   function showWhere(chain: PlacedChain) {
     threadsOpen = true;
     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
+  }
+  /** Which threads the sidebar shows collapsed (ATM-1137): this review's, kept while the page stays open */
+  const threadFolds = $derived(foldsFor(review.reference));
+  /** A thread's mark in the document clicked (§5): the sidebar opened, the thread listed, opened and scrolled to */
+  async function openThread(chain: Chain, focus = true) {
+    threadsOpen = true;
+    if (filter === 'open' && !isOpen(chain)) filter = 'all';
+    threadFolds.open(chain);
+    await tick();
+    const box = document.querySelector<HTMLElement>(`#review-threads .chain[data-chain="${CSS.escape(chain.id)}"]`);
+    box?.scrollIntoView({ block: 'nearest' });
+    // Clicked, the focus goes to it; gone to by a key, it stays in the document, for the next key
+    if (focus) box?.querySelector<HTMLElement>('.chain-gist')?.focus({ preventScroll: true });
   }
   /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
   const freshComments = $derived(unseen.general + unseen.onFiles);
@@ -1044,6 +1071,8 @@
             {onreply}
             {onresolve}
             onround={(round) => onround(round, null)}
+            onthread={(chain) => void openThread(chain)}
+            you={page.you}
           />
         {/each}
       </div>
@@ -1086,9 +1115,18 @@
         {ondrafts}
         {onreply}
         {onresolve}
+        folds={threadFolds}
       >
         {#snippet after()}
-          <ReviewComments chains={allChains} {filter} onwhere={showWhere} {onreply} {onresolve} />
+          <ReviewComments
+            chains={allChains}
+            {filter}
+            onwhere={showWhere}
+            {onreply}
+            {onresolve}
+            folds={threadFolds}
+            you={page.you}
+          />
         {/snippet}
       </ReviewOverview>
     </aside>

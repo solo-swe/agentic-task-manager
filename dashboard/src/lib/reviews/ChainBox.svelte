@@ -7,6 +7,8 @@
   import { untrack } from 'svelte';
   import { focusOnShow } from './focus';
   import { commentEdits, documentLinks, fileTexts, taskLinks } from './links';
+  import { threadGist } from './page';
+  import type { ThreadFolds } from './thread-folds.svelte';
   import type { Chain, ReviewComment } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import { seenInView, unseenMarks } from './unseen';
@@ -26,10 +28,16 @@
     onresolve,
     onwhere,
     onselect,
+    folds,
+    you = '',
   }: {
     chain: Chain;
     detailed?: boolean;
     selected?: boolean;
+    /** In the threads sidebar (ATM-1137): which threads are collapsed, the review's; its header opens or collapses it */
+    folds?: ThreadFolds;
+    /** The reader, for whether the thread waits on them */
+    you?: string;
     onreply?: (to: string, body: string) => void;
     onresolve?: (comment: string, resolved: boolean) => void;
     onwhere?: () => void;
@@ -133,7 +141,10 @@
   const resolved = $derived(chain.comments.length > 0 && chain.comments.every((c) => c.resolved === true));
   /** A resolved chain opened to read it */
   let opened = $state(false);
-  const folded = $derived(resolved && !opened);
+  /** In the sidebar, as its folds say; under its lines, a resolved one until opened */
+  const folded = $derived(folds ? folds.collapsed(chain) : resolved && !opened);
+  /** Who began it, when, its first line, its replies and whether it waits on you: its header in the sidebar */
+  const gist = $derived(folds ? threadGist(chain, you) : null);
   const first = $derived(chain.comments[0]);
 
   const when = (at: string) => {
@@ -302,7 +313,14 @@
     {#if onwhere}<button class="chain-link chain-where-link" onclick={onwhere}>{where}</button>{:else}<span
         >{where}</span
       >{/if}
-    {#if resolved}
+    {#if folds && resolved}
+      <span class="chain-folded-note"><Icon name="circle-check" size={13} /> Resolved</span>
+      {#if folded && onresolve && first}
+        <button class="chain-button" onclick={() => onresolve?.(first.id, false)}
+          ><Icon name="rotate-ccw" size={13} /> Reopen</button
+        >
+      {/if}
+    {:else if resolved}
       <span class="chain-folded-note"
         ><Icon name="circle-check" size={13} /> Resolved{folded && first ? ` · ${first.author}` : ''}</span
       >
@@ -316,6 +334,35 @@
       >
     {/if}
   </header>
+  {#if folds && gist}
+    <!-- Its header in the sidebar (ATM-1137, ATM-984): who, when, the first line; a click or Enter or Space on it opens
+         or collapses the thread, and moves nothing else. Links and buttons are outside it, so they never toggle -->
+    <div
+      class="chain-gist"
+      class:folded
+      role="button"
+      tabindex="0"
+      aria-expanded={!folded}
+      title={folded ? 'Show the thread' : 'Collapse the thread'}
+      onclick={() => folds.toggle(chain)}
+      onkeydown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        folds.toggle(chain);
+      }}
+    >
+      <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
+      <strong class="chain-gist-author">{gist.author}</strong>
+      <time class="chain-time" datetime={gist.at}>{when(gist.at)}</time>
+      {#if folded}<span class="chain-gist-line">{gist.firstLine}</span>{/if}
+      {#if folded && gist.replies}<span class="chain-gist-replies"
+          >{gist.replies} {gist.replies === 1 ? 'reply' : 'replies'}</span
+        >{/if}
+      {#if gist.waitsOnYou}<span class="chain-gist-waits" title="Open, and its latest comment isn’t yours"
+          >Waits on you</span
+        >{/if}
+    </div>
+  {/if}
   {#if !folded}
     {#if detailed && a.quote}<blockquote class="chain-quote">{a.quote}</blockquote>{/if}
     <ul class="chain-comments">
@@ -386,6 +433,51 @@
     align-items: center;
     gap: var(--space-2);
     color: var(--green);
+  }
+  /* Its header in the sidebar (ATM-1137): one line, the first line cut short, the whole of it a toggle */
+  .chain-gist {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    margin: var(--space-2) calc(-1 * var(--space-3)) 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+  .chain-gist:hover,
+  .chain-gist:focus-visible {
+    background: var(--surface2);
+  }
+  .chain-gist-author {
+    color: var(--text);
+    white-space: nowrap;
+  }
+  /* A row of its own under who and when, so a narrow sidebar still shows what it says */
+  .chain-gist-line {
+    order: 1;
+    flex: 1 0 100%;
+    min-width: 0;
+    padding-left: var(--space-6);
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chain-gist-replies {
+    white-space: nowrap;
+  }
+  .chain-gist-waits {
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--purple) 12%, transparent);
+    color: var(--purple);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
   }
   .chain-toggle {
     margin-left: auto;

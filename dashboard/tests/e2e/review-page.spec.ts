@@ -54,8 +54,6 @@ async function place(page: Page) {
 const MOVES: Record<string, string> = {
   'another person’s comment on the same file':
     'ATM-981: others’ updates are applied at once, not held behind the toast: the new thread is drawn in the diff',
-  'a reply on the open thread': 'ATM-981: a reply above the reader is inserted at once and pushes line 60 down',
-  'a comment resolved by someone else': 'ATM-981: a thread resolved elsewhere folds at once and moves line 60',
   'the feed dropping': 'ATM-981: the problem line is put above the diff and pushes it down',
 };
 
@@ -158,7 +156,8 @@ test.describe('a change shown from atm’s answer (ATM-982)', () => {
       },
     });
     const reads = () => tasksServer.reviewRequests.filter((r) => r.startsWith(fake.reference)).length;
-    const chain = page.locator('.diff-view [data-chain="t1"]');
+    // In the threads (ATM-1137)
+    const chain = page.locator('#review-threads [data-chain="t1"]');
     await chain.getByRole('button', { name: 'Reply' }).click();
     const before = reads();
     expect(before, 'the page was read once').toBeGreaterThan(0);
@@ -327,9 +326,14 @@ test.describe('your own actions (§3.4)', () => {
   test('a Resolve shows at once, and a slow answer confirms it later', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
-    const chain = diffOf(page, 'src/app.rs').locator('[data-chain="t1"]');
+    // In the threads (ATM-1137); its mark in the diff follows
+    const chain = page.locator('#review-threads [data-chain="t1"]');
     const release = fake.holdWrites();
     await chain.getByRole('button', { name: /Resolve/ }).click();
+    await expect(diffOf(page, 'src/app.rs').locator('.thread-mark[data-chain="t1"]')).toHaveAttribute(
+      'data-resolved',
+      '',
+    );
     await expect(chain).toHaveAttribute('data-resolved', '');
     release();
     await expect

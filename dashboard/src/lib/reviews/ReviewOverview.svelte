@@ -12,6 +12,7 @@
   import ChainFilterToggle from './ChainFilterToggle.svelte';
   import { filterChains, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
   import RoundNoteCard from './RoundNoteCard.svelte';
+  import type { ThreadFolds } from './thread-folds.svelte';
   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import './review-buttons.css';
@@ -38,8 +39,11 @@
     onreply,
     onresolve,
     after,
+    folds,
   }: {
     page: ReviewPageData;
+    /** Which threads are collapsed (ATM-1137): the review's */
+    folds?: ThreadFolds;
     /** The review's chains, the reader's drafts among them */
     chains: PlacedChain[];
     /** The round shown's files, and the lines they add and remove */
@@ -161,10 +165,37 @@
   <div class="review-overview-body">
     <div class="review-conversation-heading" id="review-threads-heading">
       <h2 class="review-card-title" id="review-conversation-title">Conversation</h2>
+      {#if folds}
+        <!-- Every thread listed collapsed, or expanded (ATM-1137) -->
+        <span class="review-fold-all">
+          <button
+            class="review-button"
+            id="review-threads-collapse"
+            aria-label="Collapse all threads"
+            title="Collapse all threads"
+            onclick={() => folds.setAll(filterChains(chains, filter), true)}
+            ><Icon name="chevrons-down-up" size={14} /></button
+          >
+          <button
+            class="review-button"
+            id="review-threads-expand"
+            aria-label="Expand all threads"
+            title="Expand all threads"
+            onclick={() => folds.setAll(filterChains(chains, filter), false)}
+            ><Icon name="chevrons-up-down" size={14} /></button
+          >
+        </span>
+      {/if}
       <ChainFilterToggle {chains} bind:filter />
     </div>
     <section class="review-conversation" id="review-conversation" aria-labelledby="review-conversation-title">
-      {#each shownOnTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
+      {#each shownOnTheReview as chain (chain.id)}<ChainBox
+          {chain}
+          {onreply}
+          {onresolve}
+          {folds}
+          you={page.you}
+        />{/each}
       {#if !shownOnTheReview.length && !composing}
         <p class="review-empty">
           {!onTheReview.length
@@ -267,6 +298,20 @@
     margin-inline: calc(-1 * var(--space-6));
     padding: var(--space-3) var(--space-6);
     background: var(--bg);
+  }
+  .review-fold-all {
+    display: inline-flex;
+    gap: var(--space-1);
+    margin-right: auto;
+  }
+  .review-fold-all .review-button {
+    padding: var(--space-2);
+    border-color: transparent;
+    background: none;
+    color: var(--text-muted);
+  }
+  .review-fold-all .review-button:hover {
+    color: var(--text);
   }
   .review-summary.folded {
     padding-block: var(--space-4);

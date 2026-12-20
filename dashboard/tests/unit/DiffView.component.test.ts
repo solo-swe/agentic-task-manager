@@ -688,6 +688,31 @@ describe('DiffView: chains and keys', () => {
     expect(marked()).toEqual([]);
   });
 
+  it('where the threads are read elsewhere (ATM-1137), each is a mark after its last line: hovered it marks its lines, clicked it opens the thread there and keeps them marked', async () => {
+    const onthread = vi.fn();
+    const t1 = chain('t1', 'new', [7, 9], 'Three lines.');
+    const { container } = show({
+      chains: [t1, chain('t2', 'old', [1, 1], 'A folded line.', true)],
+      onthread,
+      you: 'Me',
+    });
+    await numbers();
+    const marked = () => [...container.querySelectorAll('.diff-line.commented .diff-number')].map((n) => n.textContent);
+    expect(container.querySelector('.chain')).toBeNull();
+    const mark = container.querySelector('.thread-mark[data-chain="t1"]') as HTMLElement;
+    expect(mark.closest('.thread-mark-row')?.previousElementSibling).toHaveClass('diff-run');
+    expect(mark.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Hakan Serce Waits on you');
+    // One on a line folded away, resolved: below the file, marked resolved
+    expect(container.querySelector('.diff-elsewhere .thread-mark[data-chain="t2"]')).toHaveAttribute('data-resolved');
+    await fireEvent.mouseEnter(mark);
+    expect(marked()).toEqual(['7', '8', '9']);
+    await fireEvent.mouseLeave(mark);
+    expect(marked()).toEqual([]);
+    await fireEvent.click(mark);
+    expect(onthread).toHaveBeenCalledWith(t1);
+    expect(marked()).toEqual(['7', '8', '9']);
+  });
+
   it('a comment on a line inside another chain’s lines opens right under that line; both chains show, each on its own', async () => {
     const wide = chain('tw', 'new', [7, 9], 'Three lines.');
     const { container, rerender } = show({ chains: [wide] });

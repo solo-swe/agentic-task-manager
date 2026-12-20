@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChainBox from './ChainBox.svelte';
   import { filterChains, type ChainFilter } from './page';
+  import type { ThreadFolds } from './thread-folds.svelte';
   import type { PlacedChain } from './types';
 
   // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
@@ -13,9 +14,15 @@
     onwhere,
     onreply,
     onresolve,
+    folds,
+    you = '',
   }: {
     /** The review's chains, the reader's drafts among them: those on its files are listed */
     chains: PlacedChain[];
+    /** Which threads are collapsed (ATM-1137): the review's */
+    folds?: ThreadFolds;
+    /** The reader, for whether a thread waits on them */
+    you?: string;
     /** Which are listed: the page's */
     filter?: ChainFilter;
     /** A chain's link to where it was made: its file's diff */
@@ -45,7 +52,7 @@
     </p>
   {/if}
   {#each listed as chain (chain.id)}
-    <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} />
+    <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} {folds} {you} />
   {/each}
 </section>
 

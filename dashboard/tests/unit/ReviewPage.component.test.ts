@@ -866,13 +866,31 @@ describe('ReviewPage: the threads’ comments', () => {
     await vi.waitFor(() => expect(onfile).toHaveBeenCalledWith('src/a.rs', 'c-t1'));
   });
 
+  it('each thread collapses by its header; Collapse all and Expand all fold every thread listed (ATM-1137)', async () => {
+    // A review of its own: the folds are kept per review while the page is open
+    const { container } = show(data({ review: { ...data().review, reference: 'CR-folding' }, chains }));
+    const expanded = () =>
+      [...container.querySelectorAll('#review-threads .chain')].map(
+        (c) => `${c.getAttribute('data-chain')}:${c.querySelector('.chain-gist')?.getAttribute('aria-expanded')}`,
+      );
+    // The resolved one starts collapsed
+    expect(expanded()).toEqual(['t4:true', 't1:true', 't2:false', 't3:true']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Collapse all threads' }));
+    expect(expanded()).toEqual(['t4:false', 't1:false', 't2:false', 't3:false']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand all threads' }));
+    expect(expanded()).toEqual(['t4:true', 't1:true', 't2:true', 't3:true']);
+    await fireEvent.click(container.querySelector('#review-threads [data-chain="t1"] .chain-gist') as HTMLElement);
+    expect(expanded()).toEqual(['t4:true', 't1:false', 't2:true', 't3:true']);
+  });
+
   it('resolving, reopening and replying are the page’s', async () => {
     const { container, onresolve, onreply } = show(data({ chains }));
     const t1 = list(container).querySelector('[data-chain="t1"]') as HTMLElement;
     await fireEvent.click(within(t1).getByRole('button', { name: /Resolve/ }));
     expect(onresolve).toHaveBeenCalledWith('c-t1', true);
     const t2 = list(container).querySelector('[data-chain="t2"]') as HTMLElement;
-    await fireEvent.click(within(t2).getByRole('button', { name: 'Show' }));
+    // Collapsed, being resolved (ATM-1137), with Reopen still at hand
+    expect(t2.querySelector('.chain-gist')?.getAttribute('aria-expanded')).toBe('false');
     await fireEvent.click(within(t2).getByRole('button', { name: 'Reopen' }));
     expect(onresolve).toHaveBeenCalledWith('c-t2', false);
     await fireEvent.click(within(t1).getByRole('button', { name: 'Reply' }));
