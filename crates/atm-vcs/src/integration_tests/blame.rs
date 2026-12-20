@@ -427,28 +427,51 @@ fn a_lines_history_is_gits_and_the_fake_says_the_same() {
         ("base", "added", "c.md", 1, 1),
         ("four", "four", "b.md", 1, 5),
         ("base", "three", "e.md", 1, 1),
+        // no start: the whole history, through the rename, back to the commit adding the lines
+        ("", "four", "b.md", 3, 3),
+        ("", "trim", "b.md", 1, 3),
+        ("", "base", "a.md", 1, 1),
     ];
     for (from, to, file, first, last) in cases {
         let file = atm_common::ProjectPath::parse(file).unwrap();
         let range =
             crate::LineRange::new(crate::LineNumber(first), crate::LineNumber(last)).unwrap();
+        let (git_from, fake_from) = if from.is_empty() {
+            (None, None)
+        } else {
+            (Some(Rev::of(&ids[from])), Some(r(from)))
+        };
         let by_git = vcs
-            .line_history(&Rev::of(&ids[from]), &Rev::of(&ids[to]), &file, range)
+            .line_history(git_from.as_ref(), &Rev::of(&ids[to]), &file, range)
             .unwrap();
-        let by_fake = fake.line_history(&r(from), &r(to), &file, range).unwrap();
-        let git_names: Vec<String> = by_git.iter().map(by_git_id).collect();
-        let fake_names: Vec<String> = by_fake.iter().map(by_fake_id).collect();
-        assert_eq!(fake_names, git_names, "{from}..{to} {file} {first},{last}");
+        let by_fake = fake
+            .line_history(fake_from.as_ref(), &r(to), &file, range)
+            .unwrap();
+        // Each step as `commit` or `commit < parent:path:first-last`
+        let step = |s: &crate::LineStep, name: &dyn Fn(&ObjectId) -> String| match &s.before {
+            None => name(&s.commit),
+            Some(b) => format!(
+                "{} < {}:{}:{}-{}",
+                name(&s.commit),
+                name(&b.commit),
+                b.path,
+                b.lines.first().0,
+                b.lines.last().0
+            ),
+        };
+        let git_steps: Vec<String> = by_git.iter().map(|s| step(s, &by_git_id)).collect();
+        let fake_steps: Vec<String> = by_fake.iter().map(|s| step(s, &by_fake_id)).collect();
+        assert_eq!(fake_steps, git_steps, "{from}..{to} {file} {first},{last}");
     }
     // What both said, for two: the lines put on top and changed, newest first; the deletions inside the range
     let named = |from: &str, to: &str, file: &str, first: u32, last: u32| -> Vec<String> {
         let file = atm_common::ProjectPath::parse(file).unwrap();
         let range =
             crate::LineRange::new(crate::LineNumber(first), crate::LineNumber(last)).unwrap();
-        vcs.line_history(&Rev::of(&ids[from]), &Rev::of(&ids[to]), &file, range)
+        vcs.line_history(Some(&Rev::of(&ids[from])), &Rev::of(&ids[to]), &file, range)
             .unwrap()
             .iter()
-            .map(by_git_id)
+            .map(|s| by_git_id(&s.commit))
             .collect()
     };
     assert_eq!(
@@ -463,8 +486,16 @@ fn a_lines_history_is_gits_and_the_fake_says_the_same() {
     let past = crate::LineRange::new(crate::LineNumber(9), crate::LineNumber(9)).unwrap();
     let b = atm_common::ProjectPath::parse("b.md").unwrap();
     assert!(
-        vcs.line_history(&Rev::of(&ids["base"]), &Rev::of(&ids["four"]), &b, past)
+        vcs.line_history(
+            Some(&Rev::of(&ids["base"])),
+            &Rev::of(&ids["four"]),
+            &b,
+            past
+        )
+        .is_err()
+    );
+    assert!(
+        fake.line_history(Some(&r("base")), &r("four"), &b, past)
             .is_err()
     );
-    assert!(fake.line_history(&r("base"), &r("four"), &b, past).is_err());
 }

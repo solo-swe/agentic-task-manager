@@ -13,7 +13,9 @@ use atm_common::{Error, ObjectId, ProjectPath, Result};
 
 use super::RepositoryCommit;
 use super::patch::{self, Files};
-use crate::{BlameLine, LineNumber, LineOrigin, LineRange, ReverseBlameLine};
+use crate::{
+    BlameLine, LineNumber, LineOrigin, LineRange, LineStep, ParentLines, ReverseBlameLine,
+};
 
 /// git's default similarity for a rename blame follows, in percent.
 const RENAME_SIMILARITY: usize = 50;
@@ -263,16 +265,17 @@ fn walk_back(
 /// The commits of `from..to` that changed `lines` of `path` at `to`, newest first, as git's line log follows them: a
 /// commit counts when its diff puts lines into the range or takes lines out from strictly inside it; the range is then
 /// carried to the parent, widened to the whole of a change that crosses its edges, until nothing older is left in it.
+/// With no `from`, back to the commit that added them.
 ///
 /// # Errors
 /// `to` hasn't the file or the lines, as git refuses them.
 pub(super) fn line_history(
     commits: &HashMap<ObjectId, RepositoryCommit>,
-    from: &ObjectId,
+    from: Option<&ObjectId>,
     to: &ObjectId,
     path: &ProjectPath,
     lines: LineRange,
-) -> Result<Vec<ObjectId>> {
+) -> Result<Vec<LineStep>> {
     let data = commits
         .get(to)
         .and_then(|commit| commit.files.get(path.as_str()))
@@ -289,7 +292,7 @@ pub(super) fn line_history(
             current.len()
         )));
     }
-    let boundary = history(commits, from);
+    let boundary = from.map(|from| history(commits, from)).unwrap_or_default();
     // The range in the version looked at, from 0, both ends included
     let (mut first, mut end) = (lines.first().0 as usize - 1, last - 1);
     let mut changed = Vec::new();
@@ -307,7 +310,10 @@ pub(super) fn line_history(
             });
         let Some((parent_sha, old_path, old)) = before else {
             // Added here, or the root: it made the lines
-            changed.push(sha);
+            changed.push(LineStep {
+                commit: sha,
+                before: None,
+            });
             break;
         };
         let stretches = patch::alignment(&old, &current);
@@ -318,9 +324,6 @@ pub(super) fn line_history(
                 put.start <= end && put.end > first
             }
         });
-        if touched {
-            changed.push(sha.clone());
-        }
         // Each end in the parent: its own line, or the edge of the change it is in
         let map = old_lines(&old, &current);
         let back = |n: usize, start: bool| -> Option<usize> {
@@ -333,13 +336,30 @@ pub(super) fn line_history(
                 }
             })
         };
-        match (back(first, true), back(end, false)) {
+        let older = match (back(first, true), back(end, false)) {
             (Some(older_first), Some(older_end)) if older_first <= older_end => {
-                (first, end) = (older_first, older_end);
+                Some((older_first, older_end))
             }
             // Every line of it new here: nothing older to follow
-            _ => break,
+            _ => None,
+        };
+        if touched {
+            let before = older.and_then(|(older_first, older_end)| {
+                Some(ParentLines {
+                    commit: parent_sha.clone(),
+                    path: ProjectPath::parse(&old_path).ok()?,
+                    lines: LineRange::new(number(older_first), number(older_end))?,
+                })
+            });
+            changed.push(LineStep {
+                commit: sha.clone(),
+                before,
+            });
         }
+        let Some(older) = older else {
+            break;
+        };
+        (first, end) = older;
         (sha, at_path, current) = (parent_sha, old_path, old);
     }
     Ok(changed)

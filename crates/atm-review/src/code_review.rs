@@ -15,6 +15,12 @@ use atm_common::{Actor, Error, Instant, ObjectId, Result, TaskKey};
 use atm_vcs::{DiffOptions, KeepName, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
+mod annotation;
+pub use annotation::{
+    AnchoredChain, Annotator, ChainIndex, ChainRef, FileAnnotation, LineAnnotation, LineChain,
+    LineChange, LineSummary, LineVersion, ReviewIndex, RoundCommits, RoundRef, RoundSpan,
+    ShownFile, annotate, annotate_file,
+};
 mod anchor;
 pub use anchor::{
     Anchor, FileVersion, LivePosition, Placement, Snippet, anchor_at, live_anchor_at, place,

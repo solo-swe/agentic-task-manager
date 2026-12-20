@@ -12,8 +12,8 @@ use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
-    LineOrigin, LineRange, ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine, Vcs,
-    VersionControl, WHOLE_TREE,
+    LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine,
+    Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -583,14 +583,19 @@ impl VersionControl for FakeGit {
     }
     fn line_history(
         &self,
-        from: &Rev,
+        from: Option<&Rev>,
         to: &Rev,
         path: &ProjectPath,
         lines: LineRange,
-    ) -> Result<Vec<ObjectId>> {
+    ) -> Result<Vec<LineStep>> {
         let repo = self.repo();
-        let ends = repo.blame_ends(from, to, path)?;
-        blame::line_history(&repo.commits, &ends.from, &ends.to, &ends.path, lines)
+        let ends = repo.blame_ends(from.unwrap_or(to), to, path)?;
+        let from = from.map(|_| &ends.from);
+        let mut steps = blame::line_history(&repo.commits, from, &ends.to, &ends.path, lines)?;
+        for before in steps.iter_mut().filter_map(|step| step.before.as_mut()) {
+            before.path = ends.shown(&before.path);
+        }
+        Ok(steps)
     }
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>> {
         let old = self.commits_between(&old.base, &old.head)?;

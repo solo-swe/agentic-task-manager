@@ -399,18 +399,72 @@ fn range(first: u32, last: u32) -> crate::LineRange {
     crate::LineRange::new(crate::LineNumber(first), crate::LineNumber(last)).unwrap()
 }
 
-/// `vcs`'s history of `file`'s lines `first` to `last` over `from..to`, each commit by its name, newest first
+/// `vcs`'s history of `file`'s lines `first` to `last` over `from..to` (all of it before `to` for an empty `from`),
+/// each commit by its name, newest first
 fn history_row(
     vcs: &dyn VersionControl,
     (from, to): (&str, &str),
     file: &str,
     (first, last): (u32, u32),
 ) -> Vec<&'static str> {
-    vcs.line_history(&r(from), &r(to), &path(file), range(first, last))
+    let from = (!from.is_empty()).then(|| r(from));
+    vcs.line_history(from.as_ref(), &r(to), &path(file), range(first, last))
         .unwrap()
         .iter()
-        .map(|commit| *NAMES.iter().find(|name| id(name) == *commit).unwrap())
+        .map(|step| name_of(&step.commit))
         .collect()
+}
+
+fn name_of(sha: &atm_common::ObjectId) -> &'static str {
+    NAMES.iter().find(|name| id(name) == *sha).unwrap()
+}
+
+/// Each commit of a line's history with the lines it changed, as its parent had them
+#[test]
+fn a_lines_history_says_what_each_commit_changed_as_its_parent_had_it() {
+    let vcs = history().handle();
+    let cases: &[(&str, u32, u32, &[&str])] = &[
+        // a line changed twice, then renamed and moved down by a line put on top
+        (
+            "b.md",
+            3,
+            3,
+            &["three < two:a.md:2-2", "two < base:a.md:2-2", "base"],
+        ),
+        // the line put on top too: what it was put above, as the parent had it
+        (
+            "b.md",
+            1,
+            3,
+            &[
+                "four < moved:b.md:1-2",
+                "three < two:a.md:1-2",
+                "two < base:a.md:1-2",
+                "base",
+            ],
+        ),
+        // a line added after the first commit: nothing before it
+        ("b.md", 5, 5, &["three"]),
+    ];
+    for (file, first, last, expected) in cases {
+        let steps: Vec<String> = vcs
+            .line_history(None, &r("four"), &path(file), range(*first, *last))
+            .unwrap()
+            .iter()
+            .map(|step| match &step.before {
+                None => name_of(&step.commit).to_owned(),
+                Some(b) => format!(
+                    "{} < {}:{}:{}-{}",
+                    name_of(&step.commit),
+                    name_of(&b.commit),
+                    b.path,
+                    b.lines.first().0,
+                    b.lines.last().0
+                ),
+            })
+            .collect();
+        assert_eq!(steps, *expected, "{file} {first},{last}");
+    }
 }
 
 #[test]
@@ -450,6 +504,13 @@ fn a_lines_history_is_each_commit_of_the_range_that_changed_them_newest_first() 
         history_row(&*vcs, ("four", "four"), "b.md", (1, 5)),
         Vec::<&str>::new()
     );
+    // no start: back to the commit that added the lines, through the rename
+    assert_eq!(
+        history_row(&*vcs, ("", "four"), "b.md", (3, 3)),
+        ["three", "two", "base"]
+    );
+    assert_eq!(history_row(&*vcs, ("", "four"), "b.md", (2, 2)), ["base"]);
+    assert_eq!(history_row(&*vcs, ("", "base"), "a.md", (1, 1)), ["base"]);
 }
 
 #[test]
@@ -492,7 +553,7 @@ fn a_lines_history_refuses_a_file_not_at_to_lines_past_its_end_and_an_end_not_he
     ];
     for (from, to, file, (first, last), says) in cases {
         let refused = vcs
-            .line_history(&r(from), &r(to), &path(file), range(first, last))
+            .line_history(Some(&r(from)), &r(to), &path(file), range(first, last))
             .unwrap_err();
         assert!(
             refused.to_string().contains(says),

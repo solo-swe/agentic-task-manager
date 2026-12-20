@@ -69,7 +69,7 @@ impl CommitOwners {
         }
     }
 
-    fn owner(&self, commit: &CommitId, vcs: &dyn VersionControl) -> Owner {
+    pub(super) fn owner(&self, commit: &CommitId, vcs: &dyn VersionControl) -> Owner {
         self.task_of(commit, vcs)
             .map_or_else(|| Owner::Unknown(commit.clone()), Owner::Task)
     }

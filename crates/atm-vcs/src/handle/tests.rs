@@ -56,26 +56,16 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(!handle.in_history(&rev));
     assert!(handle.is_ancestor(&rev, &rev).is_err());
     assert!(handle.submodules_at(&rev).is_err());
-    assert!(
-        handle
-            .blame(&rev, &rev, &ProjectPath::parse("a.md").unwrap())
-            .is_err()
-    );
-    assert!(
-        handle
-            .line_origins(&rev, &ProjectPath::parse("a.md").unwrap())
-            .is_err()
-    );
-    assert!(
-        handle
-            .blame_reverse(&rev, &rev, &ProjectPath::parse("a.md").unwrap())
-            .is_err()
-    );
+    let a = ProjectPath::parse("a.md").unwrap();
+    assert!(handle.blame(&rev, &rev, &a).is_err());
+    assert!(handle.line_origins(&rev, &a).is_err());
+    assert!(handle.working_line_origins(&a).is_err());
+    assert!(handle.blame_reverse(&rev, &rev, &a).is_err());
     let first = crate::LineNumber(1);
     assert!(
         handle
             .line_history(
-                &rev,
+                Some(&rev),
                 &rev,
                 &ProjectPath::parse("a.md").unwrap(),
                 crate::LineRange::new(first, first).unwrap()

@@ -13,7 +13,7 @@ use atm_fs::git::Git;
 
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
-    KeepName, LineOrigin, LineRange, Listing, Rev, ReverseBlameLine,
+    KeepName, LineOrigin, LineRange, LineStep, Listing, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -71,13 +71,13 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         to: &Rev,
         path: &ProjectPath,
     ) -> Result<Vec<ReverseBlameLine>>;
-    fn line_history(
+    fn line_history<'a>(
         &self,
-        from: &Rev,
+        from: Option<&'a Rev>,
         to: &Rev,
         path: &ProjectPath,
         lines: LineRange,
-    ) -> Result<Vec<ObjectId>>;
+    ) -> Result<Vec<LineStep>>;
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>>;
     fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId>;
     fn kept(&self, name: &KeepName) -> Option<ObjectId>;
@@ -267,11 +267,11 @@ impl VersionControl for GitVcs {
     }
     fn line_history(
         &self,
-        from: &Rev,
+        from: Option<&Rev>,
         to: &Rev,
         path: &ProjectPath,
         lines: LineRange,
-    ) -> Result<Vec<ObjectId>> {
+    ) -> Result<Vec<LineStep>> {
         GitVcs::line_history(self, from, to, path, lines)
     }
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>> {
