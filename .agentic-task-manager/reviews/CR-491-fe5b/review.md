@@ -2,12 +2,12 @@
 id = "01a29206-1317-7606-a0fc-c9b02c91fe5b"
 number = 491
 title = "The threads sidebar: threads only there, each a mark in the document, collapsed by its header"
-status = "open"
+status = "approved"
 tasks = ["ATM-1137"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T05:56:41Z
-updated = 2026-12-20T05:56:41Z
+updated = 2026-12-20T06:08:51Z
 +++
 
 The threads sidebar (docs/review-page-design.md §5). Threads used to show twice, in the document and in the sidebar. Now they are read and answered only in the sidebar.

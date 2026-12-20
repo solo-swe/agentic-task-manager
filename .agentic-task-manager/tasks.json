@@ -23247,7 +23247,7 @@
       "description": "[The review page design](docs/review-page-design.md) §5: in place of the Comments tab and the Overview's conversation. ATM-984 (collapse and expand a thread by clicking it, ATM-IN-39) is merged here (2026-12-19).\n\n- The About card first: the description folded to three lines with More, the shown round's note, the facts line; foldable to its title, kept per review.\n- *Comment on the review*, then the threads in the document's order; the Open | All toggle, kept per review.\n- Next and Previous thread (`c`, `Shift C`), Jump to its place on each thread and comment, Follow (off by default), the marks in the margin.\n- **A thread collapses and expands by its header** (who, when, the first line); clicks on links, buttons or the reply box don't toggle it. Resolved threads start collapsed, open ones expanded. **Collapse all** and **Expand all** at the top of the sidebar. Which threads are collapsed is kept per review while the page stays open. A collapsed thread still shows how many replies it has and whether it waits on you. Enter or Space on the header toggles it, and the header carries `aria-expanded`.\n\n## Tests\nComponent tests: the card, the toggle, a thread toggled, resolved threads starting collapsed, collapse and expand all, the keyboard, clicks on links and buttons not toggling. e2e: nothing moves unless asked, a thread clicked to collapse and expand. A test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd"
       ],
@@ -23255,7 +23255,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T05:56:41Z",
+      "updated_at": "2026-12-20T06:09:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23284,15 +23284,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T05:56:41Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T05:56:41Z",
           "kind": "review",
           "text": "CR-491: The threads sidebar: threads only there, each a mark in the document, collapsed by its header",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T06:08:51Z",
+          "kind": "note",
+          "text": "Approved: in CR-491 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T06:09:10Z",
+          "kind": "outcome",
+          "text": "Threads only in the sidebar, each a mark in the document, collapsed by its header, with Collapse all and Expand all (CR-491 approved). Follow and a per-comment Jump are not built.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T05:56:41Z",
+          "to": "2026-12-20T06:08:51Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T06:09:10Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e98ef61f762",
@@ -23306,7 +23330,7 @@
       "description": "[The review page design](docs/review-page-design.md) §3 (the document bar): the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\nThe round range on the diff's header, with the task and the counts, is ATM-1136's (CR-487 c3, c15, c22): keep it where that put it.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd"
       ],
@@ -23314,7 +23338,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T03:45:33Z",
+      "updated_at": "2026-12-20T06:08:24Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23327,7 +23351,13 @@
       "related": [
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
-      "number": 1138
+      "number": 1138,
+      "started_at": "2026-12-20T06:08:24Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9933631f80",
