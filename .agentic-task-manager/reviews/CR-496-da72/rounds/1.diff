@@ -1,0 +1,81 @@
+diff --git a/dashboard/src/lib/reviews/DiffView.svelte b/dashboard/src/lib/reviews/DiffView.svelte
+index 2b35a418..e207cedd 100644
+--- a/dashboard/src/lib/reviews/DiffView.svelte
++++ b/dashboard/src/lib/reviews/DiffView.svelte
+@@ -332,9 +332,35 @@
+   }
+ 
+   /** What is picked, as a chain's anchor takes it: the side, its first and last line, and their text */
+-  const pickedLines = $derived.by((): LineSelection | null => {
++  const pickedLines = $derived(linesOf(picked, blocks));
++
++  // The pick follows its lines, never its indices (ATM-980): `picked` is rows of the blocks it was made in, so when the
++  // blocks are made again (others' updates shown, ATM-1140), the lines it had are found in the new ones and the box
++  // being typed in stays on them, its text and caret too. Its lines in a run folded now, the run is opened
++  let pickLines: LineSelection | null = null;
++  let pickBlocks = untrack(() => blocks);
++  $effect(() => {
+     const p = picked;
+-    const block = p ? blocks[p.block] : null;
++    untrack(() => (pickLines = linesOf(p, blocks)));
++  });
++  $effect.pre(() => {
++    const shown = blocks;
++    untrack(() => {
++      if (shown === pickBlocks) return;
++      pickBlocks = shown;
++      const [p, at] = [picked, pickLines];
++      if (!p || !at) return;
++      const found = rowsOf(shown, at);
++      if (found === 'folded') {
++        const fold = foldOver(shown, at);
++        if (fold) expanded = new Set([...expanded, foldKey(fold)]);
++      } else if (found && (found.block !== p.block || found.from !== p.from || found.to !== p.to))
++        picked = { ...p, block: found.block, at: found.from, from: found.from, to: found.to };
++    });
++  });
++
++  function linesOf(p: typeof picked, shown: Block<SplitRow | UnifiedRow>[]): LineSelection | null {
++    const block = p ? shown[p.block] : null;
+     if (!p || block?.type !== 'rows') return null;
+     const rows = (block.rows as (SplitRow | UnifiedRow)[]).slice(p.from, p.to + 1);
+     const numbered = rows
+@@ -348,7 +374,7 @@
+     const s = numbered[0].side;
+     const same = numbered.filter((r) => r.side === s);
+     return { side: s, lines: [same[0].n, same.at(-1)!.n], quote: same.map((r) => r.text).join('\n') };
+-  });
++  }
+ 
+   // The rendered view's pick: the lines picked by their + (ATM-650) or under the text selected. Its comment box goes
+   // where the comment will show (ATM-651): in a balloon in the margin beside its lines, as Word's (RenderedSide); not
+diff --git a/dashboard/tests/e2e/review-page.spec.ts b/dashboard/tests/e2e/review-page.spec.ts
+index 83960d5b..5713a8c1 100644
+--- a/dashboard/tests/e2e/review-page.spec.ts
++++ b/dashboard/tests/e2e/review-page.spec.ts
+@@ -37,6 +37,25 @@ test.describe('the review page while updates arrive (§3.3)', () => {
+       await page.keyboard.type('XY');
+       await expect(box(page)).toHaveValue('Half a thouXYght');
+     });
++
++  // ATM-980: the updates held behind the icon (ATM-1140) shown while the comment is open: the page made again under
++  // it, the box stays on its lines with its text; the caret comes back with a press in the box
++  for (const update of UPDATES)
++    test(`a comment being typed stays when the updates are shown: ${update.name}`, async ({ page, tasksServer }) => {
++      const fake = new ReviewFake(page, tasksServer);
++      await typing(page, fake);
++      update.make(fake);
++      await fake.deliver();
++      const icon = page.locator('#review-updates');
++      if (await icon.isVisible()) await icon.press('Enter');
++      await expect(icon).toHaveCount(0);
++      await expect(box(page)).toHaveValue('Half a thought');
++      await expect(page.locator('.diff-composer-where')).toHaveText(/Line 40/);
++      await box(page).focus();
++      await page.keyboard.press('End');
++      await page.keyboard.type('!');
++      await expect(box(page)).toHaveValue('Half a thought!');
++    });
+ });
+ 
+ /** Where the reader is: the window's scroll, line 60's place on screen, the file in the address, the open threads */

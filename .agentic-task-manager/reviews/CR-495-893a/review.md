@@ -2,12 +2,12 @@
 id = "01a2923b-d48f-7067-ae5f-9d9c9c19893a"
 number = 495
 title = "Review page: ? lists the keys"
-status = "open"
+status = "approved"
 tasks = ["ATM-1142"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T06:55:24Z
-updated = 2026-12-20T06:55:24Z
+updated = 2026-12-20T07:17:59Z
 +++
 
 `?` on a review page opens the list of its keys (docs/review-page-design.md §11). Escape or Close closes it.

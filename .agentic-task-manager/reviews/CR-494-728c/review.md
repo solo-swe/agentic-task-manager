@@ -2,12 +2,12 @@
 id = "01a29238-f95b-72b5-bd8c-e5d4cfcb728c"
 number = 494
 title = "Review page: the toast for every update"
-status = "open"
+status = "approved"
 tasks = ["ATM-1140"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T06:52:17Z
-updated = 2026-12-20T07:13:00Z
+updated = 2026-12-20T07:16:07Z
 +++
 
 Others' updates to an open review are held behind one toast (docs/review-page-design.md §7): nothing on the page moves until you press Show.
