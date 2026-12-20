@@ -59,7 +59,9 @@ reached through a review (`done` from approved): its review's round commit count
 **F3. An agent never decides a task it worked on.** `atm task review approve|request-changes|reject <id>` and the
 same through `atm task state`, run by an agent that started the task (`started_by`), holds its claim or worker, or
 made a commit recorded on it, are refused, as deciding its own code review already is (R1). The rules audit's §6:
-today only the skills and the harness hold this. An agent reviewing another agent's task is ATM-577's to build.
+today only the skills and the harness hold this. An agent reviewing another agent's task is ATM-577's to build. "Decides"
+is a review's decision only: which task an agent works on is never a rule here. An agent starts any task it is given
+(`atm task state <id> in_progress`, `atm loop next --tasks …`), in any order, as today.
 
 **F4. An agent's identity is the session's, not a name it gives.** `--agent <name>` and `ATM_AGENT` let any caller act
 under another name, a person's too, and every rule above keys on who acts. atm can't tell an agent from a person
@@ -77,8 +79,10 @@ has a row, so a new rule can't ship without one.
 Rules considered and left out:
 - **An agent working on one task at a time:** ADR-017 §4 keeps it as a warning (one code-changing agent per working
   copy, C2), not a refusal: a person sometimes asks for two.
-- **`in_progress` only through `atm loop next`:** the do-task skill starts a named task with `atm task state`; what
-  matters is that the started task is done with a commit (F2), not how it was started.
+- **`in_progress` only through `atm loop next`, or in its order:** the user often starts an agent on a specific task
+  (the do-task skill starts a named task with `atm task state`); what matters is that the started task is done with a
+  commit (F2), not how or in what order it was started. Only its dependencies being done holds, as today (rules audit
+  T1).
 
 ## 4. How a rule is kept
 
