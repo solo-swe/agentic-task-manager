@@ -23330,7 +23330,7 @@
       "description": "[The review page design](docs/review-page-design.md) §3 (the document bar): the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\nThe round range on the diff's header, with the task and the counts, is ATM-1136's (CR-487 c3, c15, c22): keep it where that put it.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd"
       ],
@@ -23338,7 +23338,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:08:24Z",
+      "updated_at": "2026-12-20T06:19:40Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23357,7 +23357,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "07913459245eaac52028daf5f4228846270c3de9",
+      "code_reviews": [
+        {
+          "id": "01a2921b-1f22-76ff-888e-729f316033fb",
+          "ref": "CR-492"
+        }
+      ],
+      "review_requested_at": "2026-12-20T06:19:40Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T06:19:40Z",
+          "kind": "review",
+          "text": "CR-492: Review page: the document bar",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9933631f80",
