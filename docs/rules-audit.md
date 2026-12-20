@@ -21,7 +21,7 @@ guards:
 
 | # | Rule | For | Reason | Class | Recommendation |
 |---|---|---|---|---|---|
-| T1 | `start` needs every dependency done (or skipped as a done task's duplicate) | everyone | the loop takes work in order | **(b)** | Keep for agents. A person may start a task anyway: their call, recorded in a note naming the dependencies still open. |
+| T1 | `start` needs every dependency done (or skipped as a done task's duplicate) | everyone | the loop takes work in order | (a) | Keep, for everyone (Hakan, CR-512 c1). A task that shouldn't wait has the dependency removed (`atm task edit <id> --remove-dep <dep>`), by an agent too where it is needed: the dependency, not the rule, was wrong. |
 | T2 | `start` from review only once the review asks the agent for something (approved, changes requested) | everyone | a review waiting is the reviewer's turn | (a) | Keep. |
 | T3 | An agent's `done` on a `blocker` or `async` task is refused: it opens a code review | agent | the review mode is the project's | (a) | Keep: the fact atm enforces on ([ATM-977](#6-for-atm-977-rules-kept-only-by-the-harness)). |
 | T4 | `done` from review needs an approval | everyone | the review decides | **(b)** | Keep for agents. A person's `done` of a task in review approves the review it waits on, by that review's rules (not its author, every comment resolved), and finishes the task: one step, as blocking and skipping from review already are (ATM-1111). Today it takes `atm task review approve` and then `done`. |
@@ -119,8 +119,7 @@ an agent ran it (as `--override` does). Rules that need a person are kept that w
 
 ## 7. Questions for Hakan
 
-1. **T1:** may a person start a task whose dependencies are open, with a note, or should that stay refused for
-   everyone?
+1. **T1:** answered (CR-512 c1): refused for everyone; a dependency that is wrong is removed instead.
 2. **R20:** with ATM-577's reviewer agents, may a reviewer agent poke the developer agent on a review it reviews? Today
    only a person pokes.
 3. **C1, C5, C6:** wait for ADR-017's build, or build the small interim now: a person's status command on a task
@@ -131,9 +130,8 @@ an agent ran it (as `--override` does). Rules that need a person are kept that w
 Proposed, not created; each once Hakan confirms it.
 
 1. **A person's `done` of a task in review approves its review and finishes the task, in one step** (T4).
-2. **A person may start a task with dependencies open**, recorded in a note (T1; if question 1 says yes).
-3. **A task someone works on can move sprints** (C6), and **a person closes a sprint with tasks in progress**, carried
+2. **A task someone works on can move sprints** (C6), and **a person closes a sprint with tasks in progress**, carried
    with their workers (C5).
-4. **A person's command on a task another agent claims takes it over** (C1; the interim before ADR-017, if question 3
+3. **A person's command on a task another agent claims takes it over** (C1; the interim before ADR-017, if question 3
    says build it now).
-5. ATM-977 takes §6.
+4. ATM-977 takes §6.
