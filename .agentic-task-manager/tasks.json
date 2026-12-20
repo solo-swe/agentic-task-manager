@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1149,
+    "next_number": 1150,
     "review": "async"
   },
   "tasks": [
@@ -22635,13 +22635,13 @@
       "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([the review page design](docs/review-page-design.md) §10).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b05185fb828"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T07:23:48Z",
+      "updated_at": "2026-12-20T07:29:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22655,7 +22655,7 @@
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
       ],
       "number": 1132,
-      "commit": "da39646f72680ec499bc50b5246a48aa5b883b62",
+      "commit": "b76799f606d188457d2b8e6cde550a07de8a2cad",
       "blocks": [
         {
           "from": "2026-12-20T04:09:41Z",
@@ -22698,6 +22698,18 @@
           "kind": "answer",
           "text": "Task branches and tasks.json: each task branch has its own atm files (its commits carry its statuses), and a claim writes tasks.json, so switching between task branches meets an uncommitted tasks.json that differs, and git refuses. Proposal: atm carries its folder across a switch itself: sets it aside, switches, then merges the carried state into the new branch with its merge driver. Or commit it on the branch left first, or keep statuses on the shared branch only? → Hakan (2026-12-20): none of these. No task branches when the jsongit store is used: that is a limitation of jsongit.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:29:25Z",
+          "kind": "note",
+          "text": "Narrowed (Hakan, 2026-12-20): no task branches with the JSON store. Built: the setting, refused where the store keeps the shared branch only (b76799f), the rules with no I/O and the git operations. The claim, round and merge wiring moved to ATM-1149 in the backlog, waiting on sidedb.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:29:29Z",
+          "kind": "review",
+          "text": "CR-497: A branch per task: the setting, refused where the store keeps the tasks with the work",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T07:23:48Z",
@@ -22705,7 +22717,15 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "code_reviews": [
+        {
+          "id": "01a2925b-090c-7073-b975-bb28ab2e8eb2",
+          "ref": "CR-497"
+        }
+      ],
+      "review_requested_at": "2026-12-20T07:29:29Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b09def6e29a",
@@ -24035,6 +24055,29 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2925a-d0e6-71e5-98e2-a8a8f9584099",
+      "name": "A branch per task: the claim, round and merge wiring, for a store kept outside the working copy",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews"
+      ],
+      "description": "The rest of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §5.2, split from ATM-1132 (Hakan, 2026-12-20). A branch per task needs a task store that keeps its tasks outside the working copy: the JSON store refuses it (`Store::task_branches`), so this waits until such a store (sidedb) is in atm.\n\n## Already built (ATM-1132)\n- The setting `meta.workflow.branches` and its refusal where the store keeps the shared branch only.\n- The rules with no I/O (`atm-lib/src/task_branches.rs`): the branch a claim works on, its refusal of uncommitted changes, what approval merges.\n- The git operations (`atm-vcs`): switching to a task branch, its merge base, a merge tried and landed with no worktree.\n\n## Left\n- The claim switching to `atm/<KEY>` (a worktree with uncommitted changes refuses, naming them).\n- A round's range from the task branch's merge base.\n- Merge on approval with no worktree (git merge-tree), moving the shared branch only if no worktree has it checked out. Otherwise the agent merges in that worktree when the approved task comes back. A conflict goes back to the agent as a round.\n- The task's details show its branch and whether it is merged; Project settings ▸ Workflow shows the setting.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n- `docs/security-architecture.md` covers the merge atm makes; the agent sandbox runs.\n\n## Tests\nThe CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged. e2e: the setting on the page.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-20T07:29:14Z",
+      "updated_at": "2026-12-20T07:29:14Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a28be3-9d01-7582-b632-5b0878b866e5"
+      ],
+      "number": 1149
     }
   ]
 }
