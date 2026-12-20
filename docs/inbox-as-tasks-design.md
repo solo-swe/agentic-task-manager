@@ -158,11 +158,15 @@ cutting a handoff short. An inbox item's notes (today's replies of the kind note
 **The conversation: threads, as a code review's** (ADR-018's chains, without the code anchor):
 - a **thread** is a first comment and its replies, in order; each comment has its id, who and when, Markdown up to
   20,000 characters, and `from_project` when another project's agent wrote it;
-- a thread is **open until resolved**, as a review's chain is. Whoever started it, or a person, resolves it; an agent
-  never resolves a person's thread (I23's rule, as in reviews);
-- **waiting on:** an open thread whose last comment isn't the requester's (the task's `created_by`) waits on the
-  requester: *Question for you* on an item another project left, *Waiting on you* in that project. Derived, never
-  stored; it replaces `open_questions` and `waiting_on_requester`;
+- **a thread is a discussion or an issue.** Starting it, its author ticks **Issue** when it needs an outcome (a
+  question to answer, a change to make); a reply can tick or untick it, the latest one counting, as Gerrit's
+  *Resolved* box does (Appendix A.3). A discussion has no state and asks nothing of anyone;
+- **an issue is open until resolved.** Whoever started it, or a person, resolves it; an agent never resolves a
+  person's issue (I23's rule, as in reviews);
+- **waiting on:** an open issue started by someone other than the requester (the task's `created_by`) waits on the
+  requester: *Question for you* on an item another project left, *Waiting on you* in that project. One the requester
+  started waits on the project, shown as an open issue on the card, for no one in particular. Derived, never stored;
+  it replaces `open_questions` and `waiting_on_requester`. Discussions never make anyone wait;
 - **who may write** is the policy's: on `inbox` as today (the replies design §3: the requester, a person here, and an
   agent only in triage with the user); on `tasks`, people and agents alike;
 - **no edit, no delete,** as today: a wrong comment is corrected by the next.
@@ -270,7 +274,7 @@ annotation "Has the focus: start typing at once" target="text" position=right
   is a line that calls the task command on `inbox` (`atm inbox list` is `atm task list --collection inbox`). No rule
   lives in them.
 - **Notes and the conversation:** `atm task note` (as today, its limit raised), `atm task comment <key> [--reply-to
-  <thread>]` and `atm task resolve <key> <thread>`; `atm inbox reply` wraps `atm task comment`.
+  <thread>] [--issue | --no-issue]` and `atm task resolve <key> <thread>`; `atm inbox reply` wraps `atm task comment`.
 - **Routes:** the task routes serve both collections (`…/projects/<id>/tasks?collection=inbox`, an item by its key).
   The inbox's own routes (`…/inbox`, its decisions and replies) go, as the dashboard is their only client; the
   conversation's routes serve every task (`POST …/tasks/<key>/comments`, and its resolve). The app's commands follow
@@ -281,8 +285,8 @@ annotation "Has the focus: start typing at once" target="text" position=right
 ## 7. Migration
 
 - **`atm db migrate`** rewrites `inbox.json` and `inbox-archive.json` as task files of the `inbox` collection, item by
-  item as §3 says, numbers and keys kept; replies as notes and threads (a question a thread, its answers replies, the
-  thread resolved when answered; a note a note); `tasks` as `from` on those tasks. It is staged, not committed, as its
+  item as §3 says, numbers and keys kept; replies as notes and threads (a question an issue thread, its answers replies, the
+  issue resolved when answered; a note a note); `tasks` as `from` on those tasks. It is staged, not committed, as its
   other moves are.
 - **An older atm meets the new files:** the files' `version` goes up, so an older atm refuses them with "upgrade atm"
   rather than misreading them (decided, §11: refusing is enough). Machines of one project upgrade together, once.
@@ -309,7 +313,7 @@ ADR-019 records:
   and `inbox`, fixed in code;
 - the inbox is the `inbox` collection: `InboxStore` and the inbox's own types, driver and routes go (it replaces
   ADR-013 §1.1);
-- every task has notes (a flat list, up to 20,000 characters) and a conversation (threads, resolved as a review's);
+- every task has notes (a flat list, up to 20,000 characters) and a conversation (threads, those ticked *Issue* resolved as a review's);
   the inbox's questions and answers go;
 - `from` is a list of task references read from both ends; an item's tasks are not stored; `from_project` is a task
   field;
@@ -354,7 +358,8 @@ Proposed in round 2, for Hakan:
    something else (Jira's *space*, a container of everything; Linear's *team*, people; *list* and *board*, atm's
    views). *Collection* is a concrete noun no tool uses for a different idea, and it says what it is: a set of tasks
    of one kind, with its own rules.
-2. **Waiting on** (§4.1): an open thread whose last comment isn't the requester's waits on the requester.
+2. **Issues and waiting on** (§4.1, round 3): a thread ticked *Issue* needs resolving; an open issue someone else
+   started waits on the requester. Only issues make anyone wait.
 3. **The notes' limit: 20,000 characters,** as a description's and a comment's.
 4. **`from` read from both ends** (§4.2) rather than a stored `became`.
 
@@ -389,6 +394,20 @@ items relate, and how people talk about an item. From the tools' public document
 - **Names:** Jira's *space*, Linear's *team*, Plane's and Todoist's *project*, Azure DevOps's *work item type*. atm's
   *project* is the whole, so the part needs another word: `collection` (§11).
 
+### A.3 Comments that need an outcome
+
+Code review tools have long told a remark from a comment that must be dealt with:
+
+| Tool | How |
+|---|---|
+| **Gerrit** | Every comment has a *Resolved* box; a thread is unresolved by its latest comment. *Done* and *Ack* are replies with the box ticked. Projects can refuse to submit a change with unresolved comments. |
+| **GitLab** | Two kinds of comment: a plain one, and a thread that can be resolved (merge requests; issues since 16.3). |
+| **Bitbucket** | A task attached to a comment; a merge check can require every task resolved. |
+| **Conventional Comments** | A label says what the comment is (*issue*, *question*, *suggestion*, *nitpick*, *note*), and a decoration whether it blocks (*blocking*, *non-blocking*). |
+
+So the *Issue* box (§4.1) has precedent: Gerrit's *Resolved* box turned around, ticked to say it needs an outcome,
+with GitLab's split between a plain comment and a resolvable thread.
+
 Sources: [Jira workflow schemes](https://support.atlassian.com/jira-cloud-administration/docs/configure-workflow-schemes/),
 [Jira's split issues](https://confluence.atlassian.com/jirasoftwareserver104/creating-issues-and-sub-tasks-1527941215.html),
 [Jira's projects become spaces](https://community.atlassian.com/forums/Jira-articles/Evolving-Jira-terminology-Projects-will-soon-be-Spaces/ba-p/3034977),
@@ -398,4 +417,9 @@ Sources: [Jira workflow schemes](https://support.atlassian.com/jira-cloud-admini
 [Linear triage](https://linear.app/docs/triage), [Linear workflows](https://linear.app/docs/configuring-workflows),
 [Linear issue relations](https://linear.app/docs/issue-relations), [Plane intake](https://docs.plane.so/intake/overview),
 [Azure Boards history and discussion](https://learn.microsoft.com/en-us/azure/devops/boards/queries/history-and-auditing?view=azure-devops),
-[Todoist Quick Add](https://www.todoist.com/help/articles/use-quick-add-in-todoist-va4Lhpzz).
+[Todoist Quick Add](https://www.todoist.com/help/articles/use-quick-add-in-todoist-va4Lhpzz),
+[Gerrit's review UI](https://gerrit.googlesource.com/gerrit/+/65030d4aa8aafb5b88afcd3f20349376e1298df2/Documentation/user-review-ui.txt),
+[Gerrit's Done and Ack](https://groups.google.com/g/repo-discuss/c/5y2U6Fo8pQ4),
+[GitLab comments and threads](https://docs.gitlab.com/user/discussions),
+[Bitbucket merge checks](https://confluence.atlassian.com/bitbucket/merge-checks-856691474.html),
+[Conventional Comments](https://conventionalcomments.org/).
