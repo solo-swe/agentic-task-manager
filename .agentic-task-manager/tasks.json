@@ -22037,7 +22037,7 @@
       "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. Settled further on CR-453 (d30 to d45, 2026-12-19): it looks at the current working tree only, has no task, is never approved, and ends by being closed. [The live reviews design](docs/live-reviews-design.md) is the design (reviewed in CR-456 and CR-453). Today it is built from working-copy rounds and checkpoints; this replaces them.\n\n## Change\n- **What is compared:** the current working tree (the folder the review was opened from) against a **baseline commit**: `HEAD` when opened, resolved and kept; the reviewer can change it on the page or with `atm review live --baseline <commit>` (a branch picked is resolved to its commit). No choice of worktree, no merge base.\n- **Comments** anchored as every review's ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7; ATM-1130): a committed line by its blame origin, an uncommitted one `Live` (path, line, text), moved onto the commit at `atm vcs commit`; outdated with its snippet when the text is gone.\n- **No approval:** decisions are Comment and Close only. `done` no longer looks for an approved live review (`live_approval_for`, `approval_of` go).\n- **The page** follows the working tree behind the toast (ATM-981): nothing moves until the reader applies it. Its header has the baseline picker and Close; no round picker, no Approve.\n- **Drop** checkpoints and working-copy rounds; old live reviews, approved ones too, stay readable.\n- The skills and `docs/agent/` say an approved live review no longer finishes a task: the agent sandbox runs.\n\n## Tests\nAs [the design](docs/live-reviews-design.md) §7 lists: unit tests of the baseline, each anchor, the decisions and `done`; the CLI suite for `atm review live`, `show` and `comments`; e2e for the baseline picker, a change held behind the toast, a comment following an edit, and Close.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b0604af3ee5",
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
@@ -22046,7 +22046,7 @@
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-12-18T10:03:16Z",
-      "updated_at": "2026-12-20T02:20:24Z",
+      "updated_at": "2026-12-20T02:39:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22062,7 +22062,7 @@
         "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "number": 1123,
-      "commit": "df31922c5ddeaaa5fcf34d61daa15f8b7c555b4e",
+      "commit": "59a760ac641fa1fdaf44c204073030d6790a82b7",
       "code_reviews": [
         {
           "id": "01a28b11-6d21-7516-8460-9c4af1a79353",
@@ -22071,6 +22071,10 @@
         {
           "id": "01a28e00-d78c-7465-8289-4691bfdbd607",
           "ref": "CR-473"
+        },
+        {
+          "id": "01a29151-92d6-72fc-a89e-2a65a2a56102",
+          "ref": "CR-489"
         }
       ],
       "notes": [
@@ -22114,6 +22118,12 @@
           "at": "2026-12-20T01:07:08Z",
           "kind": "answer",
           "text": "The design says a new live review has no rounds, but the page, comment anchors and rules all read rounds. May a live review keep one opening round instead: the working tree against its baseline, never checkpointed, read fresh each time, not in the round menu? The reader sees what the design says, only the storage differs. Or build reviews without rounds (much larger)? → No storage shortcut: build it as ADR-018 models it. A LiveReview is its baseline and its chains, with no rounds. Chains are anchored by Line (blame origin) or Live (path, line, text), and reanchor_live (already built in ATM-1130) moves them at atm vcs commit. The old round code is what goes (Hakan, 2026-12-20).",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T02:39:32Z",
+          "kind": "review",
+          "text": "CR-489: Live reviews: the working copy against a baseline, with no rounds",
           "by": "claude:04883633"
         }
       ],
@@ -22163,7 +22173,9 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "review_requested_at": "2026-12-20T02:39:32Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a288a8-1560-7387-bea5-080bdf39f2e9",
