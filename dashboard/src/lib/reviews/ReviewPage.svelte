@@ -344,7 +344,11 @@
         : null;
       if (el && (mark || !thread?.anchor.path)) {
         commentShown = id;
-        if (pinned) release();
+        // The hold ended first: its correction, a tick later, would take back the scroll to the mark
+        if (pinned) {
+          release();
+          await tick();
+        }
         for (const old of document.querySelectorAll('.review-comment-in-view'))
           old.classList.remove('review-comment-in-view');
         el.classList.add('review-comment-in-view');
@@ -474,6 +478,8 @@
   /** Go to file `path` in the diffs; with `address`, the address follows (the file, and the comment gone to from the
    * threads) */
   async function showFile(path: string, address = true, comment: string | null = null) {
+    // Gone to by the page: the address it writes is no file to open
+    opened = true;
     holdNearCards();
     wanted = path;
     pinOffset = 0;
@@ -528,7 +534,8 @@
       for (const name of events) el.removeEventListener(name, unpin);
     };
   });
-  // The address's file, once the list is there
+  // The address's file, once the list is there; only when the page went to none itself (a thread's lines clicked
+  // writes the address after it: gone to again, its top would be held in view over the comment's lines)
   let opened = false;
   $effect(() => {
     if (opened || !list || !file || !files.some((f) => f.path === file)) return;
@@ -780,9 +787,15 @@
     open: allChains.filter(isOpen).length,
   });
   /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
-  function showWhere(chain: PlacedChain) {
+  async function showWhere(chain: PlacedChain) {
     showSidebar('threads', true);
-    if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
+    const id = chain.comments[0]?.id ?? null;
+    if (!chain.anchor.path) return;
+    await showFile(chain.anchor.path, true, id);
+    // Gone to now, each click: the address may already name it, and then no update would
+    if (!id) return;
+    commentShown = null;
+    void showComment(id);
   }
   /** Which threads the sidebar shows collapsed (ATM-1137): this review's, kept while the page stays open */
   const threadFolds = $derived(foldsFor(review.reference));

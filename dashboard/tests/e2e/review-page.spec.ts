@@ -401,6 +401,26 @@ test.describe('jumps (§3.8)', () => {
     await expect(listed).toBeInViewport();
   });
 
+  test('a thread’s lines, clicked in the threads, scroll its mark into view, each click', async ({
+    page,
+    tasksServer,
+  }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    fake.comment('c23', 'src/app.rs', 100, 'And here?');
+    await fake.open('');
+    const mark = page.locator('.thread-mark[data-chain="t-c23"]');
+    const where = page.locator('#review-threads [data-chain="t-c23"] .chain-where-link');
+    await where.click();
+    await expect(page).toHaveURL(/comment=c23/);
+    await expect(mark).toBeInViewport();
+    // Scrolled away, the same link (the address unchanged) goes there again
+    await page.locator('.review-diffs').hover();
+    await page.mouse.wheel(0, -5000);
+    await expect(mark).not.toBeInViewport();
+    await where.click();
+    await expect(mark).toBeInViewport();
+  });
+
   test('next and previous thread, and a thread made on another round', async ({ page, tasksServer }) => {
     test.fail(true, NO_JUMPS);
     const fake = new ReviewFake(page, tasksServer);
