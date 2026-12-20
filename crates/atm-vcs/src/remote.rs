@@ -30,6 +30,36 @@ impl GitVcs {
             .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
+    /// Fetch the origin's `branch` into its remote-tracking branch ([`crate::Rev::remote_branch`]), and nothing else:
+    /// no tags, no merge, the working copy untouched (ATM-1159: a watch looking upstream). git never asks for a
+    /// password here: a remote that wants one fails the fetch.
+    ///
+    /// # Errors
+    /// A branch atm's rule refuses, git missing, or git's own failure (no origin, no network, refused).
+    pub fn fetch_branch(&self, branch: &BranchName) -> atm_common::Result<()> {
+        if !atm_common::ids::valid_branch(branch.as_str()) {
+            return Err(atm_common::Error::Invalid(format!(
+                "{branch}: not a branch atm fetches"
+            )));
+        }
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+        let args = ["fetch", "--quiet", "--no-tags", "origin", &refspec];
+        let answer = self
+            .git
+            .run(
+                &args,
+                &self.root,
+                &[("GIT_TERMINAL_PROMPT", std::path::Path::new("0"))],
+                None,
+            )
+            .ok_or_else(|| atm_common::Error::failed("git isn't available"))?;
+        if answer.success() {
+            Ok(())
+        } else {
+            Err(crate::git::failure(&args, &answer))
+        }
+    }
+
     /// The origin remote's address, as git has it.
     #[must_use]
     pub fn remote_url(&self) -> Option<String> {

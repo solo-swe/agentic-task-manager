@@ -417,6 +417,24 @@ impl VersionControl for FakeGit {
     fn remote_url(&self) -> Option<String> {
         self.repo().remote.clone()
     }
+    /// The origin's branch as [`FakeRepository::origin_branches`] has it, now its remote-tracking branch; no origin,
+    /// or no such branch there, fails as git's fetch does
+    fn fetch_branch(&self, branch: &atm_common::BranchName) -> Result<()> {
+        let mut repo = self.repo();
+        if repo.remote.is_none() {
+            return Err(Error::failed(
+                "fatal: 'origin' does not appear to be a git repository",
+            ));
+        }
+        let tip = repo
+            .origin_branches
+            .get(branch.as_str())
+            .cloned()
+            .ok_or_else(|| Error::failed(format!("fatal: couldn't find remote ref {branch}")))?;
+        repo.names
+            .insert(Rev::remote_branch(branch).as_str().to_owned(), tip);
+        Ok(())
+    }
     fn default_base(&self) -> atm_common::BranchName {
         atm_common::BranchName::main()
     }

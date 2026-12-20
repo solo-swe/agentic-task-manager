@@ -103,9 +103,38 @@ pub struct ReviewPage {
     pub you: Actor,
     /// Who answers it and whether they listen, as this machine knows (ATM-1157); none for a live or ended review.
     pub listener: Option<crate::review_listen::ReviewListener>,
+    /// How a decision made here reaches the other clones (ATM-1159).
+    pub delivery: DecisionDelivery,
     /// What the reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2), by action: the
     /// machine's answer, so the page shows a button for what the server allows and never repeats the rules.
     pub can: BTreeMap<&'static str, ActionPermission>,
+}
+
+/// How a decision made on a review page reaches the project's other clones (ATM-1159, design §2.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionDelivery {
+    /// Where everyone reads it: no clone of a shared branch waits on it.
+    Here,
+    /// On a shared branch: it goes out with the reader's next pull and push.
+    NextPush,
+}
+
+impl DecisionDelivery {
+    /// The project's: [`DecisionDelivery::NextPush`] when its workflow shares its branch (`meta.workflow.shared`) and
+    /// its reviews are in git.
+    #[must_use]
+    pub fn of(project: &Project) -> Self {
+        let shared = crate::settings::get_workflow(project)
+            .ok()
+            .flatten()
+            .is_some_and(|w| w.shared() == Some(true));
+        if shared && project.vcs().is_some_and(|v| v.in_repository()) {
+            Self::NextPush
+        } else {
+            Self::Here
+        }
+    }
 }
 
 /// What `me` may do on the review, by action, with `drafts`, the reader's own: those sent with a decision count as
@@ -352,6 +381,7 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
     Ok(ReviewPage {
         needs_you: false,
         listener: None,
+        delivery: DecisionDelivery::of(project),
         review: review.header,
         summary: review.summary,
         branch: project.store().branch(),
@@ -445,6 +475,7 @@ pub fn review_page(
     Ok(ReviewPage {
         needs_you: needs(&review.header, &me),
         listener: crate::review_listen::open_listener(project, &review.header),
+        delivery: DecisionDelivery::of(project),
         review: review.header,
         summary: review.summary,
         branch,

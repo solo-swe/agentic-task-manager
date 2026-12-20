@@ -39,8 +39,10 @@ use crate::store::{
 pub const REVIEWS_DIR: &str = "reviews";
 /// The folder of the history rewrites atm recorded, in the task folder: `<old head>-<new head>.json` each (ADR-018 §7).
 pub const REWRITES_DIR: &str = "rewrites";
-const REVIEW_FILE: &str = "review.md";
-const COMMENTS_FILE: &str = "comments.md";
+/// A review folder's header and summary.
+pub const REVIEW_FILE: &str = "review.md";
+/// A review folder's comments.
+pub const COMMENTS_FILE: &str = "comments.md";
 const ROUNDS_DIR: &str = "rounds";
 const COUNTER_FILE: &str = "counter.json";
 
@@ -132,6 +134,12 @@ fn folder_number(name: &str) -> Option<u32> {
 /// The folder a new review gets: its number and the last four hex digits of its UUID (v7's random end).
 fn folder_name(number: u32, id: &ReviewId) -> String {
     format!("CR-{number}-{}", id_tag(&id.0))
+}
+
+/// The name of the folder the review `header` is of, in [`REVIEWS_DIR`] (ATM-1159: read from a commit, not the disk).
+#[must_use]
+pub fn folder_name_of(header: &ReviewHeader) -> String {
+    folder_name(header.number, &header.id)
 }
 
 /// The last four hex digits of an ID, lowercase: the end of its review's folder name.

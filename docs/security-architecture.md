@@ -2230,6 +2230,18 @@ rounds. New command: `atm review adopt CR-7 | --orphaned`, reading no path or UR
   control; Approve stays). The stderr line names others' reviews to any agent, once per review, saying to adopt one
   only if its task is the agent's to take; it runs nothing. Tests: `review_listen/tests/listener.rs`,
   `listening.test.ts`, the list's and header's component tests, `review-page.spec.ts`.
+- **A watch looking upstream (ATM-1159):** in a shared project (`meta.workflow.shared`), `atm review watch` runs
+  `git fetch --quiet --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>` every five minutes, in a
+  background thread, for the branch checked out only (atm's branch rule checked first), with `GIT_TERMINAL_PROMPT=0`
+  so git never asks for a password. It is the origin the clone already has and pulls from: no URL is taken from a file
+  or a review, nothing is merged, no working file changes, and a failed fetch is only tried again later. It then reads
+  the open reviews' `review.md` and `comments.md` as the fetched commit has them (`git cat-file` of their blobs, through
+  the same readers as the review folders), so what another clone pushed is data as their review files are: a comment
+  or decision is told, marked `"upstream": true`, never acted on by atm. The review page gains `delivery` (`here` or
+  `next_push`), which only changes a line of text in the decision form. The loop skill commits
+  `.agentic-task-manager/reviews` with `tasks.json` on a shared branch (no other path) and says to pull before acting
+  on an upstream line. Tests: atm-vcs `remote/tests.rs`, `review_listen/tests/upstream.rs`, the page tests,
+  `ReviewHeader.component.test.ts`, `tests/scripts/reviews/upstream.test.mjs`.
 
 **Release 0.51.0 (the sprint Fast Releases, released by ATM-1103).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:

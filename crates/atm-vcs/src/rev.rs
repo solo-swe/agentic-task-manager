@@ -60,6 +60,12 @@ impl Rev {
         Self(format!("refs/heads/{name}"))
     }
 
+    /// The origin's branch `name` as last fetched (`refs/remotes/origin/<name>`), never a local branch or tag.
+    #[must_use]
+    pub fn remote_branch(name: &atm_common::BranchName) -> Self {
+        Self(format!("refs/remotes/origin/{name}"))
+    }
+
     /// The revision as git reads it.
     #[must_use]
     pub fn as_str(&self) -> &str {

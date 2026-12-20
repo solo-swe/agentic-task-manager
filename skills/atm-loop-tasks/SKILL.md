@@ -258,9 +258,12 @@ while true:
        (The status change goes in with the next commit, like the commit's SHA.)
 
     7. BETWEEN TASKS:
-        - On a shared branch: commit the status the task ended in
-          (`git commit -m 'chore: $TASK_ID done' -- .agentic-task-manager/tasks.json`, or `in review`, `blocked`),
-          then `git pull --no-rebase` and `git push`, so the others' tasks waiting on it become ready
+        - On a shared branch: commit the status the task ended in with the review folders (a review opened, a
+          reply, a person's decision made here: `git add .agentic-task-manager/reviews`, then
+          `git commit -m 'chore: $TASK_ID done' -- .agentic-task-manager/tasks.json .agentic-task-manager/reviews`,
+          or `in review`, `blocked`), then `git pull --no-rebase` and `git push`, so the others' tasks waiting on it
+          become ready and their reviews reach them. A watch line marked `"upstream": true` came from another clone
+          and isn't here yet: `git pull --no-rebase` before acting on it
         - Whenever the watch ends (in a task too, not only here) and whenever atm says you have unread review events
           (`atm review inbox` shows them), answer each comment where it was made
           (`atm review reply CR-7 c9 --body '…'`; a fix is committed on its task, or on its own when `task` is

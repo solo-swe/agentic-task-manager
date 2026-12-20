@@ -237,6 +237,9 @@ export interface ReviewPageData {
   /** Who answers it, and whether they listen (ATM-1157); none for a live or ended review. Optional, for an older
    * atm's pages */
   listener?: ReviewListener | null;
+  /** How a decision made here reaches the other clones (ATM-1159): `next_push` on a shared branch, where it goes out
+   * with the reader's next pull and push. Optional, for an older atm's pages */
+  delivery?: 'here' | 'next_push';
   /** What this reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2): the server's state
    * machine answering for each action, so the page shows a button for what it allows and never repeats the rules
    * (ATM-723: the page has no rule of its own) */

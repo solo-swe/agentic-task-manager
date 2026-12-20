@@ -153,11 +153,29 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "needs_you",
             "you",
             "listener",
+            "delivery",
             "can"
         ]
     );
     // Its author never ran atm here: whether it listens isn't known here (ATM-1157)
     assert_eq!(page["listener"]["kind"], json!("elsewhere"));
+    // Not a shared branch: a decision is where everyone reads it (ATM-1159)
+    assert_eq!(page["delivery"], json!("here"));
+    // On a shared branch, it goes out with the reader's next pull and push
+    let mut shared = opened();
+    let change = crate::settings::WorkflowChange {
+        shared: Some(true),
+        ..Default::default()
+    };
+    crate::settings::set_workflow(&mut shared, Some("direct"), &change).unwrap();
+    let page_shared = review_page(&shared, &cr1(), None, None).unwrap();
+    assert_eq!(page_shared["delivery"], json!("next_push"));
+    let outside = project(&tasks(&[in_progress("T-1")]), HAKAN);
+    assert_eq!(
+        super::super::DecisionDelivery::of(&outside),
+        super::super::DecisionDelivery::Here,
+        "outside git"
+    );
     assert_eq!(keys(&page["view"]), ["round", "against", "files", "now"]);
     assert_eq!(
         keys(&page["view"]["files"][0]),

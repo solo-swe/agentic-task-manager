@@ -106,6 +106,21 @@ describe('ReviewHeader: the decisions', () => {
     expect(onsubmit.mock.calls).toEqual([['request_changes', 'Rename it.']]);
   });
 
+  // ATM-1159: on a shared branch, the decision's form says it goes out with the next pull and push; elsewhere nothing
+  it('says a decision goes out with the next pull and push on a shared branch', async () => {
+    const shared = blocked();
+    shared.delivery = 'next_push';
+    show(shared);
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    expect(document.getElementById('review-delivery-note')).toHaveTextContent('Pushed with your next pull and push');
+  });
+
+  it('says nothing of pushing where everyone reads the decision', async () => {
+    show(blocked());
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    expect(document.getElementById('review-delivery-note')).toBeNull();
+  });
+
   // §4: Request changes beside Approve, Close review and Skip task under More, each only as atm allows it
   it('Request changes, Approve, then More, in that order; More only with a decision under it', async () => {
     const { unmount } = show(pageData({ can: { ...REVIEWER, skip: { ok: true } } }), {

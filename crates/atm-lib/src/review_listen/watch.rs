@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 use atm_common::WakeUp;
 use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 
+use super::upstream::SharedBranch;
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
     Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent,
@@ -125,10 +126,15 @@ pub fn watch(
     let processes = project.processes();
     let started_by = processes.shell();
     let mut count = 0;
+    // In a shared project, the shared branch too (ATM-1159): fetched in the background, its fetch waking the watch
+    let mut shared = SharedBranch::of(project);
     // The first look is at once: what came while no watch ran
     let mut first = true;
     loop {
         lease.renew();
+        if let Some(shared) = shared.as_mut() {
+            shared.fetch_when_due(clock.now(), &sources.sent);
+        }
         if !first {
             if left.is_zero() {
                 return Ok(count);
@@ -150,7 +156,7 @@ pub fn watch(
         }
         first = false;
         while sources.told.try_recv().is_ok() {}
-        let news = look(
+        let mut news = look(
             project,
             root.as_deref(),
             me,
@@ -159,6 +165,17 @@ pub fn watch(
             &mut seen,
             &mut statuses,
         )?;
+        if let Some(shared) = shared.as_mut() {
+            news.extend(upstream_look(
+                project,
+                root.as_deref(),
+                me,
+                &store,
+                shared,
+                &mut seen,
+                &mut statuses,
+            )?);
+        }
         // A live review opened or ended meanwhile: the working copy watched as long as one is open
         sources.follow_working_copy(project, &store);
         let told_now = news.len();
@@ -211,8 +228,23 @@ pub(super) fn look(
         .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
         .collect();
     drop(reading);
+    Ok(judge(project, root, me, store, &reviews, seen, statuses))
+}
+
+/// What of `reviews` (this clone's, or as the shared branch has them) the agent hasn't been told: each person's
+/// comment about its work, in the order they were written, then each decision on its work, then each review taken
+/// from it. `seen` and `statuses` move past what it tells and what it passes over for good.
+fn judge(
+    project: &Project,
+    root: Option<&Path>,
+    me: &Actor,
+    store: &dyn ReviewStore,
+    reviews: &[Review],
+    seen: &mut HashSet<String>,
+    statuses: &mut HashMap<String, Status>,
+) -> Vec<ReviewEvent> {
     if reviews.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     // The tasks as they are now: the agent may have taken another meanwhile
     let opening = atm_common::timings::phase("review look: open the project again");
@@ -230,7 +262,7 @@ pub(super) fn look(
     let _judging = atm_common::timings::phase("review look: judge the comments");
     // Told in the order they were written, oldest first, whichever review they are in
     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
-    for review in &reviews {
+    for review in reviews {
         let mut review = review.clone();
         keyed_now(now, store, &mut review.header);
         for chain in &review.chains {
@@ -271,7 +303,7 @@ pub(super) fn look(
         .into_iter()
         .map(|(_, _, heard)| ReviewEvent::Comment(heard))
         .collect();
-    for review in &reviews {
+    for review in reviews {
         let mut header = review.header.clone();
         keyed_now(now, store, &mut header);
         let status = header.status;
@@ -293,7 +325,7 @@ pub(super) fn look(
         }
     }
     // Taken from the agent (ATM-1156): told once, whatever its work, so it stops answering the review
-    for review in &reviews {
+    for review in reviews {
         let Some(take) = review
             .header
             .worker
@@ -309,5 +341,28 @@ pub(super) fn look(
             )));
         }
     }
-    Ok(told)
+    told
+}
+
+/// What the shared branch says that this clone's reviews don't yet (ATM-1159): its changes to this clone's open
+/// reviews, judged as [`judge`] does, each marked upstream, a decision once per watch ([`SharedBranch::tells`]).
+pub(super) fn upstream_look(
+    project: &Project,
+    root: Option<&Path>,
+    me: &Actor,
+    store: &dyn ReviewStore,
+    shared: &mut SharedBranch,
+    seen: &mut HashSet<String>,
+    statuses: &mut HashMap<String, Status>,
+) -> Result<Vec<ReviewEvent>> {
+    let open: Vec<Review> = all_reviews(store)?
+        .into_iter()
+        .filter(|r| !r.header.status.ended())
+        .collect();
+    let there = shared.changed(&open);
+    Ok(judge(project, root, me, store, &there, seen, statuses)
+        .into_iter()
+        .filter_map(ReviewEvent::upstream)
+        .filter(|event| shared.tells(event))
+        .collect())
 }

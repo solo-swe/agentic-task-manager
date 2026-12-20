@@ -72,6 +72,35 @@ fn the_origins_address_is_gits() {
     assert_eq!(vcs(&Arc::new(ScriptedGit::new())).remote_url(), None);
 }
 
+/// A fetch of one branch into its remote-tracking branch: git's failure is the error; a branch atm's rule refuses is
+/// never asked
+#[test]
+fn a_branch_is_fetched_alone_into_its_remote_tracking_branch() {
+    let start = ["fetch", "--quiet", "--no-tags", "origin"];
+    let shared = "+refs/heads/team/s1:refs/remotes/origin/team/s1";
+    let gone = "+refs/heads/gone:refs/remotes/origin/gone";
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&[&start[..], &[shared]].concat(), "")
+            .fails(
+                &[&start[..], &[gone]].concat(),
+                128,
+                "fatal: couldn't find remote ref gone",
+            ),
+    );
+    let vcs = vcs(&git);
+    let branch = |name| atm_common::BranchName::parse(name).unwrap();
+    vcs.fetch_branch(&branch("team/s1")).unwrap();
+    let refused = vcs.fetch_branch(&branch("gone")).unwrap_err().to_string();
+    assert!(
+        refused.contains("couldn't find remote ref gone"),
+        "{refused}"
+    );
+    let asked = git.asked_args().len();
+    assert!(vcs.fetch_branch(&branch("a#b")).is_err());
+    assert_eq!(git.asked_args().len(), asked);
+}
+
 /// The working copy's user: its name with its email, the name alone, none without a name (or an empty one); none
 /// outside a repository, whatever git's own settings say
 #[test]

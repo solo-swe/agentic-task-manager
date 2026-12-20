@@ -27,6 +27,37 @@ impl CommentKind {
     }
 }
 
+/// Where a watch heard something (ATM-1159): in this clone's review folders, or on the shared branch, fetched but
+/// not pulled yet. Served as `"upstream": true` for the latter, and not at all for the former.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Arrival {
+    #[default]
+    Here,
+    /// On the shared branch: pull before acting on it.
+    Upstream,
+}
+
+impl Arrival {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+    fn is_here(&self) -> bool {
+        *self == Self::Here
+    }
+
+    /// ` (upstream: pull first)`, or nothing.
+    fn note(self) -> &'static str {
+        match self {
+            Self::Here => "",
+            Self::Upstream => " (upstream: pull first)",
+        }
+    }
+}
+
+impl Serialize for Arrival {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bool(*self == Self::Upstream)
+    }
+}
+
 /// A comment heard, served in this order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HeardComment {
@@ -44,6 +75,8 @@ pub struct HeardComment {
     pub path: Option<String>,
     pub lines: Option<(u32, u32)>,
     pub body: String,
+    #[serde(rename = "upstream", skip_serializing_if = "Arrival::is_here")]
+    pub arrival: Arrival,
 }
 
 impl HeardComment {
@@ -70,6 +103,7 @@ impl HeardComment {
             path: chain.anchor.path.clone(),
             lines: chain.anchor.lines,
             body: comment.body.clone(),
+            arrival: Arrival::Here,
         }
     }
 
@@ -95,13 +129,14 @@ impl HeardComment {
     #[must_use]
     pub fn line(&self) -> String {
         format!(
-            "{} {}{}{}, {}: {}",
+            "{} {}{}{}, {}: {}{}",
             self.review,
             self.comment,
             self.task_part(),
             self.place(),
             self.author,
-            self.body.replace('\n', " ")
+            self.body.replace('\n', " "),
+            self.arrival.note()
         )
     }
 }
@@ -115,6 +150,8 @@ pub struct HeardDecision {
     pub decision: Status,
     pub at: Instant,
     pub title: String,
+    #[serde(rename = "upstream", skip_serializing_if = "Arrival::is_here")]
+    pub arrival: Arrival,
 }
 
 impl HeardDecision {
@@ -125,6 +162,7 @@ impl HeardDecision {
             decision: review.status,
             at: review.updated,
             title: review.title.clone(),
+            arrival: Arrival::Here,
         }
     }
 
@@ -168,6 +206,22 @@ pub enum ReviewEvent {
 }
 
 impl ReviewEvent {
+    /// The same comment or decision, heard on the shared branch (ATM-1159); none for a takeover, which a watch tells
+    /// only once it is pulled.
+    pub(super) fn upstream(self) -> Option<Self> {
+        match self {
+            Self::Comment(c) => Some(Self::Comment(HeardComment {
+                arrival: Arrival::Upstream,
+                ..c
+            })),
+            Self::Decision(d) => Some(Self::Decision(HeardDecision {
+                arrival: Arrival::Upstream,
+                ..d
+            })),
+            Self::Takeover(_) => None,
+        }
+    }
+
     /// In a few words, for the line every command says while some are unread: `CR-34 approved`, `CR-35 comment by
     /// Hakan`.
     #[must_use]
@@ -185,13 +239,14 @@ impl ReviewEvent {
         match self {
             Self::Comment(c) => c.line(),
             Self::Decision(d) => format!(
-                "{}{}: {}",
+                "{}{}: {}{}",
                 d.review,
                 d.task
                     .as_ref()
                     .map(|t| format!(" ({t})"))
                     .unwrap_or_default(),
-                d.said()
+                d.said(),
+                d.arrival.note()
             ),
             Self::Takeover(t) => format!(
                 "{}{}: taken over by {}",

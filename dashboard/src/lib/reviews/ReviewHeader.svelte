@@ -426,6 +426,14 @@
         <Icon name="pencil" size={13} />
         {pendingLabel}
       </p>{/if}
+    {#if page.delivery === 'next_push'}<p
+        class="review-pending-note"
+        id="review-delivery-note"
+        title="Several people work on this branch: the others see your decision once it is pushed"
+      >
+        <Icon name="git-branch" size={13} />
+        Pushed with your next pull and push
+      </p>{/if}
     <textarea
       id="review-summary-body"
       bind:value={summary}

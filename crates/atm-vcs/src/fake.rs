@@ -94,6 +94,8 @@ pub struct FakeRepository {
     pub shown_folder: Option<String>,
     /// The `origin` remote's address
     pub remote: Option<String>,
+    /// The origin's branches, each its tip, as a fetch finds them (one of the repository's commits)
+    pub origin_branches: HashMap<String, ObjectId>,
     /// The person the working copy commits as
     pub user: Option<atm_common::Person>,
     /// A hook refusing every commit, with what it says

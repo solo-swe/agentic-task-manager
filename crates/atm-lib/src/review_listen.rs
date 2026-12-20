@@ -33,6 +33,7 @@ mod event;
 mod inbox;
 mod lease;
 mod listener;
+mod upstream;
 mod wait;
 mod watch;
 mod work;
