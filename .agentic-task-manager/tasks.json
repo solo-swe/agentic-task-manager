@@ -25409,13 +25409,13 @@
       "description": "`test:e2e:visual`, `test:e2e:visual:update` and `build:atm-linux` (`dashboard/package.json`) run their container as root on the mounted checkout, so on Linux what they write there is root's: `dashboard/.svelte-kit`, `dashboard/dist` (CompMD's runtime), `dashboard/test-results`, the screenshots they update and `target/linux`. The local build and Playwright then fail with EACCES until a `sudo chown`.\n\n## Change\nEach script passes the user's ids into the container and ends by giving those paths back to them, also when the run fails (a screenshot difference), and keeps the run's exit code. The container still runs as root (it installs pnpm globally, and its `node_modules` volume is root's). On macOS Docker Desktop already maps ownership; the step is harmless there.\n\n## Tests\nA repository check that each Docker script gives its outputs back; run `test:e2e:visual` once and check the owners afterwards.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/package.json"
       ],
       "created_at": "2026-12-20T18:29:32Z",
-      "updated_at": "2026-12-20T18:29:36Z",
+      "updated_at": "2026-12-20T18:33:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25434,7 +25434,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "8f68deb23e34529090fd16b6022ed34ab6029f4a",
+      "code_reviews": [
+        {
+          "id": "01a294ba-cc2e-76bd-af36-16674e64e91f",
+          "ref": "CR-516"
+        }
+      ],
+      "review_requested_at": "2026-12-20T18:33:19Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T18:33:19Z",
+          "kind": "review",
+          "text": "CR-516: Docker scripts give their files back to the user",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
