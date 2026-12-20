@@ -439,7 +439,7 @@
     "expect": { "exit": 2, "stderrIncludes": ["no sprint is active"] }
   },
   {
-    "name": "a task claimed in another worktree isn't moved, though it is to do here (ATM-668, audit L8)",
+    "name": "a task claimed in another worktree moves, its claim kept (ATM-1161: a claim never refuses)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -462,17 +462,34 @@
     },
     "args": ["sprint", "move", "T-1", "--to", "B"],
     "env": { "ATM_NOW": "2026-05-01T11:00:00Z" },
-    "expect": { "exit": 2, "stderrIncludes": ["T-1 is in progress (claimed)"] }
+    "expect": {
+      "exit": 0,
+      "stdoutIncludes": ["T-1: A -> B"],
+      "files": {
+        ".agentic-task-manager/claims-store.json": {
+          "claims": {
+            "T-1": {
+              "task": "T-1",
+              "agent": "bob",
+              "branch": "agent-2",
+              "worktree": "/elsewhere",
+              "claimed_at": "2026-05-01T10:00:00Z",
+              "lease_expires_at": "2026-05-01T12:00:00Z"
+            }
+          }
+        }
+      }
+    }
   },
   {
-    "name": "claimed and finished tasks aren't moved, and nothing is moved when one is refused",
+    "name": "a task in progress moves (ATM-1161); a finished one doesn't, and nothing is moved when one is refused",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": { "sprints": [{ "id": "A", "state": "active" }, { "id": "B" }] },
           "tasks": [
-            { "id": "T-1", "status": "todo", "sprint": "A" },
-            { "id": "T-2", "status": "in_progress", "sprint": "A" }
+            { "id": "T-1", "status": "in_progress", "sprint": "A" },
+            { "id": "T-2", "status": "done", "sprint": "A" }
           ]
         }
       }
@@ -480,13 +497,13 @@
     "args": ["sprint", "move", "T-1", "T-2", "--to", "B"],
     "expect": {
       "exit": 2,
-      "stderrIncludes": ["T-2 is in progress (claimed)"],
+      "stderrIncludes": ["T-2 is done"],
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": { "sprints": [{ "id": "A", "state": "active" }, { "id": "B" }] },
           "tasks": [
-            { "id": "T-1", "status": "todo", "sprint": "A" },
-            { "id": "T-2", "status": "in_progress", "sprint": "A" }
+            { "id": "T-1", "status": "in_progress", "sprint": "A" },
+            { "id": "T-2", "status": "done", "sprint": "A" }
           ]
         }
       }

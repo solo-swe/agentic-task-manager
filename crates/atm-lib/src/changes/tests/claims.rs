@@ -2,10 +2,11 @@
 
 use atm_common::Instant;
 use atm_common::task::{Answer, Question};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::change_task_status;
 use super::super::test_support::{NOW, field, held, project, project_in, records, sid, tid};
+use crate::Project;
 use crate::state::test_support::plain;
 use crate::state::{BlockCause, Command, StatusCommand};
 use atm_common::BlockedOn;
@@ -122,46 +123,86 @@ fn a_claim_whose_task_its_own_agent_or_no_one_started_is_kept() {
     assert_eq!(field(&a, "T-1", "status"), json!("done"));
 }
 
+/// The latest note's text on `id`.
+fn last_note(p: &Project, id: &str) -> Value {
+    field(p, id, "notes")
+        .as_array()
+        .and_then(|notes| notes.last())
+        .map_or(Value::Null, |note| note["text"].clone())
+}
+
+/// A claim informs, never refuses (ATM-1161, ADR-017 §4): each command another runs on alice's task goes through, the
+/// takeover in its notes; the start moves the claim, the others end it as they would their own
 #[test]
-fn a_task_another_agent_holds_is_refused_to_every_command_that_changes_it() {
-    let tasks = json!([{"id": "T-1", "status": "in_progress"}]);
+fn a_task_another_agent_holds_is_taken_over_by_every_command_that_changes_it() {
+    let tasks = json!([{
+        "id": "T-1", "status": "in_progress", "started_by": "alice",
+        "started_at": "2026-05-01T07:00:00Z", "review": "none"
+    }]);
     let claims = json!({"T-1": held("T-1", "alice", "main", 600)});
     let fail = StatusCommand::Fail {
         reason: Some("no".try_into().unwrap()),
     };
-    for change in [
-        plain(Command::Start),
-        plain(Command::Done),
-        plain(Command::Release),
-        fail,
-        block(),
+    for (change, status, claimed_by) in [
+        (plain(Command::Start), "in_progress", Some("bob")),
+        (plain(Command::Done), "done", None),
+        (plain(Command::Release), "todo", None),
+        (fail, "todo", None),
+        (block(), "blocked", None),
     ] {
         let command = change.command();
         let mut bob = project_in(&tasks, "bob", "main", &claims);
-        let error = change_task_status(&mut bob, &change, &tid("T-1"), None).unwrap_err();
-        assert_eq!(error.code(), 4, "{command:?}");
+        change_task_status(&mut bob, &change, &tid("T-1"), None)
+            .unwrap_or_else(|e| panic!("{command:?}: {e}"));
+        assert_eq!(field(&bob, "T-1", "status"), json!(status), "{command:?}");
+        let holder = records(&bob, "claims")
+            .get("T-1")
+            .map(|c| c["agent"].clone());
+        assert_eq!(holder, claimed_by.map(|by| json!(by)), "{command:?}");
+        let notes = field(&bob, "T-1", "notes");
         assert!(
-            error.to_string().contains("it is claimed by alice until "),
-            "{command:?}: {error}"
+            notes.as_array().is_some_and(|n| n
+                .iter()
+                .any(|n| n["text"] == json!("Taken over from alice"))),
+            "{command:?}: {notes}"
         );
-        // Nothing changed: the task is still alice's
-        assert_eq!(records(&bob, "claims")["T-1"]["agent"], json!("alice"));
-        assert_eq!(field(&bob, "T-1", "status"), json!("in_progress"));
     }
+    // The start: bob's attempt starts, alice's is kept in the history
+    let mut bob = project_in(&tasks, "bob", "main", &claims);
+    change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
+    assert_eq!(field(&bob, "T-1", "started_by"), json!("bob"));
+    assert_eq!(field(&bob, "T-1", "attempts")[0]["by"], json!("alice"));
+    assert_eq!(last_note(&bob, "T-1"), json!("Taken over from alice"));
 }
 
 #[test]
-fn a_task_claimed_in_another_worktree_is_refused_there_though_it_is_to_do_here() {
+fn a_task_claimed_in_another_worktree_is_taken_over_there_though_it_is_to_do_here() {
     let tasks = json!([{"id": "T-1", "status": "todo"}]);
     let claims = json!({"T-1": held("T-1", "alice", "main", 600)});
     let mut bob = project_in(&tasks, "bob", "agent-2", &claims);
+    let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
+    assert_eq!(
+        started.claim.unwrap().agent(),
+        Some(&atm_common::Actor::named("bob"))
+    );
+    assert_eq!(last_note(&bob, "T-1"), json!("Taken over from alice"));
+}
+
+/// Alice, coming back to the task bob took over, is told, and takes nothing back (ATM-900)
+#[test]
+fn the_agent_a_task_was_taken_from_is_told_at_its_next_command() {
+    let tasks = json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:alice", "review": "none"}]);
+    let claims = json!({"T-1": held("T-1", "claude:alice", "main", 600)});
+    let mut bob = project_in(&tasks, "claude:bob", "main", &claims);
+    change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
+    let mut alice = bob.with_actor(Some("claude:alice".into()));
     let error =
-        change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap_err();
-    assert_eq!(error.code(), 4);
-    assert!(
-        error
-            .to_string()
-            .starts_with("can't start T-1: it is claimed by alice until ")
+        change_task_status(&mut alice, &plain(Command::Done), &tid("T-1"), None).unwrap_err();
+    assert_eq!(error.code(), 4, "{error}");
+    assert_eq!(field(&alice, "T-1", "status"), json!("in_progress"));
+    assert_eq!(
+        records(&alice, "claims")["T-1"]["agent"],
+        json!("claude:bob")
     );
 }
 
@@ -228,29 +269,25 @@ fn an_expired_lease_is_taken_over_by_the_next_agent() {
     );
 }
 
+/// A lease run out never refuses (ATM-1161): its holder's next command takes the task back and goes on
 #[test]
-fn its_holder_coming_back_after_the_lease_ran_out_is_told_how_to_go_on() {
-    let tasks = json!([{"id": "T-1", "status": "in_progress"}]);
+fn its_holder_coming_back_after_the_lease_ran_out_takes_it_back_and_goes_on() {
+    let tasks = json!([{"id": "T-1", "status": "in_progress", "review": "none"}]);
     let claims = json!({"T-1": held("T-1", "alice", "main", -10)});
-    for (change, then) in [
-        (plain(Command::Done), "atm task state T-1 done"),
-        (plain(Command::Review), "atm task state T-1 in_review"),
-        (block(), "atm task state T-1 blocked"),
-        (plain(Command::Release), "atm task state T-1 todo"),
+    for (change, status) in [
+        (plain(Command::Done), "done"),
+        (block(), "blocked"),
+        (plain(Command::Release), "todo"),
     ] {
         let command = change.command();
         let mut alice = project_in(&tasks, "alice", "main", &claims);
-        let error = change_task_status(&mut alice, &change, &tid("T-1"), None).unwrap_err();
-        assert_eq!(error.code(), 4, "{command:?}");
-        let message = error.to_string();
-        assert!(
-            message.starts_with("T-1: your lease expired at "),
-            "{message}"
-        );
-        assert!(message.contains(then), "{command:?}: {message}");
-        // The expiry is written: the task is to do again, as `atm task details` shows it
-        assert_eq!(field(&alice, "T-1", "status"), json!("todo"));
+        change_task_status(&mut alice, &change, &tid("T-1"), None)
+            .unwrap_or_else(|e| panic!("{command:?}: {e}"));
+        assert_eq!(field(&alice, "T-1", "status"), json!(status), "{command:?}");
     }
+    // Not another's lapse: bob's done of alice's lapsed task is the state machine's to refuse, from to do
+    let mut bob = project_in(&tasks, "bob", "main", &claims);
+    assert!(change_task_status(&mut bob, &plain(Command::Done), &tid("T-1"), None).is_err());
 }
 
 #[test]

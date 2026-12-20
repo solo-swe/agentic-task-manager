@@ -172,17 +172,23 @@ fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
 }
 
 #[test]
-fn a_task_another_agent_holds_refuses_the_review() {
+fn a_task_another_agent_holds_is_taken_over_by_the_review() {
     let claims = json!({"T-1": claim("T-1", "claude:2", LATER)});
+    let theirs = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress", "started_by": "claude:2"});
     let mut p = project_at(
-        &tasks(&[in_progress("T-1")]),
+        &tasks(&[theirs]),
         &claims,
         AGENT,
         MemoryRuntime::default().at_iso(NOW),
     );
-    let error = create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap_err();
-    assert_eq!(error.code(), 4);
-    assert!(!has_review(&p, "CR-1"));
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    assert!(has_review(&p, "CR-1"));
+    let t1 = task(&p, "T-1");
+    assert_eq!(t1["status"], "in_review");
+    assert!(
+        t1["notes"].to_string().contains("Taken over from claude:2"),
+        "{t1}"
+    );
 }
 
 #[test]

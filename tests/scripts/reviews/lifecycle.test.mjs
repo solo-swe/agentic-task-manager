@@ -539,7 +539,7 @@ describe('atm review', () => {
   });
 
   // ATM-631: never a review on disk beside a task that didn't move
-  test('opening a review puts its task in review or refuses and writes nothing; a task whose own claim lapsed is taken back', () => {
+  test('opening a review puts its task in review or refuses and writes nothing; a task whose own claim lapsed is taken back, another’s taken over', () => {
     const root = makeProject({
       commit: true,
       files: {
@@ -565,8 +565,6 @@ describe('atm review', () => {
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'changed\n');
       ok(['task', 'state', 'T-2', 'in_progress'], root, OTHER);
-      refused('T-2', AGENT, /claimed by claude:other, who opens its review/, 4);
-      assert.equal(task(root, 'T-2').status, 'in_progress');
       refused('T-3', AGENT, /it is done\. Reopen it \(atm task state T-3 todo\)/);
       refused('T-4', AGENT, /it is to do, and you didn't start it\. Start it first \(atm task state T-4 in_progress\)/);
       assert.equal(task(root, 'T-4').status, 'todo');
@@ -596,6 +594,12 @@ describe('atm review', () => {
       const t1 = task(root, 'T-1');
       assert.equal(t1.status, 'in_review');
       assert.match(JSON.stringify(t1.notes), /CR-1: Mine \(its claim had lapsed: taken back to open this review\)/);
+
+      // ATM-1161: another agent's claim informs, never refuses: the review takes T-2 over
+      ok(['review', 'create', '--title', 'Theirs', '--task', 'T-2', '--uncommitted'], root, AGENT);
+      const t2 = task(root, 'T-2');
+      assert.equal(t2.status, 'in_review');
+      assert.match(JSON.stringify(t2.notes), /Taken over from claude:other/);
     } finally {
       removeDir(root);
     }

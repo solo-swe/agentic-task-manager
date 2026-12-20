@@ -376,29 +376,24 @@ fn only_a_planned_sprint_starts_and_one_at_a_time() {
     assert_eq!(started.started_at(), Some(p.now()));
 }
 
+/// A claim never refuses (ATM-1161): work in progress is carried, or moved, in progress
 #[test]
-fn a_sprint_with_work_in_progress_is_neither_closed_nor_deleted() {
-    let mut p = project(
-        json!([
-            {"id": "T-1", "status": "in_progress", "sprint": "S"},
-            {"id": "T-2", "status": "in_progress", "sprint": "S"}
-        ]),
-        json!({"sprints": [{"id": "S", "state": "active"}]}),
-    );
-    assert_eq!(
-        refused(&mut p, |p| close_sprint(
-            p,
-            &named("S"),
-            Some(&to("backlog")),
-            None,
-            false
-        )),
-        "T-1, T-2 are in progress: finish or release them before closing the sprint"
-    );
-    assert_eq!(
-        refused(&mut p, |p| delete_sprint(p, &named("S"), None, true)),
-        "T-1, T-2 are in progress: finish or release them before deleting the sprint"
-    );
+fn a_sprint_with_work_in_progress_is_closed_or_deleted_its_work_carried() {
+    let tasks = json!([
+        {"id": "T-1", "status": "in_progress", "sprint": "S"},
+        {"id": "T-2", "status": "in_progress", "sprint": "S"}
+    ]);
+    let meta = json!({"sprints": [{"id": "S", "state": "active"}, {"id": "N"}]});
+    let mut p = project(tasks.clone(), meta.clone());
+    let closed = close_sprint(&mut p, &named("S"), Some(&to("N")), None, false).unwrap();
+    assert_eq!(closed.report.carried, ["T-1", "T-2"]);
+    let doc = document(&p);
+    assert_eq!(doc["tasks"][0]["sprint"], json!("N"));
+    assert_eq!(doc["tasks"][0]["status"], json!("in_progress"));
+    let mut p = project(tasks, meta);
+    let deleted = delete_sprint(&mut p, &named("S"), None, false).unwrap();
+    assert_eq!(deleted.moved.len(), 2);
+    assert_eq!(document(&p)["tasks"][1]["status"], json!("in_progress"));
 }
 
 #[test]
@@ -919,7 +914,7 @@ fn a_sprint_with_a_history_is_deleted_only_with_force() {
 }
 
 #[test]
-fn moving_refuses_claimed_and_finished_tasks_and_knows_next_and_active() {
+fn moving_takes_tasks_in_progress_and_knows_next_and_active() {
     let mut p = project(
         json!([
             {"id": "T-1", "status": "todo"},
@@ -927,7 +922,12 @@ fn moving_refuses_claimed_and_finished_tasks_and_knows_next_and_active() {
         ]),
         json!({"sprints": [{"id": "A", "state": "active"}, {"id": "B"}]}),
     );
-    assert!(move_tasks(&mut p, &tids(&["T-2"]), &to("A")).is_err());
+    // In progress, it moves (ATM-1161), and back to the backlog
+    assert_eq!(
+        move_tasks(&mut p, &tids(&["T-2"]), &to("A")).unwrap()[0].to,
+        Some(named("A"))
+    );
+    move_tasks(&mut p, &tids(&["T-2"]), &to("backlog")).unwrap();
     let moved = move_tasks(&mut p, &tids(&["T-1"]), &to("next")).unwrap();
     assert_eq!(
         moved,

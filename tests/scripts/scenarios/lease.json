@@ -1,6 +1,6 @@
 [
   {
-    "name": "done after the agent's own lease expired: says so (exit 4), the expiry is written, the commit kept",
+    "name": "done after the agent's own lease expired: never refused, the task taken back and done, its commit kept (ATM-1161)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -33,34 +33,13 @@
     "args": ["task", "state", "T-1", "done", "--note", "finished"],
     "env": { "ATM_AGENT": "alice", "ATM_NOW": "2026-05-01T11:00:00Z" },
     "expect": {
-      "exit": 4,
-      "stderrIncludes": [
-        "T-1: your lease expired at 10:30 UTC (no heartbeat for 120 min), so it went back to todo. Your commit is kept. Run `atm task state T-1 in_progress`, then `atm task state T-1 done` again."
-      ],
-      "files": {
-        ".agentic-task-manager/tasks.json": {
-          "meta": { "project": "L" },
-          "tasks": [
-            {
-              "id": "T-1",
-              "name": "Long one",
-              "phase": 0,
-              "type": "feature",
-              "status": "todo",
-              "commit": "abc1234",
-              "updated_at": "2026-05-01T11:00:00Z",
-              "attempts": [
-                { "from": "2026-05-01T10:00:00Z", "to": "2026-05-01T10:30:00Z", "by": "alice", "outcome": "lapsed" }
-              ],
-              "notes": [{ "at": "2026-05-01T11:00:00Z", "kind": "failure", "text": "lease expired (alice)" }]
-            }
-          ]
-        }
-      }
+      "exit": 0,
+      "stdoutIncludes": ["T-1: in_progress -> done"],
+      "stderrIncludes": ["atm: lease of T-1 by alice expired; it is available again"]
     }
   },
   {
-    "name": "release explains it too, naming itself as the command to run again; without a commit, nothing is said about one",
+    "name": "release after the agent's own lease expired goes through too (ATM-1161)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -81,10 +60,8 @@
     "args": ["task", "state", "T-1", "todo"],
     "env": { "ATM_AGENT": "alice", "ATM_NOW": "2026-05-01T11:00:00Z" },
     "expect": {
-      "exit": 4,
-      "stderrIncludes": [
-        "T-1: your lease expired at 10:30 UTC (no heartbeat for 120 min), so it went back to todo. Run `atm task state T-1 in_progress`, then `atm task state T-1 todo` again."
-      ]
+      "exit": 0,
+      "stdoutIncludes": ["T-1: in_progress -> todo"]
     }
   },
   {

@@ -25,22 +25,39 @@ use atm_db::working::ChangeData;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
 
-use crate::leases::{check_holder, expire, overtaken, own_lease_expired};
+use crate::leases::{expire, overtaken};
 use crate::project::Project;
 use crate::state::{Command, StatusCommand, change_status};
 use crate::tasks::{TaskDetails, view_task};
 
-/// For a command an agent runs on its own claimed task (done, release, fail, review, block): the `atm task state` to
-/// run it again with, which a claim that just expired explains instead of refusing. None for the others.
-fn on_own_claim(command: Command, task_id: &TaskId) -> Option<String> {
-    let state = match command {
-        Command::Done => "done",
-        Command::Review => "in_review",
-        Command::Block => "blocked",
-        Command::Release | Command::Fail => "todo",
-        _ => return None,
-    };
-    Some(format!("atm task state {task_id} {state}"))
+/// Whether `command` is one an agent runs on its own claimed task (done, release, fail, review, block): one that takes
+/// the task back when the agent's own claim lapsed (ATM-1161), and is told, never taking it, when another took the task
+/// over (ATM-900).
+fn on_own_claim(command: Command) -> bool {
+    matches!(
+        command,
+        Command::Done | Command::Review | Command::Block | Command::Release | Command::Fail
+    )
+}
+
+/// Who `actor` takes `task` over from (ATM-1161, ADR-017 §4: a claim informs, never refuses): the other holder of its
+/// live claim, else, for a start of a task in progress, whoever started it. None when it is the actor's own, or no
+/// one's.
+fn taken_over_from(
+    coordination: &atm_common::CoordinationRecord,
+    task: &Task,
+    task_id: &TaskId,
+    kind: Option<atm_common::Kind>,
+    command: Command,
+    actor: Option<&atm_common::Actor>,
+) -> Option<atm_common::Actor> {
+    let holder = coordination
+        .claim(task_id)
+        .and_then(|claim| claim.agent().cloned());
+    let starter = (command == Command::Start && kind == Some(atm_common::Kind::Active))
+        .then(|| task.started_by().filter(|by| **by != "").cloned())
+        .flatten();
+    holder.or(starter).filter(|from| Some(from) != actor)
 }
 
 /// The archived task with this ID, the last of them (as the archive keeps the newest copy last); none for an empty one.
@@ -176,19 +193,11 @@ pub(crate) fn move_task_status(
         let Some(at) = at else {
             return Err(crate::lookup::no_task(task_id, in_archive(task_id)?));
         };
-        if let Some(then) = on_own_claim(command, task_id)
-            && let Some(own) =
-                own_lease_expired(&expired, &work.record, &vocab, task_id, agent, Some(&then))
-        {
-            // The expiry is written first, so `atm task details` agrees with the error
-            work.defer(own);
-            return Ok(None);
-        }
-        check_holder(&work.coordination, task_id, agent, command.name())?;
-        // Its own work, which another working copy's start took over (ATM-900): the dropped claim is written first. A
-        // review's moves aren't: a review covers its tasks as they are, whoever started them
+        // Its own work, which another took over (ATM-900, ATM-1161): the agent is told, and takes nothing back. The
+        // dropped claim is written first. A review's moves aren't: a review covers its tasks as they are, whoever
+        // started them
         if command != Command::Review
-            && on_own_claim(command, task_id).is_some()
+            && on_own_claim(command)
             && let Some(theirs) = overtaken(&work.record, &vocab, task_id, agent)
         {
             work.defer(theirs);
@@ -212,17 +221,53 @@ pub(crate) fn move_task_status(
         );
         let others: Vec<&Task> = tasks.iter().collect();
         let transition = phase("status: the transition");
-        let previous = change_status(
-            &mut task,
-            change,
-            status,
-            &vocab,
-            &others,
-            actor.as_ref(),
-            now,
-            &archived_of,
-            &foreign,
-        )?;
+        let kind = task.kind(&vocab);
+        let taken_from = taken_over_from(&work.coordination, &task, task_id, kind, command, agent);
+        // Its own lapsed task (ATM-1161): taken back, then the command, never refused for a lease that ran out
+        if on_own_claim(command)
+            && kind == Some(atm_common::Kind::Todo)
+            && agent.is_some_and(|a| crate::lifecycle::lapsed_for(&task, a))
+        {
+            change_status(
+                &mut task,
+                &StatusCommand::Start,
+                None,
+                &vocab,
+                &others,
+                agent,
+                now,
+                &archived_of,
+                &foreign,
+            )?;
+        }
+        let previous = if command == Command::Start
+            && kind == Some(atm_common::Kind::Active)
+            && taken_from.is_some()
+        {
+            // A task in progress taken over (ATM-1161, ADR-017 §4): the attempt before ends, the taker's starts
+            task.end_attempt(now, None);
+            task.start(now, agent);
+            task.touch(agent, now);
+            task.status().cloned()
+        } else {
+            change_status(
+                &mut task,
+                change,
+                status,
+                &vocab,
+                &others,
+                actor.as_ref(),
+                now,
+                &archived_of,
+                &foreign,
+            )?
+        };
+        if let Some(from) = &taken_from
+            && let Ok(text) =
+                atm_common::task::NoteText::try_from(format!("Taken over from {from}"))
+        {
+            task.add_note(atm_common::task::NoteKind::Note, &text, agent, now);
+        }
         record_person(&mut task, command, person.as_ref());
         drop(transition);
         let recording = phase("status: record the change for the clone");

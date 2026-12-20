@@ -8,9 +8,8 @@ use atm_common::sprint_names::generate_sprint_name;
 use atm_common::task::HistoryEntry;
 use atm_common::vocabulary::MAX_SPRINT_NAME;
 use atm_common::{
-    Actor, CoordinationRecord, Date, Error, FieldChange, Instant, Kind, KindCounts, ProjectRecord,
-    ReleaseId, Result, Sprint, SprintId, SprintReport, SprintState, StatusId, Task, TaskId,
-    Vocabulary,
+    Actor, Date, Error, FieldChange, Instant, Kind, KindCounts, ProjectRecord, ReleaseId, Result,
+    Sprint, SprintId, SprintReport, SprintState, StatusId, Task, TaskId, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -659,20 +658,7 @@ pub fn close_sprint(
         let own = indices_in_sprint(record, &id);
         let own_archived: Vec<&Task> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
         let task = |i: &usize| &record.tasks()[*i];
-        let claimed: Vec<usize> = own
-            .iter()
-            .copied()
-            .filter(|i| worked_on(task(i), kind(task(i)), &work.coordination, when))
-            .collect();
-        if !claimed.is_empty() {
-            let n = claimed.len();
-            return Err(invalid(format!(
-                "{} {} in progress: finish or release {} before closing the sprint",
-                task_ids_of(&claimed, record).join(", "),
-                one_or_many(n, "is", "are"),
-                one_or_many(n, "it", "them")
-            )));
-        }
+        // A task in progress is carried with the rest, its claim with it (ATM-1161: a claim never refuses)
         // Batch tasks wait for the end-of-sprint review (SR-4.4): /atm-close-sprint reviews them, then --reviewed
         let pending: Vec<usize> = own
             .iter()
@@ -803,20 +789,7 @@ pub fn delete_sprint(
         let kind = |t: &Task| t.kind(&vocab);
         let task = |i: &usize| &record.tasks()[*i];
         let own = indices_in_sprint(record, &id);
-        let claimed: Vec<usize> = own
-            .iter()
-            .copied()
-            .filter(|i| worked_on(task(i), kind(task(i)), &work.coordination, when))
-            .collect();
-        if !claimed.is_empty() {
-            let n = claimed.len();
-            return Err(invalid(format!(
-                "{} {} in progress: finish or release {} before deleting the sprint",
-                task_ids_of(&claimed, record).join(", "),
-                one_or_many(n, "is", "are"),
-                one_or_many(n, "it", "them")
-            )));
-        }
+        // A task in progress moves with the rest, its claim with it (ATM-1161)
         let unfinished: Vec<usize> = own.iter().copied().filter(|i| !is_finished(kind(task(i)))).collect();
         // Its history: tasks that finished in it (archived ones too), or were in it and moved on
         let mut history: Vec<String> =
@@ -907,21 +880,6 @@ fn move_target(
     }
 }
 
-/// Whether `task` is being worked on: in progress in this copy, or with a live claim in the coordination record, which every
-/// worktree of the clone shares (ATM-668, audit L8: a task claimed in another worktree is still to do here).
-fn worked_on(
-    task: &Task,
-    kind: Option<Kind>,
-    coordination: &CoordinationRecord,
-    now: Instant,
-) -> bool {
-    kind == Some(Kind::Active)
-        || task
-            .id()
-            .and_then(|id| coordination.claim(id))
-            .is_some_and(|claim| claim.holder(now).is_some())
-}
-
 /// A task `atm sprint move` moved: from its sprint to another (`None`: the backlog).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskMove {
@@ -949,11 +907,7 @@ pub fn move_tasks(
             let at = crate::lookup::task_at(work, task_id)?;
             let task = work.record.tasks()[at].clone();
             let kind = task.kind(&vocab);
-            if worked_on(&task, kind, &work.coordination, now) {
-                return Err(invalid(format!(
-                    "{task_id} is in progress (claimed): it stays where the work is happening"
-                )));
-            }
+            // A task in progress moves too, its claim with it (ATM-1161)
             if let Some(Kind::Done | Kind::Skipped) = kind {
                 return Err(invalid(format!(
                     "{task_id} is {}: finished work stays in the sprint it was done in",

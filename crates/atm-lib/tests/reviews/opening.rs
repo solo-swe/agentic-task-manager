@@ -56,11 +56,12 @@ fn opening_a_review_moves_each_task_into_review_or_writes_nothing() {
             "in_review",
         ),
         (
+            // ATM-1161: a claim informs, never refuses; the review takes the task over
             "claimed by another agent",
             task("in_progress", Some("claude:2")),
             json!({ "T-1": claim("T-1", "claude:2", LATER) }),
-            Err("claimed by claude:2"),
-            "in_progress",
+            Ok(()),
+            "in_review",
         ),
         (
             "to do, never started by the author",

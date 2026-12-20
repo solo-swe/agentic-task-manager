@@ -112,14 +112,8 @@ fn each_task_that_cant_follow_the_review_says_what_to_do_instead() {
         AGENT,
         MemoryRuntime::default().at_iso(NOW),
     );
-    let refused = opening_of(&p, "T-1").unwrap_err();
-    assert_eq!(
-        (refused.code(), refused.to_string()),
-        (
-            4,
-            "can't open a review of T-1: it is claimed by claude:2, who opens its review".into()
-        )
-    );
+    // Another agent's claim informs, never refuses (ATM-1161): its task goes into review, taken over
+    assert_eq!(opening_of(&p, "T-1").unwrap(), Opening::Review);
     for (id, says) in [
         (
             "T-2",

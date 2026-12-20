@@ -212,7 +212,7 @@
     }
   },
   {
-    "name": "close refuses while a task in the sprint is claimed in another worktree, though it is to do here (ATM-668, audit L8)",
+    "name": "close carries a task claimed in another worktree, its claim kept (ATM-1161: a claim never refuses)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -236,12 +236,26 @@
     "args": ["sprint", "close", "Now", "--carry-to", "backlog"],
     "env": { "ATM_NOW": "2026-05-01T11:00:00Z" },
     "expect": {
-      "exit": 2,
-      "stderrIncludes": ["T-1 is in progress: finish or release it before closing the sprint"]
+      "exit": 0,
+      "stdoutIncludes": ["Closed the sprint “Now”: 0 done, 1 carried to the backlog (T-1)."],
+      "files": {
+        ".agentic-task-manager/claims-store.json": {
+          "claims": {
+            "T-1": {
+              "task": "T-1",
+              "agent": "bob",
+              "branch": "agent-2",
+              "worktree": "/elsewhere",
+              "claimed_at": "2026-05-01T10:00:00Z",
+              "lease_expires_at": "2026-05-01T12:00:00Z"
+            }
+          }
+        }
+      }
     }
   },
   {
-    "name": "close refuses while a task in the sprint is claimed, and without --carry-to when tasks are unfinished",
+    "name": "close carries a task in progress with the rest, in progress (ATM-1161)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -255,17 +269,8 @@
     },
     "args": ["sprint", "close", "Now", "--carry-to", "backlog"],
     "expect": {
-      "exit": 2,
-      "stderrIncludes": ["T-1 is in progress: finish or release it before closing the sprint"],
-      "files": {
-        ".agentic-task-manager/tasks.json": {
-          "meta": { "sprints": [{ "id": "Now", "state": "active" }] },
-          "tasks": [
-            { "id": "T-1", "status": "in_progress", "sprint": "Now" },
-            { "id": "T-2", "status": "todo", "sprint": "Now" }
-          ]
-        }
-      }
+      "exit": 0,
+      "stdoutIncludes": ["Closed the sprint “Now”: 0 done, 2 carried to the backlog (T-1, T-2)."]
     }
   },
   {

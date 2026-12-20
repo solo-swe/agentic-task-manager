@@ -112,8 +112,9 @@ If `--dry-run` is set, do NOT execute any tasks. Instead:
 
 Every status change goes through `atm`, run from the project root. It locks the task file while it changes it, writes timestamps, and records which agent works on which task (a
 **claim**), so several agents can run loops on one project, in one working tree or in separate git worktrees, without
-taking the same task. Its exit codes: 0 ok, 3 no task available, 4 the task is claimed by another agent, 1 other
-errors (the message says what).
+taking the same task. A claim informs, it never refuses: `atm loop next` skips tasks other agents claim, but a status
+change you make on one takes it over (`atm docs claims`), so take tasks only from `atm loop next`. Its exit codes: 0
+ok, 3 no task available, 4 another agent took over a task you worked on, 1 other errors (the message says what).
 
 **Rules** (`atm docs rules`, `atm docs claims` and `atm docs states` have the detail):
 1. **Never read or edit `tasks.json` or `tasks-archive.json` directly** (no Read, cat, grep, jq or scripts on them);
@@ -184,7 +185,7 @@ while true:
          "About to start $TASK_ID: $TASK_NAME. Proceed? (y/n/skip/quit)"
          - 'n' or 'quit' → EXIT the loop
          - 'skip' → leave it, remember to skip it, and continue with the next iteration
-         - 'y' → `atm task state $TASK_ID in_progress`; if that fails (another agent was faster), continue with the next iteration
+         - 'y' → `atm loop next --claim --json --tasks $TASK_ID`; exit code 3 (another agent was faster), continue with the next iteration
        - Exit code 3 means the selection has nothing ready; "reason" says why: finished (everything in it is
          done), the rest waiting (on dependencies, a review, a decision, the user), or empty. Relay the reason.
          - The sprint is finished and --continue is set: take the next planned sprint after it (`atm sprint
@@ -335,10 +336,8 @@ summary. With `--push`, this is the last task's push, watched.
 
 - If `atm` can't read tasks.json (exit code 1 with a message) → stop the loop, report the error
 - If a task fails verification → `atm task state <id> todo --reason '…'` (back to todo, a failure), skip it, continue
-- If `atm` exits with code 4 (claimed by another agent) → leave that task alone and continue
-- If `atm` says your lease expired (exit code 4, "your lease expired at …") → the task went back to todo, with your
-  commit kept. Run `atm task state <id> in_progress` and, if that works, the command again as it says; if another agent has claimed
-  the task in the meantime (exit code 4), leave it and continue with the next iteration
+- If `atm` exits with code 4 (another agent took over the task you worked on) → leave that task to them and continue
+- A lease that ran out never stops you: your next status change on the task takes it back and goes on
 - If a git hook rejects a commit → stop the loop and report it (step 5); never bypass the hook
 - If git commit/push fails otherwise → log a warning but continue the loop
 - If the task description is too vague to execute → `atm task state $TASK_ID todo`, skip it,

@@ -9,9 +9,10 @@
   `atm task state <key> in_review`, which atm refuses an agent with no review the task waits on (ATM-770: the
   dashboard decides a task only through its review, so it would wait on nobody). `--draft` keeps it a draft (nothing in review yet). Opened by an agent, it either
   opens the review with every task in review or refuses and writes nothing, naming what to do instead: a task you hold, or no one
-  does, goes in review; one whose claim of yours lapsed (back in to do while your checks ran) is taken back and goes in
-  review, its note saying so; one already in review is linked, unless another review already waits on it (add a round
-  to that one); one claimed by another agent (exit code 4), not started by you, blocked, done or skipped is refused.
+  does, goes in review; one another agent claims is taken over and goes in review (`atm docs claims`); one whose claim
+  of yours lapsed (back in to do while your checks ran) is taken back and goes in review, its note saying so; one
+  already in review is linked, unless another review already waits on it (add a round to that one); one to do and not
+  started by you, blocked, done or skipped is refused.
   Naming more tasks later (`atm review tasks CR-7 --add <key>`, `--remove <key>`) checks each added one the same way.
 - **Submodules:** work in a submodule is the project's: atm run in a submodule's folder finds the project it is a
   submodule of (unless the submodule has a task folder of its own). A round made there (`--range`, `--uncommitted`)

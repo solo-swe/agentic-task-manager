@@ -63,9 +63,9 @@ kinds: `todo`, `active` (in progress), `review`, `blocked`, `done` and `skipped`
 otherwise atm uses the first one listed.
 
 If `the user's request` specifies a task (its key, e.g. `ATM-5`, or an older ID like `T-005`), run `atm task state <id> in_progress --json`; the JSON has the task
-under `"task"`, in full. It refuses, with a message,
-when the task isn't to do, when a dependency isn't done yet (it lists them), or when another agent has claimed it
-(exit code 4). Report the message and stop:
+under `"task"`, in full. A task another agent claims is taken over (a claim informs, it never refuses: `atm docs
+claims`), with a note saying so: tell the user whose it was. It refuses, with a message, when the task isn't to do or
+in progress, or when a dependency isn't done yet (it lists them). Report the message and stop:
 > **Task $ID can't start:** (the message)
 >
 > Complete the blocking tasks first, or pick a different task.
@@ -304,8 +304,8 @@ for agents' work. A task in review leaves it only by its review's decision, for 
 and prints the tasks it made ready ("Now ready:").
 
 This status change is written to `tasks.json` after the commit, so it goes in with the next commit, like the commit's
-SHA. If either command says your lease expired (exit code 4), the task went back to todo with your commit kept: run
-`atm task state $TASK_ID in_progress`, then the same command again. If another agent has claimed it in the meantime, tell the user.
+SHA. A lease that ran out doesn't stop either command: it takes the task back and goes on. If one says another took
+the task over (exit code 4), leave it to them and tell the user.
 
 **Reviewing a task** (when the user asks you to review one that is in review): read its `review` note and the commit,
 and tell the user what you found and what you would decide. The decision is theirs: they approve it
