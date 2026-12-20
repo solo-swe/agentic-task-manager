@@ -86,26 +86,29 @@ describe('ReviewOverview: About', () => {
     expect(screen.getByText('No description.')).toBeTruthy();
   });
 
-  // CR-487 c1: About folded to one line, the description's first, and kept so on the next review the reader opens
-  it('folded: one line, the description’s first, no note or facts; opened again, all of it; remembered', async () => {
+  // CR-487 c1, c18: About folded to the description's first three lines under its heading, and kept so on the next
+  // review the reader opens. The cut is the browser's (a line clamp), checked by the e2e test
+  it('folded: the description clamped, no note or facts; opened again, all of it; remembered', async () => {
     const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
     const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
     const toggle = screen.getByRole('button', { name: /About/ });
+    const text = () => document.getElementById('review-about-text');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(text()).not.toHaveClass('clamped');
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(document.getElementById('review-about-line')?.textContent).toBe('Parse it');
+    expect(text()).toHaveClass('clamped');
+    expect(text()?.textContent).toContain('The parser **reads** it.');
     expect(document.getElementById('review-round-note')).toBeNull();
     expect(document.getElementById('review-facts')).not.toBeVisible();
-    expect(screen.queryByText(/The parser/)).toBeNull();
     unmount();
-    // Another review: still folded; no description says so on its line
+    // Another review: still folded; no description says so
     show(pageData({ summary: '' }));
     const again = screen.getByRole('button', { name: /About/ });
     expect(again).toHaveAttribute('aria-expanded', 'false');
-    expect(document.getElementById('review-about-line')?.textContent).toBe('No description.');
+    expect(text()?.textContent?.trim()).toBe('No description.');
     await fireEvent.click(again);
-    expect(document.getElementById('review-about-line')).toBeNull();
+    expect(text()).not.toHaveClass('clamped');
     expect(document.getElementById('review-facts')).toBeVisible();
     expect(localStorage.getItem('atm-dashboard')).toContain('"reviewAboutFolded":false');
   });
@@ -129,9 +132,7 @@ describe('ReviewOverview: the conversation', () => {
       'files-comments',
     ]);
     expect(body.firstElementChild?.querySelector('.review-filter')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Conversation' })).toBe(
-      container.querySelector('#review-conversation'),
-    );
+    expect(screen.getByRole('region', { name: 'Conversation' })).toBe(container.querySelector('#review-conversation'));
   });
 
   it('a filter picked shows only the review’s own chains it keeps, saying when none', async () => {

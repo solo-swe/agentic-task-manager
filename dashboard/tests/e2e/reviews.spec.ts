@@ -839,6 +839,31 @@ test.describe('a review’s page', () => {
     await expect(page.locator('#doc-title')).toHaveCount(0);
   });
 
+  // CR-487 c1, c18: About folded is its heading and the description's first three lines, cut there
+  test(
+    'About folded shows three lines of the description, opened all of it',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      await openReviews(page, tasksServer);
+      const paragraphs = Array.from({ length: 6 }, (_, i) => `Paragraph ${i + 1} of the description.`);
+      tasksServer.setReview('CR-2', reviewPage({ summary: paragraphs.join('\n\n') }));
+      await page.goto(reviewPath(tasksServer, '/CR-2'));
+      const text = page.locator('#review-about-text');
+      await expect(text).toContainText('Paragraph 6');
+      const lineHeight = await text.evaluate((el) =>
+        parseFloat(getComputedStyle(el.querySelector('p') ?? el).lineHeight),
+      );
+      await page.locator('#review-about-toggle').click();
+      await expect(text).toHaveClass(/clamped/);
+      const folded = await text.evaluate((el) => el.getBoundingClientRect().height);
+      expect(folded).toBeGreaterThan(lineHeight * 2.5);
+      expect(folded).toBeLessThan(lineHeight * 3.5);
+      await page.locator('#review-about-toggle').click();
+      const opened = await text.evaluate((el) => el.getBoundingClientRect().height);
+      expect(opened).toBeGreaterThan(lineHeight * 6);
+    },
+  );
+
   // ATM-1115, ATM-1136: each round's note's first line in the round menu; the round shown's in the threads' About,
   // folded, rendered when opened, a link in it opening the document viewer
   test(

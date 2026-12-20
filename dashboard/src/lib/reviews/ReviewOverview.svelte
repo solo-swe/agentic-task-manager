@@ -10,7 +10,7 @@
   import { focusOnShow } from './focus';
   import { getPref, setPref } from '../prefs';
   import ChainFilterToggle from './ChainFilterToggle.svelte';
-  import { filterChains, noteFirstLine, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
+  import { filterChains, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
   import RoundNoteCard from './RoundNoteCard.svelte';
   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
@@ -77,9 +77,9 @@
   const review = $derived(page.review);
   const onTheReview = $derived(reviewChains(chains));
   const shownOnTheReview = $derived(filterChains(onTheReview, filter));
-  // The About box folded to the description's first line (CR-487 c1), as the reader last left it on any review
+  // The About box folded to the description's first three lines (CR-487 c1, c18), as the reader last left it on any
+  // review
   let aboutFolded = $state(getPref('reviewAboutFolded', false));
-  const oneLine = $derived(noteFirstLine(page.summary));
   function toggleAbout() {
     aboutFolded = !aboutFolded;
     setPref('reviewAboutFolded', aboutFolded);
@@ -121,16 +121,16 @@
         class="review-about-toggle"
         id="review-about-toggle"
         aria-expanded={!aboutFolded}
-        title={aboutFolded ? 'Show the whole description' : 'Fold the description to one line'}
+        title={aboutFolded ? 'Show the whole description' : 'Fold the description to three lines'}
         onclick={toggleAbout}><Icon name={aboutFolded ? 'chevron-right' : 'chevron-down'} size={12} /> About</button
       >
-      {#if aboutFolded}<span class="review-about-line" id="review-about-line">{oneLine || 'No description.'}</span>{/if}
     </h2>
-    {#if !aboutFolded}
+    <!-- Folded, the description's first three lines under the heading, cut off at the third -->
+    <div class="review-about-text" class:clamped={aboutFolded} id="review-about-text">
       {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
           No description.
         </p>{/if}
-    {/if}
+    </div>
     {#if roundNoteShown && !aboutFolded}
       <!-- The round shown's own note, folded (ATM-1115): what this round changed -->
       <RoundNoteCard
@@ -268,12 +268,6 @@
     padding: var(--space-3) var(--space-6);
     background: var(--bg);
   }
-  .review-summary .review-card-title {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-4);
-    min-width: 0;
-  }
   .review-summary.folded {
     padding-block: var(--space-4);
   }
@@ -294,17 +288,22 @@
   .review-about-toggle:hover {
     color: var(--text);
   }
-  /* The description's first line, as it is written: not the title's capitals */
-  .review-about-line {
+  /* Three lines of the description, its blocks' spacing taken out so they are three lines of text. The height holds
+     them to three where the clamp can't (Markdown's wrapper is a formatting context of its own); the clamp adds the
+     ellipsis where it can */
+  .review-about-text.clamped {
+    display: -webkit-box;
     overflow: hidden;
-    min-width: 0;
-    color: var(--text);
-    font-size: var(--text-sm);
-    font-weight: 400;
-    letter-spacing: normal;
-    text-overflow: ellipsis;
-    text-transform: none;
-    white-space: nowrap;
+    line-height: 1.6;
+    max-height: calc(3 * 1.6em);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .review-about-text.clamped :global(*) {
+    margin-block: 0;
+    font-size: inherit;
+    line-height: inherit;
   }
   .review-summary :global(.compmd) {
     line-height: 1.6;
