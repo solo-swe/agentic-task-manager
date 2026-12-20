@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1161,
+    "next_number": 1162,
     "review": "async"
   },
   "tasks": [
@@ -25266,6 +25266,45 @@
           "by": "claude:04883633"
         }
       ]
+    },
+    {
+      "id": "01a29328-ba40-7268-ab1b-87dfa0bd0822",
+      "name": "A claim informs, never refuses: taking a task someone works on takes it over",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "claims",
+        "rules"
+      ],
+      "description": "ADR-017 §4 on today's claims, for every store: a claim says who works on a task, never a lock ([rules audit](docs/rules-audit.md) C1, C2, C3, C5, C6; CR-512 c9).\n\n## Change\n- **Taking over:** a status command on a task another agent claims goes through: the claim moves to whoever ran it, recorded in the task's notes (who took it from whom), and the old agent is told at its next command on it (exit code 4, as an overtaken claim is today, ATM-900). A person is never refused by an agent's claim.\n- **A lease run out never refuses:** its own agent's next command goes on, the task taken back if it went to to do, instead of exit code 4 and a restart.\n- **`atm loop next`** still skips a task with a live claim of another agent: on purpose only.\n- **Reviews:** opening a review of a task another agent claims takes it over the same way.\n- **Sprints:** a sprint closes or is deleted with tasks in progress (carried with their claims), and a task in progress moves sprints.\n- `check_holder` (`crates/atm-lib/src/leases.rs`) and its test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` change with it; `docs/agent/claims.md`, `states.md` and the skills say it.\n\n## Done when\nNo command refuses because of another's claim or a lapsed lease; the takeover is in the task's history; every suite is green.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/leases.rs",
+        "crates/atm-lib/src/changes.rs",
+        "crates/atm-lib/src/reviews/linking.rs",
+        "crates/atm-lib/src/sprints.rs",
+        "docs/agent/claims.md",
+        "docs/agent/states.md"
+      ],
+      "created_at": "2026-12-20T11:14:09Z",
+      "updated_at": "2026-12-20T11:14:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T11:14:09Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a26e7e-42b1-714a-a68b-893918c59d57",
+        "01a27c0e-cab4-7358-9a87-945cd135f3b9"
+      ],
+      "number": 1161
     }
   ]
 }

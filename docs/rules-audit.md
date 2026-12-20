@@ -121,18 +121,54 @@ an agent ran it (as `--override` does). Rules that need a person are kept that w
 
 1. **T1:** answered (CR-512 c1): refused for everyone; a dependency that is wrong is removed instead.
 2. **R20:** answered (CR-512 c3): no, a reviewer agent doesn't poke; only a person does.
-3. **C1, C2, C3, C5, C6:** the claim as information is decided (ADR-017 §4) but no task builds it: ATM-1079 only
-   splits the record. Add one now, on today's claims (any store): taking a task someone else works on takes it over in
-   one step, recorded, the old agent told at its next command; a lease run out never refuses; a sprint closes or moves
-   with work in progress?
+3. **C1, C2, C3, C5, C6:** answered (CR-512 c9): built in this sprint, as ATM-1161.
 
 ## 8. Build tasks, in order
 
 Proposed, not created; each once Hakan confirms it.
 
 1. **A person's `done` of a task in review approves its review and finishes the task, in one step** (T4).
-2. **A task someone works on can move sprints** (C6), and **a person closes a sprint with tasks in progress**, carried
-   with their workers (C5).
-3. **The claim informs, never refuses** (C1, C2, C3; ADR-017 §4 on today's claims, if question 3 says so): taking a
-   task someone works on takes it over, recorded; before ATM-1079, or with it.
-4. ATM-977 takes §6.
+2. **The claim informs, never refuses** (C1, C2, C3, C5, C6): **ATM-1161**, in this sprint (CR-512 c9), the sprint
+   rules C5 and C6 with it.
+3. ATM-977 takes §6.
+
+## 9. Decided, not built
+
+Hakan asked (CR-512 c9) for every decision made and not built, all to be built in this sprint. Checked against the
+code: the accepted ADRs, the designs approved in reviews, and the analysis this sprint was built from
+(`code-reviews-analysis.md` §1's 22 changes, of which 20 are built).
+
+### 9.1 Decided, with no task
+
+| # | Decision | Where | What is there | What is missing |
+|---|---|---|---|---|
+| D1 | A claim informs, never refuses | ADR-017 §4, analysis §3.5 | refused (C1) | **ATM-1161**, added |
+| D2 | A reviewer's drafts are comments in the review, in the `Draft` state, and one approval rule (`CodeReview::approval`) replaces ATM-1135's joined one | ADR-018 §3, §11 task 3 | the model: `CommentState`, `CodeReview::approval`, tested (ATM-1130, increment 1) | not wired: drafts are kept in the user's state folder (`review_drafts.rs`), and approval still joins them in (`rules/table.rs`); `CodeReview::approval` is called only by its tests. ATM-1130's description left the step out |
+| D3 | Round keeps are pushed with the review; a clone without them says so and offers the fetch | ADR-018 §7, ATM-1071 | kept locally under `refs/atm/rounds/CR/N`, surviving gc | never pushed or fetched: another clone can't show a round whose commit it lacks (ATM-1071's note: "keeps pushed and fetched (a question for Hakan)") |
+| D4 | The Code Reviews list says how many threads went outdated since the last visit; a task's details list its reviews and how many of its lines each round holds | review page design §10 | the branch chip in the details | neither is built: no ATM-1136 to ATM-1142 task listed them (§14) |
+| D5 | The release is timed against the 10-minute target, reusing what CI built | ADR-016, ATM-1006, `ci-timings.md` | thin LTO and the Release dry run workflow | "Not measured yet" (`ci-timings.md`): the dry run waits for `main`; the reuse of CI's builds wasn't built (ATM-1006 took LTO instead) |
+| D6 | ADRs say where they stand | `docs/adr/`'s rule | | ADR-018 says *proposed* though approved in CR-453 and built; ADR-009, ADR-010 and ADR-013 say *proposed* and are built |
+
+### 9.2 Approved designs whose build tasks aren't created
+
+| Design | Approved | Build tasks |
+|---|---|---|
+| Agents as reviewers (`agent-reviewers-design.md`) | CR-511 (ATM-577) | its §7 |
+| atm enforces its workflow on facts (`agent-enforcement-design.md`) | CR-513 (ATM-977) | its §8: H1 and H2 with F4, the rules' frame, F1, F2, F3, the other harnesses, the security document |
+| This audit | (CR-512) | §8: T4 |
+| Overrides for every rule (analysis row 18) | decided to be designed on its own | ATM-1116 is the design, in the backlog |
+
+### 9.3 Decided, deferred on purpose
+
+Each was put later by a decision; listed so that "all in this sprint" is a choice made knowingly.
+
+| Decision | Tasks | Why it waits |
+|---|---|---|
+| atm on sidedb (ADR-017) | ATM-1079 to ATM-1090, the sprint *atm on sidedb* | a sprint of its own, thirteen tasks |
+| A task's history and undo | ATM-1120 | waits for sidedb's undo of one commit (SDB-IN-3) |
+| The claim, round and merge wiring of a branch per task | ATM-1149 | no task branches on the JSON store (Hakan, ATM-1132); waits on sidedb |
+| The signal ref is the JSON store's detail | ATM-1072 | ADR-017's header says it amends ADR-012 §5.2, but ADR-012 isn't changed yet |
+| Sprints, Releases and Forecasts switches | ATM-969 | settings design §3.4: marked *soon* |
+| The review routes typed from Rust | ATM-1121 | a refactor left for later (ATM-1114) |
+| The repository view | ATM-1128 | a design of its own, later (CR-453 d49) |
+| The agent sandbox before the release | — | not run this release (Hakan, 2026-12-20) |
