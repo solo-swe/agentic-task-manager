@@ -2300,7 +2300,7 @@
         "id": "atm on sidedb",
         "state": "active",
         "goal": "atm's tasks, reviews and who works on what kept in sidedb, from crates.io: the ADR, the JSON store's leaks closed, both stores on sidedb, background sync, conversion both ways, and the analysis of sidedb as the default",
-        "due": "2026-12-27",
+        "due": "2026-12-21",
         "start": "2026-12-20T20:39:58Z"
       },
       {
