@@ -1,0 +1,707 @@
+diff --git a/crates/atm-cli/src/cli.rs b/crates/atm-cli/src/cli.rs
+index 163e6c92..fc25c2c0 100644
+--- a/crates/atm-cli/src/cli.rs
++++ b/crates/atm-cli/src/cli.rs
+@@ -102,6 +102,9 @@ enum Command {
+     /// The project's inbox: what a person notes for later, triaged into tasks (IN-1, IN-2, …)
+     #[command(subcommand)]
+     Inbox(InboxCommand),
++    /// Where the project stands, at a glance: the active sprint, the progress, and what is in progress, in review and
++    /// blocked (`atm project status` is the long report)
++    Status,
+     /// Project-level config
+     #[command(subcommand)]
+     Project(ProjectCommand),
+@@ -454,6 +457,7 @@ fn dispatch(
+ ) -> Result<u8, Error> {
+     match command {
+         Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
++        Command::Status => commands::project::glance(ctx, folder).map(|()| 0),
+         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
+         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
+         Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index e30ae6e7..1f07ce28 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -476,7 +476,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+     }
+ }
+ 
++mod glance;
+ mod settings;
++pub use glance::glance;
+ /// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
+ #[derive(Serialize)]
+ struct KeyShown<'a, K, F> {
+diff --git a/crates/atm-cli/src/commands/project/glance.rs b/crates/atm-cli/src/commands/project/glance.rs
+new file mode 100644
+index 00000000..f283f427
+--- /dev/null
++++ b/crates/atm-cli/src/commands/project/glance.rs
+@@ -0,0 +1,142 @@
++//! `atm status` (ATM-1145): where the project stands, short. atm-lib's glance, as text or `--json`.
++
++use atm_common::review::Actor;
++use atm_common::{BlockedOn, Result, TaskId};
++use atm_lib::status::{Glance, Progress, glance as glance_of};
++
++use super::{Context, WorkingFolder, elsewhere, print_json};
++
++/// `x of y done`, and the skipped when there are any.
++fn done(progress: &Progress) -> String {
++    let skipped = match progress.skipped {
++        0 => String::new(),
++        n => format!(" ({n} skipped)"),
++    };
++    format!("{} of {} done{skipped}", progress.done, progress.tasks)
++}
++
++/// A task's line: its ID (shown by its key), its name, and what follows them.
++fn row(id: Option<&TaskId>, name: &str, after: &str) -> String {
++    let id = id.map_or("None", TaskId::as_str);
++    format!("  {id}  {name}  {after}").trim_end().to_string()
++}
++
++/// Whom a review waits on: its reviewers, or anyone but its author.
++fn waits_on(reviewers: &[Actor], author: Option<&Actor>) -> String {
++    match (reviewers, author) {
++        ([], Some(author)) => format!("anyone but {author}"),
++        ([], None) => "anyone".into(),
++        (named, _) => named
++            .iter()
++            .map(ToString::to_string)
++            .collect::<Vec<_>>()
++            .join(", "),
++    }
++}
++
++/// A section: its title, then its lines, or `none`.
++fn section(title: &str, rows: Vec<String>) -> Vec<String> {
++    let rows = if rows.is_empty() {
++        vec!["  none".to_string()]
++    } else {
++        rows
++    };
++    crate::output::section(title, rows, None)
++}
++
++/// The glance as text, line by line: the active sprint (or none), the project's progress, then what is in progress,
++/// in review and blocked, each `none` when empty.
++#[must_use]
++pub fn glance_lines(at: &Glance) -> Vec<String> {
++    use crate::output::{HEADING, paint};
++    let mut lines = Vec::new();
++    match &at.sprint {
++        Some(sprint) => {
++            let mut head = vec![sprint.id.to_string()];
++            if let Some(due) = &sprint.due {
++                head.push(format!("due {due}"));
++            }
++            head.push(done(&sprint.progress));
++            lines.push(paint(HEADING, &head.join(" · ")));
++            if let Some(goal) = &sprint.goal {
++                lines.extend(crate::output::wrap(
++                    &format!("  {goal}"),
++                    crate::output::width(),
++                ));
++            }
++            lines.push(format!(
++                "  to do {} · in progress {} · in review {} · blocked {}",
++                sprint.todo, sprint.in_progress, sprint.in_review, sprint.blocked
++            ));
++        }
++        None => lines.push("Sprint: none active".into()),
++    }
++    lines.push(format!("Project: {}", done(&at.project)));
++    lines.extend(section(
++        "In progress",
++        at.in_progress
++            .iter()
++            .map(|w| {
++                let by =
++                    w.by.as_ref()
++                        .map_or_else(|| "None".into(), ToString::to_string);
++                row(w.id.as_ref(), &w.name, &by)
++            })
++            .collect(),
++    ));
++    lines.extend(section(
++        "In review",
++        at.in_review
++            .iter()
++            .map(|r| {
++                let review = r
++                    .review
++                    .as_ref()
++                    .map_or_else(|| "no review".into(), ToString::to_string);
++                let on = waits_on(&r.reviewers, r.author.as_ref());
++                let after = format!(
++                    "{review}, waiting on {on}{}",
++                    elsewhere(r.elsewhere.as_ref())
++                );
++                row(r.id.as_ref(), &r.name, &after)
++            })
++            .collect(),
++    ));
++    lines.extend(section(
++        "Blocked",
++        at.blocked
++            .iter()
++            .map(|b| {
++                let on = b.waiting_on.map_or("None", BlockedOn::name);
++                let question = b
++                    .question
++                    .as_deref()
++                    .map(|q| format!(": {q}"))
++                    .unwrap_or_default();
++                let after = format!("on {on}{question}{}", elsewhere(b.elsewhere.as_ref()));
++                row(b.id.as_ref(), &b.name, &after)
++            })
++            .collect(),
++    ));
++    lines
++}
++
++/// `atm status`: the glance of the project here.
++///
++/// # Errors
++/// Task data or reviews that can't be read.
++pub fn glance(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
++    let project = folder.project()?;
++    let at = glance_of(project)?;
++    if ctx.json {
++        print_json(&at);
++        return Ok(());
++    }
++    for line in glance_lines(&at) {
++        say!(project, "{line}");
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-cli/src/commands/project/glance/tests.rs b/crates/atm-cli/src/commands/project/glance/tests.rs
+new file mode 100644
+index 00000000..25db7bb1
+--- /dev/null
++++ b/crates/atm-cli/src/commands/project/glance/tests.rs
+@@ -0,0 +1,73 @@
++//! `atm status` on a project in memory: its lines, with and without a sprint, each list `none` when empty, and its
++//! `--json`. The counts and the lists are atm-lib's to test; here, how they are shown.
++
++use serde_json::json;
++
++use super::super::super::test_project::{JSON, TEXT, folder, printed, printed_json};
++use super::glance;
++
++#[test]
++fn a_project_with_no_sprint_and_nothing_going_on_says_none_of_each() {
++    let mut f = folder(
++        json!([{"id": "T-1", "status": "todo", "name": "One"}]),
++        json!([]),
++        json!({}),
++    );
++    glance(TEXT, &mut f).unwrap();
++    assert_eq!(
++        printed(),
++        "Sprint: none active\nProject: 0 of 1 done\n\nIn progress\n  none\n\nIn review\n  none\n\nBlocked\n  none\n"
++    );
++}
++
++#[test]
++fn the_sprint_its_progress_and_each_task_in_progress_in_review_and_blocked_are_shown() {
++    let mut f = folder(
++        json!([
++            {"id": "T-1", "status": "done", "sprint": "S", "name": "Shipped"},
++            {"id": "T-2", "status": "skipped", "sprint": "S", "name": "Dropped"},
++            {"id": "T-3", "status": "in_progress", "sprint": "S", "name": "Working", "started_by": "ana"},
++            {"id": "T-4", "status": "in_review", "sprint": "S", "name": "Looking"},
++            {"id": "T-5", "status": "blocked", "sprint": "S", "name": "Stuck", "waiting_on": "user",
++                "questions": ["Which one?"]},
++            {"id": "T-6", "status": "todo", "name": "Later"}
++        ]),
++        json!([]),
++        json!({"sprints": [{"id": "S", "state": "active", "goal": "ship it", "due": "2026-02-01"}]}),
++    );
++    glance(TEXT, &mut f).unwrap();
++    let lines: Vec<String> = printed().lines().map(String::from).collect();
++    assert_eq!(
++        lines,
++        [
++            "S · due 2026-02-01 · 1 of 4 done (1 skipped)",
++            "  ship it",
++            "  to do 0 · in progress 1 · in review 1 · blocked 1",
++            "Project: 1 of 5 done (1 skipped)",
++            "",
++            "In progress",
++            "  T-3  Working  ana",
++            "",
++            "In review",
++            "  T-4  Looking  no review, waiting on anyone",
++            "",
++            "Blocked",
++            "  T-5  Stuck  on user: Which one?",
++        ]
++    );
++}
++
++#[test]
++fn its_json_is_the_glance() {
++    let mut f = folder(
++        json!([{"id": "T-1", "status": "in_progress", "name": "Working", "started_by": "ana"}]),
++        json!([]),
++        json!({}),
++    );
++    glance(JSON, &mut f).unwrap();
++    assert_eq!(
++        printed_json(),
++        json!({"sprint": null, "project": {"done": 0, "tasks": 1, "skipped": 0},
++            "in_progress": [{"id": "T-1", "name": "Working", "by": "ana"}], "in_review": [], "blocked": []})
++    );
++}
+diff --git a/crates/atm-lib/src/status.rs b/crates/atm-lib/src/status.rs
+index a751bbae..5fc3e59a 100644
+--- a/crates/atm-lib/src/status.rs
++++ b/crates/atm-lib/src/status.rs
+@@ -14,7 +14,9 @@ use crate::project::Project;
+ use crate::query::{Filters, Scope};
+ use crate::summary::NamedTask;
+ 
++mod glance;
+ mod view;
++pub use glance::{BlockWait, Glance, Progress, ReviewWait, SprintGlance, glance};
+ pub use view::{
+     BlockedTask, DependentTask, OtherCopy, ProjectStatus, SprintStatus, Suggestion, Tally,
+     TaskInReview, TaskSize, WorkInProgress,
+@@ -168,6 +170,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+             name: name_of(t),
+             elsewhere: None,
+             since: t.review_requested_at(),
++            review: t
++                .code_reviews()
++                .filter_map(|link| link.reference().cloned())
++                .last(),
+         })
+         .collect();
+ 
+@@ -203,6 +209,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+                 name,
+                 elsewhere,
+                 since: r.at(),
++                review: None,
+             });
+         } else {
+             blocked.push(BlockedTask {
+diff --git a/crates/atm-lib/src/status/glance.rs b/crates/atm-lib/src/status/glance.rs
+new file mode 100644
+index 00000000..94064e25
+--- /dev/null
++++ b/crates/atm-lib/src/status/glance.rs
+@@ -0,0 +1,158 @@
++//! `atm status` (ATM-1145): where the project stands, short. The active sprint and how far it is, the project's
++//! progress, and the tasks in progress, in review and blocked: the long report's lists ([`status_report`]), each
++//! review read for whom it waits on.
++
++use atm_common::review::{Actor, ReviewRef};
++use atm_common::{BlockedOn, Kind, Result, SprintId, Task, TaskId, Vocabulary};
++use serde::Serialize;
++
++use super::{OtherCopy, WorkInProgress, status_report};
++use crate::project::Project;
++use crate::query::Filters;
++
++/// How many tasks are done of those not skipped, and how many were skipped.
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
++pub struct Progress {
++    pub done: usize,
++    /// The tasks but the skipped.
++    pub tasks: usize,
++    pub skipped: usize,
++}
++
++/// The active sprint, and how far it is: its tasks by where they stand.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct SprintGlance {
++    pub id: SprintId,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub goal: Option<String>,
++    /// Its due date, as written.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub due: Option<String>,
++    #[serde(flatten)]
++    pub progress: Progress,
++    pub todo: usize,
++    pub in_progress: usize,
++    pub in_review: usize,
++    pub blocked: usize,
++}
++
++/// A task in review, its review and whom it waits on: the review's reviewers, or, with none named, anyone but its
++/// author.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct ReviewWait {
++    pub id: Option<TaskId>,
++    pub name: String,
++    #[serde(flatten)]
++    pub elsewhere: Option<OtherCopy>,
++    pub review: Option<ReviewRef>,
++    pub reviewers: Vec<Actor>,
++    pub author: Option<Actor>,
++}
++
++/// A blocked task, on whom, and its first question.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct BlockWait {
++    pub id: Option<TaskId>,
++    pub name: String,
++    #[serde(flatten)]
++    pub elsewhere: Option<OtherCopy>,
++    pub waiting_on: Option<BlockedOn>,
++    pub question: Option<String>,
++}
++
++/// What `atm status` shows, and its `--json` prints.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct Glance {
++    pub sprint: Option<SprintGlance>,
++    pub project: Progress,
++    pub in_progress: Vec<WorkInProgress>,
++    pub in_review: Vec<ReviewWait>,
++    pub blocked: Vec<BlockWait>,
++}
++
++/// `tasks`' progress: done, not skipped, skipped.
++fn progress_of(vocab: &Vocabulary, tasks: &[&Task]) -> Progress {
++    let count = |kind: Kind| tasks.iter().filter(|t| t.kind(vocab) == Some(kind)).count();
++    let skipped = count(Kind::Skipped);
++    Progress {
++        done: count(Kind::Done),
++        tasks: tasks.len() - skipped,
++        skipped,
++    }
++}
++
++fn sprint_of(vocab: &Vocabulary, all: &[&Task]) -> Option<SprintGlance> {
++    let active = vocab.active_sprint()?;
++    let tasks: Vec<&Task> = all
++        .iter()
++        .copied()
++        .filter(|t| vocab.sprint_id_of(t) == Some(active.id()))
++        .collect();
++    let count = |kind: Kind| tasks.iter().filter(|t| t.kind(vocab) == Some(kind)).count();
++    Some(SprintGlance {
++        id: active.id().clone(),
++        goal: active.goal().filter(|g| !g.is_empty()).map(String::from),
++        due: active.due().map(ToString::to_string),
++        progress: progress_of(vocab, &tasks),
++        todo: count(Kind::Todo),
++        in_progress: count(Kind::Active),
++        in_review: count(Kind::Review),
++        blocked: count(Kind::Blocked),
++    })
++}
++
++/// `atm status`: where the project stands, its whole task data (no scope).
++///
++/// # Errors
++/// Task data that can't be read; a review store that can't be read while a task is in review.
++pub fn glance(project: &Project) -> Result<Glance> {
++    let report = status_report(project, &Filters::default())?.report;
++    let store = project.store();
++    let vocab = store.vocabulary()?;
++    let all = store.list_tasks()?;
++    // The reviews read only when a task waits on one
++    let headers = if report.in_review.iter().any(|r| r.review.is_some()) {
++        crate::reviews::store(project)?.list_reviews(&crate::reviews::ReviewFilter::default())?
++    } else {
++        Vec::new()
++    };
++    let in_review = report
++        .in_review
++        .into_iter()
++        .map(|r| {
++            let header = r
++                .review
++                .as_ref()
++                .and_then(|reference| headers.iter().find(|h| h.reference == *reference));
++            ReviewWait {
++                id: r.id,
++                name: r.name,
++                elsewhere: r.elsewhere,
++                reviewers: header.map(|h| h.reviewers.clone()).unwrap_or_default(),
++                author: header.and_then(|h| h.author.clone()),
++                review: r.review,
++            }
++        })
++        .collect();
++    let blocked = report
++        .blocked
++        .into_iter()
++        .map(|b| BlockWait {
++            id: b.id,
++            name: b.name,
++            elsewhere: b.elsewhere,
++            waiting_on: b.waiting_on,
++            question: b.questions.first().map(ToString::to_string),
++        })
++        .collect();
++    Ok(Glance {
++        sprint: sprint_of(vocab, &all),
++        project: progress_of(vocab, &all),
++        in_progress: report.in_progress,
++        in_review,
++        blocked,
++    })
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/status/glance/tests.rs b/crates/atm-lib/src/status/glance/tests.rs
+new file mode 100644
+index 00000000..1c25c6b2
+--- /dev/null
++++ b/crates/atm-lib/src/status/glance/tests.rs
+@@ -0,0 +1,127 @@
++//! `atm status`'s glance, on a project in memory: the active sprint (none, empty, with each kind of task), the
++//! project's progress, and the lists, empty and full, a review's reviewers or its author when it names none.
++
++use atm_db::MemoryStore;
++use serde_json::{Value, json};
++
++use super::*;
++use crate::reviews::test_support::{
++    AGENT, HAKAN, in_progress, new_review, project, tasks, with_status,
++};
++use crate::reviews::{Status, create};
++use crate::runtime::MemoryRuntime;
++
++/// A project of `tasks` with the meta `meta`, no claims
++fn with_meta(meta: Value, list: Value) -> Project {
++    let list: Vec<Task> = serde_json::from_value(list).unwrap();
++    let Value::Object(meta) = meta else {
++        panic!("a meta is an object: {meta}")
++    };
++    let store = MemoryStore::new(list, Vec::new(), &meta).unwrap();
++    MemoryRuntime::of(store).open("p1")
++}
++
++fn shown(p: &Project) -> Value {
++    json!(glance(p).unwrap())
++}
++
++/// No sprint, no task: nothing to show, each list empty
++#[test]
++fn a_project_with_no_sprint_and_no_task_shows_none_of_each() {
++    let p = with_meta(json!({}), json!([]));
++    assert_eq!(
++        shown(&p),
++        json!({"sprint": null, "project": {"done": 0, "tasks": 0, "skipped": 0},
++            "in_progress": [], "in_review": [], "blocked": []})
++    );
++}
++
++/// The active sprint, with its goal and due date and its tasks by where they stand; the project's progress counts
++/// every task, the skipped apart
++#[test]
++fn the_active_sprint_and_the_project_are_counted_by_where_their_tasks_stand() {
++    let p = with_meta(
++        json!({"sprints": [{"id": "A", "state": "active", "goal": "Ship", "due": "2026-12-22"}, {"id": "B"}]}),
++        json!([
++            {"id": "T-1", "status": "done", "sprint": "A"},
++            {"id": "T-2", "status": "skipped", "sprint": "A"},
++            {"id": "T-3", "status": "todo", "sprint": "A"},
++            {"id": "T-4", "status": "in_progress", "sprint": "A"},
++            {"id": "T-5", "status": "in_review", "sprint": "A"},
++            {"id": "T-6", "status": "blocked", "sprint": "A"},
++            {"id": "T-7", "status": "done", "sprint": "B"},
++            {"id": "T-8", "status": "todo"}
++        ]),
++    );
++    let at = shown(&p);
++    assert_eq!(
++        at["sprint"],
++        json!({"id": "A", "goal": "Ship", "due": "2026-12-22", "done": 1, "tasks": 5, "skipped": 1,
++            "todo": 1, "in_progress": 1, "in_review": 1, "blocked": 1})
++    );
++    assert_eq!(at["project"], json!({"done": 2, "tasks": 7, "skipped": 1}));
++}
++
++/// An active sprint with no task: its counts are all none
++#[test]
++fn an_empty_active_sprint_counts_nothing() {
++    let p = with_meta(
++        json!({"sprints": [{"id": "A", "state": "active", "goal": ""}]}),
++        json!([{"id": "T-1", "status": "todo"}]),
++    );
++    assert_eq!(
++        shown(&p)["sprint"],
++        json!({"id": "A", "done": 0, "tasks": 0, "skipped": 0, "todo": 0, "in_progress": 0, "in_review": 0,
++            "blocked": 0})
++    );
++}
++
++/// In progress with who has it; in review with its review and its reviewers; blocked on whom with its first question
++#[test]
++fn the_lists_name_who_has_each_task_its_review_and_what_it_waits_on() {
++    let mut p = project(
++        &tasks(&[
++            in_progress("T-1"),
++            in_progress("T-2"),
++            json!({"id": "T-3", "name": "T-3", "type": "feature", "status": "blocked", "waiting_on": "user",
++                "questions": ["Which one?", "And then?"]}),
++            with_status("T-4", "todo"),
++        ]),
++        AGENT,
++    );
++    create(&mut p, new_review(&["T-2"], Status::Waiting, Some(AGENT))).unwrap();
++    let at = shown(&p);
++    assert_eq!(
++        at["in_progress"],
++        json!([{"id": "T-1", "name": "T-1", "by": AGENT}])
++    );
++    assert_eq!(
++        at["in_review"],
++        json!([{"id": "T-2", "name": "T-2", "review": "CR-1", "reviewers": [HAKAN], "author": AGENT}])
++    );
++    assert_eq!(
++        at["blocked"],
++        json!([{"id": "T-3", "name": "T-3", "waiting_on": "user", "question": "Which one?"}])
++    );
++}
++
++/// A task in review whose review names no reviewer: its author, so the text says anyone but them; one with no review
++/// recorded (a person put it in review): no review, no one named
++#[test]
++fn a_review_naming_no_reviewer_has_its_author_and_a_task_with_no_review_none() {
++    let mut p = project(
++        &tasks(&[in_progress("T-1"), with_status("T-2", "in_review")]),
++        AGENT,
++    );
++    let mut open = new_review(&["T-1"], Status::Waiting, Some(AGENT));
++    open.reviewers = Vec::new();
++    create(&mut p, open).unwrap();
++    let in_review = shown(&p)["in_review"].clone();
++    assert_eq!(
++        in_review,
++        json!([
++            {"id": "T-1", "name": "T-1", "review": "CR-1", "reviewers": [], "author": AGENT},
++            {"id": "T-2", "name": "T-2", "review": null, "reviewers": [], "author": null}
++        ])
++    );
++}
+diff --git a/crates/atm-lib/src/status/view.rs b/crates/atm-lib/src/status/view.rs
+index 7cc14487..71b99727 100644
+--- a/crates/atm-lib/src/status/view.rs
++++ b/crates/atm-lib/src/status/view.rs
+@@ -98,6 +98,9 @@ pub struct TaskInReview {
+     #[serde(flatten)]
+     pub elsewhere: Option<OtherCopy>,
+     pub since: Option<Instant>,
++    /// Its latest code review (ATM-1145), when it has one.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub review: Option<atm_common::review::ReviewRef>,
+ }
+ 
+ /// A task's size, as one line of JSON.
+diff --git a/docs/agent/commands.md b/docs/agent/commands.md
+index 7fe4d352..3435a831 100644
+--- a/docs/agent/commands.md
++++ b/docs/agent/commands.md
+@@ -15,8 +15,12 @@ it, is still taken and ignored.)
+ 
+ ## Reading
+ 
+-- `atm project status`: the overview (the active sprint, what is in progress, in review or blocked, what's next);
+-  `--all` adds the counts by sprint, type and label
++- `atm status`: where the project stands, short: the active sprint (its goal, due date and how far it is), the
++  project's progress, and the tasks in progress (who has each), in review (its review, whom it waits on) and blocked
++  (on whom, its first question). Read it first
++- `atm project status`: the long report: also what waits on dependencies, what's next, the counts and the files'
++  sizes; scoped by `--sprint`, `--backlog`, `--release` or `--component`; `--all` adds the counts by sprint, type and
++  label
+ - `atm task details <id>…`: tasks in full, with their notes
+ - `atm task deps <id>`: what a task waits for, and what waits for it
+ - `atm task list [--status S] [--sprint NAME | --backlog] [--type T] [--priority P] [--label L] [--ready]
+diff --git a/tests/scripts/cli.test.mjs b/tests/scripts/cli.test.mjs
+index 1cfffb24..5a91f759 100644
+--- a/tests/scripts/cli.test.mjs
++++ b/tests/scripts/cli.test.mjs
+@@ -53,7 +53,8 @@ describe('the command tree', () => {
+       assert.equal(help.code, 0, help.stderr);
+       // The command names, in the order the Commands section lists them
+       assert.deepEqual(commandsOf(help.stdout), [
+-        ...['task', 'loop', 'claim', 'review', 'vcs', 'code', 'release', 'component', 'label', 'inbox', 'project'],
++        ...['task', 'loop', 'claim', 'review', 'vcs', 'code', 'release', 'component', 'label', 'inbox', 'status'],
++        'project',
+         'sprint',
+         ...['workspace', 'machine', 'db', 'doctor', 'service', 'completion', 'agents'],
+         ...['help', 'docs', 'version'],
+diff --git a/tests/scripts/scenarios/glance.json b/tests/scripts/scenarios/glance.json
+new file mode 100644
+index 00000000..ee3c6a98
+--- /dev/null
++++ b/tests/scripts/scenarios/glance.json
+@@ -0,0 +1,61 @@
++[
++  {
++    "name": "atm status: the active sprint, its progress, and what is in progress, in review and blocked (ATM-1145)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": {
++            "project": "G",
++            "sprints": [{ "id": "S", "state": "active", "goal": "ship it", "due": "2026-02-01" }]
++          },
++          "tasks": [
++            { "id": "T-1", "name": "Shipped", "type": "feature", "status": "done", "sprint": "S" },
++            {
++              "id": "T-2",
++              "name": "Working",
++              "type": "feature",
++              "status": "in_progress",
++              "sprint": "S",
++              "started_by": "ana"
++            },
++            {
++              "id": "T-3",
++              "name": "Stuck",
++              "type": "feature",
++              "status": "blocked",
++              "sprint": "S",
++              "waiting_on": "user",
++              "questions": ["Which one?"]
++            },
++            { "id": "T-4", "name": "Later", "type": "feature", "status": "todo" }
++          ]
++        }
++      }
++    },
++    "args": ["status"],
++    "expect": {
++      "stdout": "S · due 2026-02-01 · 1 of 3 done\n  ship it\n  to do 0 · in progress 1 · in review 0 · blocked 1\nProject: 1 of 4 done\n\nIn progress\n  T-2  Working  ana\n\nIn review\n  none\n\nBlocked\n  T-3  Stuck  on user: Which one?\n"
++    }
++  },
++  {
++    "name": "atm status --json: no sprint, nothing going on",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": { "project": "G" },
++          "tasks": [{ "id": "T-1", "name": "One", "type": "feature", "status": "todo" }]
++        }
++      }
++    },
++    "args": ["status", "--json"],
++    "expect": {
++      "json": {
++        "sprint": null,
++        "project": { "done": 0, "tasks": 1, "skipped": 0 },
++        "in_progress": [],
++        "in_review": [],
++        "blocked": []
++      }
++    }
++  }
++]

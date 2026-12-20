@@ -23808,14 +23808,14 @@
       "description": "A top-level `atm status` command: what a person or an agent needs to see first, short. Hakan's request.\n\n## It shows, in order\n1. **The active sprint**, if any: its name, goal and due date; or that none is active.\n2. **The project's progress:** *x of y tasks done* (skipped ones counted apart).\n3. **The sprint's progress**, if one is active: *x of y done*, with how many are to do, in progress, in review and blocked.\n4. **The tasks in progress** (who has each), **in review** (its review, and whom it waits on) and **blocked** (on whom, its first question).\n\nEach list says *none* when empty. `--json` gives the same.\n\n## Today\n`atm project status` comes close but lists neither the tasks in progress nor those in review, leads with every task waiting on dependencies, and has the overall counts at its end. Decide in the task whether `atm status` is its own view of the same data (`atm project status` staying the long report) or `atm project status` changes to this; either way the two share one source in atm-lib, unit-tested, and `docs/agent/commands.md` says which to use when.\n\n## Tests\natm-lib's unit tests for each part (no sprint, an empty sprint, each list empty and full); the CLI's on a `WorkingFolder`; a scenario in `tests/scripts/scenarios/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/cli.rs",
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-19T07:37:52Z",
-      "updated_at": "2026-12-20T08:03:34Z",
+      "updated_at": "2026-12-20T08:10:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1145,
@@ -23831,7 +23831,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "5ce91da46035397e300ff83545c19db61a8ff403",
+      "code_reviews": [
+        {
+          "id": "01a29280-d8f9-7777-bdf8-050921ab4cb9",
+          "ref": "CR-500"
+        }
+      ],
+      "review_requested_at": "2026-12-20T08:10:47Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T08:10:47Z",
+          "kind": "review",
+          "text": "CR-500: atm status: where the project stands, at a glance",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d6b-37d1-7101-a6d0-84ee94da145c",
