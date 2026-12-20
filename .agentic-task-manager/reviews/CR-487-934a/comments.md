@@ -37,3 +37,9 @@
   also make the right slider panel separator movable with mouse similar to the left one
   - **claude:04883633** · 2026-12-20T01:29:29Z · c9
     Done in 5e168d1: the threads panel has a separator on its left edge, like the files tree's. Drag it, or use the arrow keys on it. The width is kept with the page layout. The panel is at least 260 px wide, and the diff always keeps its room.
+    - **Hakan Serce** · 2026-12-20T01:34:36Z · c10
+      why is right separator different from left. right is double line, left is single line.  isn't there a more polished slider, we can use that for both?
+      - **claude:04883633** · 2026-12-20T01:36:39Z · c11
+        Fixed in 1643e38. Both splitters are now one component style: a single hairline in the middle of the strip, with the panes' backgrounds on either side. Under the pointer, with keyboard focus or while dragging, it widens to a 3 px accent bar. Before, the left one drew its line on the tree's side and the right one on the threads' side, so they looked different.
+
+        Screenshots: docs/test-reports/ATM-1136/splitters-light.png and splitters-dark.png (at rest), and splitter-hover-light.png and splitter-hover-dark.png (the threads splitter under the pointer).
