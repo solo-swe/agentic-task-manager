@@ -15,10 +15,17 @@ fn done(progress: &Progress) -> String {
     format!("{} of {} done{skipped}", progress.done, progress.tasks)
 }
 
-/// A task's line: its ID (shown by its key), its name, and what follows them.
-fn row(id: Option<&TaskId>, name: &str, after: &str) -> String {
+/// A task's lines: its ID (shown by its key) and name, then under them its labeled details, `label: value` each.
+fn row(id: Option<&TaskId>, name: &str, details: &[(&str, String)]) -> Vec<String> {
     let id = id.map_or("None", TaskId::as_str);
-    format!("  {id}  {name}  {after}").trim_end().to_string()
+    let details: Vec<String> = details
+        .iter()
+        .map(|(label, value)| format!("{label}: {value}"))
+        .collect();
+    vec![
+        format!("  {id}  {name}").trim_end().to_string(),
+        format!("    {}", details.join(" · ")),
+    ]
 }
 
 /// Whom a review waits on: its reviewers, or anyone but its author.
@@ -34,87 +41,98 @@ fn waits_on(reviewers: &[Actor], author: Option<&Actor>) -> String {
     }
 }
 
-/// A section: its title, then its lines, or `none`.
-fn section(title: &str, rows: Vec<String>) -> Vec<String> {
+/// A section: its title with how many tasks are in it, then their lines, or `none`.
+fn section(title: &str, count: usize, rows: Vec<String>) -> Vec<String> {
     let rows = if rows.is_empty() {
         vec!["  none".to_string()]
     } else {
         rows
     };
-    crate::output::section(title, rows, None)
+    crate::output::section(title, rows, Some(count))
 }
 
-/// The glance as text, line by line: the active sprint (or none), the project's progress, then what is in progress,
-/// in review and blocked, each `none` when empty.
+/// The glance as text, line by line, each fact after its label: the active sprint (or none) with its goal, progress
+/// and tasks by where they stand, the project's progress, then what is in progress, in review and blocked, each task
+/// with its labeled details, `none` when empty.
 #[must_use]
 pub fn glance_lines(at: &Glance) -> Vec<String> {
     use crate::output::{HEADING, paint};
     let mut lines = Vec::new();
     match &at.sprint {
         Some(sprint) => {
-            let mut head = vec![sprint.id.to_string()];
-            if let Some(due) = &sprint.due {
-                head.push(format!("due {due}"));
-            }
-            head.push(done(&sprint.progress));
-            lines.push(paint(HEADING, &head.join(" · ")));
+            let due = sprint
+                .due
+                .as_ref()
+                .map(|due| format!(" (due {due})"))
+                .unwrap_or_default();
+            lines.push(paint(
+                HEADING,
+                &format!("Active sprint: {}{due}", sprint.id),
+            ));
             if let Some(goal) = &sprint.goal {
                 lines.extend(crate::output::wrap(
-                    &format!("  {goal}"),
+                    &format!("  Goal: {goal}"),
                     crate::output::width(),
                 ));
             }
+            lines.push(format!("  Progress: {}", done(&sprint.progress)));
             lines.push(format!(
-                "  to do {} · in progress {} · in review {} · blocked {}",
+                "  Tasks: {} to do · {} in progress · {} in review · {} blocked",
                 sprint.todo, sprint.in_progress, sprint.in_review, sprint.blocked
             ));
         }
-        None => lines.push("Sprint: none active".into()),
+        None => lines.push(paint(HEADING, "Active sprint: none")),
     }
-    lines.push(format!("Project: {}", done(&at.project)));
+    lines.push(paint(
+        HEADING,
+        &format!("Project progress: {}", done(&at.project)),
+    ));
     lines.extend(section(
         "In progress",
+        at.in_progress.len(),
         at.in_progress
             .iter()
-            .map(|w| {
+            .flat_map(|w| {
                 let by =
                     w.by.as_ref()
                         .map_or_else(|| "None".into(), ToString::to_string);
-                row(w.id.as_ref(), &w.name, &by)
+                row(w.id.as_ref(), &w.name, &[("by", by)])
             })
             .collect(),
     ));
     lines.extend(section(
         "In review",
+        at.in_review.len(),
         at.in_review
             .iter()
-            .map(|r| {
+            .flat_map(|r| {
                 let review = r
                     .review
                     .as_ref()
-                    .map_or_else(|| "no review".into(), ToString::to_string);
-                let on = waits_on(&r.reviewers, r.author.as_ref());
-                let after = format!(
-                    "{review}, waiting on {on}{}",
-                    elsewhere(r.elsewhere.as_ref())
-                );
-                row(r.id.as_ref(), &r.name, &after)
+                    .map_or_else(|| "none".into(), ToString::to_string);
+                let on =
+                    waits_on(&r.reviewers, r.author.as_ref()) + &elsewhere(r.elsewhere.as_ref());
+                row(
+                    r.id.as_ref(),
+                    &r.name,
+                    &[("review", review), ("waiting on", on)],
+                )
             })
             .collect(),
     ));
     lines.extend(section(
         "Blocked",
+        at.blocked.len(),
         at.blocked
             .iter()
-            .map(|b| {
-                let on = b.waiting_on.map_or("None", BlockedOn::name);
-                let question = b
-                    .question
-                    .as_deref()
-                    .map(|q| format!(": {q}"))
-                    .unwrap_or_default();
-                let after = format!("on {on}{question}{}", elsewhere(b.elsewhere.as_ref()));
-                row(b.id.as_ref(), &b.name, &after)
+            .flat_map(|b| {
+                let on = b.waiting_on.map_or("None", BlockedOn::name).to_string()
+                    + &elsewhere(b.elsewhere.as_ref());
+                let mut details = vec![("on", on)];
+                if let Some(question) = &b.question {
+                    details.push(("asks", question.clone()));
+                }
+                row(b.id.as_ref(), &b.name, &details)
             })
             .collect(),
     ));

@@ -34,7 +34,7 @@
     },
     "args": ["status"],
     "expect": {
-      "stdout": "S · due 2026-02-01 · 1 of 3 done\n  ship it\n  to do 0 · in progress 1 · in review 0 · blocked 1\nProject: 1 of 4 done\n\nIn progress\n  T-2  Working  ana\n\nIn review\n  none\n\nBlocked\n  T-3  Stuck  on user: Which one?\n"
+      "stdout": "Active sprint: S (due 2026-02-01)\n  Goal: ship it\n  Progress: 1 of 3 done\n  Tasks: 0 to do · 1 in progress · 0 in review · 1 blocked\nProject progress: 1 of 4 done\n\nIn progress (1)\n  T-2  Working\n    by: ana\n\nIn review (0)\n  none\n\nBlocked (1)\n  T-3  Stuck\n    on: user · asks: Which one?\n"
     }
   },
   {

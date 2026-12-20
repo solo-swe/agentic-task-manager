@@ -16,7 +16,7 @@ fn a_project_with_no_sprint_and_nothing_going_on_says_none_of_each() {
     glance(TEXT, &mut f).unwrap();
     assert_eq!(
         printed(),
-        "Sprint: none active\nProject: 0 of 1 done\n\nIn progress\n  none\n\nIn review\n  none\n\nBlocked\n  none\n"
+        "Active sprint: none\nProject progress: 0 of 1 done\n\nIn progress (0)\n  none\n\nIn review (0)\n  none\n\nBlocked (0)\n  none\n"
     );
 }
 
@@ -40,19 +40,23 @@ fn the_sprint_its_progress_and_each_task_in_progress_in_review_and_blocked_are_s
     assert_eq!(
         lines,
         [
-            "S · due 2026-02-01 · 1 of 4 done (1 skipped)",
-            "  ship it",
-            "  to do 0 · in progress 1 · in review 1 · blocked 1",
-            "Project: 1 of 5 done (1 skipped)",
+            "Active sprint: S (due 2026-02-01)",
+            "  Goal: ship it",
+            "  Progress: 1 of 4 done (1 skipped)",
+            "  Tasks: 0 to do · 1 in progress · 1 in review · 1 blocked",
+            "Project progress: 1 of 5 done (1 skipped)",
             "",
-            "In progress",
-            "  T-3  Working  ana",
+            "In progress (1)",
+            "  T-3  Working",
+            "    by: ana",
             "",
-            "In review",
-            "  T-4  Looking  no review, waiting on anyone",
+            "In review (1)",
+            "  T-4  Looking",
+            "    review: none · waiting on: anyone",
             "",
-            "Blocked",
-            "  T-5  Stuck  on user: Which one?",
+            "Blocked (1)",
+            "  T-5  Stuck",
+            "    on: user · asks: Which one?",
         ]
     );
 }
