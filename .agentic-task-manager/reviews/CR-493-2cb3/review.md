@@ -2,12 +2,12 @@
 id = "01a2921f-d230-7225-a685-12d639e92cb3"
 number = 493
 title = "Review page: both sidebars close"
-status = "open"
+status = "approved"
 tasks = ["ATM-1139"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T06:24:48Z
-updated = 2026-12-20T06:24:48Z
+updated = 2026-12-20T06:39:15Z
 +++
 
 Both sidebars close by a key as well as by their toggles, and stay as left for the review (docs/review-page-design.md §3, §5, §11).

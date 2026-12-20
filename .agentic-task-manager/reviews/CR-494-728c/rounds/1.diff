@@ -1,0 +1,926 @@
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index b1ec5f36..4423aac9 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -44,6 +44,7 @@
+     type FileScope,
+   } from './page';
+   import { foldsFor } from './thread-folds.svelte';
++  import type { UpdatesNotice } from './updates';
+   import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
+ 
+   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
+@@ -72,6 +73,9 @@
+     backLabel = 'Code Reviews',
+     busy = false,
+     problem = null,
++    updates = null,
++    onshowupdates,
++    ontoast,
+     docStyle = null,
+     onback,
+     onfile,
+@@ -123,6 +127,12 @@
+     backLabel?: string;
+     busy?: boolean;
+     problem?: string | null;
++    /** Others' updates held behind the toast (ATM-1140): nothing on the page moves until the reader's Show */
++    updates?: UpdatesNotice | null;
++    /** Show: what is held put on the page */
++    onshowupdates?: () => void;
++    /** The toast closed (its count left on the title row), or opened again from that count */
++    ontoast?: (open: boolean) => void;
+     /** The document style picked in Settings, for a Markdown file's rendered view */
+     docStyle?: string | null;
+     onback?: () => void;
+@@ -258,6 +268,8 @@
+     ),
+   );
+   const unseen = $derived(unseenOf(seen, page.chains, rounds, page.you));
++  /** A round new since the page opened, or one held behind the toast (ATM-1140): offered, never switched to */
++  const newRound = $derived(unseen.round ?? updates?.round ?? null);
+   setUnseenMarks({
+     isNew: (id) => unseen.comments.has(id),
+     seen: (id) => {
+@@ -842,13 +854,21 @@
+         {/if}
+         <!-- A new round is offered by the button over the menu, taking no room: the bar never moves under the reader
+              (ATM-866) -->
+-        {#if unseen.round !== null}<button
++        {#if newRound !== null}<button
+             class="review-new review-new-round"
+             id="review-new-round"
+-            title="Show round {unseen.round}, new since you opened the review"
+-            onclick={() => onround(unseen.round, null)}>Round {unseen.round} new</button
++            title="Show round {newRound}, new since you opened the review"
++            onclick={() => onround(newRound, null)}>Round {newRound} new</button
+           >{/if}
+       </span>
++      <!-- Updates held, the toast closed (ATM-1140): their count, which opens the toast again -->
++      {#if updates?.closed}<button
++          class="review-new review-updates-mark"
++          data-updates
++          title="{updates.words}: show the toast again"
++          aria-label="{updates.total} updates held: {updates.words}"
++          onclick={() => ontoast?.(true)}>{updates.total}</button
++        >{/if}
+       {#if review.tasks.length}
+         <span class="review-bar-tasks"
+           >{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
+@@ -1108,6 +1128,19 @@
+       </ReviewOverview>
+     </aside>
+   </div>
++  <!-- Others' updates held (ATM-1140, §7): one toast over the page, bottom right, until the reader answers it -->
++  {#if updates && !updates.closed}
++    <div class="review-toast" role="status" aria-live="polite">
++      <span class="review-toast-words">{updates.words}</span>
++      <button class="review-button primary" onclick={() => onshowupdates?.()}>Show</button>
++      <button
++        class="review-icon-button"
++        aria-label="Close"
++        title="Close: keep them for later"
++        onclick={() => ontoast?.(false)}><Icon name="x" size={14} /></button
++      >
++    </div>
++  {/if}
+ </article>
+ 
+ <style>
+@@ -1338,13 +1371,39 @@
+     color: var(--text);
+     box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 25%, transparent);
+   }
++  /* Over the page, bottom left, as the toast is bottom right (ATM-1140): saying so moves nothing under the reader */
+   .review-problem {
+-    margin: var(--space-5) var(--space-8) 0;
++    position: fixed;
++    left: var(--space-8);
++    bottom: var(--space-8);
++    z-index: 30;
++    max-width: min(560px, calc(100vw - 2 * var(--space-8)));
++    margin: 0;
+     padding: var(--space-4) var(--space-6);
+     border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
+     border-radius: var(--radius-md);
+-    background: color-mix(in srgb, var(--red) 10%, transparent);
++    background: color-mix(in srgb, var(--red) 10%, var(--surface));
+     color: var(--red);
++    box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 30%, transparent);
++  }
++  .review-toast {
++    position: fixed;
++    right: var(--space-8);
++    bottom: var(--space-8);
++    z-index: 30;
++    display: flex;
++    align-items: center;
++    gap: var(--space-4);
++    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    background: var(--surface);
++    color: var(--text);
++    font-size: var(--text-sm);
++    box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 30%, transparent);
++  }
++  .review-updates-mark {
++    min-width: 1.6em;
+   }
+   /* The three panes, right under the header (§1): the tree and its splitter, the diffs, the threads; a pane closed takes
+      no room */
+diff --git a/dashboard/src/lib/reviews/updates.ts b/dashboard/src/lib/reviews/updates.ts
+new file mode 100644
+index 00000000..0c027a9c
+--- /dev/null
++++ b/dashboard/src/lib/reviews/updates.ts
+@@ -0,0 +1,128 @@
++// Others' updates to an open review, held (ATM-1140, docs/review-page-design.md §7): while a review is open nothing
++// moves but by the reader's hand. A read that brings something new keeps it aside, behind one toast that counts it;
++// only what moves nothing is shown at once: the header's fields (its status, a decision by someone else), what the
++// reader may do now, and the reader's own drafts. Show puts the rest on the page.
++import type { Chain, ReviewPageData, ViewFile } from './types';
++
++/** What a held read brings that the page doesn't show yet, counted for the toast */
++export interface HeldCounts {
++  /** Comments that start a thread */
++  comments: number;
++  /** Replies in a thread */
++  replies: number;
++  /** The newest round it brings, if one */
++  round: number | null;
++  /** Comments resolved or reopened, edited, or gone */
++  changed: number;
++  /** Files of the view shown that changed, came or went (a live review's working copy): by their change, not the
++   * revision they are read at, so a new revision of the same text is no update */
++  files: number;
++}
++
++/** A read of the review held while the page shows another: the page as shown, with what moves nothing taken from the
++ * read, and the read itself, for Show */
++export interface HeldRead {
++  shown: ReviewPageData;
++  held: ReviewPageData;
++  counts: HeldCounts;
++}
++
++/** Every comment of `chains`, by id: whether it starts its thread, who wrote it, and what of it can change (its text,
++ * resolved) */
++function commentsOf(chains: readonly Chain[]): Map<string, { first: boolean; author: string; text: string }> {
++  const found = new Map<string, { first: boolean; author: string; text: string }>();
++  const walk = (list: Chain['comments'], top: boolean) =>
++    list.forEach((c, i) => {
++      found.set(c.id, { first: top && i === 0, author: c.author, text: JSON.stringify([c.body, c.resolved]) });
++      walk(c.replies, false);
++    });
++  for (const chain of chains) walk(chain.comments, true);
++  return found;
++}
++
++/** Every file of `files`, by path: its change as drawn (the revisions it is read at left out) */
++function changesOf(files: readonly ViewFile[]): Map<string, string> {
++  return new Map(files.map((f) => [f.path, JSON.stringify({ ...f, before: null, after: null })]));
++}
++
++/** What `read` brings that `shown` doesn't show: others' work (the reader's own comments came by their hand) */
++export function heldCounts(shown: ReviewPageData, read: ReviewPageData): HeldCounts {
++  const before = commentsOf(shown.chains);
++  const after = commentsOf(read.chains);
++  const counts: HeldCounts = { comments: 0, replies: 0, round: null, changed: 0, files: 0 };
++  for (const [id, c] of after) {
++    const was = before.get(id);
++    if (!was) {
++      if (c.author === read.you) continue;
++      if (c.first) counts.comments += 1;
++      else counts.replies += 1;
++    } else if (was.text !== c.text) counts.changed += 1;
++  }
++  for (const id of before.keys()) if (!after.has(id)) counts.changed += 1;
++  // Files are compared within one view only: another round's files are another view, offered by the round
++  if (shown.view.round === read.view.round && shown.view.against === read.view.against) {
++    const was = changesOf(shown.view.files);
++    const now = changesOf(read.view.files);
++    for (const [path, change] of now) if (was.get(path) !== change) counts.files += 1;
++    for (const path of was.keys()) if (!now.has(path)) counts.files += 1;
++  }
++  const newest = Math.max(0, ...read.rounds.map((r) => r.number));
++  if (newest > Math.max(0, ...shown.rounds.map((r) => r.number))) counts.round = newest;
++  return counts;
++}
++
++/** Whether `counts` has anything to show */
++export const anyHeld = (counts: HeldCounts) => heldTotal(counts) > 0;
++
++/** The page as shown with what moves nothing taken from `read`: the header, what the reader may do, their drafts */
++export function withHeaderOf(shown: ReviewPageData, read: ReviewPageData): ReviewPageData {
++  return {
++    ...shown,
++    review: read.review,
++    summary: read.summary,
++    needs_you: read.needs_you,
++    you: read.you,
++    can: read.can,
++    drafts: read.drafts,
++  };
++}
++
++/** A read arriving while `shown` is on the page: shown at once when it brings nothing that would move it (null);
++ * otherwise held, the page taking only what moves nothing. A read of another view (another round or what it is
++ * against: the reader's own choice) is never held: nor is one that differs only in what moves nothing */
++export function holdRead(shown: ReviewPageData, read: ReviewPageData): HeldRead | null {
++  if (shown.review.id !== read.review.id) return null;
++  const counts = heldCounts(shown, read);
++  const sameRest =
++    JSON.stringify([shown.view, shown.rounds, shown.chains, shown.branch]) ===
++    JSON.stringify([read.view, read.rounds, read.chains, read.branch]);
++  if (sameRest) return null;
++  return { shown: withHeaderOf(shown, read), held: read, counts };
++}
++
++/** What the page is told of what is held: the toast's words, the header mark's count, and whether the toast was
++ * closed (the mark alone shown) */
++export interface UpdatesNotice {
++  words: string;
++  total: number;
++  closed: boolean;
++  /** A new round held: offered over the round menu, never switched to (§7) */
++  round: number | null;
++}
++
++/** The toast's words for `counts`: "2 new replies · 1 comment · round 3" */
++export function heldWords(counts: HeldCounts): string {
++  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
++  const parts: string[] = [];
++  if (counts.replies) parts.push(plural(counts.replies, 'new reply', 'new replies'));
++  if (counts.comments) parts.push(plural(counts.comments, 'comment', 'comments'));
++  if (counts.changed) parts.push(plural(counts.changed, 'comment changed', 'comments changed'));
++  if (counts.files) parts.push(plural(counts.files, 'file changed', 'files changed'));
++  if (counts.round !== null) parts.push(`round ${counts.round}`);
++  return parts.length ? parts.join(' · ') : 'The review changed';
++}
++
++/** How many updates the header's mark counts, the toast closed */
++export function heldTotal(counts: HeldCounts): number {
++  return counts.comments + counts.replies + counts.changed + counts.files + (counts.round === null ? 0 : 1);
++}
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index f25b5c6a..b53af866 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -54,6 +54,7 @@
+     type UnreadableReview,
+     type ViewFile,
+   } from '../reviews/types';
++  import { anyHeld, heldTotal, heldWords, holdRead, type HeldRead } from '../reviews/updates';
+   import { reviewWindow } from '../reviews/window.svelte';
+   import { withTask } from '../routes';
+   import { tabActions } from '../tab-actions';
+@@ -109,6 +110,10 @@
+ 
+   // What was last shown, as text: a refresh that changed nothing changes nothing on the page
+   let shownText = '';
++  // Others' updates held behind the toast (ATM-1140): the last read that brought them, and whether the toast was
++  // closed (its count left on the header)
++  let held = $state.raw<HeldRead | null>(null);
++  let toastClosed = $state(false);
+   let entriesText = '';
+ 
+   // A review being read for long says so, counting the seconds, rather than a bare "Loading…" (ATM-1134)
+@@ -126,7 +131,9 @@
+ 
+   // Only the latest ask's answer is shown (ATM-675)
+   const loads = latest();
+-  async function load() {
++  /** Read the page again. `now`: shown as it comes (the reader's own change, another view they chose); otherwise a
++   * read that would move the page is held behind the toast (ATM-1140), the page taking only what moves nothing */
++  async function load(now = false) {
+     const id = project;
+     if (!id) return;
+     const ask = loads.ask();
+@@ -138,7 +145,12 @@
+         const text = JSON.stringify(page);
+         if (ask.current() && text !== shownText) {
+           shownText = text;
+-          [shown, choices] = [page, []];
++          const kept = !now && shown ? holdRead(shown, page) : null;
++          if (kept && anyHeld(kept.counts)) {
++            if (heldTotal(kept.counts) !== (held ? heldTotal(held.counts) : 0)) toastClosed = false;
++            [shown, held] = [kept.shown, kept];
++          } else [shown, held] = [page, null];
++          choices = [];
+         }
+       } else {
+         const listed = await loadReviews(id, query);
+@@ -178,7 +190,9 @@
+         shown = null;
+         shownText = '';
+       }
+-      void load();
++      // Another review, round or what it is against: the reader's choice, shown as it comes, nothing held from before
++      held = null;
++      void load(true);
+     });
+   });
+ 
+@@ -240,10 +254,17 @@
+       return result.message;
+     }
+     problem = null;
+-    if (!applied(result.body)) await load();
++    if (!applied(result.body)) await load(true);
+     return null;
+   }
+ 
++  /** Show (ATM-1140): what was held put on the page, by the reader's hand */
++  function showHeld() {
++    if (!held) return;
++    shownText = JSON.stringify(held.held);
++    [shown, held, toastClosed] = [held.held, null, false];
++  }
++
+   /** The change atm answered with shown on the page (ATM-982): a comment, a reply, a resolve or an edit, without
+    * reading the review again (its round's diff is what takes time, and they don't change it); any read still on its
+    * way is dropped, its answer older than this. False when there is none to apply (`withChange`): read the page */
+@@ -264,7 +285,7 @@
+   async function decide(made: Promise<ChangeResult>): Promise<string | null> {
+     const refused = await change(made);
+     if (refused) {
+-      await load();
++      await load(true);
+       problem = refused;
+     }
+     return refused;
+@@ -285,7 +306,7 @@
+       return result.message;
+     }
+     problem = null;
+-    if (!applied(result.body)) await load();
++    if (!applied(result.body)) await load(true);
+     return null;
+   }
+ 
+@@ -393,6 +414,16 @@
+           onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
+           {busy}
+           {problem}
++          updates={held
++            ? {
++                words: heldWords(held.counts),
++                total: heldTotal(held.counts),
++                closed: toastClosed,
++                round: held.counts.round,
++              }
++            : null}
++          onshowupdates={showHeld}
++          ontoast={(open) => (toastClosed = !open)}
+           docStyle={dashboard.docStyle === 'auto' ? null : dashboard.docStyle}
+           onfile={(path, comment) =>
+             go(
+diff --git a/dashboard/tests/e2e/memory.spec.ts b/dashboard/tests/e2e/memory.spec.ts
+index 0efc7ec9..e4a90941 100644
+--- a/dashboard/tests/e2e/memory.spec.ts
++++ b/dashboard/tests/e2e/memory.spec.ts
+@@ -122,6 +122,8 @@ test('a review’s Diffs: read again 100 times with a change each time, the page
+   const readAgain = async (version: number) => {
+     tasksServer.setReview('CR-2', reviewOf(version));
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++    // Held behind the toast (ATM-1140): Show puts it on the page, so the toast's coming and going is measured too
++    await page.getByRole('status').getByRole('button', { name: 'Show' }).press('Enter');
+     await expect(page.getByText(`Comment 3, version ${version}`).first()).toBeVisible();
+   };
+   // The first reads settle what the page keeps once (measured: 24 listeners more by the 60th, none after)
+diff --git a/dashboard/tests/e2e/review-page.spec.ts b/dashboard/tests/e2e/review-page.spec.ts
+index b747c4b2..c9fb5e74 100644
+--- a/dashboard/tests/e2e/review-page.spec.ts
++++ b/dashboard/tests/e2e/review-page.spec.ts
+@@ -50,17 +50,9 @@ async function place(page: Page) {
+   };
+ }
+ 
+-/** What the page does today that §3.10 says it shouldn't, by update, with the task that fixes it */
+-const MOVES: Record<string, string> = {
+-  'another person’s comment on the same file':
+-    'ATM-981: others’ updates are applied at once, not held behind the toast: the new thread is drawn in the diff',
+-  'the feed dropping': 'ATM-981: the problem line is put above the diff and pushes it down',
+-};
+-
+ test.describe('nothing moves while updates arrive (§3.10)', () => {
+   for (const update of UPDATES)
+     test(`the scroll, the open file and the threads stay: ${update.name}`, async ({ page, tasksServer }) => {
+-      test.fail(update.name in MOVES, MOVES[update.name]);
+       const fake = new ReviewFake(page, tasksServer);
+       await fake.open('?file=src/app.rs');
+       const line = diffOf(page, 'src/app.rs')
+@@ -84,12 +76,11 @@ test.describe('nothing moves while updates arrive (§3.10)', () => {
+ const toast = (page: Page) => page.getByRole('status').filter({ hasText: 'Show' });
+ 
+ test.describe('the toast (§3.10)', () => {
+-  const NO_TOAST = 'ATM-981: the page has no toast yet: every update is applied as it arrives';
+-
+   test('counts what came, one toast for all of it', async ({ page, tasksServer }) => {
+-    test.fail(true, NO_TOAST);
+     const fake = new ReviewFake(page, tasksServer);
+     await fake.open('?file=src/app.rs');
++    // The page's first read in, before anything changes
++    await expect(diffOf(page, 'src/app.rs')).toBeVisible();
+     fake.reply('t1', 'c21', 'Because it sums.').reply('t1', 'c22', 'And starts empty.');
+     fake.comment('c23', 'src/app.rs', 100, 'And here?').newRound();
+     await fake.deliver();
+@@ -100,7 +91,6 @@ test.describe('the toast (§3.10)', () => {
+   });
+ 
+   test('Show applies them, the reader’s line kept', async ({ page, tasksServer }) => {
+-    test.fail(true, NO_TOAST);
+     const fake = new ReviewFake(page, tasksServer);
+     await fake.open('?file=src/app.rs');
+     const line = diffOf(page, 'src/app.rs').locator('.diff-new').getByRole('button', { name: 'Line 60', exact: true });
+@@ -110,21 +100,27 @@ test.describe('the toast (§3.10)', () => {
+     await expect(toast(page)).toBeVisible();
+     const before = (await line.first().boundingBox())!.y;
+     await toast(page).getByRole('button', { name: 'Show' }).click();
+-    await expect(page.locator('[data-chain="t-c23"]')).toBeAttached();
++    await expect(page.locator('.thread-mark[data-chain="t-c23"]')).toBeAttached();
+     expect(Math.abs((await line.first().boundingBox())!.y - before)).toBeLessThan(2);
+     await expect(toast(page)).toHaveCount(0);
+   });
+ 
+   test('closing it keeps a mark on the header until the updates are shown', async ({ page, tasksServer }) => {
+-    test.fail(true, NO_TOAST);
+     const fake = new ReviewFake(page, tasksServer);
+     await fake.open('?file=src/app.rs');
++    await expect(diffOf(page, 'src/app.rs')).toBeVisible();
+     fake.reply('t1', 'c21', 'Because it sums.');
+     await fake.deliver();
+     await expect(toast(page)).toBeVisible();
+     await toast(page).getByRole('button', { name: 'Close' }).click();
+     await expect(toast(page)).toHaveCount(0);
+-    await expect(page.locator('.review-header [data-updates]')).toHaveText('1');
++    const mark = page.locator('.review-top [data-updates]');
++    await expect(mark).toHaveText('1');
++    // The mark opens the toast again; Show takes both away
++    await mark.click();
++    await toast(page).getByRole('button', { name: 'Show' }).click();
++    await expect(toast(page)).toHaveCount(0);
++    await expect(mark).toHaveCount(0);
+   });
+ });
+ 
+@@ -248,16 +244,12 @@ test.describe('rounds and decisions while composing (§3.10)', () => {
+     page,
+     tasksServer,
+   }) => {
+-    test.fail(
+-      true,
+-      'ATM-981: with no round in its address the page asks for the latest, so round 3 replaces round 2 under the reader',
+-    );
+     const fake = new ReviewFake(page, tasksServer);
+     await typing(page, fake);
+     fake.newRound([...fake.data.view.files.filter((f) => f.path !== 'docs/notes.md')]);
+     await fake.deliver();
+-    // Still up to round 2 (ATM-1136's round menu names it)
+-    await expect(page.locator('#review-round')).toHaveText(/^(Round 2 of 3|Rounds 1 to 2)$/);
++    // Still round 2 (ATM-1140: the new round held behind the toast, offered over the round menu)
++    await expect(page.locator('#review-round')).toHaveText('Round 2');
+     await expect(page.locator('#review-new-round')).toContainText('Round 3');
+     await expect(diffOf(page, 'docs/notes.md')).toBeAttached();
+     await expect(box(page)).toHaveValue('Half a thought');
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 7c0f50a3..5428febe 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -206,6 +206,13 @@ async function pickRounds(page: Page, round: number, against: number) {
+   await expect(page.locator('#review-against-menu')).toHaveCount(0);
+   await expect(page.locator('#review-against')).toHaveText(against ? `Round ${against}` : 'baseline');
+ }
++/** Others' updates held behind the toast (ATM-1140): Show puts them on the page. Pressed from the keyboard, so the
++ * mouse stays where the reader left it (over a line, its hover button stays) */
++async function showUpdates(page: Page) {
++  const show = page.getByRole('status').getByRole('button', { name: 'Show' });
++  await show.press('Enter');
++  await expect(show).toHaveCount(0);
++}
+ /** The toolbar's Layout combo (ATM-1138): open, `pick` done in it, closed again */
+ async function inLayoutMenu(page: Page, pick: (menu: Locator) => Promise<void>) {
+   await page.locator('#review-layout').click();
+@@ -2262,7 +2269,7 @@ test.describe('the diff viewer on a review’s page', () => {
+     tasksServer.setReview('CR-2', replied);
+     await watchRedraws(page, paths);
+     await page.clock.runFor(10_000);
+-    // In the threads (ATM-1137); its mark in the diff counts it
++    // In the threads (ATM-1137); its mark in the diff counts it (the reader's own: shown at once, ATM-1140)
+     await expect(page.locator('#review-threads [data-chain="t1"]').getByText('Because.')).toBeVisible();
+     await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
+     for (const [p, seen] of Object.entries(await redraws(page)))
+@@ -2710,6 +2717,12 @@ test.describe('the diff viewer on a review’s page', () => {
+         }),
+       );
+       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++      // Held behind the toast (ATM-1140) until the reader's Show, which keeps the place and both boxes
++      await expect(page.getByRole('status')).toContainText('1 new reply');
++      await expect(thread).not.toContainText('It closes the plan.');
++      await showUpdates(page);
++      // Show took the focus; the reader goes back to their comment, its cursor where they left it
++      await box.focus();
+       await expect(thread).toContainText('It closes the plan.');
+       // Nothing moved under the reader (the tabs' "new" badges take no room); both boxes kept their text, the comment
+       // its focus and cursor
+@@ -2752,67 +2765,61 @@ test.describe('the diff viewer on a review’s page', () => {
+   );
+ 
+   // ATM-979 (Hakan, CR-443 c1; ATM-IN-43: "flickers", "looses draft comments … when there is an update"): ATM-866's case
+-  // with the update atm really sends. The address names no round, so the next ask gets the latest: round 4's page
+-  test.fail(
+-    'a new round arriving while round 3 is read keeps round 3: the comment being written, the place and the file stay, round 4 offered',
+-    {
+-      annotation: {
+-        type: 'problem',
+-        description:
+-          'the page moves to the latest round under the reader: with no round in its address, its next ask is answered with round 4, which replaces round 3 with no offer, a file added above the one read (§3.10; ATM-980, ATM-981)',
+-      },
+-    },
+-    async ({ page, tasksServer }) => {
+-      const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
+-      const round = (number: number) => ({
+-        number,
+-        kind: { kind: 'range', base: 'base1', head: `head${number}` },
+-        files: [],
+-        by: 'claude:a',
+-        at: '',
+-      });
+-      await openReviews(page, tasksServer);
+-      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
+-      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+-      const view = diffOf(page, 'docs/plan.md');
+-      await expect(view.locator('.diff-line').first()).toBeVisible();
+-      await page.getByRole('button', { name: 'Rendered' }).click();
+-      const newSide = view.locator('.diff-pane.diff-new');
+-      // A comment half written on line 3
+-      await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
+-      await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
+-      const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
+-      await box.fill('Half a comment');
+-      const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
+-      const before = (await ending.boundingBox())!.y;
+-      // The page drawn now, marked: drawn again, the mark is gone
+-      await newSide.locator('.compmd-page').evaluate((el) => el.setAttribute('data-seen', ''));
+-      // The agent adds round 4, another file changed; atm answers round 4 to an ask naming no round, round 3 to one
+-      // naming it
+-      const rounds = [1, 2, 3, 4].map(round);
+-      const updated = { ...header(2), updated: '2026-11-19T12:05:00Z' };
+-      tasksServer
+-        .setReview(
+-          'CR-2',
+-          reviewPage({
+-            review: updated,
+-            rounds,
+-            chains: [],
+-            view: { round: 4, against: null, files: [file('docs/plan.md', PATCH_D), file('src/a.rs', PATCH_A)] },
+-          }),
+-        )
+-        .setReviewRound('CR-2', 3, reviewPage({ review: updated, rounds, chains: [], view: view3 }));
+-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+-      await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
+-      // Still round 3, as it was: the comment, the place, the page not drawn again
+-      await expect(page.locator('#review-round')).toHaveText('Round 3');
+-      await expect(box).toHaveValue('Half a comment');
+-      await expect(box).toBeFocused();
+-      expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
+-      await expect(newSide.locator('.compmd-page[data-seen]')).toHaveCount(1);
+-      await expect(card(page, 'src/a.rs')).toHaveCount(0);
+-    },
+-  );
++  // with the update atm really sends. The address names no round, so the next ask gets the latest: round 4's page, held
++  // behind the toast (ATM-1140)
++  test('a new round arriving while round 3 is read keeps round 3: the comment being written, the place and the file stay, round 4 offered', async ({
++    page,
++    tasksServer,
++  }) => {
++    const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
++    const round = (number: number) => ({
++      number,
++      kind: { kind: 'range', base: 'base1', head: `head${number}` },
++      files: [],
++      by: 'claude:a',
++      at: '',
++    });
++    await openReviews(page, tasksServer);
++    tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
++    await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
++    const view = diffOf(page, 'docs/plan.md');
++    await expect(view.locator('.diff-line').first()).toBeVisible();
++    await page.getByRole('button', { name: 'Rendered' }).click();
++    const newSide = view.locator('.diff-pane.diff-new');
++    // A comment half written on line 3
++    await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
++    await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
++    const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
++    await box.fill('Half a comment');
++    const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
++    const before = (await ending.boundingBox())!.y;
++    // The page drawn now, marked: drawn again, the mark is gone
++    await newSide.locator('.compmd-page').evaluate((el) => el.setAttribute('data-seen', ''));
++    // The agent adds round 4, another file changed; atm answers round 4 to an ask naming no round, round 3 to one
++    // naming it
++    const rounds = [1, 2, 3, 4].map(round);
++    const updated = { ...header(2), updated: '2026-11-19T12:05:00Z' };
++    tasksServer
++      .setReview(
++        'CR-2',
++        reviewPage({
++          review: updated,
++          rounds,
++          chains: [],
++          view: { round: 4, against: null, files: [file('docs/plan.md', PATCH_D), file('src/a.rs', PATCH_A)] },
++        }),
++      )
++      .setReviewRound('CR-2', 3, reviewPage({ review: updated, rounds, chains: [], view: view3 }));
++    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++    await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
++    // Still round 3, as it was: the comment, the place, the page not drawn again
++    await expect(page.locator('#review-round')).toHaveText('Round 3');
++    await expect(box).toHaveValue('Half a comment');
++    await expect(box).toBeFocused();
++    expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
++    await expect(newSide.locator('.compmd-page[data-seen]')).toHaveCount(1);
++    await expect(card(page, 'src/a.rs')).toHaveCount(0);
++  });
+ 
+   // ATM-692 (Hakan): the numbers in the margin are subtle gray, a changed line's only a little darker (it was bold blue);
+   // a row of several lines (a paragraph's two short lines on one visual line) shows its first, not a range
+@@ -3427,6 +3434,8 @@ test.describe('the diff viewer on a review’s page', () => {
+       ],
+     });
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++    // Held behind the toast until Show (ATM-1140), which goes to the round the address leaves to the latest
++    await showUpdates(page);
+     // The reply on src/a.rs and the agent's comment on the review (the user's own, Ana's, isn't new): both in the
+     // threads (ATM-1137), closed, so neither is seen yet; the diff shows only the reply's thread's mark
+     await expect(badge).toHaveText('2 new');
+@@ -3480,6 +3489,9 @@ test.describe('the diff viewer on a review’s page', () => {
+       chains: [...page_.chains, agents('t8', 2, 'c8'), agents('t9', 30, 'c9')],
+     });
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++    // Held behind the toast (ATM-1140); Show took the focus, and the reader goes back to their comment
++    await showUpdates(page);
++    await box.focus();
+     await expect(view.locator('[data-chain="t8"]')).toBeVisible();
+     await expect(view.locator('[data-chain="t9"]')).toBeVisible();
+     await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
+@@ -3689,9 +3701,7 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(form).toBeVisible();
+     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+     await page.locator('#review-summary-body').fill('Two notes.');
+-    // An agent's reply arrives: the form, its summary and the draft count stay
+-    const threads = page.locator('#review-threads-toggle');
+-    const before = await threads.getAttribute('aria-label');
++    // An agent's reply arrives (held behind the toast, ATM-1140): the form, its summary and the draft count stay
+     const replied = reviewPage({ drafts: [draft] });
+     tasksServer.setReview('CR-2', {
+       ...replied,
+@@ -3708,7 +3718,7 @@ test.describe('the diff viewer on a review’s page', () => {
+       ],
+     });
+     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+-    await expect(threads).not.toHaveAttribute('aria-label', before ?? '');
++    await expect(page.getByRole('status')).toContainText('1 comment');
+     await expect(form).toBeVisible();
+     await expect(page.locator('#review-summary-body')).toHaveValue('Two notes.');
+     await page.locator('[data-decision="comment"]').click();
+@@ -4539,6 +4549,8 @@ test.describe('a live review (ATM-576)', () => {
+     // The agent writes another file: the next ask, a moment later, shows it
+     tasksServer.setReview('CR-5', livePage(file('src/a.rs', PATCH_A), file('docs/b.md', PATCH_B, 'added', null)));
+     await page.clock.fastForward(2000);
++    // Held behind the toast until the reader's Show (ATM-1140)
++    await showUpdates(page);
+     await expect(card(page, 'docs/b.md')).toBeVisible();
+     // A comment: the server anchors it to its line (atm-lib's tests); the page sends it as on any review
+     await page.getByRole('button', { name: 'Comment on the review' }).click();
+@@ -4631,8 +4643,13 @@ test.describe('a live review (ATM-576)', () => {
+           const which = { 'far above': 2, 'just above': 7, here: 8 }[grown];
+           const frames = sample(4500);
+           tasksServer.setReview('CR-5', livePage(...files('n', which)));
+-          const all = await frames;
+-          // The update arrived: the grown file's header counts its 50 lines
++          const arrived = await frames;
++          // Held behind the toast (ATM-1140); the reader's Show puts it on the page, and still nothing moves
++          await expect(page.getByRole('status')).toContainText('1 file changed');
++          const shown = sample(1500);
++          await showUpdates(page);
++          const all = [...arrived, ...(await shown)];
++          // The update shown: the grown file's header counts its 50 lines
+           await expect(card(page, files('n')[which].path).locator('.review-file-head')).toContainText('+50');
+           const first = all[0];
+           const why = JSON.stringify(all.filter((f, i) => i === 0 || JSON.stringify(f) !== JSON.stringify(all[i - 1])));
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index d17615dd..4d87f623 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -240,6 +240,34 @@ describe('ReviewPage: the top bar', () => {
+     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
+   });
+ 
++  // ATM-1140: others' updates held behind one toast; closed, their count on the title row, which opens it again; a held
++  // round offered, never switched to
++  it('updates held: one toast with Show and Close; closed, a count that opens it again; a held round offered', async () => {
++    const onshowupdates = vi.fn();
++    const ontoast = vi.fn();
++    const updates = { words: '2 new replies · round 4', total: 3, closed: false, round: 4 };
++    const first = show(data(), { updates, onshowupdates, ontoast });
++    const toast = screen.getByRole('status');
++    expect(toast).toHaveTextContent('2 new replies · round 4');
++    expect(first.container.querySelector('[data-updates]')).toBeNull();
++    expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
++    await fireEvent.click(screen.getByRole('button', { name: 'Show' }));
++    expect(onshowupdates).toHaveBeenCalledOnce();
++    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
++    expect(ontoast).toHaveBeenLastCalledWith(false);
++    first.unmount();
++    const closed = show(data(), { updates: { ...updates, closed: true }, onshowupdates, ontoast });
++    expect(screen.queryByRole('status')).toBeNull();
++    const mark = closed.container.querySelector('[data-updates]') as HTMLButtonElement;
++    expect(mark).toHaveTextContent('3');
++    await fireEvent.click(mark);
++    expect(ontoast).toHaveBeenLastCalledWith(true);
++    closed.unmount();
++    show(data());
++    expect(screen.queryByRole('status')).toBeNull();
++    expect(screen.queryByRole('button', { name: /Round \d new/ })).toBeNull();
++  });
++
+   // ATM-1139: ⌘B the files, ⌘⌥B the threads; what is closed is kept for the review, not for another
+   it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
+     const first = show();
+diff --git a/dashboard/tests/unit/review-updates.test.ts b/dashboard/tests/unit/review-updates.test.ts
+new file mode 100644
+index 00000000..8cb039b6
+--- /dev/null
++++ b/dashboard/tests/unit/review-updates.test.ts
+@@ -0,0 +1,133 @@
++import { describe, expect, it } from 'vitest';
++import {
++  anyHeld,
++  heldCounts,
++  heldTotal,
++  heldWords,
++  holdRead,
++  withHeaderOf,
++  type HeldCounts,
++} from '../../src/lib/reviews/updates';
++import type { Chain, PlacedChain, ReviewPageData } from '../../src/lib/reviews/types';
++import { chain, pageData } from './review-components.helpers';
++
++// Others' updates to an open review, held behind the toast (lib/reviews/updates.ts, ATM-1140)
++
++const reply = (id: string, body = `Reply ${id}`): Chain['comments'][number] => ({
++  id,
++  author: 'claude:a',
++  at: '2026-11-18T10:00:00Z',
++  body,
++  resolved: null,
++  replies: [],
++});
++/** `c` with `replies` under its first comment */
++const replied = (c: PlacedChain, ...replies: Chain['comments']): PlacedChain => ({
++  ...c,
++  comments: [{ ...c.comments[0], replies: [...c.comments[0].replies, ...replies] }],
++});
++const round = (number: number): ReviewPageData['rounds'][number] => ({
++  number,
++  kind: { kind: 'files' },
++  files: [],
++  by: 'claude:a',
++  at: '2026-11-19',
++});
++
++/** A thread an agent started (the fixture's chains are the reader's, Ana's) */
++const theirs = (id: string, path: string | null): PlacedChain => {
++  const c = chain(id, path);
++  return { ...c, comments: [{ ...c.comments[0], author: 'claude:b' }] };
++};
++
++const SHOWN = pageData({ chains: [chain('t1', 'src/a.rs'), chain('t2', null)] });
++const NONE: HeldCounts = { comments: 0, replies: 0, round: null, changed: 0, files: 0 };
++const [A] = SHOWN.view.files;
++/** `SHOWN` with its view's files `files` */
++const withFiles = (files: ReviewPageData['view']['files'], view: Partial<ReviewPageData['view']> = {}) => ({
++  ...SHOWN,
++  view: { ...SHOWN.view, ...view, files },
++});
++
++describe('what a read brings that the page doesn’t show', () => {
++  it.each<[string, ReviewPageData, HeldCounts]>([
++    ['nothing', SHOWN, NONE],
++    [
++      'a new thread and two replies',
++      { ...SHOWN, chains: [replied(SHOWN.chains[0], reply('r1'), reply('r2')), SHOWN.chains[1], theirs('t3', null)] },
++      { ...NONE, comments: 1, replies: 2 },
++    ],
++    [
++      'the reader’s own thread and reply (by their hand: nothing to hold)',
++      { ...SHOWN, chains: [replied(SHOWN.chains[0], { ...reply('r1'), author: 'Ana' }), chain('t3', null)] },
++      { ...NONE, changed: 1 },
++    ],
++    [
++      'a comment resolved, and another gone',
++      { ...SHOWN, chains: [chain('t1', 'src/a.rs', true)] },
++      { ...NONE, changed: 2 },
++    ],
++    [
++      'a comment after a thread’s first (a reply in the thread)',
++      {
++        ...SHOWN,
++        chains: [{ ...SHOWN.chains[0], comments: [...SHOWN.chains[0].comments, reply('r3')] }, SHOWN.chains[1]],
++      },
++      { ...NONE, replies: 1 },
++    ],
++    ['a new round', { ...SHOWN, rounds: [...SHOWN.rounds, round(4)] }, { ...NONE, round: 4 }],
++    [
++      'a file changed, one come and one gone (a live review’s working copy)',
++      withFiles([
++        { ...A, patch: `${A.patch}+more\n` },
++        { ...A, path: 'docs/b.md' },
++      ]),
++      { ...NONE, files: 2 },
++    ],
++    ['a file gone', withFiles([]), { ...NONE, files: 1 }],
++    ['a new revision of the same change', withFiles([{ ...A, before: 'new-base', after: 'new-head' }]), NONE],
++    ['another view’s files (another round, the reader’s choice)', withFiles([], { round: 2 }), NONE],
++  ])('%s', (_, read, counts) => {
++    expect(heldCounts(SHOWN, read)).toEqual(counts);
++  });
++
++  it('counts in words, one or many, and a sum for the header’s mark', () => {
++    const counts = { comments: 1, replies: 2, round: 3, changed: 1, files: 2 };
++    expect(heldWords(counts)).toBe('2 new replies · 1 comment · 1 comment changed · 2 files changed · round 3');
++    expect(heldWords({ ...NONE, comments: 2, replies: 1, files: 1 })).toBe('1 new reply · 2 comments · 1 file changed');
++    expect(heldWords(NONE)).toBe('The review changed');
++    expect(heldTotal(counts)).toBe(7);
++    expect([anyHeld(counts), anyHeld({ ...NONE, files: 1 }), anyHeld(NONE)]).toEqual([true, true, false]);
++  });
++});
++
++describe('a read arriving while the page shows the review', () => {
++  it('bringing nothing new, or only what moves nothing, is shown at once', () => {
++    expect(holdRead(SHOWN, SHOWN)).toBeNull();
++    const decided: ReviewPageData = { ...SHOWN, review: { ...SHOWN.review, status: 'approved' }, needs_you: false };
++    expect(holdRead(SHOWN, decided)).toBeNull();
++  });
++
++  it('of another review, is shown at once', () => {
++    expect(holdRead(SHOWN, { ...SHOWN, review: { ...SHOWN.review, id: 'r2' } })).toBeNull();
++  });
++
++  it('bringing a thread or a round, is held: the page takes its header, what the reader may do and their drafts', () => {
++    const read: ReviewPageData = {
++      ...SHOWN,
++      review: { ...SHOWN.review, status: 'approved' },
++      can: { ...SHOWN.can, approve: { ok: false, why: 'approved' } },
++      drafts: [],
++      chains: [...SHOWN.chains, theirs('t3', 'src/a.rs')],
++      rounds: [...SHOWN.rounds, round(4)],
++    };
++    const held = holdRead(SHOWN, read)!;
++    expect(held.held).toBe(read);
++    expect(held.counts).toEqual({ ...NONE, comments: 1, round: 4 });
++    expect(held.shown.chains).toBe(SHOWN.chains);
++    expect(held.shown.rounds).toBe(SHOWN.rounds);
++    expect(held.shown.view).toBe(SHOWN.view);
++    expect(held.shown).toEqual(withHeaderOf(SHOWN, read));
++    expect([held.shown.review.status, held.shown.can.approve.ok, held.shown.drafts]).toEqual(['approved', false, []]);
++  });
++});
+diff --git a/docs/review-page-design.md b/docs/review-page-design.md
+index d529a6b1..bc8340b2 100644
+--- a/docs/review-page-design.md
++++ b/docs/review-page-design.md
+@@ -277,15 +277,21 @@ What else a line can show, in the popups and the coloring:
+ 
+ As the analysis decided (§3.10): **a review you are looking at changes only by your hand.**
+ 
+-- **Your own actions** show at once.
+-- **Others' updates are held** behind a **toast**, at the page's bottom right, over the page, one at a time: *2 replies
+-  · round 4 · Show*. It stays until answered. Closed, a dot on the header's counts stays until the updates are shown.
+-- **A new round** never switches the view. The round menu says *Round 4 is in*, and the round shown stays.
+-- **A decision by someone else** (approved, changes requested, closed) is in the toast like any update. Once shown, the
+-  header says the new state, the decisions change to what is still possible, and a draft is kept. This replaces the
+-  banner under the header the analysis proposed: a banner would push the page down, and nothing may move.
+-- **Show** merges by ID and keeps the line at the top of the view where it was. The open file, open threads and a box
+-  being typed in stay.
++- **Your own actions** show at once, and so do your own comments and replies however they arrive.
++- **Others' updates are held** behind a **toast**, at the page's bottom right, over the page, one at a time: *2 new
++  replies · 1 comment · 1 file changed · round 4 · Show*. It counts new threads, replies, comments resolved, edited or
++  gone, a live review's files changed, came or went (by their change, not the revision they are read at: a new tree of
++  the same text is no update), and a new round. It stays until answered. Closed, its count stays on the title row,
++  beside the round menu, and opens it again.
++- **A new round** never switches the view. *Round 4 new* is offered over the round menu, and the round shown stays. A
++  page whose address names no round shows the latest once the reader presses Show.
++- **A decision by someone else** (approved, changes requested, closed) moves nothing, so it shows at once (ATM-1140):
++  the header says the new state, the decisions change to what is still possible, and a draft is kept. So do what the
++  reader may do and their drafts. This replaces the banner under the header the analysis proposed: a banner would push
++  the page down, and nothing may move.
++- **Show** puts the held read on the page, which keeps the line at the top of the view where it was (ATM-576's
++  anchoring). The open file, open threads and a box being typed in stay.
++- **The feed dropping** says so over the page, at its bottom left, pushing nothing down.
+ 
+ ## 8. The document: a fixed page, and zoom
+ 

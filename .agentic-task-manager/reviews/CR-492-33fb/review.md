@@ -2,12 +2,12 @@
 id = "01a2921b-1f22-76ff-888e-729f316033fb"
 number = 492
 title = "Review page: the document bar"
-status = "open"
+status = "approved"
 tasks = ["ATM-1138"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T06:19:40Z
-updated = 2026-12-20T06:34:40Z
+updated = 2026-12-20T06:38:32Z
 +++
 
 The review page's document bar, as docs/review-page-design.md §3 draws it.

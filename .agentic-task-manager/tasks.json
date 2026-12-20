@@ -23494,7 +23494,7 @@
       "description": "[The review page design](docs/review-page-design.md) §7, with Hakan's rule: **while a review is open, nothing moves** (no scroll, no flicker, nothing) except by the reader's hand. ATM-981 (the page updates without flicker, ATM-IN-43) is merged here (2026-12-19).\n\n- **Others' updates are held** behind one toast at the page's bottom right, over the page (*2 replies · round 4 · Show*), a decision by someone else included, no banner. It stays until answered; closing it leaves a small mark in the header. Only the header's counts change at once, in place, with no change of size.\n- **Your own actions show at once** (ATM-982: a write answers with what it changed).\n- **Built on ATM-982's change feed:** the page keeps aside what arrived and counts it.\n- **A new round never switches the view** (*Round 4 is in* in the round menu).\n- **Show keeps the place:** it merges by ID (chains by ID, rounds by number, the header by field), with stable keys (a chain's ID; a row's file, side and line, not `${b}-${segment.first}`), and keeps the element at the top of the view where it was, open threads and a box being typed in too.\n- **A decision made on a stale view is refused,** the toast saying why (the review's version, ATM-982); the decision buttons change to what is still possible.\n- **One model for every update:** applying one at once where it can't move anything (a thread out of view) only if a simple viewport abstraction makes it safe; otherwise everything goes through the toast.\n- Built after ATM-745's review-page split, on ATM-1114's suite.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was; nothing moves until Show. ATM-1114's Playwright cases for nothing moving, the toast, a new round and someone else's decision. A test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd",
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40",
@@ -23505,7 +23505,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:29:32Z",
+      "updated_at": "2026-12-20T06:52:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23525,7 +23525,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "af086617f1f2d4bec6e1c01cd4e369debed1e1ec",
+      "code_reviews": [
+        {
+          "id": "01a29238-f95b-72b5-bd8c-e5d4cfcb728c",
+          "ref": "CR-494"
+        }
+      ],
+      "review_requested_at": "2026-12-20T06:52:17Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T06:52:17Z",
+          "kind": "review",
+          "text": "CR-494: Review page: the toast for every update",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9b40b8dd5f",
