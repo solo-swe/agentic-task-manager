@@ -2,12 +2,12 @@
 id = "01a2925b-090c-7073-b975-bb28ab2e8eb2"
 number = 497
 title = "A branch per task: the setting, refused where the store keeps the tasks with the work"
-status = "open"
+status = "approved"
 tasks = ["ATM-1132"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T07:29:29Z
-updated = 2026-12-20T07:29:29Z
+updated = 2026-12-20T07:30:59Z
 +++
 
 Narrowed on your word: no task branches with the JSON store, the rest later (ATM-1149, backlog, waiting on sidedb).
