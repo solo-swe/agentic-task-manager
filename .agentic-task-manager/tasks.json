@@ -14032,7 +14032,7 @@
         "docs/rules-audit.md"
       ],
       "created_at": "2026-12-13T08:21:38Z",
-      "updated_at": "2026-12-20T11:01:10Z",
+      "updated_at": "2026-12-20T11:06:59Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14081,7 +14081,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "c21c74c51d22a47c4dd2899d70a59aa0cb1d51e3",
+      "commit": "b5dd51381d90cda7ccc5cca4cbe4dc7e8086808b",
       "code_reviews": [
         {
           "id": "01a29313-43f8-7517-b268-0d040a4162ce",
