@@ -53,7 +53,19 @@
     Screenshots: docs/test-reports/ATM-1136/conversation-filter-light.png and conversation-filter-dark.png.
     - **Hakan Serce** · 2026-12-20T01:45:08Z · c14
       this is good, but can we make it a sticky header of the comments section, so it stays on top when I scroll in the comments list?
+      - **claude:04883633** · 2026-12-20T01:49:44Z · c16
+        Done. The Conversation heading and the All | Open | Resolved filter are now a sticky bar at the top of the threads panel. It stays there while you scroll through the conversation and on through the comments on the files below it, because both lists now sit in the one box the bar heads. The About card scrolls away above it as before.
+
+        Screenshots: docs/test-reports/ATM-1136/threads-sticky-light.png and threads-sticky-dark.png, in a short window with the threads scrolled to their end.
 
 ## (the review) · round 4 · t6
 - [ ] **Hakan Serce** · 2026-12-20T01:49:21Z · c15
   Also, rounds as a single combo box doesn't scale well, we can use something similar to crit, where the range shows on a single line with "<roundN>..<roundM>" or just "roundN" (latter is a shorthand for <roundN>..<baseline>)  <roundX> shows a subtle buttons(not combo) and clicking shows a nice custom popup to choose.
+  - **claude:04883633** · 2026-12-20T01:49:56Z · c17
+    Agreed, one dropdown doesn't scale to many rounds. Here is what I propose, as part of ATM-1138 (which is already moving the round picker to the diff's header, from c3) rather than this round:
+
+    - The diff's header shows the range on one line: `Round 4 .. Round 2`, or just `Round 4` as shorthand for Round 4 against the baseline.
+    - Each end is a subtle button, not a combo. Clicking one opens a custom popover listing the rounds, each with its number, its note's first line, who made it and when. The baseline is listed at the bottom, for the start.
+    - An end that wouldn't make sense (a start after the end) is shown disabled. The address keeps the range as it does today, so links and back still work.
+
+    Shall I add this to ATM-1138's description?
