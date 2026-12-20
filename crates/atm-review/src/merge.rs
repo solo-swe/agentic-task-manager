@@ -231,6 +231,13 @@ pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
             &their_header.reviewers,
             theirs_later,
         ),
+        // A take on another clone (ATM-1155) reaches this one
+        worker: pick(
+            b_header.map(|h| &h.worker),
+            &our_header.worker,
+            &their_header.worker,
+            theirs_later,
+        ),
         updated: if theirs_later {
             their_header.updated
         } else {
@@ -268,7 +275,7 @@ mod tests {
         Chain {
             id: ChainId(id.into()),
             anchor: Anchor {
-                round: 1,
+                round: Some(1),
                 path: path.map(String::from),
                 lines: path.map(|_| (1, 2)),
                 ..Anchor::default()
@@ -403,7 +410,9 @@ mod tests {
             status,
             tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
             author: Some(Actor::from("claude:A")),
+            worker: None,
             reviewers: Vec::new(),
+            baseline: None,
             created: at_time(T1),
             updated: at_time(updated),
         }
@@ -439,6 +448,28 @@ mod tests {
         let (merged, _) = review_md::read(&merge_review(&base, &ours, &theirs).unwrap()).unwrap();
         assert_eq!(merged.status, Status::Approved);
         assert!(merge_review(&base, "no header", &theirs).is_err());
+    }
+
+    /// ATM-1155: a review taken over on one clone keeps its worker when the other clone's change meets it
+    #[test]
+    fn a_take_on_one_side_reaches_the_merge() {
+        let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
+        let take = crate::model::Takeover {
+            by: Actor::from("claude:B"),
+            from: Some(Actor::from("claude:A")),
+            at: at_time(T2),
+        };
+        let taken = ReviewHeader {
+            worker: Some(take.clone()),
+            ..header(Status::Waiting, "Title", T2)
+        };
+        let ours = review_md::write(&taken, "Summary.").unwrap();
+        let theirs = review_md::write(&header(Status::Approved, "Title", T3), "Summary.").unwrap();
+        let (merged, _) = review_md::read(&merge_review(&base, &ours, &theirs).unwrap()).unwrap();
+        assert_eq!(
+            (merged.worker, merged.status),
+            (Some(take), Status::Approved)
+        );
     }
 
     /// Each chain's ID with its comments' IDs and texts, depth first.

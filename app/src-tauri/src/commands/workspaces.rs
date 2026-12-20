@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use atm_common::{MachineId, ProjectId, WorkspaceId};
+use atm_common::{MachineId, ProjectId, RemoteEntryKey, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::workspaces::{NewWorkspace, ProjectPlace, WorkspaceChange};
 use serde::Deserialize;
@@ -341,6 +341,36 @@ pub async fn move_remote_project<R: Runtime>(
         .map(|moved| json!({ "moved": moved }))
         .map_err(AppError::from);
     changed(&app, moved)
+}
+
+/// A remote entry removed from a workspace (ATM-1107: the sidebar's and the Workspaces screen's *Remove from …*, `atm
+/// workspace remove-project --machine`): the project `project` of the machine's workspace `server_workspace` on
+/// `machine`, by its ID there, or all of that workspace's without one. `{removed}`, false when the workspace didn't list
+/// it; nothing on the machine changes, and the machine stays listed.
+///
+/// # Errors
+/// No such workspace, the state folder's lock or the file.
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_remote_project<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    machine: MachineId,
+    server_workspace: WorkspaceId,
+    project: Option<ProjectId>,
+) -> Result<Json, AppError> {
+    let key = project
+        .as_ref()
+        .map_or(RemoteEntryKey::All, RemoteEntryKey::Project);
+    let removed = state
+        .workspaces
+        .runtime()
+        .machines()
+        .remove_from_workspace(&workspace, &machine, &server_workspace, key)
+        .map(|removed| json!({ "removed": removed }))
+        .map_err(AppError::from);
+    changed(&app, removed)
 }
 
 /// The projects whose folder is gone removed from a workspace (`atm workspace prune`).

@@ -1,0 +1,32 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 9a040d65..eaa5340f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -242,7 +242,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+   parts (a panel, a menu, a card, a theme's Kanban column) rather than whole pages, so one change touches few; a
+   few dozen differing pixels pass (anti-aliasing), a real change doesn't.
+ - A test that waits in real time is a slow test: the tests reduce motion (`reducedMotion`), so scrolls and fits are
+-  instant, and a timer is skipped with `page.clock` (`cards.spec.ts`). More workers than Playwright's default don't
++  instant, and a timer is skipped with `page.clock` (`cards.spec.ts`). One Playwright run at a time in a checkout:
++  each starts the e2e server on the checkout's port and never reuses another run's (ATM-1124: the first to end stopped
++  it under the other), so a second run stops at once, the port in use; a worktree has a port of its own.
++  More workers than Playwright's default don't
+   help here (the machine is saturated at 5) and break the timing budgets. A test measured against a budget is tagged
+   `@timed` (`test.describe('…', { tag: '@timed' }, …)`): it runs in the `timed` project, once every other test has
+   passed, so no heavy test shares the machine with it (`playwright.config.ts`, ATM-641), and on one worker, so no
+diff --git a/dashboard/playwright.config.ts b/dashboard/playwright.config.ts
+index 4b2d82f9..83290839 100644
+--- a/dashboard/playwright.config.ts
++++ b/dashboard/playwright.config.ts
+@@ -80,6 +80,10 @@ export default defineConfig({
+     command: 'node tests/e2e/serve.mjs',
+     url: `http://localhost:${PORT}/`,
+     env: { PORT: String(PORT) },
+-    reuseExistingServer: !process.env.CI,
++    // Never another run's server (ATM-1124): a second run in the same checkout reused the first's, and when the first
++    // ended it stopped that server under the second, whose tests then failed on refused connections from then on. Now
++    // the second run stops at its start, saying the port is in use: run one at a time in a checkout (a worktree has a
++    // port of its own, above)
++    reuseExistingServer: false,
+   },
+ });

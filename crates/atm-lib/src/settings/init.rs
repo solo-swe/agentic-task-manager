@@ -63,7 +63,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
                 .unwrap_or_default();
             meta.insert(
                 "key".into(),
-                json!(atm_db::jsongit::migrate::suggested_key(name, None)),
+                json!(atm_common::ids::suggested_key(name, None)),
             );
         }
         meta.insert("format".into(), json!(atm_common::ids::KEYS_FORMAT));
@@ -147,7 +147,9 @@ pub struct ProjectSetup {
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
     /// Where the task folder's README stood before it was written (ATM-972); none without task data.
-    pub readme: Option<atm_db::jsongit::readme::ReadmeState>,
+    pub readme: Option<atm_db::readme::ReadmeState>,
+    /// The rewrite hook as it found it (installed unless current; ADR-018 §4.6); none outside git.
+    pub rewrite_hook: Option<crate::maintenance::RewriteHook>,
 }
 
 /// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
@@ -166,6 +168,27 @@ pub struct ProjectSetupPlan {
     pub store: crate::maintenance::StoreSetup,
 }
 
+/// `meta` as a project is set up from it (ATM-1119): for a new one (`exists` false), with the review mode its user
+/// chose for the projects they create (`none` while their Review is off, a new user's), unless `meta` sets one. Written
+/// out whatever it is, as a project naming none is reviewed `async`. An existing project's mode is never changed here.
+fn with_new_project_review(
+    runtime: &AtmRuntime,
+    exists: bool,
+    meta: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut meta = meta.clone();
+    if !exists && !meta.contains_key("review") {
+        let mode = runtime
+            .customization_store()
+            .customization()
+            .0
+            .customization()
+            .new_project_review();
+        meta.insert("review".into(), json!(mode.name()));
+    }
+    meta
+}
+
 /// [`set_up_project`]'s decisions in the project at or above `cwd`, made without writing anything.
 ///
 /// # Errors
@@ -180,6 +203,7 @@ pub fn plan_project_setup(
     let project = runtime.open_project(&address, false)?;
     let exists = project.store().exists();
     let meta = meta.map(|new| {
+        let new = with_new_project_review(runtime, exists, new);
         let mut keys: Vec<String> = new.keys().filter(|k| *k != "id").cloned().collect();
         keys.sort();
         (!exists, keys)
@@ -206,7 +230,7 @@ pub fn plan_project_setup(
         .set_up_plan()?;
     if will_exist && store.readme.is_none() {
         // The meta file makes the task data first, then the README goes beside it
-        store.readme = Some(atm_db::jsongit::readme::ReadmeState::Missing);
+        store.readme = Some(atm_db::readme::ReadmeState::Missing);
     }
     Ok(ProjectSetupPlan {
         meta,
@@ -218,8 +242,9 @@ pub fn plan_project_setup(
 }
 
 /// `atm db init`'s work in the project at or above `cwd` (the CLI's, and the app's for a folder the user picked,
-/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none), a `meta.id`, the
-/// repository's address, and atm's merge driver registered in git. Joining a workspace is the caller's.
+/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none, with the review
+/// mode its user chose for new projects: [`with_new_project_review`]), a `meta.id`, the repository's address, and atm's
+/// merge driver registered in git. Joining a workspace is the caller's.
 ///
 /// # Errors
 /// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
@@ -233,7 +258,8 @@ pub fn set_up_project(
     let mut project = runtime.open_project(&address, false)?;
     let meta = match meta {
         Some(new) => {
-            let done = init_meta(&mut project, new)?;
+            let new = with_new_project_review(runtime, project.store().exists(), new);
+            let done = init_meta(&mut project, &new)?;
             // The task data as it is now
             project = runtime.open_project(&address, false)?;
             Some(done)
@@ -255,6 +281,7 @@ pub fn set_up_project(
         driver_registered: setup.driver_registered,
         gitattributes_added: setup.gitattributes_added,
         readme: setup.readme,
+        rewrite_hook: setup.rewrite_hook,
     })
 }
 

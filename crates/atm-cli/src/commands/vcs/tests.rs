@@ -280,6 +280,7 @@ fn each_dry_run_says_the_command_it_would_run() {
             vec!["repository", "https://x", "--from", "https://y"],
             "atm vcs repository https://x --from https://y",
         ),
+        (vec!["rewritten", "amend"], "atm vcs rewritten amend"),
     ] {
         assert_eq!(
             vcs(&mut nowhere(), &words, DRY).unwrap(),
@@ -357,6 +358,36 @@ fn an_existing_commit_is_recorded_on_its_task() {
         serde_json::from_str(&vcs(&mut f, &["commit", "T-1", "--record", &sha], JSON).unwrap())
             .unwrap();
     assert!(recorded.is_object(), "{recorded}");
+}
+
+/// ATM-1131: the rewrite hook's pairs, on standard input, recorded once and said; nothing on it, nothing recorded; a
+/// line that isn't two commit IDs refused
+#[test]
+fn a_rewrite_the_hook_reports_is_recorded_once_and_said() {
+    let mut repository = repository();
+    let old = repository.commit_on_head("o1", "feat(T-1): one", &[("a", Some(b"one\n"))]);
+    let new = repository.commit_on_head("n1", "feat(T-1): one", &[("a", Some(b"one!\n"))]);
+    let pairs = format!("{old} {new}\n");
+    let mut f = folder_in_repository(working(), &repository).given_input(&pairs);
+    assert_eq!(
+        vcs(&mut f, &["rewritten", "rebase"], TEXT).unwrap(),
+        format!("Recorded rewrite {old}-{new}: 1 commit, 0 comments moved.\n")
+    );
+    // The same input again, in the same project
+    assert_eq!(
+        vcs(&mut f, &["rewritten", "rebase"], TEXT).unwrap(),
+        format!("Rewrite {old}-{new} already recorded.\n")
+    );
+    let said: Value =
+        serde_json::from_str(&vcs(&mut f, &["rewritten", "amend"], JSON).unwrap()).unwrap();
+    assert_eq!(said["recording"], "already_recorded", "{said}");
+    let mut empty = folder_in_repository(working(), &repository).given_input("");
+    assert_eq!(
+        vcs(&mut empty, &["rewritten", "amend"], TEXT).unwrap(),
+        "Nothing rewritten: the hook named no commit.\n"
+    );
+    let mut bad = folder_in_repository(working(), &repository).given_input("HEAD main\n");
+    assert!(vcs(&mut bad, &["rewritten", "amend"], TEXT).is_err());
 }
 
 #[test]

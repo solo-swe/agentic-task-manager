@@ -215,11 +215,13 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
     assert_eq!(
         out,
         format!(
-            "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
-             saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n\
-             Not in a git repository: there is no merge driver to set up.\n"
+            "Created tasks.json; meta: project, review\nGave this project an id ({id}) in tasks.json meta, for the \
+             dashboard's saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its \
+             skills.\nNot in a git repository: there is no merge driver to set up.\n"
         )
     );
+    // A new user's review mode for new projects (ATM-1119): none, their Review being off
+    assert_eq!(meta_now(&mut f)["review"], "none");
     let listed = f.workspaces().unwrap().default_workspace().entries().len();
     assert_eq!(listed, 1);
     // Again, as JSON: the meta file updates it, the ID is kept
@@ -230,7 +232,7 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
         again,
         json!({"meta": {"created": false, "keys": ["project"]}, "project_id": null,
                "repository": null, "git": false, "driver_registered": false, "gitattributes_added": false,
-               "readme": "current"})
+               "readme": "current", "rewrite_hook": null})
     );
 }
 
@@ -251,7 +253,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
             "fresh, a meta file",
             None,
             true,
-            "[dry-run] would create tasks.json with the meta keys project\n\
+            "[dry-run] would create tasks.json with the meta keys project, review\n\
              [dry-run] would give this project a meta.id in tasks.json\n\
              [dry-run] would write .agentic-task-manager/README.md\n",
         ),
@@ -310,6 +312,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
             "driver_registered",
             "gitattributes_added",
             "readme",
+            "rewrite_hook",
         ] {
             assert_eq!(plan[key], done[key], "{case}: {key}");
         }
@@ -328,6 +331,7 @@ fn init_says_what_it_did() {
             driver_registered: added,
             gitattributes_added: added,
             readme,
+            rewrite_hook: None,
         })
     };
     assert_eq!(
@@ -365,6 +369,7 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
                 driver_registered: true,
                 gitattributes_added: added,
                 readme: Some(readme),
+                rewrite_hook: None,
             },
         })
     };
@@ -394,6 +399,90 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
     );
 }
 
+/// ATM-1131: what init says of the rewrite hook, and its dry run, for each state it found the hook in
+#[test]
+fn init_and_its_dry_run_say_what_the_rewrite_hook_needed() {
+    use atm_lib::maintenance::{HookState, RewriteHook, StoreSetup};
+    let hook = |state, committed| RewriteHook {
+        folder: std::path::PathBuf::from("/shop/.git/hooks"),
+        committed,
+        state,
+    };
+    let said = |hook: RewriteHook| {
+        let lines = init_lines(&ProjectSetup {
+            meta: None,
+            project_id: None,
+            repository: None,
+            git: true,
+            driver_registered: false,
+            gitattributes_added: false,
+            readme: None,
+            rewrite_hook: Some(hook),
+        });
+        lines[1..].to_vec()
+    };
+    // As the platform joins it: a `\` before the file's name on Windows
+    let path =
+        atm_common::PathText::shown(&hook(HookState::Current, false).folder.join("post-rewrite"));
+    assert_eq!(
+        said(hook(HookState::Missing, false)),
+        [format!(
+            "Installed the rewrite hook ({path}): review comments follow amends and rebases."
+        )]
+    );
+    assert!(
+        said(hook(HookState::Missing, true))[0]
+            .ends_with("commit it for everyone, or leave it out."),
+        "a committed hooks folder is the project's to commit"
+    );
+    assert!(said(hook(HookState::Other, false))[0].contains("kept as post-rewrite.before-atm"));
+    assert!(
+        said(hook(HookState::Outdated, false))[0]
+            .starts_with("Brought the rewrite hook up to date")
+    );
+    assert!(
+        said(hook(HookState::OtherWithPrevious, false))[0]
+            .contains("atm vcs hooks install rewrite")
+    );
+    assert!(
+        said(hook(HookState::Current, false)).is_empty(),
+        "current: not said"
+    );
+    let planned = |state| {
+        plan_lines(&ProjectSetupPlan {
+            meta: None,
+            gives_id: false,
+            project_id: None,
+            repository: None,
+            store: StoreSetup {
+                git: true,
+                driver_registered: false,
+                gitattributes_added: false,
+                readme: None,
+                rewrite_hook: Some(hook(state, false)),
+            },
+        })
+    };
+    assert_eq!(
+        planned(HookState::Missing)[0],
+        "[dry-run] would install the rewrite hook (git post-rewrite)"
+    );
+    assert!(
+        planned(HookState::Other)[0].ends_with("keeping the hook there as post-rewrite.before-atm")
+    );
+    assert_eq!(
+        planned(HookState::Outdated)[0],
+        "[dry-run] would bring the rewrite hook up to date"
+    );
+    assert_eq!(
+        planned(HookState::Current),
+        [
+            "[dry-run] nothing to do",
+            "[dry-run] already in place: the merge driver in git config, .gitattributes, the rewrite hook"
+        ]
+    );
+}
+
 /// The meta keys it would write (none named: `-`), and a merge driver already in git config, in place
 #[test]
 fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
@@ -408,6 +497,7 @@ fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
                 driver_registered: false,
                 gitattributes_added: false,
                 readme: None,
+                rewrite_hook: None,
             },
         })
     };

@@ -78,10 +78,10 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     if learned {
         watches(project).keep_commit_files(project.root(), &known);
     }
-    if let Some(vcs) = &vcs
-        && let Ok(diff) = vcs.diff_working(&atm_vcs::Rev::head(), &[atm_common::TASK_DIR])
-    {
-        work.uncommitted = diff.files.into_iter().map(|f| f.path).collect();
+    // Their paths only, from `git status` (ATM-982: a diff of the working copy took most of a second here, on every
+    // command an agent ran once a review had changed)
+    if let Some(files) = vcs.as_ref().and_then(|v| v.uncommitted_files()) {
+        work.uncommitted = files.iter().map(ToString::to_string).collect();
     }
     work
 }
@@ -134,6 +134,13 @@ pub(super) fn about_my_work(
         });
         return About(task);
     }
+    // Its worker answers it (ATM-1155): another's review isn't the agent's, whatever tasks it held; its own is, even
+    // of a task it never started (a review it took over)
+    match review.header.worker() {
+        Some(worker) if worker != me => return No,
+        Some(_) if mine.is_empty() => return About(review.header.tasks.first().cloned()),
+        _ => {}
+    }
     if mine.is_empty() {
         return No;
     }
@@ -179,8 +186,8 @@ pub(super) fn keyed_now(project: &Project, store: &dyn ReviewStore, header: &mut
         .collect();
 }
 
-/// Whether a decided review is of the agent's work, and the task it decides: its own review, or one naming a task it
-/// has held (ATM-600).
+/// Whether a decided review is of the agent's work, and the task it decides: one it answers as its worker (ATM-1155);
+/// with no worker, its own review, or one naming a task it has held (ATM-600).
 pub(super) fn decision_about_my_work(work: &Work, me: &Actor, review: &ReviewHeader) -> Ownership {
     let task = work
         .tasks
@@ -188,6 +195,13 @@ pub(super) fn decision_about_my_work(work: &Work, me: &Actor, review: &ReviewHea
         .map(|(key, _)| key)
         .find(|key| review.tasks.contains(key))
         .cloned();
+    if let Some(worker) = review.worker() {
+        return if worker == me {
+            Ownership::About(task.or_else(|| review.tasks.first().cloned()))
+        } else {
+            Ownership::No
+        };
+    }
     let own = review.author.as_ref().is_some_and(|a| *a == *me);
     if task.is_some() || own {
         Ownership::About(task)

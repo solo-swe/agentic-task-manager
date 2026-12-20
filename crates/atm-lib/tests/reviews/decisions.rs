@@ -20,6 +20,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
             ],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
+            baseline: None,
             status: Status::Waiting,
             first: round(),
         },
@@ -43,7 +44,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
         .comment(
             &cr,
             atm_lib::reviews::Anchor {
-                round: 1,
+                round: Some(1),
                 ..atm_lib::reviews::Anchor::default()
             },
             "Fix it.",
@@ -106,6 +107,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
+            baseline: None,
             status: Status::Waiting,
             first: round(),
         },
@@ -115,7 +117,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
     let mut project = reopen(&dir.0, "Hakan");
     let mut reviews = atm_lib::reviews::store(&project).unwrap();
     let anchor = atm_lib::reviews::Anchor {
-        round: 1,
+        round: Some(1),
         ..atm_lib::reviews::Anchor::default()
     };
     atm_lib::reviews::Reviews::new(&mut reviews)
@@ -123,7 +125,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
         .unwrap();
     atm_lib::reviews::submit(&mut project, &cr, Verdict::RequestChanges, None, None).unwrap();
     assert_eq!(task(&project, "T-1")["review_state"], "changes_requested");
-    // With its comment open, still refused
+    // With its comment open, still refused (ATM-1135)
     assert!(atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).is_err());
     let open = reviews
         .get_review(&cr)

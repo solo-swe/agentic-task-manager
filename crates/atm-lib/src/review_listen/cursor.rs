@@ -7,7 +7,7 @@ use atm_db::{WatchKey, WatchStore};
 
 use super::{
     Actor, Comment, HashMap, HashSet, Path, Project, Result, Review, ReviewHeader, ReviewStore,
-    Status, sha256_hex,
+    Status, Takeover, sha256_hex,
 };
 
 /// Whose watch: `me`'s, on `project`.
@@ -28,6 +28,59 @@ pub(super) fn watches(project: &Project) -> &dyn WatchStore {
 pub(super) fn seen_key(review: &ReviewHeader, comment: &Comment) -> String {
     let text = &sha256_hex(comment.body.as_bytes())[..16];
     format!("{}/{}/{}/{text}", review.id.0, comment.author, comment.at)
+}
+
+/// A take as the cursor knows it (ATM-1156): its review, its taker and its time. Under the review's own prefix, so it
+/// carries over with the review's comments.
+pub(super) fn take_key(review: &ReviewHeader, take: &Takeover) -> String {
+    format!("{}/taken/{}/{}", review.id.0, take.by, take.at)
+}
+
+/// Carry `from`'s read position on `header`'s review over to `to` (ATM-1156: `to` takes the review over): `to`'s
+/// watch and inbox start that review where `from`'s were, so their next look tells what came since `from` last read
+/// it. `to`'s other reviews stay where they were; a cursor it had none of starts from now first, as a first watch
+/// does. Nothing to carry when `from` never watched.
+///
+/// # Errors
+/// The reviews can't be read.
+pub(crate) fn carry_cursor(
+    project: &Project,
+    header: &ReviewHeader,
+    from: &Actor,
+    to: &Actor,
+) -> Result<()> {
+    let store = crate::reviews::store(project)?;
+    let watches = watches(project);
+    let (theirs_key, mine_key) = (watch_key(project, from), watch_key(project, to));
+    let now = project.now();
+    let prefix = format!("{}/", header.id.0);
+    for reader in [WatchReader::Watch, WatchReader::Inbox] {
+        let Some(theirs) = watches.cursor(&theirs_key, reader) else {
+            continue;
+        };
+        if watches.cursor(&mine_key, reader).is_none() {
+            starting_point(&*store, watches, &mine_key, reader, None, now)?;
+        }
+        watches.keep_cursor(&mine_key, reader, &mut |mine| {
+            let mut mine = mine.unwrap_or_default();
+            mine.seen.retain(|key| !key.starts_with(&prefix));
+            mine.seen.extend(
+                theirs
+                    .seen
+                    .iter()
+                    .filter(|key| key.starts_with(&prefix))
+                    .cloned(),
+            );
+            mine.seen.sort();
+            mine.seen.dedup();
+            match theirs.statuses.get(&header.id.0) {
+                Some(status) => mine.statuses.insert(header.id.0.clone(), *status),
+                None => mine.statuses.remove(&header.id.0),
+            };
+            mine
+        });
+    }
+    Ok(())
 }
 
 /// The key older watches wrote (`review/cN`): still read, so a cursor from before ATM-663 tells nothing again.
@@ -94,6 +147,15 @@ pub(super) fn starting_point(
                 .filter(|c| since.is_none_or(|s| c.at < s))
                 .map(|c| seen_key(&review.header, c)),
         );
+        // A take from before then is passed over (ATM-1156); one since is told to whom it was taken from
+        if let Some(take) = review
+            .header
+            .worker
+            .as_ref()
+            .filter(|t| since.is_none_or(|s| t.at < s))
+        {
+            seen.insert(take_key(&review.header, take));
+        }
         // Decided since then: left out, so it is told
         if since.is_none_or(|s| review.header.updated < s) {
             statuses.insert(review.header.id.0.clone(), review.header.status);

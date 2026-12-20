@@ -170,3 +170,124 @@
     {/each}
   </ul>
 </section>
+
+<style>
+  /* Settings ▸ View (ATM-903, ATM-964): each view a list of its tabs, checked or not, moved by their handles.
+     ATM-1144: from app.css */
+  .customize-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .customize-title {
+    font-size: var(--text-md);
+    font-weight: 600;
+    margin: 0;
+  }
+  /* The rows as one group, a hairline between two (Settings' grouped lists) */
+  .customize-tabs {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    list-style: none;
+    margin: 0;
+    overflow: hidden;
+    padding: 0;
+  }
+  .customize-tab {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--space-10);
+    padding: var(--space-2) var(--space-5) var(--space-2) var(--space-3);
+  }
+  .customize-tabs > li + li {
+    border-top: 1px solid var(--border);
+  }
+  /* A row moving: lifted over the others, following the pointer, which slide aside to open its place */
+  .customize-tabs.moving {
+    cursor: grabbing;
+    overflow: visible;
+    user-select: none;
+  }
+  .customize-tabs.moving > li {
+    position: relative;
+    transition: translate 0.15s ease;
+  }
+  .customize-tab.dragging {
+    background: var(--surface2);
+    border-radius: var(--radius-md);
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 8px 24px color-mix(in srgb, var(--overlay) 45%, transparent);
+    transition: none !important;
+    z-index: 2;
+  }
+  .customize-tab.dragging,
+  .customize-tab.dragging + li {
+    border-top-color: transparent !important;
+  }
+  /* A tab switched off: its name dimmed, so the shown ones read first */
+  .customize-tab.hidden .customize-name,
+  .customize-tab.hidden > :global(svg) {
+    color: var(--text-muted);
+  }
+  .customize-name {
+    cursor: pointer;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .customize-handle {
+    color: var(--text-muted);
+    cursor: grab;
+    display: inline-flex;
+    opacity: 0.6;
+    touch-action: none;
+    user-select: none;
+    width: 14px;
+  }
+  .customize-tabs.moving .customize-handle {
+    cursor: grabbing;
+  }
+  .customize-tab:hover .customize-handle {
+    opacity: 1;
+  }
+  /* A tab of a feature turned off (ATM-964): grayed in its place, a link to its switch */
+  .customize-tab.off {
+    color: var(--text-muted);
+  }
+  .customize-tab.off .customize-name {
+    cursor: default;
+  }
+  .customize-off-link {
+    background: none;
+    border: none;
+    color: var(--accent);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--text-xs);
+    padding: 0;
+  }
+  /* A row's switch: the Features switches' (app.css), its checkbox kept in the tab order */
+  .view-switch {
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+  }
+  .view-switch input {
+    height: 0;
+    opacity: 0;
+    position: absolute;
+    width: 0;
+  }
+  /* A tab always shown: its switch on, dimmed, never turned off */
+  .view-switch.locked {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .customize-always {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+</style>

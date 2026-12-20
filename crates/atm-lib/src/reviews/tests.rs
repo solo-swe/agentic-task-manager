@@ -37,6 +37,7 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
             .collect(),
         author: Some(Actor::from("claude:a")),
         reviewers: Vec::new(),
+        baseline: None,
         status,
         first: NewRound {
             kind: RoundKind::Files,
@@ -44,6 +45,7 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
             files: Vec::new(),
             patch: Patch::default(),
             by: Actor::from("claude:a"),
+            note: None,
         },
     }
 }

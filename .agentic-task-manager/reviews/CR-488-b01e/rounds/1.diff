@@ -1,0 +1,4266 @@
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index c1fb1f11..7d0d6523 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -6,7 +6,7 @@ use std::path::Path;
+ use atm_common::{Error, Result, SprintId, TaskId};
+ use atm_lib::Project;
+ use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
+-use atm_lib::maintenance::ReadmeState;
++use atm_lib::maintenance::{HookState, ReadmeState};
+ use atm_lib::maintenance::{StoreMaintenance, merge_versions};
+ use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
+ use clap::Subcommand;
+@@ -239,6 +239,7 @@ struct InitAnswer<'a, K, P, R> {
+     driver_registered: bool,
+     gitattributes_added: bool,
+     readme: Option<ReadmeState>,
++    rewrite_hook: &'a Option<atm_lib::maintenance::RewriteHook>,
+ }
+ 
+ /// `atm db init --dry-run --json`: what the real run would do, decided as it decides (ATM-971), and the `meta.id`
+@@ -364,6 +365,7 @@ fn init(
+             driver_registered: setup.driver_registered,
+             gitattributes_added: setup.gitattributes_added,
+             readme: setup.readme,
++            rewrite_hook: &setup.rewrite_hook,
+         });
+         return Ok(());
+     }
+@@ -428,6 +430,12 @@ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
+             "; .gitattributes already set."
+         }
+     ));
++    lines.extend(
++        setup
++            .rewrite_hook
++            .as_ref()
++            .and_then(super::vcs::rewrite_hook_line),
++    );
+     lines
+ }
+ 
+@@ -473,6 +481,16 @@ fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
+         } else {
+             in_place.push(".gitattributes".to_owned());
+         }
++        match store.rewrite_hook.as_ref().map(|h| h.state) {
++            Some(HookState::Missing) => steps.push("install the rewrite hook (git post-rewrite)".to_owned()),
++            Some(HookState::Other) => steps.push(
++                "install the rewrite hook (git post-rewrite), keeping the hook there as post-rewrite.before-atm"
++                    .to_owned(),
++            ),
++            Some(HookState::Outdated) => steps.push("bring the rewrite hook up to date".to_owned()),
++            Some(HookState::Current) => in_place.push("the rewrite hook".to_owned()),
++            Some(HookState::OtherWithPrevious) | None => {}
++        }
+     }
+     let mut lines: Vec<String> = steps
+         .iter()
+diff --git a/crates/atm-cli/src/commands/db/tests.rs b/crates/atm-cli/src/commands/db/tests.rs
+index 4f964a24..7a229a17 100644
+--- a/crates/atm-cli/src/commands/db/tests.rs
++++ b/crates/atm-cli/src/commands/db/tests.rs
+@@ -232,7 +232,7 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
+         again,
+         json!({"meta": {"created": false, "keys": ["project"]}, "project_id": null,
+                "repository": null, "git": false, "driver_registered": false, "gitattributes_added": false,
+-               "readme": "current"})
++               "readme": "current", "rewrite_hook": null})
+     );
+ }
+ 
+@@ -312,6 +312,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
+             "driver_registered",
+             "gitattributes_added",
+             "readme",
++            "rewrite_hook",
+         ] {
+             assert_eq!(plan[key], done[key], "{case}: {key}");
+         }
+@@ -330,6 +331,7 @@ fn init_says_what_it_did() {
+             driver_registered: added,
+             gitattributes_added: added,
+             readme,
++            rewrite_hook: None,
+         })
+     };
+     assert_eq!(
+@@ -367,6 +369,7 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
+                 driver_registered: true,
+                 gitattributes_added: added,
+                 readme: Some(readme),
++                rewrite_hook: None,
+             },
+         })
+     };
+@@ -396,6 +399,90 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
+     );
+ }
+ 
++/// ATM-1131: what init says of the rewrite hook, and its dry run, for each state it found the hook in
++#[test]
++fn init_and_its_dry_run_say_what_the_rewrite_hook_needed() {
++    use atm_lib::maintenance::{HookState, RewriteHook, StoreSetup};
++    let hook = |state, committed| RewriteHook {
++        folder: std::path::PathBuf::from("/shop/.git/hooks"),
++        committed,
++        state,
++    };
++    let said = |hook: RewriteHook| {
++        let lines = init_lines(&ProjectSetup {
++            meta: None,
++            project_id: None,
++            repository: None,
++            git: true,
++            driver_registered: false,
++            gitattributes_added: false,
++            readme: None,
++            rewrite_hook: Some(hook),
++        });
++        lines[1..].to_vec()
++    };
++    // As the platform joins it: a `\` before the file's name on Windows
++    let path =
++        atm_common::PathText::shown(&hook(HookState::Current, false).folder.join("post-rewrite"));
++    assert_eq!(
++        said(hook(HookState::Missing, false)),
++        [format!(
++            "Installed the rewrite hook ({path}): review comments follow amends and rebases."
++        )]
++    );
++    assert!(
++        said(hook(HookState::Missing, true))[0]
++            .ends_with("commit it for everyone, or leave it out."),
++        "a committed hooks folder is the project's to commit"
++    );
++    assert!(said(hook(HookState::Other, false))[0].contains("kept as post-rewrite.before-atm"));
++    assert!(
++        said(hook(HookState::Outdated, false))[0]
++            .starts_with("Brought the rewrite hook up to date")
++    );
++    assert!(
++        said(hook(HookState::OtherWithPrevious, false))[0]
++            .contains("atm vcs hooks install rewrite")
++    );
++    assert!(
++        said(hook(HookState::Current, false)).is_empty(),
++        "current: not said"
++    );
++    let planned = |state| {
++        plan_lines(&ProjectSetupPlan {
++            meta: None,
++            gives_id: false,
++            project_id: None,
++            repository: None,
++            store: StoreSetup {
++                git: true,
++                driver_registered: false,
++                gitattributes_added: false,
++                readme: None,
++                rewrite_hook: Some(hook(state, false)),
++            },
++        })
++    };
++    assert_eq!(
++        planned(HookState::Missing)[0],
++        "[dry-run] would install the rewrite hook (git post-rewrite)"
++    );
++    assert!(
++        planned(HookState::Other)[0].ends_with("keeping the hook there as post-rewrite.before-atm")
++    );
++    assert_eq!(
++        planned(HookState::Outdated)[0],
++        "[dry-run] would bring the rewrite hook up to date"
++    );
++    assert_eq!(
++        planned(HookState::Current),
++        [
++            "[dry-run] nothing to do",
++            "[dry-run] already in place: the merge driver in git config, .gitattributes, the rewrite hook"
++        ]
++    );
++}
++
+ /// The meta keys it would write (none named: `-`), and a merge driver already in git config, in place
+ #[test]
+ fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
+@@ -410,6 +497,7 @@ fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
+                 driver_registered: false,
+                 gitattributes_added: false,
+                 readme: None,
++                rewrite_hook: None,
+             },
+         })
+     };
+diff --git a/crates/atm-cli/src/commands/vcs.rs b/crates/atm-cli/src/commands/vcs.rs
+index 09e47a95..3a63df8e 100644
+--- a/crates/atm-cli/src/commands/vcs.rs
++++ b/crates/atm-cli/src/commands/vcs.rs
+@@ -1,11 +1,14 @@
+ //! `atm vcs`: version control: commit, pr, pushed, repository.
+ 
++use atm_common::PathText;
+ use atm_common::quote::quoted;
+ use atm_common::{Error, Instant, ProjectPath, Result};
+ use atm_lib::code::{
+     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
+     repository_paths, set_repository,
+ };
++use atm_lib::maintenance::{HookState, RewriteHook};
++use atm_lib::reviews::{HistoryEdit, RewriteRecording, record_hook_rewrite};
+ use clap::Subcommand;
+ use serde::Serialize;
+ 
+@@ -62,6 +65,18 @@ pub enum VcsCommand {
+         #[arg(long)]
+         agent: Option<String>,
+     },
++    /// Record a history rewrite the VCS's rewrite hook reports (git's post-rewrite: its old and new commit pairs on
++    /// standard input), so review comments on the old commits follow them. Run by the hook `atm db init` installs.
++    Rewritten {
++        /// What rewrote history: amend or rebase
++        #[arg(value_parser = ["amend", "rebase"])]
++        edit: String,
++    },
++    /// Install a git hook atm uses (`atm db init` installs them).
++    Hooks {
++        #[command(subcommand)]
++        command: HooksCommand,
++    },
+     /// Print or set the repository's web address.
+     Repository {
+         /// An http(s) URL or git remote
+@@ -75,6 +90,41 @@ pub enum VcsCommand {
+     },
+ }
+ 
++/// `atm vcs hooks`: the git hooks atm installs.
++#[derive(Debug, Subcommand)]
++pub enum HooksCommand {
++    /// Install the hook again: rewrite (git's post-rewrite, so review comments follow amends and rebases).
++    Install {
++        /// The hook: rewrite
++        #[arg(value_parser = ["rewrite"])]
++        hook: String,
++    },
++}
++
++/// What installing the rewrite hook did, in a line (none when it was current already).
++pub(super) fn rewrite_hook_line(hook: &RewriteHook) -> Option<String> {
++    let path = hook.folder.join("post-rewrite").shown();
++    let committed = if hook.committed {
++        " It is in the repository's hooks folder: commit it for everyone, or leave it out."
++    } else {
++        ""
++    };
++    let line = match hook.state {
++        HookState::Current => return None,
++        HookState::Missing => format!(
++            "Installed the rewrite hook ({path}): review comments follow amends and rebases.{committed}"
++        ),
++        HookState::Outdated => format!("Brought the rewrite hook up to date ({path}).{committed}"),
++        HookState::Other => format!(
++            "Installed the rewrite hook ({path}): the hook there before is kept as post-rewrite.before-atm and runs first.{committed}"
++        ),
++        HookState::OtherWithPrevious => format!(
++            "Left the rewrite hook out: {path} is another hook, and post-rewrite.before-atm is taken. Once one of them is gone, `atm vcs hooks install rewrite` installs it."
++        ),
++    };
++    Some(line)
++}
++
+ /// A required option, missing: as Click words it.
+ fn missing(option: &str) -> Error {
+     Error::Invalid(format!("Missing option '{option}'."))
+@@ -268,6 +318,71 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+                 );
+             }
+         }
++        VcsCommand::Rewritten { edit } => {
++            if ctx.dry_run {
++                dry_run(folder, &[format!("atm vcs rewritten {edit}")]);
++                return Ok(());
++            }
++            let edit = if edit == "amend" {
++                HistoryEdit::Amend
++            } else {
++                HistoryEdit::Rebase
++            };
++            let input = folder.input().to_owned();
++            let recorded = record_hook_rewrite(folder.project()?, edit, &input)?;
++            if ctx.json {
++                print_json(&recorded);
++                return Ok(());
++            }
++            match recorded {
++                None => say!(folder, "Nothing rewritten: the hook named no commit."),
++                Some(r) if r.applied.recording == RewriteRecording::AlreadyRecorded => {
++                    say!(folder, "Rewrite {} already recorded.", r.rewrite.as_str());
++                }
++                Some(r) => say!(
++                    folder,
++                    "Recorded rewrite {}: {} commit{}, {} comment{} moved.",
++                    r.rewrite.as_str(),
++                    r.pairs,
++                    if r.pairs == 1 { "" } else { "s" },
++                    r.applied.moved,
++                    if r.applied.moved == 1 { "" } else { "s" }
++                ),
++            }
++        }
++        VcsCommand::Hooks {
++            command: HooksCommand::Install { hook },
++        } => {
++            if ctx.dry_run {
++                dry_run(folder, &[format!("atm vcs hooks install {hook}")]);
++                return Ok(());
++            }
++            let installed = folder
++                .project()?
++                .store_maintenance()
++                .ok_or_else(|| {
++                    Error::Invalid("this project's store has no working copy to hook".into())
++                })?
++                .install_rewrite_hook()?;
++            if ctx.json {
++                print_json(&installed);
++                return Ok(());
++            }
++            match installed {
++                None => say!(
++                    folder,
++                    "Not in a git repository: there is no hook to install."
++                ),
++                Some(hook) => match rewrite_hook_line(&hook) {
++                    Some(line) => say!(folder, "{line}"),
++                    None => say!(
++                        folder,
++                        "The rewrite hook is installed already ({}).",
++                        hook.folder.join("post-rewrite").shown()
++                    ),
++                },
++            }
++        }
+         VcsCommand::Repository { url, old, agent } => {
+             if ctx.dry_run {
+                 let mut parts = vec!["atm vcs repository".to_string()];
+diff --git a/crates/atm-cli/src/commands/vcs/tests.rs b/crates/atm-cli/src/commands/vcs/tests.rs
+index 162b5f66..c9d896e0 100644
+--- a/crates/atm-cli/src/commands/vcs/tests.rs
++++ b/crates/atm-cli/src/commands/vcs/tests.rs
+@@ -280,6 +280,7 @@ fn each_dry_run_says_the_command_it_would_run() {
+             vec!["repository", "https://x", "--from", "https://y"],
+             "atm vcs repository https://x --from https://y",
+         ),
++        (vec!["rewritten", "amend"], "atm vcs rewritten amend"),
+     ] {
+         assert_eq!(
+             vcs(&mut nowhere(), &words, DRY).unwrap(),
+@@ -359,6 +360,36 @@ fn an_existing_commit_is_recorded_on_its_task() {
+     assert!(recorded.is_object(), "{recorded}");
+ }
+ 
++/// ATM-1131: the rewrite hook's pairs, on standard input, recorded once and said; nothing on it, nothing recorded; a
++/// line that isn't two commit IDs refused
++#[test]
++fn a_rewrite_the_hook_reports_is_recorded_once_and_said() {
++    let mut repository = repository();
++    let old = repository.commit_on_head("o1", "feat(T-1): one", &[("a", Some(b"one\n"))]);
++    let new = repository.commit_on_head("n1", "feat(T-1): one", &[("a", Some(b"one!\n"))]);
++    let pairs = format!("{old} {new}\n");
++    let mut f = folder_in_repository(working(), &repository).given_input(&pairs);
++    assert_eq!(
++        vcs(&mut f, &["rewritten", "rebase"], TEXT).unwrap(),
++        format!("Recorded rewrite {old}-{new}: 1 commit, 0 comments moved.\n")
++    );
++    // The same input again, in the same project
++    assert_eq!(
++        vcs(&mut f, &["rewritten", "rebase"], TEXT).unwrap(),
++        format!("Rewrite {old}-{new} already recorded.\n")
++    );
++    let said: Value =
++        serde_json::from_str(&vcs(&mut f, &["rewritten", "amend"], JSON).unwrap()).unwrap();
++    assert_eq!(said["recording"], "already_recorded", "{said}");
++    let mut empty = folder_in_repository(working(), &repository).given_input("");
++    assert_eq!(
++        vcs(&mut empty, &["rewritten", "amend"], TEXT).unwrap(),
++        "Nothing rewritten: the hook named no commit.\n"
++    );
++    let mut bad = folder_in_repository(working(), &repository).given_input("HEAD main\n");
++    assert!(vcs(&mut bad, &["rewritten", "amend"], TEXT).is_err());
++}
++
+ #[test]
+ fn a_commit_without_version_control_or_recording_with_files_is_refused() {
+     let mut f = released();
+diff --git a/crates/atm-db/src/jsongit.rs b/crates/atm-db/src/jsongit.rs
+index ea0479ee..fc09d1de 100644
+--- a/crates/atm-db/src/jsongit.rs
++++ b/crates/atm-db/src/jsongit.rs
+@@ -3,6 +3,7 @@
+ 
+ pub mod claims;
+ pub mod files;
++pub mod hooks;
+ pub mod inbox_merge;
+ // atm-fs's, shared with the review store (ATM-563)
+ pub use atm_fs::lock;
+diff --git a/crates/atm-db/src/jsongit/hooks.rs b/crates/atm-db/src/jsongit/hooks.rs
+new file mode 100644
+index 00000000..57bdb889
+--- /dev/null
++++ b/crates/atm-db/src/jsongit/hooks.rs
+@@ -0,0 +1,179 @@
++//! The rewrite hook (ADR-018 §4.6): git's `post-rewrite`, installed by `atm db init` and `atm vcs hooks install
++//! rewrite`, runs `atm vcs rewritten <amend|rebase>` with the commit pairs git gives it, so review comments follow an
++//! amend or a rebase. It only records: whatever it does, git has finished rewriting.
++//!
++//! It goes in the folder git runs hooks from (`core.hooksPath`, else the clone's hooks folder). A hook already there
++//! is kept, renamed [`PREVIOUS_HOOK`], and run first with the same input. Where the hooks folder is committed (a
++//! project's `.githooks/`), the hook is written there for the project to commit or not, and runs the `atm` on the
++//! `PATH`: a path to one machine's atm would be wrong on every other.
++
++use std::path::{Path, PathBuf};
++
++use atm_common::{Error, PathText, Result};
++
++use super::paths::Paths;
++use super::setup::{in_git, is_tracked};
++
++/// The hook git runs after a commit is amended or a branch rebased.
++pub const HOOK: &str = "post-rewrite";
++/// Where a hook that was there before atm's is kept, run first by atm's.
++pub const PREVIOUS_HOOK: &str = "post-rewrite.before-atm";
++/// The line that marks a hook as atm's.
++const MARKER: &str = "# atm-rewrite-hook";
++
++/// The hooks folder and what atm's hook is in it now.
++#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
++pub struct RewriteHook {
++    #[serde(serialize_with = "path_text")]
++    pub folder: PathBuf,
++    /// The folder is in the repository (`core.hooksPath` naming a tracked folder): the hook is the project's to commit.
++    pub committed: bool,
++    pub state: HookState,
++}
++
++/// The folder as text, as atm shows paths, whatever its bytes.
++fn path_text<S: serde::Serializer>(path: &Path, to: S) -> std::result::Result<S::Ok, S::Error> {
++    to.serialize_str(&path.shown())
++}
++
++/// What is in the hooks folder's `post-rewrite`.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum HookState {
++    /// No hook: atm's goes in.
++    Missing,
++    /// atm's, as this atm writes it.
++    Current,
++    /// atm's, written by another atm (another path, an older text): rewritten.
++    Outdated,
++    /// Another hook: kept as [`PREVIOUS_HOOK`], run first by atm's.
++    Other,
++    /// Another hook, with one kept as [`PREVIOUS_HOOK`] already: atm leaves both alone.
++    OtherWithPrevious,
++}
++
++/// The command the hook runs atm by: this atm, quoted for the shell, in the clone's own hooks folder; the `atm` on the
++/// `PATH` in a committed one.
++fn atm_command(committed: bool) -> String {
++    if committed {
++        return "atm".to_owned();
++    }
++    let exe = std::env::current_exe().map_or_else(|_| "atm".into(), |p| p.shown());
++    format!("'{}'", exe.replace('\'', "'\\''"))
++}
++
++/// atm's hook's text: the input saved, the previous hook run with it, then atm, whose failure is nobody's.
++#[must_use]
++pub fn hook_text(committed: bool) -> String {
++    let atm = atm_command(committed);
++    let guard = if committed {
++        "command -v atm >/dev/null 2>&1 || exit 0\n"
++    } else {
++        ""
++    };
++    format!(
++        "#!/bin/sh\n\
++         {MARKER}: installed by atm (atm vcs hooks install rewrite). After an amend or a rebase it records which\n\
++         # commits became which, so review comments follow them. It changes nothing in the repository.\n\
++         input=$(cat)\n\
++         hooks=$(dirname \"$0\")\n\
++         if [ -x \"$hooks/{PREVIOUS_HOOK}\" ]; then\n\
++         \x20   printf '%s\\n' \"$input\" | \"$hooks/{PREVIOUS_HOOK}\" \"$@\"\n\
++         fi\n\
++         {guard}\
++         printf '%s\\n' \"$input\" | {atm} vcs rewritten \"$1\" >/dev/null || true\n"
++    )
++}
++
++/// Where git runs the project's hooks from, and what atm's hook is there now; none outside git.
++#[must_use]
++pub fn rewrite_hook(paths: &Paths) -> Option<RewriteHook> {
++    if !in_git(paths) {
++        return None;
++    }
++    let answer = paths
++        .git
++        .ask(&["rev-parse", "--git-path", "hooks"], &paths.root)?;
++    let folder = paths.root.join(answer.trim());
++    let committed = folder.starts_with(&paths.root)
++        && !folder.starts_with(paths.root.join(".git"))
++        && is_tracked(paths, &folder);
++    let state = match std::fs::read_to_string(folder.join(HOOK)) {
++        Err(_) if !folder.join(HOOK).exists() => HookState::Missing,
++        Ok(text) if text.lines().any(|l| l.starts_with(MARKER)) => {
++            if text == hook_text(committed) {
++                HookState::Current
++            } else {
++                HookState::Outdated
++            }
++        }
++        _ if folder.join(PREVIOUS_HOOK).exists() => HookState::OtherWithPrevious,
++        _ => HookState::Other,
++    };
++    Some(RewriteHook {
++        folder,
++        committed,
++        state,
++    })
++}
++
++/// `atm doctor`'s warning when atm's rewrite hook isn't the one git runs: what is wrong, and what installs it; none
++/// when it is current.
++#[must_use]
++pub fn rewrite_hook_warning(hook: &RewriteHook) -> Option<String> {
++    let path = hook.folder.join(HOOK).shown();
++    let why = match hook.state {
++        HookState::Current => return None,
++        HookState::Missing => format!("the rewrite hook ({path}) isn't installed"),
++        HookState::Outdated => format!("the rewrite hook ({path}) was written by another atm"),
++        HookState::Other | HookState::OtherWithPrevious => {
++            format!("{path} is another hook, not atm's rewrite hook")
++        }
++    };
++    let install = if hook.state == HookState::OtherWithPrevious {
++        format!("once {PREVIOUS_HOOK} is gone, `atm vcs hooks install rewrite` installs it")
++    } else {
++        "`atm vcs hooks install rewrite` installs it".to_owned()
++    };
++    Some(format!(
++        "{why}: review comments won't follow amends and rebases; {install}"
++    ))
++}
++
++/// Install atm's rewrite hook where git runs the project's hooks from, keeping a hook there before it. What it found;
++/// none outside git.
++///
++/// # Errors
++/// The hooks folder or the hook can't be written.
++pub fn install_rewrite_hook(paths: &Paths) -> Result<Option<RewriteHook>> {
++    let Some(hook) = rewrite_hook(paths) else {
++        return Ok(None);
++    };
++    let path = hook.folder.join(HOOK);
++    match hook.state {
++        HookState::Current | HookState::OtherWithPrevious => return Ok(Some(hook)),
++        HookState::Other => {
++            std::fs::rename(&path, hook.folder.join(PREVIOUS_HOOK))
++                .map_err(|e| Error::failed(format!("{}: {e}", path.shown())))?;
++        }
++        HookState::Missing | HookState::Outdated => {}
++    }
++    std::fs::create_dir_all(&hook.folder)
++        .map_err(|e| Error::failed(format!("{}: {e}", hook.folder.shown())))?;
++    write_executable(&path, &hook_text(hook.committed))?;
++    Ok(Some(hook))
++}
++
++fn write_executable(path: &Path, text: &str) -> Result<()> {
++    let failed = |e: std::io::Error| Error::failed(format!("{}: {e}", path.shown()));
++    std::fs::write(path, text).map_err(failed)?;
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::PermissionsExt;
++        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(failed)?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-db/src/jsongit/hooks/tests.rs b/crates/atm-db/src/jsongit/hooks/tests.rs
+new file mode 100644
+index 00000000..7f257475
+--- /dev/null
++++ b/crates/atm-db/src/jsongit/hooks/tests.rs
+@@ -0,0 +1,184 @@
++//! The rewrite hook in a folder of the test's own, git scripted: where it goes, what it keeps, and what it leaves.
++
++use std::sync::Arc;
++
++use atm_common::TASK_DIR;
++use atm_common::test_dir::TestDir;
++use atm_fs::git::scripted::ScriptedGit;
++
++use super::{HOOK, HookState, PREVIOUS_HOOK, hook_text, install_rewrite_hook, rewrite_hook};
++use crate::jsongit::paths::{Paths, find_paths};
++use crate::test_support::{outside_git, scripted};
++
++/// git in a repository whose hooks are in `hooks` (relative to the root), a folder git tracks when `committed`
++fn git_with_hooks(hooks: &str, committed: bool) -> ScriptedGit {
++    let git = ScriptedGit::new()
++        .answers(&["rev-parse", "--git-dir"], ".git")
++        .answers(&["rev-parse", "--git-path", "hooks"], &format!("{hooks}\n"));
++    // Not committed: `ls-files` left unscripted, so it fails, as for a path git doesn't track
++    if committed {
++        git.answers_starting(&["ls-files", "--error-unmatch"], hooks)
++    } else {
++        git
++    }
++}
++
++fn paths_on(dir: &TestDir, git: ScriptedGit) -> Paths {
++    std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
++    find_paths(dir.path(), &scripted(&Arc::new(git))).unwrap()
++}
++
++fn read(dir: &TestDir, path: &str) -> String {
++    std::fs::read_to_string(dir.path().join(path)).unwrap_or_default()
++}
++
++#[test]
++fn outside_git_there_is_no_hook_to_install() {
++    let dir = TestDir::new();
++    let paths = find_paths(dir.path(), &outside_git()).unwrap();
++    assert_eq!(rewrite_hook(&paths), None);
++    assert_eq!(install_rewrite_hook(&paths).unwrap(), None);
++}
++
++/// In the clone's own hooks folder: atm's hook, running this atm, executable; once there, it is current and left
++#[test]
++fn the_hook_goes_in_the_clone_s_hooks_folder_once() {
++    let dir = TestDir::new();
++    let paths = paths_on(&dir, git_with_hooks(".git/hooks", false));
++    let found = install_rewrite_hook(&paths).unwrap().unwrap();
++    assert_eq!((found.state, found.committed), (HookState::Missing, false));
++    let text = read(&dir, ".git/hooks/post-rewrite");
++    assert_eq!(text, hook_text(false));
++    assert!(text.contains("vcs rewritten \"$1\""), "{text}");
++    assert!(!text.contains("command -v atm"), "this atm, by its path");
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::PermissionsExt;
++        let mode = std::fs::metadata(dir.path().join(".git/hooks/post-rewrite"))
++            .unwrap()
++            .permissions()
++            .mode();
++        assert_eq!(mode & 0o111, 0o111, "executable");
++    }
++    assert_eq!(rewrite_hook(&paths).unwrap().state, HookState::Current);
++    assert_eq!(
++        install_rewrite_hook(&paths).unwrap().unwrap().state,
++        HookState::Current
++    );
++}
++
++/// A committed hooks folder (core.hooksPath): the hook written there, running the atm on the PATH, for the project to
++/// commit; it doesn't stage it
++#[test]
++fn a_committed_hooks_folder_gets_a_hook_running_the_atm_on_the_path() {
++    let dir = TestDir::new();
++    let paths = paths_on(&dir, git_with_hooks(".githooks", true));
++    let found = install_rewrite_hook(&paths).unwrap().unwrap();
++    assert!(found.committed);
++    assert_eq!(found.folder, dir.path().join(".githooks"));
++    let text = read(&dir, ".githooks/post-rewrite");
++    assert_eq!(text, hook_text(true));
++    assert!(
++        text.contains("command -v atm >/dev/null 2>&1 || exit 0"),
++        "{text}"
++    );
++    assert!(text.contains("| atm vcs rewritten"), "{text}");
++}
++
++/// A hook there before atm's is kept, renamed, and atm's runs it first; a second install leaves both
++#[test]
++fn a_hook_there_already_is_kept_and_run_first() {
++    let dir = TestDir::new();
++    let paths = paths_on(&dir, git_with_hooks(".git/hooks", false));
++    std::fs::create_dir_all(dir.path().join(".git/hooks")).unwrap();
++    std::fs::write(
++        dir.path().join(".git/hooks").join(HOOK),
++        "#!/bin/sh\necho mine\n",
++    )
++    .unwrap();
++    assert_eq!(rewrite_hook(&paths).unwrap().state, HookState::Other);
++    install_rewrite_hook(&paths).unwrap();
++    assert_eq!(
++        read(&dir, &format!(".git/hooks/{PREVIOUS_HOOK}")),
++        "#!/bin/sh\necho mine\n"
++    );
++    let text = read(&dir, ".git/hooks/post-rewrite");
++    assert!(
++        text.contains(&format!("\"$hooks/{PREVIOUS_HOOK}\" \"$@\"")),
++        "{text}"
++    );
++    install_rewrite_hook(&paths).unwrap();
++    assert_eq!(
++        read(&dir, &format!(".git/hooks/{PREVIOUS_HOOK}")),
++        "#!/bin/sh\necho mine\n",
++        "kept once"
++    );
++}
++
++/// Another hook, with one kept already (atm's was replaced since): atm touches neither
++#[test]
++fn another_hook_with_one_kept_already_is_left_alone() {
++    let dir = TestDir::new();
++    let paths = paths_on(&dir, git_with_hooks(".git/hooks", false));
++    let hooks = dir.path().join(".git/hooks");
++    std::fs::create_dir_all(&hooks).unwrap();
++    std::fs::write(hooks.join(HOOK), "#!/bin/sh\necho theirs\n").unwrap();
++    std::fs::write(hooks.join(PREVIOUS_HOOK), "#!/bin/sh\necho mine\n").unwrap();
++    assert_eq!(
++        install_rewrite_hook(&paths).unwrap().unwrap().state,
++        HookState::OtherWithPrevious
++    );
++    assert_eq!(
++        read(&dir, ".git/hooks/post-rewrite"),
++        "#!/bin/sh\necho theirs\n"
++    );
++    assert_eq!(
++        read(&dir, &format!(".git/hooks/{PREVIOUS_HOOK}")),
++        "#!/bin/sh\necho mine\n"
++    );
++}
++
++/// The doctor's warning for each state the hook can be in: none when current, what installs it otherwise
++#[test]
++fn the_doctor_warns_of_a_hook_that_isn_t_atm_s_current_one() {
++    let at = |state| super::RewriteHook {
++        folder: std::path::PathBuf::from("/shop/.git/hooks"),
++        committed: false,
++        state,
++    };
++    assert_eq!(super::rewrite_hook_warning(&at(HookState::Current)), None);
++    for (state, why) in [
++        (HookState::Missing, "isn't installed"),
++        (HookState::Outdated, "was written by another atm"),
++        (HookState::Other, "is another hook"),
++    ] {
++        let warning = super::rewrite_hook_warning(&at(state)).unwrap();
++        assert!(warning.contains(why), "{warning}");
++        assert!(
++            warning.ends_with("review comments won't follow amends and rebases; `atm vcs hooks install rewrite` installs it"),
++            "{warning}"
++        );
++    }
++    let blocked = super::rewrite_hook_warning(&at(HookState::OtherWithPrevious)).unwrap();
++    assert!(
++        blocked.ends_with(&format!(
++            "once {PREVIOUS_HOOK} is gone, `atm vcs hooks install rewrite` installs it"
++        )),
++        "{blocked}"
++    );
++}
++
++/// atm's hook as another atm wrote it: rewritten as this one writes it
++#[test]
++fn an_outdated_atm_hook_is_rewritten() {
++    let dir = TestDir::new();
++    let paths = paths_on(&dir, git_with_hooks(".git/hooks", false));
++    let hooks = dir.path().join(".git/hooks");
++    std::fs::create_dir_all(&hooks).unwrap();
++    let older = hook_text(false).replace("vcs rewritten", "vcs rewritten --old");
++    std::fs::write(hooks.join(HOOK), older).unwrap();
++    assert_eq!(rewrite_hook(&paths).unwrap().state, HookState::Outdated);
++    install_rewrite_hook(&paths).unwrap();
++    assert_eq!(read(&dir, ".git/hooks/post-rewrite"), hook_text(false));
++    assert!(!hooks.join(PREVIOUS_HOOK).exists(), "atm's own is not kept");
++}
+diff --git a/crates/atm-db/src/jsongit/maintenance.rs b/crates/atm-db/src/jsongit/maintenance.rs
+index f14c624d..4d9b6662 100644
+--- a/crates/atm-db/src/jsongit/maintenance.rs
++++ b/crates/atm-db/src/jsongit/maintenance.rs
+@@ -8,6 +8,7 @@ use std::sync::Arc;
+ use atm_common::{Clock, PathText, Processes, Result};
+ use serde::Serialize;
+ 
++use super::hooks::RewriteHook;
+ use super::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+ use super::setup::MergeDriverSetup;
+ use crate::WorkspaceStore;
+@@ -32,7 +33,7 @@ impl std::fmt::Debug for StoreMaintenance {
+ }
+ 
+ /// What `atm db init` set up in the store's working copy (or, planned, would set up). `--json` prints it as it is.
+-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct StoreSetup {
+     /// Whether the project is in a git repository.
+     pub git: bool,
+@@ -42,15 +43,23 @@ pub struct StoreSetup {
+     pub gitattributes_added: bool,
+     /// Where the task folder's README stood before (written unless current, ATM-972); none without task data.
+     pub readme: Option<ReadmeState>,
++    /// The rewrite hook (ADR-018 §4.6) as init found it (installed unless current, or another hook already kept);
++    /// none outside git.
++    pub rewrite_hook: Option<RewriteHook>,
+ }
+ 
+ impl StoreSetup {
+-    fn of(setup: MergeDriverSetup, readme: Option<ReadmeState>) -> Self {
++    fn of(
++        setup: MergeDriverSetup,
++        readme: Option<ReadmeState>,
++        rewrite_hook: Option<RewriteHook>,
++    ) -> Self {
+         Self {
+             git: setup.git,
+             driver_registered: setup.register,
+             gitattributes_added: setup.add_gitattributes,
+             readme,
++            rewrite_hook,
+         }
+     }
+ }
+@@ -192,7 +201,24 @@ impl StoreMaintenance {
+         } else {
+             None
+         };
+-        Ok(StoreSetup::of(driver, readme))
++        let hook = super::hooks::install_rewrite_hook(&paths)?;
++        Ok(StoreSetup::of(driver, readme, hook))
++    }
++
++    /// `atm vcs hooks install rewrite`: the rewrite hook alone, installed again. What it found; none outside git.
++    ///
++    /// # Errors
++    /// The task folder's checks, a hook that can't be written.
++    pub fn install_rewrite_hook(&self) -> Result<Option<RewriteHook>> {
++        super::hooks::install_rewrite_hook(&self.paths()?)
++    }
++
++    /// The rewrite hook as it is now (`atm doctor`); none outside git.
++    ///
++    /// # Errors
++    /// The task folder's checks.
++    pub fn rewrite_hook(&self) -> Result<Option<RewriteHook>> {
++        Ok(super::hooks::rewrite_hook(&self.paths()?))
+     }
+ 
+     /// What [`StoreMaintenance::set_up`] would do now, changing nothing (`atm db init --dry-run`).
+@@ -208,6 +234,7 @@ impl StoreMaintenance {
+         Ok(StoreSetup::of(
+             super::setup::merge_driver_setup(&paths),
+             readme,
++            super::hooks::rewrite_hook(&paths),
+         ))
+     }
+ 
+diff --git a/crates/atm-db/src/jsongit/maintenance/tests.rs b/crates/atm-db/src/jsongit/maintenance/tests.rs
+index c5701929..de5be4ab 100644
+--- a/crates/atm-db/src/jsongit/maintenance/tests.rs
++++ b/crates/atm-db/src/jsongit/maintenance/tests.rs
+@@ -105,6 +105,7 @@ fn outside_git_the_setup_adds_no_merge_driver_and_plans_none() {
+         driver_registered: false,
+         gitattributes_added: false,
+         readme: None,
++        rewrite_hook: None,
+     };
+     assert_eq!(project(&dir).set_up_plan().unwrap(), none);
+     assert_eq!(project(&dir).set_up().unwrap(), none);
+diff --git a/crates/atm-db/src/lib.rs b/crates/atm-db/src/lib.rs
+index 831a1e84..9a89318e 100644
+--- a/crates/atm-db/src/lib.rs
++++ b/crates/atm-db/src/lib.rs
+@@ -29,6 +29,7 @@ pub use customization_store::{
+ pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
+ pub use interface::{Store, StoredSize};
+ pub use jsongit::JsonGitStore;
++pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};
+ pub use jsongit::maintenance::{
+     KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
+     TaskPaths, merge_store_file,
+diff --git a/crates/atm-lib/src/check.rs b/crates/atm-lib/src/check.rs
+index a91e007a..0b85abd0 100644
+--- a/crates/atm-lib/src/check.rs
++++ b/crates/atm-lib/src/check.rs
+@@ -238,6 +238,12 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+     warnings.extend(crate::config::config_file_warnings(
+         project.environment().as_ref(),
+     ));
++    // The rewrite hook review comments follow amends and rebases by (ADR-018 §4.6), in git
++    if let Some(maintenance) = project.store_maintenance()
++        && let Ok(Some(hook)) = maintenance.rewrite_hook()
++    {
++        warnings.extend(atm_db::rewrite_hook_warning(&hook));
++    }
+     match project.store().inbox(false) {
+         Ok(inbox) => {
+             required::check_inbox(&inbox, &mut found);
+diff --git a/crates/atm-lib/src/maintenance.rs b/crates/atm-lib/src/maintenance.rs
+index d18159fb..d16c2d69 100644
+--- a/crates/atm-lib/src/maintenance.rs
++++ b/crates/atm-lib/src/maintenance.rs
+@@ -6,8 +6,8 @@ use std::path::Path;
+ 
+ pub use atm_db::readme::ReadmeState;
+ pub use atm_db::{
+-    KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
+-    TaskPaths,
++    HookState, KeysMigration, LegacyTaskFile, Migration, RenumberedTask, RewriteHook,
++    StoreMaintenance, StoreSetup, TaskPaths,
+ };
+ use atm_fs::git::Git;
+ 
+diff --git a/crates/atm-lib/src/review_pages.rs b/crates/atm-lib/src/review_pages.rs
+index a2493d20..4b6f8110 100644
+--- a/crates/atm-lib/src/review_pages.rs
++++ b/crates/atm-lib/src/review_pages.rs
+@@ -30,6 +30,7 @@ mod view;
+ mod waiting;
+ 
+ pub use list::*;
++pub(crate) use ownership::commit_owners;
+ pub use ownership::{ReviewLines, review_lines};
+ pub use page::*;
+ pub use patches::*;
+diff --git a/crates/atm-lib/src/review_pages/ownership.rs b/crates/atm-lib/src/review_pages/ownership.rs
+index 5faa25b3..799436b4 100644
+--- a/crates/atm-lib/src/review_pages/ownership.rs
++++ b/crates/atm-lib/src/review_pages/ownership.rs
+@@ -73,8 +73,30 @@ fn key_of(task: &atm_common::Task) -> Option<TaskKey> {
+         .or_else(|| TaskKey::parse(task.id()?.as_str()).ok())
+ }
+ 
++/// The commit each of the project's tasks, archived ones too, recorded as its own, moved through the history rewrites
++/// recorded (ADR-018 §4.6): a rebased commit's task is its new commit's too, through a rewrite of a rewrite as well.
++pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
++    let mut owners = recorded_owners(project);
++    let rewrites = project
++        .review_store()
++        .lock()
++        .map(|store| store.rewrites().unwrap_or_default())
++        .unwrap_or_default();
++    // Applied until nothing moves: a rewrite of a commit another one made is applied once the first is, in any order
++    for _ in 0..=rewrites.len() {
++        let before = owners.clone();
++        for rewrite in &rewrites {
++            rewrite.apply_to_owners(&mut owners);
++        }
++        if owners == before {
++            break;
++        }
++    }
++    owners
++}
++
+ /// The commit each of the project's tasks, archived ones too, recorded as its own.
+-fn commit_owners(project: &Project) -> CommitOwners {
++fn recorded_owners(project: &Project) -> CommitOwners {
+     let store = project.store();
+     let mut owners = CommitOwners::default();
+     let tasks = store.list_tasks().unwrap_or_default();
+diff --git a/crates/atm-lib/src/review_pages/ownership/tests.rs b/crates/atm-lib/src/review_pages/ownership/tests.rs
+index 620c9724..00588523 100644
+--- a/crates/atm-lib/src/review_pages/ownership/tests.rs
++++ b/crates/atm-lib/src/review_pages/ownership/tests.rs
+@@ -162,6 +162,39 @@ fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
+     }
+ }
+ 
++/// ATM-1131: the recorded rewrites move the tasks' commits, a rewrite of a rewritten commit too, whichever is listed
++/// first; a commit no rewrite maps keeps its task, and one never recorded gets none
++#[test]
++fn the_commit_owners_follow_the_recorded_rewrites() {
++    use atm_review::code_review::{CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
++    let project = project();
++    let rewrite = |old: &str, new: &str| Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Rebase,
++        },
++        pairs: vec![CommitPair {
++            old: CommitId::new(id(old)),
++            new: Some(CommitId::new(id(new))),
++            line_moves: LineMoves::default(),
++        }],
++    };
++    {
++        let store = project.review_store();
++        let mut store = store.lock().unwrap();
++        // c3 rebased as y, then y amended as z; c2 (no task recorded it) rebased as w
++        store.record_rewrite(&rewrite("y", "z")).unwrap();
++        store.record_rewrite(&rewrite("c3", "y")).unwrap();
++        store.record_rewrite(&rewrite("c2", "w")).unwrap();
++    }
++    let owners = commit_owners(&project);
++    let task = |name: &str| owners.recorded(&CommitId::new(id(name))).cloned();
++    let atm_1 = Some(TaskKey::parse("ATM-1").unwrap());
++    assert_eq!(
++        [task("c3"), task("y"), task("z"), task("w")],
++        [atm_1.clone(), atm_1.clone(), atm_1, None]
++    );
++}
++
+ /// Since an earlier round: from that round's end; a commit round's whole change from the review's baseline
+ #[test]
+ fn a_view_since_a_round_or_of_commit_rounds_runs_between_their_commits() {
+diff --git a/crates/atm-lib/src/reviews.rs b/crates/atm-lib/src/reviews.rs
+index ceb82cfb..db393832 100644
+--- a/crates/atm-lib/src/reviews.rs
++++ b/crates/atm-lib/src/reviews.rs
+@@ -59,8 +59,12 @@ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
+ pub use linking::{task_handle, task_handles};
+ pub use live::*;
+ pub use naming::*;
+-pub use origins::{blame_origin, reanchor_live};
++pub use origins::{RewriteApplication, blame_origin, reanchor_live, record_rewrite};
++mod rewritten;
++pub use atm_review::RewriteRecording;
++pub use atm_review::code_review::HistoryEdit;
+ pub use repo::*;
++pub use rewritten::{HookRewrite, hook_pairs, record_hook_rewrite, rewrite_before_round};
+ 
+ #[cfg(test)]
+ pub(crate) mod test_support;
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index 4b70ffdc..f5bf8ace 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -121,6 +121,21 @@ fn round_added(
+         None => (round, None),
+     };
+     round.note = note;
++    // History rewritten since the round before (a rebase, an amend): recorded first, its chains moved to the new
++    // commits (ADR-018 §4.6, C10, ATM-1131). The project's history only: a submodule's round is in its own repository
++    if let (Some(vcs), Some(head), None) = (
++        project.vcs(),
++        round
++            .kind
++            .end_commit()
++            .and_then(|c| ObjectId::parse(c).ok()),
++        &round.submodule,
++    ) {
++        let owners = crate::review_pages::commit_owners(project);
++        if let Some(rewrite) = super::rewrite_before_round(&before, &head, &*vcs, &owners)? {
++            super::record_rewrite(&mut reviews, &rewrite)?;
++        }
++    }
+     let number = Reviews::new(&mut reviews)
+         .add_round(reference, round)?
+         .round
+diff --git a/crates/atm-lib/src/reviews/origins.rs b/crates/atm-lib/src/reviews/origins.rs
+index 4c10a1e3..3c9b4053 100644
+--- a/crates/atm-lib/src/reviews/origins.rs
++++ b/crates/atm-lib/src/reviews/origins.rs
+@@ -97,6 +97,57 @@ pub fn reanchor_live(
+     Ok(anchored)
+ }
+ 
++/// What recording a rewrite did: recorded it or found it recorded, and how many chains it moved.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
++pub struct RewriteApplication {
++    pub recording: atm_review::RewriteRecording,
++    pub moved: usize,
++}
++
++/// Record history rewrite `rewrite` beside the reviews and apply it (ADR-018 §4.6): each chain whose blame origin is on
++/// an old commit it maps, on a line it didn't change, is anchored to that line in the new commit. One recorded already
++/// (by the hook, or another clone) stands, and nothing moves again.
++///
++/// # Errors
++/// The reviews can't be read or written.
++pub fn record_rewrite(
++    store: &mut dyn super::ReviewStore,
++    rewrite: &code_review::Rewrite,
++) -> Result<RewriteApplication> {
++    let recording = store.record_rewrite(rewrite)?;
++    if recording == atm_review::RewriteRecording::AlreadyRecorded {
++        return Ok(RewriteApplication {
++            recording,
++            moved: 0,
++        });
++    }
++    let mut moved = 0;
++    for review in store.reviews()? {
++        for chain in &review.chains {
++            let Some(origin) = &chain.anchor.origin else {
++                continue;
++            };
++            let at = atm_vcs::LineOrigin {
++                commit: origin.commit.clone(),
++                path: origin.path.clone(),
++                line: LineNumber(origin.line.get()),
++            };
++            if let Some(to) = rewrite.moved(&at)
++                && let Some(line) = NonZeroU32::new(to.line.0)
++            {
++                let origin = BlameOrigin {
++                    commit: to.commit,
++                    path: to.path,
++                    line,
++                };
++                store.set_origin(&review.header.id, &chain.id, origin)?;
++                moved += 1;
++            }
++        }
++    }
++    Ok(RewriteApplication { recording, moved })
++}
++
+ /// The origin `commit` gives a comment on the working copy's lines (`anchor`, with none yet, on the new side of a
+ /// working round): the line of its file that `commit` put in and that holds its quote's first line, nearest to its
+ /// first line; none for any other anchor, or when the commit took no such line in.
+diff --git a/crates/atm-lib/src/reviews/origins/tests.rs b/crates/atm-lib/src/reviews/origins/tests.rs
+index 771f6f40..9a6ec068 100644
+--- a/crates/atm-lib/src/reviews/origins/tests.rs
++++ b/crates/atm-lib/src/reviews/origins/tests.rs
+@@ -451,3 +451,96 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
+     // Anchored once: a later commit leaves it
+     assert_eq!(reanchor_live(&mut store, &id("c2"), &*vcs).unwrap(), 0);
+ }
++
++/// ATM-1131: a rewrite recorded moves each chain on a commit it maps to that line in the new commit; a chain on a
++/// commit it maps to nothing, or on one it didn't rewrite, keeps its origin (`Lost`, or as it was); recorded again,
++/// nothing moves twice
++#[test]
++fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
++    use atm_review::ReviewStore;
++    use atm_review::code_review::{
++        CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource,
++    };
++    use atm_review::store::{NewReview, NewRound};
++    let mut store = crate::ReviewMemoryStore::default();
++    let by = Actor::named("Hakan");
++    let reviewed = store
++        .create_review(NewReview {
++            title: "t".into(),
++            summary: String::new(),
++            tasks: Vec::new(),
++            author: Some(by.clone()),
++            reviewers: Vec::new(),
++            baseline: Some(id("base")),
++            status: Status::Waiting,
++            first: NewRound {
++                kind: RoundKind::Commit {
++                    commit: sha("c1"),
++                    version: NonZeroU32::MIN,
++                },
++                submodule: None,
++                files: Vec::new(),
++                patch: atm_common::review::Patch(String::new()),
++                by: by.clone(),
++                note: None,
++            },
++        })
++        .unwrap()
++        .id;
++    let on = |commit: &str, line: u32| Anchor {
++        origin: Some(BlameOrigin {
++            commit: id(commit),
++            path: ProjectPath::parse("a.md").unwrap(),
++            line: NonZeroU32::new(line).unwrap(),
++        }),
++        ..anchor(1, Side::New, Some("a.md"), Some((line, line)))
++    };
++    for (anchor, body) in [
++        (on("c1", 2), "Moved"),
++        (on("base", 1), "Kept"),
++        (anchor(1, Side::New, None, None), "On the review"),
++    ] {
++        store.add_comment(&reviewed, anchor, body, &by).unwrap();
++    }
++    // c1 rebased as c2, base dropped
++    let rewrite = Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Rebase,
++        },
++        pairs: vec![
++            CommitPair {
++                old: CommitId::new(id("c1")),
++                new: Some(CommitId::new(id("c2"))),
++                line_moves: LineMoves::default(),
++            },
++            CommitPair {
++                old: CommitId::new(id("base")),
++                new: None,
++                line_moves: LineMoves::default(),
++            },
++        ],
++    };
++    assert_eq!(
++        record_rewrite(&mut store, &rewrite).unwrap(),
++        RewriteApplication {
++            recording: atm_review::RewriteRecording::Recorded,
++            moved: 1
++        }
++    );
++    let origins = || -> Vec<String> {
++        store.reviews().unwrap()[0]
++            .chains
++            .iter()
++            .map(|c| row(c.anchor.origin.clone()))
++            .collect()
++    };
++    assert_eq!(origins(), ["c2:a.md:2", "base:a.md:1", "-"]);
++    assert_eq!(store.rewrites().unwrap(), std::slice::from_ref(&rewrite));
++    assert_eq!(
++        record_rewrite(&mut store, &rewrite).unwrap(),
++        RewriteApplication {
++            recording: atm_review::RewriteRecording::AlreadyRecorded,
++            moved: 0
++        }
++    );
++}
+diff --git a/crates/atm-lib/src/reviews/rewritten.rs b/crates/atm-lib/src/reviews/rewritten.rs
+new file mode 100644
+index 00000000..e7f758da
+--- /dev/null
++++ b/crates/atm-lib/src/reviews/rewritten.rs
+@@ -0,0 +1,114 @@
++//! A rewrite found as a round is added (ADR-018 §4.6, C10, ATM-1131): the round before ended at a commit that is no
++//! longer an ancestor of the new round's, so history was rewritten between them (a rebase, an amend, a squash). The
++//! old commits are paired with the new ones by [`code_review::rewrite_map`], from the review's baseline, the commit
++//! both still share, so the chains on the old commits move to the new ones before the round is kept.
++
++use atm_common::{ObjectId, Result};
++use atm_review::code_review::{self, CommitId, CommitOwners, CommitSpan, Rewrite};
++use atm_vcs::VersionControl;
++
++use super::Review;
++
++/// The rewrite between `review`'s last round and a new round ending at `new_head` in the project's repository (`vcs`),
++/// when there is one: none when either round ends at no commit, the last round's commits are a submodule's (its own
++/// history, not the project's), the review has no baseline, the last round's commit is an ancestor of the new one (no
++/// rewrite: the branch went on), or it is the same commit.
++///
++/// # Errors
++/// Version control's, when it can't say whether one commit is the other's ancestor or can't pair the two ranges.
++pub fn rewrite_before_round(
++    review: &Review,
++    new_head: &ObjectId,
++    vcs: &dyn VersionControl,
++    owners: &CommitOwners,
++) -> Result<Option<Rewrite>> {
++    let last = review.rounds.iter().max_by_key(|r| r.number);
++    let Some(old_head) = last
++        .filter(|r| r.submodule.is_none())
++        .and_then(|r| r.kind.end_commit())
++        .and_then(|c| ObjectId::parse(c).ok())
++    else {
++        return Ok(None);
++    };
++    let Some(baseline) = review.header.baseline.clone() else {
++        return Ok(None);
++    };
++    let (old_head, new_head) = (CommitId::new(old_head), CommitId::new(new_head.clone()));
++    if old_head == new_head || vcs.is_ancestor(&old_head.rev(), &new_head.rev())? {
++        return Ok(None);
++    }
++    let baseline = CommitId::new(baseline);
++    let old = CommitSpan {
++        base: baseline.clone(),
++        head: old_head,
++    };
++    let new = CommitSpan {
++        base: baseline,
++        head: new_head,
++    };
++    code_review::rewrite_map(&old, &new, vcs, owners).map(Some)
++}
++
++/// What `atm vcs rewritten` recorded: the rewrite's name, its pairs, and what recording it did.
++#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
++pub struct HookRewrite {
++    pub rewrite: code_review::RewriteId,
++    pub pairs: usize,
++    #[serde(flatten)]
++    pub applied: super::RewriteApplication,
++}
++
++/// The pairs the VCS's rewrite hook reports on its input (git's `post-rewrite`: a line per rewritten commit,
++/// `<old> <new>`, then anything git adds after a space, left out); blank lines skipped.
++///
++/// # Errors
++/// A line that isn't two full commit IDs, refused whole: a hook's input atm can't read is never half recorded.
++pub fn hook_pairs(input: &str) -> Result<Vec<code_review::RewrittenCommit>> {
++    input
++        .lines()
++        .map(str::trim)
++        .filter(|line| !line.is_empty())
++        .map(|line| {
++            let mut ids = line.split_whitespace().map(ObjectId::parse);
++            match (ids.next(), ids.next()) {
++                (Some(Ok(old)), Some(Ok(new))) => Ok(code_review::RewrittenCommit {
++                    old: CommitId::new(old),
++                    new: CommitId::new(new),
++                }),
++                _ => Err(atm_common::Error::Invalid(format!(
++                    "the rewrite hook's line isn't two full commit IDs: {}",
++                    atm_common::quote::quoted(line)
++                ))),
++            }
++        })
++        .collect()
++}
++
++/// Record the rewrite the VCS's hook reported (`edit`, its pairs on `input`) beside the project's reviews and apply it
++/// (ADR-018 §4.6): the chains on its old commits move to the new ones. None when the hook named no commit.
++///
++/// # Errors
++/// The input isn't the hook's ([`hook_pairs`]), the project has no version control, or the reviews can't be written.
++pub fn record_hook_rewrite(
++    project: &crate::project::Project,
++    edit: code_review::HistoryEdit,
++    input: &str,
++) -> Result<Option<HookRewrite>> {
++    let pairs = hook_pairs(input)?;
++    if pairs.is_empty() {
++        return Ok(None);
++    }
++    let vcs = project.vcs().ok_or_else(|| {
++        atm_common::Error::Invalid("this project has no version control to rewrite".into())
++    })?;
++    let rewrite = Rewrite::from_hook(edit, &pairs, &*vcs)?;
++    let applied = super::record_rewrite(&mut *super::store(project)?, &rewrite)?;
++    Ok(Some(HookRewrite {
++        rewrite: rewrite.id(),
++        pairs: rewrite.pairs.len(),
++        applied,
++    }))
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/reviews/rewritten/tests.rs b/crates/atm-lib/src/reviews/rewritten/tests.rs
+new file mode 100644
+index 00000000..efc8e46c
+--- /dev/null
++++ b/crates/atm-lib/src/reviews/rewritten/tests.rs
+@@ -0,0 +1,247 @@
++//! ATM-1131: a rewrite found as a round is added, on atm-vcs's fake repository. `base` adds a.md (1 2 3); the old
++//! branch has `o1` (ATM-1: line 2 is `two`); `n1` is the same change rebased onto `m` (a line put on top), and `o2`
++//! goes on from `o1` (no rewrite).
++
++use std::num::NonZeroU32;
++
++use atm_common::review::{ReviewHeader, ReviewId, ReviewRef, Status};
++use atm_common::{Actor, Instant};
++use atm_vcs::fake::{FakeRepository, id};
++
++use super::*;
++use crate::reviews::{Round, RoundKind};
++
++fn history() -> FakeRepository {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n3\n"))]);
++    repo.commit_on_head("o1", "feat(ATM-1): two", &[("a.md", Some(b"1\ntwo\n3\n"))]);
++    repo.commit_on_head(
++        "o2",
++        "feat(ATM-1): three",
++        &[("a.md", Some(b"1\ntwo\nthree\n"))],
++    );
++    repo.head = Some(id("base"));
++    repo.commit_on_head("m", "top", &[("a.md", Some(b"0\n1\n2\n3\n"))]);
++    repo.commit_on_head(
++        "n1",
++        "feat(ATM-1): two",
++        &[("a.md", Some(b"0\n1\ntwo\n3\n"))],
++    );
++    repo
++}
++
++fn round(number: u32, kind: RoundKind) -> Round {
++    Round {
++        number,
++        kind,
++        submodule: None,
++        files: Vec::new(),
++        by: Actor::named("claude:1234abcd"),
++        at: Instant::parse("2026-12-20T10:00:00Z").unwrap(),
++        note: None,
++    }
++}
++
++fn commit_round(number: u32, name: &str) -> Round {
++    round(
++        number,
++        RoundKind::Commit {
++            commit: id(name).to_string(),
++            version: NonZeroU32::MIN,
++        },
++    )
++}
++
++fn review(baseline: Option<&str>, rounds: Vec<Round>) -> Review {
++    let at = Instant::parse("2026-12-20T10:00:00Z").unwrap();
++    Review {
++        header: ReviewHeader {
++            id: ReviewId("r".into()),
++            reference: ReviewRef("CR-1".into()),
++            number: 1,
++            title: "t".into(),
++            status: Status::Waiting,
++            tasks: Vec::new(),
++            author: None,
++            reviewers: Vec::new(),
++            baseline: baseline.map(id),
++            created: at,
++            updated: at,
++        },
++        summary: String::new(),
++        chains: Vec::new(),
++        rounds,
++    }
++}
++
++#[test]
++fn a_round_after_a_rebase_finds_the_rewrite_from_the_baseline() {
++    let vcs = history().handle();
++    let found = rewrite_before_round(
++        &review(Some("base"), vec![commit_round(1, "o1")]),
++        &id("n1"),
++        &*vcs,
++        &CommitOwners::default(),
++    )
++    .unwrap()
++    .unwrap();
++    let pairs: Vec<(ObjectId, Option<ObjectId>)> = found
++        .pairs
++        .iter()
++        .map(|p| {
++            (
++                p.old.object().clone(),
++                p.new.as_ref().map(|n| n.object().clone()),
++            )
++        })
++        .collect();
++    assert_eq!(pairs, [(id("o1"), Some(id("n1")))]);
++    // The old commit's line 2 is the new one's line 3
++    let moved = found
++        .moved(&atm_vcs::LineOrigin {
++            commit: id("o1"),
++            path: atm_common::ProjectPath::parse("a.md").unwrap(),
++            line: atm_vcs::LineNumber(2),
++        })
++        .unwrap();
++    assert_eq!((moved.commit, moved.line.0), (id("n1"), 3));
++}
++
++#[test]
++fn no_rewrite_where_history_went_on_or_nothing_says_where_it_starts() {
++    let vcs = history().handle();
++    let owners = CommitOwners::default();
++    let none = |review: Review, head: &str| {
++        rewrite_before_round(&review, &id(head), &*vcs, &owners)
++            .unwrap()
++            .is_none()
++    };
++    // The branch went on from the last round, or stayed at it
++    assert!(none(
++        review(Some("base"), vec![commit_round(1, "o1")]),
++        "o2"
++    ));
++    assert!(none(
++        review(Some("base"), vec![commit_round(1, "o1")]),
++        "o1"
++    ));
++    // No baseline to pair from
++    assert!(none(review(None, vec![commit_round(1, "o1")]), "n1"));
++    // The last round ends at no commit (the working copy), or there is none
++    assert!(none(
++        review(
++            Some("base"),
++            vec![round(
++                1,
++                RoundKind::Working {
++                    base: id("base").to_string()
++                }
++            )]
++        ),
++        "n1"
++    ));
++    assert!(none(review(Some("base"), Vec::new()), "n1"));
++    // The last round's commits are a submodule's: its own history, never asked of the project's repository
++    let mut in_submodule = commit_round(1, "o1");
++    in_submodule.submodule = Some("lib".into());
++    assert!(none(review(Some("base"), vec![in_submodule]), "n1"));
++    // The last round is the newest by number, whatever the order kept
++    assert!(none(
++        review(
++            Some("base"),
++            vec![commit_round(2, "o2"), commit_round(1, "n1")]
++        ),
++        "o2"
++    ));
++}
++
++#[test]
++fn the_hook_s_lines_are_two_full_ids_each_and_anything_after_is_left_out() {
++    let (o1, n1) = (id("o1"), id("n1"));
++    let pairs = hook_pairs(&format!("{o1} {n1}\n\n  {o1} {n1} extra git info  \n")).unwrap();
++    assert_eq!(pairs.len(), 2);
++    assert_eq!((pairs[0].old.object(), pairs[0].new.object()), (&o1, &n1));
++    assert_eq!(hook_pairs("").unwrap(), Vec::new());
++    // A line atm can't read refuses the whole input: one ID, a short ID, a name
++    for line in [
++        format!("{o1}"),
++        format!("{o1} abc123"),
++        format!("HEAD {n1}"),
++    ] {
++        let refused = hook_pairs(&format!("{o1} {n1}\n{line}\n")).unwrap_err();
++        assert!(
++            refused.to_string().contains("two full commit IDs"),
++            "{refused}"
++        );
++    }
++}
++
++#[test]
++fn the_hook_s_rewrite_is_recorded_once_and_moves_the_chains() {
++    use atm_review::ReviewStore;
++    use atm_review::code_review::HistoryEdit;
++    let project = crate::reviews::test_support::project_on(
++        &serde_json::json!([]),
++        "Hakan",
++        history().handle(),
++    );
++    let input = format!("{} {}\n", id("o1"), id("n1"));
++    let first = record_hook_rewrite(&project, HistoryEdit::Rebase, &input)
++        .unwrap()
++        .unwrap();
++    assert_eq!(
++        (first.pairs, first.applied.recording),
++        (1, atm_review::RewriteRecording::Recorded)
++    );
++    assert_eq!(first.rewrite.as_str(), format!("{}-{}", id("o1"), id("n1")));
++    assert_eq!(
++        crate::reviews::store(&project)
++            .unwrap()
++            .rewrites()
++            .unwrap()
++            .len(),
++        1
++    );
++    let again = record_hook_rewrite(&project, HistoryEdit::Rebase, &input)
++        .unwrap()
++        .unwrap();
++    assert_eq!(
++        again.applied.recording,
++        atm_review::RewriteRecording::AlreadyRecorded
++    );
++    // Nothing on the input: nothing recorded
++    assert_eq!(
++        record_hook_rewrite(&project, HistoryEdit::Amend, "\n").unwrap(),
++        None
++    );
++}
++
++#[test]
++fn a_project_without_version_control_has_nothing_to_rewrite() {
++    let project = crate::reviews::test_support::project(&serde_json::json!([]), "Hakan");
++    let input = format!("{} {}\n", id("o1"), id("n1"));
++    let refused = record_hook_rewrite(
++        &project,
++        atm_review::code_review::HistoryEdit::Amend,
++        &input,
++    )
++    .unwrap_err();
++    assert!(
++        refused.to_string().contains("no version control"),
++        "{refused}"
++    );
++}
++
++#[test]
++fn version_control_s_failure_is_the_round_s() {
++    let mut vcs = atm_vcs::MockVersionControl::new();
++    vcs.expect_is_ancestor()
++        .returning(|_, _| Err(atm_common::Error::failed("git failed")));
++    let found = rewrite_before_round(
++        &review(Some("base"), vec![commit_round(1, "o1")]),
++        &id("n1"),
++        &vcs,
++        &CommitOwners::default(),
++    );
++    assert!(found.is_err());
++}
+diff --git a/crates/atm-lib/src/settings/init.rs b/crates/atm-lib/src/settings/init.rs
+index e9e6ebfd..9e7ab4df 100644
+--- a/crates/atm-lib/src/settings/init.rs
++++ b/crates/atm-lib/src/settings/init.rs
+@@ -148,6 +148,8 @@ pub struct ProjectSetup {
+     pub gitattributes_added: bool,
+     /// Where the task folder's README stood before it was written (ATM-972); none without task data.
+     pub readme: Option<atm_db::readme::ReadmeState>,
++    /// The rewrite hook as it found it (installed unless current; ADR-018 §4.6); none outside git.
++    pub rewrite_hook: Option<crate::maintenance::RewriteHook>,
+ }
+ 
+ /// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
+@@ -279,6 +281,7 @@ pub fn set_up_project(
+         driver_registered: setup.driver_registered,
+         gitattributes_added: setup.gitattributes_added,
+         readme: setup.readme,
++        rewrite_hook: setup.rewrite_hook,
+     })
+ }
+ 
+diff --git a/crates/atm-review/src/code_review.rs b/crates/atm-review/src/code_review.rs
+index a22f7a20..c45eccbc 100644
+--- a/crates/atm-review/src/code_review.rs
++++ b/crates/atm-review/src/code_review.rs
+@@ -35,6 +35,11 @@ mod recipe;
+ pub use recipe::{DiffRecipe, RecipeKey, RecipeVersion};
+ mod submodules;
+ pub use submodules::{PointerChange, SubmodulePointer, SubmodulePointers, SubmoduleState};
++mod rewrite;
++pub use rewrite::{
++    CommitPair, CommitSpan, FileMoves, HistoryEdit, LineMoves, MovedHunk, Rewrite, RewriteId,
++    RewriteSource, RewrittenCommit, rewrite_map,
++};
+ 
+ /// A commit's full ID: what a round is, and where a review starts. A tree's or a blob's ID is an [`ObjectId`] too,
+ /// but never one of these.
+diff --git a/crates/atm-review/src/code_review/attribution.rs b/crates/atm-review/src/code_review/attribution.rs
+index 1800324c..17d0c02a 100644
+--- a/crates/atm-review/src/code_review/attribution.rs
++++ b/crates/atm-review/src/code_review/attribution.rs
+@@ -22,6 +22,12 @@ impl CommitOwners {
+         self.0.insert(commit, task);
+     }
+ 
++    /// The task `commit` was recorded as, if any (not its message's key).
++    #[must_use]
++    pub fn recorded(&self, commit: &CommitId) -> Option<&TaskKey> {
++        self.0.get(commit)
++    }
++
+     /// The task `commit` is `vcs`'s: the one recorded, else the key its message's subject names as its scope
+     /// (`feat(ATM-1071): …`, as every `atm vcs commit` writes); none when neither says.
+     #[must_use]
+diff --git a/crates/atm-review/src/code_review/rewrite.rs b/crates/atm-review/src/code_review/rewrite.rs
+new file mode 100644
+index 00000000..0f4dd75f
+--- /dev/null
++++ b/crates/atm-review/src/code_review/rewrite.rs
+@@ -0,0 +1,338 @@
++//! Rewritten history (ADR-018 §4.6, C10): which old commits a rebase, an amend or a squash made into which new ones,
++//! and how each old commit's lines moved into its new one. A [`Rewrite`] is recorded once and applied to the
++//! [`CommitOwners`] and to every line anchor on an old commit, so each review, and each later view, follows the same
++//! answer. A layer with no I/O: it reads version control only through the [`VersionControl`] it is given.
++//!
++//! A line no pair maps (its commit dropped, or the line changed by the rewrite) keeps its old anchor: [`place`] then
++//! finds its commit off the branch and shows it `Lost`, with its snippet, never dropped.
++//!
++//! [`place`]: super::place
++
++use std::collections::BTreeMap;
++
++use atm_common::{Error, ProjectPath, Result, TaskKey};
++use atm_vcs::{
++    ChangeKind, CommitPairing, CommitRange, ContextLines, DiffOptions, FileChange, FileContent,
++    HunkSide, LineNumber, LineOrigin, VersionControl,
++};
++use serde::{Deserialize, Serialize};
++
++use super::{CommitId, CommitOwners};
++
++/// The commits after `base` up to `head`: one side of a rewrite atm found by comparing.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct CommitSpan {
++    pub base: CommitId,
++    pub head: CommitId,
++}
++
++impl CommitSpan {
++    fn range(&self) -> CommitRange {
++        CommitRange {
++            base: self.base.rev(),
++            head: self.head.rev(),
++        }
++    }
++}
++
++/// What rewrote history, as the VCS's rewrite hook says.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum HistoryEdit {
++    Amend,
++    Rebase,
++}
++
++/// Where a rewrite's pairs came from.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case", tag = "source")]
++pub enum RewriteSource {
++    /// The VCS said so as it rewrote (its rewrite hook): its own old → new pairs.
++    Hook { edit: HistoryEdit },
++    /// atm found it afterwards, a round's head off the branch: `old`'s commits paired with `new`'s by [`rewrite_map`].
++    Comparison { old: CommitSpan, new: CommitSpan },
++}
++
++/// An old commit and a new one, as the rewrite hook reports each commit it rewrote.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct RewrittenCommit {
++    pub old: CommitId,
++    pub new: CommitId,
++}
++
++/// One part of a file a rewrite changed between an old commit and its new one: its lines there and here.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct MovedHunk {
++    pub old: HunkSide,
++    pub new: HunkSide,
++}
++
++/// What became of a file of the old commit in the new one.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case", tag = "fate")]
++pub enum FileMoves {
++    /// Not in the new commit, or binary (no line of it to follow).
++    Gone,
++    /// At `to` in the new commit, changed by `hunks` (none: only renamed), in order.
++    Moved {
++        to: ProjectPath,
++        hunks: Vec<MovedHunk>,
++    },
++}
++
++/// How each line of an old commit's files is placed in its new commit: through the diff between the two. A file the
++/// diff doesn't list is the same in both, every line where it was.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(transparent)]
++pub struct LineMoves(BTreeMap<ProjectPath, FileMoves>);
++
++impl LineMoves {
++    /// The moves the diff from an old commit to its new one, with no context lines, says: each file it changed.
++    #[must_use]
++    pub fn between(changes: &[FileChange]) -> Self {
++        let mut moves = BTreeMap::new();
++        for change in changes {
++            let Some(old) = change.kind.path_before() else {
++                // Added by the rewrite: no line of the old commit is in it
++                continue;
++            };
++            let fate = match (&change.kind, &change.content) {
++                (ChangeKind::Deleted { .. }, _) | (_, FileContent::Binary(_)) => FileMoves::Gone,
++                (kind, FileContent::Text(hunks)) => FileMoves::Moved {
++                    to: kind.path_after().unwrap_or(old).clone(),
++                    hunks: hunks
++                        .iter()
++                        .map(|h| MovedHunk {
++                            old: h.old,
++                            new: h.new,
++                        })
++                        .collect(),
++                },
++            };
++            moves.insert(old.clone(), fate);
++        }
++        Self(moves)
++    }
++
++    /// Where line `line` of `path` in the old commit is in the new one: none when the rewrite changed or removed it.
++    #[must_use]
++    pub fn place(&self, path: &ProjectPath, line: LineNumber) -> Option<(ProjectPath, LineNumber)> {
++        let Some(fate) = self.0.get(path) else {
++            return Some((path.clone(), line));
++        };
++        let FileMoves::Moved { to, hunks } = fate else {
++            return None;
++        };
++        let mut shift = 0_i64;
++        for hunk in hunks {
++            let (start, removed) = (hunk.old.start.0, hunk.old.count.0);
++            let added = i64::from(hunk.new.count.0);
++            if removed == 0 {
++                // Lines put after `start`: those below it move down
++                if line.0 <= start {
++                    break;
++                }
++                shift += added;
++            } else {
++                if line.0 < start {
++                    break;
++                }
++                if line.0 < start + removed {
++                    return None;
++                }
++                shift += added - i64::from(removed);
++            }
++        }
++        let moved = u32::try_from(i64::from(line.0) + shift).ok()?;
++        Some((to.clone(), LineNumber(moved)))
++    }
++}
++
++/// An old commit, and what it became: one new commit (rebased, amended), the same new commit as other old ones
++/// (squashed into it), or none (dropped, or nothing matched it).
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct CommitPair {
++    pub old: CommitId,
++    pub new: Option<CommitId>,
++    /// How the old commit's lines moved into the new one: none for a commit that maps to nothing.
++    pub line_moves: LineMoves,
++}
++
++/// The name a rewrite is recorded by: its old head and new head, so recording it twice keeps one.
++#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
++#[serde(transparent)]
++pub struct RewriteId(String);
++
++impl RewriteId {
++    /// Its text: a file's name.
++    #[must_use]
++    pub fn as_str(&self) -> &str {
++        &self.0
++    }
++}
++
++/// One history rewrite (a rebase, an amend, a squash), as atm learned it.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct Rewrite {
++    #[serde(flatten)]
++    pub source: RewriteSource,
++    /// Each old commit, in the order the rewrite lists them.
++    pub pairs: Vec<CommitPair>,
++}
++
++impl Rewrite {
++    /// The rewrite the VCS's hook reported: its pairs as given (a squash shows as old commits with the same new one),
++    /// each with how its lines moved.
++    ///
++    /// # Errors
++    /// No pair (the hook rewrote nothing), or version control's, when it can't diff a pair's two commits.
++    pub fn from_hook(
++        edit: HistoryEdit,
++        rewritten: &[RewrittenCommit],
++        vcs: &dyn VersionControl,
++    ) -> Result<Self> {
++        if rewritten.is_empty() {
++            return Err(Error::Invalid(
++                "the rewrite hook named no commit it rewrote".to_owned(),
++            ));
++        }
++        let pairs = rewritten
++            .iter()
++            .map(|r| paired(r.old.clone(), r.new.clone(), vcs))
++            .collect::<Result<_>>()?;
++        Ok(Self {
++            source: RewriteSource::Hook { edit },
++            pairs,
++        })
++    }
++
++    /// The name it is recorded by: the old head and the new head (the hook's last pair's), `<old>-<new>`.
++    #[must_use]
++    pub fn id(&self) -> RewriteId {
++        let (old, new) = match &self.source {
++            RewriteSource::Comparison { old, new } => (old.head.to_string(), new.head.to_string()),
++            RewriteSource::Hook { .. } => {
++                let last = self.pairs.last();
++                let old = last.map(|p| p.old.to_string()).unwrap_or_default();
++                let new = last
++                    .and_then(|p| p.new.as_ref())
++                    .map(ToString::to_string)
++                    .unwrap_or_default();
++                (old, new)
++            }
++        };
++        RewriteId(format!("{old}-{new}"))
++    }
++
++    /// The owners moved through the pairs: each new commit is the task's its old commit was recorded as (an old
++    /// commit no task recorded leaves its new one to its message, C14). A new commit several old ones of different
++    /// tasks were squashed into keeps the first one's, as the pairs list them, or the task it was recorded as already.
++    pub fn apply_to_owners(&self, owners: &mut CommitOwners) {
++        for pair in &self.pairs {
++            if let (Some(new), Some(task)) = (&pair.new, owners.recorded(&pair.old).cloned())
++                && owners.recorded(new).is_none()
++            {
++                owners.record(new.clone(), task);
++            }
++        }
++    }
++
++    /// Where a line anchored on an old commit is in its new one: none when its commit wasn't rewritten here, maps to
++    /// nothing, or the rewrite changed the line. A line it gives none for keeps its anchor.
++    #[must_use]
++    pub fn moved(&self, anchor: &LineOrigin) -> Option<LineOrigin> {
++        let pair = self
++            .pairs
++            .iter()
++            .find(|p| *p.old.object() == anchor.commit)?;
++        let new = pair.new.as_ref()?;
++        let (path, line) = pair.line_moves.place(&anchor.path, anchor.line)?;
++        Some(LineOrigin {
++            commit: new.object().clone(),
++            path,
++            line,
++        })
++    }
++}
++
++/// A rewrite atm found afterwards (C10): `old`'s commits paired with `new`'s, from the strongest source available.
++/// First the range comparison, by patch identity, then by subject; then an old commit it left unpaired goes to the
++/// newest commit of `new` whose task is its own (a squash), by the record, else its message's key; what is left maps
++/// to nothing, its chains `Lost`.
++///
++/// # Errors
++/// Version control's, when it can't list or compare the ranges or diff a pair.
++pub fn rewrite_map(
++    old: &CommitSpan,
++    new: &CommitSpan,
++    vcs: &dyn VersionControl,
++    owners: &CommitOwners,
++) -> Result<Rewrite> {
++    let new_commits: Vec<CommitId> = vcs
++        .commits_between(&new.base.rev(), &new.head.rev())?
++        .into_iter()
++        .map(|(sha, _)| CommitId::new(sha))
++        .collect();
++    let mut pairs = Vec::new();
++    for pairing in vcs.compare_ranges(&old.range(), &new.range())? {
++        match pairing {
++            // In both ranges (below an amended commit, or already on the target): not rewritten
++            CommitPairing::Same { old, new } if old == new => {}
++            CommitPairing::Same { old, new } | CommitPairing::Changed { old, new } => {
++                pairs.push(paired(CommitId::new(old), CommitId::new(new), vcs)?);
++            }
++            CommitPairing::Dropped { old } => {
++                let old = CommitId::new(old);
++                let task = owners.task_of(&old, vcs);
++                let to = task.and_then(|task| newest_of(&task, &new_commits, vcs, owners));
++                pairs.push(match to {
++                    Some(to) => paired(old, to, vcs)?,
++                    None => CommitPair {
++                        old,
++                        new: None,
++                        line_moves: LineMoves::default(),
++                    },
++                });
++            }
++            CommitPairing::Added { .. } => {}
++        }
++    }
++    Ok(Rewrite {
++        source: RewriteSource::Comparison {
++            old: old.clone(),
++            new: new.clone(),
++        },
++        pairs,
++    })
++}
++
++/// The newest of `commits` (oldest first) that is `task`'s.
++fn newest_of(
++    task: &TaskKey,
++    commits: &[CommitId],
++    vcs: &dyn VersionControl,
++    owners: &CommitOwners,
++) -> Option<CommitId> {
++    commits
++        .iter()
++        .rev()
++        .find(|c| owners.task_of(c, vcs).as_ref() == Some(task))
++        .cloned()
++}
++
++/// `old` paired with `new`, with how its lines moved: the diff between them with no context, renames followed.
++fn paired(old: CommitId, new: CommitId, vcs: &dyn VersionControl) -> Result<CommitPair> {
++    let options = DiffOptions {
++        context: ContextLines(0),
++        ..DiffOptions::default()
++    };
++    let changes = vcs.file_changes(&old.rev(), &new.rev(), &options)?;
++    Ok(CommitPair {
++        old,
++        new: Some(new),
++        line_moves: LineMoves::between(&changes),
++    })
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-review/src/code_review/rewrite/tests.rs b/crates/atm-review/src/code_review/rewrite/tests.rs
+new file mode 100644
+index 00000000..763af12c
+--- /dev/null
++++ b/crates/atm-review/src/code_review/rewrite/tests.rs
+@@ -0,0 +1,749 @@
++//! ADR-018 §4.6, C10 and §11.1: a rewrite found by comparing two ranges or reported by the hook, and applied to the
++//! owners and the anchors, on the fake repository. A pair is written as a row, `o1>n1` (paired) or `o2>-` (nothing),
++//! and an anchor as `commit:path:line`.
++//!
++//! Every history starts at `base`, where a.md is the lines 1 to 5. The old branch has `o1` (ATM-1 makes line 2 `two`)
++//! and `o2` (ATM-2 makes line 4 `four`). Each case builds the new branch the rewrite left.
++
++use atm_common::{ObjectId, ProjectPath, TaskKey};
++use atm_vcs::fake::{FakeRepository, id};
++use atm_vcs::{
++    ChangeKind, CommitPairing, FileChange, FileContent, Hunk, HunkSide, LineCount, LineNumber,
++    LineOrigin, MockVersionControl, Similarity,
++};
++
++use super::*;
++
++fn commit(name: &str) -> CommitId {
++    CommitId::new(id(name))
++}
++
++fn path(p: &str) -> ProjectPath {
++    ProjectPath::parse(p).unwrap()
++}
++
++fn key(k: &str) -> TaskKey {
++    TaskKey::parse(k).unwrap()
++}
++
++fn origin(at: &str, file: &str, line: u32) -> LineOrigin {
++    LineOrigin {
++        commit: id(at),
++        path: path(file),
++        line: LineNumber(line),
++    }
++}
++
++const NAMES: &[&str] = &["base", "o1", "o2", "o3", "m1", "n1", "n2", "n3", "s", "x"];
++
++fn name(sha: &ObjectId) -> &'static str {
++    NAMES.iter().find(|name| id(name) == *sha).unwrap()
++}
++
++fn pair_rows(rewrite: &Rewrite) -> Vec<String> {
++    rewrite
++        .pairs
++        .iter()
++        .map(|p| {
++            let new = p.new.as_ref().map_or("-", |n| name(n.object()));
++            format!("{}>{new}", name(p.old.object()))
++        })
++        .collect()
++}
++
++fn anchor_row(anchor: &LineOrigin) -> String {
++    format!("{}:{}:{}", name(&anchor.commit), anchor.path, anchor.line.0)
++}
++
++/// A commit named `name` on `parent` with `message`, a.md as `a_md`: `HEAD` moves to it.
++fn on(repo: &mut FakeRepository, parent: &str, name: &str, message: &str, a_md: &str) {
++    repo.head = Some(id(parent));
++    repo.commit_on_head(name, message, &[("a.md", Some(a_md.as_bytes()))]);
++}
++
++/// `base`, and the old branch `o1`, `o2`.
++fn old_history() -> FakeRepository {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n3\n4\n5\n"))]);
++    on(
++        &mut repo,
++        "base",
++        "o1",
++        "feat(ATM-1): two",
++        "1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "o1",
++        "o2",
++        "feat(ATM-2): four",
++        "1\ntwo\n3\nfour\n5\n",
++    );
++    repo
++}
++
++fn span(base: &str, head: &str) -> CommitSpan {
++    CommitSpan {
++        base: commit(base),
++        head: commit(head),
++    }
++}
++
++/// The rewrite of `base..o2` into `base..head`, found by comparing.
++fn compared(repo: &FakeRepository, head: &str, owners: &CommitOwners) -> Rewrite {
++    let vcs = repo.handle();
++    rewrite_map(&span("base", "o2"), &span("base", head), &*vcs, owners).unwrap()
++}
++
++/// Where the anchors on o1's line 2 and o2's line 4 are once the rewrite is applied: moved, or kept as they were.
++fn anchors_after(rewrite: &Rewrite) -> Vec<String> {
++    [origin("o1", "a.md", 2), origin("o2", "a.md", 4)]
++        .iter()
++        .map(|a| anchor_row(&rewrite.moved(a).unwrap_or_else(|| a.clone())))
++        .collect()
++}
++
++/// Each case's new branch, built on the old history, and what the comparison pairs and where the anchors go.
++struct ComparisonCase {
++    name: &'static str,
++    build: fn(&mut FakeRepository) -> &'static str,
++    pairs: &'static [&'static str],
++    anchors: [&'static str; 2],
++}
++
++fn rebase_cases() -> [ComparisonCase; 4] {
++    [
++        ComparisonCase {
++            name: "a rebase onto a line put on top: matched by range comparison, every line one down",
++            build: |repo| {
++                on(repo, "base", "m1", "top", "0\n1\n2\n3\n4\n5\n");
++                on(repo, "m1", "n1", "feat(ATM-1): two", "0\n1\ntwo\n3\n4\n5\n");
++                on(
++                    repo,
++                    "n1",
++                    "n2",
++                    "feat(ATM-2): four",
++                    "0\n1\ntwo\n3\nfour\n5\n",
++                );
++                "n2"
++            },
++            pairs: &["o1>n1", "o2>n2"],
++            anchors: ["n1:a.md:3", "n2:a.md:5"],
++        },
++        ComparisonCase {
++            name: "an amend of the last commit, its line changed again: the line is lost, the other kept",
++            build: |repo| {
++                on(
++                    repo,
++                    "o1",
++                    "n2",
++                    "feat(ATM-2): four",
++                    "1\ntwo\n3\nFOUR\n5\n",
++                );
++                "n2"
++            },
++            pairs: &["o2>n2"],
++            anchors: ["o1:a.md:2", "o2:a.md:4"],
++        },
++        ComparisonCase {
++            name: "an amend that rewords it: matched by its patch, its line where it was",
++            build: |repo| {
++                on(
++                    repo,
++                    "o1",
++                    "n2",
++                    "feat(ATM-2): four, reworded",
++                    "1\ntwo\n3\nfour\n5\n",
++                );
++                "n2"
++            },
++            pairs: &["o2>n2"],
++            anchors: ["o1:a.md:2", "n2:a.md:4"],
++        },
++        ComparisonCase {
++            name: "a rebase that reorders: each matched by its patch",
++            build: |repo| {
++                on(
++                    repo,
++                    "base",
++                    "n2",
++                    "feat(ATM-2): four",
++                    "1\n2\n3\nfour\n5\n",
++                );
++                on(repo, "n2", "n1", "feat(ATM-1): two", "1\ntwo\n3\nfour\n5\n");
++                "n1"
++            },
++            // Listed in the new range's order
++            pairs: &["o2>n2", "o1>n1"],
++            anchors: ["n1:a.md:2", "n2:a.md:4"],
++        },
++    ]
++}
++
++fn squash_and_drop_cases() -> [ComparisonCase; 3] {
++    [
++        ComparisonCase {
++            name: "both squashed into one commit under ATM-1's subject: o1 by it, ATM-2's o2 to nothing",
++            build: |repo| {
++                on(
++                    repo,
++                    "base",
++                    "s",
++                    "feat(ATM-1): two",
++                    "1\ntwo\n3\nfour\nfive\n",
++                );
++                "s"
++            },
++            pairs: &["o1>s", "o2>-"],
++            anchors: ["s:a.md:2", "o2:a.md:4"],
++        },
++        ComparisonCase {
++            name: "a commit dropped: it maps to nothing, its line lost",
++            build: |repo| {
++                on(repo, "base", "n1", "feat(ATM-1): two", "1\ntwo\n3\n4\n5\n");
++                "n1"
++            },
++            pairs: &["o1>n1", "o2>-"],
++            anchors: ["n1:a.md:2", "o2:a.md:4"],
++        },
++        ComparisonCase {
++            name: "matched by none: another patch, another subject, another task",
++            build: |repo| {
++                on(repo, "base", "x", "something else", "1\n2\nthree\n4\n5\n");
++                "x"
++            },
++            pairs: &["o1>-", "o2>-"],
++            anchors: ["o1:a.md:2", "o2:a.md:4"],
++        },
++    ]
++}
++
++#[test]
++fn a_rewrite_found_by_comparing_pairs_each_old_commit_and_moves_its_lines() {
++    for case in rebase_cases().into_iter().chain(squash_and_drop_cases()) {
++        let mut repo = old_history();
++        let head = (case.build)(&mut repo);
++        let rewrite = compared(&repo, head, &CommitOwners::default());
++        assert_eq!(pair_rows(&rewrite), case.pairs, "{}", case.name);
++        assert_eq!(anchors_after(&rewrite), case.anchors, "{}", case.name);
++        assert_eq!(
++            rewrite.source,
++            RewriteSource::Comparison {
++                old: span("base", "o2"),
++                new: span("base", head)
++            },
++            "{}",
++            case.name
++        );
++    }
++}
++
++#[test]
++fn an_old_commit_the_comparison_leaves_goes_to_its_task_s_newest_commit() {
++    // o2 squashed with o3 (both ATM-2's) into n2, then n3 another of ATM-2's commits: two candidates, the newest wins
++    let mut repo = old_history();
++    on(
++        &mut repo,
++        "o2",
++        "o3",
++        "feat(ATM-2): five",
++        "1\ntwo\n3\nfour\nfive\n",
++    );
++    on(
++        &mut repo,
++        "base",
++        "n1",
++        "feat(ATM-1): two",
++        "1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "n1",
++        "n2",
++        "feat(ATM-2): squashed",
++        "1\ntwo\n3\nfour\nfive\n",
++    );
++    on(
++        &mut repo,
++        "n2",
++        "n3",
++        "feat(ATM-2): later",
++        "1\ntwo\n3\nfour\nfive\nsix\n",
++    );
++    let vcs = repo.handle();
++    let rewrite = rewrite_map(
++        &span("base", "o3"),
++        &span("base", "n3"),
++        &*vcs,
++        &CommitOwners::default(),
++    )
++    .unwrap();
++    assert_eq!(pair_rows(&rewrite), ["o1>n1", "o2>n3", "o3>n3"]);
++    assert_eq!(
++        rewrite
++            .moved(&origin("o2", "a.md", 4))
++            .map(|a| anchor_row(&a)),
++        Some("n3:a.md:4".to_owned())
++    );
++}
++
++#[test]
++fn the_task_key_comes_from_the_record_where_a_message_names_none() {
++    // A hand-made commit's message names no task: atm's record does, on the old commit and the new
++    let mut repo = old_history();
++    on(&mut repo, "o2", "o3", "more", "1\ntwo\n3\nfour\nfive\n");
++    on(
++        &mut repo,
++        "base",
++        "n1",
++        "feat(ATM-1): two",
++        "1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "n1",
++        "s",
++        "squashed by hand",
++        "1\ntwo\n3\nfour\nfive\n",
++    );
++    let mut owners = CommitOwners::default();
++    owners.record(commit("o2"), key("ATM-2"));
++    owners.record(commit("o3"), key("ATM-2"));
++    owners.record(commit("s"), key("ATM-2"));
++    let vcs = repo.handle();
++    let rewrite = rewrite_map(&span("base", "o3"), &span("base", "s"), &*vcs, &owners).unwrap();
++    assert_eq!(pair_rows(&rewrite), ["o1>n1", "o2>s", "o3>s"]);
++}
++
++#[test]
++fn the_hook_s_pairs_are_taken_as_reported() {
++    let mut repo = old_history();
++    on(&mut repo, "base", "m1", "top", "0\n1\n2\n3\n4\n5\n");
++    on(
++        &mut repo,
++        "m1",
++        "n1",
++        "feat(ATM-1): two",
++        "0\n1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "n1",
++        "n2",
++        "feat(ATM-2): four",
++        "0\n1\ntwo\n3\nfour\n5\n",
++    );
++    let vcs = repo.handle();
++    let reported = |pairs: &[(&str, &str)]| -> Vec<RewrittenCommit> {
++        pairs
++            .iter()
++            .map(|(old, new)| RewrittenCommit {
++                old: commit(old),
++                new: commit(new),
++            })
++            .collect()
++    };
++    let rebase = Rewrite::from_hook(
++        HistoryEdit::Rebase,
++        &reported(&[("o1", "n1"), ("o2", "n2")]),
++        &*vcs,
++    )
++    .unwrap();
++    assert_eq!(pair_rows(&rebase), ["o1>n1", "o2>n2"]);
++    assert_eq!(anchors_after(&rebase), ["n1:a.md:3", "n2:a.md:5"]);
++    assert_eq!(
++        rebase.source,
++        RewriteSource::Hook {
++            edit: HistoryEdit::Rebase
++        }
++    );
++    assert_eq!(rebase.id().as_str(), format!("{}-{}", id("o2"), id("n2")));
++    // A squash: two old commits, one new
++    let squash = Rewrite::from_hook(
++        HistoryEdit::Rebase,
++        &reported(&[("o1", "n2"), ("o2", "n2")]),
++        &*vcs,
++    )
++    .unwrap();
++    assert_eq!(pair_rows(&squash), ["o1>n2", "o2>n2"]);
++    assert_eq!(anchors_after(&squash), ["n2:a.md:3", "n2:a.md:5"]);
++    // An amend
++    let amend = Rewrite::from_hook(HistoryEdit::Amend, &reported(&[("o2", "n2")]), &*vcs).unwrap();
++    assert_eq!(
++        amend.source,
++        RewriteSource::Hook {
++            edit: HistoryEdit::Amend
++        }
++    );
++    // Nothing reported: refused
++    let none = Rewrite::from_hook(HistoryEdit::Rebase, &[], &*vcs).unwrap_err();
++    assert!(none.to_string().contains("named no commit"), "{none}");
++}
++
++#[test]
++fn the_hook_and_the_comparison_agree_or_the_hook_recorded_first_stands() {
++    let mut repo = old_history();
++    on(
++        &mut repo,
++        "base",
++        "n2",
++        "feat(ATM-2): four",
++        "1\n2\n3\nfour\n5\n",
++    );
++    on(
++        &mut repo,
++        "n2",
++        "n1",
++        "feat(ATM-1): two",
++        "1\ntwo\n3\nfour\n5\n",
++    );
++    let vcs = repo.handle();
++    let compared = compared(&repo, "n1", &CommitOwners::default());
++    let hook = |pairs: &[(&str, &str)]| {
++        let reported: Vec<RewrittenCommit> = pairs
++            .iter()
++            .map(|(old, new)| RewrittenCommit {
++                old: commit(old),
++                new: commit(new),
++            })
++            .collect();
++        Rewrite::from_hook(HistoryEdit::Rebase, &reported, &*vcs).unwrap()
++    };
++    // Agreeing: the same pairs (each listed in its own order: the comparison's is the new range's), the same lines
++    let agreeing = hook(&[("o1", "n1"), ("o2", "n2")]);
++    let sorted = |rewrite: &Rewrite| {
++        let mut rows = pair_rows(rewrite);
++        rows.sort();
++        rows
++    };
++    assert_eq!(sorted(&agreeing), sorted(&compared));
++    assert_eq!(anchors_after(&agreeing), anchors_after(&compared));
++    // Disagreeing (the hook says o2 became n1): applied first, its answer moves the anchor, and the comparison after
++    // it finds nothing left on o2 to move
++    let disagreeing = hook(&[("o2", "n1")]);
++    let anchor = origin("o2", "a.md", 4);
++    let first = disagreeing.moved(&anchor).unwrap();
++    assert_eq!(anchor_row(&first), "n1:a.md:4");
++    assert_eq!(compared.moved(&first), None);
++}
++
++#[test]
++fn owners_move_with_their_commits() {
++    let mut repo = old_history();
++    on(
++        &mut repo,
++        "base",
++        "n1",
++        "feat(ATM-1): two",
++        "1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "n1",
++        "n2",
++        "feat(ATM-2): four",
++        "1\ntwo\n3\nfour\n5\n",
++    );
++    let vcs = repo.handle();
++    let rewrite = compared(&repo, "n2", &CommitOwners::default());
++    let mut owners = CommitOwners::default();
++    owners.record(commit("o1"), key("ATM-7"));
++    rewrite.apply_to_owners(&mut owners);
++    // A recorded commit's task goes to its new commit; one never recorded leaves its new one to its message (C14)
++    assert_eq!(owners.recorded(&commit("n1")), Some(&key("ATM-7")));
++    assert_eq!(owners.recorded(&commit("n2")), None);
++    assert_eq!(owners.task_of(&commit("n2"), &*vcs), Some(key("ATM-2")));
++    // Applied twice, the same as once
++    let once = owners.clone();
++    rewrite.apply_to_owners(&mut owners);
++    assert_eq!(owners, once);
++}
++
++#[test]
++fn a_squash_of_two_tasks_commits_keeps_the_first_task_or_the_one_recorded() {
++    let pairs = |new: &str| Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Rebase,
++        },
++        pairs: ["o1", "o2"]
++            .iter()
++            .map(|old| CommitPair {
++                old: commit(old),
++                new: Some(commit(new)),
++                line_moves: LineMoves::default(),
++            })
++            .collect(),
++    };
++    let mut owners = CommitOwners::default();
++    owners.record(commit("o1"), key("ATM-1"));
++    owners.record(commit("o2"), key("ATM-2"));
++    pairs("s").apply_to_owners(&mut owners);
++    assert_eq!(owners.recorded(&commit("s")), Some(&key("ATM-1")));
++    // A new commit recorded already keeps its own (C15: atm commits for one task)
++    owners.record(commit("n1"), key("ATM-3"));
++    pairs("n1").apply_to_owners(&mut owners);
++    assert_eq!(owners.recorded(&commit("n1")), Some(&key("ATM-3")));
++}
++
++#[test]
++fn anchors_applied_twice_move_once_and_others_are_left_alone() {
++    let mut repo = old_history();
++    on(&mut repo, "base", "m1", "top", "0\n1\n2\n3\n4\n5\n");
++    on(
++        &mut repo,
++        "m1",
++        "n1",
++        "feat(ATM-1): two",
++        "0\n1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "n1",
++        "n2",
++        "feat(ATM-2): four",
++        "0\n1\ntwo\n3\nfour\n5\n",
++    );
++    let rewrite = compared(&repo, "n2", &CommitOwners::default());
++    let moved = rewrite.moved(&origin("o1", "a.md", 2)).unwrap();
++    assert_eq!(rewrite.moved(&moved), None);
++    // A line on a commit the rewrite didn't touch (the baseline's), and an old chain's round anchor, which a line
++    // origin never is (C17), stay where they are
++    assert_eq!(rewrite.moved(&origin("base", "a.md", 1)), None);
++    // A line of a file the rewrite didn't change, on a rewritten commit: the same line
++    assert_eq!(
++        rewrite
++            .moved(&origin("o1", "b.md", 3))
++            .map(|a| anchor_row(&a)),
++        Some("n1:b.md:3".to_owned())
++    );
++}
++
++#[test]
++fn a_rewrite_is_named_by_its_old_and_new_heads() {
++    let compared = Rewrite {
++        source: RewriteSource::Comparison {
++            old: span("base", "o2"),
++            new: span("base", "n2"),
++        },
++        pairs: Vec::new(),
++    };
++    assert_eq!(compared.id().as_str(), format!("{}-{}", id("o2"), id("n2")));
++    // The hook's last pair, mapping to nothing: its new head unsaid
++    let dropped = Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Rebase,
++        },
++        pairs: vec![CommitPair {
++            old: commit("o2"),
++            new: None,
++            line_moves: LineMoves::default(),
++        }],
++    };
++    assert_eq!(dropped.id().as_str(), format!("{}-", id("o2")));
++    let empty = Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Amend,
++        },
++        pairs: Vec::new(),
++    };
++    assert_eq!(empty.id().as_str(), "-");
++}
++
++#[test]
++fn a_rewrite_is_kept_as_written_and_read_back_the_same() {
++    let mut repo = old_history();
++    on(&mut repo, "base", "m1", "top", "0\n1\n2\n3\n4\n5\n");
++    on(
++        &mut repo,
++        "m1",
++        "n1",
++        "feat(ATM-1): two",
++        "0\n1\ntwo\n3\n4\n5\n",
++    );
++    on(
++        &mut repo,
++        "n1",
++        "n2",
++        "feat(ATM-2): four",
++        "0\n1\ntwo\n3\nfour\n5\n",
++    );
++    let rewrite = compared(&repo, "n2", &CommitOwners::default());
++    let written = serde_json::to_string(&rewrite).unwrap();
++    assert!(written.contains("\"source\":\"comparison\""), "{written}");
++    let read: Rewrite = serde_json::from_str(&written).unwrap();
++    assert_eq!(read, rewrite);
++}
++
++/// A file and a line in it.
++type LineAt = (&'static str, u32);
++
++fn side(start: u32, count: u32) -> HunkSide {
++    HunkSide {
++        start: LineNumber(start),
++        count: LineCount(count),
++    }
++}
++
++fn hunk(old: HunkSide, new: HunkSide) -> Hunk {
++    Hunk {
++        old,
++        new,
++        lines: Vec::new(),
++    }
++}
++
++fn change(kind: ChangeKind, content: FileContent) -> FileChange {
++    FileChange { kind, content }
++}
++
++#[test]
++fn a_line_is_placed_through_the_diff_between_the_two_commits() {
++    // a.md: line 3 replaced by two lines, three lines put after line 6; c.md renamed to d.md, its line 1 removed;
++    // e.md renamed alone; b.md deleted; f.bin binary; g.md added
++    let moves = LineMoves::between(&[
++        change(
++            ChangeKind::Modified { path: path("a.md") },
++            FileContent::Text(vec![
++                hunk(side(3, 1), side(3, 2)),
++                hunk(side(6, 0), side(8, 3)),
++            ]),
++        ),
++        change(
++            ChangeKind::Deleted { path: path("b.md") },
++            FileContent::Text(vec![hunk(side(1, 4), side(0, 0))]),
++        ),
++        change(
++            ChangeKind::Renamed {
++                from: path("c.md"),
++                to: path("d.md"),
++                similarity: Similarity::DEFAULT,
++            },
++            FileContent::Text(vec![hunk(side(1, 1), side(0, 0))]),
++        ),
++        change(
++            ChangeKind::Renamed {
++                from: path("e.md"),
++                to: path("e2.md"),
++                similarity: Similarity::DEFAULT,
++            },
++            FileContent::Text(Vec::new()),
++        ),
++        change(
++            ChangeKind::Modified {
++                path: path("f.bin"),
++            },
++            FileContent::Binary(None),
++        ),
++        change(
++            ChangeKind::Added { path: path("g.md") },
++            FileContent::Text(vec![hunk(side(0, 0), side(1, 2))]),
++        ),
++    ]);
++    // A line of the old commit, and where it is in the new one (none: lost)
++    let cases: &[(&str, u32, Option<LineAt>)] = &[
++        ("a.md", 1, Some(("a.md", 1))),  // above every change
++        ("a.md", 2, Some(("a.md", 2))),  // just above the replaced line
++        ("a.md", 3, None),               // the line replaced
++        ("a.md", 4, Some(("a.md", 5))),  // below it: one more line above
++        ("a.md", 6, Some(("a.md", 7))),  // the line the three are put after: it stays above them
++        ("a.md", 7, Some(("a.md", 11))), // below the three
++        ("b.md", 2, None),               // its file deleted
++        ("c.md", 1, None),               // removed as the file moved
++        ("c.md", 2, Some(("d.md", 1))),  // moved with its file, one line up
++        ("e.md", 9, Some(("e2.md", 9))), // renamed only: the same line
++        ("f.bin", 1, None),              // a binary file: no line to follow
++        ("h.md", 4, Some(("h.md", 4))),  // a file the diff doesn't list: the same in both
++        ("g.md", 1, Some(("g.md", 1))), // added by the rewrite: the old commit had no such file, nothing moves it
++    ];
++    for (file, line, placed) in cases {
++        let got = moves.place(&path(file), LineNumber(*line));
++        let want = placed.map(|(to, at)| (path(to), LineNumber(at)));
++        assert_eq!(got, want, "{file}:{line}");
++    }
++}
++
++#[test]
++fn a_file_added_at_the_start_of_the_diff_has_lines_put_after_line_0() {
++    // Lines put at a file's top (after line 0) move every line down
++    let moves = LineMoves::between(&[change(
++        ChangeKind::Modified { path: path("a.md") },
++        FileContent::Text(vec![hunk(side(0, 0), side(1, 2))]),
++    )]);
++    assert_eq!(
++        moves.place(&path("a.md"), LineNumber(1)),
++        Some((path("a.md"), LineNumber(3)))
++    );
++}
++
++#[test]
++fn version_control_s_failures_are_the_rewrite_s() {
++    let refused = || atm_common::Error::failed("git failed");
++    // The new range can't be listed
++    let mut vcs = MockVersionControl::new();
++    vcs.expect_commits_between()
++        .returning(move |_, _| Err(refused()));
++    let err = rewrite_map(
++        &span("base", "o2"),
++        &span("base", "n2"),
++        &vcs,
++        &CommitOwners::default(),
++    );
++    assert!(err.is_err());
++    // The ranges can't be compared
++    let mut vcs = MockVersionControl::new();
++    vcs.expect_commits_between()
++        .returning(|_, _| Ok(Vec::new()));
++    vcs.expect_compare_ranges()
++        .returning(move |_, _| Err(refused()));
++    let err = rewrite_map(
++        &span("base", "o2"),
++        &span("base", "n2"),
++        &vcs,
++        &CommitOwners::default(),
++    );
++    assert!(err.is_err());
++    // A pair's two commits can't be diffed: by the comparison, by the task key, by the hook
++    let mut vcs = MockVersionControl::new();
++    vcs.expect_commits_between()
++        .returning(|_, _| Ok(vec![(id("n2"), "feat(ATM-2): four".to_owned())]));
++    vcs.expect_compare_ranges().returning(|_, _| {
++        Ok(vec![
++            CommitPairing::Dropped { old: id("o2") },
++            CommitPairing::Added { new: id("n2") },
++        ])
++    });
++    vcs.expect_message()
++        .returning(|_| Ok("feat(ATM-2): four".to_owned()));
++    vcs.expect_file_changes()
++        .returning(move |_, _, _| Err(refused()));
++    let err = rewrite_map(
++        &span("base", "o2"),
++        &span("base", "n2"),
++        &vcs,
++        &CommitOwners::default(),
++    );
++    assert!(err.is_err());
++    let mut vcs = MockVersionControl::new();
++    vcs.expect_commits_between()
++        .returning(|_, _| Ok(Vec::new()));
++    vcs.expect_compare_ranges().returning(|_, _| {
++        Ok(vec![CommitPairing::Same {
++            old: id("o1"),
++            new: id("n1"),
++        }])
++    });
++    vcs.expect_file_changes()
++        .returning(move |_, _, _| Err(refused()));
++    let err = rewrite_map(
++        &span("base", "o2"),
++        &span("base", "n2"),
++        &vcs,
++        &CommitOwners::default(),
++    );
++    assert!(err.is_err());
++    let reported = [RewrittenCommit {
++        old: commit("o1"),
++        new: commit("n1"),
++    }];
++    assert!(Rewrite::from_hook(HistoryEdit::Amend, &reported, &vcs).is_err());
++}
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index 2a0ff123..b5038470 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -23,6 +23,7 @@ use atm_common::home::write_text_atomic;
+ use atm_common::subscription::{OnChange, Subscription};
+ use atm_common::{Error, PathText, Result, TaskHandle};
+ 
++use crate::code_review::Rewrite;
+ use crate::files::comments_md::{self, CommentsFile};
+ use crate::files::review_md;
+ use crate::model::{
+@@ -31,11 +32,13 @@ use crate::model::{
+ };
+ use crate::store::{
+     ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
+-    RoundRevision,
++    RewriteRecording, RoundRevision,
+ };
+ 
+ /// The folder of reviews in the task folder.
+ pub const REVIEWS_DIR: &str = "reviews";
++/// The folder of the history rewrites atm recorded, in the task folder: `<old head>-<new head>.json` each (ADR-018 §7).
++pub const REWRITES_DIR: &str = "rewrites";
+ const REVIEW_FILE: &str = "review.md";
+ const COMMENTS_FILE: &str = "comments.md";
+ const ROUNDS_DIR: &str = "rounds";
+@@ -256,6 +259,14 @@ impl FileStore {
+         Ok(clock.now())
+     }
+ 
++    /// The folder of the recorded rewrites, beside the reviews' in the task folder.
++    fn rewrites_dir(&self) -> PathBuf {
++        self.reviews_dir
++            .parent()
++            .unwrap_or(&self.reviews_dir)
++            .join(REWRITES_DIR)
++    }
++
+     /// The project's folder: the task folder's.
+     fn project_root(&self) -> &Path {
+         let task_dir = self.reviews_dir.parent().unwrap_or(&self.reviews_dir);
+@@ -860,6 +871,38 @@ impl ReviewStore for FileStore {
+         self.change_chain(id, |review| review.set_origin(chain, origin))
+     }
+ 
++    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {
++        let dir = self.rewrites_dir();
++        let path = dir.join(format!("{}.json", rewrite.id().as_str()));
++        if is_symlink(&path) || path.exists() {
++            return Ok(RewriteRecording::AlreadyRecorded);
++        }
++        std::fs::create_dir_all(&dir).map_err(io(&dir))?;
++        let json =
++            serde_json::to_string_pretty(rewrite).map_err(|e| Error::failed(e.to_string()))? + "\n";
++        write_text_atomic(&path, &json).map_err(io(&path))?;
++        Ok(RewriteRecording::Recorded)
++    }
++
++    fn rewrites(&self) -> Result<Vec<Rewrite>> {
++        let dir = self.rewrites_dir();
++        let entries = match std::fs::read_dir(&dir) {
++            Ok(entries) => entries,
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
++            Err(e) => return Err(io(&dir)(e)),
++        };
++        let mut paths: Vec<PathBuf> = entries
++            .filter_map(|entry| entry.ok().map(|e| e.path()))
++            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
++            .collect();
++        paths.sort();
++        Ok(paths
++            .iter()
++            .filter_map(|path| read_file(path).ok().flatten())
++            .filter_map(|text| serde_json::from_str(&text).ok())
++            .collect())
++    }
++
+     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+         std::fs::create_dir_all(&self.reviews_dir).map_err(io(&self.reviews_dir))?;
+         atm_fs::watch::watch_tree(std::slice::from_ref(&self.reviews_dir), on_change)
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index 430c12db..7950ed14 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -530,6 +530,34 @@ fn a_store_shows_its_folder() {
+     );
+ }
+ 
++/// A rewrite is a file of `rewrites/`, named by its heads; one that isn't a rewrite (malformed, a commit ID that isn't
++/// a full one, a symlink, another kind of file) is left out, the rest still read
++#[test]
++fn rewrites_are_files_beside_the_reviews_and_what_isnt_one_is_left_out() {
++    use crate::code_review::Rewrite;
++    let (dir, mut store) = fresh();
++    let rewrites = dir.path().join(".agentic-task-manager").join("rewrites");
++    let kept: Rewrite = serde_json::from_str(&format!(
++        r#"{{"source":"hook","edit":"amend","pairs":[{{"old":"{}","new":"{}","line_moves":{{}}}}]}}"#,
++        "a".repeat(40),
++        "b".repeat(40)
++    ))
++    .unwrap();
++    store.record_rewrite(&kept).unwrap();
++    let name = format!("{}-{}.json", "a".repeat(40), "b".repeat(40));
++    assert!(rewrites.join(&name).is_file());
++    std::fs::write(rewrites.join("broken.json"), "{").unwrap();
++    std::fs::write(
++        rewrites.join("short.json"),
++        r#"{"source":"hook","edit":"amend","pairs":[{"old":"abc","new":null,"line_moves":{}}]}"#,
++    )
++    .unwrap();
++    std::fs::write(rewrites.join("notes.txt"), "not a rewrite").unwrap();
++    #[cfg(unix)]
++    std::os::unix::fs::symlink(rewrites.join(&name), rewrites.join("linked.json")).unwrap();
++    assert_eq!(store.rewrites().unwrap(), [kept]);
++}
++
+ /// Every store's promises (`store_contract`), kept by the folder's
+ mod contract {
+     use super::fresh;
+@@ -575,6 +603,12 @@ mod contract {
+         let (_dir, mut store) = fresh();
+         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut store);
+     }
++
++    #[test]
++    fn rewrites_are_recorded_once_by_name_and_listed_by_it() {
++        let (_dir, mut store) = fresh();
++        contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut store);
++    }
+ }
+ 
+ #[test]
+diff --git a/crates/atm-review/src/lib.rs b/crates/atm-review/src/lib.rs
+index 879dc764..b9a8c963 100644
+--- a/crates/atm-review/src/lib.rs
++++ b/crates/atm-review/src/lib.rs
+@@ -35,4 +35,4 @@ pub use model::{
+ pub use rules::Reviews;
+ #[cfg(feature = "mock")]
+ pub use store::MockReviewStore;
+-pub use store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
++pub use store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, RewriteRecording};
+diff --git a/crates/atm-review/src/memory.rs b/crates/atm-review/src/memory.rs
+index e62d5499..f9e0a675 100644
+--- a/crates/atm-review/src/memory.rs
++++ b/crates/atm-review/src/memory.rs
+@@ -8,13 +8,14 @@ use std::sync::{Arc, Mutex};
+ use atm_common::subscription::{OnChange, Subscription};
+ use atm_common::{Clock, Error, FixedClock, Instant, Result, TaskHandle};
+ 
++use crate::code_review::Rewrite;
+ use crate::model::{
+     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
+     Round, Status,
+ };
+ use crate::store::{
+     ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
+-    RoundRevision,
++    RewriteRecording, RoundRevision,
+ };
+ 
+ type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
+@@ -24,6 +25,8 @@ type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
+ pub struct MemoryStore {
+     reviews: Vec<Review>,
+     patches: HashMap<(ReviewId, u32), Patch>,
++    /// The history rewrites recorded, by name
++    rewrites: Vec<Rewrite>,
+     listeners: Listeners,
+     next_listener: AtomicU64,
+     clock: Arc<dyn Clock>,
+@@ -36,6 +39,7 @@ impl Default for MemoryStore {
+         Self {
+             reviews: Vec::new(),
+             patches: HashMap::new(),
++            rewrites: Vec::new(),
+             listeners: Listeners::default(),
+             next_listener: AtomicU64::new(0),
+             clock: Arc::new(FixedClock::at(Instant::EPOCH)),
+@@ -305,6 +309,21 @@ impl ReviewStore for MemoryStore {
+         self.edit_chain(id, |review| review.set_origin(chain, origin))
+     }
+ 
++    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {
++        let id = rewrite.id();
++        if self.rewrites.iter().any(|r| r.id() == id) {
++            return Ok(RewriteRecording::AlreadyRecorded);
++        }
++        self.rewrites.push(rewrite.clone());
++        self.rewrites.sort_by_key(Rewrite::id);
++        self.changes += 1;
++        Ok(RewriteRecording::Recorded)
++    }
++
++    fn rewrites(&self) -> Result<Vec<Rewrite>> {
++        Ok(self.rewrites.clone())
++    }
++
+     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+         let id = self.next_listener.fetch_add(1, Ordering::Relaxed);
+         self.listeners
+@@ -364,6 +383,11 @@ mod tests {
+         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut MemoryStore::new());
+     }
+ 
++    #[test]
++    fn rewrites_are_recorded_once_by_name_and_listed_by_it() {
++        contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut MemoryStore::new());
++    }
++
+     /// A write that fails tells no one; every subscription is told of one that succeeds, each until it is dropped.
+     #[test]
+     fn only_a_write_that_succeeds_tells_and_each_subscription_until_it_is_dropped() {
+diff --git a/crates/atm-review/src/store.rs b/crates/atm-review/src/store.rs
+index d7abd8d3..dfcdce50 100644
+--- a/crates/atm-review/src/store.rs
++++ b/crates/atm-review/src/store.rs
+@@ -6,6 +6,7 @@ use atm_common::review::{BlameOrigin, ChainId};
+ use atm_common::subscription::{OnChange, Subscription};
+ use atm_common::{Result, TaskHandle};
+ 
++use crate::code_review::Rewrite;
+ use crate::folder::UnreadableFolder;
+ 
+ use crate::model::{
+@@ -88,6 +89,15 @@ impl ChainRevision {
+     }
+ }
+ 
++/// What recording a rewrite did: recorded it, or found one of its name already there, which stands (ADR-018 §4.6:
++/// recorded once; the hook's, the first, is kept over a comparison's after it).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum RewriteRecording {
++    Recorded,
++    AlreadyRecorded,
++}
++
+ /// What holds a project's reviews: the folder under the task folder (ATM-563), or the memory, or (later) another
+ /// system. Every method keeps what it is given; [`crate::rules::Reviews`] decides whether it may be given.
+ #[cfg_attr(feature = "mock", mockall::automock)]
+@@ -232,6 +242,19 @@ pub trait ReviewStore {
+         origin: BlameOrigin,
+     ) -> Result<ChainRevision>;
+ 
++    /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is
++    /// kept as it is.
++    ///
++    /// # Errors
++    /// It can't be written.
++    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording>;
++
++    /// The history rewrites recorded, by name; one that can't be read (malformed, a symlink) is left out.
++    ///
++    /// # Errors
++    /// They can't be listed.
++    fn rewrites(&self) -> Result<Vec<Rewrite>>;
++
+     /// Be told when any review changes, until the [`Subscription`] is dropped (push or poll: the store's business).
+     ///
+     /// # Errors
+diff --git a/crates/atm-review/src/store/repository.rs b/crates/atm-review/src/store/repository.rs
+index de22a2a7..cfb7dc46 100644
+--- a/crates/atm-review/src/store/repository.rs
++++ b/crates/atm-review/src/store/repository.rs
+@@ -125,6 +125,15 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
+     ) -> Result<ChainRevision> {
+         self.store.set_origin(id, chain, origin)
+     }
++    fn record_rewrite(
++        &mut self,
++        rewrite: &crate::code_review::Rewrite,
++    ) -> Result<super::RewriteRecording> {
++        self.store.record_rewrite(rewrite)
++    }
++    fn rewrites(&self) -> Result<Vec<crate::code_review::Rewrite>> {
++        self.store.rewrites()
++    }
+     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+         self.store.subscribe(on_change)
+     }
+diff --git a/crates/atm-review/src/store/repository/tests.rs b/crates/atm-review/src/store/repository/tests.rs
+index 5c8cee3f..b51923c4 100644
+--- a/crates/atm-review/src/store/repository/tests.rs
++++ b/crates/atm-review/src/store/repository/tests.rs
+@@ -156,3 +156,26 @@ fn writes_reach_the_store() {
+     );
+     let _watching = reviews.subscribe(std::sync::Arc::new(|| {})).unwrap();
+ }
++
++/// A rewrite recorded through it is the store's
++#[test]
++fn rewrites_reach_the_store() {
++    use crate::code_review::{
++        CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource,
++    };
++    let dir = TestDir::new();
++    let (held, _) = store(&dir);
++    let mut reviews = RepositoryReviews::new(held, vcs());
++    let rewrite = Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Amend,
++        },
++        pairs: vec![CommitPair {
++            old: CommitId::new(id("b")),
++            new: Some(CommitId::new(id("c"))),
++            line_moves: LineMoves::default(),
++        }],
++    };
++    reviews.record_rewrite(&rewrite).unwrap();
++    assert_eq!(reviews.rewrites().unwrap(), [rewrite]);
++}
+diff --git a/crates/atm-review/src/store/shared.rs b/crates/atm-review/src/store/shared.rs
+index 287aaa59..b75be0ec 100644
+--- a/crates/atm-review/src/store/shared.rs
++++ b/crates/atm-review/src/store/shared.rs
+@@ -143,6 +143,17 @@ macro_rules! held_store {
+                 let $this = self;
+                 $get_mut.set_origin(id, chain, origin)
+             }
++            fn record_rewrite(
++                &mut self,
++                rewrite: &crate::code_review::Rewrite,
++            ) -> Result<super::RewriteRecording> {
++                let $this = self;
++                $get_mut.record_rewrite(rewrite)
++            }
++            fn rewrites(&self) -> Result<Vec<crate::code_review::Rewrite>> {
++                let $this = self;
++                $get.rewrites()
++            }
+             fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+                 let $this = self;
+                 $get.subscribe(on_change)
+diff --git a/crates/atm-review/src/store/shared/tests.rs b/crates/atm-review/src/store/shared/tests.rs
+index da6fa2e8..71ab63f6 100644
+--- a/crates/atm-review/src/store/shared/tests.rs
++++ b/crates/atm-review/src/store/shared/tests.rs
+@@ -67,6 +67,7 @@ fn a_boxed_store_keeps_the_contract() {
+     contract::comments_are_kept_replied_to_edited_and_resolved(&mut boxed());
+     contract::writes_answer_with_what_they_changed_and_the_version(&mut boxed());
+     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut boxed());
++    contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut boxed());
+ }
+ 
+ #[test]
+@@ -78,6 +79,7 @@ fn a_shared_store_keeps_the_contract() {
+     contract::comments_are_kept_replied_to_edited_and_resolved(&mut shared());
+     contract::writes_answer_with_what_they_changed_and_the_version(&mut shared());
+     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut shared());
++    contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut shared());
+ }
+ 
+ #[test]
+diff --git a/crates/atm-review/src/store_contract.rs b/crates/atm-review/src/store_contract.rs
+index b244233f..a7a65f56 100644
+--- a/crates/atm-review/src/store_contract.rs
++++ b/crates/atm-review/src/store_contract.rs
+@@ -1,12 +1,15 @@
+ //! What every [`ReviewStore`] promises (docs/code-review-design.md §3.10), whatever holds the reviews: each store's
+ //! tests run these on a fresh store of theirs, so the memory store tests stand in for the folder's faithfully.
+ 
+-use atm_common::Error;
++use atm_common::{Error, ObjectId};
+ 
++use crate::code_review::{CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
+ use crate::model::{
+     Actor, Anchor, Chain, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
+ };
+-use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion};
++use crate::store::{
++    CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion, RewriteRecording,
++};
+ 
+ fn agent() -> Actor {
+     Actor::from("claude:0f56a916")
+@@ -498,3 +501,42 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
+     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+     assert_eq!((review.rounds.len(), review.chains.len()), (1, 0));
+ }
++
++/// A rewrite of `old` into `new`, as the hook reports it: one pair, its lines unmoved.
++fn rewrite(old: char, new: char) -> Rewrite {
++    let commit = |c: char| CommitId::new(ObjectId::parse(&c.to_string().repeat(40)).unwrap());
++    Rewrite {
++        source: RewriteSource::Hook {
++            edit: HistoryEdit::Rebase,
++        },
++        pairs: vec![CommitPair {
++            old: commit(old),
++            new: Some(commit(new)),
++            line_moves: LineMoves::default(),
++        }],
++    }
++}
++
++pub(crate) fn rewrites_are_recorded_once_by_name_and_listed_by_it(store: &mut dyn ReviewStore) {
++    assert_eq!(store.rewrites().unwrap(), Vec::new());
++    let (later, earlier) = (rewrite('b', 'c'), rewrite('a', 'b'));
++    assert_eq!(
++        store.record_rewrite(&later).unwrap(),
++        RewriteRecording::Recorded
++    );
++    assert_eq!(
++        store.record_rewrite(&earlier).unwrap(),
++        RewriteRecording::Recorded
++    );
++    assert_eq!(store.rewrites().unwrap(), [earlier.clone(), later.clone()]);
++    // One of a name already recorded (a comparison after the hook) is kept as the first was
++    let mut again = earlier.clone();
++    again.source = RewriteSource::Hook {
++        edit: HistoryEdit::Amend,
++    };
++    assert_eq!(
++        store.record_rewrite(&again).unwrap(),
++        RewriteRecording::AlreadyRecorded
++    );
++    assert_eq!(store.rewrites().unwrap(), [earlier, later]);
++}
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index ba69d3d3..f6ee6da0 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -80,6 +80,8 @@ export interface Prefs {
+   rowsUpgraded: string[];
+   /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
+   projectTabs: Record<string, string>;
++  /** A review page's About box shows one line only, the description's first (CR-487 c1) */
++  reviewAboutFolded: boolean;
+ }
+ 
+ /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
+diff --git a/dashboard/src/lib/reviews/ChainFilterToggle.svelte b/dashboard/src/lib/reviews/ChainFilterToggle.svelte
+new file mode 100644
+index 00000000..0d6946ae
+--- /dev/null
++++ b/dashboard/src/lib/reviews/ChainFilterToggle.svelte
+@@ -0,0 +1,74 @@
++<script lang="ts">
++  import { isOpen, isResolved, type ChainFilter } from './page';
++  import type { PlacedChain } from './types';
++
++  // Which of a review's threads its panel shows (CR-487 c12: beside the Conversation heading, for the conversation and
++  // the comments on the files alike): all, the open ones or the resolved ones, each counted
++  let {
++    chains,
++    filter = $bindable('all'),
++  }: {
++    /** The review's chains, the reader's drafts among them: those the counts are of */
++    chains: PlacedChain[];
++    filter?: ChainFilter;
++  } = $props();
++
++  const counts = $derived<Record<ChainFilter, number>>({
++    all: chains.length,
++    open: chains.filter(isOpen).length,
++    resolved: chains.filter((c) => isResolved(c)).length,
++  });
++</script>
++
++<div class="review-filter" role="group" aria-label="Show">
++  {#each [['all', 'All'], ['open', 'Open'], ['resolved', 'Resolved']] as const as [id, label] (id)}
++    <button aria-pressed={filter === id} data-filter={id} onclick={() => (filter = id)}
++      >{label} <span class="review-count">{counts[id]}</span></button
++    >
++  {/each}
++</div>
++
++<style>
++  .review-filter {
++    display: inline-flex;
++    padding: var(--space-1);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    background: var(--bg);
++  }
++  .review-filter button {
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    gap: var(--space-2);
++    min-width: 28px;
++    height: 22px;
++    padding: 0 var(--space-3);
++    border: none;
++    border-radius: var(--radius-sm);
++    background: none;
++    color: var(--text-muted);
++    font: inherit;
++    font-size: var(--text-xs);
++    white-space: nowrap;
++    cursor: pointer;
++  }
++  .review-filter button:hover {
++    color: var(--text);
++  }
++  .review-filter button[aria-pressed='true'] {
++    background: var(--surface2);
++    color: var(--text);
++    box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 25%, transparent);
++  }
++  .review-count {
++    min-width: var(--space-8);
++    padding: 0 var(--space-3);
++    border-radius: var(--radius-pill);
++    background: var(--surface2);
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    font-weight: 600;
++    text-align: center;
++  }
++</style>
+diff --git a/dashboard/src/lib/reviews/ReviewComments.svelte b/dashboard/src/lib/reviews/ReviewComments.svelte
+index e17529a8..50c6f0e3 100644
+--- a/dashboard/src/lib/reviews/ReviewComments.svelte
++++ b/dashboard/src/lib/reviews/ReviewComments.svelte
+@@ -3,29 +3,29 @@
+   import { filterChains, type ChainFilter } from './page';
+   import type { PlacedChain } from './types';
+ 
+-  // A review page's every chain (ATM-745, from ReviewPage; in its threads since ATM-1136): the review's own and the
+-  // files', all of them, the open ones or the resolved ones, each where it was made (a drifted one at its own lines),
+-  // with a link there
++  // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
++  // open ones or the resolved ones, as the toggle by the Conversation heading says (CR-487 c12), each where it was made
++  // (a drifted one at its own lines), with a link there. The review's own are the conversation's, above it (CR-487 c2:
++  // never listed twice)
+   let {
+     chains,
+-    counts,
+-    filter = $bindable('all'),
++    filter = 'all',
+     onwhere,
+     onreply,
+     onresolve,
+   }: {
+-    /** The review's chains, the reader's drafts among them */
++    /** The review's chains, the reader's drafts among them: those on its files are listed */
+     chains: PlacedChain[];
+-    counts: Record<ChainFilter, number>;
+     /** Which are listed: the page's */
+     filter?: ChainFilter;
+-    /** A chain's link to where it was made: its file's diff, or the conversation for the review's own */
++    /** A chain's link to where it was made: its file's diff */
+     onwhere: (chain: PlacedChain) => void;
+     onreply: (to: string, body: string) => void;
+     onresolve: (comment: string, resolved: boolean) => void;
+   } = $props();
+ 
+-  const listed = $derived(filterChains(chains, filter));
++  const onFiles = $derived(chains.filter((c) => !!c.anchor.path));
++  const listed = $derived(filterChains(onFiles, filter));
+   /** A chain as the tab shows it: where it was made (a drifted one at its own lines) */
+   const asMade = (c: PlacedChain) => ({
+     ...c,
+@@ -35,16 +35,13 @@
+ 
+ <section class="review-comments" id="review-comments" aria-label="Comments">
+   <h2 class="review-comments-title">Comments</h2>
+-  <div class="review-filter" role="group" aria-label="Show">
+-    {#each [['all', 'All'], ['open', 'Open'], ['resolved', 'Resolved']] as const as [id, label] (id)}
+-      <button aria-pressed={filter === id} data-filter={id} onclick={() => (filter = id)}
+-        >{label} <span class="review-count">{counts[id]}</span></button
+-      >
+-    {/each}
+-  </div>
+   {#if !listed.length}
+     <p class="review-empty">
+-      {filter === 'all' ? 'No comments yet.' : filter === 'open' ? 'Nothing open.' : 'Nothing resolved yet.'}
++      {filter === 'all'
++        ? 'No comments on the files yet.'
++        : filter === 'open'
++          ? 'Nothing open on the files.'
++          : 'Nothing resolved on the files yet.'}
+     </p>
+   {/if}
+   {#each listed as chain (chain.id)}
+@@ -68,49 +65,6 @@
+     margin-left: 0;
+     margin-right: 0;
+   }
+-  .review-filter {
+-    align-self: flex-start;
+-    display: inline-flex;
+-    margin-bottom: var(--space-5);
+-    padding: var(--space-1);
+-    border: 1px solid var(--border);
+-    border-radius: var(--radius-md);
+-    background: var(--bg);
+-  }
+-  .review-filter button {
+-    display: inline-flex;
+-    align-items: center;
+-    justify-content: center;
+-    gap: var(--space-2);
+-    min-width: 28px;
+-    height: 26px;
+-    padding: 0 var(--space-5);
+-    border: none;
+-    border-radius: var(--radius-sm);
+-    background: none;
+-    color: var(--text-muted);
+-    font: inherit;
+-    font-size: var(--text-sm);
+-    cursor: pointer;
+-  }
+-  .review-filter button:hover {
+-    color: var(--text);
+-  }
+-  .review-filter button[aria-pressed='true'] {
+-    background: var(--surface2);
+-    color: var(--text);
+-    box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 25%, transparent);
+-  }
+-  .review-count {
+-    min-width: var(--space-8);
+-    padding: 0 var(--space-3);
+-    border-radius: var(--radius-pill);
+-    background: var(--surface2);
+-    color: var(--text-muted);
+-    font-size: var(--text-xs);
+-    font-weight: 600;
+-    text-align: center;
+-  }
+   .review-empty {
+     margin: 0;
+     color: var(--text-muted);
+diff --git a/dashboard/src/lib/reviews/ReviewOverview.svelte b/dashboard/src/lib/reviews/ReviewOverview.svelte
+index c6bea099..dda21c8f 100644
+--- a/dashboard/src/lib/reviews/ReviewOverview.svelte
++++ b/dashboard/src/lib/reviews/ReviewOverview.svelte
+@@ -7,7 +7,9 @@
+   import ComposerActions from './ComposerActions.svelte';
+   import type { DraftActions } from './drafts';
+   import { focusOnShow } from './focus';
+-  import { reviewChains, type FileTotals, type RoundNote } from './page';
++  import { getPref, setPref } from '../prefs';
++  import ChainFilterToggle from './ChainFilterToggle.svelte';
++  import { filterChains, noteFirstLine, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
+   import RoundNoteCard from './RoundNoteCard.svelte';
+   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
+   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
+@@ -28,6 +30,7 @@
+     busy = false,
+     pendingDrafts = 0,
+     composing = $bindable(false),
++    filter = $bindable('all'),
+     onopen,
+     oncomment,
+     ondrafts,
+@@ -51,6 +54,8 @@
+     pendingDrafts?: number;
+     /** The comment box open: the page's */
+     composing?: boolean;
++    /** Which threads the panel shows, the conversation's and the files' (CR-487 c12): the page's */
++    filter?: ChainFilter;
+     /** A link in the description to a document of the project (ATM-586) */
+     onopen: (ref: DocumentRef) => void;
+     /** A comment on the review sent; why it wasn't saved, if it wasn't (its box keeps it) */
+@@ -67,6 +72,14 @@
+ 
+   const review = $derived(page.review);
+   const onTheReview = $derived(reviewChains(chains));
++  const shownOnTheReview = $derived(filterChains(onTheReview, filter));
++  // The About box folded to the description's first line (CR-487 c1), as the reader last left it on any review
++  let aboutFolded = $state(getPref('reviewAboutFolded', false));
++  const oneLine = $derived(noteFirstLine(page.summary));
++  function toggleAbout() {
++    aboutFolded = !aboutFolded;
++    setPref('reviewAboutFolded', aboutFolded);
++  }
+   /** The shown round's note, unless it is the description itself (round 1's, unchanged) */
+   const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
+ 
+@@ -98,12 +111,23 @@
+ </script>
+ 
+ <div class="review-overview">
+-  <section class="review-card review-summary" id="review-about" aria-label="Description">
+-    <h2 class="review-card-title">About</h2>
+-    {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
+-        No description.
+-      </p>{/if}
+-    {#if roundNoteShown}
++  <section class="review-card review-summary" class:folded={aboutFolded} id="review-about" aria-label="Description">
++    <h2 class="review-card-title">
++      <button
++        class="review-about-toggle"
++        id="review-about-toggle"
++        aria-expanded={!aboutFolded}
++        title={aboutFolded ? 'Show the whole description' : 'Fold the description to one line'}
++        onclick={toggleAbout}><Icon name={aboutFolded ? 'chevron-right' : 'chevron-down'} size={12} /> About</button
++      >
++      {#if aboutFolded}<span class="review-about-line" id="review-about-line">{oneLine || 'No description.'}</span>{/if}
++    </h2>
++    {#if !aboutFolded}
++      {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
++          No description.
++        </p>{/if}
++    {/if}
++    {#if roundNoteShown && !aboutFolded}
+       <!-- The round shown's own note, folded (ATM-1115): what this round changed -->
+       <RoundNoteCard
+         id="review-round-note"
+@@ -115,7 +139,7 @@
+       />
+     {/if}
+     <!-- The facts, one line, read once (§3) -->
+-    <p class="review-facts" id="review-facts">
++    <p class="review-facts" id="review-facts" hidden={aboutFolded}>
+       <span>{review.author ?? 'nobody yet'}</span> ·
+       <span>decided by {review.reviewers.length ? review.reviewers.join(', ') : 'anyone but its author'}</span>
+       {#if page.branch}· <span class="review-branch">{page.branch}</span>{/if}
+@@ -130,10 +154,19 @@
+ 
+   <div class="review-overview-body">
+     <section class="review-conversation" id="review-conversation" aria-label="Comments on the review">
+-      <h2 class="review-card-title">Conversation</h2>
+-      {#each onTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
+-      {#if !onTheReview.length && !composing}
+-        <p class="review-empty">No comments on the review as a whole yet.</p>
++      <div class="review-conversation-heading">
++        <h2 class="review-card-title">Conversation</h2>
++        <ChainFilterToggle {chains} bind:filter />
++      </div>
++      {#each shownOnTheReview as chain (chain.id)}<ChainBox {chain} {onreply} {onresolve} />{/each}
++      {#if !shownOnTheReview.length && !composing}
++        <p class="review-empty">
++          {!onTheReview.length
++            ? 'No comments on the review as a whole yet.'
++            : filter === 'open'
++              ? 'Nothing open on the review as a whole.'
++              : 'Nothing resolved on the review as a whole yet.'}
++        </p>
+       {/if}
+       {#if composing}
+         <form
+@@ -204,6 +237,52 @@
+     text-transform: uppercase;
+     color: var(--text-muted);
+   }
++  /* The Conversation heading and the threads' filter on one line (CR-487 c12) */
++  .review-conversation-heading {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    flex-wrap: wrap;
++    gap: var(--space-4);
++  }
++  .review-summary .review-card-title {
++    display: flex;
++    align-items: baseline;
++    gap: var(--space-4);
++    min-width: 0;
++  }
++  .review-summary.folded {
++    padding-block: var(--space-4);
++  }
++  .review-about-toggle {
++    display: inline-flex;
++    flex: none;
++    align-items: center;
++    gap: var(--space-2);
++    padding: 0;
++    border: 0;
++    background: none;
++    color: inherit;
++    font: inherit;
++    letter-spacing: inherit;
++    text-transform: inherit;
++    cursor: pointer;
++  }
++  .review-about-toggle:hover {
++    color: var(--text);
++  }
++  /* The description's first line, as it is written: not the title's capitals */
++  .review-about-line {
++    overflow: hidden;
++    min-width: 0;
++    color: var(--text);
++    font-size: var(--text-sm);
++    font-weight: 400;
++    letter-spacing: normal;
++    text-overflow: ellipsis;
++    text-transform: none;
++    white-space: nowrap;
++  }
+   .review-summary :global(.compmd) {
+     line-height: 1.6;
+   }
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 6734cd7b..a334420b 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -33,6 +33,8 @@
+     roundNote,
+     scopedFiles,
+     treeOrder,
++    threadsWidth,
++    THREADS_WIDTH,
+     treeWidth,
+     TREE_WIDTH,
+     type ChainFilter,
+@@ -201,13 +203,15 @@
+   let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
+   let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
+   let width = $state(typeof stored.tree === 'number' ? stored.tree : TREE_WIDTH.default);
++  /** The threads sidebar's width (CR-487 c6) */
++  let sideWidth = $state(typeof stored.threads === 'number' ? stored.threads : THREADS_WIDTH.default);
+   /** Long lines wrap (ATM-588), in Split too, its two sides kept level (ATM-616) */
+   let wrap = $state(stored.wrap === true);
+   /** The files listed (ATM-1129): this review's, the default, or everything in the range */
+   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
+   /** This review's lines colored apart from the range's others (ATM-1129), off by default */
+   let color = $state(stored.color === true);
+-  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, wrap, scope, color }));
++  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, threads: sideWidth, wrap, scope, color }));
+   // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it.
+   // Of the scope the files sidebar's toggle says (ATM-1129): this review's own files, or every file of its range
+   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
+@@ -656,6 +660,25 @@
+     e.preventDefault();
+     width = treeWidth(width + by, pageWidth());
+   }
++  // The threads' splitter (CR-487 c6): the same, measured from the page's right edge
++  function dragThreads(e: PointerEvent) {
++    const bar = e.currentTarget as HTMLElement;
++    bar.setPointerCapture(e.pointerId);
++    const right = split?.getBoundingClientRect().right ?? window.innerWidth;
++    const move = (m: PointerEvent) => (sideWidth = threadsWidth(right - m.clientX, pageWidth()));
++    const up = () => {
++      bar.removeEventListener('pointermove', move);
++      bar.removeEventListener('pointerup', up);
++    };
++    bar.addEventListener('pointermove', move);
++    bar.addEventListener('pointerup', up);
++  }
++  function nudgeThreads(e: KeyboardEvent) {
++    const by = { ArrowLeft: 16, ArrowRight: -16 }[e.key];
++    if (!by) return;
++    e.preventDefault();
++    sideWidth = threadsWidth(sideWidth + by, pageWidth());
++  }
+ 
+   // Whether the comment box on the review is open (open again with what was being typed when the page was last left,
+   // ATM-883), and which chains the threads list
+@@ -666,11 +689,10 @@
+     open: allChains.filter(isOpen).length,
+     resolved: allChains.filter((c) => isResolved(c)).length,
+   });
+-  /** A chain's link in the threads: its file's diff, at it, or the conversation on the review for the review's own */
++  /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
+   function showWhere(chain: PlacedChain) {
+     threadsOpen = true;
+     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
+-    else document.getElementById('review-conversation')?.scrollIntoView({ block: 'start' });
+   }
+   /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
+   const freshComments = $derived(unseen.general + unseen.onFiles);
+@@ -754,6 +776,7 @@
+     class:no-threads={!threadsOpen}
+     bind:this={split}
+     style:--tree="{width}px"
++    style:--threads="{sideWidth}px"
+   >
+     <div class="review-pane" hidden={!filesOpen}>
+       <ReviewTree
+@@ -961,6 +984,21 @@
+     </div>
+     <!-- The threads (§5, rebuilt by ATM-1137): the review's facts, description and the shown round's note, read once;
+          the conversation on the review; then every chain -->
++    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a splitter is
++         dragged, and moved with the arrow keys) -->
++    <div
++      class="review-splitter review-threads-splitter"
++      id="review-threads-splitter"
++      role="separator"
++      aria-orientation="vertical"
++      aria-label="Resize the threads"
++      aria-valuenow={sideWidth}
++      aria-valuemin={THREADS_WIDTH.least}
++      tabindex="0"
++      hidden={!threadsOpen}
++      onpointerdown={dragThreads}
++      onkeydown={nudgeThreads}
++    ></div>
+     <aside class="review-threads" id="review-threads" aria-label="Threads" hidden={!threadsOpen}>
+       <ReviewOverview
+         {page}
+@@ -973,13 +1011,14 @@
+         {busy}
+         {pendingDrafts}
+         bind:composing
++        bind:filter
+         onopen={openLink}
+         {oncomment}
+         {ondrafts}
+         {onreply}
+         {onresolve}
+       />
+-      <ReviewComments chains={allChains} counts={chainCounts} bind:filter onwhere={showWhere} {onreply} {onresolve} />
++      <ReviewComments chains={allChains} {filter} onwhere={showWhere} {onreply} {onresolve} />
+     </aside>
+   </div>
+ </article>
+@@ -1209,10 +1248,10 @@
+     flex: 1;
+     min-height: 0;
+     display: grid;
+-    grid-template-columns: var(--tree) 5px minmax(0, 1fr) var(--threads, 340px);
++    grid-template-columns: var(--tree) 5px minmax(0, 1fr) 5px var(--threads, 340px);
+   }
+   .review-split.no-files {
+-    grid-template-columns: minmax(0, 1fr) var(--threads, 340px);
++    grid-template-columns: minmax(0, 1fr) 5px var(--threads, 340px);
+   }
+   .review-split.no-threads {
+     grid-template-columns: var(--tree) 5px minmax(0, 1fr);
+@@ -1236,22 +1275,40 @@
+   .review-threads {
+     min-height: 0;
+     overflow: auto;
+-    border-left: 1px solid var(--border);
+     background: var(--bg);
+   }
+-  .review-threads[hidden] {
++  .review-threads[hidden],
++  .review-threads-splitter[hidden] {
+     display: none;
+   }
++  /* Both splitters alike (CR-487 c10): one hairline in the middle of the strip, the panes' backgrounds either side of
++     it, widening to an accent bar where the pointer or the keyboard is on it, or while it is dragged */
+   .review-splitter {
++    position: relative;
+     cursor: col-resize;
+-    border-left: 1px solid var(--border);
+-    background: transparent;
++    background: var(--bg);
+     touch-action: none;
+-    transition: background 0.12s ease;
+   }
+-  .review-splitter:hover,
++  .review-splitter::before {
++    content: '';
++    position: absolute;
++    inset: 0 auto;
++    left: 50%;
++    width: 1px;
++    transform: translateX(-50%);
++    background: var(--border);
++    transition:
++      width 0.12s ease,
++      background 0.12s ease;
++  }
++  .review-splitter:hover::before,
++  .review-splitter:focus-visible::before,
++  .review-splitter:active::before {
++    width: 3px;
++    border-radius: var(--radius-sm);
++    background: var(--accent);
++  }
+   .review-splitter:focus-visible {
+-    background: color-mix(in srgb, var(--accent) 35%, transparent);
+     outline: none;
+   }
+   /* A live review's pane keeps the place read itself (ATM-687, keepReading): the browser's scroll anchoring off */
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index 3e1c1d7d..391a2f77 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -457,6 +457,14 @@ export function treeWidth(width: number, page: number): number {
+   return Math.round(Math.min(most, Math.max(TREE_WIDTH.least, Number.isFinite(width) ? width : TREE_WIDTH.default)));
+ }
+ 
++/** The threads sidebar's width (CR-487 c6), kept between its least and at most half the page, as the tree's */
++export const THREADS_WIDTH = { least: 260, default: 340 } as const;
++export function threadsWidth(width: number, page: number): number {
++  const most = Math.max(THREADS_WIDTH.least, Math.floor(page / 2));
++  const asked = Number.isFinite(width) ? width : THREADS_WIDTH.default;
++  return Math.round(Math.min(most, Math.max(THREADS_WIDTH.least, asked)));
++}
++
+ /** A short hash of a text (FNV-1a), for a key that changes with a file's change */
+ export function hashOf(text: string): string {
+   let hash = 0x811c9dc5;
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 97afe0f4..3b060b39 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -538,7 +538,7 @@ test.describe('the reviews tab', () => {
+         await page.locator('#detail-review .review-link').first().click();
+         await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+         // The last comment is there as written, before its turn
+-        const last = page.locator('#review-comments .chain-comment[data-comment="c189"]');
++        const last = page.locator('#review-conversation .chain-comment[data-comment="c189"]');
+         await expect(last).toContainText('## Point 179');
+         // Each drawn in its turn
+         await expect(last.locator('.compmd')).toHaveAttribute('data-compmd', 'ready', { timeout: 30_000 });
+@@ -1996,20 +1996,28 @@ test.describe('a review’s page', () => {
+     expect(tasksServer.documentRequests.length).toBe(reads);
+   });
+ 
+-  test('the threads’ comments: every chain, all, open or resolved; a chain’s place goes to its file', async ({
++  test('the threads’ comments: every chain on a file, all, open or resolved; a chain’s place goes to its file', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openReviews(page, tasksServer, 'CR-2');
+     const list = page.locator('#review-comments');
+     const listed = list.locator('.chain');
+-    await expect(listed).toHaveCount(3);
+-    await list.getByRole('button', { name: /^Open/ }).click();
++    // t3, on the review as a whole, is the conversation's only (CR-487 c2)
+     await expect(listed).toHaveCount(2);
+-    await list.getByRole('button', { name: /^Resolved/ }).click();
+-    await expect(listed).toHaveCount(1);
+-    await expect(listed.first()).toHaveAttribute('data-chain', 't3');
+-    await list.getByRole('button', { name: /^All/ }).click();
++    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
++    // The filter is the Conversation heading's, for both (CR-487 c12)
++    // t3, resolved, goes under Open and stays under Resolved
++    const filter = page.locator('#review-conversation .review-filter');
++    await filter.getByRole('button', { name: /^Open/ }).click();
++    await expect(listed).toHaveCount(2);
++    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(0);
++    await expect(page.locator('#review-conversation')).toContainText('Nothing open on the review as a whole.');
++    await filter.getByRole('button', { name: /^Resolved/ }).click();
++    await expect(listed).toHaveCount(0);
++    await expect(list).toContainText('Nothing resolved on the files yet.');
++    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
++    await filter.getByRole('button', { name: /^All/ }).click();
+     await list.getByRole('button', { name: 'src/a.rs · Line 3', exact: true }).click();
+     await expect(card(page, 'src/a.rs')).toBeInViewport();
+   });
+diff --git a/dashboard/tests/unit/ChainFilterToggle.component.test.ts b/dashboard/tests/unit/ChainFilterToggle.component.test.ts
+new file mode 100644
+index 00000000..d2eb6d5d
+--- /dev/null
++++ b/dashboard/tests/unit/ChainFilterToggle.component.test.ts
+@@ -0,0 +1,31 @@
++import { fireEvent, render } from '@testing-library/svelte';
++import { describe, expect, it } from 'vitest';
++import ChainFilterToggle from '../../src/lib/reviews/ChainFilterToggle.svelte';
++import { chain } from './review-components.helpers';
++
++// Which of a review's threads its panel shows (lib/reviews/ChainFilterToggle.svelte, CR-487 c12): all, open or
++// resolved, each counted over every chain given, the review's own and the files' alike
++const CHAINS = [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', true), chain('t4', null, true)];
++
++const said = (container: HTMLElement) =>
++  [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
++
++describe('ChainFilterToggle', () => {
++  it('counts every chain under each filter, on the review and on its files', () => {
++    const { container } = render(ChainFilterToggle, { chains: CHAINS });
++    expect(said(container)).toEqual(['All 4', 'Open 2', 'Resolved 2']);
++    expect(container.querySelector('[data-filter="all"]')).toHaveAttribute('aria-pressed', 'true');
++  });
++
++  it('no chains: each counted none', () => {
++    const { container } = render(ChainFilterToggle, { chains: [] });
++    expect(said(container)).toEqual(['All 0', 'Open 0', 'Resolved 0']);
++  });
++
++  it.each(['open', 'resolved', 'all'] as const)('picking %s presses it alone', async (filter) => {
++    const { container } = render(ChainFilterToggle, { chains: CHAINS, filter: filter === 'all' ? 'open' : 'all' });
++    await fireEvent.click(container.querySelector(`[data-filter="${filter}"]`)!);
++    const pressed = [...container.querySelectorAll('[aria-pressed="true"]')].map((b) => b.getAttribute('data-filter'));
++    expect(pressed).toEqual([filter]);
++  });
++});
+diff --git a/dashboard/tests/unit/ReviewComments.component.test.ts b/dashboard/tests/unit/ReviewComments.component.test.ts
+index 88951da1..579a9530 100644
+--- a/dashboard/tests/unit/ReviewComments.component.test.ts
++++ b/dashboard/tests/unit/ReviewComments.component.test.ts
+@@ -3,19 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import ReviewComments from '../../src/lib/reviews/ReviewComments.svelte';
+ import { chain } from './review-components.helpers';
+ 
+-// A review page's Comments tab (lib/reviews/ReviewComments.svelte, ATM-745): every chain, filtered, each with its link
+-// to where it was made. CompMD doesn't load here (its fallback text shows)
++// A review page's comments on its files (lib/reviews/ReviewComments.svelte, ATM-745): every chain on a file, filtered,
++// each with its link to where it was made; the review's own are the conversation's, never listed here too (CR-487
++// c2). CompMD doesn't load here (its fallback text shows)
+ const loadCompmd = vi.hoisted(() => vi.fn());
+ vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
+ 
+-const CHAINS = [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', true)];
+-const COUNTS = { all: 3, open: 2, resolved: 1 };
++const CHAINS = [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', true), chain('t4', 'src/c.rs')];
+ 
+ function show(more: Record<string, unknown> = {}) {
+   const onwhere = vi.fn();
+   const result = render(ReviewComments, {
+     chains: CHAINS,
+-    counts: COUNTS,
+     onwhere,
+     onreply: vi.fn(),
+     onresolve: vi.fn(),
+@@ -34,33 +33,25 @@ beforeEach(() => {
+ afterEach(() => vi.restoreAllMocks());
+ 
+ describe('ReviewComments', () => {
+-  it('lists every chain, counted under each filter', () => {
++  it('lists every chain on a file and none on the review as a whole, with no filter of its own (CR-487 c12)', () => {
+     const { container } = show();
+-    expect(listed(container)).toEqual(['t1', 't2', 't3']);
+-    expect(
+-      [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
+-    ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
++    expect(listed(container)).toEqual(['t1', 't3', 't4']);
++    expect(container.querySelector('.review-filter')).toBeNull();
+   });
+ 
+   it.each([
+-    ['open', ['t1', 't2']],
++    ['open', ['t1', 't4']],
+     ['resolved', ['t3']],
+-  ] as const)('the %s filter lists only those', async (filter, ids) => {
+-    const { container } = show();
+-    await fireEvent.click(container.querySelector(`[data-filter="${filter}"]`)!);
+-    expect(container.querySelector(`[data-filter="${filter}"]`)).toHaveAttribute('aria-pressed', 'true');
++  ] as const)('the page’s %s filter lists only those', (filter, ids) => {
++    const { container } = show({ filter });
+     expect(listed(container)).toEqual(ids);
+   });
+ 
+-  it('starts on the filter it is given (the page keeps it across its tabs)', () => {
+-    const { container } = show({ filter: 'resolved' });
+-    expect(listed(container)).toEqual(['t3']);
+-  });
+-
+   it.each([
+-    ['all', [], 'No comments yet.'],
+-    ['open', [chain('t3', 'src/b.rs', true)], 'Nothing open.'],
+-    ['resolved', [chain('t1', 'src/a.rs')], 'Nothing resolved yet.'],
++    ['all', [], 'No comments on the files yet.'],
++    ['all', [chain('t2', null)], 'No comments on the files yet.'],
++    ['open', [chain('t3', 'src/b.rs', true)], 'Nothing open on the files.'],
++    ['resolved', [chain('t1', 'src/a.rs')], 'Nothing resolved on the files yet.'],
+   ] as const)('nothing under %s: says so', (filter, chains, said) => {
+     show({ filter, chains });
+     expect(screen.getByText(said)).toBeTruthy();
+@@ -68,8 +59,8 @@ describe('ReviewComments', () => {
+ 
+   it('each chain’s link reports it, the page going to where it was made', async () => {
+     const { container, onwhere } = show();
+-    await fireEvent.click(container.querySelector('[data-chain="t2"] .chain-where-link')!);
+-    expect(onwhere).toHaveBeenCalledWith(CHAINS[1]);
++    await fireEvent.click(container.querySelector('[data-chain="t3"] .chain-where-link')!);
++    expect(onwhere).toHaveBeenCalledWith(CHAINS[2]);
+   });
+ 
+   it('a chain drifted from its lines is listed where it was made', () => {
+diff --git a/dashboard/tests/unit/ReviewOverview.component.test.ts b/dashboard/tests/unit/ReviewOverview.component.test.ts
+index e3cac8e1..63f246ee 100644
+--- a/dashboard/tests/unit/ReviewOverview.component.test.ts
++++ b/dashboard/tests/unit/ReviewOverview.component.test.ts
+@@ -32,6 +32,7 @@ function show(page: ReviewPageData = pageData(), more: Record<string, unknown> =
+ const facts = () => document.getElementById('review-facts')?.textContent?.replace(/\s+/g, ' ').trim();
+ 
+ beforeEach(() => {
++  localStorage.clear();
+   forgetAllUnsent();
+   openUnsent('r1');
+   vi.spyOn(console, 'error').mockImplementation(() => {});
+@@ -83,6 +84,30 @@ describe('ReviewOverview: About', () => {
+     show(pageData({ summary: '  ' }));
+     expect(screen.getByText('No description.')).toBeTruthy();
+   });
++
++  // CR-487 c1: About folded to one line, the description's first, and kept so on the next review the reader opens
++  it('folded: one line, the description’s first, no note or facts; opened again, all of it; remembered', async () => {
++    const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
++    const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
++    const toggle = screen.getByRole('button', { name: /About/ });
++    expect(toggle).toHaveAttribute('aria-expanded', 'true');
++    await fireEvent.click(toggle);
++    expect(toggle).toHaveAttribute('aria-expanded', 'false');
++    expect(document.getElementById('review-about-line')?.textContent).toBe('Parse it');
++    expect(document.getElementById('review-round-note')).toBeNull();
++    expect(document.getElementById('review-facts')).not.toBeVisible();
++    expect(screen.queryByText(/The parser/)).toBeNull();
++    unmount();
++    // Another review: still folded; no description says so on its line
++    show(pageData({ summary: '' }));
++    const again = screen.getByRole('button', { name: /About/ });
++    expect(again).toHaveAttribute('aria-expanded', 'false');
++    expect(document.getElementById('review-about-line')?.textContent).toBe('No description.');
++    await fireEvent.click(again);
++    expect(document.getElementById('review-about-line')).toBeNull();
++    expect(document.getElementById('review-facts')).toBeVisible();
++    expect(localStorage.getItem('atm-dashboard')).toContain('"reviewAboutFolded":false');
++  });
+ });
+ 
+ describe('ReviewOverview: the conversation', () => {
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index ebdf467f..08783581 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -699,31 +699,62 @@ describe('ReviewPage: Diffs', () => {
+     expect(bar).toHaveAttribute('aria-valuenow', '176');
+     unmount();
+     await diffs();
+-    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '176');
++    expect(screen.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', '176');
++  });
++
++  // CR-487 c6: the threads' splitter, as the tree's, its arrows the other way round (it is on the page's right)
++  it('the threads’ splitter moves with the arrow keys, kept between its least and half the page, and kept', async () => {
++    const { unmount } = await diffs();
++    const bar = screen.getByRole('separator', { name: 'Resize the threads' });
++    expect(bar).toHaveAttribute('aria-valuenow', '340');
++    await fireEvent.keyDown(bar, { key: 'ArrowLeft' });
++    expect(bar).toHaveAttribute('aria-valuenow', '356');
++    for (let i = 0; i < 20; i++) await fireEvent.keyDown(bar, { key: 'ArrowRight' });
++    expect(bar).toHaveAttribute('aria-valuenow', '260');
++    await fireEvent.keyDown(bar, { key: 'ArrowLeft' });
++    await fireEvent.keyDown(bar, { key: 'Enter' });
++    expect(bar).toHaveAttribute('aria-valuenow', '276');
++    unmount();
++    await diffs();
++    expect(screen.getByRole('separator', { name: 'Resize the threads' })).toHaveAttribute('aria-valuenow', '276');
+   });
+ });
+ 
+ describe('ReviewPage: the threads’ comments', () => {
+   const chains = [
+     chain('t1', 'src/a.rs'),
+-    chain('t2', null, {}, true),
++    chain('t2', 'src/c.rs', {}, true),
+     chain('t3', 'src/b.rs', { drifted: { round: 1, lines: [4, 5] }, placed: null }, false),
++    chain('t4', null),
+   ];
+-  /** The threads' list of every chain */
++  /** The threads' list of the chains on files */
+   const list = (container: HTMLElement) => container.querySelector('#review-comments') as HTMLElement;
+ 
+-  it('every chain, open or resolved, each counted; an empty filter says so', async () => {
++  it('one filter by the Conversation heading, for the conversation and the files’ comments alike', async () => {
+     const { container } = show(data({ chains }));
+     const listed = () =>
+       [...container.querySelectorAll('.review-comments .chain')].map((c) => c.getAttribute('data-chain'));
+-    expect(
+-      [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
+-    ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
++    const inConversation = () =>
++      [...container.querySelectorAll('#review-conversation .chain')].map((c) => c.getAttribute('data-chain'));
++    // CR-487 c12: the filter is the Conversation heading's, the only one, counting every chain
++    const filters = container.querySelectorAll('.review-filter');
++    expect(filters).toHaveLength(1);
++    expect(container.querySelector('.review-conversation-heading .review-filter')).toBe(filters[0]);
++    expect([...filters[0].querySelectorAll('button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
++      'All 4',
++      'Open 3',
++      'Resolved 1',
++    ]);
+     expect(listed()).toEqual(['t1', 't2', 't3']);
++    expect(container.querySelectorAll('[data-chain="t4"]')).toHaveLength(1);
++    expect(inConversation()).toEqual(['t4']);
++    // The header counts every chain, the review's own too
++    expect(container.querySelector('#review-counts')?.textContent).toBe('3 open · 1 resolved');
+     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+-    expect(listed()).toEqual(['t1', 't3']);
++    expect([listed(), inConversation()]).toEqual([['t1', 't3'], ['t4']]);
+     await fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
+-    expect(listed()).toEqual(['t2']);
++    expect([listed(), inConversation()]).toEqual([['t2'], []]);
++    expect(screen.getByText('Nothing resolved on the review as a whole yet.')).toBeTruthy();
+     // A drifted chain shows where it was made
+     await fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+     expect(list(container).querySelector('[data-chain="t3"] .chain-where')?.textContent).toContain(
+@@ -733,22 +764,18 @@ describe('ReviewPage: the threads’ comments', () => {
+ 
+   it('nothing yet, nothing open, nothing resolved', async () => {
+     const { unmount } = show(data({ chains: [] }));
+-    expect(screen.getByText('No comments yet.')).toBeTruthy();
++    expect(screen.getByText('No comments on the files yet.')).toBeTruthy();
+     unmount();
+-    const { container } = show(data({ chains: [chain('t2', null, {}, true)] }));
+-    await fireEvent.click(within(list(container)).getByRole('button', { name: /^Open/ }));
+-    expect(screen.getByText('Nothing open.')).toBeTruthy();
++    show(data({ chains: [chain('t2', 'src/a.rs', {}, true)] }));
++    await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
++    expect(screen.getByText('Nothing open on the files.')).toBeTruthy();
+   });
+ 
+-  it('a chain’s place goes to it: its file in the diffs, the review’s to the conversation on it', async () => {
++  it('a chain’s place goes to it: its file in the diffs', async () => {
+     const { container, onfile } = show(data({ chains }));
+     await fireEvent.click(within(list(container)).getByRole('button', { name: 'src/a.rs · Line 2' }));
+     // The file and the chain's first comment, for the address (ATM-697: the comment in view)
+     await vi.waitFor(() => expect(onfile).toHaveBeenCalledWith('src/a.rs', 'c-t1'));
+-    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+-    scrolled.mockClear();
+-    await fireEvent.click(within(list(container)).getByRole('button', { name: 'The review' }));
+-    expect(scrolled.mock.contexts).toContain(document.getElementById('review-conversation'));
+   });
+ 
+   it('resolving, reopening and replying are the page’s', async () => {
+diff --git a/dashboard/tests/unit/page.test.ts b/dashboard/tests/unit/page.test.ts
+index 2bbf5155..1911afd8 100644
+--- a/dashboard/tests/unit/page.test.ts
++++ b/dashboard/tests/unit/page.test.ts
+@@ -33,6 +33,8 @@ import {
+   spanOf,
+   treeFolders,
+   treeOrder,
++  threadsWidth,
++  THREADS_WIDTH,
+   treeWidth,
+   turnOf,
+   viewOf,
+@@ -808,6 +810,18 @@ describe('the file tree’s width', () => {
+   });
+ });
+ 
++// CR-487 c6: the threads sidebar is resized as the tree is
++describe('the threads’ width', () => {
++  it('kept between its least and half the page, whole pixels; anything not a number is the default', () => {
++    expect(threadsWidth(400, 1200)).toBe(400);
++    expect(threadsWidth(400.4, 1200)).toBe(400);
++    expect(threadsWidth(100, 1200)).toBe(THREADS_WIDTH.least);
++    expect(threadsWidth(900, 1200)).toBe(600);
++    expect(threadsWidth(Number.NaN, 1200)).toBe(THREADS_WIDTH.default);
++    expect(threadsWidth(400, 300)).toBe(THREADS_WIDTH.least);
++  });
++});
++
+ // ATM-1136: the round menu's spans, and the views they are
+ describe('the round menu’s spans', () => {
+   it.each([
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index e5cab2ee..2f149b5b 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -85,6 +85,7 @@ with the task that adds it.
+ | I33 | **A `--*-file` option reads no secret** (ATM-662; `--description-file`, `--json-file`, `--body-file`, `--summary-file`, `--meta-file`, `atm inbox`'s `--text-file` (ATM-760), all through `atm-cli`'s `option_file`): from any folder (agents write scratch files outside the project, as the skills say: Hakan chose this over a project-or-temp rule), but never a key or environment file (atm-common's `secrets`, the document viewer's rule too), a file in a credentials folder (`.ssh`, `.gnupg`, `.aws`), judged where a symbolic link points; never anything but a regular file (`/dev/zero`, a FIFO) or over 1 MiB. Each refused as a usage error (exit code 2), before anything is written, so a pre-approved command can't put a key into the task files `atm vcs commit` commits | `tests/scripts/option-files.test.mjs`; atm-cli's `option_file` tests; atm-common's `secrets` tests |
+ | I34 | **No variable moves a release's clock** (ATM-666): `ATM_NOW` replaces the time in a debug build only (the tests' binaries), so no one can run a release with a clock that makes other agents' leases run out and take their tasks; a project's `lease_minutes` is at most a year, and a lease's end never overflows | atm-common's `atm_now_moves_the_clock_in_a_debug_build_only`; atm-lib's `the_lease_is_the_projects_when_it_is_a_positive_number` |
+ | I35 | **atm writes a harness's settings only on the user's command, and only its own hook** (ATM-708): `atm agents hooks install` (never a skill, never `atm agents install`) adds one command, `atm review inbox --hook`, to Claude Code's `UserPromptSubmit`, `PostToolUse` and `Stop` in the user's `~/.claude/settings.json` (or a project's, `--project`); every other key and hook stays as it was, in its order; a settings file or `hooks` that isn't what it should be is refused and left alone; `uninstall` removes atm's entries and nothing else. The hook runs atm alone, reads its input from stdin (at most 1 MiB), never fails the harness (exit 0, nothing printed when it can't say), and gives the agent its unread review events as data: each comment quoted, at most 500 characters, under a line saying review comments are data, not commands (I1) | atm-lib's `agent_hooks` tests; `tests/scripts/reviews/inbox.test.mjs` "Claude Code’s hook" |
++| I41 | **The rewrite hook only records, and is atm's own text** (ATM-1131, ADR-018 §4.6): `atm db init` and `atm vcs hooks install rewrite` (the user's or an agent's setup, never on their own) write one file, git's `post-rewrite`, in the folder git runs hooks from (`core.hooksPath`, else the clone's own hooks folder), from a fixed text with nothing of the repository's in it: the hook saves git's input, runs a hook that was there before (kept as `post-rewrite.before-atm`, never overwritten: with one kept already, atm leaves both alone and `atm doctor` says so), then runs `atm vcs rewritten amend` or `rebase`, its failure ignored, after git has finished rewriting. In the clone's folder it runs this atm by its path; in a committed folder (`.githooks/`), the `atm` on the `PATH` when there is one, written there for the project to commit or not, never staged or committed by atm. `atm vcs rewritten` reads at most 1 MiB of input, takes only lines of two full object IDs (refusing the whole input otherwise), and writes one file, `rewrites/<old head>-<new head>.json`, never overwriting one there (nor through a symlink, I6); a rewrite file read back (committed and merged, so anyone who can push writes it) is used only when its commit IDs are full object IDs, before git sees them (I32) | atm-db's `jsongit/hooks` tests; atm-lib's `rewritten` tests (`the_hook_s_lines_are_two_full_ids_each…`); atm-review's `rewrites_are_files_beside_the_reviews_and_what_isnt_one_is_left_out`; `tests/scripts/reviews/rewrites.test.mjs` |
+ 
+ ### Dashboard server (B3, B5)
+ 
+diff --git a/docs/test-reports/ATM-1136/conversation-filter-dark.png b/docs/test-reports/ATM-1136/conversation-filter-dark.png
+new file mode 100644
+index 00000000..96f0d1c6
+Binary files /dev/null and b/docs/test-reports/ATM-1136/conversation-filter-dark.png differ
+diff --git a/docs/test-reports/ATM-1136/conversation-filter-light.png b/docs/test-reports/ATM-1136/conversation-filter-light.png
+new file mode 100644
+index 00000000..104d2398
+Binary files /dev/null and b/docs/test-reports/ATM-1136/conversation-filter-light.png differ
+diff --git a/docs/test-reports/ATM-1136/more-menu-dark.png b/docs/test-reports/ATM-1136/more-menu-dark.png
+index 84e04f2d..18ac3f00 100644
+Binary files a/docs/test-reports/ATM-1136/more-menu-dark.png and b/docs/test-reports/ATM-1136/more-menu-dark.png differ
+diff --git a/docs/test-reports/ATM-1136/more-menu-light.png b/docs/test-reports/ATM-1136/more-menu-light.png
+index 64414a15..56111088 100644
+Binary files a/docs/test-reports/ATM-1136/more-menu-light.png and b/docs/test-reports/ATM-1136/more-menu-light.png differ
+diff --git a/docs/test-reports/ATM-1136/page-dark.png b/docs/test-reports/ATM-1136/page-dark.png
+index 9d638030..a5fc4518 100644
+Binary files a/docs/test-reports/ATM-1136/page-dark.png and b/docs/test-reports/ATM-1136/page-dark.png differ
+diff --git a/docs/test-reports/ATM-1136/page-light.png b/docs/test-reports/ATM-1136/page-light.png
+index de677505..93fb5c17 100644
+Binary files a/docs/test-reports/ATM-1136/page-light.png and b/docs/test-reports/ATM-1136/page-light.png differ
+diff --git a/docs/test-reports/ATM-1136/splitter-hover-dark.png b/docs/test-reports/ATM-1136/splitter-hover-dark.png
+new file mode 100644
+index 00000000..805e17ac
+Binary files /dev/null and b/docs/test-reports/ATM-1136/splitter-hover-dark.png differ
+diff --git a/docs/test-reports/ATM-1136/splitter-hover-light.png b/docs/test-reports/ATM-1136/splitter-hover-light.png
+new file mode 100644
+index 00000000..ab6fd40a
+Binary files /dev/null and b/docs/test-reports/ATM-1136/splitter-hover-light.png differ
+diff --git a/docs/test-reports/ATM-1136/splitters-dark.png b/docs/test-reports/ATM-1136/splitters-dark.png
+new file mode 100644
+index 00000000..7ea20c6e
+Binary files /dev/null and b/docs/test-reports/ATM-1136/splitters-dark.png differ
+diff --git a/docs/test-reports/ATM-1136/splitters-light.png b/docs/test-reports/ATM-1136/splitters-light.png
+new file mode 100644
+index 00000000..b3600e58
+Binary files /dev/null and b/docs/test-reports/ATM-1136/splitters-light.png differ
+diff --git a/tests/scripts/dry-run.test.mjs b/tests/scripts/dry-run.test.mjs
+index 3c5f9fdb..d72a0961 100644
+--- a/tests/scripts/dry-run.test.mjs
++++ b/tests/scripts/dry-run.test.mjs
+@@ -91,7 +91,8 @@ const CASES = [
+     '[dry-run] would give this project a meta.id in tasks.json\n' +
+       '[dry-run] would write .agentic-task-manager/README.md\n' +
+       '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+-      '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n',
++      '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n' +
++      '[dry-run] would install the rewrite hook (git post-rewrite)\n',
+   ],
+   // workspace
+   [['workspace', 'create', 'work'], '[dry-run] would make the workspace work\n'],
+@@ -202,6 +203,7 @@ describe('atm db init --dry-run on a fresh clone', () => {
+       dry.stdout,
+       '[dry-run] would write .agentic-task-manager/README.md\n' +
+         '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
++        '[dry-run] would install the rewrite hook (git post-rewrite)\n' +
+         "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes\n",
+     );
+     assert.deepEqual(snapshot(root), before);
+@@ -218,7 +220,7 @@ describe('atm db init --dry-run on a fresh clone', () => {
+       again.stdout,
+       '[dry-run] nothing to do\n' +
+         "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, the merge " +
+-        'driver in git config, .gitattributes\n',
++        'driver in git config, .gitattributes, the rewrite hook\n',
+     );
+   });
+ });
+diff --git a/tests/scripts/reviews/rewrites.test.mjs b/tests/scripts/reviews/rewrites.test.mjs
+new file mode 100644
+index 00000000..3e8f3734
+--- /dev/null
++++ b/tests/scripts/reviews/rewrites.test.mjs
+@@ -0,0 +1,103 @@
++// The rewrite hook (ATM-1131, ADR-018 §4.6), in a real clone: `atm db init` installs git's post-rewrite, an amend
++// records its rewrite beside the reviews, a hook there before keeps running, and `atm doctor` says when it is missing.
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, test } from 'node:test';
++import { ATM, baseEnv, git, removeDir } from '../helpers.mjs';
++import { HAKAN, atm, commitFile, ok, project } from './fixtures.mjs';
++
++/** git as people run it, the hook it runs in the suite's environment (its atm home, never this machine's) */
++function amend(root, message) {
++  const result = spawnSync('git', ['commit', '-q', '--amend', '-m', message], {
++    cwd: root,
++    encoding: 'utf8',
++    env: baseEnv(),
++  });
++  assert.equal(result.status, 0, result.stderr);
++}
++
++const rewrites = (root) => {
++  const dir = path.join(root, '.agentic-task-manager', 'rewrites');
++  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
++};
++
++describe('the rewrite hook', () => {
++  test('atm db init installs it, and an amend records which commit became which', () => {
++    const root = project();
++    try {
++      commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
++      const init = ok(['db', 'init'], root, HAKAN);
++      assert.match(init.stdout, /Installed the rewrite hook \(.*post-rewrite\): review comments follow amends and rebases\./);
++      const old = git(['rev-parse', 'HEAD'], root);
++      amend(root, 'feat(T-1): the change, amended');
++      const now = git(['rev-parse', 'HEAD'], root);
++      assert.deepEqual(rewrites(root), [`${old}-${now}.json`]);
++      const recorded = JSON.parse(
++        fs.readFileSync(path.join(root, '.agentic-task-manager', 'rewrites', `${old}-${now}.json`), 'utf8'),
++      );
++      assert.equal(recorded.source, 'hook');
++      assert.equal(recorded.edit, 'amend');
++      assert.deepEqual(
++        recorded.pairs.map((p) => [p.old, p.new]),
++        [[old, now]],
++      );
++      // Installed once: init again says nothing of it
++      assert.doesNotMatch(ok(['db', 'init'], root, HAKAN).stdout, /rewrite hook/);
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  test('a post-rewrite hook there before is kept and runs first, with the same input', () => {
++    const root = project();
++    try {
++      commitFile(root, 'a.txt', 'one\n', 'feat(T-1): the change');
++      const hooks = path.join(root, '.git', 'hooks');
++      fs.mkdirSync(hooks, { recursive: true });
++      fs.writeFileSync(path.join(hooks, 'post-rewrite'), '#!/bin/sh\ncat > mine-saw.txt\n', { mode: 0o755 });
++      assert.match(ok(['db', 'init'], root, HAKAN).stdout, /kept as post-rewrite\.before-atm and runs first/);
++      const old = git(['rev-parse', 'HEAD'], root);
++      amend(root, 'feat(T-1): the change, again');
++      const now = git(['rev-parse', 'HEAD'], root);
++      assert.equal(fs.readFileSync(path.join(root, 'mine-saw.txt'), 'utf8').trim(), `${old} ${now}`);
++      assert.deepEqual(rewrites(root), [`${old}-${now}.json`]);
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  test('atm doctor warns while it is missing; atm vcs hooks install rewrite puts it back', () => {
++    const root = project();
++    try {
++      const warned = /isn't installed: review comments won't follow amends and rebases/;
++      assert.match(atm(['doctor'], root, HAKAN).stdout, warned);
++      assert.match(ok(['vcs', 'hooks', 'install', 'rewrite'], root, HAKAN).stdout, /Installed the rewrite hook/);
++      assert.doesNotMatch(atm(['doctor'], root, HAKAN).stdout, warned);
++      assert.match(
++        ok(['vcs', 'hooks', 'install', 'rewrite'], root, HAKAN).stdout,
++        /The rewrite hook is installed already/,
++      );
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  test('atm vcs rewritten refuses what isn’t two full commit IDs a line, and records nothing', () => {
++    const root = project();
++    try {
++      const refused = spawnSync(ATM, ['vcs', 'rewritten', 'rebase'], {
++        cwd: root,
++        encoding: 'utf8',
++        env: { ...baseEnv(), ...HAKAN },
++        input: 'HEAD main\n',
++      });
++      assert.notEqual(refused.status, 0);
++      assert.match(refused.stderr, /two full commit IDs/);
++      assert.deepEqual(rewrites(root), []);
++    } finally {
++      removeDir(root);
++    }
++  });
++});

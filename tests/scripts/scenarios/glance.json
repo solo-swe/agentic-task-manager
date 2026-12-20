@@ -1,0 +1,62 @@
+[
+  {
+    "name": "atm status: the active sprint, its progress, and what is in progress, in review and blocked (ATM-1145)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "G",
+            "sprints": [{ "id": "S", "state": "active", "goal": "ship it", "due": "2026-02-01" }]
+          },
+          "tasks": [
+            { "id": "T-1", "name": "Shipped", "type": "feature", "status": "done", "sprint": "S" },
+            {
+              "id": "T-2",
+              "name": "Working",
+              "type": "feature",
+              "status": "in_progress",
+              "sprint": "S",
+              "started_by": "ana"
+            },
+            {
+              "id": "T-3",
+              "name": "Stuck",
+              "type": "feature",
+              "status": "blocked",
+              "sprint": "S",
+              "waiting_on": "user",
+              "questions": ["Which one?"]
+            },
+            { "id": "T-4", "name": "Later", "type": "feature", "status": "todo" }
+          ]
+        }
+      }
+    },
+    "args": ["status"],
+    "expect": {
+      "stdout": "Active sprint: S (due 2026-02-01)\n  Goal: ship it\n  Progress: 1 of 3 done\n  Tasks: 0 to do · 1 in progress · 0 in review · 1 blocked\nProject progress: 1 of 4 done\n\nIn progress (1)\n  T-2  Working\n    by: ana\n\nIn review (0)\n  none\n\nBlocked (1)\n  T-3  Stuck\n    on: user · asks: Which one?\n"
+    }
+  },
+  {
+    "name": "atm status --json: no sprint, nothing going on",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "project": "G" },
+          "tasks": [{ "id": "T-1", "name": "One", "type": "feature", "status": "todo" }]
+        }
+      }
+    },
+    "args": ["status", "--json"],
+    "expect": {
+      "json": {
+        "sprint": null,
+        "project": { "done": 0, "tasks": 1, "skipped": 0 },
+        "in_progress": [],
+        "in_review": [],
+        "blocked": [],
+        "unlistened": []
+      }
+    }
+  }
+]

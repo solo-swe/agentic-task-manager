@@ -1,0 +1,52 @@
+diff --git a/docs/adr/ADR-017-atm-on-sidedb.md b/docs/adr/ADR-017-atm-on-sidedb.md
+index 974a60b7..fe9d74f0 100644
+--- a/docs/adr/ADR-017-atm-on-sidedb.md
++++ b/docs/adr/ADR-017-atm-on-sidedb.md
+@@ -143,8 +143,9 @@ with no rule is reported once, with both sides and the kept value.
+   fails; no command waits for the network, and atm has no scheduler of its own. `atm service` follows each project's
+   change feed, which syncs when due, so the service is the background sync. A command run with no service pushes its
+   own write if due. `atm sync` syncs at once. Offline, writes stay local, and sidedb's sync status is the dashboard's
+-  sync line. (In 0.2 the schedule is a per-replica setting and a due sync runs in whatever call finds it due; a handle
+-  that never syncs on its own is a proposal to sidedb, 0.2 spike *For sidedb* 3.)
++  sync line. (Since 0.2 the schedule is a per-replica setting and a due sync runs in whatever call finds it due, as
++  0.3 keeps it; a handle that never syncs on its own is a proposal to sidedb, not filed: 0.2 spike *For sidedb* 3, still
++  open in 0.3's.)
+ - **The change feed replaces file watchers, file `ETag`s and polling:** which items changed, from this process, another
+   or a pull, in under 100 ms; its cursor is the version the `ETag`s and the page's updates come from. Each agent's
+   review watch follows it too (20 idle watchers cost almost nothing).
+@@ -157,7 +158,7 @@ with no rule is reported once, with both sides and the kept value.
+ 
+ - **Every write is a revision** in its item's history, with its author, time and the fields it changed: a task's
+   details show it (A13).
+-- **Undo is atm's to build.** sidedb declined an undo of one commit (SDB-IN-3). Its 0.2 reads a database at a past
++- **Undo is atm's to build.** sidedb declined an undo of one commit (SDB-IN-3). Since 0.2 it reads a database at a past
+   revision and reverts items or the whole database to one. So atm offers undo at a sync's granularity: it reads the
+   item at the revision before and writes back only the fields the change named, keeping later changes to other fields.
+   A whole project is restored with sidedb's revert.
+@@ -171,6 +172,8 @@ with no rule is reported once, with both sides and the kept value.
+   breaks reading old data fails a test first.
+ - **What is sidedb's to fix is filed in its inbox,** on the user's word, never worked around in atm: 0.1's spike filed
+   SDB-IN-1 to SDB-IN-7, and 0.2 answers six of them; 0.2's spike filed SDB-IN-8 and SDB-IN-9, and 0.3 answers both.
++  0.3's one breaking change (`Items` gains `ids` and `count`) touches only an application implementing `Items` itself,
++  and 0.2 and 0.3 open each other's stores.
+ 
+ ## Consequences
+ 
+@@ -182,11 +185,14 @@ with no rule is reported once, with both sides and the kept value.
+   - **A new dependency at the core of atm's data,** young (0.x) and ours to watch, and through it Loro's encoding.
+   - **The data isn't readable with plain git tools:** atm reads and exports it as JSON, and sidedb's own command reads
+     it.
+-  - **Git is slower on Windows:** 0.1's first push of 10,000 tasks took 57 s there (1.1 s on Linux). 0.2 writes a push
+-    as one pack (0.45 s on Linux); Windows is to be measured again (A11).
++  - **Git costs what git costs, and more on Windows.** On Linux in 0.3: the first push of 10,000 tasks 0.43 s (one
++    pack since 0.2), a push of one change 0.048 s, a pull of one change 0.041 s, a new clone's first pull of the 10,000
++    1.85 s. 0.3 left git as 0.2 had it. On Windows the only number is 0.1's first push, 57 s, before pushes were one
++    pack; 0.2 and 0.3 haven't been measured there (A11, and the 0.3 spike's probe is ready for the Windows VM).
+   - **A call's cost is not one of them since 0.3:** 0.2's 3 ms a call at 10,000 tasks is 0.03 ms for a read and
+     0.24 to 0.29 ms for a status change in 0.3, flat in the database's size, so a command or a view makes as many calls
+-    as it needs (0.3 spike). Windows is to be measured again (A11): 0.2's per-call cost was three times Linux's there.
++    as it needs (0.3 spike). The server's 200 requests take 28 ms, as in 0.1. Windows is to be measured again (A11):
++    0.2's per-call cost was three times Linux's there.
+   - **Hosts that refuse custom refs** can't hold the data ref; ATM-1073 says what a project there gets.
+   - **A larger build:** an adapter, the stores moved, conversion, the dashboard on the feed. The tasks are A2 to A13 in
+     the design's §5.

@@ -5,11 +5,11 @@
 
 /// `review.md`: the header between `+++` lines, then the author's summary.
 pub mod review_md {
-    use atm_common::{Error, Instant, Result, TaskHandle};
+    use atm_common::{Error, Instant, ObjectId, Result, TaskHandle};
     use serde::{Deserialize, Serialize};
     use toml::value::Datetime;
 
-    use crate::model::{Actor, ReviewHeader, ReviewId, ReviewRef, Status};
+    use crate::model::{Actor, ReviewHeader, ReviewId, ReviewRef, Status, Takeover};
 
     /// The header as written: the dates as TOML dates, the reference left to the store (`CR-8.1` on a clash).
     #[derive(Serialize, Deserialize)]
@@ -24,8 +24,19 @@ pub mod review_md {
         /// None (left out) while whose change it is isn't known
         #[serde(default, skip_serializing_if = "Option::is_none")]
         author: Option<String>,
+        /// None (left out) until its task is taken (ATM-1155): an older atm reads the review as its author's
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worker: Option<String>,
+        /// Whom its worker took it from, and when (ATM-1156); left out with no worker, or no one to take it from
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        taken_from: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        taken_at: Option<Datetime>,
         #[serde(default)]
         reviewers: Vec<String>,
+        /// None (left out) for a review whose first round isn't a commit round
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        baseline: Option<String>,
         created: Datetime,
         updated: Datetime,
     }
@@ -93,7 +104,19 @@ pub mod review_md {
             status: stored(header.status).to_string(),
             tasks: header.tasks.iter().map(ToString::to_string).collect(),
             author: header.author.as_ref().map(ToString::to_string),
+            worker: header.worker().map(ToString::to_string),
+            taken_from: header
+                .worker
+                .as_ref()
+                .and_then(|t| t.from.as_ref())
+                .map(ToString::to_string),
+            taken_at: header
+                .worker
+                .as_ref()
+                .map(|t| date(t.at, "take time"))
+                .transpose()?,
             reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
+            baseline: header.baseline.as_ref().map(ToString::to_string),
             created: date(header.created, "creation time")?,
             updated: date(header.updated, "update time")?,
         })
@@ -132,6 +155,23 @@ pub mod review_md {
             .unwrap_or(after)
             .trim_end()
             .to_string();
+        let updated = instant(&header.updated, "update time")?;
+        // A take with no time (ATM-1155's, before takes were timed) counts as made when the review last changed
+        let worker = header
+            .worker
+            .map(|by| -> Result<Takeover> {
+                Ok(Takeover {
+                    by: Actor::from(by),
+                    from: header.taken_from.map(Actor::from),
+                    at: header
+                        .taken_at
+                        .as_ref()
+                        .map(|at| instant(at, "take time"))
+                        .transpose()?
+                        .unwrap_or(updated),
+                })
+            })
+            .transpose()?;
         Ok((
             ReviewHeader {
                 id: ReviewId(header.id),
@@ -147,9 +187,21 @@ pub mod review_md {
                     .map(|t| task_of(t))
                     .collect::<Result<_>>()?,
                 author: header.author.map(Actor::from),
+                worker,
                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
+                // It reaches the VCS: a full object ID only, never a name git could read as an option (ATM-659)
+                baseline: header
+                    .baseline
+                    .map(|b| {
+                        ObjectId::parse(&b).map_err(|_| {
+                            Error::Invalid(format!(
+                                "review.md's header can't be read: its baseline {b:?} isn't a commit's full ID"
+                            ))
+                        })
+                    })
+                    .transpose()?,
                 created: instant(&header.created, "creation time")?,
-                updated: instant(&header.updated, "update time")?,
+                updated,
             },
             summary,
         ))
@@ -160,9 +212,9 @@ pub mod review_md {
 /// nested list: a top-level comment starts with its resolved box (`[ ]`, `[x]`), a reply has none; then the author,
 /// the time and the ID in bold and `·`s, and the text indented under it.
 pub mod comments_md {
-    use atm_common::Instant;
+    use atm_common::{Instant, ObjectId, ProjectPath};
 
-    use crate::model::{Actor, Anchor, Chain, ChainId, Comment, CommentId, Side};
+    use crate::model::{Actor, Anchor, BlameOrigin, Chain, ChainId, Comment, CommentId, Side};
 
     /// A line atm couldn't read, kept where it was: after the chain it followed (or at the top).
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,6 +257,8 @@ pub mod comments_md {
     /// A poke's mark, where a top-level comment has its resolved box (ATM-611)
     const POKE: &str = "[poke] ";
     const OLD_SIDE: &str = "old side";
+    /// Where a round's number is, for a chain of a live review, which has no rounds (ATM-1123)
+    const LIVE: &str = "live";
 
     fn heading(chain: &Chain) -> String {
         let anchor = &chain.anchor;
@@ -221,10 +275,11 @@ pub mod comments_md {
         } else {
             String::new()
         };
-        format!(
-            "## {what}{SEP}round {}{side}{SEP}{}",
-            anchor.round, chain.id.0
-        )
+        let made_in = match anchor.round {
+            Some(round) => format!("round {round}"),
+            None => LIVE.to_string(),
+        };
+        format!("## {what}{SEP}{made_in}{side}{SEP}{}", chain.id.0)
     }
 
     /// The mark before a body line that would read as a comment's first line (ATM-658).
@@ -298,6 +353,9 @@ pub mod comments_md {
                 out.push(String::new());
             }
             out.push(heading(chain));
+            if let Some(origin) = &chain.anchor.origin {
+                out.push(origin_line(origin));
+            }
             if let Some(quote) = &chain.anchor.quote {
                 for line in quote.lines() {
                     out.push(if line.is_empty() {
@@ -319,6 +377,31 @@ pub mod comments_md {
         out.join("\n") + "\n"
     }
 
+    const ORIGIN_START: &str = "<!-- origin ";
+    const ORIGIN_END: &str = " -->";
+
+    /// A chain's blame origin as the line under its heading has it (ATM-1130), hidden where the file is rendered:
+    /// `<!-- origin <commit> <path>:<line> -->`.
+    fn origin_line(origin: &BlameOrigin) -> String {
+        format!(
+            "{ORIGIN_START}{} {}:{}{ORIGIN_END}",
+            origin.commit, origin.path, origin.line
+        )
+    }
+
+    /// The blame origin a line under a heading names, if it is one atm wrote: one it can't read is kept as the line
+    /// it is, and the chain is placed as a chain with none.
+    fn read_origin(line: &str) -> Option<BlameOrigin> {
+        let inner = line.strip_prefix(ORIGIN_START)?.strip_suffix(ORIGIN_END)?;
+        let (commit, rest) = inner.split_once(' ')?;
+        let (path, number) = rest.rsplit_once(':')?;
+        Some(BlameOrigin {
+            commit: ObjectId::parse(commit).ok()?,
+            path: ProjectPath::parse(path).ok()?,
+            line: number.parse().ok()?,
+        })
+    }
+
     /// A heading's anchor and chain ID, if it is one atm wrote.
     fn read_heading(line: &str) -> Option<(Anchor, ChainId)> {
         let mut parts: Vec<&str> = line.strip_prefix("## ")?.split(SEP).collect();
@@ -332,7 +415,10 @@ pub mod comments_md {
         } else {
             Side::New
         };
-        let round: u32 = parts.pop()?.strip_prefix("round ")?.parse().ok()?;
+        let round = match parts.pop()? {
+            LIVE => None,
+            made_in => Some(made_in.strip_prefix("round ")?.parse::<u32>().ok()?),
+        };
         let what = parts.join(SEP);
         let (path, lines) = if what == THE_REVIEW {
             (None, None)
@@ -366,6 +452,7 @@ pub mod comments_md {
                 side,
                 lines,
                 quote: None,
+                origin: None,
             },
             ChainId(id.to_string()),
         ))
@@ -513,6 +600,14 @@ pub mod comments_md {
                 }
                 continue;
             };
+            if chain.items.is_empty()
+                && chain.quote.is_empty()
+                && chain.anchor.origin.is_none()
+                && let Some(origin) = read_origin(line)
+            {
+                chain.anchor.origin = Some(origin);
+                continue;
+            }
             if chain.items.is_empty() && (line == ">" || line.starts_with("> ")) {
                 chain
                     .quote

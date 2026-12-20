@@ -511,9 +511,12 @@ test.describe('Kanban: a card’s code review link', () => {
       'Open in New Window',
       'Copy Link',
     ]);
+    // The review is open in a tab already: that tab is shown, no second one (ATM-1118)
     await menu.locator('[data-item="open-tab"]').click();
-    await expect(tabs).toHaveCount(3);
-    await expect(named(3)).toHaveAccessibleName(/CR-2/);
+    await expect(tabs).toHaveCount(2);
+    await expect(named(2)).toHaveAttribute('aria-selected', 'true');
+    await page.locator('#app-sidebar-projects [role="tab"]').first().click();
+    await expect(page.locator('#panel-kanban')).toBeVisible();
     await link(page).click({ button: 'right' });
     await menu.locator('[data-item="open"]').click();
     await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2$`));

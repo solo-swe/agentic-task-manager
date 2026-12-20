@@ -202,17 +202,21 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     if ctx.dry(&project.labeled(&format!("{} {task_id}", command.name()))) {
         return Ok(());
     }
-    // A task finished whose change an approved live review covers as it is now needs no other review
-    // (docs/code-review-design.md §3.5): it is approved, naming the review, first. Never in the way of done itself
-    if command == Command::Done
-        && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(project, task_id)
-        && !ctx.json
-    {
-        say!(
-            project,
-            "{task_id}: approved in the live review {}",
-            header.reference
-        );
+    // A task finished whose latest review's approval still counts, no commit since it (ATM-1112), needs no other
+    // review: it is approved, naming the review, first. A live review's never counts (ATM-1123). Never in the way of
+    // done itself
+    if command == Command::Done {
+        let said = match atm_lib::reviews::apply_approval(project, task_id) {
+            Ok(moved) => moved.map(|header| format!("approved in {}", header.reference)),
+            // A stale approval is the one refusal it makes; anything else is never in done's way
+            Err(refused @ Error::Refused(_)) => return Err(refused),
+            Err(_) => None,
+        };
+        if let Some(said) = said
+            && !ctx.json
+        {
+            say!(project, "{task_id}: {said}");
+        }
     }
     let decision = decide_task(project, &change, task_id, args.status.as_deref())?;
     report_decision(command, &decision, &args.task_id, ctx, folder);

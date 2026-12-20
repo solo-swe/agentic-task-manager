@@ -1,0 +1,117 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "a66879e891828cecc7f4edc1ab8e88b887e0875e",
+    "head": "2cac4f1a03d3fa0229ee0d37b3af0df4b3b06be7"
+  },
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "Cargo.lock",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "Cargo.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "WHATS-NEW.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/agents-project-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-dark-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-dark-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-grouped-light-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/all-projects-board-light-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/light-standard-page-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-light-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/projects-overview-narrow-light-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/update-notice-light-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/__screenshots__/visual.spec.ts/v4-dark-header-linux.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "dashboard/tests/e2e/review-page.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/reviews.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/help.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/reviews/rewrites.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/reviews/upstream.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/scenarios/review-worker.json",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-20T12:11:41Z"
+}

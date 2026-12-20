@@ -7,6 +7,23 @@ pub(crate) use atm_fs::git::GitAnswer;
 
 use crate::GitVcs;
 
+/// The error for git's failing answer to `args`: the command it ran and git's own message (its standard error, else
+/// its output).
+pub(crate) fn failure(args: &[&str], answer: &GitAnswer) -> Error {
+    let stderr = String::from_utf8_lossy(&answer.stderr);
+    let message = if stderr.trim().is_empty() {
+        String::from_utf8_lossy(&answer.stdout)
+    } else {
+        stderr
+    };
+    let command = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .copied()
+        .unwrap_or_default();
+    Error::failed(format!("git {command} failed: {}", message.trim()))
+}
+
 impl GitVcs {
     /// Run git in the working copy; none when it can't be started.
     pub(crate) fn run(&self, args: &[&str]) -> Option<GitAnswer> {
@@ -37,24 +54,10 @@ impl GitVcs {
         let answer = self
             .run(args)
             .ok_or_else(|| Error::failed("git isn't available"))?;
-        let stdout = String::from_utf8_lossy(&answer.stdout).into_owned();
         if !answer.success() {
-            let stderr = String::from_utf8_lossy(&answer.stderr).into_owned();
-            let message = if stderr.trim().is_empty() {
-                stdout
-            } else {
-                stderr
-            };
-            let command = args
-                .iter()
-                .find(|a| !a.starts_with('-'))
-                .copied()
-                .unwrap_or_default();
-            return Err(Error::failed(format!(
-                "git {command} failed: {}",
-                message.trim()
-            )));
+            return Err(failure(args, &answer));
         }
+        let stdout = String::from_utf8_lossy(&answer.stdout).into_owned();
         Ok(if keep {
             stdout
         } else {

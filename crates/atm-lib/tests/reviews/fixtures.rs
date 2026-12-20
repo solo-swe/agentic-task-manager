@@ -83,6 +83,7 @@ pub fn round() -> NewRound {
         files: Vec::new(),
         patch: Patch(String::new()),
         by: "claude:1".into(),
+        note: None,
     }
 }
 
@@ -190,6 +191,7 @@ pub fn waiting(
                 .collect(),
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
+            baseline: None,
             status: Status::Waiting,
             first: round(),
         },
@@ -219,6 +221,7 @@ pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::R
                 .collect(),
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
+            baseline: None,
             status: Status::Waiting,
             first: round(),
         },
@@ -234,20 +237,15 @@ pub fn live(dir: &Path) -> (Project, ReviewRef) {
     git(&["add", "-A"], dir);
     git(&["commit", "-q", "-m", "base"], dir);
     std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
-    let first =
-        atm_lib::reviews::rounds::from_working(&project.vcs().unwrap(), "HEAD", &"Hakan".into())
-            .unwrap();
+    let baseline = atm_lib::reviews::rounds::baseline(&project.vcs().unwrap(), "HEAD").unwrap();
     let mut hakan = reopen(dir, "Hakan");
-    let header = atm_lib::reviews::create(
+    let header = atm_lib::reviews::create_live(
         &mut hakan,
-        NewReview {
+        atm_lib::reviews::NewLiveReview {
             title: "Live".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("Hakan".into()),
             reviewers: Vec::new(),
-            status: Status::Live,
-            first,
+            baseline,
         },
     )
     .unwrap();

@@ -1,0 +1,15 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/sidedb-0.2-spike.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T19:03:29Z"
+}

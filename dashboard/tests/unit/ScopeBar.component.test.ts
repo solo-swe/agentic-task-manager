@@ -32,7 +32,7 @@ describe('ScopeBar (T-323)', () => {
       ...model,
       sprints: model.sprints.map((s) => (s.id === 'Ada Lovelace' ? { ...s, ...figures } : s)),
     };
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     expect(container.querySelector('#scope-bar')?.getAttribute('data-state')).toBe('active');
@@ -48,22 +48,22 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('narrowed by other filters or the search: "showing N, filtered"; ✕ clears them and keeps the sprint', async () => {
-    dashboard.setSprintScope([ACTIVE]);
-    dashboard.toggleFilter('status', 'todo');
+    dashboard.view.setSprintScope([ACTIVE]);
+    dashboard.view.toggleFilter('status', 'todo');
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '.sprint-progress')).toBe('0 of 3 done');
     // It names what narrows the board (T-323)
     expect(text(container, '#scope-filtered')).toBe('showing 2, filtered: Status To Do');
     await fireEvent.click(container.querySelector('#scope-filtered button')!);
-    expect(dashboard.filters.status.size).toBe(0);
-    expect([...dashboard.filters.sprint]).toEqual([ACTIVE]);
+    expect(dashboard.view.filters.status.size).toBe(0);
+    expect([...dashboard.view.filters.sprint]).toEqual([ACTIVE]);
     expect(container.querySelector('#scope-filtered')).toBeNull();
   });
 
   it('the active sprint all done: close it, the release, more work from the backlog', async () => {
     load((t) => (t.sprint?.toLowerCase() === 'ada lovelace' ? { status: 'done' } : {}));
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-done')).toBe('All 3 tasks done');
@@ -76,7 +76,7 @@ describe('ScopeBar (T-323)', () => {
     load((t) =>
       t.id === 'T-002' ? { status: 'in_review' } : t.sprint?.toLowerCase() === 'ada lovelace' ? { status: 'done' } : {},
     );
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-hint')).toBe('1 in review: settle it before closing');
@@ -85,7 +85,7 @@ describe('ScopeBar (T-323)', () => {
 
   it('an active sprint with no tasks: pull some from the backlog', async () => {
     load((t) => (t.sprint?.toLowerCase() === 'ada lovelace' ? { sprint: undefined } : {}));
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-hint')).toBe(
@@ -94,7 +94,7 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('a planned sprint: its size, and how to start it: once the active one is closed', async () => {
-    dashboard.setSprintScope(['Alan Turing']);
+    dashboard.view.setSprintScope(['Alan Turing']);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '.sprint-state')).toBe('planned');
@@ -109,26 +109,26 @@ describe('ScopeBar (T-323)', () => {
       ),
     };
     load(undefined, meta);
-    dashboard.setSprintScope(['Alan Turing']);
+    dashboard.view.setSprintScope(['Alan Turing']);
     await tick();
     expect(text(container, '#scope-hint')).toBe('start it with /atm-plan-sprint');
   });
 
   it('open tasks left in a closed sprint: noted on it, and on All tasks with a link to those sprints', async () => {
     load((t) => (t.id === 'T-001' ? { status: 'todo' } : {}));
-    dashboard.setSprintScope(['Foundations']);
+    dashboard.view.setSprintScope(['Foundations']);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-leftovers')).toBe(
       '1 open after closing · no loop takes it · move it with /atm-plan-sprint',
     );
-    dashboard.setSprintScope([]);
+    dashboard.view.setSprintScope([]);
     await tick();
     expect(text(container, '#scope-leftovers')).toBe(
       '1 task open in closed sprints · no loop takes it · move it with /atm-plan-sprint',
     );
     await fireEvent.click(container.querySelector('#scope-show-leftovers')!);
-    expect([...dashboard.filters.sprint]).toEqual(['Foundations']);
+    expect([...dashboard.view.filters.sprint]).toEqual(['Foundations']);
   });
 
   it("a closed sprint's release: released once it shipped", async () => {
@@ -137,14 +137,14 @@ describe('ScopeBar (T-323)', () => {
       s.id === 'Foundations' ? { ...s, release: '0.9' } : s,
     );
     load(undefined, { ...meta, sprints });
-    dashboard.setSprintScope(['Foundations']);
+    dashboard.view.setSprintScope(['Foundations']);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '.sprint-release')).toBe('released 0.9');
   });
 
   it('a closed sprint: marked ✓, its dates, progress and where its unfinished tasks went', async () => {
-    dashboard.setSprintScope(['Foundations']);
+    dashboard.view.setSprintScope(['Foundations']);
     const { container } = render(ScopeBar);
     await tick();
     expect(container.querySelector('#scope-trigger .sprint-marker.closed')).not.toBeNull();
@@ -156,12 +156,12 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('the backlog, and several sprints', async () => {
-    dashboard.setSprintScope([BACKLOG]);
+    dashboard.view.setSprintScope([BACKLOG]);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-trigger')).toBe('Backlog');
     expect(text(container, '.sprint-size')).toBe('1 task in no sprint');
-    dashboard.setSprintScope([ACTIVE, 'Foundations']);
+    dashboard.view.setSprintScope([ACTIVE, 'Foundations']);
     await tick();
     expect(text(container, '#scope-trigger')).toBe('Filtered: 2 selected');
     expect(text(container, '.sprint-goal')).toBe('Foundations, Ada Lovelace');
@@ -170,13 +170,13 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('all tasks while a sprint is active: a link back to it', async () => {
-    dashboard.setSprintScope([]);
+    dashboard.view.setSprintScope([]);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-trigger')).toBe('All tasks');
     expect(text(container, '#scope-hint')).toBe('Ada Lovelace is active');
     await fireEvent.click(container.querySelector('#scope-show-active')!);
-    expect([...dashboard.filters.sprint]).toEqual([ACTIVE]);
+    expect([...dashboard.view.filters.sprint]).toEqual([ACTIVE]);
   });
 
   it('no active sprint: the last closed and the next planned, and how to start it; ACTIVE selects nothing', async () => {
@@ -187,7 +187,7 @@ describe('ScopeBar (T-323)', () => {
       ),
     };
     load(undefined, meta);
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '#scope-trigger')).toBe('All tasks');
@@ -197,7 +197,7 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('the menu sets the Sprint filter to one choice', async () => {
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     await fireEvent.click(container.querySelector('#scope-trigger')!);
@@ -209,12 +209,12 @@ describe('ScopeBar (T-323)', () => {
     expect(container.querySelector(`.scope-choice[data-scope="${BACKLOG}"]`)).toHaveAttribute('role', 'menuitemradio');
     await settled();
     await fireEvent.click(container.querySelector(`.scope-choice[data-scope="${BACKLOG}"]`)!);
-    expect([...dashboard.filters.sprint]).toEqual([BACKLOG]);
+    expect([...dashboard.view.filters.sprint]).toEqual([BACKLOG]);
     await vi.waitFor(() => expect(container.querySelector('#scope-menu')).toBeNull());
   });
 
   it('the Kanban options show on the Kanban only; Group by sprint only with more than one sprint', async () => {
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
     expect(container.querySelector('#kanban-show-skipped')).not.toBeNull();

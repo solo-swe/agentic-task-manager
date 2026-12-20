@@ -34,6 +34,10 @@ pub enum WatchReader {
 pub struct WatchReminder {
     at: i64,
     pub changed: Vec<ReviewRef>,
+    /// The open reviews no one listens to that atm has named to the agent (ATM-1157): each once, as the agent's
+    /// identity is its session's. Kept apart from `at`, which only the reminder to watch moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orphans_named: Vec<ReviewRef>,
 }
 
 impl WatchReminder {
@@ -42,6 +46,7 @@ impl WatchReminder {
         Self {
             at: at.unix_seconds(),
             changed,
+            orphans_named: Vec::new(),
         }
     }
 

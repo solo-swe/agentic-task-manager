@@ -1,0 +1,167 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "03e0c39e5fbe9f2a077638ed13f6eebe94a3ea9e",
+    "head": "bb3f9e311a3f242f24c95164cff3763df4623245"
+  },
+  "files": [
+    {
+      "path": "crates/atm-cli/src/commands/review/decide.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/review/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/changes/decide/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/lifecycle.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/lifecycle/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_drafts/integration_tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_pages/page.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_requests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_requests/tests/operations.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/commands.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/tests/reviews/decisions.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/tests/reviews/lifecycle.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/tests/reviews/table.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/rules.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/rules/table.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/rules/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/rules/tests/deciding.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/rules/tests/table.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/ReviewHeader.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/reviews.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/reviews.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/states.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/multi-project-api.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/review-page-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1135/01-a-comment-open-submit-review.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1135/02-approve-blocked-saying-why.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1135/03-every-comment-resolved-approve-offered.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1135/04-approved.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1135/report.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/reviews/lifecycle.test.mjs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-19T07:51:41Z"
+}

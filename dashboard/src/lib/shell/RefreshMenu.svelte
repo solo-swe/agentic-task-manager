@@ -22,18 +22,18 @@
 
   $effect(() => {
     if (!dashboard.polls) return;
-    const timer = setInterval(() => dashboard.poll(), dashboard.autoRefreshSeconds * 1000);
+    const timer = setInterval(() => dashboard.loader.poll(), dashboard.autoRefreshSeconds * 1000);
     return () => clearInterval(timer);
   });
 </script>
 
 <button
   class="menu-trigger reload-btn"
-  class:spinning={dashboard.reloading}
+  class:spinning={dashboard.loader.reloading}
   id="reload-btn"
   title="Reload tasks.json · {status} · last loaded {lastLoaded}"
   aria-label="Reload tasks.json"
-  onclick={() => dashboard.reload()}
+  onclick={() => dashboard.loader.reload()}
 >
   <Icon name="refresh-cw" />
   {#if !dashboard.live}

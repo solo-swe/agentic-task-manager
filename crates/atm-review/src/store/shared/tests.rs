@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
-use crate::store::{NewReview, NewRound, ReviewStore};
+use crate::store::{ChainRevision, NewReview, NewRound, ReviewStore, RoundRevision};
 use crate::store_contract as contract;
 
 fn boxed() -> Box<dyn ReviewStore> {
@@ -23,6 +23,7 @@ fn round(kind: RoundKind) -> NewRound {
         files: Vec::new(),
         patch: Patch("diff".into()),
         by: Actor::from("claude:A"),
+        note: None,
     }
 }
 
@@ -34,30 +35,53 @@ fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
             tasks: Vec::new(),
             author: Some(Actor::from("claude:A")),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: round(RoundKind::Files),
         })
         .unwrap()
 }
 
+/// ATM-1147: a revision of what a review doesn't hold is refused: a comment it hasn't, a round in a review with none
+#[test]
+fn a_revision_of_what_the_review_doesnt_hold_is_refused() {
+    let mut store = MemoryStore::new();
+    let header = create(&mut store, "One");
+    let mut review = store.get_review(&header.reference).unwrap();
+    let missing = crate::model::CommentId("c9".into());
+    match ChainRevision::of(&review, missing) {
+        Err(atm_common::Error::NotFound(message)) => assert_eq!(message, "CR-1: no comment c9"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(RoundRevision::of_last(&review).unwrap().round.number, 1);
+    review.rounds.clear();
+    assert!(RoundRevision::of_last(&review).is_err());
+}
+
 #[test]
 fn a_boxed_store_keeps_the_contract() {
     contract::an_empty_store_lists_and_finds_nothing(&mut boxed());
     contract::a_new_review_is_kept_numbered_with_its_first_round(&mut boxed());
+    contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut boxed());
     contract::reviews_are_listed_newest_first_and_filtered(&mut boxed());
     contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut boxed());
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut boxed());
+    contract::writes_answer_with_what_they_changed_and_the_version(&mut boxed());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut boxed());
+    contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut boxed());
 }
 
 #[test]
 fn a_shared_store_keeps_the_contract() {
     contract::an_empty_store_lists_and_finds_nothing(&mut shared());
     contract::a_new_review_is_kept_numbered_with_its_first_round(&mut shared());
+    contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut shared());
     contract::reviews_are_listed_newest_first_and_filtered(&mut shared());
     contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut shared());
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut shared());
+    contract::writes_answer_with_what_they_changed_and_the_version(&mut shared());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut shared());
+    contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut shared());
 }
 
 #[test]

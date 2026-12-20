@@ -3,9 +3,9 @@
 //! not in `tests/`: the commands' handler macros and the app's context are this crate's.)
 
 use super::commands::{
-    AppError, ReloadAnswer, ReviewFilters, TaskFilters, document_of, documents_of, file_of,
-    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, review_of,
-    reviews_of, search_in, stats_of, workspaces_of,
+    AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, document_of, documents_of,
+    file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of,
+    review_of, reviews_of, search_in, stats_of, workspaces_of,
 };
 use super::*;
 use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
@@ -440,6 +440,17 @@ fn each_command_refuses_what_its_rest_route_refuses() {
         Err(AppError::NotFound(_))
     ));
     assert_eq!(rest(&home, &format!("{p}/reviews/CR-9"), "").0, 404);
+    // ATM-1133: a path outside the project, and lines that aren't any
+    for (path, lines, query) in [
+        ("../a.md", None, "path=..%2Fa.md"),
+        ("a.md", Some("2-1"), "path=a.md&lines=2-1"),
+    ] {
+        assert!(matches!(
+            annotations_of(&workspaces, &work, &app, path, None, lines),
+            Err(AppError::Invalid(_))
+        ));
+        assert_eq!(rest(&home, &format!("{p}/annotations"), query).0, 400);
+    }
     assert!(matches!(
         reviews_of(
             &workspaces,
@@ -792,10 +803,12 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
             create_review,
             close_review,
             set_review_tasks,
+            set_review_baseline,
             submit_review_decision,
             add_review_comment,
             update_review_comment,
             reply_to_review_comment,
+            reopen_review,
         ])
         .build(context())
         .expect("the mock app");
@@ -832,6 +845,8 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
             on(json!({"closing": {"status": "closed", "reason": "No."}})),
         ),
         ("set_review_tasks", on(json!({"tasks": []}))),
+        ("set_review_baseline", on(json!({"baseline": "HEAD"}))),
+        ("reopen_review", on(json!({"reason": "Again."}))),
     ];
     for (command, args) in &calls {
         let missing = tauri::test::get_ipc_response(&window, request(command, args, PLATFORM_PAGE))
@@ -998,6 +1013,63 @@ fn call(
         .map(|answer| answer.deserialize::<Value>().expect("json"))
 }
 
+/// A command's arguments: `args` with `extra`'s fields added, both objects
+fn merged(mut args: Value, extra: &Value) -> Value {
+    args.as_object_mut()
+        .expect("an object")
+        .extend(extra.as_object().expect("an object").clone());
+    args
+}
+
+/// A comment added on CR-1, replied to and edited: each answer the review's and the comment's IDs (a reply's with the
+/// comment it answers), and the chain the change is in, for the page to apply it (ATM-982)
+fn the_comment_commands_answer_with_the_chain_they_changed(
+    window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+    review: &dyn Fn(Value) -> Value,
+) {
+    let added = call(
+        window,
+        "add_review_comment",
+        &review(json!({"comment": {"body": "Why?"}})),
+    )
+    .expect("a comment");
+    let comment = added["comment"].as_str().expect("its ID").to_owned();
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    let without_change = |mut answer: Value| {
+        answer.as_object_mut().expect("an object").remove("change");
+        answer
+    };
+    assert_eq!(top(&added)["body"], json!("Why?"), "{added}");
+    assert_eq!(
+        without_change(added),
+        json!({"review": "CR-1", "comment": comment})
+    );
+    let replied = call(
+        window,
+        "reply_to_review_comment",
+        &review(json!({"comment": comment, "body": "Because."})),
+    )
+    .expect("a reply");
+    let reply = replied["comment"].as_str().expect("its ID").to_owned();
+    assert_ne!(reply, comment);
+    assert_eq!(top(&replied)["replies"][0]["body"], json!("Because."));
+    assert_eq!(
+        without_change(replied),
+        json!({"review": "CR-1", "comment": reply, "reply_to": comment})
+    );
+    let edited = call(
+        window,
+        "update_review_comment",
+        &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
+    )
+    .expect("edited");
+    assert_eq!(top(&edited)["body"], json!("Why so?"));
+    assert_eq!(
+        without_change(edited),
+        json!({"review": "CR-1", "comment": comment})
+    );
+}
+
 /// ATM-572: each review command answers what the page reads, after atm-lib did it: a review's header for those that
 /// change the review, the review's and the comment's IDs for those on a comment (a reply's with the comment it
 /// answers)
@@ -1010,56 +1082,33 @@ fn each_review_command_answers_what_the_page_reads() {
             create_review,
             close_review,
             set_review_tasks,
+            set_review_baseline,
             add_review_comment,
             update_review_comment,
             reply_to_review_comment,
             poke_review,
+            reopen_review,
         ],
         &["main"],
     );
     let window = &windows[0];
-    let on = |extra: Value| {
-        let mut args = json!({"workspace": "work", "project": "abcd1234"});
-        args.as_object_mut()
-            .expect("an object")
-            .extend(extra.as_object().expect("an object").clone());
-        args
-    };
+    let on = |extra: Value| merged(json!({"workspace": "work", "project": "abcd1234"}), &extra);
+    // A change to review: the README, edited in the working copy
+    std::fs::write(
+        home.join("project").join("README.md"),
+        "# App\n\nTwo needles.\n",
+    )
+    .expect("README.md");
     let opened = call(
         window,
         "create_review",
-        &on(json!({"opening": {"title": "The README", "change": {"files": ["README.md"]}}})),
+        &on(json!({"opening": {"title": "The README", "change": {"uncommitted": true}}})),
     )
     .expect("a review");
     assert_eq!(opened["reference"], json!("CR-1"), "{opened}");
     assert_eq!(opened["title"], json!("The README"), "{opened}");
-    let review = |extra: Value| {
-        let mut args = on(json!({"review": "CR-1"}));
-        args.as_object_mut()
-            .expect("an object")
-            .extend(extra.as_object().expect("an object").clone());
-        args
-    };
-    let added = call(
-        window,
-        "add_review_comment",
-        &review(json!({"comment": {"body": "Why?"}})),
-    )
-    .expect("a comment");
-    let comment = added["comment"].as_str().expect("its ID").to_owned();
-    assert_eq!(added, json!({"review": "CR-1", "comment": comment}));
-    let replied = call(
-        window,
-        "reply_to_review_comment",
-        &review(json!({"comment": comment, "body": "Because."})),
-    )
-    .expect("a reply");
-    let reply = replied["comment"].as_str().expect("its ID").to_owned();
-    assert_ne!(reply, comment);
-    assert_eq!(
-        replied,
-        json!({"review": "CR-1", "comment": reply, "reply_to": comment})
-    );
+    let review = |extra: Value| merged(on(json!({"review": "CR-1"})), &extra);
+    the_comment_commands_answer_with_the_chain_they_changed(window, &review);
     // ATM-611: a poke, as the user at the machine
     let poked = call(
         window,
@@ -1069,14 +1118,6 @@ fn each_review_command_answers_what_the_page_reads() {
     .expect("a poke");
     assert_eq!(poked["review"], json!("CR-1"), "{poked}");
     assert!(poked["poke"].is_string(), "{poked}");
-    assert_eq!(
-        call(
-            window,
-            "update_review_comment",
-            &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
-        ),
-        Ok(json!({"review": "CR-1", "comment": comment}))
-    );
     let tasks = call(
         window,
         "set_review_tasks",
@@ -1092,6 +1133,29 @@ fn each_review_command_answers_what_the_page_reads() {
     )
     .expect("closed");
     assert_eq!(closed["status"], json!("closed"), "{closed}");
+    // ATM-1111: reopened, with why
+    let reopened = call(
+        window,
+        "reopen_review",
+        &review(json!({"reason": "Needed after all."})),
+    )
+    .expect("reopened");
+    assert_eq!(reopened["status"], json!("waiting"), "{reopened}");
+    // ATM-1123: a live review's baseline, a revision resolved to its commit
+    let live = call(
+        window,
+        "create_review",
+        &on(json!({"opening": {"title": "As it is", "start": "live", "change": {}}})),
+    )
+    .expect("a live review");
+    assert_eq!(live["reference"], json!("CR-2"), "{live}");
+    let based = call(
+        window,
+        "set_review_baseline",
+        &merged(on(json!({"review": "CR-2"})), &json!({"baseline": "HEAD"})),
+    )
+    .expect("its baseline");
+    assert_eq!(based["baseline"], live["baseline"], "{based}");
     // A body of the wrong shape is refused before atm-lib is asked
     let wrong = call(
         window,
@@ -1127,10 +1191,16 @@ fn the_draft_commands_answer_as_atm_lib_does() {
             .extend(extra.as_object().expect("an object").clone());
         args
     };
+    // A change to review: the README, edited in the working copy
+    std::fs::write(
+        home.join("project").join("README.md"),
+        "# App\n\nTwo needles.\n",
+    )
+    .expect("README.md");
     call(
         window,
         "create_review",
-        &on(json!({"opening": {"title": "The README", "change": {"files": ["README.md"]}}})),
+        &on(json!({"opening": {"title": "The README", "change": {"uncommitted": true}}})),
     )
     .expect("a review");
     assert_eq!(

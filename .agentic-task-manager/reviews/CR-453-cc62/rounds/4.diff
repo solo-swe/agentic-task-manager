@@ -1,0 +1,341 @@
+diff --git a/docs/adr/ADR-018-reviews-redesign.md b/docs/adr/ADR-018-reviews-redesign.md
+index 030eedf5..9b0f625d 100644
+--- a/docs/adr/ADR-018-reviews-redesign.md
++++ b/docs/adr/ADR-018-reviews-redesign.md
+@@ -1,4 +1,4 @@
+-# ADR-018: Reviews redesign: rounds are commits, comments are anchored where git blame puts their line
++# ADR-018: Reviews redesign: rounds are commits, comments are anchored where the VCS's blame puts their line
+ 
+ - **Status:** proposed, 2026-12-18 (ATM-1071; reviewed in CR-453)
+ - **Replaces:**
+@@ -12,7 +12,7 @@
+ - **Context:** ATM-1071 began as "store how to compute a round's diff, never the diff". CR-443 (c8) asked that every
+   round be a commit range. Then round 1 of CR-453 argued that a branch per task makes ranges work. Hakan answered
+   (c3, c5 and c7) that a branch per task brings merge problems of its own, so atm must work on one shared branch too.
+-  He proposed what this ADR decides: comments anchored where git blame puts their line, and lines attributed to tasks
++  He proposed what this ADR decides: comments anchored where the VCS's blame puts their line, and lines attributed to tasks
+   by atm's commit → task record. This document grew out of that analysis, `docs/review-rounds-and-branches.md`, which
+   it replaces.
+ 
+@@ -51,7 +51,7 @@ Two answers were weighed and both fall short:
+ ## 2. Decision
+ 
+ 1. **atm never builds a tree.** A round is a commit that exists: the head of the task's work when the round was made.
+-   What a round shows is `diff(baseline, head)`, on trees git already has.
++   What a round shows is `diff(baseline, head)`, on trees the VCS already has.
+ 2. **Every changed line has an owner**, deterministically: its blame origin (the commit that last changed it) mapped to
+    a task by atm's commit → task record. Other tasks' lines in a range are **told apart**, never taken out.
+ 3. **A comment's anchor is its line's blame origin**: (origin commit, path, line in that commit). It doesn't move when
+@@ -61,10 +61,15 @@ Two answers were weighed and both fall short:
+ 5. **Both ways of working are supported**: one shared branch, or a branch per task. The project chooses, beside its
+    review mode (§5).
+ 6. **A round stores a recipe**, never a diff: its commits and the diff options. Diffs are computed when shown, cached
+-   in the clone's git folder, and the rounds' commits are kept reachable under `refs/atm/rounds/…` (§7).
+-7. **Rewritten history** (rebase, amend, squash) is followed by `git range-diff`, then the task key in the commit
+-   message, then `git patch-id`. A comment that can't be followed is shown outdated with its snippet. It is never
+-   dropped (§6, C10).
++   in the clone's VCS folder, and the VCS keeps the rounds' commits reachable under names of atm's, the **round
++   keeps** (§7).
++7. **Rewritten history** (rebase, amend, squash) is followed by the VCS's **range comparison** (old and new commits
++   paired by how alike their patches are), then the task key in the commit message, then the patches' **identity**.
++   A comment that can't be followed is shown outdated with its snippet. It is never dropped (§6, C10).
++
++Everything here goes through atm's `VersionControl` trait (atm-vcs), never a VCS directly. Where this document names
++an operation (blame, reverse blame, a line's history, range comparison, patch identity, a round keep, a rewrite hook),
++§7.1 says what it is in git, today's only implementation.
+ 
+ ## 3. The abstractions
+ 
+@@ -171,7 +176,7 @@ What each one is, and what it promises:
+   code reviews about it.
+ - **CommitOwners:** the commit → task record, the one source of "whose commit is this". It is written by
+   `atm vcs commit`, and moved by a rewrite map when history is rewritten (§6, C10).
+-- **Commit** and **SubmoduleState:** git's, read through the `VersionControl` trait (atm-vcs). A submodule's state at a
++- **Commit** and **SubmoduleState:** the VCS's, read through the `VersionControl` trait (atm-vcs). A submodule's state at a
+   commit is the commit its path points to.
+ - **CodeReview:** a task, a **baseline** (the commit the task's work starts from, set when the review opens) and its
+   rounds. It is append-only: a round, once added, never changes.
+@@ -206,9 +211,9 @@ impl CodeReview {
+ 
+     /// Adds a round at `head`. Refused when `head` doesn't descend from the baseline, or from the round before
+     /// (a rewrite is recorded first, §4.6), so two rounds always compare.
+-    pub fn add_round(&mut self, head: CommitId, git: &impl VersionControl) -> Result<&Round> {
++    pub fn add_round(&mut self, head: CommitId, vcs: &impl VersionControl) -> Result<&Round> {
+         let after = self.rounds.last().map_or(&self.baseline, |r| &r.head);
+-        if !git.is_ancestor(after, &head)? {
++        if !vcs.is_ancestor(after, &head)? {
+             return Err(Error::NotAfter { head, after: after.clone() });
+         }
+         self.rounds.push(Round { number: self.rounds.len() as u32 + 1, head });
+@@ -233,12 +238,12 @@ pub fn between(n: &Round, m: &Round, options: DiffOptions) -> DiffRecipe {
+ 
+ ```rust
+ /// The files a recipe changes, each submodule's own changes listed under its path.
+-fn changes(recipe: &DiffRecipe, git: &impl VersionControl) -> Result<Vec<FileChange>> {
+-    let mut files = git.diff(&recipe.from, &recipe.to, &recipe.options)?;
+-    let before = git.submodules_at(&recipe.from)?;
+-    for after in git.submodules_at(&recipe.to)? {
++fn changes(recipe: &DiffRecipe, vcs: &impl VersionControl) -> Result<Vec<FileChange>> {
++    let mut files = vcs.diff(&recipe.from, &recipe.to, &recipe.options)?;
++    let before = vcs.submodules_at(&recipe.from)?;
++    for after in vcs.submodules_at(&recipe.to)? {
+         let old = before.iter().find(|s| s.path == after.path).map(|s| s.commit.clone());
+-        match git.submodule(&after.path) {
++        match vcs.submodule(&after.path) {
+             // its own diff between the two commits it pointed to, its paths under its own
+             Some(sub) => files.extend(sub.diff_from(old.as_ref(), &after.commit, &recipe.options)?.under(&after.path)),
+             // not checked out in this clone: the pointer's move only, and the view says so
+@@ -253,10 +258,10 @@ fn changes(recipe: &DiffRecipe, git: &impl VersionControl) -> Result<Vec<FileCha
+ 
+ ```rust
+ /// Who each changed line of a recipe belongs to. Lines older than `from` are boundary lines: the baseline's.
+-fn attribute(recipe: &DiffRecipe, git: &impl VersionControl, owners: &CommitOwners) -> Result<Vec<FileOwners>> {
++fn attribute(recipe: &DiffRecipe, vcs: &impl VersionControl, owners: &CommitOwners) -> Result<Vec<FileOwners>> {
+     let mut files = Vec::new();
+-    for file in changes(recipe, git)? {
+-        let blame = git.blame(&recipe.to, &file.path, &recipe.from)?; // blame from..to, as `git blame from..to`
++    for file in changes(recipe, vcs)? {
++        let blame = vcs.blame(&recipe.to, &file.path, &recipe.from)?; // the blame of the range from..to
+         let lines = blame
+             .lines_in(&file.hunks)
+             .map(|line| LineOwner {
+@@ -271,7 +276,7 @@ fn attribute(recipe: &DiffRecipe, git: &impl VersionControl, owners: &CommitOwne
+             })
+             .collect();
+         // deleted lines: the last commit that still had each, then the next commit on the path deleted it (C5)
+-        let deleted = git.blame_reverse(&recipe.from, &recipe.to, &file.path)?.deleted_by(git, owners)?;
++        let deleted = vcs.blame_reverse(&recipe.from, &recipe.to, &file.path)?.deleted_by(vcs, owners)?;
+         files.push(FileOwners { path: file.path, lines, deleted });
+     }
+     Ok(files)
+@@ -287,9 +292,9 @@ commit message (`feat(ATM-1071): …`), as atm does today. With neither, the own
+ ```rust
+ /// The anchor of a comment made on lines `start..=end` of `path`, as shown in `head`: the first line's blame origin.
+ /// The snippet is kept with it, to show when the lines are gone.
+-fn anchor_at(head: &CommitId, path: &RepoPath, start: u32, end: u32, git: &impl VersionControl) -> Result<(Anchor, String)> {
+-    let line = git.blame_line(head, path, start)?; // origin of that one line, whatever commit last changed it
+-    let snippet = git.lines(head, path, start..=end)?;
++fn anchor_at(head: &CommitId, path: &RepoPath, start: u32, end: u32, vcs: &impl VersionControl) -> Result<(Anchor, String)> {
++    let line = vcs.blame_line(head, path, start)?; // origin of that one line, whatever commit last changed it
++    let snippet = vcs.lines(head, path, start..=end)?;
+     Ok((Anchor::Line(LineOrigin { commit: line.commit, path: line.path, line: line.number }), snippet))
+ }
+ ```
+@@ -311,16 +316,16 @@ pub enum Placement {
+ }
+ 
+ /// Where a line-anchored chain shows in `head`: blame `head` and find the line whose origin is the anchor.
+-fn place(anchor: &LineOrigin, head: &CommitId, git: &impl VersionControl, rewrites: &RewriteMap) -> Result<Placement> {
+-    let Some(origin) = rewrites.follow(anchor, git)? else { return Ok(Placement::Lost) };
++fn place(anchor: &LineOrigin, head: &CommitId, vcs: &impl VersionControl, rewrites: &RewriteMap) -> Result<Placement> {
++    let Some(origin) = rewrites.follow(anchor, vcs)? else { return Ok(Placement::Lost) };
+     // the path the origin's file has in head: renames followed (`--follow`, the recipe's rename detection)
+-    let Some(path) = git.path_in(head, &origin.commit, &origin.path)? else {
+-        return Ok(Placement::Outdated { by: git.deleted_by(&origin.commit, head, &origin.path)? });
++    let Some(path) = vcs.path_in(head, &origin.commit, &origin.path)? else {
++        return Ok(Placement::Outdated { by: vcs.deleted_by(&origin.commit, head, &origin.path)? });
+     };
+-    let blame = git.blame(head, &path, &origin.commit)?;
++    let blame = vcs.blame(head, &path, &origin.commit)?;
+     Ok(match blame.line_with_origin(&origin) {
+         Some(line) => Placement::On { path, line },
+-        None => Placement::Outdated { by: git.changed_by(&origin, head)? }, // `git log -L` on the line, first after it
++        None => Placement::Outdated { by: vcs.changed_by(&origin, head)? }, // the line's history: the first commit after it
+     })
+ }
+ ```
+@@ -329,17 +334,17 @@ fn place(anchor: &LineOrigin, head: &CommitId, git: &impl VersionControl, rewrit
+ 
+ ```rust
+ /// Old commit → new commit and how each line moved, from the strongest source available.
+-fn rewrite_map(old: &CommitRange, new: &CommitRange, git: &impl VersionControl, owners: &CommitOwners) -> Result<RewriteMap> {
++fn rewrite_map(old: &CommitRange, new: &CommitRange, vcs: &impl VersionControl, owners: &CommitOwners) -> Result<RewriteMap> {
+     let mut map = RewriteMap::default();
+-    // 1. git range-diff: commits paired by patch similarity, each pair's interdiff giving how lines moved
+-    for pair in git.range_diff(old, new)? {
++    // 1. the range comparison: commits paired by patch similarity, each pair's interdiff giving how lines moved
++    for pair in vcs.compare_ranges(old, new)? {
+         map.insert(pair.old, pair.new, pair.line_moves);
+     }
+-    // 2. what range-diff couldn't pair one to one (squashed, split, heavily edited): by the task key in the message,
+-    //    then by `git patch-id`; the lines of a squash map through the squashed commit's patch
++    // 2. what the comparison couldn't pair one to one (squashed, split, heavily edited): by the task key in the message,
++    //    then by patch identity; the lines of a squash map through the squashed commit's patch
+     for commit in old.commits().filter(|c| !map.has(c)) {
+-        if let Some(new) = git.by_patch_id(commit, new)?.or(git.by_task_key(commit, new, owners)?) {
+-            map.insert(commit.clone(), new, git.line_moves(commit, &new)?);
++        if let Some(new) = vcs.by_patch_id(commit, new)?.or(vcs.by_task_key(commit, new, owners)?) {
++            map.insert(commit.clone(), new, vcs.line_moves(commit, &new)?);
+         }
+     }
+     // 3. what is left maps to nothing: its chains show as Lost, with their snippets, never dropped
+@@ -349,17 +354,17 @@ fn rewrite_map(old: &CommitRange, new: &CommitRange, git: &impl VersionControl,
+ 
+ atm records a rewrite when it rewrites history itself (a merge on approval, §5.2), and when it sees a round's head is
+ no longer an ancestor of the branch (`atm review round` after a rebase). The map moves `CommitOwners` and the anchors
+-together. The exact old → new map git's `post-rewrite` hook gives is an option, not a requirement (§11, question 2).
++together. The exact old → new map a VCS's **rewrite hook** gives is an option, not a requirement (§11, question 2).
+ 
+ ### 4.7 Live comments
+ 
+ ```rust
+ /// At `atm vcs commit`: each live chain on a file the commit holds gets the line's anchor in the new commit. atm made
+ /// the commit, so it knows where each working-tree line went.
+-fn reanchor_live(review: &mut LiveReview, commit: &CommitId, git: &impl VersionControl) -> Result<()> {
++fn reanchor_live(review: &mut LiveReview, commit: &CommitId, vcs: &impl VersionControl) -> Result<()> {
+     for chain in review.chains.iter_mut() {
+         if let Anchor::Live(at) = &chain.anchor {
+-            if let Some(line) = git.line_in_commit(commit, &at.path, at.line, &at.content)? {
++            if let Some(line) = vcs.line_in_commit(commit, &at.path, at.line, &at.content)? {
+                 chain.anchor = Anchor::Line(LineOrigin { commit: commit.clone(), path: at.path.clone(), line });
+             }
+         }
+@@ -394,7 +399,7 @@ land differs.
+   (C9), so it shows only the resolution as this task's.
+ - **A worktree per agent**, reused across its tasks, so the build cost is paid once. Claims are already shared across a
+   clone's worktrees, and the board shows each task from the worktree where it got furthest (T-204). The reviews and the
+-  `refs/atm/rounds/…` refs live in the clone's common git data, which every worktree sees.
++  round keeps live in the clone's common VCS data, which every worktree sees.
+ 
+ ## 6. The cases, and how each is solved
+ 
+@@ -421,7 +426,7 @@ gitGraph
+ 
+ Blame at A2 gives lines 10–14 to A1 (A), lines 15–30 to X1 (X) and lines 40–45 to A2 (A). Lines 15–20, which both
+ changed, are **X's**, because X changed them last. A's version of those lines isn't in any tree. The view shows them as
+-X's, with "also changed by A in A1", found by `git log -L` on the range. A comment A's reviewer made on line 17 in an
++X's, with "also changed by A in A1", found from the line's history over the range. A comment A's reviewer made on line 17 in an
+ earlier round is anchored to A1's origin; in A2 that line's origin is X1, so it shows **outdated, changed by X1 (X)**,
+ with its snippet. That is the honest picture: X rewrote the line under the comment.
+ 
+@@ -429,7 +434,7 @@ with its snippet. That is the honest picture: X rewrote the line under the comme
+ long before `b`, is anchored to that old origin and placed the same way. A's review and X's review may both have chains
+ on lines 15–20. Each review lists **its own** chains only (§2.3), so neither shows the other's.
+ 
+-**C5. Deleted lines.** A deletion has no line in the head to blame. `git blame --reverse from..to` gives the last commit
++**C5. Deleted lines.** A deletion has no line in the head to blame. The reverse blame of `from..to` gives the last commit
+ that still had each deleted line. The next commit on that path deleted it, and that commit's task owns the deletion.
+ A chain on a line later deleted still shows in its review, as **on a deleted line**, with its snippet. It is found
+ from the review's own list, not from the lines.
+@@ -470,10 +475,10 @@ atm recorded on A (`atm vcs commit` of the resolution), so it shows as A's.
+ **C10. Rebases, amends and squashes.** The commits get new IDs, so neither the anchors nor `CommitOwners` match them
+ any more.
+ - *Merge* keeps every ID: nothing to do.
+-- *Rebase or amend:* `git range-diff` pairs old and new commits, and the anchors and owners move through the pairs
+-  (§4.6). Commits that weren't rewritten (those already on the target) are still ancestors and need nothing.
+-- *Squash or split:* range-diff doesn't pair one to one. The task key in the message, then `git patch-id`, map what
+-  they can. Lines map through the squashed commit's patch.
++- *Rebase or amend:* the range comparison pairs old and new commits, and the anchors and owners move through the
++  pairs (§4.6). Commits that weren't rewritten (those already on the target) are still ancestors and need nothing.
++- *Squash or split:* the comparison doesn't pair one to one. The task key in the message, then patch identity, map
++  what they can. Lines map through the squashed commit's patch.
+ - *Nothing maps:* the chain is `Lost`, shown outdated with its snippet. It is never dropped.
+ - `add_round` refuses a head that doesn't descend from the round before until the rewrite is recorded. So
+   `atm review round` after a rebase records it first, then adds the round.
+@@ -489,8 +494,8 @@ uncommitted line is `Live`: its path, line and the line's content. At `atm vcs c
+ the new commit's origin. A live comment whose line is discarded, never committed, stays in the live review's list,
+ outdated, with its snippet.
+ 
+-**C13. Commits gone.** A deleted branch or `git gc` would drop a round's head. `refs/atm/rounds/<CR>/<N>` keeps each
+-head reachable, and is pushed with the review. A clone that hasn't fetched those refs says so and offers the fetch. If
++**C13. Commits gone.** A deleted branch or the VCS's garbage collection would drop a round's head. A round keep holds
++each head reachable, and is pushed with the review. A clone that hasn't fetched the keeps says so and offers the fetch. If
+ a commit is gone anyway, the round says which, and its chains show with their snippets.
+ 
+ **C14. A commit atm didn't record.** Made by hand or by another tool, it has no entry in `CommitOwners`. `task_of`
+@@ -501,7 +506,7 @@ and subject, never guessed.
+ by hand whose message names several tasks is owned by all of them, and each one's review shows its lines as its own,
+ marked as shared.
+ 
+-**C16. Worktrees.** Reviews, rounds' refs, the cache and `CommitOwners` live in the clone's common data, so any
++**C16. Worktrees.** Reviews, round keeps, the cache and `CommitOwners` live in the clone's common data, so any
+ worktree shows any review the same. A round's head can be on any worktree's branch.
+ 
+ **C17. Old reviews.** Rounds already stored as `.diff` files, and `Commits`, `Working` and `Files` rounds, keep reading
+@@ -515,15 +520,33 @@ the round's commits still exist, and by the old way otherwise.
+   (ADR-017): the same data, without `rounds/N.diff`.
+ - **A round's recipe** is `rounds/N.json`: `{ "head": "<sha>", "options": {…}, "version": 1 }`. The baseline is the
+   review's.
+-- **The diffs, blames and attributions** are cached in `.git/atm/cache/`, keyed by recipe (and by commit and path for a
+-  blame). Deleting the cache costs only time.
+-- **`refs/atm/rounds/<CR>/<N>`** for each round's head, outside `refs/heads/`, so CI and branch rules ignore them. They
+-  are pushed with the review.
++- **The diffs, blames and attributions** are cached in the clone's VCS folder (`atm/cache/` in it), keyed by recipe
++  (and by commit and path for a blame). Deleting the cache costs only time.
++- **A round keep** for each round's head: a name of atm's the VCS keeps the commit under, outside the branches, so CI
++  and branch rules ignore it. It is pushed with the review.
+ - **`CommitOwners`** is the task's recorded commits, as today (`commit` and the commits list on the task). It is moved
+   by a rewrite map (§4.6).
+-- **Security** (`docs/security-architecture.md`): the new ref is pushed and fetched like the review. Commit IDs read
+-  from a review file are checked as full object IDs before they reach git, as `RoundKind::check` does today (ATM-659).
+-  A snippet is review text: data, shown, never run.
++- **Security** (`docs/security-architecture.md`): the round keeps are pushed and fetched like the review. Commit IDs
++  read from a review file are checked as full object IDs before they reach the VCS, as `RoundKind::check` does today
++  (ATM-659). A snippet is review text: data, shown, never run.
++
++### 7.1 In git
++
++git is the only `VersionControl` today (atm-vcs). The operations this document names are, in it:
++
++| The VCS's | In git |
++|---|---|
++| blame of a range | `git blame from..to -- <path>` (`-M -C` as the recipe's rename detection says) |
++| reverse blame | `git blame --reverse from..to -- <path>` |
++| a line's history | `git log -L <line>,<line>:<path> from..to` |
++| range comparison | `git range-diff old-base..old-head new-base..new-head` |
++| patch identity | `git patch-id --stable` |
++| a round keep | `refs/atm/rounds/<CR>/<N>`, outside `refs/heads/` (Gerrit's `refs/changes/…`) |
++| the clone's VCS folder | the common git directory: `.git/atm/cache/` |
++| garbage collection | `git gc` |
++| a rewrite hook | the `post-rewrite` hook, called after `git rebase` and `git commit --amend` with old → new IDs |
++
++The diagrams in this document are Mermaid's `gitGraph`: that is the diagram's name in Mermaid, not a choice of VCS.
+ 
+ ## 8. The UI
+ 
+@@ -633,8 +656,9 @@ annotation "Anchored to live until committed, then to the new commit" target="li
+ - **What goes:** picking commits by message for new rounds (`as_increment()`), rebuilding trees
+   (`own_commits_applied()`, `with_binaries`), the `Commits`, `Working` and `Files` round kinds for new rounds, and
+   `rounds/N.diff`. About 41 MB of stored diffs stop growing.
+-- **What comes:** blame, reverse blame, `git log -L` and range-diff through the `VersionControl` trait (atm-vcs). The
+-  cache in `.git/atm/cache/`, the `refs/atm/rounds/…` refs, and a rewrite map that moves owners and anchors together.
++- **What comes:** blame, reverse blame, a line's history and range comparison through the `VersionControl` trait
++  (atm-vcs). The cache in the clone's VCS folder, the round keeps, and a rewrite map that moves owners and anchors
++  together.
+ - **Cost:** a blame per changed file per view, cached by recipe. Blame is the expensive call. The warm-cache budget is
+   ATM-1071's: as fast as today on the largest rounds here (about 290 KB).
+ - **Honesty over completeness:** a line changed by two tasks shows as the last one's (C3). "A's change alone" isn't
+@@ -652,7 +676,7 @@ annotation "Anchored to live until committed, then to the new commit" target="li
+ - **A round's base as the merge base with the target**, GitHub's three-dot diff. It handles a branch with the target
+   merged in, but not interleaved work on one branch. Attribution handles both (C2, C9).
+ - **Gerrit's rebase edits** (diffing two patch sets' parents too). It answers a rebase between patch sets, but it
+-  needs a patch set to be one commit. Attribution with range-diff covers rebases without that.
++  needs a patch set to be one commit. Attribution with the range comparison covers rebases without that.
+ - **Anchoring by round and line** (today). Rejected: the line number moves with every commit above it, and is only
+   meaningful in one round of one review.
+ 
+@@ -660,19 +684,19 @@ annotation "Anchored to live until committed, then to the new commit" target="li
+ 
+ **Tasks** (proposed, to be confirmed):
+ 1. **ATM-1071, narrowed:** rounds as heads on a review's baseline, the recipe instead of `.diff` files, the
+-   `refs/atm/rounds/…` refs, the cache, `--file` as a view, old reviews read as they are, and blame and reverse blame
++   round keeps, the cache, `--file` as a view, old reviews read as they are, and blame and reverse blame
+    in atm-vcs.
+-2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and `git log -L`; the review page's
++2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review page's
+    owners, annotate, color or hide, and the folded runs (§8.1); `atm review show` too.
+ 3. **Comments anchored by blame origin:** the anchor (§4.4), each review's own list, `place()` (§4.5), the comment
+    states (§8.2), and live comments re-anchored at `atm vcs commit` (§4.7, §8.3).
+-4. **Rewritten history:** the rewrite map (§4.6) through range-diff, the task key and patch-id, recorded at
++4. **Rewritten history:** the rewrite map (§4.6) through the range comparison, the task key and patch identity, recorded at
+    `atm review round` after a rebase.
+ 5. **A branch per task, as a project's choice:** the setting (§5.1, §8.4), the loop's branch, merge on approval and
+    its conflict round (§5.2). The skills and `docs/agent/` say so, and the agent sandbox runs.
+ 
+ **Questions for you:**
+ 1. **The branches setting:** `meta.workflow.branches` (`shared`, the default, or `task`), with any review mode allowed?
+-2. **git's `post-rewrite` hook** for the exact old → new map after a rebase: offered by `atm db init` as an option, or
+-   left out, with range-diff and its fallbacks only? Installing a hook is your call.
++2. **The VCS's rewrite hook** for the exact old → new map after a rebase (§7.1): offered by `atm db init` as an
++   option, or left out, with the range comparison and its fallbacks only? Installing a hook is your call.
+ 3. **The split and the order:** the five tasks above in this sprint, or 1 to 3 now and 4 and 5 in the next?

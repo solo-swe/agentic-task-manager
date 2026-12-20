@@ -1,7 +1,9 @@
 # ADR-012: atm's changes for multi-user workflows
 
 - **Status:** proposed, 2026-12-05; with [ADR-011](ADR-011-supported-multi-user-workflows.md), replaces
-  `docs/multi-user-design.md` (ATM-838's first draft)
+  `docs/multi-user-design.md` (ATM-838's first draft). For projects on sidedb, §5.2 and §5.3 are replaced by
+  [ADR-017](ADR-017-atm-on-sidedb.md) §6, and §6's classes are carried out by its §5; §5.2's signal ref is the
+  `json-git` store's own detail
 - **Context:** ATM-838; ADR-011's workflows (W1–W7) and requirements (R1–R9); atm's layers
   ([layered-architecture.md](../layered-architecture.md)): `atm-vcs` (the only crate that runs git), `atm-db` (the
   `Store`, `jsongit` behind it), `atm-lib` (the rules); the merge driver for `tasks.json`; claims in the clone's git

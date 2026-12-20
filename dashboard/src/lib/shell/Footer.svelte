@@ -65,8 +65,8 @@
        at the right. Connect your agents is in the menu -->
 
   <footer class="status-bar" id="status-bar">
-    <span class="status-live" class:off={dashboard.loadError !== null} id="status-live"
-      ><span class="status-dot" aria-hidden="true"></span>{dashboard.loadError === null
+    <span class="status-live" class:off={dashboard.loader.loadError !== null} id="status-live"
+      ><span class="status-dot" aria-hidden="true"></span>{dashboard.loader.loadError === null
         ? 'Up to date'
         : 'Can’t read the project'}</span
     >
@@ -97,6 +97,81 @@
 {/if}
 
 <style>
+  /* Footer: copyright on the left, links on the right. One line, always (ATM-1093): without room, the brand and the
+     copyright are cut short first, then the notices, never the links. Pinned at the bottom of the window like the top
+     bar at the top: edge to edge (canceling the body padding), over the page background. ATM-1144: from app.css */
+  .site-footer {
+    display: flex;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4) var(--space-7);
+    position: sticky;
+    bottom: 0;
+    z-index: 40;
+    margin: var(--space-7) calc(-1 * var(--space-9)) calc(-1 * var(--space-9));
+    padding: var(--space-5) var(--space-9) var(--space-6);
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  /* A footer part cut short with … when the line has no room for it; its whole text is its title then (ui/cut-title).
+     Never narrower than a few letters and the …, so a cut part still shows it is there */
+  .footer-cut {
+    min-width: 3em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .site-footer > .archive-notice {
+    flex: 0 1 auto;
+  }
+  /* The ATM logo and name, then the copyright: one group, the first cut short */
+  .footer-start {
+    display: inline-flex;
+    flex: 0 100 auto;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .footer-start > .footer-copyright {
+    flex: 0 1 auto;
+  }
+  .footer-brand {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+  }
+  /* The logo is Logo's own element */
+  .footer-brand > :global(:not(.footer-cut)) {
+    flex: none;
+  }
+  .footer-links {
+    display: flex;
+    flex: none;
+    gap: var(--space-7);
+  }
+  .footer-link {
+    font: inherit;
+    color: var(--text-muted);
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .footer-link:hover,
+  .footer-link:focus-visible {
+    color: var(--accent);
+    text-decoration: underline;
+  }
   /* The app's status bar: one line at the window's bottom, edge to edge (out of the page's padding, body in app.css) */
   .status-bar {
     align-items: center;

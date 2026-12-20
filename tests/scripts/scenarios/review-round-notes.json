@@ -1,0 +1,46 @@
+[
+  {
+    "name": "a round's own note (ATM-1115): the first round's is the summary, shown once; a later one's from --note-file, under its round",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        "summary.md": "What the plan is.\n",
+        "note.md": "Fixed c1.\nLook at the second section.\n"
+      },
+      "commit": true,
+      "commands": [
+        ["sh", "-c", "mkdir docs && printf '# The plan\\n' > docs/plan.md && git add docs && git commit -qm plan"],
+        ["sh", "-c", "\"$ATM\" review create --title Plan --range HEAD~1..HEAD --draft --summary-file summary.md"],
+        ["sh", "-c", "printf '# The plan\\n\\nTwo.\\n' > docs/plan.md && git commit -qam again"],
+        ["sh", "-c", "\"$ATM\" review round CR-1 --range HEAD~1..HEAD --note-file note.md"]
+      ]
+    },
+    "args": ["review", "show", "CR-1"],
+    "expect": {
+      "stdoutIncludes": [
+        "\n  What the plan is.\n",
+        " · 1 file(s) · ",
+        "\n    Fixed c1.\n    Look at the second section.\n"
+      ]
+    }
+  },
+  {
+    "name": "a round's note file that can't be read refuses the round, adding none (ATM-1115)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        "docs/plan.md": "# The plan\n"
+      },
+      "commit": true,
+      "commands": [
+        ["sh", "-c", "printf '# The plan, again\\n' > docs/plan.md && git commit -qam again"],
+        ["sh", "-c", "\"$ATM\" review create --title Plan --range HEAD~1..HEAD --draft"]
+      ]
+    },
+    "args": ["review", "round", "CR-1", "--note-file", "missing.md"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["atm: --note-file missing.md: can't read it"]
+    }
+  }
+]

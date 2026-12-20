@@ -302,6 +302,27 @@ A task's files and the documents it refers to open in the **document viewer**, a
   theme's own page, **GitHub** as a README, **Docs** in a narrow serif column for reading, **Magazine** with display
   headings and a drop cap. Each follows light and dark mode.
 
+## Code reviews
+
+An agent's work comes to you as a **code review**: its overview, its diffs and the threads of comments.
+
+- **The page** — the header on one line (the review, its tasks, your decision), the files on the left, the threads on
+  the right, each thread marked beside its lines in the document. Click a thread's lines to go there, or its mark to
+  open the thread. Close either sidebar from its header. Press **?** for the keys: the next change or thread, the
+  next file, the sidebars, zoom.
+- **Rounds** — each time the agent answers, it adds a round. Pick what to compare in the document bar: a round alone,
+  or everything since the start. Your comments stay on their line through every round, a rebase or a squash; a
+  comment whose line is gone keeps the text it was on.
+- **Updates** — what others do while you read waits behind a toast, so nothing moves under you; click it to see them.
+  What you are typing is kept as a draft, through every update and when you close the tab.
+- **Deciding** — approve once every comment is resolved, or ask for changes. An approval holds until new work lands on
+  the task. A finished review still takes comments and replies, and can be reopened.
+- **Live reviews** — a review of your working copy as it is now, against a commit you choose, with no rounds: comment
+  as you go, and close it when you are done.
+- **No one listening** — an open review whose agent isn't watching says so on the list and its page. Another agent
+  can take it over (it does when it takes the task), and the review then answers to it.
+- **On a shared branch** — your decision reaches the others with your next pull and push.
+
 ## Workflows and stages
 
 A project pushes its work in one of two ways (**About** shows which; `/atm-push` asks the first time):

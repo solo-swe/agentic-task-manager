@@ -52,14 +52,16 @@
   import { submoduleCommitUrl } from '../repo';
   import Icon from '../ui/Icon.svelte';
   import ChainBox from './ChainBox.svelte';
+  import ThreadMark from './ThreadMark.svelte';
   import ComposerActions from './ComposerActions.svelte';
+  import type { FileAnnotator } from './annotations';
   import DiffView from './DiffView.svelte';
   import type { DiffMode } from './diff';
   import ReviewImage, { isImage } from './ReviewImage.svelte';
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { lineCounts } from './page';
-  import type { Chain, PlacedChain, LineSelection, ViewFile } from './types';
+  import type { Chain, PlacedChain, LineSelection, ReviewLines, ViewFile } from './types';
 
   // A file of a review's Diffs tab (ATM-574), as a card in the list of the round's files: its header (fold, status,
   // path, what it adds and removes, Viewed) and its diff. A file marked viewed folds; the fold opens it again. Its
@@ -76,6 +78,8 @@
     mode,
     view,
     wrap = false,
+    ours,
+    zoom = 100,
     busy = false,
     docStyle = null,
     root = null,
@@ -88,7 +92,16 @@
     onreply,
     onresolve,
     onround,
+    annotate,
+    onthread,
+    you = '',
   }: {
+    /** Annotations on (ATM-1133): what is behind its new side's lines, on the line under the pointer */
+    annotate?: FileAnnotator;
+    /** Where its threads are read (the page's sidebar, ATM-1137): each shows here as its mark, which opens it there */
+    onthread?: (chain: Chain) => void;
+    /** The reader, for whether a thread waits on them */
+    you?: string;
     file: ViewFile;
     chains: Chain[];
     drifted: PlacedChain[];
@@ -102,6 +115,10 @@
     view: 'source' | 'rendered';
     /** Long lines wrap, in Unified (ATM-588) */
     wrap?: boolean;
+    /** Its lines the review's tasks wrote, when they are colored apart from other tasks' (ATM-1129) */
+    ours?: ReviewLines;
+    /** The rendered view's zoom, in percent (ATM-978): a Markdown file's page scaled to it */
+    zoom?: number;
     busy?: boolean;
     /** The document style picked in Settings, for a Markdown file's rendered view */
     docStyle?: string | null;
@@ -275,14 +292,21 @@
   {#if !folded}
     <div class="review-file-body" bind:this={body}>
       {#each drifted as chain (chain.id)}
-        <p class="review-drifted" data-chain={chain.id}>
-          A comment's text is gone from this round:
+        <p class="review-drifted" class:review-outdated={!!chain.outdated_by} data-chain={chain.id}>
+          {#if chain.outdated_by}
+            Commit <code>{chain.outdated_by.slice(0, 7)}</code> changed a comment's line:
+          {:else}
+            A comment's text is gone from this round:
+          {/if}
           <button class="review-drifted-link" onclick={() => chain.drifted && onround(chain.drifted.round)}>
             see it where it was made, round {chain.drifted?.round}{chain.drifted?.lines
               ? `, lines ${chain.drifted.lines[0]}–${chain.drifted.lines[1]}`
               : ''}
           </button>
         </p>
+        {#if chain.outdated_by && chain.anchor.quote}
+          <pre class="review-snippet" data-chain={chain.id}>{chain.anchor.quote}</pre>
+        {/if}
       {/each}
       {#each elsewhere as chain (chain.id)}
         <p class="review-drifted review-elsewhere" data-chain={chain.id}>
@@ -317,7 +341,11 @@
             {/if}
           </p>
           {#each chains as chain (chain.id)}
-            <ChainBox {chain} {onreply} {onresolve} />
+            {#if onthread}<ThreadMark {chain} {you} onopen={() => onthread(chain)} />{:else}<ChainBox
+                {chain}
+                {onreply}
+                {onresolve}
+              />{/if}
           {/each}
           {#if writing}
             <form
@@ -372,6 +400,8 @@
           {mode}
           {view}
           {wrap}
+          {ours}
+          {zoom}
           {viewed}
           {busy}
           header={false}
@@ -381,6 +411,9 @@
           {onreply}
           {onresolve}
           {onviewed}
+          {annotate}
+          {onthread}
+          {you}
         />
       {:else}
         <div class="review-file-later" style:height="{estimate}px"></div>
@@ -503,6 +536,17 @@
     border-radius: var(--radius-md);
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+  /* An outdated comment's lines as they were (ATM-1130) */
+  .review-snippet {
+    margin: calc(-1 * var(--space-2)) var(--space-6) var(--space-4);
+    padding: var(--space-3) var(--space-5);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
   }
   .review-drifted-link {
     border: none;

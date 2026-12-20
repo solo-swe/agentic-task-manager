@@ -218,7 +218,7 @@
     }
   },
   {
-    "name": "atm sprints delete: refuses while a task in it is in progress",
+    "name": "atm sprints delete: a task in progress moves to the backlog, in progress (ATM-1161)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -229,12 +229,12 @@
     },
     "args": ["sprint", "delete", "A"],
     "expect": {
-      "exit": 2,
-      "stderrIncludes": ["T-1 is in progress: finish or release it before deleting the sprint"]
+      "exit": 0,
+      "stdoutIncludes": ["Deleted the sprint “A” (active): 1 task moved to the backlog (T-1)."]
     }
   },
   {
-    "name": "atm sprints delete: refuses while a task in it is claimed in another worktree, though it is to do here (ATM-668)",
+    "name": "atm sprints delete: a task claimed in another worktree moves too (ATM-1161: a claim never refuses)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -258,8 +258,8 @@
     "args": ["sprint", "delete", "A"],
     "env": { "ATM_NOW": "2026-05-01T11:00:00Z" },
     "expect": {
-      "exit": 2,
-      "stderrIncludes": ["T-1 is in progress: finish or release it before deleting the sprint"]
+      "exit": 0,
+      "stdoutIncludes": ["Deleted the sprint “A” (active): 1 task moved to the backlog (T-1)."]
     }
   },
   {

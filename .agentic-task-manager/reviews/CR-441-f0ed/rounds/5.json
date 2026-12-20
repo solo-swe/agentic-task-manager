@@ -1,0 +1,17 @@
+{
+  "number": 5,
+  "kind": {
+    "kind": "range",
+    "base": "1dc113eb5f7e100e556d95c27fb6e3e1dacc3df5",
+    "head": "9f3e8e2e172fd7a004474b9a68d94204455a2fac"
+  },
+  "files": [
+    {
+      "path": "docs/sidedb-0.1-spike.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-17T19:47:06Z"
+}

@@ -163,6 +163,15 @@ impl Task {
         Self::put(&mut self.reviewed_at, layout, "reviewed_at", at);
     }
 
+    /// Its block settled by a person's decision (skipped, or done: ATM-1150): who it waited on, its questions and when it
+    /// was blocked go; [`Task::end_block`] keeps the interval in its history.
+    pub fn stop_waiting(&mut self) {
+        let layout = &mut self.layout;
+        Self::take(&mut self.waiting_on, layout, "waiting_on");
+        Self::take(&mut self.questions, layout, "questions");
+        Self::take(&mut self.blocked_at, layout, "blocked_at");
+    }
+
     /// Skipped at `at`: it waits on nothing any more. `resolution` says why when it isn't the default (won't do),
     /// `duplicate_of` the task it duplicates.
     pub fn skip(
@@ -171,10 +180,8 @@ impl Task {
         resolution: Option<TaskResolution>,
         duplicate_of: Option<&TaskReference>,
     ) {
+        self.stop_waiting();
         let layout = &mut self.layout;
-        Self::take(&mut self.waiting_on, layout, "waiting_on");
-        Self::take(&mut self.questions, layout, "questions");
-        Self::take(&mut self.blocked_at, layout, "blocked_at");
         Self::put(&mut self.skipped_at, layout, "skipped_at", at);
         if let Some(resolution) = resolution {
             Self::put(&mut self.resolution, layout, "resolution", resolution);

@@ -2,7 +2,16 @@
   // The All projects board (T-259, docs/all-projects-kanban-proposal.md §3): what's happening now, everywhere. Cards
   // like a project's Kanban cards, each with its project's chip; a card opens the task's details over the board
   // (T-411), the chip the project, "+ N more" the project's Kanban. Grouped by project, a lane per project instead of the chips.
-  import { allBoard, allBoardLanes, cardStatus, type AllBoardCard, type AllBoardColumn } from '../allboard';
+  import {
+    allBoard,
+    allBoardLanes,
+    cardStatus,
+    shownColumns,
+    type AllBoardCard,
+    type AllBoardColumn,
+  } from '../allboard';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { boardSearch } from './board-search.svelte';
   import type { ProjectEntry } from '../load';
   import { dashboard } from '../state.svelte';
@@ -26,8 +35,17 @@
   const scope = $derived(dashboard.boardScope);
 
   // Grouped by project (T-260): a lane per project with something on the board, the most recently active first
-  const columns = $derived(dashboard.boardGroupByProject ? [] : allBoard(projects, undefined, match, scope));
-  const lanes = $derived(dashboard.boardGroupByProject ? allBoardLanes(projects, undefined, match, scope) : []);
+  // With Review off (ATM-1119), the Review column only while a task is in it, on every lane alike
+  const reviewsOn = $derived(featureOn(customization.value, 'reviews'));
+  const columns = $derived(
+    dashboard.boardGroupByProject ? [] : shownColumns(allBoard(projects, undefined, match, scope), reviewsOn),
+  );
+  const lanes = $derived.by(() => {
+    if (!dashboard.boardGroupByProject) return [];
+    const all = allBoardLanes(projects, undefined, match, scope);
+    const every = all.flatMap((l) => l.columns);
+    return all.map((l) => ({ ...l, columns: shownColumns(l.columns, reviewsOn, every) }));
+  });
   // Each project's color (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
   // the board, distinct while the palette goes round (lib/project-colors.ts)
   const onBoard = $derived.by(() => {
@@ -111,7 +129,7 @@
               </div>
             {/if}
             <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
-            {#if column.id === 'review' && card.review}
+            {#if column.id === 'review' && card.review && reviewsOn}
               <div class="card-review">
                 <ReviewLink
                   project={item.project.id}
@@ -174,3 +192,42 @@
 {:else}
   <div class="kanban-board all-board" id="all-board">{@render boardColumns(columns, false)}</div>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. The board's size in the page (ProjectsOverview's panel) and the project chip (the List's
+     too) stay there. Grouped by project, the columns are as long as their cards. */
+  .all-board-lanes .kanban-column {
+    max-height: none;
+  }
+  /* Each card marked with its project's color (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
+     layer of its own (`::after`: the hand-drawn theme draws a card's sketch with its `::before`), so the themes' card
+     shadows and sketches stay theirs */
+  .board-card::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: var(--space-4);
+    bottom: var(--space-4);
+    width: 3px;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--project-color, transparent);
+    pointer-events: none;
+  }
+  /* Grouped by project (T-260): the lane's project, opening it */
+  .board-lane-name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .board-lane-name:hover {
+    color: var(--accent);
+  }
+</style>

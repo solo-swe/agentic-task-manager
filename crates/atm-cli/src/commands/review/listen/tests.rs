@@ -31,6 +31,7 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: vec![Actor::from(PERSON)],
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Files,
@@ -38,6 +39,7 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
                 files: Vec::new(),
                 patch: Patch(String::new()),
                 by: Actor::from(AGENT),
+                note: None,
             },
         })
         .unwrap();
@@ -210,6 +212,63 @@ fn the_inbox_lists_what_is_unread_until_it_is_read() {
     let line: Value = serde_json::from_str(read.trim_end()).unwrap();
     assert_eq!(line["body"], json!("Why?"));
     assert_eq!(listen(&mut f, &["inbox"], JSON).1, "", "read");
+}
+
+/// `review adopt` (ATM-1156): the review is yours, said with whom it was taken from; again, it is refused; with
+/// `--orphaned` and nothing left, said so; JSON lists what it took
+#[test]
+fn adopt_takes_a_review_over_and_says_whom_from() {
+    let dir = TestDir::new();
+    let (mut f, _clock) = reviewed(&dir);
+    // The agent has run atm here (its inbox read), so it is known to be away
+    listen(&mut f, &["inbox"], TEXT);
+    let adopt = ["adopt", "CR-1", "--agent", PERSON];
+    assert_eq!(
+        listen(&mut f, &adopt, TEXT).1,
+        format!("CR-1 is yours now (taken over from {AGENT}, told when it next runs atm)\n")
+    );
+    let again = run(command::<ReviewCommand>(&adopt), TEXT, &mut f).unwrap_err();
+    assert_eq!(again.to_string(), "CR-1 is yours already");
+    assert_eq!(
+        listen(&mut f, &["adopt", "--orphaned", "--agent", PERSON], TEXT).1,
+        "No open review is left with no one listening.\n"
+    );
+    // A person's review isn't orphaned: they act on it themselves
+    let (code, out) = listen(&mut f, &["adopt", "--orphaned"], JSON);
+    assert_eq!(code, 0);
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!([]));
+    // Taken back by the agent, as JSON: whom from
+    let (_, out) = listen(&mut f, &["adopt", "CR-1"], JSON);
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!([{"review": "CR-1", "from": {"kind": "person", "actor": PERSON}}])
+    );
+}
+
+#[test]
+fn adoption_lines_say_whether_the_last_worker_listens() {
+    use atm_lib::review_listen::ReviewListener;
+    use atm_lib::reviews::{Adoption, ReviewRef};
+    let line = |from| {
+        super::adoption_line(&Adoption {
+            review: ReviewRef("CR-7".into()),
+            from,
+        })
+    };
+    let agent = || Actor::from("claude:1");
+    assert_eq!(line(ReviewListener::NoOne), "CR-7 is yours now");
+    assert_eq!(
+        line(ReviewListener::Watching(agent())),
+        "CR-7 is yours now (taken over from claude:1, who still listens: told now)"
+    );
+    assert_eq!(
+        line(ReviewListener::Elsewhere(agent())),
+        "CR-7 is yours now (taken over from claude:1, not known here: told once the review reaches it)"
+    );
+    assert_eq!(
+        line(ReviewListener::Person(Actor::from(PERSON))),
+        format!("CR-7 is yours now (taken over from {PERSON})")
+    );
 }
 
 /// Claude Code's hook: what is unread for the session its input names is its answer, once, as context for the agent;

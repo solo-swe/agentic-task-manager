@@ -48,6 +48,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v2/workspaces/<w>/projects/<id>/documents` (no `path`; `?q=`) | as v1's documents listing (§2.6) | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/claims`, `worktrees`, `logo` | as `/p/<id>/claims.json`, `worktrees.json`, `logo` | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/reviews`, `reviews/<CR>` | as the v1 review routes (§2.9) | no |
+| `GET /api/v2/workspaces/<w>/projects/<id>/annotations?path=<p>` | what is behind a file's lines: their tasks, review rounds and comments (§2.6a, ATM-1133); `&at=<commit>`, `&lines=<first>-<last>` | no |
 | `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/reviews/…` | a change to that project's code reviews, from atm's own page (§2.9) | no |
 | `GET /api/v1/customization` | the user's customization: which tabs their pages show (§2.11) | yes, its revision |
 | `PUT /api/v1/customization` | the user's customization replaced, from atm's own page, if still at `If-Match` (§2.11) | yes, its new revision |
@@ -115,7 +116,7 @@ Before the first claim there is no store yet, and the answer is an empty list.
 - The ETag changes when a worktree is added or removed, switches branch, its `tasks.json` changes, or the claims
   store does.
 - Each linked worktree also says which tasks the board shows from it, `shown` (IDs, ATM-724): a task's copy that
-  got further than every other, by the merge driver's ranking (`kind_rank`: to do; then active, blocked or in review;
+  got further than every other, by the merge driver's ranking (atm-common's `Progress`: to do; then active, blocked or in review;
   then done or skipped), the first listed on a tie, the main worktree's first; a task only linked worktrees have, from
   the first of them. The dashboard shows all of them on one board as `shown` says, with that worktree's branch on its
   card, and ranks nothing itself.
@@ -328,6 +329,35 @@ reads the working copy through the version control. `path` is relative to the pr
   (`*.pem`, `id_rsa*`, …) or one git ignores `403` (other hidden files, `.github/` or `.gitignore`, are shown: CR-3); a missing file, or one reached through a
   symlink, `404`; over 1 MB (5 MB for an image) `413`. Each with `{"error": …}`.
 
+### 2.6a `annotations`: what is behind a project's lines (ATM-1133)
+
+ADR-018 §4.8, answered by atm-lib's `annotate_lines` and `annotate_whole_file`, as the user, from the project's git
+history, its reviews and the history rewrites recorded beside them; nothing is stored for it. v2 only, read-only.
+
+- `annotations?path=` answers the file at a glance, one blame: `{lines: [{line, origin, owner, reviews, chains}],
+  file_chains}`. `origin` is the line's blame origin (`{commit, path, line}`, `null` for a line of the working copy not
+  committed yet), `owner` the task that wrote it (`{"Task": "ATM-7"}`, `"Baseline"`, or `{"Unknown": <commit>}`, as the review page has it),
+  `reviews` the review rounds that hold its commit (`{review, round}`), `chains` the comment chains on it as it is
+  (`{review, chain}`); `file_chains` those on the whole file.
+- `&lines=<line>` or `&lines=<first>-<last>` answers those lines in full: `{lines: [{line, origin, owner, history,
+  reviews, chains}], tasks, reviews, comments}`, `history` every commit that changed the line, newest first (`{commit,
+  owner}`), `reviews` the rounds any of them went through, `chains` those on the line as it is or on an earlier version
+  of it (`version`: `{"kind": "current"}` or `{"kind": "earlier", "changed_by": <commit>}`). Beside them, what they
+  name, each once, for the page's popups: `tasks` (`{key, name}`, `name` `null` for a task the project hasn't),
+  `reviews` (`{review, title}`) and `comments` (`{review, chain, author, excerpt, resolved}`: who started the chain and
+  the first line of what they wrote, at most 120 characters). Each line is a walk of its history, so at most 200 lines
+  at once: more is `413`.
+- `&at=<commit>`: the file as that commit has it, named by its full object ID only (as `documents?at=`); without it,
+  the working copy's.
+- No file text and no commit message is in the answer: commit IDs, task keys and review and chain references, and
+  with `lines` the tasks' names, the reviews' titles and the comments' first lines, as the tasks and review routes
+  already serve them (task text: data, shown as text).
+- Refused: a malformed `path` (as §2.6) or `at` (not a full object ID), or `lines` that aren't lines (`0`, backwards,
+  not numbers) `400`; a project outside git `403`; a file or commit git hasn't, or lines past the file's end, `400` or
+  `404` as git answers. Never cached: a comment or a round anywhere changes it.
+
+The CLI's `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` answers the same.
+
 ### 2.7 The dashboard's pages
 
 The dashboard's views have addresses (T-429), and the server answers each with the same page, with the same
@@ -448,6 +478,14 @@ old parameters from its hash and moves to the new address.
   author when it names none), or sent back with them its author. `waiting` (ATM-606): `"review"` when it needs them,
   `"answered"` when someone else wrote in it after they last did (as the summary's `code_reviews`), else `null`. A
   status that isn't one is `400`.
+- `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (`HEAD` when none) as an unsaved live view,
+  nothing stored: a live review's page with `review.reference` `live` and `review.number` `0`, its reader allowed
+  `comment`, `close` and `baseline` only (the rest `{ok: false, why}`: not saved). Tagged from the working copy's
+  state as a live review's page is. Its first comment, `POST …/reviews/live/comments` with `{base?, path?, lines?,
+  side?, quote?, body}`, saves it as a live review titled *Live review* with that comment, `201`
+  `{review, comment, change?}` (`review` the new reference); a refused comment saves nothing. `live` is never a
+  review's reference (theirs are `CR-N`). In the app, `project_review` with `review: "live"` and `base`, and
+  `add_review_comment` on `live`.
 - `GET …/reviews/<CR>?round=&against=`: a review's page for one view, the whole change of round `round` (the latest
   when none) from the review's base, or what changed in it since round `against` (ATM-725: the rounds' increments
   between them added up, however each round was opened; docs/code-review-design.md §3.6): `{review, summary, branch, rounds, chains, view: {round,
@@ -480,14 +518,23 @@ that copy (or nobody yet).
 | Method and resource | Body (JSON) | Does | Answers |
 |---|---|---|---|
 | `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header |
-| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?}` | closes it (`close`) | `200`, its header |
+| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header |
 | `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header |
-| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first, an approval refused while a drafted comment would be open); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
-| `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment}` |
-| `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment}` |
-| `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to}` |
-| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent and on an ended review | `201`, `{review, poke}` |
-| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent and on an ended review. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
+| `PUT reviews/<CR>/baseline` | `{baseline: <rev>}` | the commit a live review's working copy is compared with (ATM-1123): the revision (a commit or a branch) resolved to its commit before it is kept; refused on a review that isn't live | `200`, its header |
+| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
+| `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment, change?}` |
+| `POST reviews/live/comments` | `{base?, path?, lines?: [a, b], side?: new\|old, quote?, body}` | an unsaved live view's first comment, saving it as a live review (ATM-628) | `201`, `{review, comment, change?}` |
+| `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment, change?}` |
+| `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to, change?}` |
+
+A comment's, an edit's, a resolve's and a reply's answer carries `change` (ATM-982): what it left the review's page
+showing, `{review: <header>, chain: {id, anchor, comments}, needs_you, can}`, the chain without its place in a view
+(a page keeps the place it has). The page applies it without reading the review again: a new chain made on the round
+shown it places at its lines, as atm does; one on another round, or on a live review's working copy (which the
+comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review.
+| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
+| `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
+| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
 | `PATCH reviews/<CR>/drafts/<d>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
 | `DELETE reviews/<CR>/drafts/<d>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
 
@@ -505,7 +552,7 @@ page has them as `drafts` too, a draft comment placed in the round shown (`place
   review's rules refuse `403`, `404` or `400`.
 - The app's commands do the same, one each (no session token: the app's own IPC, I25): `create_review`,
   `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`,
-  `reply_to_review_comment`, `poke_review`, and the drafts' `list_review_drafts`, `add_review_draft`,
+  `reply_to_review_comment`, `poke_review`, `reopen_review` (`{reason}`), and the drafts' `list_review_drafts`, `add_review_draft`,
   `update_review_draft` and `remove_review_draft`.
 
 ### 2.10 A project's inbox (ATM-761)

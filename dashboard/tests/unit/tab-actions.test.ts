@@ -38,6 +38,10 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
       id: string;
       home?: string;
     }[],
+    /** The tab already showing an address (ATM-1118): here, `/projects/a` in t1 (the active one) and `/projects/x` in
+     * t5 (`sameAddress` is address.ts's rule, tested there) */
+    showing: (address: string) =>
+      ({ '/projects/a': { id: 't1' }, '/projects/x': { id: 't5' } })[address] as { id: string } | undefined,
     open: (address: string, background?: boolean) => answer('open', address, ...(background ? ['background'] : [])),
     select: (id: string) => answer('select', id),
     close: (id: string) => answer('close', id),
@@ -107,6 +111,27 @@ describe('the actions', () => {
     actions.open('/projects/b');
     actions.open('/projects/c', true);
     expect(tabs.did).toEqual(['open /projects/b', 'open /projects/c background']);
+    expect(did).toEqual(['leave', 'go /open']);
+  });
+
+  // ATM-1118: what a tab already shows isn't opened again
+  it('a tab at an address a tab shows already: that tab shown instead, background or not; the one shown, nothing', () => {
+    for (const background of [false, true]) {
+      const tabs = fakeTabs();
+      const { win, did } = fakeWindow();
+      const actions = actionsOn(tabs, win);
+      actions.open('/projects/x', background);
+      actions.open('/projects/a', background);
+      expect(tabs.did).toEqual(['select t5']);
+      expect(did).toEqual(['leave', 'go /select']);
+    }
+  });
+
+  it('duplicate: a new tab, right of this one, shown, whatever tab shows its address already (ATM-1118)', () => {
+    const tabs = fakeTabs();
+    const { win, did } = fakeWindow();
+    actionsOn(tabs, win).duplicate('/projects/a');
+    expect(tabs.did).toEqual(['open /projects/a']);
     expect(did).toEqual(['leave', 'go /open']);
   });
 

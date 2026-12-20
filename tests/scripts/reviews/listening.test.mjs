@@ -225,12 +225,12 @@ describe('agents listening (ATM-567)', () => {
       assert.equal(reminded(ok(['task', 'list'], root, HAKAN)), false);
       // loop next --json says it, its JSON clean
       const next = JSON.parse(ok(['loop', 'next', '--json'], root, AGENT).stdout);
-      assert.deepEqual(next.watch, { running: false, open: ['CR-1'], since_last_watch: [] });
+      assert.deepEqual(next.watch, { running: false, open: ['CR-1'], since_last_watch: [], orphaned: [] });
       // A watch running: loop next says so, and nothing is said
       watching = background(['review', 'watch', '--json', '--timeout', '60s'], root, AGENT);
       await until(() => /Watching the reviews/.test(watching.stderr()), 'the watch to start');
       const live = JSON.parse(ok(['loop', 'next', '--json'], root, AGENT).stdout);
-      assert.deepEqual(live.watch, { running: true, open: [], since_last_watch: [] });
+      assert.deepEqual(live.watch, { running: true, open: [], since_last_watch: [], orphaned: [] });
     } finally {
       watching?.stop();
       removeDir(root);

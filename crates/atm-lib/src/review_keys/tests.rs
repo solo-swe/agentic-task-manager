@@ -75,6 +75,7 @@ fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewHeader) {
             tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
             author: Some(Actor::from("claude:1")),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind,
@@ -82,6 +83,7 @@ fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewHeader) {
                 files: Vec::new(),
                 patch: Patch::default(),
                 by: Actor::from("claude:1"),
+                note: None,
             },
         })
         .unwrap();
@@ -251,6 +253,7 @@ fn round(kind: RoundKind, submodule: Option<&str>) -> atm_review::Round {
         files: Vec::new(),
         by: Actor::from("claude:1"),
         at: atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap(),
+        note: None,
     }
 }
 

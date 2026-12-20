@@ -11,6 +11,7 @@
   import { loadReviews } from '../review-data';
   import { latest } from '../latest';
   import { keepFilter, keptFilter } from '../review-filter';
+  import { learnReviews } from '../reviews/known.svelte';
   import { mergeProjectReviews } from '../reviews/page';
   import ReviewList from '../reviews/ReviewList.svelte';
   import ReviewProjects from './ReviewProjects.svelte';
@@ -63,6 +64,13 @@
       ),
     );
     ask.done();
+    // What each says of its reviews, for a task's link to one and the sidebar's card tabs (ATM-1110)
+    for (const a of answers)
+      if (a)
+        learnReviews(
+          a.project.id,
+          a.entries.map((e) => e.review),
+        );
     if (!ask.current()) return;
     loading = false;
     const failed = from.filter((_, i) => !answers[i]).map((p) => p.name);

@@ -4,6 +4,7 @@
 use super::{Hunk, Placement, follow, hunks};
 
 mod repository;
+mod scenarios;
 
 /// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
 fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
@@ -166,16 +167,6 @@ fn a_comment_is_in_the_view_of_the_rounds_it_spans() {
     assert!(!in_view(RoundStart::Round(1), 3, 1), "made on round M");
 }
 
-/// A task is named as a whole word, never inside a longer name; no name is never named
-#[test]
-fn a_commit_names_a_task_as_a_whole_word() {
-    use super::mentions;
-    assert!(mentions("feat(ATM-7): x", "ATM-7"));
-    assert!(!mentions("feat(ATM-70): x", "ATM-7"));
-    assert!(!mentions("feat(XATM-7): x", "ATM-7"));
-    assert!(!mentions("feat: x y", ""));
-}
-
 #[test]
 fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
     assert_eq!(
@@ -293,6 +284,7 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
             tasks: Vec::new(),
             author: Some(by.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Files,
@@ -300,6 +292,7 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
                 files: Vec::new(),
                 patch: Patch::default(),
                 by,
+                note: None,
             },
         })
         .unwrap();
@@ -307,7 +300,7 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
     // None of these asks the repository: a mock with nothing expected fails any call
     let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
     let on = |path: Option<&str>, lines| Anchor {
-        round: 1,
+        round: Some(1),
         path: path.map(String::from),
         lines,
         ..Anchor::default()

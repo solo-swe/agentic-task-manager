@@ -39,7 +39,7 @@
     if (machine && name.trim() && name.trim() !== machine.name) {
       await machineList.rename(id, name);
       // Its projects' marks carry the new name
-      void dashboard.reload();
+      void dashboard.loader.reload();
     }
   }
 
@@ -51,8 +51,8 @@
       ? `${called} is removed, and its projects from ${workspaces.map(nameOf).join(', ')}. Nothing on ${called} changed.`
       : `${called} is removed. Nothing on ${called} changed.`;
     navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true });
-    await dashboard.reloadWorkspaces();
-    void dashboard.reload();
+    await dashboard.loader.reloadWorkspaces();
+    void dashboard.loader.reload();
   }
 </script>
 

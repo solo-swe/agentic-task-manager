@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::{Task, TaskId};
+use atm_common::{Progress, Task, TaskId};
 pub use atm_db::working::WorkingCopy;
 use serde::{Serialize, Serializer};
 
@@ -80,16 +80,16 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
 /// otherwise outrank the decision.
 ///
 /// Each other copy also says which of its tasks the board shows from it (ATM-724): a task's copy that got further
-/// than every other, by the merge driver's ranking (`kind_rank`), the first listed on a tie (main first); a task only
+/// than every other, by the merge driver's ranking ([`Progress`]), the first listed on a tie (main first); a task only
 /// linked copies have, from the first of them.
 #[must_use]
 pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
     let store = project.store();
     let vocab = store.vocabulary().ok();
-    let rank = |task: &Task| atm_db::jsongit::merge::kind_rank(vocab.and_then(|v| task.kind(v)));
+    let rank = |task: &Task| Progress::of(vocab.and_then(|v| task.kind(v)));
     let mut listed = copies(project);
-    // The best copy of each task so far: its rank and the working copy it is from (none: main)
-    let mut best: HashMap<TaskId, (u8, Option<usize>)> = HashMap::new();
+    // The best copy of each task so far: its progress and the working copy it is from (none: main)
+    let mut best: HashMap<TaskId, (Progress, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
         let Some(board) = &tree.board else {
             for t in store.copy_tasks(&tree.copy.path) {

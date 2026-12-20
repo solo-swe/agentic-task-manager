@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{TrailerRule, Workflow, WorkflowType};
+use super::{Branches, TrailerRule, Workflow, WorkflowType};
 
 fn workflow(value: Value) -> Workflow {
     serde_json::from_value(value).unwrap()
@@ -123,6 +123,64 @@ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
         r#"{"max_rounds":2}"#,
         "a value set replaces the file's"
     );
+}
+
+// ADR-018 §11.1: the branches setting absent, `shared`, `task` and malformed
+#[test]
+fn the_branches_setting_is_shared_unless_it_says_task() {
+    for (case, stored, read, way) in [
+        ("absent", json!({}), None, Branches::Shared),
+        (
+            "shared",
+            json!({"branches": "shared"}),
+            Some(Branches::Shared),
+            Branches::Shared,
+        ),
+        (
+            "task",
+            json!({"branches": "task"}),
+            Some(Branches::Task),
+            Branches::Task,
+        ),
+        (
+            "an unknown word",
+            json!({"branches": "feature"}),
+            None,
+            Branches::Shared,
+        ),
+        (
+            "not a word",
+            json!({"branches": true}),
+            None,
+            Branches::Shared,
+        ),
+        ("null", json!({"branches": null}), None, Branches::Shared),
+    ] {
+        let workflow = workflow(stored.clone());
+        assert_eq!(workflow.branches(), read, "{case}");
+        assert_eq!(workflow.branches_or_default(), way, "{case}");
+        assert_eq!(
+            serde_json::to_value(&workflow).unwrap(),
+            stored,
+            "{case}: written back as the file had it"
+        );
+    }
+}
+
+#[test]
+fn a_way_of_branching_is_named_and_parsed_by_its_name_and_set_in_its_place() {
+    for way in Branches::ALL {
+        assert_eq!(Branches::parse(way.as_str()), Some(way));
+        assert_eq!(json!(way), json!(way.as_str()));
+    }
+    assert_eq!(Branches::parse("feature"), None);
+    assert_eq!(Branches::default(), Branches::Shared);
+    let mut read = workflow(json!({"branches": "x", "type": "direct"}));
+    read.set_branches(Branches::Task);
+    assert_eq!(text(&read), r#"{"branches":"task","type":"direct"}"#);
+    let mut new = workflow(json!({"type": "direct"}));
+    new.set_branches(Branches::Shared);
+    assert_eq!(text(&new), r#"{"type":"direct","branches":"shared"}"#);
 }
 
 #[test]

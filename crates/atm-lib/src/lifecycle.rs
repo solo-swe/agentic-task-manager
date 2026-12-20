@@ -6,29 +6,36 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::task::{NoteKind, NoteText};
+use atm_common::task::{NoteKind, NoteText, ReviewState};
 use atm_common::{Error, Kind, Result, TaskId};
 use atm_review::rules::{ReviewEvent, review_next};
 
 use crate::project::Project;
 use crate::reviews::{self, Actor, Opening, Review, ReviewRef, ReviewStore, Status, Verdict};
-use crate::state::{Command, StatusCommand};
+use crate::state::{Command, SkipResolution, StatusCommand};
 
 /// What a review event asks for, as the commands ask it (ATM-633). The review's own events, and with them what they
 /// do to its tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
     /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
-    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it).
+    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-1135).
     Submit {
         verdict: Verdict,
         overriding: Option<&'a str>,
         also_open: &'a [String],
     },
-    /// The author's next round: its tasks in progress go back in review.
+    /// The author's next round: its tasks in progress go back in review. On an ended review it reopens it, unless the
+    /// review was closed and a task of it skipped (a person reopens that one).
     Round,
     /// Ended without approval; with `reject`, its tasks in review are rejected.
     Close { reject: bool },
+    /// An approved or closed review waiting again, with no round (ATM-1111), a person's: each task that left review
+    /// goes back in review.
+    Reopen,
+    /// A person's skip of the review's tasks in review, in one step (ATM-1111, the page's *Skip task*): the review
+    /// ends closed with them, as it may be closed.
+    Skip,
 }
 
 /// What an event does, decided before anything is written: the review's next status (none: it stays) and each task
@@ -42,6 +49,40 @@ pub struct Outcome {
     /// The author's own tasks whose claim lapsed (ATM-632, the design's hole 1): started again before a round puts
     /// them back in review, so the round is never kept beside a task left in to do.
     pub take_back: Vec<TaskId>,
+    /// What a reopening does to each task that left review (ATM-1111): the moves, in order, that put it back in review.
+    pub reopened: Vec<(TaskId, Vec<StatusCommand>)>,
+}
+
+/// The moves that put a task back in review when a person reopens its review (ATM-1111), by where it is: done or
+/// skipped, reopened and started again; approved in review, started again (an approval awaits its agent); rejected in
+/// review, dropped and started again. In progress, to do or blocked, it is left as it is: its work goes on, and its
+/// next round asks for the review.
+fn back_in_review(project: &Project, id: &TaskId) -> Result<Vec<StatusCommand>> {
+    let Some(task) = project.store().get_task(id)? else {
+        return Ok(Vec::new());
+    };
+    let kind = reviews::kind_of(project, id)?.map(|(kind, _)| kind);
+    let state = task.review_state();
+    Ok(match kind {
+        Some(Kind::Done | Kind::Skipped) => {
+            vec![
+                StatusCommand::Reopen { reason: None },
+                StatusCommand::Start,
+                REVIEW,
+            ]
+        }
+        Some(Kind::Review) if state == Some(ReviewState::Rejected) => {
+            vec![
+                StatusCommand::Drop { handoff: None },
+                StatusCommand::Start,
+                REVIEW,
+            ]
+        }
+        // Still waiting (its review closed without deciding it): it waits on the review reopened as it is
+        Some(Kind::Review) if state.is_none_or(|s| s == ReviewState::Waiting) => Vec::new(),
+        Some(Kind::Review) => vec![StatusCommand::Start, REVIEW],
+        _ => Vec::new(),
+    })
 }
 
 /// Whether each task's `moves`, in order, are allowed by the task table, tried on a copy (ATM-670, ATM-712): the
@@ -106,6 +147,12 @@ fn into_review(project: &Project, id: &TaskId, take_back: bool) -> Result<Vec<St
 
 /// Into review, as a review's moves are tried (their note is the review's, written when they are made).
 const REVIEW: StatusCommand = StatusCommand::Review { note: None };
+
+/// A person's skip of a task in review, as a review's skip is tried (its reason is the person's, given when it is made).
+const SKIP: StatusCommand = StatusCommand::Skip {
+    resolution: SkipResolution::WontDo,
+    reason: None,
+};
 
 /// What opening a review in `status` with the tasks `ids` does to them (§4.2's create, and tasks added to a review):
 /// an agent's review waiting on its reviewers has every task checked first (ATM-631's openings), and each one's move
@@ -196,6 +243,83 @@ pub fn closing_rejection(review: &Review, why: Option<&str>) -> Result<StatusCom
     })
 }
 
+/// A closed review whose task was skipped stays closed (ATM-1111): its agent's round doesn't reopen it, a person does.
+///
+/// # Errors
+/// The first of `ids` skipped, by its key.
+fn check_no_task_skipped(project: &Project, reference: &ReviewRef, ids: &[TaskId]) -> Result<()> {
+    for id in ids {
+        if reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Skipped) {
+            let key = project
+                .store()
+                .get_task(id)?
+                .map_or_else(|| id.to_string(), |t| project.task_key(t));
+            return Err(Error::failed(format!(
+                "{reference} is closed and its task {key} was skipped: a person reopens it (atm review reopen)"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The moves that bring an ended review's tasks back (ATM-1111), every one tried first. A reopening puts each task
+/// that left review back in it. A round on an ended review takes back each task decided in review (approved, or
+/// rejected), short of asking for review, which the round's own moves do; a task done or skipped is left as it is.
+/// None for any other event.
+///
+/// # Errors
+/// A task the task table refuses a move.
+fn reopenings(
+    project: &Project,
+    review: &Review,
+    event: &Event,
+    ids: &[TaskId],
+) -> Result<Vec<(TaskId, Vec<StatusCommand>)>> {
+    let round_reopens = matches!(event, Event::Round) && review.header.status.ended();
+    if !matches!(event, Event::Reopen) && !round_reopens {
+        return Ok(Vec::new());
+    }
+    let mut reopened = Vec::new();
+    for id in ids {
+        let moves = back_in_review(project, id)?;
+        let in_review =
+            reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Review);
+        if !moves.is_empty() && (!round_reopens || in_review) {
+            reopened.push((id.clone(), moves));
+        }
+    }
+    let reference = &review.header.reference;
+    let what = if round_reopens { "round" } else { "reopening" };
+    check_moves(project, &reopened, &|key, e| {
+        Error::failed(format!(
+            "{reference}'s {what} can't reach {key}, so it isn't recorded: {e}"
+        ))
+    })?;
+    if round_reopens {
+        for (_, moves) in &mut reopened {
+            moves.pop();
+        }
+    }
+    Ok(reopened)
+}
+
+/// A person's own events (ATM-1111), refused to an agent: reopening without a round (an agent reopens with its next
+/// round), and skipping a review's tasks (an agent asks for it on the review).
+fn check_persons_own(event: &Event, reference: &ReviewRef, by: &Actor) -> Result<()> {
+    if !by.is_agent() {
+        return Ok(());
+    }
+    match event {
+        Event::Reopen => Err(Error::Refused(format!(
+            "{reference} is reopened by a person; an agent reopens it with its next round (atm review round)"
+        ))),
+        Event::Skip => Err(Error::Refused(format!(
+            "{reference}'s tasks are skipped by a person; an agent asks for it on the review"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// What `event` by `by` does to `review` and its tasks (§5.4's `check`): the review table's answer, then every task it
 /// names that the event moves, checked through the task table on a copy. The first refusal, with its words and exit
 /// code, as the commands have always said them; nothing is written.
@@ -216,8 +340,10 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             also_open,
         },
         Event::Round => ReviewEvent::Round,
-        Event::Close { .. } => ReviewEvent::Close,
+        Event::Close { .. } | Event::Skip => ReviewEvent::Close,
+        Event::Reopen => ReviewEvent::Reopen,
     };
+    check_persons_own(event, reference, by)?;
     // The tasks found first (ATM-594): an event that moves them is never recorded without reaching them. Closing
     // without rejecting moves none, so it needs none found
     let ids = if let Event::Close { reject: false } = event {
@@ -227,6 +353,8 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Event::Round => ("round", "added"),
             Event::Close { .. } => ("closing", "recorded"),
             Event::Submit { .. } => ("decision", "recorded"),
+            Event::Reopen => ("reopening", "recorded"),
+            Event::Skip => ("skip", "recorded"),
         };
         let store = reviews::store(project)?;
         reviews::named(project, &*store, &review.header).map_err(|e| {
@@ -236,6 +364,9 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
         })?
     };
     let next = review_next(review, &review_event, by)?;
+    if matches!(event, Event::Round) && review.header.status == Status::Closed {
+        check_no_task_skipped(project, reference, &ids)?;
+    }
     let command = match *event {
         Event::Submit { verdict, .. } => match verdict {
             Verdict::Approve => Some(Command::Approve),
@@ -243,8 +374,10 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Verdict::Comment => None,
         },
         Event::Close { reject: true } => Some(Command::Reject),
-        Event::Close { reject: false } | Event::Round => None,
+        Event::Skip => Some(Command::Skip),
+        Event::Close { reject: false } | Event::Round | Event::Reopen => None,
     };
+    let reopened = reopenings(project, review, event, &ids)?;
     // A round puts its tasks in progress, or sent back, in review again, and first takes back the author's own task its
     // lapse sent to to do (the design's hole 1): each move tried before the round is kept, so it never waits on a task
     // in to do. A draft's round leaves its tasks as they are (ATM-713): it waits on no one yet
@@ -277,6 +410,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     if let Some(command) = command {
         let change = match event {
             Event::Close { .. } => closing_rejection(review, None)?,
+            Event::Skip => SKIP,
             _ => review_decision(review, command)?,
         };
         // Every task the decision changes checked before the review records it (ATM-670): all or none
@@ -287,20 +421,27 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             }
         }
     }
+    if matches!(event, Event::Skip) && tasks.is_empty() {
+        return Err(Error::Refused(format!(
+            "{reference} has no task in review to skip"
+        )));
+    }
     Ok(Outcome {
         review: next.status,
         tasks,
         named: ids,
         take_back,
+        reopened,
     })
 }
 
 #[cfg(test)]
 mod tests;
 
-/// A live review's approval of a task in progress (§3.5): into review, then approved, each with `note`.
+/// A review's approval that still counts, reaching a task not in review yet (ATM-1112): into review, then approved,
+/// each with `note`.
 #[must_use]
-pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
+pub fn standing_approval(note: &NoteText) -> [StatusCommand; 2] {
     [
         StatusCommand::Review {
             note: Some(note.clone()),
@@ -311,14 +452,18 @@ pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
     ]
 }
 
-/// Whether a live review's approval (`moves`, [`live_approval`]) can reach task `id` (§3.5): both tried before either
-/// is written, so the task is never left in review without the approval (ATM-712). Writes nothing.
+/// Whether a review's approval (`moves`, [`standing_approval`]) can reach task `id`: both tried before either is
+/// written, so the task is never left in review without the approval (ATM-712). Writes nothing.
 ///
 /// # Errors
 /// The task table refuses one of the two moves.
-pub fn check_live_approval(project: &Project, id: &TaskId, moves: &[StatusCommand]) -> Result<()> {
+pub fn check_standing_approval(
+    project: &Project,
+    id: &TaskId,
+    moves: &[StatusCommand],
+) -> Result<()> {
     check_moves(project, &[(id.clone(), moves.to_vec())], &|key, e| {
-        Error::failed(format!("the live review's approval can't reach {key}: {e}"))
+        Error::failed(format!("the review's approval can't reach {key}: {e}"))
     })
 }
 
@@ -351,7 +496,8 @@ pub fn lapse(
 }
 
 /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose
-/// words the page shows beside it. Writes nothing.
+/// words the page shows beside it, the reader's `drafts` counted as open comments (they are sent with a decision,
+/// ATM-1135). Writes nothing.
 ///
 /// # Errors
 /// The review can't be read.
@@ -373,9 +519,16 @@ pub fn can(
         ("comment", submit(Verdict::Comment)),
         ("round", Event::Round),
         ("close", Event::Close { reject: false }),
+        ("reopen", Event::Reopen),
+        ("skip", Event::Skip),
     ];
-    Ok(actions
+    let mut answers: BTreeMap<&'static str, Result<()>> = actions
         .into_iter()
         .map(|(name, event)| (name, check(project, &review, &event, by).map(|_| ())))
-        .collect())
+        .collect();
+    // A live review's baseline (ATM-1123): the review's own rule, no task's
+    let baseline =
+        atm_review::rules::review_next(&review, &atm_review::rules::ReviewEvent::SetBaseline, by);
+    answers.insert("baseline", baseline.map(|_| ()));
+    Ok(answers)
 }

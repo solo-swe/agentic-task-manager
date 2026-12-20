@@ -170,3 +170,129 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. Its series colors are tokens (tokens.css), which the themes set per mode (src/themes/) */
+  .burndown {
+    position: relative;
+    margin-bottom: var(--space-7);
+  }
+  .burndown-legend {
+    display: flex;
+    gap: var(--space-7);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    margin-bottom: var(--space-2);
+  }
+  .burndown-legend .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 0;
+    border-top: 2px solid;
+    vertical-align: middle;
+    margin-right: var(--space-3);
+  }
+  .burndown-legend .swatch.remaining {
+    border-color: var(--series-remaining);
+  }
+  .burndown-legend .swatch.scope {
+    border-color: var(--series-scope);
+  }
+  .burndown-legend .swatch.forecast {
+    border-color: var(--series-remaining);
+    border-top-style: dashed;
+  }
+  .burndown svg {
+    display: block;
+    overflow: visible;
+  }
+  .burndown-grid {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+  .burndown-axis {
+    fill: var(--text-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+  .burndown-now {
+    stroke: var(--text-muted);
+    stroke-width: 1;
+    opacity: 0.6;
+  }
+  /* The focused (or current) sprint's due date (SR-7.4) */
+  .burndown-due {
+    stroke: var(--red);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+    opacity: 0.7;
+  }
+  .burndown-due-label {
+    fill: var(--red);
+  }
+  .burndown-scope,
+  .burndown-remaining {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  .burndown-scope {
+    stroke: var(--series-scope);
+  }
+  .burndown-remaining {
+    stroke: var(--series-remaining);
+  }
+  .burndown-forecast {
+    stroke: var(--series-remaining);
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+  }
+  .burndown-fan {
+    fill: var(--series-remaining);
+    opacity: 0.12;
+  }
+  .burndown-dot {
+    stroke: var(--surface);
+    stroke-width: 2;
+  }
+  .burndown-dot.scope {
+    fill: var(--series-scope);
+  }
+  .burndown-dot.remaining {
+    fill: var(--series-remaining);
+  }
+  .burndown-label {
+    fill: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .burndown-forecast-label,
+  .burndown-waiting-label {
+    fill: var(--text-muted);
+    font-weight: 400;
+  }
+  .burndown-crosshair {
+    stroke: var(--text-muted);
+    stroke-width: 1;
+    pointer-events: none;
+  }
+  .burndown-hit {
+    fill: transparent;
+    cursor: crosshair;
+  }
+  .burndown-tooltip {
+    position: absolute;
+    min-width: 150px;
+    padding: var(--space-3) var(--space-5);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    color: var(--text);
+    pointer-events: none;
+  }
+  .burndown-tooltip .title {
+    color: var(--text-muted);
+    margin-bottom: var(--space-1);
+  }
+</style>

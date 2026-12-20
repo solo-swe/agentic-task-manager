@@ -1,0 +1,31 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "bc939abd382177f4be46e83ed26ffcfd7e89e8cf",
+    "head": "6cbc816115ffb8722e30fc0ace1ed8145c52f9e2",
+    "commits": [
+      "ff6f132bf1d14b30edd57f0900524f4b7cb72ae4",
+      "6cbc816115ffb8722e30fc0ace1ed8145c52f9e2"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-review/src/rounds/tests/scenarios.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/reviews.spec.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T08:39:40Z"
+}

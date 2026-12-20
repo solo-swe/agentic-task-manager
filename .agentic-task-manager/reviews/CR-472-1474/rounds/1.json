@@ -1,0 +1,270 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "e657f94d0474e4c03b55fc299eec4b595ae61d84",
+    "head": "5df95b4230fe13c47d951884953d61880d2a2d0c"
+  },
+  "files": [
+    {
+      "path": "crates/atm-common/src/ids.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/pathtext.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/phases.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/migrate/phases.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/phases/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/vocabulary.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/vocabulary/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/folder.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/folder/integration_tests.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/paths/integration_tests.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/folder/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/claims.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/claims/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/files.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/maintenance.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/maintenance/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/merge.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/migrate.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/migrate/keys.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/migrate/keys/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/migrate/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/migrate/tests/files.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/paths.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/paths/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/logo.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/logo.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/logo/tests.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/logo/tests.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/logo/tests/folders.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/logo/tests/folders.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/open.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/readme.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/readme.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/readme/tests.rs",
+      "status": {
+        "renamed": {
+          "from": "crates/atm-db/src/jsongit/readme/tests.rs"
+        }
+      },
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/registry.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/registry/tests/folders.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/actor.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/check.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/check/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/maintenance.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/maintenance/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/project/folder.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/commands.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/settings/init.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/settings/logo.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/sprints/views.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/workspaces/membership.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/worktrees.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/multi-project-api.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-19T11:02:08Z"
+}

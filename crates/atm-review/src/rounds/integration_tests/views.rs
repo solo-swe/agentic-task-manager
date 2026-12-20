@@ -1,10 +1,10 @@
 //! ATM-725: a review's views are its rounds' increments added up, however each round was opened.
 
-use super::super::{RoundStart, between, from_range, from_working};
+use super::super::{RangeRound, RoundStart, between, from_range, from_working};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Review, ReviewRef, Status};
 use crate::rules::Reviews;
-use crate::store::{NewReview, NewRound, ReviewStore};
+use crate::store::{NewReview, ReviewStore};
 use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
@@ -56,7 +56,7 @@ impl Repo {
         Self { dir, vcs, commits }
     }
 
-    fn range(&self, from: usize, to: usize) -> NewRound {
+    fn range(&self, from: usize, to: usize) -> RangeRound {
         let by = Actor::from("claude:1");
         from_range(&self.vcs, &self.commits[from], &self.commits[to], &by).unwrap()
     }
@@ -66,6 +66,7 @@ impl Repo {
         let mut store = MemoryStore::new();
         let mut reviews = Reviews::new(&mut store);
         let (first, rest) = ranges.split_first().unwrap();
+        let first = self.range(first.0, first.1);
         reviews
             .create(NewReview {
                 title: "Rounds".into(),
@@ -73,13 +74,14 @@ impl Repo {
                 tasks: Vec::new(),
                 author: Some(Actor::from("claude:1")),
                 reviewers: Vec::new(),
+                baseline: Some(first.base),
                 status: Status::Waiting,
-                first: self.range(first.0, first.1),
+                first: first.round,
             })
             .unwrap();
         for (from, to) in rest {
             reviews
-                .add_round(&ReviewRef::numbered(1), self.range(*from, *to))
+                .add_round(&ReviewRef::numbered(1), self.range(*from, *to).round)
                 .unwrap();
         }
         let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
@@ -194,32 +196,29 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
 fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     use super::super::as_increment;
     let repo = Repo::new();
-    let (store, review) = repo.review(&[(0, 1), (1, 2)]);
-    let no_tasks = super::super::TaskNames::default();
-    let as_increment =
-        |review: &Review, new: NewRound| as_increment(&repo.vcs, &store, review, new, &no_tasks);
-    // From the base: recorded from round 2's head, its diff only commit 3's change
-    let (cumulative, said) = as_increment(&review, repo.range(0, 3));
-    assert_eq!(
-        cumulative.kind,
-        crate::model::RoundKind::Range {
-            base: repo.commits[2].clone(),
-            head: repo.commits[3].clone()
-        }
-    );
-    assert_eq!(cumulative.patch.0, repo.expected(2, 3));
+    let (_store, review) = repo.review(&[(0, 1), (1, 2)]);
+    let as_range = |review: &Review, range: RangeRound| {
+        as_increment(&repo.vcs, review, range.round, Some(&range.base))
+    };
+    // From the base: a commit round from round 2's commit, its files only commit 3's
+    let (cumulative, said) = as_range(&review, repo.range(0, 3));
+    let at_three = crate::model::RoundKind::Commit {
+        commit: repo.commits[3].clone(),
+        version: super::super::COMMIT_ROUND_FORMAT,
+    };
+    assert_eq!(cumulative.kind, at_three);
+    assert_eq!(cumulative.files, repo.range(2, 3).round.files);
     let said = said.expect("it says so");
     assert!(
         said.contains("not where round 2 ended") && said.contains(&repo.commits[2][..12]),
         "{said}"
     );
-    // From round 2's head already: as it is, nothing said
-    let (incremental, said) = as_increment(&review, repo.range(2, 3));
-    assert_eq!(incremental, repo.range(2, 3));
-    assert_eq!(said, None);
+    // From round 2's commit already: the same round, nothing said
+    let (incremental, said) = as_range(&review, repo.range(2, 3));
+    assert_eq!((incremental, said), (cumulative, None));
     // A working round: as it is
     let working = from_working(&repo.vcs, "HEAD", &Actor::from("claude:1")).unwrap();
-    let (kept, said) = as_increment(&review, working.clone());
+    let (kept, said) = as_increment(&repo.vcs, &review, working.clone(), None);
     assert_eq!((kept, said), (working, None));
     // The round before's head isn't in this clone (made in another): as it is, nothing said
     let mut elsewhere = review.clone();
@@ -227,8 +226,8 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
         base: "a".repeat(40),
         head: "b".repeat(40),
     };
-    let (kept, said) = as_increment(&elsewhere, repo.range(0, 3));
-    assert_eq!((kept, said), (repo.range(0, 3), None));
+    let (kept, said) = as_range(&elsewhere, repo.range(0, 3));
+    assert_eq!((kept, said), (repo.range(0, 3).round, None));
 }
 
 /// A comment is in a view that holds its round's increment: on round 2, in whole(3) and since(1, 3), not in

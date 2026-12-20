@@ -11,8 +11,7 @@ const f = vi.hoisted(() => ({
     loadedAt: new Date(2026, 11, 14, 9, 30).getTime(),
     remoteDown: false,
     autoRefreshSeconds: 5,
-    poll: vi.fn(),
-    reload: vi.fn(),
+    loader: { poll: vi.fn(), reload: vi.fn() },
   },
   links: {
     link: undefined as { state: ConnectionState; words: string | null; toldAt?: number } | undefined,
@@ -37,8 +36,8 @@ const told = (state: ConnectionState, words: string | null) => (f.links.link = {
 beforeEach(() => {
   f.dashboard.projectId = 'atm@box';
   f.dashboard.remoteDown = false;
-  f.dashboard.poll.mockReset();
-  f.dashboard.reload.mockReset();
+  f.dashboard.loader.poll.mockReset();
+  f.dashboard.loader.reload.mockReset();
   f.links.link = undefined;
   f.links.problem = null;
   f.links.retry.mockClear();
@@ -90,7 +89,7 @@ describe('a remote project’s connection on its page', () => {
     expect(banner.textContent).toContain('read-only');
     expect($('#remote-retry')!.textContent).toBe('Retry now');
     await fireEvent.click($('#remote-retry')!);
-    await waitFor(() => expect(f.dashboard.reload).toHaveBeenCalled());
+    await waitFor(() => expect(f.dashboard.loader.reload).toHaveBeenCalled());
     expect(f.links.retry).toHaveBeenCalledWith('box');
   });
 
@@ -134,6 +133,6 @@ describe('a remote project’s connection on its page', () => {
     told({ kind: 'offline' }, 'Build box offline');
     render(RemoteStatus);
     vi.advanceTimersByTime(10_000);
-    expect(f.dashboard.poll).toHaveBeenCalledTimes(2);
+    expect(f.dashboard.loader.poll).toHaveBeenCalledTimes(2);
   });
 });

@@ -122,3 +122,68 @@
     {/if}
   {/if}
 </Dialog>
+
+<style>
+  /* Connect your agents (T-458). ATM-1144: from app.css */
+  .agents-intro,
+  .agents-harness-detail,
+  .agents-harness-tools,
+  .agents-harness-twice,
+  .agents-result {
+    font-size: var(--text-md);
+    color: var(--text-muted);
+  }
+  /* A tool listing atm's skills twice (T-413) */
+  .agents-harness-twice {
+    color: var(--orange);
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
+  .agents-error {
+    color: var(--red);
+  }
+  .agents-list {
+    list-style: none;
+    margin: var(--space-6) 0 0;
+    padding: 0;
+  }
+  .agents-harness {
+    padding: var(--space-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .agents-harness-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+  .agents-harness-name {
+    font-weight: 600;
+  }
+  .agents-harness-state {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .agents-harness-state[data-state='connected'] {
+    color: var(--green);
+  }
+  .agents-connect {
+    padding: var(--space-3) var(--space-5);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-md);
+    background: var(--accent);
+    color: var(--bg);
+    font: inherit;
+    cursor: pointer;
+  }
+  .agents-connect:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .agents-result ul {
+    margin: var(--space-3) 0 0;
+    padding-left: var(--space-7);
+  }
+</style>

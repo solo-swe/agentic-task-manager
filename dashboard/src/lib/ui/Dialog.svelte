@@ -68,3 +68,92 @@
     {/snippet}
   </Dialog.Overlay>
 </Dialog.Root>
+
+<style>
+  /* Over the page, dimmed, the dialog in its middle; shown while open (ATM-745: from app.css) */
+  .detail-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: var(--overlay);
+    z-index: 100;
+    justify-content: center;
+    align-items: center;
+  }
+  .detail-overlay.open {
+    display: flex;
+  }
+  .detail-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    padding: var(--space-9);
+    max-width: 640px;
+    width: 90%;
+    max-height: 80vh;
+    overflow-y: auto;
+    position: relative;
+  }
+  /* The title, and a heading in the content too, as before the move */
+  .detail-panel :global(h3) {
+    font-size: var(--text-2xl);
+    margin-bottom: var(--space-7);
+    padding-right: var(--space-10);
+  }
+  .detail-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: var(--text-3xl);
+    cursor: pointer;
+    line-height: 1;
+  }
+  .detail-close:hover {
+    color: var(--text);
+  }
+
+  /* A scrolling dialog (scrollItem: Help, What's new; T-282): the title stays, with a hairline under it, and the
+     content scrolls below it without a scrollbar. Once it has scrolled, the title compacts, as the dashboard's title
+     bar does */
+  .detail-panel.scrolling {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: padding-top 0.2s ease;
+  }
+  .detail-panel.scrolling.scrolled {
+    padding-top: var(--space-7);
+  }
+  .detail-panel.scrolling > :global(h3) {
+    margin: 0;
+    padding-bottom: var(--space-6);
+    border-bottom: 1px solid var(--border);
+    transition:
+      font-size 0.2s ease,
+      padding 0.2s ease;
+  }
+  .detail-panel.scrolling.scrolled > :global(h3) {
+    font-size: var(--text-xl);
+    padding-bottom: var(--space-4);
+  }
+  .detail-panel.scrolling > .detail-close {
+    transition: top 0.2s ease;
+  }
+  .detail-panel.scrolling.scrolled > .detail-close {
+    top: 10px;
+  }
+  /* The scrolling content: HintScroll's wrapper (its `outer`), its scroller and its bottom hint. ATM-1144: from
+     app.css */
+  .detail-panel :global(.dialog-scroll) {
+    flex: 1 1 auto;
+  }
+  .detail-panel :global(.dialog-scroll .hint-scroll-body) {
+    padding-top: var(--space-6);
+  }
+  .detail-panel :global(.dialog-scroll .kanban-more.bottom) {
+    border-radius: 0;
+  }
+</style>

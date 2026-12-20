@@ -9,7 +9,8 @@ use atm_vcs::Vcs;
 use serde_json::{Value, json};
 
 use super::{
-    Actor, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind, Status, store,
+    Actor, NewLiveReview, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind,
+    Status, store,
 };
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
@@ -112,6 +113,20 @@ pub(crate) fn project_on_in(
         .with_actor(Some(actor.into()))
 }
 
+/// [`project_on`], keeping its reviews in `reviews`
+pub(crate) fn project_on_keeping(
+    tasks: &Value,
+    actor: &str,
+    vcs: Vcs,
+    reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+) -> Project {
+    listing_project(tasks, &json!({}), MemoryRuntime::default().at_iso(NOW))
+        .with_vcs("p1", vcs)
+        .with_reviews("p1", reviews)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
 /// The same project, worked on by `actor` now
 pub(crate) fn as_actor(project: Project, actor: &str) -> Project {
     project.with_actor(Some(actor.into()))
@@ -169,6 +184,7 @@ pub(crate) fn round(by: &str) -> NewRound {
         files: Vec::new(),
         patch: Patch(String::new()),
         by: Actor::from(by),
+        note: None,
     }
 }
 
@@ -183,8 +199,20 @@ pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
             .collect(),
         author: author.map(Actor::from),
         reviewers: vec![Actor::from(HAKAN)],
+        baseline: None,
         status,
         first: round(author.unwrap_or(HAKAN)),
+    }
+}
+
+/// A live review titled "As it is", opened by `author`, of the working copy against `1111…` (ATM-1123): no round, no
+/// task, no reviewer named
+pub(crate) fn new_live(author: &str) -> NewLiveReview {
+    NewLiveReview {
+        title: "As it is".into(),
+        author: Some(Actor::from(author)),
+        reviewers: Vec::new(),
+        baseline: atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
     }
 }
 

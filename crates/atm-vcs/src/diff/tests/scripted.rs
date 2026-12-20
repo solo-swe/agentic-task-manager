@@ -105,6 +105,105 @@ fn a_ranges_diff_is_of_the_commits_the_revisions_name_with_its_files() {
     );
 }
 
+/// git's diff of `from` and `to` with what `options` ask: its list of files, then its patch
+fn changing(
+    git: ScriptedGit,
+    renames: &str,
+    patch_options: &[&str],
+    listed: &str,
+    patch: &str,
+) -> ScriptedGit {
+    let ends = ["--end-of-options", "t1", "t2"];
+    let common = ["--ignore-submodules=all", renames];
+    let list: Vec<&str> = common
+        .iter()
+        .copied()
+        .chain(["--name-status", "-z"])
+        .chain(ends)
+        .collect();
+    let patched: Vec<&str> = common
+        .iter()
+        .copied()
+        .chain(patch_options.iter().copied())
+        .chain(ends)
+        .collect();
+    git.answers(&with(&[], &list), listed)
+        .answers(&with(&[], &patched), patch)
+}
+
+#[test]
+fn a_diffs_file_changes_are_gits_with_the_options_asked() {
+    use crate::{
+        BinaryFiles, ChangeKind, ContextLines, DiffAlgorithm, DiffOptions, RenameDetection,
+        Similarity,
+    };
+    let patch = "diff --git a/a.md b/a.md\n@@ -1 +1 @@\n-a\n+b\n";
+    let git = Arc::new(changing(
+        changing(
+            ScriptedGit::new(),
+            "--find-renames=50%",
+            &["--diff-algorithm=histogram", "-U3"],
+            "M\0a.md\0",
+            patch,
+        ),
+        "--no-renames",
+        &["--diff-algorithm=patience", "-U0", "--binary"],
+        "D\0b.md\0",
+        "diff --git a/b.md b/b.md\n",
+    ));
+    let vcs = vcs(&git);
+    let defaults = vcs
+        .file_changes(&rev("t1"), &rev("t2"), &DiffOptions::default())
+        .unwrap();
+    assert_eq!(
+        defaults[0].kind,
+        ChangeKind::Modified {
+            path: atm_common::ProjectPath::parse("a.md").unwrap()
+        }
+    );
+    let others = DiffOptions {
+        renames: RenameDetection::Off,
+        algorithm: DiffAlgorithm::Patience,
+        context: ContextLines(0),
+        binary: BinaryFiles::Patched,
+    };
+    let changes = vcs.file_changes(&rev("t1"), &rev("t2"), &others).unwrap();
+    assert!(matches!(changes[0].kind, ChangeKind::Deleted { .. }));
+    // A similarity of its own, and git refusing
+    let at = DiffOptions {
+        renames: RenameDetection::Similar(Similarity::percent(90).unwrap()),
+        ..DiffOptions::default()
+    };
+    assert!(vcs.file_changes(&rev("t1"), &rev("t2"), &at).is_err());
+    let asked = git.asked_args();
+    assert!(
+        asked
+            .iter()
+            .any(|a| a.contains(&"--find-renames=90%".to_string())),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_submodules_file_changes_name_its_files_under_its_folder() {
+    let git = Arc::new(changing(
+        ScriptedGit::new(),
+        "--find-renames=50%",
+        &["--diff-algorithm=histogram", "-U3"],
+        "A\0b.md\0",
+        "diff --git a/b.md b/b.md\n",
+    ));
+    let changes = submodule(&git)
+        .file_changes(&rev("t1"), &rev("t2"), &crate::DiffOptions::default())
+        .unwrap();
+    assert_eq!(
+        changes[0].kind,
+        crate::ChangeKind::Added {
+            path: atm_common::ProjectPath::parse("lib/b.md").unwrap()
+        }
+    );
+}
+
 #[test]
 fn a_revision_that_names_no_commit_is_not_found_and_nothing_is_diffed() {
     let git = Arc::new(resolving(ScriptedGit::new()));

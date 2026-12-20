@@ -9,7 +9,10 @@ const app = vi.hoisted(() => ({
   token: 'tok' as string | null,
   browserFetch: vi.fn(),
 }));
-vi.mock('../../src/lib/api/http', () => ({
+// The client's own request, URLs and change results stay real (ATM-745): what reaches the fetch given is what is
+// checked
+vi.mock('../../src/lib/api/http', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/api/http')>()),
   get inApp() {
     return app.inApp;
   },
@@ -17,8 +20,11 @@ vi.mock('../../src/lib/api/http', () => ({
     return app.browserFetch;
   },
 }));
-vi.mock('../../src/lib/api/review-changes', () => ({ token: async () => app.token }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke }));
+vi.mock('../../src/lib/api/review-changes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/api/review-changes')>()),
+  token: async () => app.token,
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
 
 const {
   addFolder,
@@ -33,6 +39,7 @@ const {
   moveRemoteProject,
   pruneWorkspace,
   removeProject,
+  removeRemoteEntry,
   setUpFolder,
 } = await import('../../src/lib/api/workspace-changes');
 
@@ -195,6 +202,54 @@ describe('a remote project moved', () => {
       await moveRemoteProject(id, home, null),
       await moveRemoteProject('w', { ...home, project: id }, null),
       await moveRemoteProject('w', home, id),
+    ])
+      expect(result).toEqual({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
+    expect(app.invoke).not.toHaveBeenCalled();
+  });
+});
+
+// ATM-1107: a remote entry leaves a workspace, by the app's own command
+describe('a remote entry removed', () => {
+  const entry = { machine: 'box', workspace: 'work', project: 'p 1' };
+  beforeEach(() => {
+    app.inApp = true;
+    app.invoke.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('in the app, its command with the machine, its workspace there and its project there, or none for all', async () => {
+    app.invoke.mockResolvedValue({ removed: true });
+    expect(await removeRemoteEntry('my w', entry)).toEqual({ ok: true, body: { removed: true } });
+    expect(await removeRemoteEntry('my w', { ...entry, project: null })).toEqual({ ok: true, body: { removed: true } });
+    const args = { workspace: 'my w', machine: 'box', serverWorkspace: 'work' };
+    expect(app.invoke.mock.calls).toEqual([
+      ['remove_remote_project', { ...args, project: 'p 1' }],
+      ['remove_remote_project', { ...args, project: null }],
+    ]);
+  });
+
+  it('in the app, a refusal is its message', async () => {
+    app.invoke.mockRejectedValueOnce({ message: 'no workspace w' });
+    expect(await removeRemoteEntry('w', entry)).toEqual({ ok: false, message: 'no workspace w' });
+  });
+
+  it('in the browser: the app’s, nothing sent', async () => {
+    app.inApp = false;
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(await removeRemoteEntry('w', entry)).toEqual({
+      ok: false,
+      message: 'Removing a remote project is the app’s.',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '.', '..'])('an ID that is %j is refused, nothing sent', async (id) => {
+    for (const result of [
+      await removeRemoteEntry(id, entry),
+      await removeRemoteEntry('w', { ...entry, machine: id }),
+      await removeRemoteEntry('w', { ...entry, workspace: id }),
+      await removeRemoteEntry('w', { ...entry, project: id }),
     ])
       expect(result).toEqual({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
     expect(app.invoke).not.toHaveBeenCalled();

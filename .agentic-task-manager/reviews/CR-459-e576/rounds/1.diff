@@ -1,0 +1,714 @@
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 29c19562..2b1e38f9 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -12,6 +12,7 @@ import type { KeptTabs } from './api/shell';
+ import type { HistoryEntry, TabHistory } from './navigation';
+ import { getPref, setPref } from './prefs';
+ import { withProject } from './routes';
++import { withView, type ViewId } from './tabs';
+ 
+ /** The workspace an address without `/w/<w>` is in */
+ const DEFAULT_WORKSPACE = 'default';
+@@ -44,13 +45,18 @@ export interface AppTab {
+ /** The All Projects row's `home` (no project ID has a `*`) */
+ export const ALL_PROJECTS_ROW = '*';
+ 
+-/** Where row `home` of workspace `workspace` starts: the project with no tab named, so it opens on the first one shown
+- * (ATM-903), or All Projects */
+-export function rowAddress(workspace: string, home: string): string {
++/** Where row `home` of workspace `workspace` starts: the project on `tab`, the one it was last on (ATM-1074), else
++ * with no tab named, so it opens on the first one shown (ATM-903); or All Projects */
++export function rowAddress(workspace: string, home: string, tab: ViewId | null = null): string {
+   const all = withWorkspace(ALL_PROJECTS, workspace);
+-  return home === ALL_PROJECTS_ROW ? all : withProject(all, home);
++  if (home === ALL_PROJECTS_ROW) return all;
++  const project = withProject(all, home);
++  return tab ? withView(project, tab) : project;
+ }
+ 
++/** The tab a project's new row starts on (`rowAddress`): the one it was last on, or none for its first */
++export type RowStart = (home: string) => ViewId | null;
++
+ /** Whether `tab` is a Projects row */
+ export const isRow = (tab: AppTab): boolean => tab.home !== undefined;
+ 
+@@ -570,7 +576,8 @@ export class AppTabs implements TabHistory {
+ 
+   /** Workspace `workspace`'s Projects rows (ATM-904): one for each of `homes` (a project's ID, or
+    * `ALL_PROJECTS_ROW`), in that order. A row already there keeps its tab (where it is, its history); a new one starts
+-   * at `rowAddress`; one no longer listed goes (its project removed from the workspace).
++   * at `rowAddress`, on the tab `start` gives (ATM-1074); one no longer listed goes (its project removed from the
++   * workspace).
+    *
+    * `upgrade` (once per workspace, ATM-961, docs/ui-simplification-design.md §7): its tabs from an earlier version
+    * become its rows: a tab at one of a project's tabs becomes that project's row, on that tab, the active one if there
+@@ -578,23 +585,18 @@ export class AppTabs implements TabHistory {
+    * of its own stays where it is.
+    *
+    * When the tab shown went, the tab taking its place is shown: its address is the answer, to go to; else none */
+-  syncRows(workspace: string, homes: readonly string[], upgrade = false): string | null {
++  syncRows(workspace: string, homes: readonly string[], upgrade = false, start: RowStart = () => null): string | null {
+     const theirs = (t: AppTab) => isRow(t) && tabWorkspace(t) === workspace;
+     const here = this.tabs.filter(theirs);
+     const activeBefore = this.active;
+     const at = this.shown.findIndex((t) => t.id === this.active);
+     const merged: Partial<Record<string, AppTab>> = upgrade ? this.#upgradeTabs(workspace, homes) : {};
+     const upgraded = Object.keys(merged).length > 0;
+-    const rows = homes.map(
+-      (home): AppTab =>
+-        here.find((t) => t.home === home) ??
+-        merged[home] ?? {
+-          id: `t${this.#next++}`,
+-          address: rowAddress(workspace, home),
+-          history: historyAt(rowAddress(workspace, home)),
+-          home,
+-        },
+-    );
++    const fresh = (home: string): AppTab => {
++      const address = rowAddress(workspace, home, home === ALL_PROJECTS_ROW ? null : start(home));
++      return { id: `t${this.#next++}`, address, history: historyAt(address), home };
++    };
++    const rows = homes.map((home): AppTab => here.find((t) => t.home === home) ?? merged[home] ?? fresh(home));
+     const same = !upgraded && rows.length === here.length && rows.every((t, at) => t === here[at]);
+     if (same && this.tabs.some((t) => t.id === activeBefore)) return null;
+     const others = this.tabs.filter((t) => !theirs(t) && !rows.includes(t));
+diff --git a/dashboard/src/lib/customization.ts b/dashboard/src/lib/customization.ts
+index 347e0110..bd1dab32 100644
+--- a/dashboard/src/lib/customization.ts
++++ b/dashboard/src/lib/customization.ts
+@@ -410,6 +410,11 @@ export function firstProjectTab(c: Customization): (typeof c.project_view)[numbe
+   return shownOr(availableView(c, 'project', c.project_view), null);
+ }
+ 
++/** The tabs a project's page shows, as the user's view has them (a project's remembered tab is one of them: ATM-1074) */
++export function shownProjectTabs(c: Customization): (typeof c.project_view)[number]['tab'][] {
++  return shownTabs(availableView(c, 'project', c.project_view));
++}
++
+ /** A page's row of tabs (§2.3): those its view shows, then `current` when the view hides it (a link to it), marked
+  * as visiting */
+ export function rowOf<T extends string>(view: readonly ViewTab<T>[], current: T): { tabs: T[]; visiting: T | null } {
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index 712101c0..c1611b33 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -76,6 +76,8 @@ export interface Prefs {
+   frozenTabs: string[];
+   /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
+   rowsUpgraded: string[];
++  /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
++  projectTabs: Record<string, string>;
+ }
+ 
+ /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
+diff --git a/dashboard/src/lib/project-tabs.ts b/dashboard/src/lib/project-tabs.ts
+new file mode 100644
+index 00000000..256b8f62
+--- /dev/null
++++ b/dashboard/src/lib/project-tabs.ts
+@@ -0,0 +1,37 @@
++// Each project's own tab (ATM-1074, from ATM-IN-60): the tab a project was last shown on, kept per project in the
++// dashboard's preferences, so opening it again (from the project selector, a new window's Projects row) shows that
++// tab, and the first time its first. An address that names a tab still opens that tab, and becomes the remembered one.
++// An address naming none shows the first tab (ATM-1122): the remembered one is written into the address that opens the
++// project, never guessed from an address without it, so the page, its title and Back agree.
++import { addressParams, formatAddress } from './address';
++import { getPref, setPref } from './prefs';
++import { isView, withView, type ViewId } from './tabs';
++
++/** The tabs kept, by project: none when what is stored isn't an object of them (junk, `null`, a list) */
++function kept(): Record<string, string> {
++  const all: unknown = getPref('projectTabs', {});
++  return all && typeof all === 'object' && !Array.isArray(all) ? (all as Record<string, string>) : {};
++}
++
++/** Remembers `tab` as project `project`'s */
++export function rememberTab(project: string, tab: ViewId): void {
++  const all = kept();
++  if (all[project] === tab) return;
++  setPref('projectTabs', { ...all, [project]: tab });
++}
++
++/** The tab project `project` was last on, when it is one of `shown` (the tabs the user's view shows); else none: never
++ * shown, a tab atm no longer has, or one the user's view hides now */
++export function rememberedTab(project: string, shown: readonly ViewId[]): ViewId | null {
++  const tab = kept()[project];
++  return isView(tab) && shown.includes(tab) ? tab : null;
++}
++
++/** `address` (a project's page) on project `project`'s remembered tab, or on no tab named, so it opens on its first */
++export function onOwnTab(address: string, project: string, shown: readonly ViewId[]): string {
++  const tab = rememberedTab(project, shown);
++  if (tab) return withView(address, tab);
++  const params = addressParams(address);
++  params.delete('view');
++  return formatAddress(params);
++}
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 929e2dd9..4def6d74 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -79,8 +79,9 @@ function documentDepth(): number {
+   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
+ }
+ import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
+-import { availableView, firstProjectTab, shownOr } from './customization';
++import { availableView, firstProjectTab, shownOr, shownProjectTabs } from './customization';
+ import { customization } from './customization.svelte';
++import { onOwnTab, rememberTab } from './project-tabs';
+ import {
+   isOverviewTab,
+   overviewTabOf,
+@@ -761,10 +762,17 @@ export class DashboardState {
+       this.showKept(this.route.id);
+     }
+     // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, its first
+-    this.tab = tabOf(currentAddress());
++    this.#showTab(currentAddress());
+     return this.route.id;
+   }
+ 
++  /** The tab project `address` names, or its first (`tabOf`), shown; a tab it names becomes the project's own, opened
++   * the next time it is (ATM-1074) */
++  #showTab(address: string) {
++    this.tab = tabOf(address);
++    if (this.route.page === 'project' && this.route.id && namesView(address)) rememberTab(this.route.id, this.tab);
++  }
++
+   /** The key a project is kept under: its workspace's and its own */
+   #keptKey(id: string): string {
+     return `${this.workspace}/${id}`;
+@@ -780,7 +788,7 @@ export class DashboardState {
+     this.#worktrees = kept.worktrees;
+     this.apply(kept.loaded, kept.claims);
+     this.restoreView();
+-    this.tab = tabOf(currentAddress());
++    this.#showTab(currentAddress());
+     this.loaded = true;
+     const task = taskOf(currentAddress());
+     if (task) this.openAddressed(task);
+@@ -865,8 +873,10 @@ export class DashboardState {
+   /** Where project `id` (the overview for null) is, from here: what openProject goes to, and the app opens in a new
+    * tab (T-515) */
+   projectAddress(id: string | null): string {
+-    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults
+-    return withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
++    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults.
++    // Nor is its tab: it opens on the one it was last on, or its first (ATM-1074)
++    const address = withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
++    return id === null ? address : onOwnTab(address, id, shownProjectTabs(customization.value));
+   }
+ 
+   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
+@@ -908,7 +918,7 @@ export class DashboardState {
+       return;
+     }
+     if (route.page !== 'project' || !this.loaded) return;
+-    this.tab = tabOf(address);
++    this.#showTab(address);
+     // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
+     // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
+     if (!this.peeking) {
+@@ -1438,6 +1448,7 @@ export class DashboardState {
+   selectTab(tab: ViewId) {
+     if (tab !== this.tab) navigate(withView(currentAddress(), tab));
+     this.tab = tab;
++    if (this.route.page === 'project' && this.route.id) rememberTab(this.route.id, tab);
+   }
+ 
+   /** The current view, as saved per project. */
+diff --git a/dashboard/src/lib/tabs.ts b/dashboard/src/lib/tabs.ts
+index c77c8a1c..4f48666b 100644
+--- a/dashboard/src/lib/tabs.ts
++++ b/dashboard/src/lib/tabs.ts
+@@ -166,7 +166,8 @@ export function itemOfOverviewTab(tab: OverviewTab): Item {
+   return (Object.keys(ALL_ITEM_VIEWS) as Item[]).find((item) => ALL_ITEM_VIEWS[item]!.includes(tab))!;
+ }
+ 
+-function isView(value: string | null): value is ViewId {
++/** Whether `value` is one of a project's tabs */
++export function isView(value: string | null | undefined): value is ViewId {
+   return (VIEWS as readonly string[]).includes(value ?? '');
+ }
+ 
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index 890904fb..50d1b0fe 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -75,7 +75,8 @@
+   }
+   import { dashboard } from '../lib/state.svelte';
+   import { customization } from '../lib/customization.svelte';
+-  import { featureOn } from '../lib/customization';
++  import { featureOn, shownProjectTabs } from '../lib/customization';
++  import { rememberedTab } from '../lib/project-tabs';
+ 
+   let { children }: { children: Snippet } = $props();
+ 
+@@ -203,7 +204,8 @@
+     const homes = rowHomes(dashboard.projects);
+     const to = untrack(() => {
+       const upgrade = !rowsUpgraded(workspace);
+-      const answer = appTabs.syncRows(workspace, homes, upgrade);
++      const shown = shownProjectTabs(customization.value);
++      const answer = appTabs.syncRows(workspace, homes, upgrade, (home) => rememberedTab(home, shown));
+       if (upgrade) markRowsUpgraded(workspace);
+       return answer;
+     });
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 329525c1..282b0da2 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1516,6 +1516,37 @@ test.describe('the dashboard in the atm app', () => {
+     await show('fourth', 'kanban');
+   });
+ 
++  test('after a restart, each project’s row starts on the tab it was last on, one never opened on its first (ATM-1074)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    tasksServer.addProject('third', 'minimal', 'Third Project');
++    const id = tasksServer.projectId;
++    const row = (home: string) =>
++      page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${home}"] [role="tab"]`);
++    const shown = page.locator('[id^="tab-"][aria-selected="true"]');
++    const show = async (home: string, tab: string) => {
++      await row(home).click();
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${home}(/|\\?|$)`));
++      await expect(shown).toHaveAttribute('id', `tab-${tab}`);
++    };
++    await page.goto('/');
++    await show(id, 'kanban');
++    await page.locator('#tab-list').click();
++    await show('second', 'kanban');
++    await page.locator('#tab-inbox').click();
++    await expect(shown).toHaveAttribute('id', 'tab-inbox');
++    // A restart: the window's tabs gone (its session), the rows made again; what the browser keeps stays
++    await page.evaluate(() => sessionStorage.clear());
++    await page.goto('/');
++    await show('second', 'inbox');
++    await show(id, 'list');
++    await show('third', 'kanban');
++  });
++
+   test('a narrow sidebar keeps its rows whole: titles cut short, × and badges in view; many pinned tabs scroll in half the height (ATM-807)', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/projects.spec.ts b/dashboard/tests/e2e/projects.spec.ts
+index 2e55b138..9d73095d 100644
+--- a/dashboard/tests/e2e/projects.spec.ts
++++ b/dashboard/tests/e2e/projects.spec.ts
+@@ -199,6 +199,41 @@ test.describe('projects', () => {
+     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
+   });
+ 
++  test('each project remembers its own tab: three left on three tabs show theirs, after a reload too; a link names its own (ATM-1074)', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.addProject('second', 'minimal', 'Second Project').addProject('third', 'minimal', 'Third Project');
++    await openDashboard(page, tasksServer, 'standard');
++    const first = tasksServer.projectId;
++    const shown = page.locator('[id^="tab-"][aria-selected="true"]');
++    const choose = async (id: string, tab: string) => {
++      await page.locator('#project-selector').click();
++      await page.locator(`.project-option[data-id="${id}"]`).click();
++      await expect(page).toHaveURL(new RegExp(`/projects/${id}(/|\\?|$)`));
++      await expect(shown).toHaveAttribute('id', `tab-${tab}`);
++    };
++    await page.locator(`.project-card[data-id="${first}"] .project-card-open`).click();
++    // Each opened for the first time on its first tab, not the tab the one before was left on; then left on its own
++    const own: Record<string, string> = { [first]: 'list', second: 'inbox', third: 'timeline' };
++    await expect(shown).toHaveAttribute('id', 'tab-kanban');
++    await page.locator(`#tab-${own[first]}`).click();
++    for (const id of ['second', 'third']) {
++      await choose(id, 'kanban');
++      await page.locator(`#tab-${own[id]}`).click();
++      await expect(shown).toHaveAttribute('id', `tab-${own[id]}`);
++    }
++    for (const id of [first, 'second', 'third', 'second', first]) await choose(id, own[id]);
++    // Kept by the browser: after a reload, still each its own
++    await page.reload();
++    for (const id of ['third', 'second', first]) await choose(id, own[id]);
++    // A link naming a tab opens it, and that tab becomes the project's own
++    await follow(page, '/projects/second/list');
++    await expect(shown).toHaveAttribute('id', 'tab-list');
++    await choose('third', own.third);
++    await choose('second', 'list');
++  });
++
+   test('a badge on the selector counts what needs you in the other projects', async ({ page, tasksServer }) => {
+     tasksServer.addProject('second', 'minimal', 'Second', summary({ needs_you: { review: 2, blocked_on_user: 1 } }));
+     tasksServer.addProject('third', 'minimal', 'Third', summary());
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index 8e4fa43c..d5586585 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -703,6 +703,30 @@ describe('Projects rows (ATM-904)', () => {
+     expect(rowAddress('work', ALL_PROJECTS_ROW)).toBe('/w/work/projects');
+   });
+ 
++  it('a row given its project’s own tab starts on it (ATM-1074); All Projects never takes one', () => {
++    expect(rowAddress('default', 'a', 'inbox')).toBe('/projects/a/inbox');
++    expect(rowAddress('work', 'a', 'list')).toBe('/w/work/projects/a/list');
++    expect(rowAddress('default', ALL_PROJECTS_ROW, 'list')).toBe('/projects');
++  });
++
++  it('a new row starts on the tab its project was last on, or its first; a row already there keeps its own', () => {
++    const tabs = new AppTabs();
++    tabs.perWorkspace = true;
++    tabs.start('/x');
++    const asked: string[] = [];
++    const own = (home: string) => (asked.push(home), home === 'a' ? ('inbox' as const) : null);
++    tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW], false, own);
++    expect(tabs.row('a')?.address).toBe('/projects/a/inbox');
++    expect(tabs.row('b')?.address).toBe('/projects/b');
++    expect(tabs.row(ALL_PROJECTS_ROW)?.address).toBe('/projects');
++    expect(asked).toEqual(['a', 'b']);
++    // Already there: kept as they are, nothing asked
++    tabs.syncRows('default', ['a', 'b', 'c', ALL_PROJECTS_ROW], false, () => 'graph');
++    expect(tabs.row('a')?.address).toBe('/projects/a/inbox');
++    expect(tabs.row('b')?.address).toBe('/projects/b');
++    expect(tabs.row('c')?.address).toBe('/projects/c/graph');
++  });
++
+   it('the rows come first, in the order given, before the pinned and the open tabs; the tab shown stays', () => {
+     const tabs = window_();
+     expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/p*', '/x']);
+diff --git a/dashboard/tests/unit/customization.test.ts b/dashboard/tests/unit/customization.test.ts
+index a76217d4..6a8a2319 100644
+--- a/dashboard/tests/unit/customization.test.ts
++++ b/dashboard/tests/unit/customization.test.ts
+@@ -26,6 +26,7 @@ import {
+   featureOn,
+   firstProjectTab,
+   resetView,
++  shownProjectTabs,
+   switchOn,
+   tabFeature,
+   withDefaultTabsAndPills,
+@@ -403,6 +404,21 @@ describe('a view’s changes', () => {
+     expect(firstProjectTab(withFeature(c, tabFeature('project', 'timeline')!, false))).toBe('list');
+   });
+ 
++  it('shownProjectTabs: the tabs the project view shows, a feature turned off left out (ATM-1074)', () => {
++    const c = readCustomization({
++      project_view: [
++        { tab: 'inbox', shown: false },
++        { tab: 'timeline', shown: true },
++        { tab: 'list', shown: true },
++      ],
++    });
++    expect(shownProjectTabs(c)).toContain('timeline');
++    expect(shownProjectTabs(c)).toContain('list');
++    expect(shownProjectTabs(c)).not.toContain('inbox');
++    expect(shownProjectTabs(withFeature(c, tabFeature('project', 'timeline')!, false))).not.toContain('timeline');
++    expect(shownProjectTabs(everything())).toEqual([...PROJECT_TABS]);
++  });
++
+   it('shownOr: the tab when shown, else the first shown', () => {
+     expect(shownOr(v, 'c')).toBe('c');
+     expect(shownOr(v, 'b')).toBe('a');
+diff --git a/dashboard/tests/unit/project-tabs.test.ts b/dashboard/tests/unit/project-tabs.test.ts
+new file mode 100644
+index 00000000..fc81591a
+--- /dev/null
++++ b/dashboard/tests/unit/project-tabs.test.ts
+@@ -0,0 +1,84 @@
++// Each project's own tab (ATM-1074): kept per project, read only when the user's view still shows it, written into the
++// address that opens the project.
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { onOwnTab, rememberedTab, rememberTab } from '../../src/lib/project-tabs';
++import type { ViewId } from '../../src/lib/tabs';
++
++// The prefs are another module's (prefs.ts): a stand-in keeps them, as they are written
++const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown>, writes: 0 }));
++vi.mock('../../src/lib/prefs', () => ({
++  getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),
++  setPref: (key: string, value: unknown) => {
++    prefs.kept[key] = value;
++    prefs.writes++;
++  },
++}));
++beforeEach(() => {
++  prefs.kept = {};
++  prefs.writes = 0;
++});
++
++const SHOWN: ViewId[] = ['list', 'kanban', 'graph', 'inbox'];
++
++describe('rememberTab and rememberedTab', () => {
++  it('a project never shown has no tab of its own', () => {
++    expect(rememberedTab('p1', SHOWN)).toBeNull();
++  });
++
++  it('remembers each project apart', () => {
++    rememberTab('p1', 'kanban');
++    rememberTab('p2', 'inbox');
++    expect(rememberedTab('p1', SHOWN)).toBe('kanban');
++    expect(rememberedTab('p2', SHOWN)).toBe('inbox');
++    expect(rememberedTab('p3', SHOWN)).toBeNull();
++  });
++
++  it('the last tab shown wins', () => {
++    rememberTab('p1', 'kanban');
++    rememberTab('p1', 'graph');
++    expect(rememberedTab('p1', SHOWN)).toBe('graph');
++  });
++
++  it('writes nothing when the tab is the one kept already', () => {
++    rememberTab('p1', 'kanban');
++    rememberTab('p1', 'kanban');
++    expect(prefs.writes).toBe(1);
++  });
++
++  it('a tab the user view hides now is not opened', () => {
++    rememberTab('p1', 'graph');
++    expect(rememberedTab('p1', ['list', 'kanban'])).toBeNull();
++  });
++
++  it.each([
++    ['a tab atm no longer has', { p1: 'timeline' }],
++    ['a value that is not a tab', { p1: 7 }],
++    ['a list in place of the projects', ['kanban']],
++    ['null', null],
++  ])('reads %s as none', (_, stored) => {
++    prefs.kept.projectTabs = stored;
++    expect(rememberedTab('p1', SHOWN)).toBeNull();
++  });
++
++  it('keeps writing over a stored value that was junk', () => {
++    prefs.kept.projectTabs = ['kanban'];
++    rememberTab('p1', 'inbox');
++    expect(prefs.kept.projectTabs).toEqual({ p1: 'inbox' });
++  });
++});
++
++describe('onOwnTab', () => {
++  it('opens a project on the tab it was last on', () => {
++    rememberTab('p2', 'inbox');
++    expect(onOwnTab('/projects/p2/kanban', 'p2', SHOWN)).toBe('/projects/p2/inbox');
++  });
++
++  it('a project never shown opens on no tab named, so its first, not the tab carried over', () => {
++    expect(onOwnTab('/projects/p2/kanban', 'p2', SHOWN)).toBe('/projects/p2');
++  });
++
++  it('keeps what else the address holds', () => {
++    rememberTab('p2', 'list');
++    expect(onOwnTab('/projects/p2/kanban?task=ATM-1', 'p2', SHOWN)).toBe('/projects/p2/list?task=ATM-1');
++  });
++});
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index 060549da..eb6285f4 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -41,6 +41,12 @@ const f = vi.hoisted(() => ({
+   forgetSavedViews: vi.fn(),
+   customization: { value: null as unknown },
+   pages: [] as string[],
++  /** The tabs remembered as projects' own (project-tabs.ts, ATM-1074): `<project> <tab>` */
++  remembered: [] as string[],
++  /** Each project's own tab, as project-tabs.ts would put it in the address opening it: none unless a test sets it */
++  ownTabs: {} as Record<string, string>,
++  /** The tabs shown, as the state told project-tabs.ts last */
++  shownTold: [] as string[],
+ }));
+ vi.mock('../../src/lib/api/http', () => ({
+   get inApp() {
+@@ -70,6 +76,16 @@ vi.mock('../../src/lib/prefs', () => ({
+   setPref: (key: string, value: unknown) => void (f.prefs[key] = value),
+   storageAvailable: () => f.storage,
+ }));
++// Each project's own tab (project-tabs.ts, ATM-1074): what was remembered, and the address it opens on: the test's
++// `ownTabs` written in, else the address as given
++vi.mock('../../src/lib/project-tabs', () => ({
++  rememberTab: (project: string, tab: string) => void f.remembered.push(`${project} ${tab}`),
++  onOwnTab: (address: string, project: string, shown: string[]) => {
++    f.shownTold = shown;
++    const own = f.ownTabs[project];
++    return own ? address.replace(/^(\/projects\/[^/?]+)(\/[^/?]+)?/, `$1/${own}`) : address;
++  },
++}));
+ vi.mock('../../src/lib/release-notes', () => ({
+   dashboardVersion: () => f.version,
+ }));
+@@ -215,6 +231,9 @@ beforeEach(() => {
+   f.readView.mockReset().mockImplementation(() => defaultView());
+   f.writeView.mockReset();
+   f.forgetSavedViews.mockReset();
++  f.remembered = [];
++  f.ownTabs = {};
++  f.shownTold = [];
+ });
+ afterEach(() => {
+   vi.useRealTimers();
+@@ -968,6 +987,76 @@ describe('the tabs the user’s views show (ATM-903)', () => {
+       expect(shown).toEqual({ p1: 'kanban', p2: 'inbox' });
+     });
+   });
++
++  describe('each project remembers its own tab (ATM-1074)', () => {
++    beforeEach(() => {
++      f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
++      f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
++    });
++
++    it('a tab its address names becomes the project’s own: on load, on a link, on a tab chosen', async () => {
++      f.address = '/projects/p1/inbox';
++      const s = new DashboardState();
++      await s.load();
++      f.address = '/projects/p2/timeline';
++      s.onNavigate();
++      await settle();
++      s.selectTab('graph');
++      // In the order shown (a project switch shows it twice: kept, then loaded; the same tab again writes nothing)
++      expect([...new Set(f.remembered)]).toEqual(['p1 inbox', 'p2 timeline', 'p2 graph']);
++    });
++
++    it('an address naming no tab remembers nothing: the first tab shown is not chosen', async () => {
++      f.address = '/projects/p1';
++      const s = new DashboardState();
++      await s.load();
++      expect(s.tab).toBe('kanban');
++      expect(f.remembered).toEqual([]);
++    });
++
++    it('All projects’ tabs are not a project’s', async () => {
++      f.address = '/board';
++      const s = new DashboardState();
++      await s.load();
++      s.selectTab('list');
++      expect(f.remembered).toEqual([]);
++    });
++
++    it('another project opens on its own tab, not the one carried over, with the tabs the user’s view shows', async () => {
++      f.customization.value = readCustomization({
++        project_view: [
++          { tab: 'list', shown: true },
++          { tab: 'graph', shown: false },
++          { tab: 'inbox', shown: true },
++        ],
++      });
++      f.address = '/projects/p1/list';
++      const s = new DashboardState();
++      await s.load();
++      f.ownTabs = { p2: 'inbox' };
++      s.openProject('p2');
++      expect(f.address).toBe('/projects/p2/inbox');
++      expect(f.shownTold).toEqual(expect.arrayContaining(['list', 'inbox']));
++      expect(f.shownTold).not.toContain('graph');
++    });
++
++    it('a tab asked for wins over the project’s own', async () => {
++      f.address = '/projects/p1/list';
++      const s = new DashboardState();
++      await s.load();
++      f.ownTabs = { p2: 'inbox' };
++      s.openProject('p2', { view: 'graph' });
++      expect(f.address).toBe('/projects/p2/graph');
++    });
++
++    it('All projects is not opened on a project’s tab', async () => {
++      f.address = '/projects/p1/list';
++      const s = new DashboardState();
++      await s.load();
++      f.ownTabs = { p1: 'inbox' };
++      expect(s.projectAddress(null)).not.toContain('inbox');
++    });
++  });
+ });
+ 
+ describe('pages, tabs and workspaces', () => {
+diff --git a/docs/test-reports/ATM-1074/1-second-first-visit.png b/docs/test-reports/ATM-1074/1-second-first-visit.png
+new file mode 100644
+index 00000000..5d398754
+Binary files /dev/null and b/docs/test-reports/ATM-1074/1-second-first-visit.png differ
+diff --git a/docs/test-reports/ATM-1074/2-first-back-on-list.png b/docs/test-reports/ATM-1074/2-first-back-on-list.png
+new file mode 100644
+index 00000000..30c478bf
+Binary files /dev/null and b/docs/test-reports/ATM-1074/2-first-back-on-list.png differ
+diff --git a/docs/test-reports/ATM-1074/3-second-back-on-dependencies.png b/docs/test-reports/ATM-1074/3-second-back-on-dependencies.png
+new file mode 100644
+index 00000000..1acaa146
+Binary files /dev/null and b/docs/test-reports/ATM-1074/3-second-back-on-dependencies.png differ
+diff --git a/docs/test-reports/ATM-1074/4-third-back-on-timeline.png b/docs/test-reports/ATM-1074/4-third-back-on-timeline.png
+new file mode 100644
+index 00000000..c20acaaf
+Binary files /dev/null and b/docs/test-reports/ATM-1074/4-third-back-on-timeline.png differ
+diff --git a/docs/test-reports/ATM-1074/5-app-row-after-restart.png b/docs/test-reports/ATM-1074/5-app-row-after-restart.png
+new file mode 100644
+index 00000000..32c82658
+Binary files /dev/null and b/docs/test-reports/ATM-1074/5-app-row-after-restart.png differ
+diff --git a/docs/test-reports/ATM-1074/report.md b/docs/test-reports/ATM-1074/report.md
+new file mode 100644
+index 00000000..88997338
+--- /dev/null
++++ b/docs/test-reports/ATM-1074/report.md
+@@ -0,0 +1,62 @@
++# ATM-1074: each project remembers its own tab
++
++Tested on Linux, in Chromium against the build (`pnpm run build:page`), at 1280 × 720. The e2e fixture has three
++projects: Standard Project, then two Minimal ones (`second`, `third`), which show under the same name, so the
++address tells them apart.
++
++## What was wrong
++
++In the browser, the tab chosen in one project carried over to the next one opened from the project selector: leave
++Standard Project on its Task List, open another, and that one opened on its Task List too. In the app, each sidebar
++row kept its own tab only while the window lived; after a restart every row started on its first tab again.
++
++## Steps and results
++
++In the browser:
++
++1. Leave Standard Project on its Task List, then open the second project from the project selector. It is opened
++   for the first time, so it shows **its first tab, the Kanban**, not the Task List carried over (before the fix: the
++   Task List). Leave it on Dependencies, and the third project on its Timeline.
++
++   ![The second project, opened for the first time, on its Kanban](1-second-first-visit.png)
++
++2. Reload the page, then choose each project again from the selector. Standard Project is back on **its Task List**:
++
++   ![Standard Project back on its Task List](2-first-back-on-list.png)
++
++   The second project is back on **its Dependencies**:
++
++   ![The second project back on Dependencies](3-second-back-on-dependencies.png)
++
++   And the third project is back on **its Timeline**:
++
++   ![The third project back on its Timeline](4-third-back-on-timeline.png)
++
++In the app:
++
++3. Leave the second project's row on Dependencies, then restart: the window's tabs are gone, and its rows are made
++   again. Click the second project's row: it starts on **Dependencies**, the tab it was last on (before the fix: on
++   its Kanban). A project never opened still starts on its first tab.
++
++   ![After a restart, the second project's row on Dependencies](5-app-row-after-restart.png)
++
++## Checks
++
++- Unit: `project-tabs.test.ts` covers the memory:
++  - a first visit, a remembered tab, each project apart;
++  - a tab the user's view hides now, one atm no longer has, and junk stored;
++  - the address it opens on.
++
++  `state.test.ts` covers what the state remembers and how it opens a project:
++  - the tab a load, a link or a tab chosen names;
++  - nothing for an address naming none, or for All Projects;
++  - another project opens on its own tab, and a tab asked for wins.
++
++  `app-tabs.test.ts` covers a new row starting on its project's tab, and a row already there keeping its own;
++  `customization.test.ts` covers `shownProjectTabs`.
++- e2e:
++  - `projects.spec.ts`: three projects left on three tabs show theirs, after a reload too, and a link to a tab
++    becomes the project's own;
++  - `app.spec.ts`: after a restart, each row starts on the tab it was last on.
++
++  The whole functional suite passes (799). The 69 screenshots run in Docker, in CI.

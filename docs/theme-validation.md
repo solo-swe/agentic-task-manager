@@ -198,6 +198,30 @@ lightness band (0.671). On Nord's comparatively light dark surface no blue/orang
 WCAG's 3:1 for graphical objects, and the WCAG requirement wins. Its color-blind separation still passes
 (ΔE 21.3 protan).
 
+## Project colors (ATM-1075)
+
+Projects have a palette of their own, `--project-1` … `--project-8`, set by every theme in both modes. The workspace
+colors name them in order: green, blue, purple, orange, pink, cyan, yellow, red. Before, projects used the themes'
+status colors (`--green`, `--accent`, …). A theme has few distinct hues there, and in several themes two of them sat
+close enough that two projects' colors looked alike. The status colors themselves are unchanged.
+
+`tests/checks/project-palette.test.ts` checks each theme and mode:
+- **Apart:** every two project colors are at least 15 apart: their OKLab distance ×100, the dataviz palette
+  validator's normal-vision floor. Each palette's closest pair is 15.3 or more.
+- **Readable:** each color reads as a label, at 3:1 (High contrast: 4.5:1) on the surface and on its 15% tint, as
+  the colored labels do.
+
+The colors were found by a search, not picked by hand. For each color, it starts from the theme's own color of that
+name and stays within 20° of its hue. Lightness is held to a band per mode (dark 0.56–0.88, light 0.36–0.68 in
+OKLCH) and chroma to 0.07–0.2, so each color still looks like its name, neither pastel nor near-black nor neon.
+Within those limits, it raises the closest pair to at least 18, then keeps each color as near the middle of the band
+as it can. Eight colors this far apart don't all fit at one lightness, so some sit lighter or darker than the
+others.
+
+Sublime Material light didn't fit within those limits: its closest pair stopped at 14.4. It was searched again with
+slightly wider ones (lightness 0.32–0.72, chroma 0.06–0.22), which got 15.5. As a result its orange (#5e1500) is a
+dark rust-brown.
+
 ## Size
 
 Each theme adds about 1.2 KB to the built dashboard, which is held to 320 KiB (327,680 bytes; guardrails.spec.ts).

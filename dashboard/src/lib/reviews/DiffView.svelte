@@ -2,12 +2,14 @@
   import { untrack } from 'svelte';
   import type { ProjectDocument } from '../documents';
   import type { DocumentSource } from '../documents/source';
+  import type { FileAnnotator } from './annotations';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
   import DiffCode, { type CodeLine } from './DiffCode.svelte';
   import { draftActions } from './drafts';
   import { focusOnShow, focusWhenPlaced } from './focus';
   import RenderedSide from './RenderedSide.svelte';
+  import ThreadMark from './ThreadMark.svelte';
   import {
     changeStarts,
     changedLines,
@@ -24,7 +26,8 @@
     type SplitRow,
     type UnifiedRow,
   } from './diff';
-  import type { Chain, LineSelection, Side } from './types';
+  import type { Chain, LineSelection, ReviewLines, Side } from './types';
+  import { otherLines } from './page';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
 
   /** How many rows of a file are drawn at a time (ATM-587): 300 made a frame of about 120 ms when scrolled into a
@@ -51,6 +54,8 @@
     mode = $bindable('split'),
     view = $bindable('source'),
     wrap = false,
+    ours,
+    zoom = 100,
     viewed = false,
     header = true,
     keyboard = true,
@@ -62,7 +67,17 @@
     onviewed,
     onnextfile,
     onprevfile,
+    annotate,
+    onthread,
+    you = '',
   }: {
+    /** Where the threads are read elsewhere (the review page's sidebar, ATM-1137): each shows here as its mark, which
+     * opens it there; without it, each thread's box is in place */
+    onthread?: (chain: Chain) => void;
+    /** The reader, for whether a thread waits on them */
+    you?: string;
+    /** Annotations on (ATM-1133): what is behind the new side's lines, shown on the line under the pointer */
+    annotate?: FileAnnotator;
     path: string;
     oldPath?: string;
     before: DocumentSource | null;
@@ -74,6 +89,10 @@
     /** Long lines wrap (ATM-588); in Split each line as tall as the taller of its two sides, so they stay level
      * (ATM-616, CompMD 0.8.0's line heights) */
     wrap?: boolean;
+    /** The lines the review's tasks wrote, when colored apart (ATM-1129): every other changed line drawn gray */
+    ours?: ReviewLines;
+    /** The rendered view's zoom, in percent (ATM-978): each side's page scaled to it */
+    zoom?: number;
     viewed?: boolean;
     /** Its own header (the path, the layout and view switches, Viewed); the review's page has its own */
     header?: boolean;
@@ -313,9 +332,35 @@
   }
 
   /** What is picked, as a chain's anchor takes it: the side, its first and last line, and their text */
-  const pickedLines = $derived.by((): LineSelection | null => {
+  const pickedLines = $derived(linesOf(picked, blocks));
+
+  // The pick follows its lines, never its indices (ATM-980): `picked` is rows of the blocks it was made in, so when the
+  // blocks are made again (others' updates shown, ATM-1140), the lines it had are found in the new ones and the box
+  // being typed in stays on them, its text and caret too. Its lines in a run folded now, the run is opened
+  let pickLines: LineSelection | null = null;
+  let pickBlocks = untrack(() => blocks);
+  $effect(() => {
     const p = picked;
-    const block = p ? blocks[p.block] : null;
+    untrack(() => (pickLines = linesOf(p, blocks)));
+  });
+  $effect.pre(() => {
+    const shown = blocks;
+    untrack(() => {
+      if (shown === pickBlocks) return;
+      pickBlocks = shown;
+      const [p, at] = [picked, pickLines];
+      if (!p || !at) return;
+      const found = rowsOf(shown, at);
+      if (found === 'folded') {
+        const fold = foldOver(shown, at);
+        if (fold) expanded = new Set([...expanded, foldKey(fold)]);
+      } else if (found && (found.block !== p.block || found.from !== p.from || found.to !== p.to))
+        picked = { ...p, block: found.block, at: found.from, from: found.from, to: found.to };
+    });
+  });
+
+  function linesOf(p: typeof picked, shown: Block<SplitRow | UnifiedRow>[]): LineSelection | null {
+    const block = p ? shown[p.block] : null;
     if (!p || block?.type !== 'rows') return null;
     const rows = (block.rows as (SplitRow | UnifiedRow)[]).slice(p.from, p.to + 1);
     const numbered = rows
@@ -329,7 +374,7 @@
     const s = numbered[0].side;
     const same = numbered.filter((r) => r.side === s);
     return { side: s, lines: [same[0].n, same.at(-1)!.n], quote: same.map((r) => r.text).join('\n') };
-  });
+  }
 
   // The rendered view's pick: the lines picked by their + (ATM-650) or under the text selected. Its comment box goes
   // where the comment will show (ATM-651): in a balloon in the margin beside its lines, as Word's (RenderedSide); not
@@ -488,13 +533,27 @@
 <svelte:window {onkeydown} onmouseup={() => (dragging = false)} />
 
 {#snippet chainBox(chain: Chain)}
-  <ChainBox
-    {chain}
-    {onreply}
-    {onresolve}
-    selected={selectedId === chain.id}
-    onselect={(on, keep) => select(chain.id, on, keep)}
-  />
+  {#if onthread}
+    <!-- The review page's threads are in its sidebar (ATM-1137): here, only each one's mark -->
+    <ThreadMark
+      {chain}
+      {you}
+      selected={selectedId === chain.id}
+      onopen={() => {
+        kept = chain.id;
+        onthread(chain);
+      }}
+      onselect={(on) => select(chain.id, on, false)}
+    />
+  {:else}
+    <ChainBox
+      {chain}
+      {onreply}
+      {onresolve}
+      selected={selectedId === chain.id}
+      onselect={(on, keep) => select(chain.id, on, keep)}
+    />
+  {/if}
 {/snippet}
 
 {#snippet renderedComposer()}
@@ -597,9 +656,11 @@
           {#if layout === 'split'}
             {#each ['old', 'new'] as const as s (s)}
               {@const run = `${b}-${segment.first}`}
+              {@const sideLines = splitSide(segment.rows as SplitRow[], s)}
               <div class="diff-column diff-{s}">
                 <DiffCode
-                  lines={splitSide(segment.rows as SplitRow[], s)}
+                  lines={sideLines}
+                  others={otherLines(sideLines, ours)}
                   {language}
                   {wrap}
                   heights={wrap ? tallest(run) : null}
@@ -611,13 +672,16 @@
                   marked={markedIn(segment.rows, s)}
                   onpick={oncomment ? (i, extend) => pick(b, s, segment.first + i, extend) : undefined}
                   onover={(i) => over(b, s, segment.first + i)}
+                  annotate={s === 'new' ? annotate : undefined}
                 />
               </div>
             {/each}
           {:else}
+            {@const allLines = unifiedLines(segment.rows as UnifiedRow[])}
             <div class="diff-column">
               <DiffCode
-                lines={unifiedLines(segment.rows as UnifiedRow[])}
+                lines={allLines}
+                others={layout === 'final' ? undefined : otherLines(allLines, ours)}
                 {language}
                 {wrap}
                 numbers={layout === 'final' ? 'new' : 'both'}
@@ -627,6 +691,7 @@
                 marked={markedIn(segment.rows, 'both')}
                 onpick={oncomment ? (i, extend) => pick(b, 'new', segment.first + i, extend) : undefined}
                 onover={(i) => over(b, 'new', segment.first + i)}
+                {annotate}
               />
             </div>
           {/if}
@@ -654,6 +719,7 @@
             selectedChain={selectedId}
             picking={renderedPick?.side === s ? renderedPick.lines : null}
             {docStyle}
+            {zoom}
             whole={mode === 'final'}
             chains={chains.filter((c) => c.anchor.side === s && c.anchor.lines)}
             {chainBox}

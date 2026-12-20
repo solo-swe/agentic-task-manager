@@ -11,21 +11,25 @@ import { loadIntoDashboard } from './components.helpers';
 describe('UpdateNotice', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
-    dashboard.appUpdate = null;
-    dashboard.newVersionReady = false;
-    dashboard.newVersion = null;
-    dashboard.updateStep = null;
-    dashboard.updateDownload = null;
-    dashboard.updateError = null;
+    dashboard.updates.appUpdate = null;
+    dashboard.updates.newVersionReady = false;
+    dashboard.updates.newVersion = null;
+    dashboard.updates.updateStep = null;
+    dashboard.updates.updateDownload = null;
+    dashboard.updates.updateError = null;
   });
   afterEach(() => {
-    dashboard.appUpdate = null;
-    dashboard.newVersionReady = false;
+    dashboard.updates.appUpdate = null;
+    dashboard.updates.newVersionReady = false;
     vi.restoreAllMocks();
   });
 
   const app = (notes: string | null = null) =>
-    (dashboard.appUpdate = { version: '9.9.9', current_version: '0.47.0', notes } as typeof dashboard.appUpdate);
+    (dashboard.updates.appUpdate = {
+      version: '9.9.9',
+      current_version: '0.47.0',
+      notes,
+    } as typeof dashboard.updates.appUpdate);
   const parts = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('.update-notice > :not(.update-notes)')].map(
       (el) => el.textContent?.trim() || el.getAttribute('aria-label'),
@@ -37,8 +41,8 @@ describe('UpdateNotice', () => {
   });
 
   it('the dashboard ready: atm’s version, Update, What’s new (its release page), ×', () => {
-    dashboard.newVersionReady = true;
-    dashboard.newVersion = '0.48.0';
+    dashboard.updates.newVersionReady = true;
+    dashboard.updates.newVersion = '0.48.0';
     const { container } = render(UpdateNotice);
     expect(parts(container)).toEqual(['atm 0.48.0 is ready', 'Update', 'What’s new', 'Not now']);
     const link = container.querySelector<HTMLAnchorElement>('a#update-whats-new')!;
@@ -47,14 +51,14 @@ describe('UpdateNotice', () => {
   });
 
   it('the dashboard ready from a server that doesn’t say its version: the old message, no What’s new', () => {
-    dashboard.newVersionReady = true;
+    dashboard.updates.newVersionReady = true;
     const { container } = render(UpdateNotice);
     expect(parts(container)).toEqual(['A new version of the dashboard is ready', 'Update', 'Not now']);
   });
 
   it('× on the dashboard’s: put off', async () => {
-    dashboard.newVersionReady = true;
-    const dismiss = vi.spyOn(dashboard, 'dismissNewVersion');
+    dashboard.updates.newVersionReady = true;
+    const dismiss = vi.spyOn(dashboard.updates, 'dismissNewVersion');
     const { getByRole } = render(UpdateNotice);
     await fireEvent.click(getByRole('button', { name: 'Not now' }));
     expect(dismiss).toHaveBeenCalled();
@@ -62,7 +66,7 @@ describe('UpdateNotice', () => {
 
   it('the app’s available: its version (yours on hover), Update installs, What’s new opens its notes', async () => {
     app('- One thing.');
-    const install = vi.spyOn(dashboard, 'installAppUpdate').mockResolvedValue();
+    const install = vi.spyOn(dashboard.updates, 'installAppUpdate').mockResolvedValue();
     const { container, getByRole } = render(UpdateNotice);
     expect(parts(container)).toEqual(['atm 9.9.9 is ready', 'Update', 'What’s new', 'Not now']);
     expect(container.querySelector('.update-message')).toHaveAttribute('title', 'You have 0.47.0');
@@ -75,8 +79,8 @@ describe('UpdateNotice', () => {
 
   it('downloading: the step and a thin bar on the line; no Update or What’s new, × waits', () => {
     app();
-    dashboard.updateStep = 'downloading';
-    dashboard.updateDownload = { downloaded: 1024 * 1024, total: 4 * 1024 * 1024 };
+    dashboard.updates.updateStep = 'downloading';
+    dashboard.updates.updateDownload = { downloaded: 1024 * 1024, total: 4 * 1024 * 1024 };
     const { container, getByRole } = render(UpdateNotice);
     expect(parts(container)).toEqual([
       'atm 9.9.9 is ready',
@@ -90,8 +94,8 @@ describe('UpdateNotice', () => {
 
   it('installed: Restart now restarts', async () => {
     app();
-    dashboard.updateStep = 'installed';
-    const restart = vi.spyOn(dashboard, 'restartApp').mockResolvedValue();
+    dashboard.updates.updateStep = 'installed';
+    const restart = vi.spyOn(dashboard.updates, 'restartApp').mockResolvedValue();
     const { container, getByRole } = render(UpdateNotice);
     expect(container.querySelector('.update-message')).toHaveTextContent('atm 9.9.9 is installed');
     await fireEvent.click(getByRole('button', { name: 'Restart now' }));
@@ -100,7 +104,7 @@ describe('UpdateNotice', () => {
 
   it('an error: why, on the line, and Try again', () => {
     app();
-    dashboard.updateError = 'the signature does not verify';
+    dashboard.updates.updateError = 'the signature does not verify';
     const { container } = render(UpdateNotice);
     expect(parts(container)).toEqual([
       'atm 9.9.9 is ready',
@@ -113,7 +117,7 @@ describe('UpdateNotice', () => {
 
   it('× on the app’s: put off', async () => {
     app();
-    const dismiss = vi.spyOn(dashboard, 'dismissAppUpdate');
+    const dismiss = vi.spyOn(dashboard.updates, 'dismissAppUpdate');
     const { getByRole } = render(UpdateNotice);
     await fireEvent.click(getByRole('button', { name: 'Not now' }));
     expect(dismiss).toHaveBeenCalled();

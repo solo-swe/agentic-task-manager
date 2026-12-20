@@ -86,12 +86,12 @@ fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is
 #[test]
 fn the_task_folders_readme_is_written_and_kept_up_to_date() {
     let (_dir, paths) = project(r#"{"tasks": []}"#);
-    let readme = paths.dir.join(crate::jsongit::readme::README_FILE);
+    let readme = paths.dir.join(crate::readme::README_FILE);
     let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["readme"], json!({"was": "missing", "staged": false}));
     assert_eq!(
         std::fs::read_to_string(&readme).unwrap(),
-        crate::jsongit::readme::readme_text()
+        crate::readme::readme_text()
     );
     let wrote =
         "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.";

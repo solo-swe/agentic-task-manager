@@ -36,6 +36,9 @@ pub struct MemoryStore {
     copies: Vec<LinkedCopy>,
     /// How many times each part was written: its revision ([`Store::stamp`])
     writes: PartWrites,
+    /// What it says of tasks on branches of their own ([`Store::task_branches`]): supported, unless a test plays a
+    /// store that keeps the shared branch only
+    task_branches: crate::TaskBranchSupport,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -135,7 +138,15 @@ impl MemoryStore {
             exists: true,
             copies: Vec::new(),
             writes: PartWrites::default(),
+            task_branches: crate::TaskBranchSupport::Supported,
         })
+    }
+
+    /// The same store, saying this of tasks on branches of their own (ATM-1132).
+    #[must_use]
+    pub fn with_task_branches(mut self, support: crate::TaskBranchSupport) -> Self {
+        self.task_branches = support;
+        self
     }
 
     /// A store holding no task data yet, as a project's before `atm db init`: its first data is what
@@ -231,6 +242,10 @@ impl Store for MemoryStore {
             .map(|here| std::path::Path::new(here.as_str()))
     }
 
+    fn task_branches(&self) -> crate::TaskBranchSupport {
+        self.task_branches
+    }
+
     fn exists(&self) -> bool {
         self.exists
     }
@@ -303,8 +318,8 @@ impl Store for MemoryStore {
             .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
     }
 
-    fn sizes(&self) -> (u64, u64) {
-        (0, 0)
+    fn stored_size(&self) -> crate::interface::StoredSize {
+        crate::interface::StoredSize::default()
     }
 
     fn inbox(&self, archived: bool) -> Result<Inbox> {
@@ -322,7 +337,7 @@ impl Store for MemoryStore {
             self.record.clone(),
             self.coordination.clone(),
             self.here.clone(),
-            0,
+            atm_common::ByteCount::default(),
             Box::new(move || Ok(archive.clone())),
         )
         .with_inbox(
@@ -379,7 +394,7 @@ impl Store for MemoryStore {
             head: None,
             copies,
             inbox: Some(Revision::counted(self.writes.inbox)),
-            size: atm_common::json_text::to_json(&self.record).len() as u64,
+            size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
         }
     }
 }
@@ -392,12 +407,12 @@ mod tests {
         serde_json::from_value(v).expect("a task")
     }
 
-    /// A memory store has no files: no sizes (what every store promises is `interface::tests`)
+    /// A memory store keeps nothing measurable: no size (what every store promises is `interface::tests`)
     #[test]
-    fn a_memory_store_has_no_file_sizes() {
+    fn a_memory_store_has_no_stored_size() {
         let store =
             MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
-        assert_eq!(store.sizes(), (0, 0));
+        assert_eq!(store.stored_size(), crate::interface::StoredSize::default());
     }
 
     /// Each part's revision moves with that part's writes only, so what depends on one part (the claims' `ETag`) isn't
@@ -419,7 +434,7 @@ mod tests {
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
         let stored = atm_common::json_text::to_json(store.record().unwrap());
-        assert_eq!(first.size, stored.len() as u64);
+        assert_eq!(first.size, atm_common::ByteCount::of_text(&stored));
         store.change(&mut |_| Ok(())).unwrap();
         assert_eq!(
             store.stamp(),

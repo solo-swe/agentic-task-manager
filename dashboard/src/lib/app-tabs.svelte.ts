@@ -7,11 +7,12 @@
 // the app the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the other's, as it
 // left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
 // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
-import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
+import { addressParams, namesNewTab, sameAddress, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
 import { getPref, setPref } from './prefs';
 import { withProject } from './routes';
+import { withView, type ViewId } from './tabs';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
@@ -44,12 +45,17 @@ export interface AppTab {
 /** The All Projects row's `home` (no project ID has a `*`) */
 export const ALL_PROJECTS_ROW = '*';
 
-/** Where row `home` of workspace `workspace` starts: the project with no tab named, so it opens on the first one shown
- * (ATM-903), or All Projects */
-export function rowAddress(workspace: string, home: string): string {
+/** Where row `home` of workspace `workspace` starts: the project on `tab`, the one it was last on (ATM-1074), else
+ * with no tab named, so it opens on the first one shown (ATM-903); or All Projects */
+export function rowAddress(workspace: string, home: string, tab: ViewId | null = null): string {
   const all = withWorkspace(ALL_PROJECTS, workspace);
-  return home === ALL_PROJECTS_ROW ? all : withProject(all, home);
+  if (home === ALL_PROJECTS_ROW) return all;
+  const project = withProject(all, home);
+  return tab ? withView(project, tab) : project;
 }
+
+/** The tab a project's new row starts on (`rowAddress`): the one it was last on, or none for its first */
+export type RowStart = (home: string) => ViewId | null;
 
 /** Whether `tab` is a Projects row */
 export const isRow = (tab: AppTab): boolean => tab.home !== undefined;
@@ -109,6 +115,9 @@ const HISTORY_LIMIT = 50;
 /** How many closed tabs each workspace keeps to reopen (ATM-889): the oldest go first */
 export const CLOSED_LIMIT = 25;
 
+/** How many tabs the window remembers using, to go back to when the active one closes (ATM-1117): the oldest go first */
+const USED_LIMIT = 100;
+
 /** A tab closed, to reopen (ATM-889): the tab as it was (its address, its history, pinned or not), and the tab it was
  * before in the list, to go back there */
 interface ClosedTab {
@@ -145,6 +154,10 @@ export class AppTabs implements TabHistory {
   /** The tabs closed in this window, the latest last (ATM-889): each workspace's last CLOSED_LIMIT, kept over a reload,
    * not over a quit */
   closed = $state<ClosedTab[]>([]);
+  /** The tabs shown in this window, the one used last last (ATM-1117: closing the active tab goes back to the one used
+   * before it, as Firefox, Chrome and VS Code do). Not kept over a reload: the first close after one goes to a
+   * neighbor. Nothing drawn reads it: a plain list */
+  #used: string[] = [];
 
   /** Where the frozen tabs' addresses are kept across restarts (ATM-890) */
   #frozenStore: FrozenStore | null;
@@ -276,6 +289,12 @@ export class AppTabs implements TabHistory {
   /** The tabs the window shows: the workspace's (ATM-842) */
   get shown(): AppTab[] {
     return this.perWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
+  }
+
+  /** The first tab of the workspace shown, in the sidebar's order, that shows what `address` does (ATM-1118,
+   * `sameAddress`); none when no tab does */
+  showing(address: string): AppTab | undefined {
+    return this.shown.find((t) => sameAddress(t.address, address));
   }
 
   /** The active tab */
@@ -415,9 +434,10 @@ export class AppTabs implements TabHistory {
     return this.select(shown[to].id);
   }
 
-  /** Close tab `id`. When it was active, the one taking its place among those shown (the next, else the one before)
-   * is, and its address is the answer, to go to; the workspace's last tab closed opens All Projects in it while other
-   * workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
+  /** Close tab `id`. When it was active, the one taking its place among those shown is, and its address is the
+   * answer, to go to: the one used last of those still open (ATM-1117: back to the board a review was opened from),
+   * else its neighbor (the next, else the one before); the workspace's last tab closed opens All Projects in it while
+   * other workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
    * when nothing else changes */
   close(id: string): string | null | undefined {
     const tab = this.tabs.find((t) => t.id === id);
@@ -427,6 +447,7 @@ export class AppTabs implements TabHistory {
     const place = this.tabs.indexOf(tab);
     this.#keepClosed(tab, this.tabs[place + 1]?.id ?? null);
     this.tabs.splice(place, 1);
+    this.#used = this.#used.filter((u) => u !== id);
     if (tab.frozen) this.#keepFrozen();
     this.#reportPins();
     if (this.tabs.length === 0) {
@@ -439,7 +460,8 @@ export class AppTabs implements TabHistory {
     }
     const shown = this.shown;
     if (shown.length === 0) return this.append(withWorkspace(ALL_PROJECTS, this.workspace));
-    return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+    const before = [...this.#used].reverse().find((u) => shown.some((t) => t.id === u));
+    return this.select(before ?? shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
   }
 
   /** Whether a tab closed in the workspace shown can be reopened (ATM-889) */
@@ -560,7 +582,8 @@ export class AppTabs implements TabHistory {
 
   /** Workspace `workspace`'s Projects rows (ATM-904): one for each of `homes` (a project's ID, or
    * `ALL_PROJECTS_ROW`), in that order. A row already there keeps its tab (where it is, its history); a new one starts
-   * at `rowAddress`; one no longer listed goes (its project removed from the workspace).
+   * at `rowAddress`, on the tab `start` gives (ATM-1074); one no longer listed goes (its project removed from the
+   * workspace).
    *
    * `upgrade` (once per workspace, ATM-961, docs/ui-simplification-design.md §7): its tabs from an earlier version
    * become its rows: a tab at one of a project's tabs becomes that project's row, on that tab, the active one if there
@@ -568,23 +591,18 @@ export class AppTabs implements TabHistory {
    * of its own stays where it is.
    *
    * When the tab shown went, the tab taking its place is shown: its address is the answer, to go to; else none */
-  syncRows(workspace: string, homes: readonly string[], upgrade = false): string | null {
+  syncRows(workspace: string, homes: readonly string[], upgrade = false, start: RowStart = () => null): string | null {
     const theirs = (t: AppTab) => isRow(t) && tabWorkspace(t) === workspace;
     const here = this.tabs.filter(theirs);
     const activeBefore = this.active;
     const at = this.shown.findIndex((t) => t.id === this.active);
     const merged: Partial<Record<string, AppTab>> = upgrade ? this.#upgradeTabs(workspace, homes) : {};
     const upgraded = Object.keys(merged).length > 0;
-    const rows = homes.map(
-      (home): AppTab =>
-        here.find((t) => t.home === home) ??
-        merged[home] ?? {
-          id: `t${this.#next++}`,
-          address: rowAddress(workspace, home),
-          history: historyAt(rowAddress(workspace, home)),
-          home,
-        },
-    );
+    const fresh = (home: string): AppTab => {
+      const address = rowAddress(workspace, home, home === ALL_PROJECTS_ROW ? null : start(home));
+      return { id: `t${this.#next++}`, address, history: historyAt(address), home };
+    };
+    const rows = homes.map((home): AppTab => here.find((t) => t.home === home) ?? merged[home] ?? fresh(home));
     const same = !upgraded && rows.length === here.length && rows.every((t, at) => t === here[at]);
     if (same && this.tabs.some((t) => t.id === activeBefore)) return null;
     const others = this.tabs.filter((t) => !theirs(t) && !rows.includes(t));
@@ -670,10 +688,18 @@ export class AppTabs implements TabHistory {
     this.#save();
   }
 
-  /** Tab `tab` is now shown: its workspace is the window's */
+  /** Tab `tab` is now shown: its workspace is the window's, and it is the one used last (the one shown before it, if
+   * it became active another way, a start, used just before) */
   #show(tab: AppTab) {
+    if (this.active && this.active !== tab.id && !this.#used.includes(this.active)) this.#use(this.active);
+    this.#use(tab.id);
     this.active = tab.id;
     if (this.perWorkspace) this.workspace = tabWorkspace(tab);
+  }
+
+  /** Tab `id`, the one used last */
+  #use(id: string) {
+    this.#used = [...this.#used.filter((u) => u !== id), id].slice(-USED_LIMIT);
   }
 
   /** The active tab moved: a move to another workspace's page takes the window there; a pinned tab's move

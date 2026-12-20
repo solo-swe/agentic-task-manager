@@ -14,10 +14,12 @@
     loadRemoteMembers,
     pruneWorkspace,
     removeProject,
+    removeRemoteEntry,
     type WorkspaceLook,
     type WorkspaceMember,
   } from '../api/workspace-changes';
-  import { appTabs } from '../app-tabs.svelte';
+  import { remoteHome } from '../api/remote';
+  import { appTabs, type AppTab } from '../app-tabs.svelte';
   import type { RemoteProject, WorkspaceEntry } from '../load';
   import { stateWord } from '../machine-uses';
   import { machineLinks } from '../machines/links.svelte';
@@ -26,7 +28,15 @@
   import { tabActions } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
   import { workspaceName } from '../ui/WorkspaceMark.svelte';
-  import { byMachine, closingTabs, knownElsewhere, type MachineEntries } from '../workspace-screen';
+  import {
+    byMachine,
+    closingTabs,
+    entryAsked,
+    knownElsewhere,
+    remoteClosingTabs,
+    type MachineEntries,
+    type MachineEntry,
+  } from '../workspace-screen';
   import { makeActive } from './active';
   import WorkspaceAddProject from './WorkspaceAddProject.svelte';
   import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
@@ -49,7 +59,8 @@
   const active = $derived(id === dashboard.workspace);
   let members = $state.raw(new Map<string, WorkspaceMember[]>());
   const own = $derived(members.get(id) ?? []);
-  // Its remote projects, by machine, after its own (ATM-1053): listed here, opened and removed from the sidebar
+  // Its remote projects, by machine, after its own (ATM-1053): listed here, opened from the sidebar, removed from either
+  // (ATM-1107)
   let remote = $state.raw<RemoteProject[]>([]);
   const machines = $derived(byMachine(remote));
   const count = $derived(own.length + remote.length);
@@ -89,7 +100,7 @@
   /** A change made: its refusal shown, or the lists read again */
   async function changed(result: { ok: true } | { ok: false; message: string }) {
     problem = result.ok ? null : result.message;
-    await dashboard.reloadWorkspaces();
+    await dashboard.loader.reloadWorkspaces();
     await readMembers();
   }
 
@@ -117,27 +128,42 @@
   $effect(() => {
     if (askDelete && id !== 'default') deleting = true;
   });
-  // Asked once, when the project is among those read
+  // A remote entry's removal (ATM-1107): its row's ×, or a remote project's right-click
+  let removingRemote = $state<{ group: MachineEntries; entry: MachineEntry } | null>(null);
+  // Asked once, when the project is among those read: one of its own, else the remote entry that lists it
   let askedRemove: string | null = null;
   $effect(() => {
-    const member = askRemove ? own.find((m) => m.id === askRemove) : undefined;
-    if (member && askedRemove !== askRemove) {
+    if (!askRemove || askedRemove === askRemove) return;
+    const member = own.find((m) => m.id === askRemove);
+    if (member) {
       askedRemove = askRemove;
       removing = member;
+      return;
+    }
+    const home = remoteHome(askRemove);
+    const entry = home ? entryAsked(machines, home) : null;
+    const group = entry && machines.find((g) => g.machine === home?.machine);
+    if (entry && group) {
+      askedRemove = askRemove;
+      removingRemote = { group, entry };
     }
   });
-  /** Its tabs in this window a removal closes (the app's) */
-  const closing = (project?: string) => (inApp ? closingTabs(appTabs.tabs, id, project) : { open: [], pinned: [] });
-  const tabsNote = (project?: string) => {
-    const { open, pinned } = closing(project);
+  type Closing = { open: AppTab[]; pinned: AppTab[] };
+  const none: Closing = { open: [], pinned: [] };
+  /** Its tabs in this window a removal closes (the app's): of one project, or all of its */
+  const closing = (project?: string): Closing => (inApp ? closingTabs(appTabs.tabs, id, project) : none);
+  /** Those a remote entry's removal closes: of the projects no other entry lists any more */
+  const closingRemote = (group: MachineEntries, entry: MachineEntry): Closing =>
+    inApp ? remoteClosingTabs(appTabs.tabs, id, group, entry, remoteHome) : none;
+  const tabsNote = ({ open, pinned }: Closing) => {
     const parts = [
       open.length ? `${open.length} open tab${open.length === 1 ? '' : 's'}` : '',
       pinned.length ? `${pinned.length} pinned tab${pinned.length === 1 ? '' : 's'}` : '',
     ].filter(Boolean);
-    return parts.length ? ` Its ${parts.join(' and ')} in this window close.` : '';
+    const one = open.length + pinned.length === 1;
+    return parts.length ? ` Its ${parts.join(' and ')} in this window close${one ? 's' : ''}.` : '';
   };
-  function closeTabs(project?: string) {
-    const { open, pinned } = closing(project);
+  function closeTabs({ open, pinned }: Closing) {
     const tabs = tabActions();
     for (const tab of [...open, ...pinned]) tabs.close(tab.id);
   }
@@ -145,7 +171,20 @@
   async function remove(member: WorkspaceMember) {
     removing = null;
     const result = await removeProject(id, member.id);
-    if (result.ok) closeTabs(member.id);
+    if (result.ok) closeTabs(closing(member.id));
+    await changed(result);
+  }
+
+  async function removeRemote(group: MachineEntries, entry: MachineEntry) {
+    removingRemote = null;
+    // Read before the change: once the entry is gone, its projects' homes are forgotten
+    const tabs = closingRemote(group, entry);
+    const result = await removeRemoteEntry(id, {
+      machine: group.machine,
+      workspace: entry.workspace,
+      project: entry.project,
+    });
+    if (result.ok) closeTabs(tabs);
     await changed(result);
   }
 
@@ -156,8 +195,8 @@
       problem = result.message;
       return;
     }
-    closeTabs();
-    await dashboard.reloadWorkspaces();
+    closeTabs(closing());
+    await dashboard.loader.reloadWorkspaces();
     // The screen stays, on the workspace shown (`default`, when it was this one)
     if (active) makeActive('default');
     else navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true });
@@ -235,7 +274,7 @@
     {@render confirmation({
       id: 'workspace-delete-dialog-panel',
       label: `Delete ${workspaceName(workspace)}?`,
-      text: `It lists ${plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces that list them.${tabsNote()}`,
+      text: `It lists ${plural(own.length, 'project')}. They stay in their folders, with their tasks, and in the other workspaces that list them.${tabsNote(closing())}`,
       action: 'Delete',
       confirmId: 'workspace-delete-confirm',
       cancel: () => (deleting = false),
@@ -272,7 +311,10 @@
                 class="workspace-remove"
                 aria-label="Remove {member.name} from {workspaceName(workspace)}"
                 title="Remove it from this workspace"
-                onclick={() => (removing = member)}><Icon name="x" size={14} /></button
+                onclick={() => {
+                  removingRemote = null;
+                  removing = member;
+                }}><Icon name="x" size={14} /></button
               >
             </div>
             <span class="workspace-project-path" title={member.path}>{member.path}</span>
@@ -280,7 +322,7 @@
               {@render confirmation({
                 id: 'workspace-remove-panel',
                 label: `Remove ${member.name}?`,
-                text: `${member.name} leaves ${workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces that list it.${tabsNote(member.id)}`,
+                text: `${member.name} leaves ${workspaceName(workspace)} only. Its folder and its tasks stay, and so do the other workspaces that list it.${tabsNote(closing(member.id))}`,
                 action: 'Remove',
                 confirmId: 'workspace-remove-confirm',
                 cancel: () => (removing = null),
@@ -302,7 +344,27 @@
               <div class="workspace-project-top">
                 <Icon name={entry.all ? 'layers' : 'server'} size={16} />
                 <span class="workspace-project-name">{entry.label}</span>
+                <button
+                  class="workspace-remove"
+                  aria-label="Remove {entry.label} on {group.machineName} from {workspaceName(workspace)}"
+                  title="Remove it from this workspace"
+                  onclick={() => {
+                    removing = null;
+                    removingRemote = { group, entry };
+                  }}><Icon name="x" size={14} /></button
+                >
               </div>
+              {#if removingRemote?.group.machine === group.machine && removingRemote.entry.key === entry.key}
+                {@render confirmation({
+                  id: 'workspace-remove-panel',
+                  label: `Remove ${entry.label} on ${group.machineName}?`,
+                  text: `${entry.all ? 'They leave' : 'It leaves'} ${workspaceName(workspace)} only. Nothing on ${group.machineName} changes, and the machine stays in your machines.${tabsNote(closingRemote(group, entry))}`,
+                  action: 'Remove',
+                  confirmId: 'workspace-remove-confirm',
+                  cancel: () => (removingRemote = null),
+                  confirm: () => void removeRemote(group, entry),
+                })}
+              {/if}
             </li>
           {/each}
         </ul>
@@ -342,3 +404,81 @@
     </div>
   </div>
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css; what the Workspaces screens share (the head, the project cards, the buttons) stays there.
+     The pen: faint until the title is pointed at */
+  .workspace-icon-button {
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    opacity: 0.5;
+    padding: var(--space-2);
+  }
+  .workspace-title:hover .workspace-icon-button,
+  .workspace-icon-button:focus-visible {
+    opacity: 1;
+  }
+  .workspace-icon-button:hover {
+    background: var(--surface2);
+    color: var(--text);
+  }
+  .workspace-active-badge {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-radius: var(--radius-pill);
+    color: var(--accent);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    padding: 0 var(--space-4);
+  }
+  .workspace-missing {
+    color: var(--orange);
+    font-size: var(--text-xs);
+  }
+  /* Remove: shown on hover or focus, as the design has it */
+  .workspace-remove {
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    opacity: 0;
+    padding: var(--space-1);
+  }
+  .workspace-project:hover .workspace-remove,
+  .workspace-remove:focus-visible {
+    opacity: 1;
+  }
+  .workspace-remove:hover {
+    color: var(--red);
+  }
+  /* A machine's projects in the workspace, after its own (ATM-1053) */
+  .workspace-machine-group {
+    margin-top: var(--space-7);
+  }
+  .workspace-machine-heading {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    margin: 0 0 var(--space-4);
+  }
+  /* Remove and Delete asked in place (ATM-844): under the project's card, under the workspace's head */
+  .workspace-confirm {
+    background: var(--surface2);
+    border: 1px solid var(--red);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    margin-top: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+  }
+  .workspace-confirm p {
+    margin: 0;
+  }
+  .workspace-confirm .workspace-actions {
+    margin-top: var(--space-3);
+  }
+</style>

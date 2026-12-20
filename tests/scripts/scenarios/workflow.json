@@ -45,7 +45,7 @@
     },
     "args": ["project", "workflow", "set", "direct", "--verify", "false", "--max-rounds", "5"],
     "expect": {
-      "stdout": "workflow: direct\n  base: dev\n  verify before pushing: no\n  CI fix rounds: 5\n  commit message: feat({id}): {name}\n  trailers: none (Co-Authored-By lines are removed)\n  shared branch: no\n",
+      "stdout": "workflow: direct\n  base: dev\n  verify before pushing: no\n  CI fix rounds: 5\n  commit message: feat({id}): {name}\n  trailers: none (Co-Authored-By lines are removed)\n  shared branch: no\n  branches: shared (each task's commits on one branch)\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
@@ -53,6 +53,40 @@
           },
           "tasks": []
         }
+      }
+    }
+  },
+  {
+    "name": "workflow set --branches task is refused where the tasks are kept with the work (ATM-1132), nothing written",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "workflow": { "type": "direct" } }, "tasks": [] }
+      }
+    },
+    "args": ["project", "workflow", "set", "direct", "--branches", "task"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": [
+        "--branches task can't be set: this project's tasks are kept in .agentic-task-manager/ and committed with the work"
+      ],
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "workflow": { "type": "direct" } }, "tasks": [] }
+      }
+    }
+  },
+  {
+    "name": "workflow set --branches with a way atm doesn't know is refused, nothing written",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "workflow": { "type": "direct" } }, "tasks": [] }
+      }
+    },
+    "args": ["project", "workflow", "set", "direct", "--branches", "feature"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["--branches: invalid choice 'feature' (choose from shared, task)"],
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "workflow": { "type": "direct" } }, "tasks": [] }
       }
     }
   },

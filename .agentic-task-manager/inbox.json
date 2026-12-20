@@ -1,244 +1,7 @@
 {
   "version": 1,
-  "next": 61,
+  "next": 69,
   "items": [
-    {
-      "id": "IN-20",
-      "text": "bug: Tab focused view, when we have comments and try to submit them, the popup opens and closes right away. Not usable.",
-      "state": "injected",
-      "created_at": "2026-12-02T02:50:30Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-02T07:17:02Z",
-      "tasks": [
-        "ATM-863"
-      ],
-      "decided_at": "2026-12-02T07:17:02Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-21",
-      "text": "zoom in/out capability into the document viewer pages",
-      "state": "injected",
-      "created_at": "2026-12-02T05:57:29Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-02T07:17:02Z",
-      "tasks": [
-        "ATM-864"
-      ],
-      "decided_at": "2026-12-02T07:17:02Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-22",
-      "text": "in document viewer, when there is a diagram like mermaid or wireframe, I want to be able to double click and open it in a zoomed view with zoom/pan controls",
-      "state": "injected",
-      "created_at": "2026-12-02T05:58:31Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-02T07:17:02Z",
-      "tasks": [
-        "ATM-865"
-      ],
-      "decided_at": "2026-12-02T07:17:02Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-23",
-      "text": "When writing a comment, for many reasons it is possible to click away before saving or sending the comment. For instance, I can jump on to another tab, check a document and then come back to continue the comment that I was typing. Currently, when I try doing this, I loose my unsaved command. ATM should autosave comments. We already have draft/unsent comments in atm, just use that and never let a halfway comment to be lost again.",
-      "state": "injected",
-      "created_at": "2026-12-03T05:12:51Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T06:44:12Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T06:44:12Z",
-          "body": "Became ATM-883 in the sprint UX Improvements: a comment or reply being written is saved as one of your drafts as you type, so leaving the page or reloading never loses it."
-        }
-      ],
-      "tasks": [
-        "ATM-883"
-      ],
-      "decided_at": "2026-12-03T06:44:12Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-24",
-      "text": "Workspace icon selection is not matching the style of other icons in ATM.",
-      "state": "injected",
-      "created_at": "2026-12-03T07:16:57Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T07:21:24Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T07:21:24Z",
-          "body": "Meant the icons themselves (Hakan): workspace icons become Lucide icons. Became ATM-885 in the sprint UX Improvements: every Lucide icon to choose from, with search; its lines in the workspace's color; the other workspaces' icons dimmed in the sidebar's switcher."
-        }
-      ],
-      "tasks": [
-        "ATM-885"
-      ],
-      "decided_at": "2026-12-03T07:21:24Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-25",
-      "text": "Workspace icons right click menu has a very large font compared to right click on other places (like copy, reload menu)",
-      "state": "injected",
-      "created_at": "2026-12-03T07:17:40Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T07:21:23Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T07:21:23Z",
-          "body": "Became ATM-884 in the sprint UX Improvements: the workspace icons' right-click menu gets the app's right-click menu's look, ideally by being that menu."
-        }
-      ],
-      "tasks": [
-        "ATM-884"
-      ],
-      "decided_at": "2026-12-03T07:21:23Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-26",
-      "text": "CR page lacks the footer with copyright notice, Help link, ... We need to scan the pages and make sure all lives within the same styling, with same footer as well.",
-      "state": "injected",
-      "created_at": "2026-12-03T07:54:15Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T08:45:54Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T08:45:54Z",
-          "body": "Became ATM-887 in the sprint UX Improvements: every page gets the same footer and styling, starting with the review page, which has none."
-        }
-      ],
-      "tasks": [
-        "ATM-887"
-      ],
-      "decided_at": "2026-12-03T08:45:54Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-27",
-      "text": "The CR submit popup not showing is happening again, for some reason not always. I am feeling like when an agent responds it starts working, but when I first enter comments and try to request changes, then it doesn't work. Can you dig into this and find the root cause please. I am mostly on the Tab focused layout on app.",
-      "state": "injected",
-      "created_at": "2026-12-03T08:30:37Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T08:45:54Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T08:45:54Z",
-          "body": "Became ATM-886 (P0) in the sprint UX Improvements: find the root cause of the Submit popup failing after drafting comments and choosing Request changes, related to ATM-863."
-        }
-      ],
-      "tasks": [
-        "ATM-886"
-      ],
-      "decided_at": "2026-12-03T08:45:54Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-28",
-      "text": "Implement Reopen closed tab (with an undo history), Cmd/Ctrl+Shit+T as the shortkey similar to Chrome, also in menu.",
-      "state": "injected",
-      "created_at": "2026-12-03T16:53:03Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T17:00:33Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T17:00:33Z",
-          "body": "Became ATM-889 in the sprint UX Improvements: Reopen Closed Tab (⇧⌘T and the menu), from a history of closed tabs per window and workspace."
-        }
-      ],
-      "tasks": [
-        "ATM-889"
-      ],
-      "decided_at": "2026-12-03T17:00:33Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-29",
-      "text": "Can we also introduce freezing a tab, with a small snowflake toggle next to tabs. A frozen tab doesn't open links on the same tab, the tab stays the same way, and any link click (reviews, tasks, documents) open the link on a new tab and then directly jump to it. Changing tabs don't count as links. \nThis concept is very useful, in a scenario when have, for instance, each project Kanban boards open up top as frozen & pinned tabs, and then we don't need to worry about cmd+click and then go to tab separately, or forgetting cmd+click and then having to go back to tasks after you realize. \n\nwe should have a help section talking about frozen tabs concept, and we should also have a hint about this as well (when we implement showing hints).",
-      "state": "injected",
-      "created_at": "2026-12-03T16:59:02Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-03T17:00:34Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-03T17:00:34Z",
-          "body": "Became ATM-890 in the sprint UX Improvements: frozen tabs (a snowflake toggle; a frozen tab's links open in a new tab, shown), with a Help section; its hint goes into the hints design (ATM-793)."
-        }
-      ],
-      "tasks": [
-        "ATM-890"
-      ],
-      "decided_at": "2026-12-03T17:00:34Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-30",
-      "text": "Why is ATM docs, not able to display components? We shouldn't need to do anything on ATM end to support any existing documents, yet I am trying to read a cblo website where they are using compmd tabs and I don't see any tabs rendered there.",
-      "state": "injected",
-      "created_at": "2026-12-05T00:11:13Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-05T01:25:41Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-05T01:25:41Z",
-          "body": "Became ATM-897, after ATM-896 (upgrading CompMD). Tabs come with CompMD 0.15.0's basics, which atm didn't have yet, and atm limited documents to its listed packs. Decided: a document renders whatever it imports, from the registry when atm doesn't bundle the pack; mermaid and wireframe stay bundled."
-        }
-      ],
-      "tasks": [
-        "ATM-897"
-      ],
-      "decided_at": "2026-12-05T01:25:41Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
-    {
-      "id": "IN-31",
-      "text": "ATM doesn't render images in the documents",
-      "state": "injected",
-      "created_at": "2026-12-05T00:19:43Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-12-05T01:25:42Z",
-      "replies": [
-        {
-          "id": "r1",
-          "kind": "note",
-          "by": "claude:c8e6a7cf",
-          "at": "2026-12-05T01:25:42Z",
-          "body": "Became ATM-898, after ATM-896 (upgrading CompMD). atm showed every image that isn't relative as its alt text. Decided: images load as they are, in documents and in task text."
-        }
-      ],
-      "tasks": [
-        "ATM-898"
-      ],
-      "decided_at": "2026-12-05T01:25:42Z",
-      "decided_by": "claude:c8e6a7cf"
-    },
     {
       "id": "IN-32",
       "text": "Code Review (COR CR-32 is an example) flickers periodically in Final view.",
@@ -898,6 +661,168 @@
           "body": "Became ATM-1074 (backlog, P2): each project remembers its own tab across sidebar switches and reloads, and an address naming a tab still wins."
         }
       ]
+    },
+    {
+      "id": "IN-61",
+      "text": "We currently have Review lane and capability as an always available feature. We can actually, make this selectable as well, and together with this feature we can let the user choose the default review mode for projects: none (auto selected when review lane is disabled), async, and so on with quick explanation on each.\n\nSo, the default statup config would include no review capability.",
+      "state": "injected",
+      "created_at": "2026-12-17T18:51:17Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T07:10:37Z",
+      "tasks": [
+        "ATM-1119"
+      ],
+      "decided_at": "2026-12-18T07:10:37Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-18T07:10:37Z",
+          "body": "Became ATM-1119 in Code Reviews That Work, as the user chose: a Review switch in Settings, Features (only what the dashboard shows), and the review mode new projects start with, none on first run. An existing project's mode stays changed through an agent; editing a project's own configuration in atm is later work."
+        }
+      ]
+    },
+    {
+      "id": "IN-62",
+      "text": "when a new tab is opened if it is already out there instead of opening a new tab we should find and focus the already open tab. If the user chooses duplicate menu in the tab they can still create duplicates. Also if they navigate (by clicking some links, buttons, etc) in a tab to a tab that is already open it is also ok. So, the rule just applies to when we click a link that opens a new tab (cmd click, or click on a project or frozen tab). And when there are more than one tab open for the same thing, just pick the first one.",
+      "state": "injected",
+      "created_at": "2026-12-18T03:10:16Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T07:10:37Z",
+      "tasks": [
+        "ATM-1118"
+      ],
+      "decided_at": "2026-12-18T07:10:37Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-18T07:10:37Z",
+          "body": "Became ATM-1118 in Code Reviews That Work: what opens a new tab focuses an open tab of the same address instead (the first of several); Duplicate and in-tab navigation are unaffected."
+        }
+      ]
+    },
+    {
+      "id": "IN-63",
+      "text": "When I close a tab, I should go to the tab that I was in before. The basic usecase is I am on a projects Kanban board and click on a review and then when I am done I close it, and I expect to go the board again to pick another items to review. Today,  instead, I find myself in a random tab (probably the one that is under it visually). This seems like some sort of visited tab stack or something like that. Check what other tools like browsers do for this, let's not reinvent the wheel.",
+      "state": "injected",
+      "created_at": "2026-12-18T03:57:21Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T07:10:36Z",
+      "tasks": [
+        "ATM-1117"
+      ],
+      "decided_at": "2026-12-18T07:10:36Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-18T07:10:36Z",
+          "body": "Became ATM-1117 in Code Reviews That Work: closing the active tab shows the most recently used tab still open, as VS Code does and Firefox does for a tab's opener."
+        }
+      ]
+    },
+    {
+      "id": "IN-64",
+      "text": "I would like to create some integration between ATM and terminal multiplexers like Herdr, Rex, Tmux.\n\nThis could be as simple as clicking on a button on the sidebar project tab title to jump to the terminal, or as complex as integrating terminals of the project into atm as tabs. This needs a deep research and a design doc.",
+      "state": "injected",
+      "created_at": "2026-12-18T10:07:28Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-20T08:15:20Z",
+      "tasks": [
+        "ATM-1154"
+      ],
+      "decided_at": "2026-12-20T08:15:20Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-20T08:15:20Z",
+          "body": "Became ATM-1154, in the backlog: research on tmux, Herdr, Rex and others, then a design doc with the options from a jump-to-terminal button up to terminals as atm tabs, reviewed with the user before any implementation."
+        }
+      ]
+    },
+    {
+      "id": "IN-65",
+      "text": "Make frozen tabs a feature. Default disabled.",
+      "state": "injected",
+      "created_at": "2026-12-18T22:27:31Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-20T08:15:19Z",
+      "tasks": [
+        "ATM-1153"
+      ],
+      "decided_at": "2026-12-20T08:15:19Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-20T08:15:19Z",
+          "body": "Became ATM-1153, in the Code Reviews That Work sprint: frozen tabs move behind a setting, off by default. Tabs frozen earlier are kept and freeze again when it is turned on."
+        }
+      ]
+    },
+    {
+      "id": "IN-66",
+      "text": "Add a pin button/icon on each tab visibile when hovered similar to frozen toggel. When clicked it behaves similar to Pin/Unpin menu item",
+      "state": "injected",
+      "created_at": "2026-12-18T22:28:21Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-20T08:15:19Z",
+      "tasks": [
+        "ATM-1152"
+      ],
+      "decided_at": "2026-12-20T08:15:19Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-20T08:15:19Z",
+          "body": "Became ATM-1152, in the Code Reviews That Work sprint: a pin button on each tab, shown on hover and keyboard focus, doing what the menu's Pin and Unpin do."
+        }
+      ]
+    },
+    {
+      "id": "IN-67",
+      "text": "Make project name vs grouping settings separate for Pinned Tabs and Regular Tabs. So, I can choose grouped by project for pinned and ungrouped for regular tabs for instance.",
+      "state": "injected",
+      "created_at": "2026-12-18T22:29:19Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-20T08:15:19Z",
+      "tasks": [
+        "ATM-1151"
+      ],
+      "decided_at": "2026-12-20T08:15:19Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-20T08:15:19Z",
+          "body": "Became ATM-1151, in the Code Reviews That Work sprint: the Pinned and Open sections each get their own tab layout setting, with today's value carried over to both."
+        }
+      ]
+    },
+    {
+      "id": "IN-68",
+      "text": "Inbox UI is clunky. Adding longer text, and especially editing is a weird ux.",
+      "state": "created",
+      "created_at": "2026-12-20T08:41:58Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-20T08:41:58Z"
     }
   ]
 }

@@ -52,12 +52,13 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
             tasks: Vec::new(),
             author: Some(agent.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: from_working(&vcs, "HEAD", &agent).unwrap(),
         })
         .unwrap();
     let on = |lines: (u32, u32), quote: &str| Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("a.rs".into()),
         lines: Some(lines),
         quote: Some(quote.into()),
@@ -176,13 +177,20 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "head"]);
     let by = Actor::from("claude:A");
-    let round = from_range(&vcs, "HEAD~1", "HEAD", &by).unwrap();
+    let made = from_range(&vcs, "HEAD~1", "HEAD", &by).unwrap();
+    let round = made.round;
     assert_eq!(
         round.kind,
-        RoundKind::Range {
-            base: (vcs.resolve(&Rev::new("HEAD~1").unwrap()).unwrap()).to_string(),
-            head: vcs.resolve(&Rev::head()).unwrap().to_string()
+        RoundKind::Commit {
+            commit: vcs.resolve(&Rev::head()).unwrap().to_string(),
+            version: super::COMMIT_ROUND_FORMAT,
         }
+    );
+    assert_eq!(
+        made.base.as_str(),
+        vcs.resolve(&Rev::new("HEAD~1").unwrap())
+            .unwrap()
+            .to_string()
     );
     assert_eq!(round.by, by);
     assert_eq!(
@@ -201,8 +209,8 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
             ),
         ]
     );
-    assert!(round.patch.0.contains("+fn a() { 1 }"), "{}", round.patch.0);
-    assert!(!round.patch.0.contains("tasks.json"), "{}", round.patch.0);
+    // No diff stored (ADR-018 §7)
+    assert_eq!(round.patch, crate::model::Patch::default());
     // Its tree is the head commit's
     let kept = Round {
         number: 1,
@@ -211,6 +219,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
         files: round.files.clone(),
         by: by.clone(),
         at: atm_common::Instant::EPOCH,
+        note: None,
     };
     let head_tree = tree(&vcs, &kept, &round.patch).unwrap();
     assert_eq!(head_tree, Rev::of(&vcs.tree_of(&Rev::head()).unwrap()));
@@ -272,6 +281,7 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
         files: round.files.clone(),
         by,
         at: atm_common::Instant::EPOCH,
+        note: None,
     };
     let rebuilt = tree(&vcs, &kept, &round.patch).unwrap();
     assert_eq!(
@@ -314,6 +324,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
             tasks: Vec::new(),
             author: Some(by.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: from_files(
                 &vcs,
@@ -400,6 +411,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
             tasks: Vec::new(),
             author: Some(by.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first,
         })
@@ -438,7 +450,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     assert!(!between.0.contains("+# Plan"), "{}", between.0);
     // A comment on the kept line stays on it
     let kept = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("docs/plan.md".into()),
         lines: Some((4, 4)),
         quote: Some("Kept step.".into()),

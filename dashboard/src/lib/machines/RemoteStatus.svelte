@@ -29,7 +29,7 @@
 
   $effect(() => {
     if (!dashboard.remoteDown) return;
-    const timer = setInterval(() => dashboard.poll(), dashboard.autoRefreshSeconds * 1000);
+    const timer = setInterval(() => dashboard.loader.poll(), dashboard.autoRefreshSeconds * 1000);
     return () => clearInterval(timer);
   });
 
@@ -38,7 +38,7 @@
     retrying = true;
     await machineLinks.retry(home.machine);
     retrying = false;
-    void dashboard.reload();
+    void dashboard.loader.reload();
   }
 </script>
 

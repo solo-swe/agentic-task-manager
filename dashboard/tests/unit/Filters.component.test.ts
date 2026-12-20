@@ -63,7 +63,7 @@ describe('Filters', () => {
     const { container } = render(Filters);
     await openPanel(container);
     await fireEvent.click(button(container, 'type', 'feature'));
-    expect([...dashboard.filters.type]).toEqual(['feature']);
+    expect([...dashboard.view.filters.type]).toEqual(['feature']);
     expect(button(container, 'type', 'feature')).toHaveClass('active');
     expect(button(container, 'type', 'all')).toHaveTextContent('clear');
     expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-004', 'T-005', 'T-011']);
@@ -71,7 +71,7 @@ describe('Filters', () => {
     expect(container.querySelector('#match-count')).toHaveTextContent('3 of 12 tasks');
 
     await fireEvent.click(container.querySelector('.filter-chip[data-filter="type"] .chip-clear')!);
-    expect(dashboard.filters.type.size).toBe(0);
+    expect(dashboard.view.filters.type.size).toBe(0);
     expect(container.querySelector('.filter-chip')).toBeNull();
   });
 
@@ -81,7 +81,7 @@ describe('Filters', () => {
     await fireEvent.click(button(container, 'type', 'feature'));
     expect(button(container, 'type', 'all')).toHaveAttribute('aria-label', 'All types, 12 tasks');
     await fireEvent.click(button(container, 'type', 'all'));
-    expect(dashboard.filters.type.size).toBe(0);
+    expect(dashboard.view.filters.type.size).toBe(0);
     expect(button(container, 'type', 'all')).toBeNull();
   });
 
@@ -137,14 +137,14 @@ describe('Filters', () => {
     const { container } = render(Filters);
     const input = container.querySelector('#task-search') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'T-004' } });
-    expect(dashboard.query).toBe('T-004');
+    expect(dashboard.view.query).toBe('T-004');
     expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-004']);
     expect(container.querySelector('#match-count')).toHaveTextContent('1 of 12 tasks');
     await openPanel(container);
     expect(button(container, 'type', 'feature')).toHaveAttribute('aria-label', 'Feature, 1 task');
 
     await fireEvent.click(container.querySelector('.search-clear')!);
-    expect(dashboard.query).toBe('');
+    expect(dashboard.view.query).toBe('');
     expect(container.querySelector('.search-clear')).toBeNull();
   });
 });

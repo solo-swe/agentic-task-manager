@@ -88,6 +88,17 @@ describe('zoom (ATM-864)', () => {
     expect(storedZoom('panel')).toBe(100);
   });
 
+  // ATM-978: the diff viewer's two views keep a level each, beside the document viewer's
+  it('keeps the diff viewer’s source and rendered levels apart from each other and from the document viewer’s', () => {
+    storeZoom('panel', 150);
+    storeZoom('diff-source', 125);
+    storeZoom('diff-rendered', 67);
+    expect([storedZoom('panel'), storedZoom('diff-source'), storedZoom('diff-rendered')]).toEqual([150, 125, 67]);
+    expect(kept.value).toEqual({ panel: 150, 'diff-source': 125, 'diff-rendered': 67 });
+    storeZoom('diff-source', 100);
+    expect([storedZoom('diff-source'), storedZoom('diff-rendered')]).toEqual([100, 67]);
+  });
+
   // A page 820 wide (the paper's width) and 1000 tall at 100%
   const PAGE = { width: 820, height: 1000 };
   it.each([

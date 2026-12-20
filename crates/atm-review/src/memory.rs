@@ -6,13 +6,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Clock, Error, FixedClock, Instant, Result, TaskHandle};
+use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle};
 
+use crate::code_review::Rewrite;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, Status, Takeover,
 };
-use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::store::{
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, RewriteRecording, RoundRevision,
+};
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 
@@ -21,6 +25,8 @@ type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 pub struct MemoryStore {
     reviews: Vec<Review>,
     patches: HashMap<(ReviewId, u32), Patch>,
+    /// The history rewrites recorded, by name
+    rewrites: Vec<Rewrite>,
     listeners: Listeners,
     next_listener: AtomicU64,
     clock: Arc<dyn Clock>,
@@ -33,6 +39,7 @@ impl Default for MemoryStore {
         Self {
             reviews: Vec::new(),
             patches: HashMap::new(),
+            rewrites: Vec::new(),
             listeners: Listeners::default(),
             next_listener: AtomicU64::new(0),
             clock: Arc::new(FixedClock::at(Instant::EPOCH)),
@@ -82,8 +89,12 @@ impl MemoryStore {
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))
     }
 
-    /// Apply `edit` to a review, mark it updated and tell the subscriptions.
-    fn edit<T>(&mut self, id: &ReviewId, edit: impl FnOnce(&mut Review) -> Result<T>) -> Result<T> {
+    /// Apply `edit` to a review, mark it updated and tell the subscriptions. What `edit` gave, and the review as kept.
+    fn edit<T>(
+        &mut self,
+        id: &ReviewId,
+        edit: impl FnOnce(&mut Review) -> Result<T>,
+    ) -> Result<(T, Review)> {
         let stamp = self.clock.now();
         let review = self
             .reviews
@@ -92,9 +103,34 @@ impl MemoryStore {
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))?;
         let out = edit(review)?;
         review.header.updated = stamp;
+        let kept = review.clone();
         self.changes += 1;
         tell(&self.listeners);
-        Ok(out)
+        Ok((out, kept))
+    }
+
+    /// A change to a review's header, as [`Self::edit`] makes it; the header and version it left.
+    fn edit_header(
+        &mut self,
+        id: &ReviewId,
+        edit: impl FnOnce(&mut Review),
+    ) -> Result<HeaderRevision> {
+        let ((), review) = self.edit(id, |review| {
+            edit(review);
+            Ok(())
+        })?;
+        Ok(HeaderRevision::of(&review))
+    }
+
+    /// A change to a comment, as [`Self::edit`] makes it, `edit` giving the comment it wrote; that comment's chain and
+    /// the version it left.
+    fn edit_chain(
+        &mut self,
+        id: &ReviewId,
+        edit: impl FnOnce(&mut Review) -> Result<CommentId>,
+    ) -> Result<ChainRevision> {
+        let (comment, review) = self.edit(id, edit)?;
+        ChainRevision::of(&review, comment)
     }
 }
 
@@ -136,7 +172,9 @@ impl ReviewStore for MemoryStore {
             status: new.status,
             tasks: new.tasks,
             author: new.author,
+            worker: None,
             reviewers: new.reviewers,
+            baseline: new.baseline,
             created: now,
             updated: now,
         };
@@ -152,6 +190,7 @@ impl ReviewStore for MemoryStore {
                 files: new.first.files,
                 by: new.first.by,
                 at: now,
+                note: new.first.note,
             }],
         });
         self.changes += 1;
@@ -159,40 +198,77 @@ impl ReviewStore for MemoryStore {
         Ok(header)
     }
 
-    fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<()> {
-        self.edit(id, |review| {
-            review.header.status = status;
-            Ok(())
-        })
+    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+        let number = self
+            .reviews
+            .iter()
+            .map(|r| r.header.number)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let now = self.clock.now();
+        let header = ReviewHeader {
+            id: ReviewId::new(),
+            reference: ReviewRef::numbered(number),
+            number,
+            title: new.title,
+            status: Status::Live,
+            tasks: Vec::new(),
+            author: new.author,
+            worker: None,
+            reviewers: new.reviewers,
+            baseline: Some(new.baseline),
+            created: now,
+            updated: now,
+        };
+        self.reviews.push(Review {
+            header: header.clone(),
+            summary: String::new(),
+            chains: Vec::new(),
+            rounds: Vec::new(),
+        });
+        self.changes += 1;
+        tell(&self.listeners);
+        Ok(header)
     }
 
-    fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str) -> Result<()> {
-        self.edit(id, |review| {
+    fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.status = status)
+    }
+
+    fn edit_summary(
+        &mut self,
+        id: &ReviewId,
+        title: &str,
+        summary: &str,
+    ) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| {
             title.clone_into(&mut review.header.title);
             summary.clone_into(&mut review.summary);
-            Ok(())
         })
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
-        self.edit(id, |review| {
-            review.header.tasks = tasks;
-            Ok(())
-        })
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.tasks = tasks)
     }
 
-    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<()> {
-        self.edit(id, |review| {
-            review.header.author = Some(author.clone());
-            Ok(())
-        })
+    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.author = Some(author.clone()))
     }
 
-    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
+    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.worker = Some(takeover.clone()))
+    }
+
+    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {
+        self.edit_header(id, |review| review.header.baseline = Some(baseline.clone()))
+    }
+
+    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
         let stamp = self.clock.now();
-        let number = self.edit(id, |review| Ok(review.push_round(&round, stamp)))?;
+        let (number, review) = self.edit(id, |review| Ok(review.push_round(&round, stamp)))?;
         self.patches.insert((id.clone(), number), round.patch);
-        Ok(number)
+        RoundRevision::of_last(&review)
     }
 
     fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
@@ -216,9 +292,9 @@ impl ReviewStore for MemoryStore {
         anchor: Anchor,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId> {
+    ) -> Result<ChainRevision> {
         let stamp = self.clock.now();
-        self.edit(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
+        self.edit_chain(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
     }
 
     fn add_poke(
@@ -227,9 +303,9 @@ impl ReviewStore for MemoryStore {
         anchor: Anchor,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId> {
+    ) -> Result<ChainRevision> {
         let stamp = self.clock.now();
-        self.edit(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
+        self.edit_chain(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
     }
 
     fn reply(
@@ -238,17 +314,57 @@ impl ReviewStore for MemoryStore {
         to: &CommentId,
         body: &str,
         by: &Actor,
-    ) -> Result<CommentId> {
+    ) -> Result<ChainRevision> {
         let stamp = self.clock.now();
-        self.edit(id, |review| review.push_reply(to, body, by, stamp))
+        self.edit_chain(id, |review| review.push_reply(to, body, by, stamp))
     }
 
-    fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {
-        self.edit(id, |review| review.set_body(comment, body))
+    fn edit_comment(
+        &mut self,
+        id: &ReviewId,
+        comment: &CommentId,
+        body: &str,
+    ) -> Result<ChainRevision> {
+        self.edit_chain(id, |review| {
+            review.set_body(comment, body)?;
+            Ok(comment.clone())
+        })
     }
 
-    fn resolve(&mut self, id: &ReviewId, top_level: &CommentId, resolved: bool) -> Result<()> {
-        self.edit(id, |review| review.set_resolved(top_level, resolved))
+    fn resolve(
+        &mut self,
+        id: &ReviewId,
+        top_level: &CommentId,
+        resolved: bool,
+    ) -> Result<ChainRevision> {
+        self.edit_chain(id, |review| {
+            review.set_resolved(top_level, resolved)?;
+            Ok(top_level.clone())
+        })
+    }
+
+    fn set_origin(
+        &mut self,
+        id: &ReviewId,
+        chain: &atm_common::review::ChainId,
+        origin: atm_common::review::BlameOrigin,
+    ) -> Result<ChainRevision> {
+        self.edit_chain(id, |review| review.set_origin(chain, origin))
+    }
+
+    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {
+        let id = rewrite.id();
+        if self.rewrites.iter().any(|r| r.id() == id) {
+            return Ok(RewriteRecording::AlreadyRecorded);
+        }
+        self.rewrites.push(rewrite.clone());
+        self.rewrites.sort_by_key(Rewrite::id);
+        self.changes += 1;
+        Ok(RewriteRecording::Recorded)
+    }
+
+    fn rewrites(&self) -> Result<Vec<Rewrite>> {
+        Ok(self.rewrites.clone())
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
@@ -286,6 +402,11 @@ mod tests {
     }
 
     #[test]
+    fn a_new_live_review_is_kept_with_its_baseline_and_no_round() {
+        contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut MemoryStore::new());
+    }
+
+    #[test]
     fn reviews_are_listed_newest_first_and_filtered() {
         contract::reviews_are_listed_newest_first_and_filtered(&mut MemoryStore::new());
     }
@@ -301,8 +422,18 @@ mod tests {
     }
 
     #[test]
+    fn writes_answer_with_what_they_changed_and_the_version() {
+        contract::writes_answer_with_what_they_changed_and_the_version(&mut MemoryStore::new());
+    }
+
+    #[test]
     fn every_method_on_a_review_it_hasnt_is_not_found() {
         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut MemoryStore::new());
+    }
+
+    #[test]
+    fn rewrites_are_recorded_once_by_name_and_listed_by_it() {
+        contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut MemoryStore::new());
     }
 
     /// A write that fails tells no one; every subscription is told of one that succeeds, each until it is dropped.
@@ -329,6 +460,7 @@ mod tests {
                 tasks: Vec::new(),
                 author: Some(by.clone()),
                 reviewers: Vec::new(),
+                baseline: None,
                 status: Status::Waiting,
                 first: NewRound {
                     kind: RoundKind::Files,
@@ -336,6 +468,7 @@ mod tests {
                     files: Vec::new(),
                     patch: Patch::default(),
                     by: by.clone(),
+                    note: None,
                 },
             })
             .unwrap();
@@ -381,6 +514,7 @@ mod tests {
             files: Vec::new(),
             patch: Patch::default(),
             by: by.clone(),
+            note: None,
         };
         let header = store
             .create_review(NewReview {
@@ -389,6 +523,7 @@ mod tests {
                 tasks: Vec::new(),
                 author: Some(by.clone()),
                 reviewers: Vec::new(),
+                baseline: None,
                 status: Status::Waiting,
                 first: round(),
             })
@@ -398,7 +533,8 @@ mod tests {
         store.add_round(&header.id, round()).unwrap();
         let comment = store
             .add_comment(&header.id, Anchor::default(), "Fine.", &by)
-            .unwrap();
+            .unwrap()
+            .comment;
         let review = store.get_review(&header.reference).unwrap();
         let later = atm_common::Instant::parse("2026-05-01T08:01:00Z").unwrap();
         assert_eq!(review.header.updated, later);

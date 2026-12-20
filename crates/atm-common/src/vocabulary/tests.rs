@@ -14,6 +14,24 @@ fn error(value: Value) -> String {
         .to_string()
 }
 
+/// DM-3.3: to do (or no kind) before underway (active, review, blocked) before finished (done, skipped)
+#[test]
+fn a_kinds_progress_ranks_not_started_then_underway_then_finished() {
+    let cases = [
+        (None, Progress::NotStarted),
+        (Some(Kind::Todo), Progress::NotStarted),
+        (Some(Kind::Active), Progress::Underway),
+        (Some(Kind::Review), Progress::Underway),
+        (Some(Kind::Blocked), Progress::Underway),
+        (Some(Kind::Done), Progress::Finished),
+        (Some(Kind::Skipped), Progress::Finished),
+    ];
+    for (kind, progress) in cases {
+        assert_eq!(Progress::of(kind), progress, "{kind:?}");
+    }
+    assert!(Progress::NotStarted < Progress::Underway && Progress::Underway < Progress::Finished);
+}
+
 #[test]
 fn a_kind_is_named_parsed_and_served_by_its_name() {
     for kind in Kind::ALL {
@@ -272,13 +290,21 @@ fn the_workflow_is_checked_when_set() {
             json!({"type": "direct", "shared": "yes"}),
             "meta.workflow.shared must be true or false",
         ),
+        (
+            json!({"type": "direct", "branches": "feature"}),
+            "meta.workflow.branches must be \"shared\" or \"task\"",
+        ),
+        (
+            json!({"type": "direct", "branches": 1}),
+            "meta.workflow.branches must be \"shared\" or \"task\"",
+        ),
     ] {
         assert_eq!(error(json!({"workflow": workflow})), message, "{workflow}");
     }
     assert!(
         Vocabulary::of_info(&info(json!({"workflow": {
             "type": "pull-request", "base": "main", "verify": false, "max_rounds": 3,
-            "commit_template": "x", "trailers": "forbid", "shared": true
+            "commit_template": "x", "trailers": "forbid", "shared": true, "branches": "task"
         }})))
         .is_ok()
     );

@@ -600,14 +600,15 @@
     observer.observe(el);
     return () => observer.disconnect();
   });
-  /** The page at 100%: as wide as the room, up to the paper's own width; as tall as it lays out (a transform doesn't
-   * change that) */
+  /** The page at 100%: as wide as the room, up to the paper's own width, or the paper's width when it is fixed (a
+   * Markdown document's, ATM-983); as tall as it lays out (a transform doesn't change that) */
   $effect(() => {
     const el = pageEl;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const max = parseFloat(getComputedStyle(el).maxWidth);
-      const width = Number.isFinite(max) ? Math.min(max, room.width) : room.width;
+      const roomy = Number.isFinite(max) ? Math.min(max, room.width) : room.width;
+      const width = el.dataset.kind === 'markdown' ? el.offsetWidth : roomy;
       const next = { width, height: el.offsetHeight };
       if (next.width !== natural.width || next.height !== natural.height) natural = next;
     };

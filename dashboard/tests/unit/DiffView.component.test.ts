@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DiffView from '../../src/lib/reviews/DiffView.svelte';
 import type { DocumentResult, ProjectDocument } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
-import type { Chain } from '../../src/lib/reviews/types';
+import type { Chain, LineAnnotations } from '../../src/lib/reviews/types';
 import { forgetAllUnsent, resumeUnsent } from '../../src/lib/reviews/unsent';
 
 // The diff viewer (docs/code-review-design.md §3.7, ATM-573, ATM-574): a round's file, its sides from document sources
@@ -331,6 +331,74 @@ describe('DiffView: the layout', () => {
   });
 });
 
+// ATM-1133: with Annotations on, the line under the pointer shows what is behind it, after a moment
+describe('DiffView: what is behind a line', () => {
+  const behind: LineAnnotations = {
+    lines: [
+      {
+        line: 9,
+        owner: { Task: 'ATM-7' },
+        reviews: [
+          { review: 'CR-2', round: 1 },
+          { review: 'CR-3', round: 2 },
+        ],
+        chains: [],
+      },
+    ],
+    tasks: [{ key: 'ATM-7', name: 'Seven <b>bold</b>' }],
+    reviews: [{ review: 'CR-2', title: 'The second' }],
+    comments: [],
+  };
+  const annotator = (answer: LineAnnotations | null = behind) => ({
+    load: vi.fn(async () => answer),
+    open: vi.fn(),
+  });
+
+  it('shows a button per kind the line has: one item opens at once, several a list of them, as text', async () => {
+    const annotate = annotator();
+    const { container } = show({ annotate });
+    await numbers();
+    const newRun = container.querySelectorAll('.diff-new .diff-code')[1] as HTMLElement;
+    await fireEvent.mouseMove(newRun, { clientY: 45 });
+    const task = await within(newRun).findByRole('button', { name: 'Open ATM-7' });
+    expect(annotate.load).toHaveBeenCalledWith(9);
+    // No comments on it: no button for them
+    expect(newRun.querySelector('.line-mark-comments')).toBeNull();
+    await fireEvent.click(task);
+    expect(annotate.open).toHaveBeenCalledWith({ kind: 'task', key: 'ATM-7' });
+    await fireEvent.click(within(newRun).getByRole('button', { name: '2 reviews behind line 9' }));
+    const list = await screen.findByRole('dialog', { name: 'The reviews behind line 9' });
+    expect(within(list).getByText('The second')).toBeInTheDocument();
+    await fireEvent.click(within(list).getByRole('button', { name: /CR-3 round 2/ }));
+    expect(annotate.open).toHaveBeenLastCalledWith({ kind: 'review', review: 'CR-3', round: 2 });
+    // A name is text: its markup shows as written
+    expect(task).toHaveAttribute('title', 'ATM-7: Seven <b>bold</b>');
+  });
+
+  it('asks nothing of the old side, nor with Annotations off; a line with nothing behind it shows nothing', async () => {
+    const annotate = annotator();
+    const { container, rerender } = show({ annotate });
+    await numbers();
+    const oldRun = container.querySelectorAll('.diff-old .diff-code')[1] as HTMLElement;
+    await fireEvent.mouseMove(oldRun, { clientY: 45 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(annotate.load).not.toHaveBeenCalled();
+    expect(container.querySelector('.line-marks')).toBeNull();
+
+    const nothing = annotator({ lines: [], tasks: [], reviews: [], comments: [] });
+    await rerender({ annotate: nothing });
+    const newRun = container.querySelectorAll('.diff-new .diff-code')[1] as HTMLElement;
+    await fireEvent.mouseMove(newRun, { clientY: 45 });
+    await vi.waitFor(() => expect(nothing.load).toHaveBeenCalledWith(9));
+    expect(container.querySelector('.line-marks')).toBeNull();
+
+    await rerender({ annotate: undefined });
+    await fireEvent.mouseMove(newRun, { clientY: 25 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(nothing.load).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('DiffView: picking lines and commenting', () => {
   it('the line under the pointer shows its +; pressing it picks the line and opens the comment under it', async () => {
     const { container, oncomment } = show();
@@ -618,6 +686,31 @@ describe('DiffView: chains and keys', () => {
     expect(marked()).toEqual(['new:7', 'new:8', 'new:9']);
     await fireEvent.click(box.querySelector('.chain-body') as HTMLElement);
     expect(marked()).toEqual([]);
+  });
+
+  it('where the threads are read elsewhere (ATM-1137), each is a mark after its last line: hovered it marks its lines, clicked it opens the thread there and keeps them marked', async () => {
+    const onthread = vi.fn();
+    const t1 = chain('t1', 'new', [7, 9], 'Three lines.');
+    const { container } = show({
+      chains: [t1, chain('t2', 'old', [1, 1], 'A folded line.', true)],
+      onthread,
+      you: 'Me',
+    });
+    await numbers();
+    const marked = () => [...container.querySelectorAll('.diff-line.commented .diff-number')].map((n) => n.textContent);
+    expect(container.querySelector('.chain')).toBeNull();
+    const mark = container.querySelector('.thread-mark[data-chain="t1"]') as HTMLElement;
+    expect(mark.closest('.thread-mark-row')?.previousElementSibling).toHaveClass('diff-run');
+    expect(mark.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Hakan Serce Waits on you');
+    // One on a line folded away, resolved: below the file, marked resolved
+    expect(container.querySelector('.diff-elsewhere .thread-mark[data-chain="t2"]')).toHaveAttribute('data-resolved');
+    await fireEvent.mouseEnter(mark);
+    expect(marked()).toEqual(['7', '8', '9']);
+    await fireEvent.mouseLeave(mark);
+    expect(marked()).toEqual([]);
+    await fireEvent.click(mark);
+    expect(onthread).toHaveBeenCalledWith(t1);
+    expect(marked()).toEqual(['7', '8', '9']);
   });
 
   it('a comment on a line inside another chain’s lines opens right under that line; both chains show, each on its own', async () => {

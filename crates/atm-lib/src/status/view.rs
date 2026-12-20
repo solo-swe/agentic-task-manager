@@ -98,13 +98,16 @@ pub struct TaskInReview {
     #[serde(flatten)]
     pub elsewhere: Option<OtherCopy>,
     pub since: Option<Instant>,
+    /// Its latest code review (ATM-1145), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<atm_common::review::ReviewRef>,
 }
 
 /// A task's size, as one line of JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskSize {
     pub id: Option<TaskId>,
-    pub bytes: usize,
+    pub bytes: atm_common::ByteCount,
 }
 
 /// What atm suggests doing.
@@ -132,11 +135,13 @@ pub struct ProjectStatus {
     pub next: Option<NamedTask>,
     /// Why nothing is next.
     pub next_reason: Option<String>,
-    pub file_bytes: u64,
+    /// The working task data's stored size (served as a number of bytes).
+    pub file_bytes: atm_common::ByteCount,
     /// The three largest.
     pub largest_tasks: Vec<TaskSize>,
     pub archived: usize,
-    pub archive_bytes: u64,
+    /// The archive's stored size.
+    pub archive_bytes: atm_common::ByteCount,
     /// Open tasks left in closed sprints (T-330), whatever the scope.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open_in_closed_sprints: Vec<StrandedTask>,

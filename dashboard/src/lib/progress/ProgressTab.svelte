@@ -16,7 +16,7 @@
   // Progress is history: archived tasks count too, so the tab loads the archive once shown (D-5.2). It stays mounted
   // while hidden, so only when it is the selected tab.
   $effect(() => {
-    if (dashboard.tab === 'progress' && dashboard.archivedCount > 0) dashboard.wantArchive();
+    if (dashboard.tab === 'progress' && dashboard.archivedCount > 0) dashboard.loader.wantArchive();
   });
   const tasks = $derived(dashboard.historyFiltered);
 
@@ -27,15 +27,15 @@
   // Nor the Sprint filter, which scopes the board views: this tab shows every sprint and focuses one itself (T-323)
   const applies = (g: (typeof FILTER_GROUPS)[number]) => g !== 'sprint' && g !== 'status' && g !== 'stage';
   const filtered = $derived(
-    dashboard.query.trim() !== '' || FILTER_GROUPS.some((g) => applies(g) && dashboard.filters[g].size > 0),
+    dashboard.view.query.trim() !== '' || FILTER_GROUPS.some((g) => applies(g) && dashboard.view.filters[g].size > 0),
   );
-  const ignored = $derived((['status', 'stage'] as const).filter((g) => dashboard.filters[g].size > 0));
+  const ignored = $derived((['status', 'stage'] as const).filter((g) => dashboard.view.filters[g].size > 0));
   const applied = $derived(
     [
-      ...FILTER_GROUPS.filter((g) => applies(g) && dashboard.filters[g].size > 0).map(
-        (g) => `${g === 'agent' ? 'started by' : g} ${[...dashboard.filters[g]].join(', ')}`,
+      ...FILTER_GROUPS.filter((g) => applies(g) && dashboard.view.filters[g].size > 0).map(
+        (g) => `${g === 'agent' ? 'started by' : g} ${[...dashboard.view.filters[g]].join(', ')}`,
       ),
-      ...(dashboard.query.trim() ? [`“${dashboard.query.trim()}”`] : []),
+      ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
   const model = $derived(dashboard.sprints);
@@ -48,14 +48,14 @@
   // The focused sprint is part of the project's saved view (dashboard state)
   // By default the active sprint, whichever it is (ACTIVE, T-323); all sprints while none is active
   const selected = $derived(
-    dashboard.progressSprint === ACTIVE
+    dashboard.view.progressSprint === ACTIVE
       ? (model.sprints.find((s) => s.state === 'active')?.id ?? null)
-      : dashboard.progressSprint,
+      : dashboard.view.progressSprint,
   );
   const focus = $derived(selected !== null && forecast.sprints.some((s) => s.key === selected) ? selected : undefined);
   const label = (key: string) => (key === BACKLOG ? 'the backlog' : key);
   // The time range (saved with the view): the focused sprint's, or the one the loop works on, by default (T-240)
-  const range = $derived(dashboard.progressRange);
+  const range = $derived(dashboard.view.progressRange);
   const from = $derived(rangeStart(range, dashboard.history, whole, now, focus, model));
   const current = $derived(rangeSprint(whole, focus));
   const RANGE_LABELS = $derived({
@@ -103,7 +103,7 @@
       (filtered ? ' · matching tasks' : ''),
   );
 
-  const toggle = (key: string) => (dashboard.progressSprint = focus === key ? null : key);
+  const toggle = (key: string) => (dashboard.view.progressSprint = focus === key ? null : key);
 </script>
 
 <div class="progress-view" id="progress">
@@ -121,7 +121,7 @@
           the split by status.</span
         >
       {/if}
-      <button class="link-button" id="progress-clear-filters" onclick={() => dashboard.clearFilters()}
+      <button class="link-button" id="progress-clear-filters" onclick={() => dashboard.view.clearFilters()}
         >Clear filters</button
       >
     </div>
@@ -156,7 +156,7 @@
         </InfoTip>
       </h3>
       {#if focus !== undefined}
-        <button class="burndown-all" onclick={() => (dashboard.progressSprint = null)}>Show all sprints</button>
+        <button class="burndown-all" onclick={() => (dashboard.view.progressSprint = null)}>Show all sprints</button>
       {/if}
       <span class="activity-range burndown-range" id="burndown-range" role="group" aria-label="Time range">
         {#each BURNDOWN_RANGES as option (option)}
@@ -164,7 +164,7 @@
             class:active={range === option}
             aria-pressed={range === option}
             data-range={option}
-            onclick={() => (dashboard.progressRange = option)}>{RANGE_LABELS[option]}</button
+            onclick={() => (dashboard.view.progressRange = option)}>{RANGE_LABELS[option]}</button
           >
         {/each}
       </span>
@@ -187,3 +187,54 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css */
+  .progress-view {
+    padding: 0 var(--space-2);
+  }
+  /* Which tasks the tab shows when the search or filters pick a slice (T-239) */
+  .progress-filter-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-6);
+    margin-bottom: var(--space-6);
+    padding: var(--space-4) var(--space-6);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: var(--text-md);
+    color: var(--text-muted);
+  }
+  .progress-filter-banner strong {
+    color: var(--text);
+  }
+  .progress-filter-banner .link-button {
+    margin-left: auto;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .progress-filter-banner .link-button:hover {
+    text-decoration: underline;
+  }
+  .burndown-all {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: var(--text-sm);
+    color: var(--accent);
+    cursor: pointer;
+  }
+  /* Where the time went, for the burndown's range (T-242) */
+  .progress-time-use {
+    margin-top: var(--space-9);
+    max-width: 640px;
+  }
+</style>

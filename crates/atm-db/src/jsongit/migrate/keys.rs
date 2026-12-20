@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use atm_common::ids::{KEYS_FORMAT, valid_project_key};
+use atm_common::ids::{KEYS_FORMAT, suggested_key, valid_project_key};
 use atm_common::sha256::sha256;
 use serde_json::{Map, Value, json};
 
@@ -46,34 +46,6 @@ fn split(id: &str) -> Option<(&str, u64)> {
     let (prefix, number) = id.split_at(id.trim_end_matches(|c: char| c.is_ascii_digit()).len());
     // No digits parse as no number
     Some((prefix, number.parse().ok()?))
-}
-
-/// The project's key: the initials of its name when they make 3 to 6 letters and digits (Agentic Task Manager:
-/// `ATM`), else the old prefix when it is one, else the name's first letters and digits, else `TASK`.
-#[must_use]
-pub fn suggested_key(name: &str, old_prefix: Option<&str>) -> String {
-    let initials: String = name
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter_map(|w| w.chars().next())
-        .collect::<String>()
-        .to_ascii_uppercase();
-    if valid_project_key(&initials) {
-        return initials;
-    }
-    if let Some(prefix) = old_prefix.filter(|p| valid_project_key(p)) {
-        return prefix.to_ascii_uppercase();
-    }
-    let letters: String = name
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .take(6)
-        .collect::<String>()
-        .to_ascii_uppercase();
-    if valid_project_key(&letters) {
-        letters
-    } else {
-        "TASK".into()
-    }
 }
 
 fn tasks_of(document: &mut Value) -> Vec<&mut Map<String, Value>> {

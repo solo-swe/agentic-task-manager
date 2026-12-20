@@ -1,0 +1,57 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "ef7dfd229ebeffe8b176c55414b54b70e05b4736",
+    "head": "3de9ec99d5cbef608d684e8d85fc3b8c4731f7dc"
+  },
+  "files": [
+    {
+      "path": "dashboard/tests/checks/skills.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/commands.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/rules.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "skills/atm-do-task/SKILL.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "skills/atm-loop-tasks/SKILL.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "skills/atm-push/SKILL.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "skills/atm-resume/SKILL.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "skills/claude-code.json",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-20T08:56:33Z"
+}

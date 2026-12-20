@@ -30,7 +30,9 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
             .map(|t| atm_common::TaskHandle::parse(t).unwrap())
             .collect(),
         author: None,
+        worker: None,
         reviewers: Vec::new(),
+        baseline: None,
         created: atm_common::Instant::EPOCH,
         updated: atm_common::Instant::EPOCH,
     }

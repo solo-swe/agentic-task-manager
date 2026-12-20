@@ -1,0 +1,386 @@
+diff --git a/dashboard/src/lib/reviews/LayoutMenu.svelte b/dashboard/src/lib/reviews/LayoutMenu.svelte
+index 0e598fd0..56fa7a96 100644
+--- a/dashboard/src/lib/reviews/LayoutMenu.svelte
++++ b/dashboard/src/lib/reviews/LayoutMenu.svelte
+@@ -4,19 +4,35 @@
+   import { isDiffMode, type DiffMode } from './diff';
+   import './review-buttons.css';
+ 
+-  // The toolbar's Layout combo (ATM-1138): how the diffs are laid out, Split, Unified or Final, and, where the page has
+-  // them, Annotations on the line under the pointer (ATM-1133). Its button says the layout it has; the page keeps both.
++  // The toolbar's Layout combo (ATM-1138): how the diffs are laid out, Split, Unified or Final; their long lines
++  // wrapped; where the range has other tasks' lines, which lines are colored, this review's or all (ATM-1129); and,
++  // where the page has them, Annotations on the line under the pointer (ATM-1133). Its button says the layout it has;
++  // the page keeps them all.
+   let {
+     mode = $bindable(),
++    wrap = $bindable(),
++    color = $bindable(),
+     annotating = $bindable(),
++    colorable,
+     annotatable,
+   }: {
+     mode: DiffMode;
++    wrap: boolean;
++    /** This review's lines colored, the range's others gray; else all colored */
++    color: boolean;
+     annotating: boolean;
++    /** Whether the range has other tasks' lines to color apart: only then is the choice offered */
++    colorable: boolean;
+     /** Whether the page can say what is behind a line: only then is Annotations offered */
+     annotatable: boolean;
+   } = $props();
+ 
++  /** The two colorings (ATM-1129), as the radio group names them */
++  const COLORINGS = [
++    { value: 'review', name: 'Color this review’s lines', note: 'Other tasks’ changes in the range in gray' },
++    { value: 'all', name: 'Color all lines', note: 'Every change in the range colored' },
++  ] as const;
++
+   const LAYOUTS: readonly { mode: DiffMode; name: string; note: string }[] = [
+     { mode: 'split', name: 'Split', note: 'Before and after, side by side' },
+     { mode: 'unified', name: 'Unified', note: 'Before and after, one under the other' },
+@@ -29,6 +45,19 @@
+   }
+ </script>
+ 
++{#snippet option(id: string, name: string, note: string, checked: boolean, onchange: () => void)}
++  <DropdownMenu.CheckboxItem {checked} closeOnSelect={false} onCheckedChange={onchange}>
++    {#snippet child({ props, checked: on })}
++      <div {...props} class="review-menu-item" {id}>
++        <span class="review-menu-check"
++          >{#if on}<Icon name="check" size={13} />{/if}</span
++        >
++        <span class="review-menu-text"><span>{name}</span><span class="review-menu-note">{note}</span></span>
++      </div>
++    {/snippet}
++  </DropdownMenu.CheckboxItem>
++{/snippet}
++
+ <DropdownMenu.Root>
+   <DropdownMenu.Trigger>
+     {#snippet child({ props })}
+@@ -36,8 +65,8 @@
+         {...props}
+         class="layout-trigger"
+         id="review-layout"
+-        aria-label="Layout: {shown}; choose another{annotatable ? ', or Annotations' : ''}"
+-        title={annotatable ? 'How the diffs are laid out, and Annotations' : 'How the diffs are laid out'}
++        aria-label="Layout: {shown}; choose another, or how lines are drawn"
++        title="How the diffs are laid out, and how their lines are drawn"
+         ><span class="layout-name">Layout:</span> {shown}<Icon name="chevron-down" size={13} /></button
+       >
+     {/snippet}
+@@ -63,26 +92,44 @@
+                 </DropdownMenu.RadioItem>
+               {/each}
+             </DropdownMenu.RadioGroup>
++            <DropdownMenu.Separator class="layout-separator" />
++            {@render option('review-wrap', 'Wrap long lines', 'In Split too, its two sides kept level', wrap, () => {
++              wrap = !wrap;
++            })}
+             {#if annotatable}
++              {@render option(
++                'review-annotate',
++                'Annotations',
++                'The tasks, reviews and comments behind the line under the pointer',
++                annotating,
++                () => {
++                  annotating = !annotating;
++                },
++              )}
++            {/if}
++            {#if colorable}
+               <DropdownMenu.Separator class="layout-separator" />
+-              <DropdownMenu.CheckboxItem
+-                checked={annotating}
+-                closeOnSelect={false}
+-                onCheckedChange={() => (annotating = !annotating)}
++              <DropdownMenu.RadioGroup
++                value={color ? 'review' : 'all'}
++                onValueChange={(value) => (color = value === 'review')}
++                aria-label="Colors"
++                id="review-color"
+               >
+-                {#snippet child({ props: itemProps, checked })}
+-                  <div {...itemProps} class="review-menu-item" id="review-annotate">
+-                    <span class="review-menu-check"
+-                      >{#if checked}<Icon name="check" size={13} />{/if}</span
+-                    >
+-                    <span class="review-menu-text"
+-                      ><span>Annotations</span><span class="review-menu-note"
+-                        >The tasks, reviews and comments behind the line under the pointer</span
+-                      ></span
+-                    >
+-                  </div>
+-                {/snippet}
+-              </DropdownMenu.CheckboxItem>
++                {#each COLORINGS as coloring (coloring.value)}
++                  <DropdownMenu.RadioItem value={coloring.value} closeOnSelect={false}>
++                    {#snippet child({ props: itemProps, checked })}
++                      <div {...itemProps} class="review-menu-item" data-coloring={coloring.value}>
++                        <span class="review-menu-check"
++                          >{#if checked}<Icon name="check" size={13} />{/if}</span
++                        >
++                        <span class="review-menu-text"
++                          ><span>{coloring.name}</span><span class="review-menu-note">{coloring.note}</span></span
++                        >
++                      </div>
++                    {/snippet}
++                  </DropdownMenu.RadioItem>
++                {/each}
++              </DropdownMenu.RadioGroup>
+             {/if}
+           </div>
+         </div>
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 3ba193c1..3f85d5f9 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -932,29 +932,9 @@
+           >
+         </div>
+         <span class="review-tool-divider" aria-hidden="true"></span>
+-        <!-- Split, Unified or Final (ATM-731: the file after the change, nothing marked), in one combo (ATM-1138) -->
+-        <LayoutMenu bind:mode bind:annotating annotatable={!!annotations} />
+-        <div class="review-segmented" role="group" aria-label="Lines">
+-          <span class="review-wrap-hint">
+-            <button
+-              id="review-wrap"
+-              aria-pressed={wrap}
+-              aria-label="Wrap"
+-              title="Wrap long lines"
+-              onclick={() => (wrap = !wrap)}><Icon name="wrap-text" size={15} /></button
+-            >
+-          </span>
+-          {#if owned}
+-            <!-- This review's lines and the range's others colored apart (ATM-1129), off by default -->
+-            <button
+-              id="review-color"
+-              aria-pressed={color}
+-              aria-label="Color this review's lines"
+-              title="Color this review's lines: other tasks' changes in gray"
+-              onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
+-            >
+-          {/if}
+-        </div>
++        <!-- Split, Unified or Final (ATM-731: the file after the change, nothing marked), Wrap, Annotations and which
++             lines are colored (ATM-1129, all by default), in one combo (ATM-1138) -->
++        <LayoutMenu bind:mode bind:wrap bind:color bind:annotating colorable={owned} annotatable={!!annotations} />
+         {#if hasMarkdown}
+           <div class="review-segmented" role="group" aria-label="View">
+             <button
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 395c7507..c16ce670 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -219,6 +219,18 @@ async function pickLayout(page: Page, name: 'Split' | 'Unified' | 'Final') {
+   await inLayoutMenu(page, (menu) => menu.locator(`[data-layout="${name.toLowerCase()}"]`).click());
+   await expect(page.locator('#review-layout')).toContainText(name);
+ }
++/** Wrap long lines set on or off in the Layout combo, whichever it was */
++async function setWrap(page: Page, on: boolean) {
++  await inLayoutMenu(page, async (menu) => {
++    const item = menu.locator('#review-wrap');
++    if ((await item.getAttribute('aria-checked')) !== String(on)) await item.click();
++    await expect(item).toHaveAttribute('aria-checked', String(on));
++  });
++}
++/** Whether Wrap long lines is on, read in the Layout combo */
++async function expectWrap(page: Page, on: boolean) {
++  await inLayoutMenu(page, (menu) => expect(menu.locator('#review-wrap')).toHaveAttribute('aria-checked', String(on)));
++}
+ /** CR-2's page, its first file's lines drawn */
+ async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
+   await openReviews(page, tasksServer, `CR-2${rest}`);
+@@ -946,11 +958,9 @@ test.describe('a review’s page', () => {
+         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch, 'added', null)] } }),
+       );
+       await page.goto(reviewPath(tasksServer, '/CR-2'));
+-      const wrap = page.getByRole('button', { name: 'Wrap' });
+       // Unified, wrapped
+       await pickLayout(page, 'Unified');
+-      await wrap.click();
+-      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
++      await setWrap(page, true);
+       const diff = diffOf(page, 'src/long.rs');
+       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
+       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
+@@ -972,7 +982,7 @@ test.describe('a review’s page', () => {
+       expect(sideways).toBe(false);
+       // Kept for the next page
+       await page.reload();
+-      await expect(page.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
++      await expectWrap(page, true);
+     },
+   );
+ 
+@@ -1000,10 +1010,7 @@ test.describe('a review’s page', () => {
+       );
+       await page.goto(reviewPath(tasksServer, '/CR-2'));
+       await pickLayout(page, 'Split');
+-      const wrap = page.getByRole('button', { name: 'Wrap' });
+-      await expect(wrap).toBeEnabled();
+-      await wrap.click();
+-      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
++      await setWrap(page, true);
+       const diff = diffOf(page, 'src/long.rs');
+       await expect(diff.locator('.diff-old .diff-code.wrap [data-compmd="ready"]').first()).toBeAttached();
+       await expect(diff.locator('.diff-new .diff-code.wrap [data-compmd="ready"]').first()).toBeAttached();
+@@ -1070,7 +1077,7 @@ test.describe('a review’s page', () => {
+       };
+       await tiled();
+       // Unwrapped again: one line height each, the two sides level as before
+-      await wrap.click();
++      await setWrap(page, false);
+       await expect
+         .poll(async () => {
+           const t = await sides();
+@@ -1158,8 +1165,7 @@ test.describe('a review’s page', () => {
+       await level('split');
+       await pickLayout(page, 'Unified');
+       const plain = await level('unified');
+-      const wrap = page.getByRole('button', { name: 'Wrap' });
+-      await wrap.click();
++      await setWrap(page, true);
+       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
+       await expect.poll(async () => (await offsets()).length).toBe(plain.length);
+       const wrapped = await level('unified, wrapped'); // Wrap moves no number against its text (it was 4 px: 1.5 above it, then 2.5 below)
+@@ -1521,8 +1527,7 @@ test.describe('a review’s page', () => {
+         );
+         await page.goto(reviewPath(tasksServer, '/CR-2'));
+         await pickLayout(page, 'Unified');
+-        const wrap = page.getByRole('button', { name: 'Wrap' });
+-        if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
++        await setWrap(page, wrapped);
+         const diff = diffOf(page, 'docs/a.md');
+         await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
+         // Hakan: no line drawn between two lines. Its 40 added lines are tinted by one box, from the first line's top to
+@@ -2030,15 +2035,21 @@ test.describe('a review’s page', () => {
+     // Off by default; on, a.rs's line 31, another task's, is gray, its line 3 the review's; README.md, whose lines
+     // atm didn't attribute, has none apart
+     const a = diffOf(page, 'src/a.rs');
+-    const color = page.locator('#review-color');
+-    await expect(color).toHaveAttribute('aria-pressed', 'false');
++    // In the Layout combo (ATM-1138): this review's lines colored, or all
++    const color = (coloring: 'review' | 'all') =>
++      inLayoutMenu(page, async (menu) => {
++        const other = menu.locator(`[data-coloring="${coloring === 'review' ? 'all' : 'review'}"]`);
++        await expect(other).toHaveAttribute('aria-checked', 'true');
++        await menu.locator(`[data-coloring="${coloring}"]`).click();
++        await expect(menu.locator(`[data-coloring="${coloring}"]`)).toHaveAttribute('aria-checked', 'true');
++      });
+     await expect(page.locator('.diff-line.other')).toHaveCount(0);
+-    await color.click();
++    await color('review');
+     await expect(a.locator('.diff-line.other')).toHaveCount(1);
+     await expect(a.locator('.diff-line.other .diff-number')).toHaveText('31');
+     await expect(a.locator('.diff-tint.other')).toHaveCount(1);
+     await expect(diffOf(page, 'README.md').locator('.diff-line.other')).toHaveCount(0);
+-    await color.click();
++    await color('all');
+     await expect(page.locator('.diff-line.other')).toHaveCount(0);
+   });
+ 
+@@ -2893,9 +2904,8 @@ test.describe('the diff viewer on a review’s page', () => {
+           for (let i = 1; i < rows.length; i++) off = Math.max(off, Math.abs(rows[i].top - rows[i - 1].bottom));
+           return { off, tints: d.querySelectorAll('.diff-tint').length, tall: rows[2]?.height ?? 0 };
+         });
+-      const wrap = page.getByRole('button', { name: 'Wrap' });
+       for (const wrapped of [true, false]) {
+-        if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
++        await setWrap(page, wrapped);
+         // Wrapped: once the rows are placed from the text (a paragraph's line is then more than one line tall)
+         await expect
+           .poll(async () => {
+@@ -4906,7 +4916,7 @@ test.describe('performance', { tag: '@timed' }, () => {
+     await drawn();
+     const split = await sweep('old');
+     await pickLayout(page, 'Unified');
+-    await page.getByRole('button', { name: 'Wrap' }).click();
++    await setWrap(page, true);
+     await expect(diffOf(page, path).locator('.diff-code.wrap').first()).toBeVisible();
+     await drawn();
+     const wrapped = await sweep('unified');
+diff --git a/dashboard/tests/unit/LayoutMenu.component.test.ts b/dashboard/tests/unit/LayoutMenu.component.test.ts
+index 52cfcaa1..7b4db468 100644
+--- a/dashboard/tests/unit/LayoutMenu.component.test.ts
++++ b/dashboard/tests/unit/LayoutMenu.component.test.ts
+@@ -8,9 +8,9 @@ import { reactive } from './runes.svelte';
+ // The toolbar's Layout combo (lib/reviews/LayoutMenu.svelte, ATM-1138): its button names the layout; the menu picks
+ // one, and turns Annotations on and off where the page has them
+ 
+-function show(annotatable: boolean, mode: DiffMode = 'split') {
++function show(annotatable: boolean, mode: DiffMode = 'split', colorable = true) {
+   // State, as the page's bound values are: what the menu writes is read back
+-  const props = reactive({ mode, annotating: false, annotatable });
++  const props = reactive({ mode, wrap: false, color: false, annotating: false, colorable, annotatable });
+   const result = render(LayoutMenu, { props });
+   return { ...result, props };
+ }
+@@ -55,4 +55,28 @@ describe('LayoutMenu', () => {
+     expect(document.querySelector('#review-layout-menu [data-layout]')).not.toBeNull();
+     expect(document.getElementById('review-annotate')).toBeNull();
+   });
++
++  it('Wrap long lines turns on and off; which lines are colored is a choice of two, offered only with others’ lines', async () => {
++    const { props, unmount } = show(true);
++    await open();
++    const wrap = () => document.getElementById('review-wrap') as HTMLElement;
++    const coloring = (value: string) =>
++      document.querySelector(`#review-layout-menu [data-coloring="${value}"]`) as HTMLElement;
++    expect(wrap()).toHaveAttribute('aria-checked', 'false');
++    await fireEvent.click(wrap());
++    flushSync();
++    expect(props.wrap).toBe(true);
++    expect([coloring('review'), coloring('all')].map((c) => c.getAttribute('aria-checked'))).toEqual(['false', 'true']);
++    await fireEvent.click(coloring('review'));
++    flushSync();
++    expect(props.color).toBe(true);
++    await fireEvent.click(coloring('all'));
++    flushSync();
++    expect(props.color).toBe(false);
++    unmount();
++    show(true, 'split', false);
++    await open();
++    expect(wrap()).not.toBeNull();
++    expect(document.querySelector('#review-layout-menu [data-coloring]')).toBeNull();
++  });
+ });
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index a6d74c0f..168cb17d 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -755,23 +755,24 @@ describe('ReviewPage: Diffs', () => {
+     localStorage.removeItem('atm-review-layout');
+     const { container, unmount } = await diffs(data({}, { files: [file('src/a.rs')] }));
+     await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
+-    const wrap = () => screen.getByRole('button', { name: 'Wrap' });
++    const wrap = async () => {
++      await layout();
++      return document.getElementById('review-wrap') as HTMLElement;
++    };
+     await pickLayout('Unified');
+-    expect(wrap()).toBeEnabled();
+-    expect(wrap()).toHaveAttribute('aria-pressed', 'false');
+-    await fireEvent.click(wrap());
+-    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
++    expect(await wrap()).toHaveAttribute('aria-checked', 'false');
++    await fireEvent.click(await wrap());
++    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+     await vi.waitFor(() => expect(container.querySelector('.diff-code.wrap')).not.toBeNull());
+     // Split: still wrapped, both sides
+     await pickLayout('Split');
+-    expect(wrap()).toBeEnabled();
+-    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
++    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+     await vi.waitFor(() => expect(container.querySelectorAll('.diff-old .diff-code.wrap').length).toBeGreaterThan(0));
+     expect(container.querySelectorAll('.diff-new .diff-code.wrap').length).toBeGreaterThan(0);
+     await pickLayout('Unified');
+     unmount();
+     await diffs(data({}, { files: [file('src/a.rs')] }));
+-    expect(screen.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
++    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
+     expect(screen.getByRole('button', { name: /^Layout: Unified/ })).toBeInTheDocument();
+   });
+ 

@@ -523,7 +523,7 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() 
     );
     // A config file of the user's that can't be read is said too; a current README isn't
     std::fs::write(&users, "nonsense\n").unwrap();
-    atm_db::jsongit::readme::ensure_readme(&dir.path().join(atm_common::TASK_DIR)).unwrap();
+    atm_db::readme::ensure_readme(&dir.path().join(atm_common::TASK_DIR)).unwrap();
     let warnings = check_project(&project, false).unwrap().warnings;
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(

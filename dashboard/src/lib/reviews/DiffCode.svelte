@@ -13,7 +13,9 @@
   import { FRONTMATTER_LINES, type DrawnLine } from '../compmd';
   import CompMd from '../documents/CompMd.svelte';
   import LinePlus from '../ui/LinePlus.svelte';
+  import { type FileAnnotator, type LineItems, hasItems, lineItems } from './annotations';
   import { fenced } from './diff';
+  import LineMarks from './LineMarks.svelte';
 
   // A run of a file's lines in the diff viewer (docs/code-review-design.md §3.7, ATM-573): one fenced block of the
   // file's language, rendered by CompMD as the document viewer renders a source file, with the viewer's own gutter
@@ -29,12 +31,16 @@
     changes = [],
     picked = null,
     marked = null,
+    others,
     wrap = false,
     heights = null,
     onwrapped,
     onpick,
     onover,
+    annotate,
   }: {
+    /** Annotations on (ATM-1133): a line under the pointer, its number on the new side, shows what is behind it */
+    annotate?: FileAnnotator;
     /** Long lines wrap at the column's width (ATM-588): each line's row as tall as CompMD drew it, its number on its
      * first visual line */
     wrap?: boolean;
@@ -45,6 +51,9 @@
     onwrapped?: (natural: number[]) => void;
     /** The lines of the chain selected, by their index in `lines`: marked */
     marked?: [number, number] | null;
+    /** The changed lines another task wrote, by their index in `lines` (ATM-1129): tinted gray, apart from the
+     * review's */
+    others?: ReadonlySet<number>;
     lines: CodeLine[];
     language: string | null;
     /** Each line's key in the viewer (its block and row), so the viewer's n / p can find it */
@@ -75,6 +84,30 @@
   let layout = $state<{ top: number; lineHeight: number } | null>(null);
   /** The line under the pointer: its + shows */
   let hover = $state<number | null>(null);
+
+  /** What is behind a line (ATM-1133), by its index: shown while the pointer is on it, or its list is open */
+  let behind = $state.raw<{ index: number; items: LineItems } | null>(null);
+  let listing = $state(false);
+  /** How long the pointer rests on a line before what is behind it is asked for: passing over lines asks nothing */
+  const ANNOTATE_AFTER_MS = 200;
+  $effect(() => {
+    const [i, annotator] = [hover, annotate];
+    if (i === null || !annotator) return;
+    const number = lines[i]?.new;
+    if (number === null || number === undefined || behind?.index === i) return;
+    const timer = setTimeout(async () => {
+      const annotations = await annotator.load(number);
+      if (hover !== i) return;
+      const items = annotations ? lineItems(annotations, number) : null;
+      behind = items && hasItems(items) ? { index: i, items } : null;
+    }, ANNOTATE_AFTER_MS);
+    return () => clearTimeout(timer);
+  });
+  // Annotations off: nothing kept
+  $effect(() => {
+    if (!annotate) behind = null;
+  });
+  const showsBehind = (i: number) => !!behind && behind.index === i && (hover === i || listing);
 
   /** A line's height when CompMD couldn't draw the code (the text shows as written): the gutter still numbers it */
   const FALLBACK_LINE = 20;
@@ -182,7 +215,8 @@
   });
   /** Each line's row: measured when wrapped, else the code's one line height; its edges on whole pixels, so the rows
    * tile: a line height of 20.8 px put each edge inside a pixel, which both rows half covered, and their two tints drew
-   * a line between every two lines */
+   * a line between every two lines. `shift` is what rounding moved its top by, taken back by its number, which stays
+   * level with its text: half a pixel off either way, a different way wrapped, Wrap moved it a pixel (ATM-1136) */
   const rowOf = (i: number) => {
     const row =
       wrap && wrapped?.[i]
@@ -192,7 +226,7 @@
           : null;
     if (!row) return null;
     const top = Math.round(row.top);
-    return { top, height: Math.round(row.top + row.height) - top };
+    return { top, height: Math.round(row.top + row.height) - top, shift: row.top - top };
   };
 
   /** The line at a pointer's height in the run, if there is one there */
@@ -224,17 +258,32 @@
    * ATM-690): no two tinted boxes meet, or overlap, inside a run. A run is consecutive lines, whatever their rows' edges */
   const tints = $derived.by(() => {
     if (!layout) return [];
-    const runs: { kind: string; commented: boolean; picked: boolean; top: number; bottom: number; end: number }[] = [];
+    const runs: {
+      kind: string;
+      commented: boolean;
+      picked: boolean;
+      other: boolean;
+      top: number;
+      bottom: number;
+      end: number;
+    }[] = [];
     lines.forEach((line, i) => {
       const row = rowOf(i);
       if (!row) return;
-      const [kind, commented, picked] = [line.kind, isMarked(i), isPicked(i)];
+      const [kind, commented, picked, other] = [line.kind, isMarked(i), isPicked(i), !!others?.has(i)];
       if (kind === 'context' && !commented && !picked) return;
       const last = runs.at(-1);
-      if (last && last.end === i - 1 && last.kind === kind && last.commented === commented && last.picked === picked) {
+      if (
+        last &&
+        last.end === i - 1 &&
+        last.kind === kind &&
+        last.commented === commented &&
+        last.picked === picked &&
+        last.other === other
+      ) {
         last.bottom = Math.max(last.bottom, row.top + row.height);
         last.end = i;
-      } else runs.push({ kind, commented, picked, top: row.top, bottom: row.top + row.height, end: i });
+      } else runs.push({ kind, commented, picked, other, top: row.top, bottom: row.top + row.height, end: i });
     });
     return runs;
   });
@@ -249,6 +298,7 @@
   class:wrap
   class:both={numbers === 'both'}
   class:pickable={!!onpick}
+  class:annotating={!!annotate}
   bind:this={el}
   data-lines={lines.length}
   onmousemove={move}
@@ -260,6 +310,7 @@
         class="diff-tint diff-{tint.kind}"
         class:commented={tint.commented}
         class:picked={tint.picked}
+        class:other={tint.other}
         style:top="{tint.top}px"
         style:height="{tint.bottom - tint.top}px"
       ></div>
@@ -270,11 +321,13 @@
         class="diff-line diff-{line.kind}"
         class:picked={isPicked(i)}
         class:commented={isMarked(i)}
+        class:other={others?.has(i)}
         data-row={keys[i]}
         data-change={starts.has(i) ? '' : undefined}
         style:top="{row.top}px"
         style:height="{row.height}px"
         style:--line-height="{layout.lineHeight}px"
+        style:--number-shift="{row.shift}px"
       >
         {#if line.kind !== 'pad'}
           <button
@@ -284,11 +337,21 @@
             onmousedown={(e) => press(e, i)}
             >{#each label(line) as n, k (k)}<span>{n}</span>{/each}</button
           >
+          {#if behind && showsBehind(i)}
+            <LineMarks
+              items={behind.items}
+              line={line.new ?? 0}
+              left="calc(var(--gutter) + var(--space-1))"
+              top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}
+              onopen={(target) => annotate?.open(target)}
+              onlist={(open) => (listing = open)}
+            />
+          {/if}
           {#if onpick && (hover === i || isPicked(i))}
             <LinePlus
               line={line.new ?? line.old ?? ''}
               held={isPicked(i)}
-              left="calc(var(--gutter) + var(--space-1))"
+              left="calc(var(--gutter) + var(--marks) + var(--space-1))"
               top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}
               onpress={(e) => press(e, i)}
             />
@@ -311,10 +374,15 @@
 
 <style>
   .diff-code {
-    --gutter: var(--space-10);
+    /* The diffs' zoom (ATM-978): the code's text size, and its gutter with it, so the numbers keep their room. The rows
+       follow, as they are measured from the text drawn */
+    --zoom: var(--diff-zoom, 1);
+    --gutter: calc(var(--space-10) * var(--zoom));
     --plus: var(--space-8);
+    /* The room for what is behind a line (ATM-1133): its three buttons, left of the +, with Annotations on */
+    --marks: 0px;
     position: relative;
-    padding-left: calc(var(--gutter) + var(--plus));
+    padding-left: calc(var(--gutter) + var(--marks) + var(--plus));
     /* Nothing of a run is drawn past it (ATM-590): a scroll bar the system lays over the content (macOS's), or a row
        of its gutter, stays inside the run, off the fold row after it */
     overflow: clip;
@@ -324,7 +392,14 @@
     overflow-anchor: none;
   }
   .diff-code.both {
-    --gutter: calc(var(--space-10) * 2);
+    --gutter: calc(var(--space-10) * 2 * var(--zoom));
+  }
+  .diff-code.annotating {
+    --marks: calc(var(--space-10) * 3);
+  }
+  .diff-code :global(.compmd-page code),
+  .diff-code :global(.compmd-plain) {
+    font-size: calc(var(--text-sm) * var(--zoom));
   }
   .diff-code :global(.compmd-page pre) {
     margin: 0;
@@ -389,6 +464,10 @@
   .diff-tint.diff-changed {
     background-color: color-mix(in srgb, var(--yellow) 14%, transparent);
   }
+  /* Another task's change, colored apart from the review's (ATM-1129): gray, whatever its kind */
+  .diff-tint.other {
+    background-color: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  }
   .diff-tint.diff-pad {
     background-image: repeating-linear-gradient(
       135deg,
@@ -421,7 +500,7 @@
     color: var(--text-muted);
     font: inherit;
     font-family: 'SF Mono', Menlo, Consolas, monospace;
-    font-size: var(--text-xs);
+    font-size: calc(var(--text-xs) * var(--zoom));
     user-select: none;
     /* Its text centered in one line of the code, as the code's text is in its line (ATM-652): level with it, and on a
        wrapped line's first visual line, so Wrap moves no number */
@@ -434,6 +513,8 @@
   .diff-number span {
     min-width: var(--space-9);
     text-align: right;
+    /* Where its line's text is, less a whole-pixel row edge's rounding (rowOf) */
+    translate: 0 var(--number-shift, 0px);
   }
   .diff-number:hover,
   .picked .diff-number {

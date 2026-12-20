@@ -1,0 +1,186 @@
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index aebf3f50..e9b3f513 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -510,6 +510,17 @@
+             >{card.title}{#if card.status}<span class="visually-hidden">, {card.status.label}</span>{/if}</span
+           >
+         {/if}
++        <!-- Pin or unpin it (ATM-1152), as its menu's Pin and Unpin do. Shown on hover, as the snowflake -->
++        <button
++          class="app-sidebar-tab-pin"
++          aria-label={tab.pinned ? `Unpin ${shown.title}` : `Pin ${shown.title}`}
++          title={tab.pinned ? 'Unpin' : 'Pin'}
++          tabindex="-1"
++          onclick={(e) => {
++            e.stopPropagation();
++            tabs.place(tab.id, !tab.pinned);
++          }}><Icon name={tab.pinned ? 'pin-off' : 'pin'} size={13} /></button
++        >
+         <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+         <button
+           class="app-sidebar-tab-freeze"
+@@ -836,7 +847,7 @@
+     grid-column: 1;
+     grid-row: 1;
+   }
+-  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-close) {
++  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-pin, .app-sidebar-tab-close) {
+     grid-column: 2;
+     grid-row: 1;
+     overflow: hidden;
+@@ -1032,8 +1043,8 @@
+   .app-sidebar-tab {
+     cursor: default;
+     user-select: none;
+-    /* The icon, the name, the badge, the snowflake (ATM-890), × */
+-    grid-template-columns: auto 1fr auto auto auto;
++    /* The icon, the name, the badge, the pin (ATM-1152), the snowflake (ATM-890), × */
++    grid-template-columns: auto 1fr auto auto auto auto;
+   }
+   /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
+   .app-sidebar-tab-select {
+@@ -1048,11 +1059,13 @@
+     outline: 2px solid var(--accent);
+     outline-offset: -2px;
+   }
+-  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze) {
++  .app-sidebar-tab
++    > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin) {
+     pointer-events: none;
+   }
+   .app-sidebar-tab-close,
+-  .app-sidebar-tab-freeze {
++  .app-sidebar-tab-freeze,
++  .app-sidebar-tab-pin {
+     position: relative;
+   }
+   .app-sidebar-tab:hover {
+@@ -1150,22 +1163,26 @@
+   }
+   /* × on hover (and on the row shown, which is where the keyboard is) */
+   .app-sidebar-tab-close,
+-  .app-sidebar-tab-freeze {
++  .app-sidebar-tab-freeze,
++  .app-sidebar-tab-pin {
+     align-items: center;
+     background: none;
+     border: none;
+     border-radius: var(--radius-sm);
+     color: var(--text-muted);
+     display: inline-flex;
+-    grid-column: 5;
++    grid-column: 6;
+     padding: var(--space-1);
+     visibility: hidden;
+   }
+-  .app-sidebar-tab-freeze {
++  .app-sidebar-tab-pin {
+     grid-column: 4;
+   }
+-  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+-  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
++  .app-sidebar-tab-freeze {
++    grid-column: 5;
++  }
++  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin),
++  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin),
+   .app-sidebar-tab-freeze.on {
+     visibility: visible;
+   }
+@@ -1173,7 +1190,8 @@
+     color: var(--accent);
+   }
+   .app-sidebar-tab-close:hover,
+-  .app-sidebar-tab-freeze:hover {
++  .app-sidebar-tab-freeze:hover,
++  .app-sidebar-tab-pin:hover {
+     background: var(--surface2);
+     color: var(--text);
+   }
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index 0b6738b7..b8cba730 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -54,6 +54,8 @@
+     Paperclip,
+     Pause,
+     Pencil,
++    Pin,
++    PinOff,
+     Play,
+     Plus,
+     Printer,
+@@ -132,6 +134,8 @@
+     paperclip: Paperclip,
+     pause: Pause,
+     pencil: Pencil,
++    pin: Pin,
++    'pin-off': PinOff,
+     play: Play,
+     printer: Printer,
+     plus: Plus,
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 0350bed8..df023273 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1344,6 +1344,21 @@ test.describe('the dashboard in the atm app', () => {
+       await expect(pinned).toHaveCount(0);
+       await expect(names('open')).toHaveText(['Minimal Project - Tasks', 'Standard Project - Tasks']);
+ 
++      // The pin on a row, shown on hover (ATM-1152): pins it, then unpins it; the tab shown stays
++      const pinOf = (section: 'pinned' | 'open', at: number) =>
++        page.locator(`#app-sidebar-${section} .app-sidebar-tab`).nth(at).locator('.app-sidebar-tab-pin');
++      await expect(pinOf('open', 0)).toBeHidden();
++      await open.nth(0).hover();
++      await expect(pinOf('open', 0)).toBeVisible();
++      await pinOf('open', 0).click();
++      await expect(names('pinned')).toHaveText(['Minimal Project - Tasks']);
++      await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
++      await pinned.first().hover();
++      await expect(pinOf('pinned', 0)).toHaveAttribute('aria-label', 'Unpin Minimal Project - Tasks');
++      await pinOf('pinned', 0).click();
++      await expect(pinned).toHaveCount(0);
++      await expect(names('open')).toHaveText(['Minimal Project - Tasks', 'Standard Project - Tasks']);
++
+       // × on a row closes its tab; the one shown stays
+       await open.nth(0).hover();
+       await page.locator('#app-sidebar-open .app-sidebar-tab').nth(0).locator('.app-sidebar-tab-close').click();
+diff --git a/dashboard/tests/unit/Sidebar.component.test.ts b/dashboard/tests/unit/Sidebar.component.test.ts
+index e19522ee..5cc6be6d 100644
+--- a/dashboard/tests/unit/Sidebar.component.test.ts
++++ b/dashboard/tests/unit/Sidebar.component.test.ts
+@@ -132,6 +132,22 @@ describe('the tab-focused sidebar (ATM-807)', () => {
+     expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/reviews');
+   });
+ 
++  it('a tab’s pin button pins it, and on a pinned tab unpins it, as its menu does; the tab shown stays (ATM-1152)', async () => {
++    const { container } = render(Sidebar);
++    const pin = (address: string) => row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-pin')!;
++    expect(pin('/projects/a/inbox')).toHaveAttribute('aria-label', 'Pin ALP - Inbox');
++    expect(pin('/projects/a/inbox')).toHaveAttribute('title', 'Pin');
++    await fireEvent.click(pin('/projects/a/inbox'));
++    expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
++    expect(pin('/projects/a/inbox')).toHaveAttribute('aria-label', 'Unpin ALP - Inbox');
++    expect(pin('/projects/a/inbox')).toHaveAttribute('title', 'Unpin');
++    // The click is the button's, not the tab's: the tab shown stays
++    expect(appTabs.current?.address).toBe('/projects/a/kanban');
++    await fireEvent.click(pin('/projects/a/inbox'));
++    expect(rows(container, 'pinned')).toEqual([]);
++    expect(rows(container, 'open')).toContain('ALP - Inbox');
++  });
++
+   it('pinned tabs are a section of their own, first; dragged rows move within a section and between them', async () => {
+     appTabs.place(appTabs.tabs[3].id, true);
+     const { container } = render(Sidebar);
+@@ -438,7 +454,9 @@ describe('the Projects section (ATM-904)', () => {
+     expect(rowOf(container, 'a').querySelector('.project-logo')).not.toBeNull();
+     expect(rowOf(container, '*').querySelector('.project-logo')).toBeNull();
+     // Always there: no ×, no snowflake; not among Pinned or Open
+-    expect(rowOf(container, 'a').querySelector('.app-sidebar-tab-close, .app-sidebar-tab-freeze')).toBeNull();
++    expect(
++      rowOf(container, 'a').querySelector('.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin'),
++    ).toBeNull();
+     expect(rows(container, 'open')).toEqual(['ALP - Inbox']);
+   });
+ 

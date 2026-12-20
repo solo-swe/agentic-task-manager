@@ -127,7 +127,7 @@ pub struct ReviewForYou {
     pub id: ReviewId,
     pub reference: ReviewRef,
     pub title: String,
-    pub why: &'static str,
+    pub why: atm_review::waiting::WaitReason,
 }
 
 /// A pull request recorded on the project's tasks.

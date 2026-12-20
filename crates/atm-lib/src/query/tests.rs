@@ -19,7 +19,9 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
         status: Status::Waiting,
         tasks: Vec::new(),
         author: None,
+        worker: None,
         reviewers: Vec::new(),
+        baseline: None,
         created: atm_common::Instant::EPOCH,
         updated: atm_common::Instant::EPOCH,
     };

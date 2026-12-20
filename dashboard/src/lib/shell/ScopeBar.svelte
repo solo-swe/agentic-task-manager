@@ -15,7 +15,7 @@
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
   const model = $derived(dashboard.sprints);
-  const own = $derived(scopeTasks(dashboard.history, model, dashboard.sprintSelection));
+  const own = $derived(scopeTasks(dashboard.history, model, dashboard.view.sprintSelection));
   const counts = $derived(countKinds(own));
   // One sprint: atm's figures (ATM-720), the overview card's too; other scopes count their own tasks
   const summary = $derived(scope.kind === 'sprint' ? scope.sprint : undefined);
@@ -38,14 +38,14 @@
   const options = $derived(filterOptions(dashboard.base, dashboard.vocab, model, dashboard.components));
   const narrowing = $derived(
     [
-      ...FILTER_GROUPS.filter((g) => g !== 'sprint' && dashboard.filters[g].size > 0).map(
+      ...FILTER_GROUPS.filter((g) => g !== 'sprint' && dashboard.view.filters[g].size > 0).map(
         (g) =>
           `${FILTER_LABELS[g]} ${options[g]
-            .filter((o) => dashboard.filters[g].has(o.value))
+            .filter((o) => dashboard.view.filters[g].has(o.value))
             .map((o) => o.label)
             .join(', ')}`,
       ),
-      ...(dashboard.query.trim() ? [`“${dashboard.query.trim()}”`] : []),
+      ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
   // The closed sprints holding open tasks, in the sprints' order (T-323)
@@ -67,7 +67,7 @@
       .slice(0, CLOSED_IN_MENU),
   );
   const active = $derived(model.sprints.find((s) => s.state === 'active'));
-  const selected = $derived(dashboard.sprintSelection);
+  const selected = $derived(dashboard.view.sprintSelection);
   const isChoice = (values: string[]) => values.length === selected.size && values.every((v) => selected.has(v));
   const label = $derived(
     scope.kind === 'sprint'
@@ -91,7 +91,7 @@
     ),
   );
   function choose(key: string) {
-    dashboard.setSprintScope(key === 'all' ? [] : [key]);
+    dashboard.view.setSprintScope(key === 'all' ? [] : [key]);
   }
 </script>
 
@@ -112,13 +112,13 @@
     <span class="sprint-bar" aria-hidden="true"><span style:width="{percent}%"></span></span>
     {counts.done} of {counts.total} done
   </span>
-  {#if dashboard.narrowed}
+  {#if dashboard.view.narrowed}
     <span class="scope-filtered" id="scope-filtered" title="Filtered by {narrowing}"
       >showing {dashboard.filtered.length}, filtered: <span class="scope-filters">{narrowing}</span><button
         class="chip-clear"
         aria-label="Clear the other filters and the search"
         title="Clear the other filters and the search"
-        onclick={() => dashboard.clearNarrowing()}><Icon name="x" size={12} /></button
+        onclick={() => dashboard.view.clearNarrowing()}><Icon name="x" size={12} /></button
       ></span
     >
   {/if}
@@ -129,7 +129,10 @@
   {#if dashboard.leftovers.length}
     <span class="scope-leftovers" id="scope-leftovers"
       ><Icon name="info" size={13} />
-      <button class="link-button" id="scope-show-leftovers" onclick={() => dashboard.setSprintScope(leftoverSprints)}
+      <button
+        class="link-button"
+        id="scope-show-leftovers"
+        onclick={() => dashboard.view.setSprintScope(leftoverSprints)}
         >{tasks(dashboard.leftovers.length)} open in closed sprints</button
       >&nbsp;· no loop takes {them} · move {them} with <code>/atm-plan-sprint</code></span
     >
@@ -198,8 +201,8 @@
               ><input
                 type="checkbox"
                 id="kanban-group-by-sprint"
-                checked={dashboard.kanbanGroupBySprint}
-                onchange={(e) => (dashboard.kanbanGroupBySprint = e.currentTarget.checked)}
+                checked={dashboard.view.kanbanGroupBySprint}
+                onchange={(e) => (dashboard.view.kanbanGroupBySprint = e.currentTarget.checked)}
               /> Group by sprint</label
             >
           {/if}
@@ -207,8 +210,8 @@
             ><input
               type="checkbox"
               id="kanban-show-skipped"
-              checked={dashboard.kanbanShowSkipped}
-              onchange={(e) => (dashboard.kanbanShowSkipped = e.currentTarget.checked)}
+              checked={dashboard.view.kanbanShowSkipped}
+              onchange={(e) => (dashboard.view.kanbanShowSkipped = e.currentTarget.checked)}
             /> Show skipped</label
           >
         </div>
@@ -307,7 +310,7 @@
         {#if scope.active}
           <span class="scope-hint" id="scope-hint"
             ><SprintMarker state="active" />
-            <button class="link-button" id="scope-show-active" onclick={() => dashboard.setSprintScope([ACTIVE])}
+            <button class="link-button" id="scope-show-active" onclick={() => dashboard.view.setSprintScope([ACTIVE])}
               >{scope.active.id}</button
             > is active</span
           >
@@ -325,3 +328,189 @@
     </div>
   </section>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. The scope bar (T-323, SR-7.2): at the top of the Kanban, List and Graph panels, which
+     sprint they show. One row that wraps when it must: the sprint and its goal, its facts, then the board's options at
+     the end. Its facts' muted color and the leftovers note (TaskGrid's too) stay in app.css */
+  .scope-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-6);
+    padding: var(--space-3) var(--space-7);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-md);
+    line-height: 20px;
+  }
+  .scope-head,
+  .scope-facts {
+    display: contents;
+  }
+  /* The goal takes the room left on the row, cut short (in full on hover), so the facts and options stay on it */
+  .scope-bar .sprint-goal {
+    flex: 1 1 0;
+    min-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .scope-options {
+    order: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-7);
+    margin-left: auto;
+    /* Whole pixels (as the trigger): the bar's height adds to the page's, and the footer sits at its very bottom */
+    height: 28px;
+  }
+  .scope-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 28px;
+    margin-left: calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .scope-trigger:hover,
+  .scope-trigger[aria-expanded='true'] {
+    border-color: var(--border);
+    background: var(--surface2);
+  }
+  .scope-menu {
+    left: 0;
+    min-width: 260px;
+    max-height: 60vh;
+    overflow-y: auto;
+    gap: var(--space-1);
+  }
+  .scope-menu .menu-label {
+    margin-top: var(--space-3);
+    padding: 0 var(--space-4);
+  }
+  .scope-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-2) var(--space-4);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-md);
+    text-align: left;
+    cursor: pointer;
+  }
+  .scope-choice:hover,
+  .scope-choice:focus-visible {
+    background: var(--surface2);
+    outline: none;
+  }
+  .scope-choice[aria-checked='true'] {
+    font-weight: 600;
+  }
+  .scope-choice-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .scope-choice-note {
+    font-size: var(--text-sm);
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .scope-menu .menu-note {
+    margin-top: var(--space-3);
+    padding: 0 var(--space-4);
+  }
+  .scope-filtered {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--accent);
+  }
+  .scope-done {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--green);
+    font-weight: 600;
+  }
+  .scope-hint {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+  }
+  .scope-leftovers .link-button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .scope-hint .link-button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .scope-hint code {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+  /* The sprint's facts (its state pill, .sprint-state, is TaskGrid's and ReleaseView's too, in app.css) */
+  .sprint-name {
+    font-size: 15px;
+  }
+  .sprint-goal,
+  .sprint-release,
+  .sprint-added,
+  .sprint-carried {
+    color: var(--text-muted);
+  }
+  .sprint-review-pending {
+    color: var(--orange);
+  }
+  .sprint-due.overdue {
+    color: var(--red);
+    font-weight: 600;
+  }
+  .sprint-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .sprint-bar {
+    display: inline-block;
+    width: 80px;
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--border);
+    overflow: hidden;
+  }
+  .sprint-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--green);
+  }
+</style>

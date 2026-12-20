@@ -1,0 +1,1318 @@
+diff --git a/dashboard/src/lib/documents-page/DocumentsPage.svelte b/dashboard/src/lib/documents-page/DocumentsPage.svelte
+index 7ae24d6f..0de3d9f7 100644
+--- a/dashboard/src/lib/documents-page/DocumentsPage.svelte
++++ b/dashboard/src/lib/documents-page/DocumentsPage.svelte
+@@ -20,6 +20,7 @@
+     type Folder,
+   } from '../document-list';
+   import { formatAgoOrDate } from '../format';
++  import { learnDocuments } from '../known-documents.svelte';
+   import { latest } from '../latest';
+   import { currentAddress, navigate } from '../navigation';
+   import { getPref, setPref } from '../prefs';
+@@ -50,7 +51,10 @@
+       const result = await loadDocuments(id, '', undefined, validators);
+       if (!ask.current()) return;
+       problem = null;
+-      if (!result.unchanged) [listing, validators] = [result.listing, result.validators];
++      if (!result.unchanged) {
++        [listing, validators] = [result.listing, result.validators];
++        learnDocuments(id, result.listing.documents);
++      }
+     } catch (e) {
+       if (ask.current()) problem = `The documents couldn’t be read: ${(e as Error).message}`;
+     } finally {
+diff --git a/dashboard/src/lib/known-documents.svelte.ts b/dashboard/src/lib/known-documents.svelte.ts
+new file mode 100644
+index 00000000..64a47638
+--- /dev/null
++++ b/dashboard/src/lib/known-documents.svelte.ts
+@@ -0,0 +1,18 @@
++// The documents' titles the page has read, by project and path (ATM-1110): the sidebar's card tabs show a document's
++// title from them, and never ask the server for it. The Documents page's listing and the document viewer's loads fill
++// it.
++
++const titles = $state<Record<string, string>>({});
++
++const key = (project: string, path: string) => `${project}\u0000${path}`;
++
++/** What the page knows of document `path`'s title in `project`, if anything */
++export function knownDocumentTitle(project: string, path: string): string | null {
++  return titles[key(project, path)] ?? null;
++}
++
++/** Documents of `project` just listed or read, with their titles */
++export function learnDocuments(project: string, documents: readonly { path: string; title: string }[]): void {
++  for (const d of documents)
++    if (d.title && titles[key(project, d.path)] !== d.title) titles[key(project, d.path)] = d.title;
++}
+diff --git a/dashboard/src/lib/overview/OverviewReviews.svelte b/dashboard/src/lib/overview/OverviewReviews.svelte
+index 2d1210bf..ca21cdd2 100644
+--- a/dashboard/src/lib/overview/OverviewReviews.svelte
++++ b/dashboard/src/lib/overview/OverviewReviews.svelte
+@@ -11,6 +11,7 @@
+   import { loadReviews } from '../review-data';
+   import { latest } from '../latest';
+   import { keepFilter, keptFilter } from '../review-filter';
++  import { learnReviews } from '../reviews/known.svelte';
+   import { mergeProjectReviews } from '../reviews/page';
+   import ReviewList from '../reviews/ReviewList.svelte';
+   import ReviewProjects from './ReviewProjects.svelte';
+@@ -63,6 +64,13 @@
+       ),
+     );
+     ask.done();
++    // What each says of its reviews, for a task's link to one and the sidebar's card tabs (ATM-1110)
++    for (const a of answers)
++      if (a)
++        learnReviews(
++          a.project.id,
++          a.entries.map((e) => e.review),
++        );
+     if (!ask.current()) return;
+     loading = false;
+     const failed = from.filter((_, i) => !answers[i]).map((p) => p.name);
+diff --git a/dashboard/src/lib/prefs.ts b/dashboard/src/lib/prefs.ts
+index c1611b33..ba69d3d3 100644
+--- a/dashboard/src/lib/prefs.ts
++++ b/dashboard/src/lib/prefs.ts
+@@ -56,6 +56,8 @@ export interface Prefs {
+   sidebarProjectName: string;
+   /** The sidebar's tabs: 'titled' (each with its project) or 'grouped' (under a header per project; ATM-1091) */
+   sidebarTabLayout: string;
++  /** The sidebar's Pinned and Open tabs: 'minimal' (one line) or 'card' (with what they show's title; ATM-1110) */
++  sidebarTabSize: string;
+   /** The app's icon shows the workspace's needs-you count (T-517's switch, T-518's badge) */
+   needsYouBadge: boolean;
+   /** The app notifies when a project's needs-you count goes up (T-520) */
+diff --git a/dashboard/src/lib/project-documents.ts b/dashboard/src/lib/project-documents.ts
+index 8edb4c5e..eef65434 100644
+--- a/dashboard/src/lib/project-documents.ts
++++ b/dashboard/src/lib/project-documents.ts
+@@ -1,7 +1,8 @@
+ // The task manager's document source (ATM-571): a project's files from its working copy, through the REST API (or
+ // the app's commands), as the document viewer reads them (lib/documents/source.ts).
+ import { browserFetch, v1FileUrl } from './api/http';
+-import { loadDocument, repositoryFile } from './documents';
++import { documentTitle, loadDocument, repositoryFile } from './documents';
++import { learnDocuments } from './known-documents.svelte';
+ import { textOf, type DocumentSource } from './documents/source';
+ import { fileRef } from './repo';
+ 
+@@ -11,7 +12,12 @@ type Meta = Parameters<typeof repositoryFile>[2];
+ export function projectDocuments(id: string, meta: () => Meta): DocumentSource {
+   return {
+     id,
+-    load: (path, since) => loadDocument(id, path, browserFetch, since),
++    load: async (path, since) => {
++      const result = await loadDocument(id, path, browserFetch, since);
++      // Its title, for the sidebar's card tabs (ATM-1110)
++      if ('document' in result) learnDocuments(id, [{ path, title: documentTitle(result.document) }]);
++      return result;
++    },
+     // The working copy's file; in the app, read through its commands (CompMd's view folder, ATM-898)
+     imageUrl: (path) => v1FileUrl(id, path),
+     repositoryLink: (doc, ref) => {
+diff --git a/dashboard/src/lib/reviews/known.svelte.ts b/dashboard/src/lib/reviews/known.svelte.ts
+index bbcb7b47..36cdcd98 100644
+--- a/dashboard/src/lib/reviews/known.svelte.ts
++++ b/dashboard/src/lib/reviews/known.svelte.ts
+@@ -13,10 +13,26 @@ export function knownStatus(project: string, reference: string): ReviewStatus |
+   return known[key(project, reference)] ?? null;
+ }
+ 
+-/** The reviews of `project` just listed or shown, with their statuses */
+-export function learnReviews(project: string, reviews: readonly { reference: string; status: ReviewStatus }[]): void {
+-  for (const r of reviews)
+-    if (known[key(project, r.reference)] !== r.status) known[key(project, r.reference)] = r.status;
++// Their titles too, for the sidebar's card tabs (ATM-1110)
++const titles = $state<Record<string, string>>({});
++
++/** What the page knows of `reference` in `project`: its title and status, once listed or shown */
++export function knownReview(project: string, reference: string): { title: string; status: ReviewStatus } | null {
++  const k = key(project, reference);
++  const status = known[k];
++  return status && k in titles ? { title: titles[k], status } : null;
++}
++
++/** The reviews of `project` just listed or shown, with their statuses and titles */
++export function learnReviews(
++  project: string,
++  reviews: readonly { reference: string; status: ReviewStatus; title?: string }[],
++): void {
++  for (const r of reviews) {
++    const k = key(project, r.reference);
++    if (known[k] !== r.status) known[k] = r.status;
++    if (r.title !== undefined && titles[k] !== r.title) titles[k] = r.title;
++  }
+ }
+ 
+ // The reviews the Reviews tab listed as unreadable (ATM-617), by project and reference, with why: a task's link to one
+diff --git a/dashboard/src/lib/settings-sections.ts b/dashboard/src/lib/settings-sections.ts
+index 611a4919..07c57285 100644
+--- a/dashboard/src/lib/settings-sections.ts
++++ b/dashboard/src/lib/settings-sections.ts
+@@ -45,7 +45,18 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
+     'Pills',
+     'Activity',
+   ],
+-  sidebar: ['Color stripe', 'Project names', 'Key', 'Name', 'Tabs', 'Grouped by project', 'Project in each title'],
++  sidebar: [
++    'Color stripe',
++    'Project names',
++    'Key',
++    'Name',
++    'Tabs',
++    'Grouped by project',
++    'Project in each title',
++    'Tab size',
++    'Minimal',
++    'Card',
++  ],
+   features: [
+     'Sprints',
+     'Releases',
+diff --git a/dashboard/src/lib/settings/SidebarSection.svelte b/dashboard/src/lib/settings/SidebarSection.svelte
+index 59bcab87..a4fad9d8 100644
+--- a/dashboard/src/lib/settings/SidebarSection.svelte
++++ b/dashboard/src/lib/settings/SidebarSection.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   // Settings ▸ Sidebar (ATM-1091): what the app's sidebar shows. Its tabs' color stripe, how it names a project (its
+-  // key, its name or both), and whether its tabs (Pinned and Open alike) each say their project or are grouped under a
+-  // header per project. Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
++  // key, its name or both), whether its tabs (Pinned and Open alike) each say their project or are grouped under a
++  // header per project, and whether they are one line or cards with the title and status of what they show (ATM-1110). Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
+   // the choices, a sidebar of two sample projects, named and laid out by the same rules as the sidebar
+   // (lib/sidebar-look.ts), changing as they do
+   import { scopeName, type ProjectNaming } from '../places';
+@@ -12,10 +12,13 @@
+     PROJECT_NAMES,
+     rowLabel,
+     TAB_LAYOUTS,
++    TAB_SIZES,
+     tabNaming,
+     type ProjectNameShown,
+     type TabLayout,
++    type TabSize,
+   } from '../sidebar-look';
++  import { REVIEW_STATUS, taskStatus, type TabCard } from '../tab-cards';
+   import { dashboard } from '../state.svelte';
+   import Icon, { type IconName } from '../ui/Icon.svelte';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+@@ -25,17 +28,21 @@
+     titled: 'Project in each title',
+     grouped: 'Grouped by project',
+   };
++  const SIZE_LABELS: Record<TabSize, string> = { minimal: 'Minimal', card: 'Card' };
+ 
+   /** The sample's projects, each with its color's place in the palette */
+   const PROJECTS: Record<string, ProjectNaming & { color: number }> = {
+     atm: { key: 'ATM', name: 'Agentic Task Manager', color: 0 },
+     web: { key: 'WEB', name: 'Website', color: 3 },
+   };
+-  /** The sample's tabs: their project (none for All Projects'), what they show, their icon */
++  /** The sample's tabs: their project (none for All Projects'), what they show, their icon; `own`: a task's own page,
++   * titled by its key alone; `card`: what it shows as a card (ATM-1110), for a page with a title of its own */
+   interface SampleTab {
+     project: string | null;
+     page: string;
+     icon: IconName;
++    own?: boolean;
++    card?: TabCard;
+   }
+   const PINNED: SampleTab[] = [
+     { project: 'atm', page: 'Tasks', icon: 'list-todo' },
+@@ -43,17 +50,32 @@
+     { project: 'atm', page: 'Code Reviews', icon: 'file-diff' },
+   ];
+   const OPEN: SampleTab[] = [
+-    { project: 'web', page: 'CR-12', icon: 'file-diff' },
++    {
++      project: 'web',
++      page: 'CR-12',
++      icon: 'file-diff',
++      card: { title: 'The pricing page’s new copy', status: REVIEW_STATUS.approved },
++    },
++    {
++      project: 'atm',
++      page: 'ATM-1110',
++      icon: 'list-todo',
++      own: true,
++      card: { title: 'Settings ▸ Sidebar: minimal or card tabs', status: taskStatus('active', 'In Progress') },
++    },
+     { project: null, page: 'Overview', icon: 'layout-grid' },
+-    { project: 'atm', page: 'sidebar-design.md', icon: 'file-text' },
++    { project: 'atm', page: 'sidebar-design.md', icon: 'file-text', card: { title: 'Sidebar design', status: null } },
+   ];
+ 
+   const shown = $derived(dashboard.sidebarProjectName);
+   const grouped = $derived(dashboard.sidebarTabLayout === 'grouped');
++  const cards = $derived(dashboard.sidebarTabSize === 'card');
+   const projectOf = (tab: SampleTab) => tab.project;
+   const scopeOf = (id: string | null) => scopeName(id, id === null ? undefined : tabNaming(PROJECTS[id], shown));
+-  /** A tab's title, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole title */
++  /** A tab's title, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole title; a
++   * task's page, its key */
+   function titleOf(tab: SampleTab): string {
++    if (tab.own) return tab.page;
+     const title = `${scopeOf(tab.project)} - ${tab.page}`;
+     return grouped && tab.project !== null ? groupedTitle(title, scopeOf(tab.project)) : title;
+   }
+@@ -107,6 +129,24 @@
+           >
+         {/each}
+       </div>
++
++      <h2 class="settings-label" id="sidebar-size-title">Tab size</h2>
++      <div class="mode-switch" role="radiogroup" aria-labelledby="sidebar-size-title" id="sidebar-size">
++        {#each TAB_SIZES as size (size)}
++          <button
++            class="mode-btn"
++            class:active={dashboard.sidebarTabSize === size}
++            id="sidebar-size-{size}"
++            role="radio"
++            aria-checked={dashboard.sidebarTabSize === size}
++            onclick={() => dashboard.setSidebarTabSize(size)}>{SIZE_LABELS[size]}</button
++          >
++        {/each}
++      </div>
++      <p class="settings-note">
++        As cards, a task’s, a code review’s or a document’s tab also shows its title, and a task’s or a review’s its
++        status.
++      </p>
+     </div>
+ 
+     <figure class="sidebar-look-preview" aria-labelledby="sidebar-preview-title">
+@@ -126,10 +166,19 @@
+             {#if grouped && (index === 0 || list[index - 1].project !== tab.project)}
+               <div class="sample-group" data-sample-group={tab.project ?? ''}>{headerOf(tab.project)}</div>
+             {/if}
+-            <div class="sample-tab" data-sample-tab style:--project-color={colorOf(tab.project)}>
++            {@const card = cards ? tab.card : undefined}
++            <div class="sample-tab" class:card={!!card} data-sample-tab style:--project-color={colorOf(tab.project)}>
+               {#if colorOf(tab.project)}<span class="sample-mark"></span>{/if}
+               <Icon name={tab.icon} size={14} />
+               <span class="sample-name">{titleOf(tab)}</span>
++              {#if card}
++                {#if card.status}
++                  <span class="sample-status" style:color={card.status.color}
++                    ><Icon name={card.status.icon} size={14} /></span
++                  >
++                {/if}
++                <span class="sample-card-title" data-sample-card>{card.title}</span>
++              {/if}
+             </div>
+           {/each}
+         {/each}
+@@ -202,10 +251,38 @@
+     color: var(--text-muted);
+     flex: none;
+   }
++  /* A card (ATM-1110), as the sidebar's: the status under the icon, the title under the id */
++  .sample-tab.card {
++    align-items: start;
++    display: grid;
++    grid-template-columns: auto 1fr;
++    row-gap: var(--space-1);
++  }
++  .sample-status {
++    display: inline-flex;
++    grid-column: 1;
++    grid-row: 2;
++  }
++  .sample-tab .sample-status :global(.icon) {
++    color: inherit;
++  }
++  .sample-card-title {
++    -webkit-box-orient: vertical;
++    color: var(--text-muted);
++    display: -webkit-box;
++    font-size: var(--text-xs);
++    grid-column: 2;
++    grid-row: 2;
++    -webkit-line-clamp: 2;
++    line-clamp: 2;
++    line-height: 1.35;
++    overflow: hidden;
++  }
+   .sample-row :global(.project-logo) {
+     flex: none;
+   }
+   .sample-name {
++    min-width: 0;
+     overflow: hidden;
+     text-overflow: ellipsis;
+     white-space: nowrap;
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index 708ce8c4..68eec491 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -33,6 +33,9 @@
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+   import { rowBadge, tabBadge, tabSections } from '../tab-rows';
++  import { tabCard, type CardSources, type TabCard } from '../tab-cards';
++  import { knownDocumentTitle } from '../known-documents.svelte';
++  import { knownReview } from '../reviews/known.svelte';
+   import { featureOn, firstProjectTab } from '../customization';
+   import { customization } from '../customization.svelte';
+   import { TAB_ID_PREFIX } from '../context-menus';
+@@ -188,6 +191,15 @@
+     const id = projectOfTab(tab);
+     return grouped && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
+   }
++  // Settings ▸ Sidebar's tab size (ATM-1110): as cards, a tab says under its id line the title of what it shows and
++  // its status, from what the page has of its project (lib/tab-cards.ts); one it has nothing of stays one line
++  const cardSources: CardSources = {
++    task: (project, ref) => dashboard.cardTask(project, ref),
++    review: knownReview,
++    document: knownDocumentTitle,
++  };
++  const cardOf = (tab: AppTab): TabCard | null =>
++    dashboard.sidebarTabSize === 'card' ? tabCard(tab.address, cardSources) : null;
+   /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
+    * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
+   function foreignOf(tab: AppTab): string | null {
+@@ -432,12 +444,14 @@
+       {@const foreign = foreignOf(tab)}
+       {@const active = tab.id === appTabs.active}
+       {@const header = groupHeaderAt(list, index)}
++      {@const card = cardOf(tab)}
+       {#if header}
+         <!-- A project's tabs under its name (ATM-1091); a screen reader hears the project in each tab's name -->
+         {@render groupHeader(header)}
+       {/if}
+       <div
+         class="app-sidebar-tab"
++        class:card={!!card}
+         class:current={active}
+         class:dragging={dragged === tab.id}
+         class:drop-before={over?.section === which && over.at === index}
+@@ -455,6 +469,7 @@
+           role="tab"
+           aria-selected={active}
+           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
++          aria-describedby={card ? `${TAB_ID_PREFIX}${tab.id}-card` : undefined}
+           tabindex={active ? 0 : -1}
+           onclick={() => onrowclick(tab)}
+           onauxclick={(e) => onrowauxclick(e, tab)}
+@@ -475,6 +490,17 @@
+             >{/if}</span
+         >
+         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
++        {#if card}
++          <!-- A card (ATM-1110): its status under the page's icon, the title of what it shows under its id -->
++          {#if card.status}
++            <span class="app-sidebar-card-status" style:color={card.status.color} title={card.status.label}
++              ><Icon name={card.status.icon} size={14} /></span
++            >
++          {/if}
++          <span class="app-sidebar-card-title" id="{TAB_ID_PREFIX}{tab.id}-card"
++            >{card.title}{#if card.status}<span class="visually-hidden">, {card.status.label}</span>{/if}</span
++          >
++        {/if}
+         <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+         <button
+           class="app-sidebar-tab-freeze"
+@@ -1069,6 +1095,36 @@
+     text-overflow: ellipsis;
+     white-space: nowrap;
+   }
++  /* A card tab (ATM-1110): its id line, then the title of what it shows on up to two lines, its status under the
++     page's icon */
++  .app-sidebar-tab.card {
++    align-items: start;
++    row-gap: var(--space-1);
++    padding-block: var(--space-3);
++  }
++  .app-sidebar-card-status {
++    display: inline-flex;
++    grid-column: 1;
++    grid-row: 2;
++  }
++  .app-sidebar-card-title {
++    -webkit-box-orient: vertical;
++    color: var(--text-muted);
++    display: -webkit-box;
++    font-size: var(--text-xs);
++    font-weight: 400;
++    grid-column: 2 / -1;
++    grid-row: 2;
++    -webkit-line-clamp: 2;
++    line-clamp: 2;
++    line-height: 1.35;
++    min-width: 0;
++    overflow: hidden;
++    overflow-wrap: anywhere;
++  }
++  .app-sidebar-tab.current .app-sidebar-card-title {
++    color: var(--text);
++  }
+   .app-sidebar-badge {
+     background: var(--accent);
+     border-radius: var(--radius-pill);
+diff --git a/dashboard/src/lib/sidebar-look.ts b/dashboard/src/lib/sidebar-look.ts
+index 20b5a0b6..cb613397 100644
+--- a/dashboard/src/lib/sidebar-look.ts
++++ b/dashboard/src/lib/sidebar-look.ts
+@@ -12,6 +12,15 @@ export type ProjectNameShown = (typeof PROJECT_NAMES)[number];
+ export const TAB_LAYOUTS = ['titled', 'grouped'] as const;
+ export type TabLayout = (typeof TAB_LAYOUTS)[number];
+ 
++/** How big the tabs (Pinned and Open alike) are: one line, or a card with the title of what they show (ATM-1110) */
++export const TAB_SIZES = ['minimal', 'card'] as const;
++export type TabSize = (typeof TAB_SIZES)[number];
++
++/** `value` as the tabs' size; minimal, as before ATM-1110, for anything else */
++export function knownTabSize(value: unknown): TabSize {
++  return TAB_SIZES.find((s) => s === value) ?? 'minimal';
++}
++
+ /** `value` as a way to name projects; both, as before ATM-1091, for anything else */
+ export function knownProjectName(value: unknown): ProjectNameShown {
+   return PROJECT_NAMES.find((n) => n === value) ?? 'both';
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 4def6d74..9c04ca06 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -32,7 +32,14 @@ import {
+ import { compareVersions } from './changelog';
+ import { getPref, setPref, storageAvailable } from './prefs';
+ import { dashboardVersion } from './release-notes';
+-import { knownProjectName, knownTabLayout, type ProjectNameShown, type TabLayout } from './sidebar-look';
++import {
++  knownProjectName,
++  knownTabLayout,
++  knownTabSize,
++  type ProjectNameShown,
++  type TabLayout,
++  type TabSize,
++} from './sidebar-look';
+ import { knownChoice, type NeedsYouChoice } from './needs-you-choice';
+ import {
+   DEFAULT_DOC_STYLE,
+@@ -125,7 +132,7 @@ import { statusListAddress } from './sprint-param';
+ import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
+ import type { Release } from './releases';
+ import { NO_SPRINTS, type SprintModel } from './sprints';
+-import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
++import { DEFAULT_VOCABULARY, statusLabel, taskKind, type StatusKind, type Vocabulary } from './vocab';
+ import { loadWorktrees, mergeWorktrees, type Worktree, type WorktreesResult } from './worktrees';
+ import {
+   defaultView,
+@@ -291,6 +298,28 @@ export class DashboardState {
+     setPref('sidebarTabLayout', this.sidebarTabLayout);
+   }
+ 
++  /** The sidebar's tabs one line each, or cards with the title and status of what they show (ATM-1110) */
++  sidebarTabSize = $state<TabSize>(knownTabSize(getPref('sidebarTabSize', 'minimal')));
++
++  setSidebarTabSize(value: string) {
++    this.sidebarTabSize = knownTabSize(value);
++    setPref('sidebarTabSize', this.sidebarTabSize);
++  }
++
++  /** Task `ref` of project `id` as a card tab shows it (ATM-1110): its name, its status's kind (atm's) and label, from the
++   * project shown or one kept from before (T-525); null for a project not loaded, or a task it doesn't have */
++  cardTask(id: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null {
++    let task: Task | undefined;
++    let vocab: Vocabulary;
++    if (id === this.projectId && this.loaded) [task, vocab] = [this.findTask(ref), this.vocab];
++    else {
++      const kept = this.kept.get(this.#keptKey(id))?.loaded;
++      if (!kept) return null;
++      [task, vocab] = [findTask(ref, [kept.taskMap], kept.meta), kept.vocab];
++    }
++    return task ? { name: task.name, kind: taskKind(task), label: statusLabel(vocab, task.status) } : null;
++  }
++
+   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */
+   needsYouBadge = $state(getPref('needsYouBadge', true));
+ 
+diff --git a/dashboard/src/lib/tab-cards.ts b/dashboard/src/lib/tab-cards.ts
+new file mode 100644
+index 00000000..d0128e68
+--- /dev/null
++++ b/dashboard/src/lib/tab-cards.ts
+@@ -0,0 +1,96 @@
++// What a sidebar tab shows as a card (ATM-1110, Settings ▸ Sidebar ▸ Tab size): under its id line, the title of what
++// it shows (a task's name, a code review's title, a document's title) and, for a task or a review, its status. Only
++// from what the page already has of the tab's project (`CardSources`): a tab whose item it doesn't have yet, or a page
++// with no title of its own (a project's Tasks, the Overview, Settings), has no card and stays one line.
++import { addressParams, reviewOf, taskPageOf } from './address';
++import type { ReviewStatus } from './reviews/types';
++import { KIND_COLORS } from './theme';
++import type { StatusKind } from './vocab';
++
++/** The icons a card's status is drawn with (each one of ui/Icon's) */
++export type CardIcon = 'minus' | 'play' | 'eye' | 'pause' | 'circle-check' | 'x' | 'pencil' | 'rotate-ccw';
++
++/** A card's status: its icon, its color (a token, as the dashboard colors that status elsewhere), what it says */
++export interface CardStatus {
++  icon: CardIcon;
++  color: string;
++  label: string;
++}
++
++/** A tab's card: the title of what it shows, and its status when it is a task or a review */
++export interface TabCard {
++  title: string;
++  status: CardStatus | null;
++}
++
++/** What the page has of a project's items, or null for one it hasn't loaded */
++export interface CardSources {
++  /** Task `ref` of `project` (its key or ID): its name, its status's kind and label */
++  task(project: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null;
++  /** Review `reference` of `project`: its title and status */
++  review(project: string, reference: string): { title: string; status: ReviewStatus } | null;
++  /** Document `path` of `project`: its title (its first heading, else its file's name) */
++  document(project: string, path: string): string | null;
++}
++
++/** A task's status icon by its kind; its color is the Kanban's (theme.ts's KIND_COLORS) */
++const KIND_ICONS: Record<StatusKind, CardIcon> = {
++  todo: 'minus',
++  active: 'play',
++  review: 'eye',
++  blocked: 'pause',
++  done: 'circle-check',
++  skipped: 'x',
++};
++
++/** A task's status as a card shows it: its kind's icon and color, its status's label */
++export function taskStatus(kind: StatusKind, label: string): CardStatus {
++  return { icon: KIND_ICONS[kind], color: KIND_COLORS[kind].color, label };
++}
++
++/** A review's status, in the review list's colors (reviews/ReviewList.svelte) */
++export const REVIEW_STATUS: Record<ReviewStatus, CardStatus> = {
++  draft: { icon: 'pencil', color: 'var(--text-muted)', label: 'Draft' },
++  waiting: { icon: 'eye', color: 'var(--accent)', label: 'Open' },
++  live: { icon: 'eye', color: 'var(--accent)', label: 'Live' },
++  changes_requested: { icon: 'rotate-ccw', color: 'var(--red)', label: 'Changes asked' },
++  approved: { icon: 'circle-check', color: 'var(--green)', label: 'Approved' },
++  closed: { icon: 'x', color: 'var(--text-muted)', label: 'Closed' },
++};
++
++/** A document's path in `address`, as the tab's title names its file (places.ts `tabTitle`): one open over the page,
++ * else the Documents tab's own page; without a link's lines or heading */
++function documentOf(params: URLSearchParams): string | null {
++  const value = params.get('doc') ?? (params.get('view') === 'documents' ? params.get('docpage') : null);
++  const path = value
++    ?.split('#')[0]
++    .replace(/:L\d+(-L\d+)?$/, '')
++    .replace(/^\/+/, '');
++  return path || null;
++}
++
++/** The card of a tab showing `address`, from `sources`; none for a page with no title of its own, or an item not
++ * loaded yet. What it shows is what the tab's title names (`tabTitle`): a task's own page, else a document, else a
++ * review */
++export function tabCard(address: string, sources: CardSources): TabCard | null {
++  const params = addressParams(address);
++  const project = params.get('project');
++  if (!project) return null;
++  const task = taskPageOf(address);
++  if (task) {
++    const found = sources.task(project, task);
++    if (!found) return null;
++    return { title: found.name, status: found.kind ? taskStatus(found.kind, found.label) : null };
++  }
++  const path = documentOf(params);
++  if (path) {
++    const title = sources.document(project, path);
++    return title ? { title, status: null } : null;
++  }
++  const review = reviewOf(address).review;
++  if (review) {
++    const found = sources.review(project, review);
++    return found ? { title: found.title, status: REVIEW_STATUS[found.status] } : null;
++  }
++  return null;
++}
+diff --git a/dashboard/tests/e2e/card-tabs.spec.ts b/dashboard/tests/e2e/card-tabs.spec.ts
+new file mode 100644
+index 00000000..105e0a57
+--- /dev/null
++++ b/dashboard/tests/e2e/card-tabs.spec.ts
+@@ -0,0 +1,83 @@
++import { expect, projectDocument, test } from './helpers';
++
++// ATM-1110: Settings ▸ Sidebar ▸ Tab size. As cards, a task's, a code review's and a document's tab in the app's
++// sidebar show under their id line the title of what they show, and a task's or a review's status; a page with no
++// title of its own stays one line
++test.describe('card tabs (ATM-1110)', () => {
++  test('a task’s, a review’s and a document’s tab as cards, their title and status; minimal again, one line @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    const id = tasksServer.projectId;
++    const header = {
++      id: 'r2',
++      reference: 'CR-2',
++      number: 2,
++      title: 'Trim the names the sidebar gives its tabs, so a long one doesn’t push the others out',
++      status: 'changes_requested',
++      tasks: [],
++      author: 'claude:a',
++      reviewers: [],
++      created: '2026-11-17T10:00:00Z',
++      updated: '2026-11-17T10:00:00Z',
++    };
++    tasksServer
++      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: false }], you: 'Ana' })
++      .setReview('CR-2', {
++        review: header,
++        summary: '',
++        branch: null,
++        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++        chains: [],
++        view: { round: 1, against: null, files: [] },
++        needs_you: false,
++        you: 'Ana',
++      });
++    tasksServer.setDocument(projectDocument('docs/sidebar.md', '# Sidebar design\n\nThe tabs.\n'));
++    tasksServer.link(`/projects/${id}/kanban`);
++    await page.goto('/');
++    await expect(page.locator('#app-sidebar')).toBeVisible();
++    // Each page shown once, so the page has what it shows
++    await tasksServer.pushLink(`/projects/${id}/tasks/T-001`);
++    await expect(page.getByRole('heading', { name: 'T-001 Set up repository' })).toBeVisible();
++    await tasksServer.pushLink(`/projects/${id}/reviews/CR-2`);
++    await expect(page.locator('#review-approve')).toBeVisible();
++    await tasksServer.pushLink(`/projects/${id}/documents/docs/sidebar.md`);
++    await expect(page.getByRole('heading', { name: 'Sidebar design' }).first()).toBeVisible();
++    await tasksServer.pushLink('/settings/sidebar');
++
++    const tab = (address: string) => page.locator(`#app-sidebar-open .app-sidebar-tab[data-address^="${address}"]`);
++    const kanban = tab(`/projects/${id}/kanban`);
++    const task = tab(`/projects/${id}/tasks/T-001`);
++    const review = tab(`/projects/${id}/reviews/CR-2`);
++    const doc = tab(`/projects/${id}/documents/docs/sidebar.md`);
++    await expect(page.locator('#sidebar-size [aria-checked="true"]')).toHaveText('Minimal');
++    await expect(page.locator('#app-sidebar-open .app-sidebar-tab.card')).toHaveCount(0);
++    const minimal = (await task.boundingBox())!.height;
++
++    await page.locator('#sidebar-size-card').click();
++    await expect(task).toHaveClass(/\bcard\b/);
++    await expect(task.locator('.app-sidebar-card-title')).toHaveText('Set up repository, Done');
++    await expect(task.locator('.app-sidebar-card-status')).toHaveAttribute('title', 'Done');
++    await expect(review.locator('.app-sidebar-card-title')).toContainText('Trim the names the sidebar gives its tabs');
++    await expect(review.locator('.app-sidebar-card-status')).toHaveAttribute('title', 'Changes asked');
++    await expect(doc.locator('.app-sidebar-card-title')).toHaveText('Sidebar design');
++    await expect(doc.locator('.app-sidebar-card-status')).toHaveCount(0);
++    // A page with no title of its own: one line
++    await expect(kanban).not.toHaveClass(/\bcard\b/);
++    // About two to two and a half minimal tabs tall; a long title cut at two lines
++    const card = (await review.boundingBox())!.height;
++    expect(card / minimal).toBeGreaterThan(1.8);
++    expect(card / minimal).toBeLessThan(2.8);
++    const title = review.locator('.app-sidebar-card-title');
++    expect(await title.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
++    // The rail keeps its icons, one line each
++    await expect(page.locator('#app-sidebar-rail .card')).toHaveCount(0);
++
++    await page.locator('#sidebar-size-minimal').click();
++    await expect(page.locator('#app-sidebar-open .app-sidebar-tab.card')).toHaveCount(0);
++    expect((await task.boundingBox())!.height).toBe(minimal);
++  });
++});
+diff --git a/dashboard/tests/unit/Sidebar.component.test.ts b/dashboard/tests/unit/Sidebar.component.test.ts
+index 1acb3eb7..e45db7d5 100644
+--- a/dashboard/tests/unit/Sidebar.component.test.ts
++++ b/dashboard/tests/unit/Sidebar.component.test.ts
+@@ -8,6 +8,10 @@ import { customization } from '../../src/lib/customization.svelte';
+ import type { ProjectEntry, ProjectSummary } from '../../src/lib/load';
+ import Sidebar from '../../src/lib/shell/Sidebar.svelte';
+ import { dashboard } from '../../src/lib/state.svelte';
++import { learnDocuments } from '../../src/lib/known-documents.svelte';
++import { learnReviews } from '../../src/lib/reviews/known.svelte';
++import type { TasksFile } from '../../src/lib/types';
++import { loadIntoDashboard } from './components.helpers';
+ import { summary as fullSummary } from './summary.helpers';
+ 
+ // The app's sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1; ATM-961: no New Tab): the Projects rows, the
+@@ -843,3 +847,112 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
+     ]);
+   });
+ });
++
++describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
++  /** The Open tabs shown as cards: each one's id line, the title under it, its status as a screen reader hears it */
++  const cards = (container: HTMLElement) =>
++    [...container.querySelectorAll<HTMLElement>('#app-sidebar-open .app-sidebar-tab.card')].map((el) => [
++      el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
++      el.querySelector('.app-sidebar-card-title')!.firstChild!.textContent,
++      el.querySelector('.app-sidebar-card-status')?.getAttribute('title') ?? null,
++    ]);
++
++  beforeEach(() => {
++    localStorage.clear();
++    sessionStorage.clear();
++    dashboard.projects = [project('a', 'Alpha', summary()), project('b', 'Beta', null)];
++    dashboard.projectsLoaded = true;
++    dashboard.sidebarOpen = true;
++    // Alpha shown: its tasks loaded, one of its reviews listed and one of its documents read
++    loadIntoDashboard({
++      meta: { project: 'Alpha' },
++      tasks: [{ id: 'ALP-3', name: 'Sign in with a passkey', type: 'feature', status: 'in_progress' }],
++    } as TasksFile);
++    dashboard.projectId = 'a';
++    learnReviews('a', [{ reference: 'CR-7', status: 'approved', title: 'The new sign-in' }]);
++    learnDocuments('a', [{ path: 'docs/sign-in.md', title: 'Signing in' }]);
++    appTabs.start('/projects/a/kanban');
++    appTabs.syncRows('default', ['a', 'b', '*']);
++    for (const address of [
++      '/projects/a/tasks/ALP-3',
++      '/projects/a/reviews/CR-7',
++      '/projects/a/documents/docs/sign-in.md',
++      '/projects/a/reviews/CR-9',
++      '/projects/b/tasks/BET-1',
++    ])
++      appTabs.open(address);
++    appTabs.select(appTabs.tabs.find((t) => t.address === '/projects/a/kanban')!.id);
++  });
++  afterEach(() => {
++    dashboard.setSidebarTabSize('minimal');
++    dashboard.setSidebarTabLayout('titled');
++    dashboard.projectId = null;
++    dashboard.sidebarOpen = true;
++    history.replaceState(null, '', '/');
++  });
++
++  it('minimal, as before: every tab one line', () => {
++    const { container } = render(Sidebar);
++    expect(container.querySelector('.app-sidebar-tab.card')).toBeNull();
++    expect(container.querySelector('.app-sidebar-card-title')).toBeNull();
++  });
++
++  it('cards: a task’s, a review’s and a document’s tab show its title, the first two their status; the rest stay one line', () => {
++    dashboard.setSidebarTabSize('card');
++    const { container } = render(Sidebar);
++    expect(cards(container)).toEqual([
++      ['ALP-3', 'Sign in with a passkey', 'In Progress'],
++      ['ALP - CR-7', 'The new sign-in', 'Approved'],
++      ['ALP - sign-in.md', 'Signing in', null],
++    ]);
++    // A review not listed yet, a project not loaded, and a page with no title of its own: one line
++    for (const address of ['/projects/a/reviews/CR-9', '/projects/b/tasks/BET-1', '/projects/a/kanban'])
++      expect(row(container, address)).not.toHaveClass('card');
++    // In its status's color, as the Kanban and the reviews list color it
++    expect(
++      row(container, '/projects/a/reviews/CR-7').querySelector<HTMLElement>('.app-sidebar-card-status')!.style.color,
++    ).toBe('var(--green)');
++    // A screen reader hears the title and the status as the tab's description
++    const button = tabOf(container, '/projects/a/tasks/ALP-3');
++    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toBe(
++      'Sign in with a passkey, In Progress',
++    );
++    expect(tabOf(container, '/projects/a/reviews/CR-9')).not.toHaveAttribute('aria-describedby');
++  });
++
++  it('a tab whose item the page learns of becomes a card then, and follows what changes', () => {
++    // (A review of its own: what the page knows is the page's, for every test after this one)
++    appTabs.open('/projects/a/reviews/CR-11');
++    dashboard.setSidebarTabSize('card');
++    const { container } = render(Sidebar);
++    expect(row(container, '/projects/a/reviews/CR-11')).not.toHaveClass('card');
++    learnReviews('a', [{ reference: 'CR-11', status: 'changes_requested', title: 'Passkeys' }]);
++    learnReviews('a', [{ reference: 'CR-7', status: 'closed', title: 'The new sign-in' }]);
++    flushSync();
++    // (Opened beside the tab shown: the first)
++    expect(cards(container)).toEqual([
++      ['ALP - CR-11', 'Passkeys', 'Changes asked'],
++      ['ALP-3', 'Sign in with a passkey', 'In Progress'],
++      ['ALP - CR-7', 'The new sign-in', 'Closed'],
++      ['ALP - sign-in.md', 'Signing in', null],
++    ]);
++  });
++
++  it('grouped too, under its project’s header, titled without it', () => {
++    dashboard.setSidebarTabSize('card');
++    dashboard.setSidebarTabLayout('grouped');
++    const { container } = render(Sidebar);
++    expect(cards(container).map(([name, title]) => [name, title])).toEqual([
++      ['ALP-3', 'Sign in with a passkey'],
++      ['CR-7', 'The new sign-in'],
++      ['sign-in.md', 'Signing in'],
++    ]);
++  });
++
++  it('hidden, the rail keeps its icons, one line each', () => {
++    dashboard.setSidebarTabSize('card');
++    dashboard.sidebarOpen = false;
++    const { container } = render(Sidebar);
++    expect(container.querySelector('#app-sidebar-rail .card, #app-sidebar-rail .app-sidebar-card-title')).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/SidebarSection.component.test.ts b/dashboard/tests/unit/SidebarSection.component.test.ts
+index 6ee2d43a..4d8ef396 100644
+--- a/dashboard/tests/unit/SidebarSection.component.test.ts
++++ b/dashboard/tests/unit/SidebarSection.component.test.ts
+@@ -23,6 +23,7 @@ describe('SidebarSection', () => {
+     dashboard.setSidebarStripe(true);
+     dashboard.setSidebarProjectName('both');
+     dashboard.setSidebarTabLayout('titled');
++    dashboard.setSidebarTabSize('minimal');
+   });
+ 
+   it('shows the choices made, and a sidebar of two projects whose tabs each say their project', () => {
+@@ -36,10 +37,33 @@ describe('SidebarSection', () => {
+       'WEB - Documents',
+       'ATM - Code Reviews',
+       'WEB - CR-12',
++      'ATM-1110',
+       'All - Overview',
+       'ATM - sidebar-design.md',
+     ]);
+-    expect(container.querySelectorAll('#sidebar-sample [data-sample-tab] .sample-mark')).toHaveLength(5);
++    expect(container.querySelectorAll('#sidebar-sample [data-sample-tab] .sample-mark')).toHaveLength(6);
++    expect(checked(container, 'sidebar-size')).toBe('Minimal');
++    expect(container.querySelector('#sidebar-sample [data-sample-card]')).toBeNull();
++  });
++
++  it('tab size card: a review’s, a task’s and a document’s tab show their title, the first two their status, and it is kept', async () => {
++    const { container } = render(SidebarSection);
++    await fireEvent.click(container.querySelector('#sidebar-size-card')!);
++    expect(dashboard.sidebarTabSize).toBe('card');
++    expect(checked(container, 'sidebar-size')).toBe('Card');
++    expect(JSON.parse(localStorage.getItem('atm-dashboard')!).sidebarTabSize).toBe('card');
++    const cards = [...container.querySelectorAll<HTMLElement>('#sidebar-sample .sample-tab.card')].map((el) => [
++      el.querySelector('.sample-name')!.textContent,
++      el.querySelector('[data-sample-card]')!.textContent,
++      !!el.querySelector('.sample-status'),
++    ]);
++    expect(cards).toEqual([
++      ['WEB - CR-12', 'The pricing page’s new copy', true],
++      ['ATM-1110', 'Settings ▸ Sidebar: minimal or card tabs', true],
++      ['ATM - sidebar-design.md', 'Sidebar design', false],
++    ]);
++    // The pages with no title of their own stay one line
++    expect(container.querySelectorAll('#sidebar-sample .sample-tab:not(.card)')).toHaveLength(4);
+   });
+ 
+   it('the color stripe off: no tab in the sample has it, and it is kept', async () => {
+@@ -76,10 +100,11 @@ describe('SidebarSection', () => {
+       'Documents',
+       '[WEB · Website]',
+       'CR-12',
+-      '[Other]',
+-      'All - Overview',
+       '[ATM · Agentic Task Manager]',
++      'ATM-1110',
+       'sidebar-design.md',
++      '[Other]',
++      'All - Overview',
+     ]);
+   });
+ });
+diff --git a/dashboard/tests/unit/known-documents.test.ts b/dashboard/tests/unit/known-documents.test.ts
+new file mode 100644
+index 00000000..facdbe38
+--- /dev/null
++++ b/dashboard/tests/unit/known-documents.test.ts
+@@ -0,0 +1,24 @@
++import { describe, expect, it } from 'vitest';
++import { knownDocumentTitle, learnDocuments } from '../../src/lib/known-documents.svelte';
++
++// The documents' titles the page has read (ATM-1110), for the sidebar's card tabs
++describe('the documents’ titles known', () => {
++  it('none until listed or read; then each by its project and path, the latest title kept', () => {
++    expect(knownDocumentTitle('p1', 'docs/a.md')).toBeNull();
++    learnDocuments('p1', [
++      { path: 'docs/a.md', title: 'A' },
++      { path: 'docs/b.md', title: 'B' },
++    ]);
++    expect(knownDocumentTitle('p1', 'docs/a.md')).toBe('A');
++    expect(knownDocumentTitle('p1', 'docs/b.md')).toBe('B');
++    // Another project's document of the same path is its own
++    expect(knownDocumentTitle('p2', 'docs/a.md')).toBeNull();
++    learnDocuments('p1', [{ path: 'docs/a.md', title: 'A, renamed' }]);
++    expect(knownDocumentTitle('p1', 'docs/a.md')).toBe('A, renamed');
++  });
++
++  it('an empty title is not one', () => {
++    learnDocuments('p3', [{ path: 'x.md', title: '' }]);
++    expect(knownDocumentTitle('p3', 'x.md')).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/known-reviews.test.ts b/dashboard/tests/unit/known-reviews.test.ts
+new file mode 100644
+index 00000000..88e98963
+--- /dev/null
++++ b/dashboard/tests/unit/known-reviews.test.ts
+@@ -0,0 +1,23 @@
++import { describe, expect, it } from 'vitest';
++import { knownReview, knownStatus, learnReviews } from '../../src/lib/reviews/known.svelte';
++
++// The reviews the page has listed or shown (reviews/known.svelte.ts): their statuses (ATM-585) and their titles, for
++// the sidebar's card tabs (ATM-1110)
++describe('the reviews known', () => {
++  it('none until listed or shown; then its title and status, by project and reference, the latest kept', () => {
++    expect(knownReview('p1', 'CR-1')).toBeNull();
++    learnReviews('p1', [{ reference: 'CR-1', status: 'waiting', title: 'Sign in' }]);
++    expect(knownReview('p1', 'CR-1')).toEqual({ title: 'Sign in', status: 'waiting' });
++    expect(knownReview('p2', 'CR-1')).toBeNull();
++    learnReviews('p1', [{ reference: 'CR-1', status: 'approved', title: 'Signing in' }]);
++    expect(knownReview('p1', 'CR-1')).toEqual({ title: 'Signing in', status: 'approved' });
++  });
++
++  it('a status told without a title: the status known, no card until a title is', () => {
++    learnReviews('p1', [{ reference: 'CR-2', status: 'closed' }]);
++    expect(knownStatus('p1', 'CR-2')).toBe('closed');
++    expect(knownReview('p1', 'CR-2')).toBeNull();
++    learnReviews('p1', [{ reference: 'CR-2', status: 'closed', title: 'Old work' }]);
++    expect(knownReview('p1', 'CR-2')).toEqual({ title: 'Old work', status: 'closed' });
++  });
++});
+diff --git a/dashboard/tests/unit/project-documents.test.ts b/dashboard/tests/unit/project-documents.test.ts
+index 31a6d1bb..10093dfb 100644
+--- a/dashboard/tests/unit/project-documents.test.ts
++++ b/dashboard/tests/unit/project-documents.test.ts
+@@ -30,6 +30,10 @@ vi.mock('../../src/lib/documents', () => ({
+     fakes.asked.push(['where', ...args]);
+     return fakes.where;
+   },
++  documentTitle: (d: { title: string }) => `title of ${d.title}`,
++}));
++vi.mock('../../src/lib/known-documents.svelte', () => ({
++  learnDocuments: (...args: unknown[]) => fakes.asked.push(['learn', ...args]),
+ }));
+ vi.mock('../../src/lib/repo', () => ({
+   fileRef: (...args: unknown[]) => ({ ref: args }),
+@@ -63,10 +67,24 @@ describe('projectDocuments', () => {
+   it('loads the project’s documents with the browser’s fetch, from where it was told', async () => {
+     const source = projectDocuments('p1', () => ({}));
+     expect(source.id).toBe('p1');
+-    expect(await source.load('docs/a.md', { etag: '"e"' })).toBe('loaded');
++    fakes.loaded = { unchanged: true };
++    expect(await source.load('docs/a.md', { etag: '"e"' })).toBe(fakes.loaded);
+     expect(fakes.asked).toEqual([['load', 'p1', 'docs/a.md', fakes.fetch, { etag: '"e"' }]]);
+   });
+ 
++  it('a document it loads tells its title, for the sidebar’s card tabs (ATM-1110); one unchanged or missing nothing', async () => {
++    const source = projectDocuments('p1', () => ({}));
++    fakes.loaded = { unchanged: false, document: { title: 'A' } };
++    await source.load('docs/a.md');
++    fakes.loaded = { unchanged: true };
++    await source.load('docs/a.md', { etag: '"e"' });
++    fakes.loaded = { unchanged: false, error: 'missing', message: 'gone' };
++    await source.load('docs/gone.md');
++    expect(fakes.asked.filter((a) => a[0] === 'learn')).toEqual([
++      ['learn', 'p1', [{ path: 'docs/a.md', title: 'title of A' }]],
++    ]);
++  });
++
+   it('its images from the files route, in the app too, which reads it through its commands (ATM-898)', () => {
+     const source = projectDocuments('p1', () => ({}));
+     expect(source.imageUrl('docs/x.png')).toBe('files p1 docs/x.png');
+diff --git a/dashboard/tests/unit/sidebar-look.test.ts b/dashboard/tests/unit/sidebar-look.test.ts
+index b65cdf0a..13e8036a 100644
+--- a/dashboard/tests/unit/sidebar-look.test.ts
++++ b/dashboard/tests/unit/sidebar-look.test.ts
+@@ -5,6 +5,7 @@ import {
+   groupedTitle,
+   knownProjectName,
+   knownTabLayout,
++  knownTabSize,
+   rowLabel,
+   tabGroups,
+   tabNaming,
+@@ -31,6 +32,17 @@ describe('what is kept (ATM-1091)', () => {
+   ] as const)('a tab layout %j reads as %s', (value, layout) => {
+     expect(knownTabLayout(value)).toBe(layout);
+   });
++
++  it.each([
++    ['minimal', 'minimal'],
++    ['card', 'card'],
++    ['Card', 'minimal'],
++    ['large', 'minimal'],
++    [2, 'minimal'],
++    [undefined, 'minimal'],
++  ] as const)('a tab size %j reads as %s (ATM-1110)', (value, size) => {
++    expect(knownTabSize(value)).toBe(size);
++  });
+ });
+ 
+ describe('a project’s name in a row or header (ATM-1091)', () => {
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index eb6285f4..7948750d 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import type { LoadedTasks, ProjectEntry, RemoteProject } from '../../src/lib/load';
+ import type { Task } from '../../src/lib/types';
+ import { EVERY_KIND } from '../../src/lib/needs-you-choice';
++import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
+ 
+ // The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
+ // overview-data.ts), what it offers to update (update-offer.svelte.ts), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
+@@ -657,6 +658,37 @@ describe('a project shown again (T-525)', () => {
+     await settle();
+     expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
+   });
++
++  it('a card tab’s task (ATM-1110): from the project shown, or one kept; none from a project not loaded', async () => {
++    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
++    const vocab = DEFAULT_VOCABULARY;
++    // The kind is atm's (a task's derived one); the label the project's own vocabulary's
++    const started = task('T-1', { key: 'P-1', status: 'in_progress', derived: { kind: 'active' } } as Partial<Task>);
++    f.loadTasks.mockResolvedValue(answered(loaded('One', [started], { vocab })));
++    f.address = '/projects/p1';
++    const s = new DashboardState();
++    expect(s.cardTask('p1', 'P-1')).toBeNull();
++    await s.load();
++    const one = { name: 'Task T-1', kind: 'active', label: 'In Progress' };
++    expect(s.cardTask('p1', 'P-1')).toEqual(one);
++    expect(s.cardTask('p1', 'T-1')).toEqual(one);
++    expect(s.cardTask('p1', 'P-9')).toBeNull();
++    expect(s.cardTask('p2', 'B-1')).toBeNull();
++    f.address = '/projects/p2';
++    const shipping = {
++      ...vocab,
++      statuses: vocab.statuses.map((d) => (d.id === 'done' ? { ...d, label: 'Shipped' } : d)),
++    };
++    const shipped = task('B-1', { status: 'done', derived: { kind: 'done' } } as Partial<Task>);
++    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [shipped], { vocab: shipping })));
++    s.onNavigate();
++    await settle();
++    expect(s.cardTask('p2', 'B-1')).toEqual({ name: 'Task B-1', kind: 'done', label: 'Shipped' });
++    // p1's as kept, in its own vocabulary (not p2's, shown); p3 never loaded
++    expect(s.cardTask('p1', 'P-1')).toEqual(one);
++    expect(s.cardTask('p1', 'P-9')).toBeNull();
++    expect(s.cardTask('p3', 'C-1')).toBeNull();
++  });
+ });
+ 
+ describe('the address', () => {
+@@ -1219,6 +1251,8 @@ describe('preferences', () => {
+     ['setNeedsYouNotify', false, 'needsYouNotify', false],
+     ['setNeedsYouTitle', false, 'needsYouTitle', false],
+     ['setNeedsYouTab', false, 'needsYouTab', false],
++    ['setSidebarTabSize', 'card', 'sidebarTabSize', 'card'],
++    ['setSidebarTabSize', 'huge', 'sidebarTabSize', 'minimal'],
+   ] as const)('%s(%j) is kept as %s', (method, value, key, kept) => {
+     const s = new DashboardState() as unknown as Record<string, (v: unknown) => void>;
+     s[method](value);
+diff --git a/dashboard/tests/unit/tab-cards.test.ts b/dashboard/tests/unit/tab-cards.test.ts
+new file mode 100644
+index 00000000..be3c7a3a
+--- /dev/null
++++ b/dashboard/tests/unit/tab-cards.test.ts
+@@ -0,0 +1,93 @@
++import { describe, expect, it, vi } from 'vitest';
++import { REVIEW_STATUS, tabCard, taskStatus, type CardSources } from '../../src/lib/tab-cards';
++
++// What a sidebar tab shows as a card (lib/tab-cards.ts, ATM-1110): the title of what its address shows, and a task's
++// or a review's status, from what the page has of the project; nothing for a page with no title of its own
++const sources = (): CardSources => ({
++  task: vi.fn((project: string, ref: string) =>
++    project === 'a' && ref === 'ALP-3' ? { name: 'Sign in', kind: 'active' as const, label: 'In Progress' } : null,
++  ),
++  review: vi.fn((project: string, ref: string) =>
++    project === 'a' && ref === 'CR-7' ? { title: 'The new sign-in', status: 'changes_requested' as const } : null,
++  ),
++  document: vi.fn((project: string, path: string) =>
++    project === 'a' && path === 'docs/sign-in.md' ? 'Signing in' : null,
++  ),
++});
++
++describe('tabCard', () => {
++  it('a task’s page: its name, and its status by its kind, in its kind’s color', () => {
++    const s = sources();
++    expect(tabCard('/projects/a/tasks/ALP-3', s)).toEqual({
++      title: 'Sign in',
++      status: { icon: 'play', color: 'var(--accent)', label: 'In Progress' },
++    });
++    expect(s.task).toHaveBeenCalledWith('a', 'ALP-3');
++  });
++
++  it('a task whose status has no kind the page knows: its name, no status', () => {
++    const s = { ...sources(), task: () => ({ name: 'Sign in', kind: undefined, label: 'Odd' }) };
++    expect(tabCard('/projects/a/tasks/ALP-3', s)).toEqual({ title: 'Sign in', status: null });
++  });
++
++  it('a review’s page, any of its sections: its title and status', () => {
++    const card = { title: 'The new sign-in', status: REVIEW_STATUS.changes_requested };
++    expect(tabCard('/projects/a/reviews/CR-7', sources())).toEqual(card);
++    expect(tabCard('/projects/a/reviews/CR-7/diffs', sources())).toEqual(card);
++  });
++
++  it.each([
++    ['its own page', '/projects/a/documents/docs/sign-in.md'],
++    ['open over a page', '/projects/a/kanban?doc=docs/sign-in.md'],
++    ['at lines', '/projects/a/kanban?doc=docs/sign-in.md:L4-L9'],
++    ['at a heading', '/projects/a/documents/docs/sign-in.md#routes'],
++  ])('a document, %s: its title, no status', (_, address) => {
++    expect(tabCard(address, sources())).toEqual({ title: 'Signing in', status: null });
++  });
++
++  it('a document open over a review’s page names the document, as the tab’s title does', () => {
++    expect(tabCard('/projects/a/reviews/CR-7?doc=docs/sign-in.md', sources())).toEqual({
++      title: 'Signing in',
++      status: null,
++    });
++  });
++
++  it.each([
++    ['a project’s Tasks', '/projects/a/tasks'],
++    ['a project’s Kanban', '/projects/a/kanban'],
++    ['a project’s Code Reviews', '/projects/a/reviews'],
++    ['a project’s Documents', '/projects/a/documents'],
++    ['a task open over the Kanban', '/projects/a/kanban?task=ALP-3'],
++    ['All Projects’ Overview', '/projects'],
++    ['Settings', '/settings'],
++    ['a new tab', '/new'],
++  ])('%s: no card', (_, address) => {
++    expect(tabCard(address, sources())).toBeNull();
++  });
++
++  it.each([
++    ['a task', '/projects/a/tasks/ALP-9'],
++    ['a review', '/projects/a/reviews/CR-9'],
++    ['a document', '/projects/a/documents/docs/other.md'],
++    ['another project’s task', '/projects/b/tasks/ALP-3'],
++  ])('%s the page hasn’t loaded: no card, until it has', (_, address) => {
++    expect(tabCard(address, sources())).toBeNull();
++  });
++});
++
++describe('the statuses', () => {
++  it('a task’s by its kind', () => {
++    expect(taskStatus('done', 'Done')).toEqual({ icon: 'circle-check', color: 'var(--green)', label: 'Done' });
++    expect(taskStatus('blocked', 'Blocked')).toMatchObject({ icon: 'pause', color: 'var(--red)' });
++    expect(taskStatus('review', 'In Review')).toMatchObject({ icon: 'eye', color: 'var(--yellow)' });
++    expect(taskStatus('todo', 'To Do').icon).toBe('minus');
++    expect(taskStatus('skipped', 'Skipped').icon).toBe('x');
++  });
++
++  it('a review’s: open, changes asked, approved, closed, in the review list’s colors', () => {
++    expect(REVIEW_STATUS.waiting).toEqual({ icon: 'eye', color: 'var(--accent)', label: 'Open' });
++    expect(REVIEW_STATUS.approved.color).toBe('var(--green)');
++    expect(REVIEW_STATUS.changes_requested.color).toBe('var(--red)');
++    expect(REVIEW_STATUS.closed.color).toBe('var(--text-muted)');
++  });
++});
+diff --git a/docs/test-reports/ATM-1110/dark-grouped-card.png b/docs/test-reports/ATM-1110/dark-grouped-card.png
+new file mode 100644
+index 00000000..45eb47ce
+Binary files /dev/null and b/docs/test-reports/ATM-1110/dark-grouped-card.png differ
+diff --git a/docs/test-reports/ATM-1110/dark-grouped-minimal.png b/docs/test-reports/ATM-1110/dark-grouped-minimal.png
+new file mode 100644
+index 00000000..a62ad5ee
+Binary files /dev/null and b/docs/test-reports/ATM-1110/dark-grouped-minimal.png differ
+diff --git a/docs/test-reports/ATM-1110/dark-settings.png b/docs/test-reports/ATM-1110/dark-settings.png
+new file mode 100644
+index 00000000..c880d4d7
+Binary files /dev/null and b/docs/test-reports/ATM-1110/dark-settings.png differ
+diff --git a/docs/test-reports/ATM-1110/dark-titled-card.png b/docs/test-reports/ATM-1110/dark-titled-card.png
+new file mode 100644
+index 00000000..a49e89a8
+Binary files /dev/null and b/docs/test-reports/ATM-1110/dark-titled-card.png differ
+diff --git a/docs/test-reports/ATM-1110/dark-titled-minimal.png b/docs/test-reports/ATM-1110/dark-titled-minimal.png
+new file mode 100644
+index 00000000..a526affb
+Binary files /dev/null and b/docs/test-reports/ATM-1110/dark-titled-minimal.png differ
+diff --git a/docs/test-reports/ATM-1110/light-grouped-card.png b/docs/test-reports/ATM-1110/light-grouped-card.png
+new file mode 100644
+index 00000000..26a572ec
+Binary files /dev/null and b/docs/test-reports/ATM-1110/light-grouped-card.png differ
+diff --git a/docs/test-reports/ATM-1110/light-grouped-minimal.png b/docs/test-reports/ATM-1110/light-grouped-minimal.png
+new file mode 100644
+index 00000000..89d55ddb
+Binary files /dev/null and b/docs/test-reports/ATM-1110/light-grouped-minimal.png differ
+diff --git a/docs/test-reports/ATM-1110/light-settings.png b/docs/test-reports/ATM-1110/light-settings.png
+new file mode 100644
+index 00000000..c8cb82bf
+Binary files /dev/null and b/docs/test-reports/ATM-1110/light-settings.png differ
+diff --git a/docs/test-reports/ATM-1110/light-titled-card.png b/docs/test-reports/ATM-1110/light-titled-card.png
+new file mode 100644
+index 00000000..07e05583
+Binary files /dev/null and b/docs/test-reports/ATM-1110/light-titled-card.png differ
+diff --git a/docs/test-reports/ATM-1110/light-titled-minimal.png b/docs/test-reports/ATM-1110/light-titled-minimal.png
+new file mode 100644
+index 00000000..90bf361b
+Binary files /dev/null and b/docs/test-reports/ATM-1110/light-titled-minimal.png differ
+diff --git a/docs/test-reports/ATM-1110/report.md b/docs/test-reports/ATM-1110/report.md
+new file mode 100644
+index 00000000..07b99dcc
+--- /dev/null
++++ b/docs/test-reports/ATM-1110/report.md
+@@ -0,0 +1,72 @@
++# ATM-1110: Settings ▸ Sidebar: minimal or card tabs
++
++Tested on Linux against the build (`pnpm run build:page`), in the app as the e2e fixture plays it. The fixture's
++Standard Project and a second project, with:
++
++- two tasks' own pages (T-001, done; T-005, in progress);
++- two code reviews (CR-2, changes asked, with a long title; CR-3, approved);
++- a document (`docs/sidebar.md`, titled *Sidebar design*);
++
++each shown once, so the page has what it shows. Then Settings ▸ Sidebar, Tab size switched, in each tab layout,
++light and dark.
++
++## Steps and results
++
++1. **Minimal** (the default), project in each title: the tabs as before, one line each.
++
++   ![Light, titled, minimal](light-titled-minimal.png)
++
++2. **Card**: each of the five tabs that show something with a title of its own gets a second line.
++   - the tasks: their names, with their status under the page's icon (done green, in progress the accent);
++   - the reviews: their titles, with their status (changes asked red, approved green);
++   - the document: its title, with no status.
++
++   CR-2's long title is cut at two lines. The project's Tasks, the second project's Tasks and Settings stay one line.
++
++   ![Light, titled, card](light-titled-card.png)
++
++3. Grouped by project: the same cards, under each project's header, their id line without the project.
++
++   ![Light, grouped, minimal](light-grouped-minimal.png) ![Light, grouped, card](light-grouped-card.png)
++
++4. Dark, the same four. The status colors are the theme's.
++
++   ![Dark, titled, minimal](dark-titled-minimal.png) ![Dark, titled, card](dark-titled-card.png)
++   ![Dark, grouped, minimal](dark-grouped-minimal.png) ![Dark, grouped, card](dark-grouped-card.png)
++
++5. The settings page: the Tab size choice under Tabs. The preview's Open tabs follow it: a review's, a task's and a
++   document's tab as cards, the Overview one line.
++
++   ![Light, the settings page](light-settings.png) ![Dark, the settings page](dark-settings.png)
++
++## Where a card's title and status come from
++
++From what the page already has; nothing is asked for a card.
++
++- **A task:** the project shown, or one of the last few kept (T-525).
++- **A review:** what the Code Reviews tab and the Overview's Reviews have listed or shown, kept with the statuses a
++  task's review link already used (`reviews/known.svelte.ts`, now with titles).
++- **A document:** the titles the Documents page's listing gives, and those of the documents the viewer opens
++  (`known-documents.svelte.ts`).
++
++A tab whose item isn't known yet stays one line, and becomes a card once it is. Only that tab grows.
++
++## What was not run
++
++- The app on macOS and Windows: the layout is plain CSS (a grid, `line-clamp`). The e2e spec runs in WebKit too, the
++  app's engine on macOS.
++
++## Checks
++
++- **Unit:**
++  - `tab-cards.test.ts`: the title and status per page kind, none for a page with no title of its own, none for an
++    item not loaded;
++  - `known-documents.test.ts` and `known-reviews.test.ts`;
++  - `state.test.ts`: `cardTask` from the project shown and a kept one, and the setting kept;
++  - `sidebar-look.test.ts` and `project-documents.test.ts`.
++- **Components:**
++  - `Sidebar.component.test.ts`: minimal; cards, with their titles, statuses, colors and descriptions for a screen
++    reader; a tab becoming a card once its review is learned; grouped; the rail unchanged;
++  - `SidebarSection.component.test.ts`: the choice, kept, and the preview.
++- **e2e:** `card-tabs.spec.ts`, in Chromium and WebKit (`@webkit`). It switches to cards and back, checking each
++  tab's title and status, that a card is 1.8 to 2.8 minimal tabs tall, the long title cut, and the rail.

@@ -32,3 +32,16 @@
     <ProjectsOverview />
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css; the notes (.landing-note) are shared with UnknownProjectNote and stay there. Pages without
+     a project: the overview, how to add a project, an unknown project. A column taking the rest of the window, so the
+     board can fill it (T-265). No room above: the overview's tabs sit right under the title bar, as a project's do
+     (T-334) */
+  .landing {
+    padding: 0 0 var(--space-9);
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+</style>

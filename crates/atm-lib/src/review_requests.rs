@@ -4,43 +4,47 @@
 //! decisions stay the user's (I23): these are the user's own actions in their page.
 //!
 //! The request bodies are [`bodies`]', checked as the CLI checks its arguments: texts not empty and at most
-//! [`MAX_TEXT`] characters, files inside the repository (`GitVcs::paths`), revisions only as commits (atm-vcs).
+//! [`MAX_TEXT`] characters, revisions only as commits (atm-vcs).
 
 mod bodies;
 
 pub(crate) use bodies::checked_text;
 pub use bodies::{
-    ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,
-    ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, RulesOverride, request_from,
+    ChangeToReview, CommentUpdate, Decision, DecisionKind, FirstLiveComment, MAX_TEXT, NewComment,
+    NewPoke, NewReply, ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart,
+    ReviewTasks, RulesOverride, request_from,
 };
 
-use atm_common::{Error, Result, TaskHandle};
+use atm_common::{Error, ObjectId, Result, TaskHandle};
 
 use crate::project::Project;
 use crate::reviews::{
-    self, Actor, Anchor, CommentId, NewReview, NewRound, ReviewHeader, ReviewRef, ReviewStore,
-    Reviews, Status, Verdict, rounds,
+    self, Actor, Anchor, CommentId, NewLiveReview, NewReview, NewRound, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, Status, Verdict, rounds,
 };
 
-/// The first round of a review of `change`, made by `by`: a range (`BASE..`, its head `HEAD`), files from the
-/// project's root (never outside the repository), or the working copy's changes against `base` (else `HEAD`).
-fn first_round(project: &Project, change: &ChangeToReview, by: &Actor) -> Result<NewRound> {
+/// The first round of a review of `change`, made by `by`, and the commit its work starts from when it is a commit
+/// round: a range (`BASE..`, its head `HEAD`), or the working copy's changes against `base` (else `HEAD`).
+fn first_round(
+    project: &Project,
+    change: &ChangeToReview,
+    by: &Actor,
+) -> Result<(NewRound, Option<ObjectId>)> {
     let vcs = reviews::vcs(project)?;
     if let Some(range) = &change.range {
         let (base, head) = range
             .split_once("..")
             .ok_or_else(|| Error::Invalid(format!("a range is BASE..HEAD, not {range}")))?;
-        return rounds::from_range(&vcs, base, if head.is_empty() { "HEAD" } else { head }, by);
-    }
-    if !change.files.is_empty() {
-        let paths = vcs.paths(&change.files, None)?;
-        return rounds::from_files(&vcs, &paths, by);
+        let range =
+            rounds::from_range(&vcs, base, if head.is_empty() { "HEAD" } else { head }, by)?;
+        return Ok((range.round, Some(range.base)));
     }
     if change.uncommitted {
-        return rounds::from_working(&vcs, change.base.as_deref().unwrap_or("HEAD"), by);
+        let base = change.base.as_deref().unwrap_or("HEAD");
+        return Ok((rounds::from_working(&vcs, base, by)?, None));
     }
     Err(Error::Invalid(
-        "say what to review: a range, the uncommitted changes, or files".into(),
+        "say what to review: a range or the uncommitted changes".into(),
     ))
 }
 
@@ -49,17 +53,13 @@ fn first_round(project: &Project, change: &ChangeToReview, by: &Actor) -> Result
 /// # Errors
 /// No change named, one git can't diff, an empty title, or what the review's rules refuse.
 pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<ReviewHeader> {
-    let by = project.review_actor();
-    let change = if opening.start == ReviewStart::Live {
-        ChangeToReview {
-            uncommitted: true,
-            base: opening.change.base,
-            ..ChangeToReview::default()
-        }
-    } else {
-        opening.change
+    let status = match opening.start {
+        ReviewStart::Draft => Status::Draft,
+        ReviewStart::Open => Status::Waiting,
+        ReviewStart::Live => return open_live_review(project, opening),
     };
-    let first = first_round(project, &change, &by)?;
+    let by = project.review_actor();
+    let (first, baseline) = first_round(project, &opening.change, &by)?;
     reviews::create(
         project,
         NewReview {
@@ -68,12 +68,33 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
             tasks: reviews::task_handles(&opening.tasks)?,
             author: Some(by),
             reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
-            status: match opening.start {
-                ReviewStart::Open => Status::Waiting,
-                ReviewStart::Draft => Status::Draft,
-                ReviewStart::Live => Status::Live,
-            },
+            baseline,
+            status,
             first,
+        },
+    )
+}
+
+/// A new live review: the working copy against its baseline (`base`, else `HEAD`), with no round and no task
+/// (ADR-018 §4.7, ATM-1123).
+///
+/// # Errors
+/// A task named, a base that isn't a commit here, an empty title, or what the review's rules refuse.
+fn open_live_review(project: &mut Project, opening: ReviewOpening) -> Result<ReviewHeader> {
+    if !opening.tasks.is_empty() {
+        return Err(Error::Invalid(
+            "a live review names no task: it is of the working copy as it is".into(),
+        ));
+    }
+    let base = opening.change.base.as_deref().unwrap_or("HEAD");
+    let baseline = rounds::baseline(&reviews::vcs(project)?, base)?;
+    reviews::create_live(
+        project,
+        NewLiveReview {
+            title: checked_text("the title", &opening.title)?.to_string(),
+            author: Some(project.review_actor()),
+            reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
+            baseline,
         },
     )
 }
@@ -90,28 +111,87 @@ pub fn add_comment(
     let mut store = reviews::store(project)?;
     let found = store.get_review(review)?;
     let body = checked_text("the comment", &comment.body)?;
-    let last = found.rounds.last().map_or(1, |r| r.number);
-    // On a live review, a comment on what is there now (no round, or the working copy shown after the last
-    // checkpoint) makes it a checkpoint first, and is anchored to it (§3.5, ATM-576)
-    let now = comment.round.is_none_or(|r| r > last);
-    let round = if found.header.status == Status::Live && now {
-        reviews::checkpoint_now(project, &found.header.reference)?
-    } else {
-        comment.round.unwrap_or(last)
-    };
-    let anchor = Anchor {
-        round,
+    let mut anchor = Anchor {
+        // On the round it was written on, the latest when none is named; a live review has none, whatever its page
+        // numbered its working copy (ATM-1123)
+        round: if reviews::is_live_review(&found) {
+            None
+        } else {
+            Some(
+                comment
+                    .round
+                    .unwrap_or_else(|| found.rounds.last().map_or(1, |r| r.number)),
+            )
+        },
         path: comment.path,
         side: comment.side,
         lines: comment.lines,
         quote: comment.quote,
+        origin: None,
     };
-    Reviews::new(&mut store).comment(
-        &found.header.reference,
-        anchor,
-        body,
-        &project.review_actor(),
-    )
+    // Where it is found again (ATM-1130, ADR-018 §4.7): its first line's blame origin, on a round; on a live review's
+    // working copy, that or the line's text
+    if let Some(vcs) = project.vcs() {
+        reviews::check_anchor(&found, &anchor)?;
+        anchor = if anchor.round.is_none() {
+            reviews::on_working_copy(&found, anchor, &*vcs)?
+        } else {
+            let origin = reviews::blame_origin(&found, &anchor, &*vcs)?;
+            Anchor { origin, ..anchor }
+        };
+    }
+    Reviews::new(&mut store)
+        .comment(
+            &found.header.reference,
+            anchor,
+            body,
+            &project.review_actor(),
+        )
+        .map(|added| added.comment)
+}
+
+/// An unsaved live view's first comment (ATM-628): it saves the view as a live review against `base` (else `HEAD`),
+/// titled [`crate::review_pages::LIVE_TITLE`], and is its first chain. The comment is checked on the unsaved view
+/// first, so a refused one saves nothing. The review saved, and the comment's ID.
+///
+/// # Errors
+/// The project isn't in git, `base` isn't a commit here, an empty text, an anchor the working copy hasn't, or what the
+/// review's rules refuse.
+pub fn save_live_review(
+    project: &mut Project,
+    first: &FirstLiveComment,
+) -> Result<(ReviewHeader, CommentId)> {
+    let base = first.base.as_deref();
+    let comment = first.comment();
+    checked_text("the comment", &comment.body)?;
+    let unsaved = crate::review_pages::unsaved_live_review(project, base)?;
+    let anchor = Anchor {
+        round: None,
+        path: comment.path.clone(),
+        side: comment.side,
+        lines: comment.lines,
+        quote: comment.quote.clone(),
+        origin: None,
+    };
+    reviews::check_anchor(&unsaved, &anchor)?;
+    if let Some(vcs) = project.vcs() {
+        reviews::on_working_copy(&unsaved, anchor, &*vcs)?;
+    }
+    let baseline = unsaved
+        .header
+        .baseline
+        .ok_or_else(|| Error::failed("an unsaved live view always has its baseline"))?;
+    let header = reviews::create_live(
+        project,
+        NewLiveReview {
+            title: crate::review_pages::LIVE_TITLE.into(),
+            author: Some(project.review_actor()),
+            reviewers: Vec::new(),
+            baseline,
+        },
+    )?;
+    let id = add_comment(project, &header.reference, comment)?;
+    Ok((header, id))
 }
 
 /// A poke on `review` (`atm review poke`, ATM-611): a nudge its agent hears through its review watch and answers,
@@ -133,7 +213,9 @@ pub fn poke_review(project: &Project, review: &ReviewRef, poke: &NewPoke) -> Res
         checked_text("the poke's message", body)?;
     }
     let mut store = reviews::store(project)?;
-    Reviews::new(&mut store).poke(review, body, &by)
+    Reviews::new(&mut store)
+        .poke(review, body, &by)
+        .map(|poked| poked.comment)
 }
 
 /// A reply to `comment` (`atm review reply`): the reply's ID.
@@ -147,12 +229,14 @@ pub fn reply_to_comment(
     reply: &NewReply,
 ) -> Result<CommentId> {
     let mut store = reviews::store(project)?;
-    Reviews::new(&mut store).reply(
-        review,
-        comment,
-        checked_text("the reply", &reply.body)?,
-        &project.review_actor(),
-    )
+    Reviews::new(&mut store)
+        .reply(
+            review,
+            comment,
+            checked_text("the reply", &reply.body)?,
+            &project.review_actor(),
+        )
+        .map(|replied| replied.comment)
 }
 
 /// A comment's text changed (one's own, `atm review edit`) or its resolved box (`atm review resolve`).
@@ -168,10 +252,12 @@ pub fn update_comment(
     let mut store = reviews::store(project)?;
     let by = project.review_actor();
     match (update.body, update.resolved) {
-        (Some(body), None) => {
-            Reviews::new(&mut store).edit(review, comment, checked_text("the comment", &body)?, &by)
-        }
-        (None, Some(resolved)) => Reviews::new(&mut store).resolve(review, comment, resolved, &by),
+        (Some(body), None) => Reviews::new(&mut store)
+            .edit(review, comment, checked_text("the comment", &body)?, &by)
+            .map(|_| ()),
+        (None, Some(resolved)) => Reviews::new(&mut store)
+            .resolve(review, comment, resolved, &by)
+            .map(|_| ()),
         _ => Err(Error::Invalid(
             "change the comment's body or its resolved box, one of them".into(),
         )),
@@ -183,8 +269,8 @@ pub fn update_comment(
 /// drafts to send only sends them (the page's *Publish comments*), which anyone may.
 ///
 /// # Errors
-/// A comment with neither its text nor drafts, what the review's rules refuse (the author deciding, open comments on
-/// approval, the drafts counted), or a draft that can't be sent (it and those after it kept).
+/// A comment with neither its text nor drafts, what the review's rules refuse (the author deciding, an ended review),
+/// or a draft atm refused: the others are sent, it is kept with its reason, and the decision isn't sent.
 pub fn submit_decision(
     project: &mut Project,
     review: &ReviewRef,
@@ -222,7 +308,7 @@ pub fn submit_decision(
         ));
     }
     if !publish_only {
-        // Taken, with the drafts open by then, before any is sent
+        // Taken, with the drafts open by then, before any is sent (ATM-1135)
         let also_open: Vec<String> = pending
             .iter()
             .filter(|d| d.is_top_level())
@@ -232,7 +318,18 @@ pub fn submit_decision(
             .check_submit(review, verdict, overriding, &by, &also_open)?;
     }
     if !pending.is_empty() {
-        crate::review_drafts::send_drafts(project, review)?;
+        // Every draft atm takes is sent; one it refuses stays a draft with its reason (ATM-1127). The decision then
+        // waits: it never goes out without the comments written for it
+        let delivery = crate::review_drafts::send_drafts(project, review)?;
+        if !delivery.kept.is_empty() {
+            let held = if publish_only {
+                String::new()
+            } else {
+                " Your decision wasn't sent: it goes once every draft is sent or removed."
+                    .to_string()
+            };
+            return Err(Error::failed(format!("{}.{held}", delivery.kept_message())));
+        }
     }
     if !publish_only {
         reviews::submit(project, review, verdict, body, overriding)?;
@@ -240,10 +337,12 @@ pub fn submit_decision(
     Ok(reviews::store(project)?.get_review(review)?.header)
 }
 
-/// The review closed without approval (`atm review close`).
+/// The review closed without approval (`atm review close`); with `skip_tasks`, a person's *Skip task* (ATM-1111): its
+/// tasks in review skipped, which closes it with them.
 ///
 /// # Errors
-/// A status other than `closed`, an empty reason, or what the review's rules refuse.
+/// A status other than `closed`, an empty reason, both `reject_tasks` and `skip_tasks`, or what the review's rules
+/// refuse.
 pub fn close_review(
     project: &mut Project,
     review: &ReviewRef,
@@ -254,11 +353,33 @@ pub fn close_review(
             "a review is changed here only to closed".into(),
         ));
     }
-    reviews::close(
+    let reason = checked_text("the reason", &closing.reason)?;
+    match (closing.reject_tasks, closing.skip_tasks) {
+        (true, true) => {
+            return Err(Error::Invalid(
+                "a review's tasks are rejected or skipped, not both".into(),
+            ));
+        }
+        (_, true) => reviews::skip_tasks(project, review, reason)?,
+        (reject, false) => reviews::close(project, review, reason, reject)?,
+    }
+    Ok(reviews::store(project)?.get_review(review)?.header)
+}
+
+/// An approved or closed review opened again (`atm review reopen`, ATM-1111): it waits on its reviewers, its tasks
+/// back in review, the reason a note on each and on the review.
+///
+/// # Errors
+/// An empty reason, or what the review's rules refuse (a review that hasn't ended, an agent).
+pub fn reopen_review(
+    project: &mut Project,
+    review: &ReviewRef,
+    reopening: &ReviewReopening,
+) -> Result<ReviewHeader> {
+    reviews::reopen(
         project,
         review,
-        checked_text("the reason", &closing.reason)?,
-        closing.reject_tasks,
+        checked_text("the reason", &reopening.reason)?,
     )?;
     Ok(reviews::store(project)?.get_review(review)?.header)
 }
@@ -285,6 +406,19 @@ pub fn set_review_tasks(
         .cloned()
         .collect();
     reviews::set_tasks(project, review, &add, &remove)
+}
+
+/// The revision a live review's working copy is compared with (ATM-1123): `atm review baseline`, the page's picker.
+///
+/// # Errors
+/// No such review, an empty revision or one that isn't a commit here, or what the review's rules refuse.
+pub fn set_review_baseline(
+    project: &mut Project,
+    review: &ReviewRef,
+    wanted: &ReviewBaseline,
+) -> Result<ReviewHeader> {
+    let rev = checked_text("the baseline", &wanted.baseline)?.trim();
+    reviews::set_baseline(project, review, rev)
 }
 
 #[cfg(test)]

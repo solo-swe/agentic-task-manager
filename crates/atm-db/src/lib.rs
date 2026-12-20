@@ -7,11 +7,14 @@
 pub use atm_fs::git;
 pub mod customization_store;
 pub mod draft_store;
+pub mod folder;
 pub mod interface;
 pub mod jsongit;
+pub mod logo;
 pub mod machine_store;
 pub mod memory;
 pub mod open;
+pub mod readme;
 pub mod registry;
 pub mod server_record_store;
 pub mod stamp;
@@ -24,8 +27,13 @@ pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };
 pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
-pub use interface::Store;
+pub use interface::{Store, StoredSize, TaskBranchSupport};
 pub use jsongit::JsonGitStore;
+pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};
+pub use jsongit::maintenance::{
+    KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
+    TaskPaths, merge_store_file,
+};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryStore, SharedMemoryStore};
 pub use open::{StoreKind, folder_config, open_store};

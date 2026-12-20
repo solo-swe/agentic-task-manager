@@ -1,14 +1,23 @@
-// A color for each project on the All projects board (ATM-795, inbox IN-13), so a card says whose it is at a glance:
-// the palette the sprints and the monograms use (theme tokens, readable in light and dark), each project its own.
+// A color for each project on the All projects board (ATM-795, inbox IN-13), so a card says whose it is at a glance,
+// each project its own. The projects have a palette of their own (ATM-1075): each theme and mode sets
+// --project-1 … --project-8, every two at least 15 apart and each readable as a label
+// (tests/checks/project-palette.test.ts), apart from the status colors, whose few hues sat too close for eight.
 import { idHash } from './projects';
-import { PHASE_PALETTE } from './theme';
+
+/** The projects' palette, in the workspace colors' order (WORKSPACE_COLORS below): theme tokens */
+export const PROJECT_PALETTE = Array.from({ length: 8 }, (_, i) => `var(--project-${i + 1})`);
 
 /** How many colors there are to pick from */
-export const PROJECT_COLOR_COUNT = PHASE_PALETTE.length;
+export const PROJECT_COLOR_COUNT = PROJECT_PALETTE.length;
 
 /** A palette index's color: a theme token */
 export function projectColor(index: number): string {
-  return PHASE_PALETTE[((index % PROJECT_COLOR_COUNT) + PROJECT_COLOR_COUNT) % PROJECT_COLOR_COUNT];
+  return PROJECT_PALETTE[((index % PROJECT_COLOR_COUNT) + PROJECT_COLOR_COUNT) % PROJECT_COLOR_COUNT];
+}
+
+/** A project's own color, the one its monogram has when none is picked: from its ID */
+export function ownProjectColor(id: string): string {
+  return projectColor(idHash(id));
 }
 
 /** The workspaces' colors by name, in the palette's order (atm-db's `WORKSPACE_COLORS`, ATM-839) */

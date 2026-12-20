@@ -14,6 +14,7 @@
 //! a poll of something unchanged gets a 304. One project's broken files never break the list of all projects
 //! (docs/security-review.md F18). This module has what they share, and the dispatch by path.
 
+mod annotations;
 mod claims;
 mod customization;
 mod documents;
@@ -238,6 +239,8 @@ enum ProjectRead {
     Worktrees,
     Logo,
     Reviews,
+    /// The working copy as an unsaved live view (ATM-628), nothing stored
+    UnsavedLive,
     Review(ReviewRef),
     /// The user's drafts on a review (ATM-612)
     Drafts(ReviewRef),
@@ -247,6 +250,8 @@ enum ProjectRead {
     Asked,
     /// Its timeline (ATM-816)
     Timeline,
+    /// What is behind its lines (ATM-1133)
+    Annotations,
 }
 
 impl ProjectRead {
@@ -263,11 +268,14 @@ impl ProjectRead {
             ["worktrees"] => Self::Worktrees,
             ["logo"] => Self::Logo,
             ["reviews"] => Self::Reviews,
+            // An unsaved live view (ATM-628): `live` is never a review's reference
+            ["reviews", atm_lib::review_pages::UNSAVED_LIVE] => Self::UnsavedLive,
             ["reviews", cr] if !cr.is_empty() => Self::Review(review(cr)),
             ["reviews", cr, "drafts"] if !cr.is_empty() => Self::Drafts(review(cr)),
             ["inbox"] => Self::Inbox,
             ["inbox", "asked"] => Self::Asked,
             ["timeline"] => Self::Timeline,
+            ["annotations"] => Self::Annotations,
             _ => return None,
         })
     }
@@ -295,11 +303,13 @@ fn serve_project_read(
         ProjectRead::Worktrees => claims::get_worktrees(project, request),
         ProjectRead::Claims => claims::get_claims(project, request),
         ProjectRead::Reviews => reviews::get_reviews(project, query),
+        ProjectRead::UnsavedLive => reviews::get_unsaved_live(project, query, request),
         ProjectRead::Review(review) => reviews::get_review(project, &review, query, request),
         ProjectRead::Drafts(review) => reviews::get_drafts(project, &review),
         ProjectRead::Inbox => inbox::get_inbox(project, query, request),
         ProjectRead::Asked => inbox::get_asked(project, request),
         ProjectRead::Timeline => timeline::get_timeline(project, query, request),
+        ProjectRead::Annotations => annotations::get_annotations(project, query),
     }
 }
 

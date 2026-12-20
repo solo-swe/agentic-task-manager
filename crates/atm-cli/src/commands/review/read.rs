@@ -40,7 +40,7 @@ pub enum ReadCommand {
         #[arg(long, value_name = "M", requires = "round")]
         against: Option<u32>,
     },
-    /// A review's comments, as comments.md has them.
+    /// A review's comments, as comments.md has them, then where each stands in the latest round.
     Comments {
         /// The review (CR-7)
         review: String,
@@ -163,19 +163,48 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             if let Some(round) = round {
-                // The same views as the page's (ATM-725): the whole change from the review's base, or since round M
-                let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-                let view = rounds::between(&vcs_of(project)?, &store, &found, since, round)?;
-                let patch = view.diff.patch;
+                let vcs = vcs_of(project)?;
+                let (patch, lines) = if reviews::is_live_review(&found) {
+                    // A live review's one view, as its page's: the working copy against its baseline (ATM-1123)
+                    let baseline = found.header.baseline.as_ref().ok_or_else(|| {
+                        atm_common::Error::NotFound(format!(
+                            "{} has no baseline",
+                            found.header.reference
+                        ))
+                    })?;
+                    let working =
+                        rounds::from_working(&vcs, baseline.as_str(), &project.review_actor())?;
+                    (working.patch.0, None)
+                } else {
+                    // The same views as the page's (ATM-725): the whole change from the review's base, or since
+                    // round M
+                    let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
+                    // Each round's tree rebuilt once: round M's is on the way to round N's (ATM-1134)
+                    let trees = rounds::RoundTrees::new(&store);
+                    let view = rounds::between(&vcs, &trees, &found, since, round)?;
+                    // Whose each file's lines are (ATM-1129): known for a view between commits of a review of
+                    // tasks
+                    let lines = atm_lib::review_pages::review_lines(
+                        project,
+                        &vcs,
+                        &found,
+                        (round, against),
+                    );
+                    (view.diff.patch, lines)
+                };
                 if ctx.json {
                     print_json(&ReviewDiff {
                         review: &found.header.reference,
                         round,
                         against,
                         diff: &patch,
+                        review_lines: lines.as_ref(),
                     });
                 } else {
                     put!(project, "{patch}");
+                    if let Some(lines) = lines.filter(|l| !l.is_empty()) {
+                        put!(project, "\n{}", review_lines_text(&lines));
+                    }
                 }
                 return Ok(0);
             }
@@ -204,6 +233,25 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 },
                 found.header.created
             );
+            // Who answers it, once taken over (ATM-1156), and whether they listen, as this machine knows
+            if let Some(take) = &found.header.worker {
+                let from = take
+                    .from
+                    .as_ref()
+                    .map(|f| format!(" from {f}"))
+                    .unwrap_or_default();
+                let listening = if atm_lib::review_listen::listens(project, &take.by) {
+                    "listening"
+                } else {
+                    "not listening here"
+                };
+                say!(
+                    project,
+                    "  answered by {} since {} (taken over{from}) · {listening}",
+                    take.by,
+                    take.at
+                );
+            }
             if !found.summary.is_empty() {
                 println!();
                 for line in found.summary.lines() {
@@ -211,6 +259,17 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 }
             }
             println!();
+            // A live review: the working copy against its baseline, with no rounds (ATM-1123)
+            if reviews::is_live_review(&found)
+                && let Some(baseline) = &found.header.baseline
+            {
+                let baseline = baseline.as_str();
+                say!(
+                    project,
+                    "  the working copy against {}",
+                    &baseline[..baseline.len().min(7)]
+                );
+            }
             for r in &found.rounds {
                 let what = match &r.kind {
                     RoundKind::Range { base, head } => format!(
@@ -232,6 +291,9 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                         format!("uncommitted, on {}", &base[..base.len().min(7)])
                     }
                     RoundKind::Files => "files as they are".into(),
+                    RoundKind::Commit { commit, .. } => {
+                        format!("at {}", &commit[..commit.len().min(7)])
+                    }
                 };
                 say!(
                     project,
@@ -241,6 +303,14 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     r.by,
                     r.at
                 );
+                // Its own note (ATM-1115), under it; the first round's when it is still the summary above, once
+                if let Some(note) = &r.note
+                    && note.trim_end() != found.summary.trim_end()
+                {
+                    for line in note.lines() {
+                        say!(project, "    {line}");
+                    }
+                }
             }
             let open = found.open_comments().count();
             say!(project, "  {} chain(s), {open} open", found.chains.len());
@@ -261,18 +331,130 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     if open { " open" } else { "" }
                 );
             } else {
+                // Where each stands in the latest round (ATM-1130); none to say outside git
+                let standings =
+                    atm_lib::review_pages::chain_standings(project, &found.header.reference)
+                        .unwrap_or_default();
+                let stands: Vec<String> = chains
+                    .iter()
+                    .filter_map(|chain| {
+                        let found = standings.iter().find(|s| s.chain == chain.id)?;
+                        standing(&chain.id.0, chain.anchor.path.as_deref(), found)
+                    })
+                    .collect();
+                // As comments.md has them, but for each one's blame origin: where it stands says it for a reader
+                let shown = chains
+                    .into_iter()
+                    .map(|mut chain| {
+                        chain.anchor.origin = None;
+                        chain
+                    })
+                    .collect();
                 put!(
                     project,
                     "{}",
                     comments_md::write(&CommentsFile {
-                        chains,
+                        chains: shown,
                         unread: Vec::new()
                     })
                 );
+                if !stands.is_empty() {
+                    put!(project, "\nWhere they stand:\n{}\n", stands.join("\n"));
+                }
             }
         }
     }
     Ok(0)
+}
+
+/// Which of a view's files and lines are the review's tasks' (ATM-1129), one line a file: its lines added or changed,
+/// and deleted, the whole file where none of its changes could say (a binary file, one only renamed), or another
+/// task's.
+fn review_lines_text(
+    lines: &std::collections::BTreeMap<String, atm_lib::review_pages::ReviewLines>,
+) -> String {
+    let mut out = vec!["This review's lines (its tasks'):".to_owned()];
+    for (path, file) in lines {
+        let mut parts = Vec::new();
+        if !file.added.is_empty() {
+            parts.push(format!("lines {}", spans(&file.added)));
+        }
+        if !file.deleted.is_empty() {
+            parts.push(format!("deleted {}", spans(&file.deleted)));
+        }
+        let what = match (file.in_review, parts.is_empty()) {
+            (false, _) => "another task's".to_owned(),
+            (true, true) => "the whole file".to_owned(),
+            (true, false) => parts.join("; "),
+        };
+        out.push(format!("  {path}: {what}"));
+    }
+    out.join("\n") + "\n"
+}
+
+/// Line numbers, in order, written as runs: `1-3, 7`.
+fn spans(lines: &[u32]) -> String {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for &line in lines {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == line => *last = line,
+            _ => runs.push((line, line)),
+        }
+    }
+    runs.iter()
+        .map(|(first, last)| {
+            if first == last {
+                first.to_string()
+            } else {
+                format!("{first}-{last}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The line saying where chain `id` (on `path`) stands in its review's latest round: on its lines, moved, outdated
+/// (naming the commit that changed its line) or lost, each linked to where it was made; none for the review's or a
+/// whole file's, which stand where they were made.
+fn standing(
+    id: &str,
+    path: Option<&str>,
+    found: &atm_lib::review_pages::ChainStanding,
+) -> Option<String> {
+    let place = &found.placement;
+    let path = place.path.as_deref().or(path)?;
+    let round = found.round;
+    let span = |(first, last): (u32, u32)| {
+        if first == last {
+            format!("line {first}")
+        } else {
+            format!("lines {first}-{last}")
+        }
+    };
+    let made = place.drifted.map(|o| {
+        format!(
+            "made on round {}{}",
+            o.round,
+            o.lines
+                .map(|l| format!(", {}", span(l)))
+                .unwrap_or_default()
+        )
+    });
+    Some(match (place.placed, made, &place.outdated_by) {
+        (Some(lines), None, _) => format!("  {id}: on {path}, {} in round {round}", span(lines)),
+        (_, Some(made), Some(by)) => format!(
+            "  {id}: outdated in round {round}: commit {} changed its line ({made})",
+            by.get(..12).unwrap_or(by)
+        ),
+        (Some(lines), Some(made), None) => {
+            format!(
+                "  {id}: its text changed: last on {path}, {} in round {round} ({made})",
+                span(lines)
+            )
+        }
+        (None, Some(made), None) => format!("  {id}: not found in round {round} ({made})"),
+        (None, None, _) => return None,
+    })
 }
 
 #[cfg(test)]

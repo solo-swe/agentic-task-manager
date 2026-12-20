@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   PROJECT_COLOR_COUNT,
+  PROJECT_PALETTE,
   WORKSPACE_COLORS,
+  ownProjectColor,
   projectColor,
   projectColors,
   workspaceColor,
 } from '../../src/lib/project-colors';
 import { idHash } from '../../src/lib/projects';
-import { PHASE_PALETTE } from '../../src/lib/theme';
 
 // ATM-795: a color for each project on the All projects board
 describe('the projects’ colors', () => {
@@ -47,18 +48,24 @@ describe('the projects’ colors', () => {
     expect(projectColors([], {}).size).toBe(0);
   });
 
-  it('an index is a theme token of the palette, readable in light and dark', () => {
-    expect(projectColor(0)).toBe(PHASE_PALETTE[0]);
-    expect(projectColor(PROJECT_COLOR_COUNT + 1)).toBe(PHASE_PALETTE[1]);
-    expect(projectColor(-1)).toBe(PHASE_PALETTE[PROJECT_COLOR_COUNT - 1]);
-    for (let i = 0; i < PROJECT_COLOR_COUNT; i++) expect(projectColor(i)).toMatch(/^var\(--[a-z]+\)$/);
+  // ATM-1075: the projects' own tokens, set by every theme and mode (tests/checks/project-palette.test.ts)
+  it('an index is one of the eight project tokens, going round', () => {
+    expect(PROJECT_PALETTE).toEqual(Array.from({ length: 8 }, (_, i) => `var(--project-${i + 1})`));
+    expect(projectColor(0)).toBe('var(--project-1)');
+    expect(projectColor(PROJECT_COLOR_COUNT + 1)).toBe('var(--project-2)');
+    expect(projectColor(-1)).toBe('var(--project-8)');
+  });
+
+  it('a project’s own color is the palette’s at its ID’s hash, the same each time', () => {
+    for (const id of ids) expect(ownProjectColor(id)).toBe(projectColor(idHash(id)));
+    expect(ownProjectColor('atm')).toBe(ownProjectColor('atm'));
   });
 
   // ATM-846: a workspace's color by its name, the palette's in its order (atm-db's WORKSPACE_COLORS)
   it('a workspace’s color is the palette’s by its name; another name, or none, is none', () => {
     expect(WORKSPACE_COLORS).toHaveLength(PROJECT_COLOR_COUNT);
-    WORKSPACE_COLORS.forEach((name, i) => expect(workspaceColor(name)).toBe(PHASE_PALETTE[i]));
-    expect(workspaceColor('blue')).toBe('var(--accent)');
+    WORKSPACE_COLORS.forEach((name, i) => expect(workspaceColor(name)).toBe(PROJECT_PALETTE[i]));
+    expect(workspaceColor('blue')).toBe('var(--project-2)');
     for (const other of ['teal', 'Blue', '', undefined]) expect(workspaceColor(other)).toBeNull();
   });
 });

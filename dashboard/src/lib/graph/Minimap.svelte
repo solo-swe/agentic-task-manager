@@ -80,3 +80,21 @@
     vector-effect="non-scaling-stroke"
   />
 </svg>
+
+<style>
+  /* ATM-1144: from app.css */
+  svg.graph-minimap {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    touch-action: none;
+    opacity: 0.92;
+  }
+  svg.graph-minimap.hidden {
+    display: none;
+  }
+</style>

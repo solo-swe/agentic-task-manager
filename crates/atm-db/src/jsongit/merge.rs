@@ -11,7 +11,7 @@ use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, file_format, task_key};
 use atm_common::json_text::{as_text, to_json};
 use atm_common::quote::quoted_value;
-use atm_common::{Error, Kind, Result, Vocabulary};
+use atm_common::{Error, Progress, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
@@ -39,17 +39,6 @@ const PROGRESS_FIELDS: [&str; 20] = [
     "questions",
     "blocked_at",
 ];
-
-/// How far along a status's kind is (DM-3.3); a status without a kind ranks like todo. The one ranking: the merge
-/// driver's, and which working copy's copy of a task the board shows (ATM-724, `atm_lib::worktrees`).
-#[must_use]
-pub fn kind_rank(kind: Option<Kind>) -> u8 {
-    match kind {
-        Some(Kind::Active | Kind::Blocked | Kind::Review) => 1,
-        Some(Kind::Done | Kind::Skipped) => 2,
-        _ => 0,
-    }
-}
 
 /// The vocabulary to rank statuses by: this branch's, else the other's, else the defaults. A merge never fails over
 /// a vocabulary; the next atm command reports it.
@@ -84,7 +73,7 @@ fn progress_winner<'t>(
     theirs: &'t Map<String, Value>,
     vocab: &Vocabulary,
 ) -> &'t Map<String, Value> {
-    let rank = |task: &Map<String, Value>| kind_rank(vocab.kind_of(task.get("status")));
+    let rank = |task: &Map<String, Value>| Progress::of(vocab.kind_of(task.get("status")));
     let (rank_o, rank_t) = (rank(ours), rank(theirs));
     if rank_o != rank_t {
         return if rank_o > rank_t { ours } else { theirs };

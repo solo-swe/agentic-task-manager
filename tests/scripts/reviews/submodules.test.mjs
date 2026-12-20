@@ -27,9 +27,10 @@ describe('reviews in a project with submodules (ATM-583)', () => {
       git(['add', 'lib'], root);
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'move lib');
       ok(['review', 'create', '--title', 'Move lib', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      // Its files derived from its commit (ADR-018 §4.2, §7): the submodule's entry, and the files it changed in it
       assert.deepEqual(roundOf(root, 'CR-1', 1), {
         submodule: null,
-        files: ['a.txt', 'lib'],
+        files: ['a.txt', 'lib', 'lib/b.txt'],
       });
       assert.match(ok(['review', 'show', 'CR-1', '--round', '1'], root, HAKAN).stdout, /\+Subproject commit [0-9a-f]+/);
       // A comment on the move as a whole
@@ -88,7 +89,7 @@ describe('reviews in a project with submodules (ATM-583)', () => {
     }
   });
 
-  test('uncommitted changes in a submodule, and its files reviewed whole', () => {
+  test('uncommitted changes in a submodule, and the project’s own', () => {
     const { root, sub } = projectWithSubmodule();
     try {
       const lib = path.join(root, 'lib');
@@ -103,19 +104,6 @@ describe('reviews in a project with submodules (ATM-583)', () => {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\nchanged\n');
       ok(['review', 'create', '--title', 'Project', '--task', 'T-2', '--uncommitted'], root, AGENT);
       assert.equal(roundOf(root, 'CR-2', 1).submodule, null);
-      // Files reviewed whole: a submodule's from its repository; with the project's, refused
-      ok(['review', 'create', '--title', 'A file', '--file', 'lib/b.txt', '--draft'], root, AGENT);
-      assert.deepEqual(roundOf(root, 'CR-3', 1), {
-        submodule: 'lib',
-        files: ['lib/b.txt'],
-      });
-      const mixed = atm(
-        ['review', 'create', '--title', 'Both', '--file', 'lib/b.txt', '--file', 'a.txt', '--draft'],
-        root,
-        AGENT,
-      );
-      assert.equal(mixed.code, 2, mixed.stderr);
-      assert.match(mixed.stderr, /in different repositories/);
     } finally {
       removeDir(root);
       removeDir(sub);

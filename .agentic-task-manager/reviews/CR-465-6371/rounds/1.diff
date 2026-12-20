@@ -1,0 +1,458 @@
+diff --git a/dashboard/src/lib/api/review-changes.ts b/dashboard/src/lib/api/review-changes.ts
+index 4d01af75..a09fabd3 100644
+--- a/dashboard/src/lib/api/review-changes.ts
++++ b/dashboard/src/lib/api/review-changes.ts
+@@ -179,9 +179,15 @@ export function openReview(project: string, opening: Opening): Promise<ChangeRes
+   return send(project, { method: 'POST', resource: '', body: opening, command: 'create_review', args: { opening } });
+ }
+ 
+-/** A review closed, ended without approval, with why */
+-export function closeReview(project: string, review: string, reason: string): Promise<ChangeResult> {
+-  const closing = { status: 'closed', reason };
++/** A review closed, ended without approval, with why; with `rejectTasks`, its tasks in review rejected too
++ * (`atm review close --reject-tasks`, ATM-747) */
++export function closeReview(
++  project: string,
++  review: string,
++  reason: string,
++  rejectTasks = false,
++): Promise<ChangeResult> {
++  const closing = rejectTasks ? { status: 'closed', reason, reject_tasks: true } : { status: 'closed', reason };
+   return send(project, {
+     method: 'PATCH',
+     resource: ref(review),
+diff --git a/dashboard/src/lib/reviews/ReviewHeader.svelte b/dashboard/src/lib/reviews/ReviewHeader.svelte
+index 7affab47..d0004a3b 100644
+--- a/dashboard/src/lib/reviews/ReviewHeader.svelte
++++ b/dashboard/src/lib/reviews/ReviewHeader.svelte
+@@ -47,8 +47,9 @@
+     pendingDrafts?: number;
+     onback?: () => void;
+     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
+-    /** The review closed unapproved, the summary its reason (ATM-576) */
+-    onclose?: (reason: string) => void;
++    /** The review closed unapproved, the summary its reason (ATM-576); with `rejectTasks`, its tasks in review rejected
++     * too (ATM-747) */
++    onclose?: (reason: string, rejectTasks: boolean) => void;
+     /** A poke sent (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
+     onpoke?: (body: string) => Promise<string | null> | void;
+     /** An ended review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
+@@ -107,6 +108,9 @@
+   // Submit: a summary and a decision
+   let submitting = $state(false);
+   let summary = $state('');
++  /** Close's option (ATM-747): the review's tasks in review rejected with it. A live review has none in review */
++  let rejectTasks = $state(false);
++  const rejectable = $derived(!live && review.tasks.length > 0);
+   /** A decision of the user's sent and not yet seen back: only then does the summary box start empty */
+   let decided = false;
+   function submit(decision: 'approve' | 'request_changes' | 'comment') {
+@@ -293,6 +297,15 @@
+         : 'A summary of your review (needed to comment)'}
+       aria-label="Summary"
+       {@attach focusOnShow}></textarea>
++    {#if page.can.close.ok && onclose && rejectable}
++      <label
++        class="review-close-option"
++        title="They are rejected with it, the summary saying why: then sent back to to do or skipped, as you decide"
++      >
++        <input type="checkbox" id="review-close-reject" bind:checked={rejectTasks} />
++        {review.tasks.length > 1 ? 'Closing, also reject its tasks in review' : 'Closing, also reject its task'}
++      </label>
++    {/if}
+     <div class="review-actions">
+       <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
+                      already (CR-2: more words are published as comments) -->
+@@ -311,15 +324,19 @@
+           disabled={busy}
+           onclick={() => submit('request_changes')}>Request changes</button
+         >
+-      {:else if live && page.can.close.ok && onclose}
+-        <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
++      {/if}
++      {#if page.can.close.ok && onclose}
++        <!-- Closed unapproved, by whoever atm's rules let close it (ATM-747): a live review's reviewer, and an open
++             review's author or reviewers -->
+         <button
+           class="review-button danger"
+           data-decision="close"
+           disabled={busy || !summary.trim()}
+-          title="End it without approval; the summary says why"
++          title={rejectTasks
++            ? 'End it without approval, and reject its tasks in review; the summary says why'
++            : 'End it without approval; the summary says why'}
+           onclick={() => {
+-            onclose(summary.trim());
++            onclose(summary.trim(), rejectable && rejectTasks);
+             submitting = false;
+           }}>Close review</button
+         >
+@@ -569,6 +586,14 @@
+     color: var(--text-muted);
+     font-size: var(--text-sm);
+   }
++  .review-close-option {
++    display: flex;
++    align-items: center;
++    gap: var(--space-2);
++    color: var(--text-muted);
++    font-size: var(--text-sm);
++    cursor: pointer;
++  }
+   .review-submit-anchor {
+     position: relative;
+     margin-left: auto;
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 6ff25a3d..43b5842a 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -135,8 +135,9 @@
+     onreply: (to: string, body: string) => void;
+     onresolve: (comment: string, resolved: boolean) => void;
+     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
+-    /** The review closed, ended without approval, the summary its reason (ATM-576: how a live review ends unapproved) */
+-    onclose?: (reason: string) => void;
++    /** The review closed, ended without approval, the summary its reason (ATM-576); with `rejectTasks`, its tasks in
++     * review rejected too (ATM-747) */
++    onclose?: (reason: string, rejectTasks: boolean) => void;
+     /** A poke sent, with its message (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
+     onpoke?: (body: string) => Promise<string | null> | void;
+     /** An approved or closed review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index 95425cb9..3d88c184 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -370,7 +370,7 @@
+           onedit={(comment, body) => change(editComment(project, review, comment, body), true)}
+           onsubmit={(decision, body) =>
+             change(submitDecision(project, review, body ? { decision, body } : { decision }))}
+-          onclose={(reason) => change(closeReview(project, review, reason))}
++          onclose={(reason, rejectTasks) => change(closeReview(project, review, reason, rejectTasks))}
+           onskip={(reason) => change(skipReviewTasks(project, review, reason))}
+           onpoke={(body) => change(pokeReview(project, review, body), true)}
+           onreopen={(reason) => change(reopenReview(project, review, reason), true)}
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 4bfca0a1..82dd6b01 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -846,38 +846,39 @@ test.describe('a review’s page', () => {
+ 
+   // ATM-1115: each round's own note, listed under the description newest first, folded, rendered when opened; the round
+   // shown's under the Diffs bar, a link in it opening the document viewer
+-  test('the rounds’ notes under the description, and the round shown’s beside its diff', WEBKIT_TOO, async ({
+-    page,
+-    tasksServer,
+-  }) => {
+-    await openReviews(page, tasksServer);
+-    const notes: Record<number, string> = {
+-      1: 'Trims the names.',
+-      2: '## Fixed c1\n\nNames are **trimmed** at both ends.',
+-      3: 'Answered c2: see [the plan](docs/plan.md).\n\n- kept the old names\n- one more test',
+-    };
+-    const own = reviewPage();
+-    tasksServer.setReview('CR-2', { ...own, rounds: own.rounds.map((r) => ({ ...r, note: notes[r.number] })) });
+-    tasksServer.setDocument(projectDocument('docs/plan.md', '# The plan\n\nWhen.\n'));
+-    await page.goto(reviewPath(tasksServer, '/CR-2'));
+-    const list = page.getByRole('list', { name: 'Round notes' });
+-    // Round 1's note is still the summary: shown once, above
+-    await expect(list.locator('details')).toHaveCount(2);
+-    await expect(list.locator('summary')).toHaveText([/Round 3.*Answered c2: see the plan/, /Round 2.*Fixed c1/]);
+-    const second = list.locator('details[data-round="2"]');
+-    await second.locator('summary').click();
+-    await expect(second.getByRole('heading', { name: 'Fixed c1' })).toBeVisible();
+-    await expect(second.locator('strong')).toHaveText('trimmed');
+-    // The Diffs tab: round 3's note under the bar, folded; opened, its link opens the viewer
+-    await page.getByRole('tab', { name: /^Diffs/ }).click();
+-    const shownNote = page.locator('#review-round-note');
+-    await expect(shownNote.locator('summary')).toHaveText(/Round 3's note\s*Answered c2/);
+-    await expect(shownNote.getByRole('listitem')).toBeHidden();
+-    await shownNote.locator('summary').click();
+-    await expect(shownNote.getByRole('listitem')).toHaveText(['kept the old names', 'one more test']);
+-    await shownNote.getByRole('link', { name: 'the plan' }).click();
+-    await expect(page.locator('#doc-title')).toHaveText('The plan');
+-  });
++  test(
++    'the rounds’ notes under the description, and the round shown’s beside its diff',
++    WEBKIT_TOO,
++    async ({ page, tasksServer }) => {
++      await openReviews(page, tasksServer);
++      const notes: Record<number, string> = {
++        1: 'Trims the names.',
++        2: '## Fixed c1\n\nNames are **trimmed** at both ends.',
++        3: 'Answered c2: see [the plan](docs/plan.md).\n\n- kept the old names\n- one more test',
++      };
++      const own = reviewPage();
++      tasksServer.setReview('CR-2', { ...own, rounds: own.rounds.map((r) => ({ ...r, note: notes[r.number] })) });
++      tasksServer.setDocument(projectDocument('docs/plan.md', '# The plan\n\nWhen.\n'));
++      await page.goto(reviewPath(tasksServer, '/CR-2'));
++      const list = page.getByRole('list', { name: 'Round notes' });
++      // Round 1's note is still the summary: shown once, above
++      await expect(list.locator('details')).toHaveCount(2);
++      await expect(list.locator('summary')).toHaveText([/Round 3.*Answered c2: see the plan/, /Round 2.*Fixed c1/]);
++      const second = list.locator('details[data-round="2"]');
++      await second.locator('summary').click();
++      await expect(second.getByRole('heading', { name: 'Fixed c1' })).toBeVisible();
++      await expect(second.locator('strong')).toHaveText('trimmed');
++      // The Diffs tab: round 3's note under the bar, folded; opened, its link opens the viewer
++      await page.getByRole('tab', { name: /^Diffs/ }).click();
++      const shownNote = page.locator('#review-round-note');
++      await expect(shownNote.locator('summary')).toHaveText(/Round 3's note\s*Answered c2/);
++      await expect(shownNote.getByRole('listitem')).toBeHidden();
++      await shownNote.locator('summary').click();
++      await expect(shownNote.getByRole('listitem')).toHaveText(['kept the old names', 'one more test']);
++      await shownNote.getByRole('link', { name: 'the plan' }).click();
++      await expect(page.locator('#doc-title')).toHaveText('The plan');
++    },
++  );
+ 
+   // ATM-588: Wrap, in Unified: a long line wraps at the column's width, its row as tall as it, its number on its first
+   // visual line, the next line's row right under it; no sideways scroll
+@@ -3777,9 +3778,10 @@ test.describe('the diff viewer on a review’s page', () => {
+ 
+   // ATM-723: the controls follow atm's answers on each kind of review, the page keeping no rule of its own
+   for (const [status, offered] of [
+-    ['waiting', ['comment', 'request_changes', 'approve']],
++    // A reviewer closes any open review (ATM-747), as atm allows
++    ['waiting', ['comment', 'request_changes', 'close', 'approve']],
+     ['live', ['comment', 'close', 'approve']],
+-    ['changes_requested', ['comment', 'approve']],
++    ['changes_requested', ['comment', 'close', 'approve']],
+   ] as const) {
+     test(`a ${status} review offers ${offered.join(', ')}; Edit on your own comments`, async ({
+       page,
+@@ -3829,6 +3831,35 @@ test.describe('the diff viewer on a review’s page', () => {
+       });
+   });
+ 
++  // ATM-747: a waiting review closed from its page, its task in review rejected with it; the page then shows atm's
++  // answer, the review closed (and reopenable)
++  test('Close on a waiting review sends why and the rejection of its tasks; then shows it closed', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openReviews(page, tasksServer);
++    await page.goto(reviewPath(tasksServer, '/CR-2'));
++    await page.getByRole('button', { name: 'Other decisions' }).click();
++    const close = page.locator('[data-decision="close"]');
++    await expect(close).toBeDisabled();
++    await page.getByLabel('Summary').fill('Superseded by CR-9.');
++    await page.getByLabel(/also reject its task/).check();
++    await close.click();
++    await expect
++      .poll(() => tasksServer.reviewChanges.at(-1))
++      .toMatchObject({
++        method: 'PATCH',
++        path: '/CR-2',
++        body: { status: 'closed', reason: 'Superseded by CR-9.', reject_tasks: true },
++      });
++    // atm's answer: closed
++    tasksServer.setReview('CR-2', reviewPage({ review: header(2, 'closed') }));
++    await page.reload();
++    await expect(page.locator('.review-status')).toHaveText('Closed');
++    await expect(page.getByRole('button', { name: /Submit review|Other decisions/ })).toHaveCount(0);
++    await expect(page.locator('#review-reopen')).toBeVisible();
++  });
++
+   // ATM-1111: an ended review takes no decision; it takes comments, pokes and edits, and a person reopens it, saying why
+   test('an approved review offers no decision; Reopen, Poke and Edit on your own comments', async ({
+     page,
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index 05a087eb..621314a4 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -1096,10 +1096,84 @@ describe('ReviewPage: submit', () => {
+     expect(close).toBeDisabled();
+     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Wrong turn. ' } });
+     await fireEvent.click(close);
+-    expect(onclose).toHaveBeenCalledWith('Wrong turn.');
++    // A live review has no task in review to reject: no such option
++    expect(screen.queryByLabelText(/also reject/)).toBeNull();
++    expect(onclose).toHaveBeenCalledWith('Wrong turn.', false);
+     expect(onsubmit).not.toHaveBeenCalled();
+   });
+ 
++  // ATM-747: Close wherever atm's `can` allows it, on a waiting review too, never by the page's own rule
++  describe('Close on a waiting review, as atm allows it', () => {
++    /** atm's answer for a waiting review's author: no decision of a reviewer's, its rounds and closing */
++    const AUTHOR: Permissions = {
++      ...REVIEWER,
++      approve: no('CR-7 is yours: a reviewer approves it'),
++      request_changes: no('CR-7 is yours: a reviewer sends it back'),
++      round: yes,
++    };
++    /** Someone neither its author nor a reviewer: comment, nothing more */
++    const SOMEONE_ELSE: Permissions = {
++      ...REVIEWER,
++      approve: no('not a reviewer of CR-7'),
++      request_changes: no('not a reviewer of CR-7'),
++      close: no('only its author or a reviewer closes CR-7'),
++    };
++
++    it.each([
++      ['a reviewer', REVIEWER],
++      ['its author', AUTHOR],
++    ])('%s: Close beside the decisions, with why; and the option to reject its task too', async (_, can) => {
++      const onclose = vi.fn();
++      show(open({ can: { ...can, approve: no(OPEN_WHY) } }), { onclose });
++      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++      const close = screen.getByRole('button', { name: 'Close review' });
++      expect(close).toBeDisabled();
++      await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Not needed after all.' } });
++      expect(close).toBeEnabled();
++      const reject = screen.getByLabelText('Closing, also reject its task');
++      expect(reject).not.toBeChecked();
++      await fireEvent.click(reject);
++      expect(close).toHaveAttribute('title', expect.stringContaining('reject its tasks in review'));
++      await fireEvent.click(close);
++      expect(onclose).toHaveBeenCalledWith('Not needed after all.', true);
++    });
++
++    it('closed without the option: its tasks left as they are', async () => {
++      const onclose = vi.fn();
++      show(open(), { onclose });
++      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++      await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Superseded by CR-9.' } });
++      await fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
++      expect(onclose).toHaveBeenCalledWith('Superseded by CR-9.', false);
++    });
++
++    it('several tasks: the option names them all', async () => {
++      const page = open();
++      show({ ...page, review: { ...page.review, tasks: ['ATM-1', 'ATM-2'] } }, { onclose: vi.fn() });
++      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++      expect(screen.getByLabelText('Closing, also reject its tasks in review')).toBeTruthy();
++    });
++
++    it('someone else, or a decided review: no Close, and no option', async () => {
++      const { unmount } = show(open({ can: { ...SOMEONE_ELSE, approve: no(OPEN_WHY) } }), { onclose: vi.fn() });
++      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++      expect(screen.queryByRole('button', { name: 'Close review' })).toBeNull();
++      expect(screen.queryByLabelText(/also reject/)).toBeNull();
++      unmount();
++      const page = open({ can: ENDED });
++      show({ ...page, review: { ...page.review, status: 'approved' } }, { onclose: vi.fn() });
++      expect(screen.queryByRole('button', { name: /Submit review|Close review/ })).toBeNull();
++    });
++
++    it('a review of no task: Close without the option', async () => {
++      const page = open();
++      show({ ...page, review: { ...page.review, tasks: [] } }, { onclose: vi.fn() });
++      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++      expect(screen.getByRole('button', { name: 'Close review' })).toBeTruthy();
++      expect(screen.queryByLabelText(/also reject/)).toBeNull();
++    });
++  });
++
+   it('an ended review (atm allows nothing) takes no decision and no poke; a busy page none until it is done', async () => {
+     for (const page of [open(), data()]) {
+       for (const status of ['approved', 'closed'] as const) {
+diff --git a/dashboard/tests/unit/review-changes.test.ts b/dashboard/tests/unit/review-changes.test.ts
+index 16388866..a407023c 100644
+--- a/dashboard/tests/unit/review-changes.test.ts
++++ b/dashboard/tests/unit/review-changes.test.ts
+@@ -136,6 +136,13 @@ describe('in the browser', () => {
+         `${reviews}/CR-7`,
+         { status: 'closed', reason: 'Wrong turn.' },
+       ],
++      // ATM-747: closed with its tasks in review rejected
++      [
++        () => closeReview('p1', 'CR-7', 'Not needed.', true),
++        'PATCH',
++        `${reviews}/CR-7`,
++        { status: 'closed', reason: 'Not needed.', reject_tasks: true },
++      ],
+       // ATM-1111: Skip task, through the closing
+       [
+         () => skipReviewTasks('p1', 'CR-7', 'Not needed.'),
+@@ -288,6 +295,7 @@ describe('in the app', () => {
+     await submitDecision('p1', 'CR-7', { decision: 'comment', body: 'Fine.' });
+     await openReview('p1', { title: 'Live', start: 'live', change: {} });
+     await closeReview('p1', 'CR-7', 'Done elsewhere.');
++    await closeReview('p1', 'CR-7', 'Not needed.', true);
+     await skipReviewTasks('p1', 'CR-7', 'Not needed.');
+     await reopenReview('p1', 'CR-7', 'Needed after all.');
+     await pokeReview('p1', 'CR-7', 'Hello?');
+@@ -305,6 +313,7 @@ describe('in the app', () => {
+       ['submit_review_decision', { ...at, decision: { decision: 'comment', body: 'Fine.' } }],
+       ['create_review', { workspace: 'w', project: 'p1', opening: { title: 'Live', start: 'live', change: {} } }],
+       ['close_review', { ...at, closing: { status: 'closed', reason: 'Done elsewhere.' } }],
++      ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', reject_tasks: true } }],
+       ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', skip_tasks: true } }],
+       ['reopen_review', { ...at, reason: 'Needed after all.' }],
+       ['poke_review', { ...at, body: 'Hello?' }],
+diff --git a/docs/test-reports/ATM-747/dark-1-close-on-waiting.png b/docs/test-reports/ATM-747/dark-1-close-on-waiting.png
+new file mode 100644
+index 00000000..3c08bd97
+Binary files /dev/null and b/docs/test-reports/ATM-747/dark-1-close-on-waiting.png differ
+diff --git a/docs/test-reports/ATM-747/dark-2-reject-checked.png b/docs/test-reports/ATM-747/dark-2-reject-checked.png
+new file mode 100644
+index 00000000..5616cf52
+Binary files /dev/null and b/docs/test-reports/ATM-747/dark-2-reject-checked.png differ
+diff --git a/docs/test-reports/ATM-747/dark-3-closed.png b/docs/test-reports/ATM-747/dark-3-closed.png
+new file mode 100644
+index 00000000..cdf18e1f
+Binary files /dev/null and b/docs/test-reports/ATM-747/dark-3-closed.png differ
+diff --git a/docs/test-reports/ATM-747/light-1-close-on-waiting.png b/docs/test-reports/ATM-747/light-1-close-on-waiting.png
+new file mode 100644
+index 00000000..df5e5979
+Binary files /dev/null and b/docs/test-reports/ATM-747/light-1-close-on-waiting.png differ
+diff --git a/docs/test-reports/ATM-747/light-2-reject-checked.png b/docs/test-reports/ATM-747/light-2-reject-checked.png
+new file mode 100644
+index 00000000..f8e443b0
+Binary files /dev/null and b/docs/test-reports/ATM-747/light-2-reject-checked.png differ
+diff --git a/docs/test-reports/ATM-747/light-3-closed.png b/docs/test-reports/ATM-747/light-3-closed.png
+new file mode 100644
+index 00000000..35ae6aba
+Binary files /dev/null and b/docs/test-reports/ATM-747/light-3-closed.png differ
+diff --git a/docs/test-reports/ATM-747/report.md b/docs/test-reports/ATM-747/report.md
+new file mode 100644
+index 00000000..49cc7bba
+--- /dev/null
++++ b/docs/test-reports/ATM-747/report.md
+@@ -0,0 +1,46 @@
++# ATM-747: Close a waiting review from its page — test report
++
++Tested on 2026-12-18 on Linux, in the built dashboard (`pnpm run build:page`) under Playwright, Chromium, 1280 × 760,
++light and dark, on the e2e fixture's CR-2, a waiting review of T-001, read by a reviewer.
++
++## Close on a waiting review
++
++*Finish your review* offers Close review beside Comment, Request changes and Approve. Before, Close showed only on a
++live review. It needs the summary, which becomes the reason.
++
++| Light | Dark |
++| --- | --- |
++| ![Close on a waiting review, light](light-1-close-on-waiting.png) | ![Close on a waiting review, dark](dark-1-close-on-waiting.png) |
++
++The option above the buttons rejects the review's task in review along with the close (`--reject-tasks`). It is off by
++default, and says "its tasks in review" when the review has several.
++
++| Light | Dark |
++| --- | --- |
++| ![The option checked, light](light-2-reject-checked.png) | ![The option checked, dark](dark-2-reject-checked.png) |
++
++atm's answer is shown: the review closed, no decisions left, Reopen offered.
++
++| Light | Dark |
++| --- | --- |
++| ![Closed, light](light-3-closed.png) | ![Closed, dark](dark-3-closed.png) |
++
++## In the tests
++
++- Component tests (`ReviewPage.component.test.ts`), each from atm's `can`, never the page's own rule:
++  - a reviewer and the author of a waiting review: Close, with why, and the option;
++  - closing without the option: the tasks are left alone;
++  - a review of several tasks: the option names them all;
++  - someone else, and a decided review: no Close and no option;
++  - a review of no task: Close without the option;
++  - a live review: Close, without the option.
++- Unit (`review-changes.test.ts`): the close sends `reject_tasks: true` with the option, over HTTP and in the app.
++- e2e (`reviews.spec.ts`): closing a waiting review sends why and the rejection, then shows it closed. The table of
++  what each status offers now has Close on waiting and changes-requested reviews too, as atm allows a reviewer.
++
++## Checks run
++
++- svelte-check, ESLint, Prettier: clean
++- the reviews spec in Chromium and WebKit: 148 passed (one failure in the new test was a locator that matched a
++  comment's Reopen too; fixed)
++- the unit, integration and checks suites: passed

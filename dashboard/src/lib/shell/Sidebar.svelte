@@ -33,7 +33,10 @@
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { rowBadge, tabBadge, tabSections } from '../tab-rows';
-  import { featureOn } from '../customization';
+  import { tabCard, type CardSources, type TabCard } from '../tab-cards';
+  import { knownDocumentTitle } from '../known-documents.svelte';
+  import { knownReview } from '../reviews/known.svelte';
+  import { featureOn, firstProjectTab } from '../customization';
   import { customization } from '../customization.svelte';
   import { TAB_ID_PREFIX } from '../context-menus';
   import Icon from '../ui/Icon.svelte';
@@ -125,6 +128,8 @@
   const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
   /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
+  // Settings ▸ Features ▸ Frozen tabs (ATM-1153): off, no snowflake, and a tab frozen before shows as live
+  const frozenOn = $derived(featureOn(customization.value, 'frozen_tabs'));
   const currentWorkspace = $derived(
     dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
   );
@@ -159,14 +164,16 @@
   }
   /** How a tab names its project, as Settings ▸ Sidebar asks (ATM-1091) */
   const tabNamingOf = (id: string) => tabNaming(naming(id), dashboard.sidebarProjectName);
-  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf);
+  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf, firstProjectTab(customization.value));
 
-  // Settings ▸ Sidebar's tab layout (ATM-1091): grouped, Pinned's and Open's tabs are under a header per project, in
-  // the order of their project's first tab, each titled without its project
-  const grouped = $derived(dashboard.sidebarTabLayout === 'grouped');
+  // Settings ▸ Sidebar's tab layouts, one for Pinned and one for Open (ATM-1091, ATM-1151): grouped, a section's tabs
+  // are under a header per project, in the order of their project's first tab, each titled without its project
+  const pinnedGrouped = $derived(dashboard.sidebarTabLayouts.pinned === 'grouped');
+  const openGrouped = $derived(dashboard.sidebarTabLayouts.open === 'grouped');
+  const groupedIn = (pinned: boolean) => (pinned ? pinnedGrouped : openGrouped);
   const projectOfTab = (tab: AppTab) => tabProject(tab.address);
-  const pinnedShown = $derived(grouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
-  const openShown = $derived(grouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
+  const pinnedShown = $derived(pinnedGrouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
+  const openShown = $derived(openGrouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
   /** A group's header: its project's name as the rows give it, `Other` over the tabs of none (All Projects', Settings) */
   function groupName(id: string | null): string {
     if (id === null) return 'Other';
@@ -175,19 +182,33 @@
       ? rowLabel(listed.summary?.key, dashboard.nameOf(id) ?? listed.name, dashboard.sidebarProjectName)
       : id;
   }
-  /** The header over the tab at `index` of a grouped section's `list`: at its group's first tab; none otherwise */
-  function groupHeaderAt(list: AppTab[], index: number): { project: string | null; name: string } | null {
+  /** The header over the tab at `index` of Pinned's (`pinned`) or Open's `list`, when grouped: at its group's first
+   * tab; none otherwise */
+  function groupHeaderAt(
+    list: AppTab[],
+    index: number,
+    pinned: boolean,
+  ): { project: string | null; name: string } | null {
     const project = projectOfTab(list[index]);
-    if (!grouped || (index > 0 && projectOfTab(list[index - 1]) === project)) return null;
+    if (!groupedIn(pinned) || (index > 0 && projectOfTab(list[index - 1]) === project)) return null;
     return { project, name: groupName(project) };
   }
-  /** A tab's title where it is shown: under its project's header, without the project it starts with; a tab of no
-   * project keeps its whole title (`All - Overview`) */
-  function shownTitle(tab: AppTab): string {
+  /** A tab's title where it is shown, in Pinned (`pinned`) or Open: grouped, under its project's header, without the
+   * project it starts with; a tab of no project keeps its whole title (`All - Overview`) */
+  function shownTitle(tab: AppTab, pinned: boolean): string {
     const title = shownOf(tab).title;
     const id = projectOfTab(tab);
-    return grouped && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
+    return groupedIn(pinned) && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
   }
+  // Settings ▸ Sidebar's tab size (ATM-1110): as cards, a tab says under its id line the title of what it shows and
+  // its status, from what the page has of its project (lib/tab-cards.ts); one it has nothing of stays one line
+  const cardSources: CardSources = {
+    task: (project, ref) => dashboard.cardTask(project, ref),
+    review: knownReview,
+    document: knownDocumentTitle,
+  };
+  const cardOf = (tab: AppTab): TabCard | null =>
+    dashboard.sidebarTabSize === 'card' ? tabCard(tab.address, cardSources) : null;
   /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
    * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
   function foreignOf(tab: AppTab): string | null {
@@ -244,7 +265,7 @@
     }
     const next = before === null ? undefined : projectRows.find((t) => t.home === before);
     announced = next ? `${rowName(tab)} moved before ${rowName(next)}` : `${rowName(tab)} moved to the end`;
-    await dashboard.reload();
+    await dashboard.loader.reload();
   }
   /** ⌥↑ and ⌥↓ on a row move it a place up or down */
   function onrowkeydown(e: KeyboardEvent, tab: AppTab) {
@@ -308,7 +329,9 @@
     const box = rowEl?.getBoundingClientRect();
     const at = !box || index < 0 ? list.length : index + (y > box.top + box.height / 2 ? 1 : 0);
     if (section !== 'rows')
-      return !grouped || groupedPlace(id, section === 'pinned', at) !== null ? { section, at } : null;
+      return !groupedIn(section === 'pinned') || groupedPlace(id, section === 'pinned', at) !== null
+        ? { section, at }
+        : null;
     // A project's row lands only within its group (ATM-1092)
     const home = projectRows.find((t) => t.id === id)?.home ?? '';
     return dropsInGroup(rowIds, home, at, groupOf()) ? { section, at } : null;
@@ -355,7 +378,7 @@
       return;
     }
     const pinned = target.section === 'pinned';
-    if (grouped) {
+    if (groupedIn(pinned)) {
       const to = groupedPlace(id, pinned, target.at);
       if (to !== null) tabs.place(id, pinned, to);
       return;
@@ -426,18 +449,20 @@
   >
     {#each list as tab, index (tab.id)}
       {@const shown = shownOf(tab)}
-      {@const title = shownTitle(tab)}
+      {@const title = shownTitle(tab, pinned)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
       {@const foreign = foreignOf(tab)}
       {@const active = tab.id === appTabs.active}
-      {@const header = groupHeaderAt(list, index)}
+      {@const header = groupHeaderAt(list, index, pinned)}
+      {@const card = cardOf(tab)}
       {#if header}
         <!-- A project's tabs under its name (ATM-1091); a screen reader hears the project in each tab's name -->
         {@render groupHeader(header)}
       {/if}
       <div
         class="app-sidebar-tab"
+        class:card={!!card}
         class:current={active}
         class:dragging={dragged === tab.id}
         class:drop-before={over?.section === which && over.at === index}
@@ -455,6 +480,7 @@
           role="tab"
           aria-selected={active}
           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
+          aria-describedby={card ? `${TAB_ID_PREFIX}${tab.id}-card` : undefined}
           tabindex={active ? 0 : -1}
           onclick={() => onrowclick(tab)}
           onauxclick={(e) => onrowauxclick(e, tab)}
@@ -475,19 +501,44 @@
             >{/if}</span
         >
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
-        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+        {#if card}
+          <!-- A card (ATM-1110): its status under the page's icon, the title of what it shows under its id -->
+          {#if card.status}
+            <span class="app-sidebar-card-status" style:color={card.status.color} title={card.status.label}
+              ><Icon name={card.status.icon} size={14} /></span
+            >
+          {/if}
+          <span class="app-sidebar-card-title" id="{TAB_ID_PREFIX}{tab.id}-card"
+            >{card.title}{#if card.status}<span class="visually-hidden">, {card.status.label}</span>{/if}</span
+          >
+        {/if}
+        <!-- Pin or unpin it (ATM-1152), as its menu's Pin and Unpin do. Shown on hover, as the snowflake -->
         <button
-          class="app-sidebar-tab-freeze"
-          class:on={!!tab.frozen}
-          aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
-          aria-pressed={!!tab.frozen}
-          title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+          class="app-sidebar-tab-pin"
+          aria-label={tab.pinned ? `Unpin ${shown.title}` : `Pin ${shown.title}`}
+          title={tab.pinned ? 'Unpin' : 'Pin'}
           tabindex="-1"
           onclick={(e) => {
             e.stopPropagation();
-            tabs.freeze(tab.id, !tab.frozen);
-          }}><Icon name="snowflake" size={13} /></button
+            tabs.place(tab.id, !tab.pinned);
+          }}><Icon name={tab.pinned ? 'pin-off' : 'pin'} size={13} /></button
         >
+        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen; with Frozen tabs on
+             only (ATM-1153) -->
+        {#if frozenOn}
+          <button
+            class="app-sidebar-tab-freeze"
+            class:on={!!tab.frozen}
+            aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
+            aria-pressed={!!tab.frozen}
+            title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+            tabindex="-1"
+            onclick={(e) => {
+              e.stopPropagation();
+              tabs.freeze(tab.id, !tab.frozen);
+            }}><Icon name="snowflake" size={13} /></button
+          >
+        {/if}
         <button
           class="app-sidebar-tab-close"
           aria-label="Close {shown.title}"
@@ -640,7 +691,7 @@
       {@const shown = shownOf(tab)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
-      {@const header = groupHeaderAt(list, index)}
+      {@const header = groupHeaderAt(list, index, pinned)}
       {#if header}{@render groupHeader(header, true)}{/if}
       <button
         class="app-sidebar-tab app-sidebar-rail-item"
@@ -654,7 +705,7 @@
       >
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
         <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
-        <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab)}</span>
+        <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab, pinned)}</span>
         {#if badge}<span class="app-sidebar-badge" aria-hidden="true">{badge}</span>{/if}
         <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
         <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>
@@ -801,7 +852,7 @@
     grid-column: 1;
     grid-row: 1;
   }
-  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-close) {
+  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-pin, .app-sidebar-tab-close) {
     grid-column: 2;
     grid-row: 1;
     overflow: hidden;
@@ -889,6 +940,11 @@
     min-height: 0;
     outline: none;
     overflow-y: auto;
+  }
+  /* Its rows and headers keep their height, the section scrolls instead (ATM-1148): a child with overflow hidden
+     (a project's header, a tab) would otherwise shrink to nothing once the section is full */
+  .app-sidebar-section > * {
+    flex-shrink: 0;
   }
   /* Pinned never pushes Open out of reach: half the height at most, then it scrolls */
   .app-sidebar-section.pinned {
@@ -992,8 +1048,8 @@
   .app-sidebar-tab {
     cursor: default;
     user-select: none;
-    /* The icon, the name, the badge, the snowflake (ATM-890), × */
-    grid-template-columns: auto 1fr auto auto auto;
+    /* The icon, the name, the badge, the pin (ATM-1152), the snowflake (ATM-890), × */
+    grid-template-columns: auto 1fr auto auto auto auto;
   }
   /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
   .app-sidebar-tab-select {
@@ -1008,11 +1064,13 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze) {
+  .app-sidebar-tab
+    > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin) {
     pointer-events: none;
   }
   .app-sidebar-tab-close,
-  .app-sidebar-tab-freeze {
+  .app-sidebar-tab-freeze,
+  .app-sidebar-tab-pin {
     position: relative;
   }
   .app-sidebar-tab:hover {
@@ -1069,6 +1127,36 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A card tab (ATM-1110): its id line, then the title of what it shows on up to two lines, its status under the
+     page's icon */
+  .app-sidebar-tab.card {
+    align-items: start;
+    row-gap: var(--space-1);
+    padding-block: var(--space-3);
+  }
+  .app-sidebar-card-status {
+    display: inline-flex;
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .app-sidebar-card-title {
+    -webkit-box-orient: vertical;
+    color: var(--text-muted);
+    display: -webkit-box;
+    font-size: var(--text-xs);
+    font-weight: 400;
+    grid-column: 2 / -1;
+    grid-row: 2;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.35;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .app-sidebar-tab.current .app-sidebar-card-title {
+    color: var(--text);
+  }
   .app-sidebar-badge {
     background: var(--accent);
     border-radius: var(--radius-pill);
@@ -1080,22 +1168,26 @@
   }
   /* × on hover (and on the row shown, which is where the keyboard is) */
   .app-sidebar-tab-close,
-  .app-sidebar-tab-freeze {
+  .app-sidebar-tab-freeze,
+  .app-sidebar-tab-pin {
     align-items: center;
     background: none;
     border: none;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     display: inline-flex;
-    grid-column: 5;
+    grid-column: 6;
     padding: var(--space-1);
     visibility: hidden;
   }
-  .app-sidebar-tab-freeze {
+  .app-sidebar-tab-pin {
     grid-column: 4;
   }
-  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
-  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+  .app-sidebar-tab-freeze {
+    grid-column: 5;
+  }
+  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin),
+  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin),
   .app-sidebar-tab-freeze.on {
     visibility: visible;
   }
@@ -1103,7 +1195,8 @@
     color: var(--accent);
   }
   .app-sidebar-tab-close:hover,
-  .app-sidebar-tab-freeze:hover {
+  .app-sidebar-tab-freeze:hover,
+  .app-sidebar-tab-pin:hover {
     background: var(--surface2);
     color: var(--text);
   }

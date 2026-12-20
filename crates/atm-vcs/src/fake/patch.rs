@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use atm_common::{Error, Result};
 
@@ -17,7 +18,7 @@ const NO_NEWLINE: &str = "\\ No newline at end of file";
 
 /// A text file's lines; the last marked when it has no newline after it, so that a newline added or taken away is a
 /// change of that line.
-fn lines(data: &[u8]) -> Option<Vec<String>> {
+pub(super) fn lines(data: &[u8]) -> Option<Vec<String>> {
     if data.contains(&0) {
         return None;
     }
@@ -62,12 +63,13 @@ fn write_line(patch: &mut String, sign: char, line: &str) {
 }
 
 /// A hunk's start as git writes it: the line before for none.
-fn start(at: usize, count: usize) -> usize {
+pub(super) fn start(at: usize, count: usize) -> usize {
     if count == 0 { at } else { at + 1 }
 }
 
-/// The hunks from `old` to `new`, each with no line of context: a longest common subsequence's gaps.
-fn hunks(patch: &mut String, old: &[String], new: &[String]) {
+/// The stretches of `old` and `new` that differ, in order: a longest common subsequence's gaps, each the lines of
+/// `old` it takes away and the lines of `new` it puts in their place. What lies between two is the same in both.
+pub(super) fn alignment(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
     let (n, m) = (old.len(), new.len());
     let mut common = vec![vec![0usize; m + 1]; n + 1];
     for i in (0..n).rev() {
@@ -79,6 +81,7 @@ fn hunks(patch: &mut String, old: &[String], new: &[String]) {
             };
         }
     }
+    let mut stretches = Vec::new();
     let (mut i, mut j) = (0, 0);
     while i < n || j < m {
         if i < n && j < m && old[i] == new[j] {
@@ -94,18 +97,26 @@ fn hunks(patch: &mut String, old: &[String], new: &[String]) {
                 j += 1;
             }
         }
+        stretches.push((from..i, to..j));
+    }
+    stretches
+}
+
+/// The hunks from `old` to `new`, each with no line of context.
+fn hunks(patch: &mut String, old: &[String], new: &[String]) {
+    for (gone, put) in alignment(old, new) {
         let _ = writeln!(
             patch,
             "@@ -{},{} +{},{} @@",
-            start(from, i - from),
-            i - from,
-            start(to, j - to),
-            j - to
+            start(gone.start, gone.len()),
+            gone.len(),
+            start(put.start, put.len()),
+            put.len()
         );
-        for line in &old[from..i] {
+        for line in &old[gone] {
             write_line(patch, '-', line);
         }
-        for line in &new[to..j] {
+        for line in &new[put] {
             write_line(patch, '+', line);
         }
     }
@@ -119,15 +130,102 @@ pub fn left_out(path: &str, leave_out: &[&str]) -> bool {
         .any(|folder| path == *folder || path.starts_with(&format!("{folder}/")))
 }
 
-/// The diff from `before` to `after`: each path that differs, in order.
+/// How alike two files are, in percent, as git's rename detection judges it: the same bytes 100; text files the share
+/// of the longer one's lines the other has too; a binary file that isn't the same 0.
+fn similarity(old: &[u8], new: &[u8]) -> usize {
+    if old == new {
+        return 100;
+    }
+    let (Some(old), Some(new)) = (lines(old), lines(new)) else {
+        return 0;
+    };
+    let mut pool: BTreeMap<&str, usize> = BTreeMap::new();
+    for line in &old {
+        *pool.entry(line.as_str()).or_default() += 1;
+    }
+    let common = new
+        .iter()
+        .filter(|line| {
+            pool.get_mut(line.as_str())
+                .filter(|left| **left > 0)
+                .map(|left| *left -= 1)
+                .is_some()
+        })
+        .count();
+    common * 100 / old.len().max(new.len()).max(1)
+}
+
+/// The renames from `before` to `after`, as `git diff -M<at_least>%` finds them: a path gone paired with a path new
+/// whose bytes are at least `at_least` percent the same, the most alike first, each path in one pair at most. New path
+/// to the old one, with their similarity.
+pub(super) fn renames(
+    before: &Files,
+    after: &Files,
+    at_least: usize,
+) -> BTreeMap<String, (String, usize)> {
+    let gone: Vec<&String> = before.keys().filter(|p| !after.contains_key(*p)).collect();
+    let new: Vec<&String> = after.keys().filter(|p| !before.contains_key(*p)).collect();
+    let mut pairs: Vec<(usize, &String, &String)> = gone
+        .iter()
+        .flat_map(|old| new.iter().map(move |path| (old, path)))
+        .map(|(old, path)| (similarity(&before[*old], &after[*path]), *old, *path))
+        .filter(|(alike, _, _)| *alike >= at_least)
+        .collect();
+    pairs.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)));
+    let mut found: BTreeMap<String, (String, usize)> = BTreeMap::new();
+    for (alike, old, path) in pairs {
+        if found.contains_key(path) || found.values().any(|(from, _)| from == old) {
+            continue;
+        }
+        found.insert(path.clone(), (old.clone(), alike));
+    }
+    found
+}
+
+/// A rename's part of the patch, as git writes it: its headers, then the hunks of what changed with it, when it did.
+fn write_rename(
+    diff: &mut Diff,
+    (from, path): (&str, &str),
+    alike: usize,
+    (old, new): (&[u8], &[u8]),
+) {
+    let _ = writeln!(
+        diff.patch,
+        "diff --git a/{from} b/{path}\nsimilarity index {alike}%\nrename from {from}\nrename to {path}"
+    );
+    let text = lines(old).zip(lines(new));
+    if let Some((old_lines, new_lines)) = text.as_ref().filter(|_| old != new) {
+        let _ = writeln!(diff.patch, "--- a/{from}\n+++ b/{path}");
+        hunks(&mut diff.patch, old_lines, new_lines);
+    }
+    diff.files.push(ChangedFile {
+        path: path.to_owned(),
+        status: 'R',
+        from: Some(from.to_owned()),
+        binary: text.is_none(),
+    });
+}
+
+/// The diff from `before` to `after`: each path that differs, in order, a rename once, under its new path.
 #[must_use]
 pub fn diff(before: &Files, after: &Files) -> Diff {
-    let mut paths: Vec<&String> = before.keys().chain(after.keys()).collect();
+    // git's default: half the same
+    let renamed = renames(before, after, 50);
+    let mut paths: Vec<&String> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|p| !renamed.values().any(|(from, _)| from == *p))
+        .collect();
     paths.sort();
     paths.dedup();
     let mut diff = Diff::default();
     for path in paths {
         let (old, new) = (before.get(path), after.get(path));
+        if let Some((from, alike)) = renamed.get(path) {
+            let contents = (before[from].as_slice(), after[path].as_slice());
+            write_rename(&mut diff, (from, path), *alike, contents);
+            continue;
+        }
         if old == new {
             continue;
         }
@@ -214,7 +312,11 @@ fn parse(patch: &str) -> Result<Vec<FilePatch>> {
         let Some(file) = files.last_mut() else {
             return Err(refuse(line));
         };
-        if line.starts_with("--- ") {
+        if let Some(from) = line.strip_prefix("rename from ") {
+            file.before = Some(from.to_owned());
+        } else if let Some(to) = line.strip_prefix("rename to ") {
+            file.after = Some(to.to_owned());
+        } else if line.starts_with("--- ") {
             file.before = path_of(line, "--- ");
         } else if line.starts_with("+++ ") {
             file.after = path_of(line, "+++ ");
@@ -263,6 +365,17 @@ pub fn apply(files: &Files, patch: &str, skip: &[String]) -> Result<Files> {
             continue;
         }
         let refuse = |why: &str| Error::failed(format!("error: {named}: {why}"));
+        // A rename alone: its bytes move as they are, a binary file's too
+        if let (Some(before), Some(after), true) =
+            (&file.before, &file.after, file.hunks.is_empty())
+            && before != after
+        {
+            let data = out
+                .remove(before)
+                .ok_or_else(|| refuse("does not exist in index"))?;
+            out.insert(after.clone(), data);
+            continue;
+        }
         let mut old = match &file.before {
             None if out.contains_key(&named) => return Err(refuse("already exists in index")),
             None => Vec::new(),

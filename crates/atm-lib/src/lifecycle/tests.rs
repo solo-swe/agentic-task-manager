@@ -1,9 +1,9 @@
 //! What a review's events do to its tasks, checked on a copy, on the in-memory stores: the tasks a review can't reach,
-//! a live approval the task table refuses, and the author's own task whose claim ran out, still in progress.
+//! an approval the task table refuses, and the author's own task whose claim ran out, still in progress.
 
 use serde_json::json;
 
-use super::{Event, StatusCommand, check, check_live_approval, check_open, live_approval};
+use super::{Event, StatusCommand, check, check_open, check_standing_approval, standing_approval};
 use crate::reviews::test_support::{
     AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, review, tasks,
     tid, with_status,
@@ -13,28 +13,30 @@ use crate::runtime::MemoryRuntime;
 use atm_common::task::NoteText;
 
 fn note() -> NoteText {
-    NoteText::try_from("approved in the live review CR-1".to_owned()).unwrap()
+    NoteText::try_from("approved in CR-1".to_owned()).unwrap()
 }
 
+/// A task in progress the project has; one in to do too for a person (ATM-1112: an approval that still counts, its
+/// claim given back), never for an agent
 #[test]
-fn a_live_approval_reaches_only_a_task_in_progress_the_project_has() {
-    let p = project(
-        &tasks(&[in_progress("T-1"), with_status("T-2", "todo")]),
-        HAKAN,
-    );
-    let moves: Vec<StatusCommand> = live_approval(&note()).to_vec();
-    check_live_approval(&p, &tid("T-1"), &moves).unwrap();
+fn an_approval_reaches_a_task_in_progress_the_project_has_and_one_in_to_do_for_a_person() {
+    let list = tasks(&[in_progress("T-1"), with_status("T-2", "todo")]);
+    let p = project(&list, HAKAN);
+    let moves: Vec<StatusCommand> = standing_approval(&note()).to_vec();
+    check_standing_approval(&p, &tid("T-1"), &moves).unwrap();
     assert_eq!(
-        check_live_approval(&p, &tid("T-9"), &moves)
+        check_standing_approval(&p, &tid("T-9"), &moves)
             .unwrap_err()
             .to_string(),
         "no task T-9"
     );
-    let refused = check_live_approval(&p, &tid("T-2"), &moves).unwrap_err();
+    check_standing_approval(&p, &tid("T-2"), &moves).unwrap();
+    let agent = project(&list, AGENT);
+    let refused = check_standing_approval(&agent, &tid("T-2"), &moves).unwrap_err();
     assert!(
         refused
             .to_string()
-            .starts_with("the live review's approval can't reach T-2: "),
+            .starts_with("the review's approval can't reach T-2: "),
         "{refused}"
     );
 }
@@ -108,6 +110,66 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
     })
     .unwrap();
     assert!(check(&p, &review(&p, "CR-1"), &Event::Round, &Actor::from(AGENT)).is_ok());
+}
+
+/// ATM-1111: a person's reopening puts each task that left review back in it, every move tried first: a done task that
+/// can't start again (waiting on a task the project hasn't) stops it; one in progress is left as it is, its work going
+/// on, and one gone from the project has nothing to move
+#[test]
+fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone() {
+    let done = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "done", "dependencies": ["T-0"]});
+    let mut p = project(&tasks(&[done, in_progress("T-2")]), HAKAN);
+    create(
+        &mut p,
+        new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    let mut approved = review(&p, "CR-1");
+    approved.header.status = Status::Approved;
+    let refused = check(&p, &approved, &Event::Reopen, &Actor::from(HAKAN)).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("CR-1's reopening can't reach T-1, so it isn't recorded: "),
+        "{refused}"
+    );
+    p.change(|work| {
+        work.tasks().remove(0);
+        Ok(())
+    })
+    .unwrap();
+    let outcome = check(&p, &approved, &Event::Reopen, &Actor::from(HAKAN)).unwrap();
+    assert_eq!(outcome.reopened, []);
+}
+
+/// ATM-1111: a closed review whose task was skipped stays closed: its agent's round is refused, naming the task; with
+/// none skipped, the round reopens it
+#[test]
+fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
+    let mut p = project(
+        &tasks(&[with_status("T-1", "skipped"), in_progress("T-2")]),
+        HAKAN,
+    );
+    create(
+        &mut p,
+        new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    let mut closed = review(&p, "CR-1");
+    closed.header.status = Status::Closed;
+    assert_eq!(
+        check(&p, &closed, &Event::Round, &Actor::from(AGENT))
+            .unwrap_err()
+            .to_string(),
+        "CR-1 is closed and its task T-1 was skipped: a person reopens it (atm review reopen)"
+    );
+    p.change(|work| {
+        work.tasks()[0] = serde_json::from_value(in_progress("T-1")).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let outcome = check(&p, &closed, &Event::Round, &Actor::from(AGENT)).unwrap();
+    assert_eq!(outcome.reopened, []);
 }
 
 /// The author's own task whose claim ran out, not yet dropped: still in progress, it goes straight in review, and is

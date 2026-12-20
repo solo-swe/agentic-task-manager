@@ -87,13 +87,16 @@ impl Command {
         match self {
             Command::Start => &[Kind::Todo, Kind::Review],
             // Review from review: in review again once changes were requested, a round (ATM-713,
-            // docs/task-review-state-machine.md §3.2)
-            Command::Review | Command::Done => &[Kind::Active, Kind::Review],
+            // docs/task-review-state-machine.md §3.2); from to do, a person's, on an approval that still counts
+            // (ATM-1112: the claim given back, CMD-639). Block from review too, a person's (ATM-1111): the block is
+            // the task's, its review stays as it is
+            Command::Review | Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
+            // Done from blocked too, a person's (ATM-1150): their decision settles the block
+            Command::Done => &[Kind::Active, Kind::Review, Kind::Blocked],
             Command::Fail | Command::Release => &[Kind::Active],
             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
                 &[Kind::Review]
             }
-            Command::Block => &[Kind::Todo, Kind::Active],
             Command::Unblock => &[Kind::Blocked],
             Command::Reopen => &[Kind::Done, Kind::Skipped],
             Command::Skip => &[Kind::Todo, Kind::Active, Kind::Review, Kind::Blocked],
@@ -388,6 +391,7 @@ fn check_guards(
     let id = task.id().map(ToString::to_string).unwrap_or_default();
     let review_state = task.review_state();
     let state_is = |s: ReviewState| review_state == Some(s);
+    let by_person = agent.is_some_and(|a| !a.is_agent());
     match command {
         Command::Start => {
             if kind == Kind::Review && !review_state.is_some_and(ReviewState::awaits_agent) {
@@ -411,6 +415,13 @@ fn check_guards(
             }
         }
         Command::Done => {
+            // A blocked task waits on someone's answer: a person may decide it done instead (ATM-1150), an agent waits
+            if kind == Kind::Blocked && !by_person {
+                return Err(fail(format!(
+                    "can't done {id}: it is blocked, waiting on an answer (a person may finish it, or answer it with \
+                     atm task state {id} todo --answer …)"
+                )));
+            }
             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
             let mode = vocab.effective_review(task);
             if matches!(mode, ReviewMode::Blocker | ReviewMode::Async)
@@ -440,6 +451,20 @@ fn check_guards(
                     .replace('_', " ")
             )));
         }
+        // In review from to do is a person's (ATM-1112): an agent starts a task before its work is reviewed
+        Command::Review if kind == Kind::Todo && agent.is_some_and(Actor::is_agent) => {
+            return Err(fail(format!(
+                "can't put {id} in review from to do: start it first (atm task state {id} in_progress)"
+            )));
+        }
+        // A person blocks a task in review in one step (ATM-1111); an agent's work there waits on its review
+        Command::Block if kind == Kind::Review && !by_person => {
+            return Err(fail(format!(
+                "can't block {id}: it is in review, and a person blocks a task in review"
+            )));
+        }
+        // A person skips a task in review in one step (ATM-1111): skipping is their decision, and closes its review
+        Command::Skip if kind == Kind::Review && by_person => {}
         Command::Drop | Command::Skip
             if kind == Kind::Review && !state_is(ReviewState::Rejected) =>
         {
@@ -614,6 +639,9 @@ fn apply(
             task.start(stamp, agent);
         }
         StatusCommand::Done { commit, .. } => {
+            if old == Kind::Blocked {
+                task.stop_waiting();
+            }
             task.complete(stamp, agent, commit.as_ref());
             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
             let batch = old == Kind::Active

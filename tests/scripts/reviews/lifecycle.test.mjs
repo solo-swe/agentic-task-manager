@@ -21,31 +21,85 @@ import {
 } from './fixtures.mjs';
 
 describe('atm review', () => {
-  // ATM-786 (IN-4): another task's commit on the same branch, between a review's rounds, stays out of them
-  test('a later round is the review’s own commits: another task’s commit made meanwhile is left out, saying so', () => {
+  // ADR-018 (ATM-1071): a round is a commit, from where the round before ended; another task's commit made meanwhile
+  // is in it (attribution tells its lines apart); each round's commit kept, and no diff stored
+  test('a later round is its commit from where the round before ended, another task’s commit in it, its commit kept', () => {
     const root = project();
     try {
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
       ok(['review', 'create', '--title', 'T-1', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      const first = git(['rev-parse', 'HEAD'], root);
       // T-2's work, committed while T-1 is in review, then T-1's fix
       commitFile(root, 'b.txt', 'other work\n', 'feat(T-2): other work');
       commitFile(root, 'a.txt', 'one\ntwo, again\nthree\n', 'fix(T-1): the fix');
-      // The range given from the review's base, as agents often give it
+      const second = git(['rev-parse', 'HEAD'], root);
+      // The range given from the review's base, as agents often give it: recorded from round 1's commit, saying so
       const round = ok(['review', 'round', 'CR-1', '--range', 'HEAD~3..HEAD', '--json'], root, AGENT).json();
       assert.equal(round.round, 2);
-      assert.match(
-        round.recorded,
-        /left out 1 commit\(s\) of other work, made meanwhile: [0-9a-f]{12} \(feat\(T-2\): other work\)/,
-      );
-      // Round 2's own change is the fix; its whole change T-1's change and the fix; T-2's file in neither
+      assert.match(round.recorded, /not where round 1 ended \([0-9a-f]{12}\)/);
+      // Round 2's own change is the fix and T-2's file; the whole change, from the review's base, has both too
       const since = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
       assert.match(since, /-TWO\n\+two, again/);
+      assert.match(since, /\+other work/);
       const whole = ok(['review', 'show', 'CR-1', '--round', '2'], root, HAKAN).stdout;
       assert.match(whole, /\+two, again/);
-      for (const shown of [since, whole]) assert.doesNotMatch(shown, /b\.txt|other work/);
-      // The round says what it is made of
+      assert.match(whole, /\+other work/);
+      // The round says its commit
       const listed = ok(['review', 'show', 'CR-1'], root, HAKAN).stdout;
-      assert.match(listed, /round 2 · 1 own commit\(s\) of [0-9a-f]{7}\.\.[0-9a-f]{7} · 1 file\(s\)/);
+      assert.match(listed, new RegExp(`round 2 · at ${second.slice(0, 7)} · 2 file\\(s\\)`));
+      // Each round's commit kept under atm's refs; no round's diff stored
+      assert.equal(git(['rev-parse', 'refs/atm/rounds/CR-1/1'], root), first);
+      assert.equal(git(['rev-parse', 'refs/atm/rounds/CR-1/2'], root), second);
+      const reviews = path.join(root, '.agentic-task-manager/reviews');
+      const folder = fs.readdirSync(reviews).find((f) => f.startsWith('CR-1-'));
+      const rounds = fs.readdirSync(path.join(reviews, folder, 'rounds')).sort();
+      assert.deepEqual(rounds, ['1.json', '2.json']);
+    } finally {
+      removeDir(root);
+    }
+  });
+
+  // ADR-018 §4.4–4.5 (ATM-1130): a comment is taken on any file a commit round shows, kept with its line's blame
+  // origin, and found again in every later round: moved by a line added above it, then outdated by the commit that
+  // changed it
+  test('a comment on a file an earlier round changed follows its line in later rounds, outdated once changed', () => {
+    const root = project();
+    try {
+      commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
+      ok(['review', 'create', '--title', 'T-1', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      // The next round: the commit just made, from where the round before ended
+      const round = () => {
+        const before = git(['rev-parse', 'HEAD~1'], root);
+        ok(['review', 'round', 'CR-1', '--range', `${before}..HEAD`], root, AGENT);
+      };
+      // Round 2 changes b.txt only
+      commitFile(root, 'b.txt', 'other work\n', 'feat(T-1): other work');
+      round();
+      // a.txt isn't one of round 2's files: taken, at its line there
+      ok(
+        ['review', 'comment', 'CR-1', '--file', 'a.txt', '--lines', '2', '--quote', 'TWO', '--body', 'Why upper case?'],
+        root,
+        HAKAN,
+      );
+      const reviews = path.join(root, '.agentic-task-manager/reviews');
+      const folder = fs.readdirSync(reviews).find((f) => f.startsWith('CR-1-'));
+      const comments = fs.readFileSync(path.join(reviews, folder, 'comments.md'), 'utf8');
+      const made = git(['rev-parse', 'HEAD~1'], root);
+      assert.match(comments, new RegExp(`<!-- origin ${made} a\\.txt:2 -->`));
+      // A line added above it: one down
+      commitFile(root, 'a.txt', 'zero\none\nTWO\nthree\n', 'fix(T-1): a line above');
+      round();
+      assert.match(ok(['review', 'comments', 'CR-1'], root, HAKAN).stdout, /t1: on a\.txt, line 3 in round 3/);
+      // Its line changed: outdated, naming the commit, linked to where it was made
+      commitFile(root, 'a.txt', 'zero\none\ntwo\nthree\n', 'fix(T-1): lower case');
+      const changed = git(['rev-parse', 'HEAD'], root);
+      round();
+      assert.match(
+        ok(['review', 'comments', 'CR-1'], root, HAKAN).stdout,
+        new RegExp(
+          `t1: outdated in round 4: commit ${changed.slice(0, 12)} changed its line \\(made on round 2, line 2\\)`,
+        ),
+      );
     } finally {
       removeDir(root);
     }
@@ -139,7 +193,7 @@ describe('atm review', () => {
       const between = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
       assert.match(between, /-TWO\n\+two, again/);
 
-      // Approving names what is still open; the agent may not resolve the reviewer's comment, nor decide
+      // Approving names what is still open (ATM-1135); the agent may not resolve the reviewer's comment, nor decide
       const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
       assert.equal(refused.code, 1);
       assert.match(refused.stderr, /comments are open: c1/);
@@ -222,44 +276,54 @@ describe('atm review', () => {
     }
   });
 
-  test('an approved live review covers its task’s done until its change moves', () => {
+  test('a live review is commented on and closed, never approved, and finishes no task (ATM-1123)', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      ok(['review', 'live', '--task', 'T-1'], root, AGENT);
+      // It names no task: it is of the working copy as it is
+      assert.match(atm(['review', 'live', '--task', 'T-1'], root, AGENT).stderr, /unexpected argument '--task'/);
+      ok(['review', 'live'], root, AGENT);
       assert.equal(task(root, 'T-1').status, 'in_progress');
-      ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      // Changed since the approval: the agent may not be done without another review
-      fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\nfive\n');
-      assert.notEqual(atm(['task', 'state', 'T-1', 'done'], root, AGENT).code, 0);
-      // As approved: done, the approval naming the live review
-      fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      const done = ok(['task', 'state', 'T-1', 'done'], root, AGENT);
-      assert.match(done.stdout, /approved in the live review CR-1/);
-      assert.equal(task(root, 'T-1').status, 'done');
+      const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
+      assert.notEqual(refused.code, 0);
+      assert.match(refused.stderr, /never approved/);
+      assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header.status, 'live');
+      // A comment and a close are its decisions; the task stays in progress
+      ok(['review', 'submit', 'CR-1', '--comment', '--body', 'Looks right.'], root, HAKAN);
+      ok(['review', 'close', 'CR-1', '--reason', 'Seen.'], root, HAKAN);
+      assert.equal(task(root, 'T-1').status, 'in_progress');
     } finally {
       removeDir(root);
     }
   });
 
-  test('a live review a person opens is theirs to decide; the change is the agent’s, whose first round names it', () => {
+  test('a live review a person opens is theirs to look at, the working copy against its baseline, with no round (ATM-1123)', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      // Hakan opens it on the working copy, no agent at work there and no task named: nobody's change yet
-      let header = ok(['review', 'live', '--json'], root, HAKAN).json();
-      assert.deepEqual([header.author, header.reviewers], [null, ['Hakan Serce']]);
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /by nobody yet/);
+      // Hakan opens it on the working copy, no agent at work there: nobody's yet, and he reviews it
+      const header = ok(['review', 'live', '--json'], root, HAKAN).json();
+      assert.deepEqual([header.author, header.reviewers, header.tasks], [null, ['Hakan Serce'], []]);
+      assert.match(header.baseline, /^[0-9a-f]{40}$/);
+      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /the working copy against [0-9a-f]{7}/);
+      // A comment on a line: made on no round, the review still has none
       ok(['review', 'comment', 'CR-1', '--file', 'a.txt', '--lines', '1', '--body', 'Why one?'], root, HAKAN);
-      // His own round would make him the change's author: refused. The agent ends it with its round: its author now
-      assert.match(atm(['review', 'round', 'CR-1'], root, HAKAN).stderr, /not a reviewer's/);
-      ok(['review', 'round', 'CR-1'], root, AGENT);
-      header = ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header;
-      assert.deepEqual([header.author, header.status], [AGENT.ATM_AGENT, 'waiting']);
-      // Hakan decides it, as its reviewer, once his comment is resolved; the agent can't
-      ok(['review', 'resolve', 'CR-1', 'c1'], root, HAKAN);
-      assert.notEqual(atm(['review', 'submit', 'CR-1', '--approve'], root, AGENT).code, 0);
-      ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
+      const shown = ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json();
+      assert.deepEqual(shown.rounds, []);
+      assert.equal(shown.chains[0].anchor.round, null);
+      // Nobody adds a round to it, the agent neither
+      for (const who of [HAKAN, AGENT]) {
+        assert.match(atm(['review', 'round', 'CR-1', '--uncommitted'], root, who).stderr, /can't have a round/);
+      }
+      // Its baseline, changed: to the commit a revision names; it needs one, and takes no title then
+      const moved = ok(['review', 'live', 'CR-1', '--baseline', 'HEAD', '--json'], root, HAKAN).json();
+      assert.equal(moved.baseline, header.baseline);
+      assert.notEqual(atm(['review', 'live', 'CR-1'], root, HAKAN).code, 0);
+      assert.notEqual(atm(['review', 'live', 'CR-1', '--baseline', 'HEAD', '--title', 'x'], root, HAKAN).code, 0);
+      assert.match(atm(['review', 'live', 'CR-1', '--baseline', 'nope'], root, HAKAN).stderr, /isn't a commit here/);
+      // Closed, it ends
+      ok(['review', 'close', 'CR-1', '--reason', 'Seen.'], root, HAKAN);
+      assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header.status, 'closed');
     } finally {
       removeDir(root);
     }
@@ -301,31 +365,29 @@ describe('atm review', () => {
     }
   });
 
-  test('a later files round keeps the files the last one reviewed, and since round 1 is only what changed', () => {
+  // CR-471: a review is always of commits or the working copy; files as they are are no longer reviewed
+  test('files as they are are no longer reviewed: --file is refused, and nothing is written', () => {
     const root = project();
     try {
-      fs.writeFileSync(path.join(root, 'b.txt'), 'bee\n');
-      ok(['review', 'create', '--title', 'Two files', '--file', 'a.txt', '--file', 'b.txt'], root, AGENT);
-      const a = fs.readFileSync(path.join(root, 'a.txt'), 'utf8');
-      fs.writeFileSync(path.join(root, 'a.txt'), a.replace(/\n$/, ' changed\n'));
-      assert.equal(ok(['review', 'round', 'CR-1', '--file', 'a.txt'], root, AGENT).stdout, 'CR-1: round 2\n');
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 2 · files as they are · 2 file\(s\)/);
-      const since = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
-      assert.match(since, /^\+.* changed$/m);
-      assert.doesNotMatch(since, /b\.txt/);
-      // A file gone since isn't kept
-      fs.rmSync(path.join(root, 'b.txt'));
-      assert.equal(ok(['review', 'round', 'CR-1', '--file', 'a.txt'], root, AGENT).stdout, 'CR-1: round 3\n');
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 3 · files as they are · 1 file\(s\)/);
+      for (const words of [
+        ['review', 'create', '--title', 'A file', '--file', 'a.txt'],
+        ['review', 'round', 'CR-1', '--file', 'a.txt'],
+      ]) {
+        const refused = atm(words, root, AGENT);
+        assert.equal(refused.code, 2, refused.stderr);
+        assert.match(refused.stderr, /unexpected argument '--file'/);
+      }
+      assert.equal(ok(['review', 'list', '--json'], root, HAKAN).json().length, 0);
     } finally {
       removeDir(root);
     }
   });
 
-  test('a draft of files as they are, with a summary: nothing in review yet; show prints its header and rounds', () => {
+  test('a draft is reviewed as the commit adding it, with a summary: nothing in review yet; show prints its header and rounds', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'summary.md'), 'What it does.\nAnd why.\n');
+      commitFile(root, 'draft.md', 'A first draft.\n', 'docs(T-1): the draft');
       const draft = ok(
         [
           'review',
@@ -334,8 +396,8 @@ describe('atm review', () => {
           'Early look',
           '--task',
           'T-1',
-          '--file',
-          'a.txt',
+          '--range',
+          'HEAD~1..HEAD',
           '--summary-file',
           'summary.md',
           '--reviewer',
@@ -351,19 +413,21 @@ describe('atm review', () => {
       const shown = ok(['review', 'show', 'CR-1'], root, HAKAN).stdout;
       assert.match(
         shown,
-        /^CR-1 · draft · Early look · T-1\n {2}by claude:0f56a916 · decided by Ana · opened .+\n\n {2}What it does\.\n {2}And why\.\n\n {2}round 1 · files as they are · 1 file\(s\) · claude:0f56a916 · .+\n {2}0 chain\(s\), 0 open\n$/,
+        /^CR-1 · draft · Early look · T-1\n {2}by claude:0f56a916 · decided by Ana · opened .+\n\n {2}What it does\.\n {2}And why\.\n\n {2}round 1 · at [0-9a-f]{7} · 1 file\(s\) · claude:0f56a916 · .+\n {2}0 chain\(s\), 0 open\n$/,
       );
-      // The next round is files again, unless named
-      fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      assert.equal(ok(['review', 'round', 'CR-1'], root, AGENT).stdout, 'CR-1: round 2\n');
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 2 · files as they are · 1 file\(s\)/);
+      // The next round is the commit of the draft's next version, named
+      commitFile(root, 'draft.md', 'A second draft.\n', 'docs(T-1): the draft, again');
+      assert.equal(ok(['review', 'round', 'CR-1', '--range', 'HEAD~1..HEAD'], root, AGENT).stdout, 'CR-1: round 2\n');
+      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 2 · at [0-9a-f]{7} · 1 file\(s\)/);
       // A round with a new summary (its Description): the author's; read before anything is written
       fs.writeFileSync(path.join(root, 'next.md'), '1. Check the fourth line.\n');
+      commitFile(root, 'draft.md', 'A second draft.\nWith a fourth line.\n', 'docs(T-1): the fourth line');
+      const next = ['review', 'round', 'CR-1', '--range', 'HEAD~1..HEAD', '--summary-file', 'next.md'];
       assert.equal(
-        ok(['review', 'round', 'CR-1', '--summary-file', 'next.md', '--dry-run'], root, AGENT).stdout,
+        ok([...next, '--dry-run'], root, AGENT).stdout,
         '[dry-run] would add a round to CR-1, with a new summary\n',
       );
-      ok(['review', 'round', 'CR-1', '--summary-file', 'next.md'], root, AGENT);
+      ok(next, root, AGENT);
       assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().summary, '1. Check the fourth line.');
       const missing = atm(['review', 'round', 'CR-1', '--summary-file', 'none.md'], root, AGENT);
       assert.equal(missing.code, 2);
@@ -415,7 +479,7 @@ describe('atm review', () => {
     }
   });
 
-  test('close ends a review, its author’s or a reviewer’s to do; --reject-tasks rejects its tasks in review; ended, it takes nothing more', () => {
+  test('close ends a review, its author’s or a reviewer’s to do; --reject-tasks rejects its tasks in review; ended, it takes comments, no decision, and a person reopens it', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'changed\n');
@@ -445,26 +509,37 @@ describe('atm review', () => {
       const record = ok(['review', 'comments', 'CR-2', '--json'], root, HAKAN).json()[0].comments[0];
       assert.deepEqual([record.body, record.resolved], ['Not needed', true]);
 
-      // Ended: no comment, reply, round, submit or second close
+      // Ended: no decision and no second close (ATM-1111)
       for (const args of [
-        ['review', 'comment', 'CR-1', '--body', 'Late'],
-        ['review', 'reply', 'CR-1', 'c1', '--body', 'Late'],
         ['review', 'submit', 'CR-1', '--approve'],
         ['review', 'close', 'CR-1', '--reason', 'Again'],
-        ['review', 'tasks', 'CR-1', '--add', 'T-2'],
       ]) {
         const r = atm(args, root, { ATM_AGENT: 'Ana' });
         assert.equal(r.code, 1, args.join(' '));
         assert.match(r.stderr, /CR-1 is closed: it can't/, args.join(' '));
       }
+      // ...but comments and replies go on
+      ok(['review', 'comment', 'CR-1', '--body', 'Late'], root, { ATM_AGENT: 'Ana' });
+      ok(['review', 'reply', 'CR-1', 'c1', '--body', 'Late too'], root, { ATM_AGENT: 'Ana' });
       assert.equal(ok(['review', 'list', '--status', 'closed'], root, HAKAN).stdout.trim().split('\n').length, 2);
+      // A person reopens it with why; its agent can't, and is pointed to a round
+      const byAgent = atm(['review', 'reopen', 'CR-1', '--reason', 'Again'], root, AGENT);
+      assert.equal(byAgent.code, 1, byAgent.stderr);
+      assert.match(byAgent.stderr, /atm review round/);
+      assert.equal(
+        ok(['review', 'reopen', 'CR-1', '--reason', 'One more look'], root, { ATM_AGENT: 'Ana' }).stdout,
+        'CR-1 · waiting · Kept · T-1\n',
+      );
+      assert.deepEqual([task(root, 'T-1').status, task(root, 'T-1').review_state], ['in_review', 'waiting']);
+      const reopened = ok(['review', 'comments', 'CR-1', '--json'], root, HAKAN).json().at(-1).comments[0];
+      assert.deepEqual([reopened.body, reopened.resolved], ['**Reopened**: One more look', true]);
     } finally {
       removeDir(root);
     }
   });
 
   // ATM-631: never a review on disk beside a task that didn't move
-  test('opening a review puts its task in review or refuses and writes nothing; a task whose own claim lapsed is taken back', () => {
+  test('opening a review puts its task in review or refuses and writes nothing; a task whose own claim lapsed is taken back, another’s taken over', () => {
     const root = makeProject({
       commit: true,
       files: {
@@ -490,8 +565,6 @@ describe('atm review', () => {
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'changed\n');
       ok(['task', 'state', 'T-2', 'in_progress'], root, OTHER);
-      refused('T-2', AGENT, /claimed by claude:other, who opens its review/, 4);
-      assert.equal(task(root, 'T-2').status, 'in_progress');
       refused('T-3', AGENT, /it is done\. Reopen it \(atm task state T-3 todo\)/);
       refused('T-4', AGENT, /it is to do, and you didn't start it\. Start it first \(atm task state T-4 in_progress\)/);
       assert.equal(task(root, 'T-4').status, 'todo');
@@ -521,6 +594,12 @@ describe('atm review', () => {
       const t1 = task(root, 'T-1');
       assert.equal(t1.status, 'in_review');
       assert.match(JSON.stringify(t1.notes), /CR-1: Mine \(its claim had lapsed: taken back to open this review\)/);
+
+      // ATM-1161: another agent's claim informs, never refuses: the review takes T-2 over
+      ok(['review', 'create', '--title', 'Theirs', '--task', 'T-2', '--uncommitted'], root, AGENT);
+      const t2 = task(root, 'T-2');
+      assert.equal(t2.status, 'in_review');
+      assert.match(JSON.stringify(t2.notes), /Taken over from claude:other/);
     } finally {
       removeDir(root);
     }
@@ -554,9 +633,8 @@ describe('atm review', () => {
       // The agent answers with a reply; the reviewer approves with the pokes there
       ok(['review', 'reply', 'CR-1', 'c1', '--body', 'Round 2 is coming.'], root, AGENT);
       ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      const late = atm(['review', 'poke', 'CR-1'], root, HAKAN);
-      assert.equal(late.code, 1);
-      assert.match(late.stderr, /CR-1 is approved: it can't be poked/);
+      // Approved, it is poked all the same (ATM-1111)
+      assert.equal(ok(['review', 'poke', 'CR-1', '--body', 'Merged?'], root, HAKAN).stdout, 'CR-1: poked (c4)\n');
       assert.equal(ok(['review', 'poke', 'CR-1', '-n'], root, HAKAN).stdout, '[dry-run] would poke CR-1\n');
     } finally {
       removeDir(root);
@@ -610,11 +688,6 @@ describe('atm review', () => {
       );
       // Not sent yet: the review has only the agent's comment
       assert.equal(ok(['review', 'comments', 'CR-1', '--json'], root, HAKAN).json().length, 1);
-      // Approving with a drafted comment that would be open: refused, nothing sent
-      const approve = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      assert.equal(approve.code, 1);
-      assert.match(approve.stderr, /can't be approved while comments are open: c1, d1 \(your draft\)/);
-      assert.equal(ok(['review', 'draft', 'list', 'CR-1', '--json'], root, HAKAN).json().drafts.length, 2);
       // Sent back, with them
       ok(['review', 'submit', 'CR-1', '--request-changes', '--body', 'Two things.'], root, HAKAN);
       const chains = ok(['review', 'comments', 'CR-1', '--json'], root, HAKAN).json();
@@ -640,7 +713,7 @@ describe('atm review', () => {
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'changed\n');
       ok(['review', 'create', '--title', 'Both', '--task', 'T-1', '--task', 'T-2', '--uncommitted'], root, AGENT);
-      ok(['review', 'create', '--title', 'Other', '--file', 'a.txt', '--reviewer', 'Ana'], root, HAKAN);
+      ok(['review', 'create', '--title', 'Other', '--uncommitted', '--reviewer', 'Ana'], root, HAKAN);
       assert.equal(ok(['review', 'tasks', 'CR-1', '--remove', 'T-2'], root, AGENT).stdout, 'CR-1: T-1\n');
       assert.equal(ok(['review', 'tasks', 'CR-1', '--remove', 'T-1'], root, AGENT).stdout, 'CR-1: no tasks\n');
       ok(['review', 'tasks', 'CR-1', '--add', 'T-2'], root, AGENT);

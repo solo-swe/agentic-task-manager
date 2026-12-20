@@ -97,6 +97,61 @@ fn a_submodules_commit_is_its_link_in_the_tree() {
     assert_eq!(vcs.gitlink_in(&rev("t1"), "none"), None);
 }
 
+/// ADR-018 §4.2: a commit's submodules are its tree's links, however deep, each a full object ID at a path; files,
+/// folders and malformed entries aren't; a commit git can't list is git's failure
+#[test]
+fn a_commits_submodules_are_the_links_its_whole_tree_lists() {
+    let args = |rev: &'static str| {
+        vec![
+            "ls-tree",
+            "-r",
+            "-z",
+            "--full-tree",
+            "--end-of-options",
+            rev,
+        ]
+    };
+    let listing = format!(
+        "100644 blob {B1}\ta.md\0160000 commit {S1}\tlib\0160000 commit {B2}\tvendor/deep/x\0\
+         160000 commit s1\tshort\0160000 commit {S1}\t/absolute\0040000 tree {B1}\tdir\0no tab\0"
+    );
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&args("c1^{commit}"), &listing)
+            .answers(&args("empty^{commit}"), "")
+            .fails(
+                &args("gone^{commit}"),
+                128,
+                "fatal: Not a valid object name gone^{commit}",
+            ),
+    );
+    let vcs = vcs(&git);
+    let links: Vec<_> = vcs
+        .submodules_at(&rev("c1"))
+        .unwrap()
+        .into_iter()
+        .map(|link| (link.path.to_string(), link.commit))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("lib".to_owned(), object(S1)),
+            ("vendor/deep/x".to_owned(), object(B2)),
+        ]
+    );
+    assert_eq!(vcs.submodules_at(&rev("empty")).unwrap(), []);
+    assert_eq!(
+        vcs.submodules_at(&rev("gone")).unwrap_err().to_string(),
+        "git ls-tree failed: fatal: Not a valid object name gone^{commit}"
+    );
+    assert_eq!(
+        vcs.submodules_at(&rev("unscripted"))
+            .unwrap_err()
+            .to_string(),
+        "git isn't available"
+    );
+}
+
 #[test]
 fn a_blobs_bytes_are_gits_and_a_missing_one_not_found() {
     let git = Arc::new(
@@ -196,6 +251,26 @@ fn the_working_state_is_head_and_each_change_outside_the_task_folder() {
     // No commit yet: an empty head
     let fresh = Arc::new(ScriptedGit::new().answers(&status, ""));
     assert_eq!(vcs(&fresh).working_state().as_deref(), Some(""));
+}
+
+#[test]
+fn the_uncommitted_files_are_each_path_git_status_lists_outside_the_task_folder() {
+    let status = ["status", "--porcelain", "-z", "--untracked-files=all"];
+    // A change, a rename (its new name; the old one is no line of its own), the task folder, a multibyte name, a
+    // record too short to be one
+    let listed = " M a.md\0R  new.md\0old.md\0?? .agentic-task-manager/tasks.json\0?? é.md\0x\0";
+    let git = Arc::new(ScriptedGit::new().answers(&status, listed));
+    let paths: Vec<String> = vcs(&git)
+        .uncommitted_files()
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(paths, ["a.md", "new.md", "é.md"]);
+    let clean = Arc::new(ScriptedGit::new().answers(&status, ""));
+    assert_eq!(vcs(&clean).uncommitted_files(), Some(Vec::new()));
+    let failing = Arc::new(ScriptedGit::new().fails(&status, 128, ""));
+    assert_eq!(vcs(&failing).uncommitted_files(), None, "not a repository");
 }
 
 #[test]

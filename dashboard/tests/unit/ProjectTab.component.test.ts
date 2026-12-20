@@ -71,7 +71,7 @@ describe('ProjectTab’s links (ATM-756)', () => {
   });
 
   it('a status count clicked: one step to the List with that status alone, every sprint, no search; ⌘-click left to the link', async () => {
-    dashboard.query = 'something';
+    dashboard.view.query = 'something';
     const { container } = render(ProjectTab);
     const review = dashboard.vocab.statuses.find((s) => s.kind === 'review')!.id;
     const link = container.querySelector<HTMLAnchorElement>(`#project-statuses a[data-status="${review}"]`)!;

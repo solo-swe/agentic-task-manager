@@ -34,6 +34,30 @@ pub enum Kind {
     Skipped,
 }
 
+/// How far along a status's kind is (DM-3.3), in order: the one ranking, for the merge driver's choice between two
+/// copies of a task and for which working copy's copy of a task the board shows (ATM-724).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Progress {
+    /// To do, or a status without a kind.
+    NotStarted,
+    /// Active, in review or blocked.
+    Underway,
+    /// Done or skipped.
+    Finished,
+}
+
+impl Progress {
+    /// A kind's progress; a status without a kind hasn't started.
+    #[must_use]
+    pub fn of(kind: Option<Kind>) -> Self {
+        match kind {
+            Some(Kind::Active | Kind::Blocked | Kind::Review) => Self::Underway,
+            Some(Kind::Done | Kind::Skipped) => Self::Finished,
+            Some(Kind::Todo) | None => Self::NotStarted,
+        }
+    }
+}
+
 impl Kind {
     /// Every kind, in the order `vocabularies.json` lists them.
     pub const ALL: [Kind; 6] = [
@@ -612,6 +636,7 @@ fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
             "\"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
         ),
         ("shared", true, "true or false"),
+        ("branches", true, "\"shared\" or \"task\""),
     ];
     for (key, valid, expected) in checks {
         let refusal = || fail(format!("meta.workflow.{key} must be {expected}"));

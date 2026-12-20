@@ -92,6 +92,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.working_copy()
     }
 
+    fn task_branches(&self) -> crate::TaskBranchSupport {
+        self.snapshot.task_branches()
+    }
+
     fn record(&self) -> Result<&ProjectRecord> {
         self.snapshot.record()
     }
@@ -100,8 +104,8 @@ impl Store for MemoryStoreOpening {
         self.snapshot.read_coordination()
     }
 
-    fn sizes(&self) -> (u64, u64) {
-        self.snapshot.sizes()
+    fn stored_size(&self) -> crate::interface::StoredSize {
+        self.snapshot.stored_size()
     }
 
     fn inbox(&self, archived: bool) -> Result<Inbox> {

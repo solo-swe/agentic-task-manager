@@ -4,12 +4,16 @@ import {
   fetchFile,
   fetchProjectFile,
   idSegment,
+  projectChangeUrl,
   projectFileUrl,
+  request,
   reviewUrl,
   reviewsUrl,
+  unsavedLiveUrl,
   v1DocumentAtUrl,
   v1FileUrl,
   v1TasksUrl,
+  workspacesUrl,
   type Fetch,
   type Validators,
 } from '../../src/lib/api/http';
@@ -33,6 +37,74 @@ function answering(status: number, body = '', headers: Record<string, string> = 
   );
   return { fetchFn: fetchFn as unknown as Fetch, calls: fetchFn.mock.calls };
 }
+
+// request (ATM-745): the one way the dashboard asks atm, its answer the body and tags, unchanged, or why not
+describe('request', () => {
+  it('sends only what it is given: a GET with its cache mode; a change as JSON with its headers', async () => {
+    const plain = answering(200, '{"a":1}');
+    expect(await request('/r', { cache: 'no-store' }, plain.fetchFn)).toEqual({
+      ok: true,
+      unchanged: false,
+      status: 200,
+      body: { a: 1 },
+      etag: null,
+      lastModified: null,
+    });
+    expect(plain.calls[0]).toEqual(['/r', { cache: 'no-store' }]);
+    const change = answering(201, '{"id":"c1"}');
+    await request('/r', { method: 'POST', body: { x: 1 }, headers: { 'X-Atm-Session': 't' } }, change.fetchFn);
+    expect(change.calls[0]).toEqual([
+      '/r',
+      { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Atm-Session': 't' }, body: '{"x":1}' },
+    ]);
+    // Headers given, even none, are sent as given
+    const none = answering(200, '{}');
+    await request('/r', { headers: {} }, none.fetchFn);
+    expect(none.calls[0]).toEqual(['/r', { headers: {} }]);
+  });
+
+  it('asks with the version it has: a 304 is unchanged; a 304 it didn’t ask for is an error', async () => {
+    const asked = answering(304);
+    expect(await request('/r', { since: '"v1"' }, asked.fetchFn)).toEqual({ ok: true, unchanged: true, status: 304 });
+    expect(asked.calls[0]).toEqual(['/r', { headers: { 'If-None-Match': '"v1"' } }]);
+    expect(await request('/r', { headers: { 'If-Modified-Since': 'then' } }, answering(304).fetchFn)).toMatchObject({
+      unchanged: true,
+    });
+    expect(await request('/r', {}, answering(304).fetchFn)).toEqual({ ok: false, status: 304, message: 'HTTP 304' });
+  });
+
+  it('reads a success’s tags, and its body as the response gives it', async () => {
+    const tagged = answering(200, '[1]', { ETag: '"e"', 'Last-Modified': 'Mon' });
+    expect(await request('/r', {}, tagged.fetchFn)).toMatchObject({ body: [1], etag: '"e"', lastModified: 'Mon' });
+  });
+
+  it('a refusal is its error, else its status; no answer is status 0 with why; a success that isn’t JSON rejects', async () => {
+    expect(await request('/r', {}, answering(409, '{"error":"changed"}').fetchFn)).toEqual({
+      ok: false,
+      status: 409,
+      message: 'changed',
+    });
+    for (const body of ['{"error":3}', '{}', 'null', 'nope', ''])
+      expect(await request('/r', {}, answering(500, body).fetchFn), body).toEqual({
+        ok: false,
+        status: 500,
+        message: 'HTTP 500',
+      });
+    const down = (async () => {
+      throw new Error('network down');
+    }) as Fetch;
+    expect(await request('/r', {}, down)).toEqual({ ok: false, status: 0, message: 'network down' });
+    await expect(request('/r', {}, answering(200, '{').fetchFn)).rejects.toThrow(SyntaxError);
+  });
+
+  it('builds the change routes’ URLs, each ID escaped', () => {
+    expect(projectChangeUrl('my w', 'p/1', 'reviews', '/CR-1/comments')).toBe(
+      '/api/v2/workspaces/my%20w/projects/p%2F1/reviews/CR-1/comments',
+    );
+    expect(projectChangeUrl('w', 'p', 'inbox', '')).toBe('/api/v2/workspaces/w/projects/p/inbox');
+    expect(workspacesUrl('/w/members')).toBe('/api/v2/workspaces/w/members');
+  });
+});
 
 // fetchFile (D-5.1): a conditional request past the browser's cache; 304, 404 and the other errors
 describe('fetchFile', () => {
@@ -199,6 +271,9 @@ describe('the review routes’ addresses', () => {
     expect(reviewUrl('p1', 'CR-7', 3, 1)).toBe('/api/v1/projects/p1/reviews/CR-7?round=3&against=1');
     expect(reviewUrl('p1', 'CR-7', null, 1)).toBe('/api/v1/projects/p1/reviews/CR-7?against=1');
     expect(reviewUrl('p1', 'CR 8/2', null, null)).toBe('/api/v1/projects/p1/reviews/CR%208%2F2');
+    // An unsaved live view (ATM-628), its base when one is chosen
+    expect(unsavedLiveUrl('p1', null)).toBe('/api/v1/projects/p1/reviews/live');
+    expect(unsavedLiveUrl('p1', 'dev/v4')).toBe('/api/v1/projects/p1/reviews/live?base=dev%2Fv4');
     setApiWorkspace('w');
     expect(reviewUrl('p1', 'CR-7', 2)).toBe('/api/v2/workspaces/w/projects/p1/reviews/CR-7?round=2');
   });

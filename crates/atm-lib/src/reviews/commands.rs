@@ -1,13 +1,17 @@
 //! The review commands: open, round, summary, submit, close, the tasks named.
 
-use atm_common::{TaskHandle, TaskId};
+use atm_common::task::NoteText;
+use atm_common::{ObjectId, TaskHandle, TaskId};
+
+use atm_review::rounds::RangeRound;
 
 use crate::lifecycle::Event;
+use crate::state::SkipResolution;
 
 use super::{
-    Error, Kind, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
-    Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
-    change_task_status, checkpoint_now, key_of_id, link, resolve, review_keys, store,
+    Error, Kind, NewLiveReview, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work,
+    agent_of_tasks, ask_review, change_task_status, key_of_id, link, resolve, review_keys, store,
 };
 
 /// Open a review, link its tasks, and put them in review (one waiting on its reviewers; a draft or a live one leaves
@@ -29,26 +33,13 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     for id in &taken_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
     }
-    // A live review a person opens is of an agent's work (§3.5): the person reviews it; the change is the agent's at
-    // work in this copy, else its tasks', else nobody's yet (an agent's first round, or a task linked later, names it)
-    if new.status == Status::Live
-        && let Some(opener) = new.author.clone()
-        && !opener.is_agent()
-    {
-        if !new.reviewers.contains(&opener) {
-            new.reviewers.push(opener);
-        }
-        new.author = agent_at_work(project).or_else(|| agent_of_tasks(project, &ids));
-    }
     // The review names its tasks by key, without the `~` of a provisional one (ATM-594): a reference atm resolves
     new.tasks = ids.iter().map(|id| key_of_id(project, id)).collect();
     let mut reviews = store(project)?;
     let header = Reviews::new(&mut reviews).create(new)?;
     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
-    if let Some(root) = project.root()
-        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, project.runtime().git())
-    {
-        let _ = atm_db::jsongit::setup::ensure_review_merge(&paths);
+    if let Some(maintenance) = project.store_maintenance() {
+        let _ = maintenance.track_reviews();
     }
     link(project, &header, &ids, true)?;
     if header.status == Status::Waiting {
@@ -60,6 +51,31 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
             header.title
         );
         ask_review(project, &back, &header, &lapsed)?;
+    }
+    let opened = store(project)?.get_review(&header.reference)?;
+    keep_round(project, &opened, 1)?;
+    Ok(header)
+}
+
+/// Open a live review (ADR-018 §4.7, ATM-1123): the working copy against its baseline, with no round and no task. One a
+/// person opens is of an agent's work: the person reviews it, and the working copy is the agent's at work in it, else
+/// nobody's yet.
+///
+/// # Errors
+/// What the review's rules refuse, or a store error.
+pub fn create_live(project: &mut Project, mut new: NewLiveReview) -> Result<ReviewHeader> {
+    if let Some(opener) = new.author.clone()
+        && !opener.is_agent()
+    {
+        if !new.reviewers.contains(&opener) {
+            new.reviewers.push(opener);
+        }
+        new.author = agent_at_work(project);
+    }
+    let mut reviews = store(project)?;
+    let header = Reviews::new(&mut reviews).create_live(new)?;
+    if let Some(maintenance) = project.store_maintenance() {
+        let _ = maintenance.track_reviews();
     }
     Ok(header)
 }
@@ -73,8 +89,8 @@ pub struct AddedRound {
     pub recorded: Option<String>,
 }
 
-/// The author's next round, recorded as its increment (ATM-725, [`atm_review::rounds::as_increment`]): the review is open again,
-/// and its tasks in progress go back in review.
+/// The author's next round, recorded as its increment (ATM-725, [`atm_review::rounds::as_increment`]): the review is
+/// open again, and its tasks in progress go back in review.
 ///
 /// # Errors
 /// What the review's rules refuse, or a store error.
@@ -83,26 +99,77 @@ pub fn add_round(
     reference: &ReviewRef,
     round: NewRound,
 ) -> Result<AddedRound> {
+    round_added(project, reference, round, None)
+}
+
+/// The author's next round made of a commit range, as [`add_round`]: recorded from where the round before ended, and
+/// saying so when the range started elsewhere.
+///
+/// # Errors
+/// As [`add_round`]'s.
+pub fn add_range_round(
+    project: &mut Project,
+    reference: &ReviewRef,
+    range: RangeRound,
+) -> Result<AddedRound> {
+    round_added(project, reference, range.round, Some(&range.base))
+}
+
+/// [`add_round`], `base` where the range the round was made of starts.
+fn round_added(
+    project: &mut Project,
+    reference: &ReviewRef,
+    round: NewRound,
+    base: Option<&ObjectId>,
+) -> Result<AddedRound> {
     let mut reviews = store(project)?;
     // Checked whole first (ATM-633, ATM-594): a round is never kept without its tasks going back in review
     let before = reviews.get_review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Round, &round.by)?;
-    let names = task_names(project, &before.header.tasks)?;
-    let (round, recorded) = match project.vcs() {
-        Some(vcs) => atm_review::rounds::as_increment(&vcs, &reviews, &before, round, &names),
+    // Its note is the author's, whatever atm records its range as (ATM-1115)
+    let note = round.note.clone();
+    let (mut round, recorded) = match project.vcs() {
+        Some(vcs) => atm_review::rounds::as_increment(&vcs, &before, round, base),
         None => (round, None),
     };
-    let number = Reviews::new(&mut reviews).add_round(reference, round)?;
-    let header = reviews.get_review(reference)?.header;
+    round.note = note;
+    // History rewritten since the round before (a rebase, an amend): recorded first, its chains moved to the new
+    // commits (ADR-018 §4.6, C10, ATM-1131). The project's history only: a submodule's round is in its own repository
+    if let (Some(vcs), Some(head), None) = (
+        project.vcs(),
+        round
+            .kind
+            .end_commit()
+            .and_then(|c| ObjectId::parse(c).ok()),
+        &round.submodule,
+    ) {
+        let owners = crate::review_pages::commit_owners(project);
+        if let Some(rewrite) = super::rewrite_before_round(&before, &head, &*vcs, &owners)? {
+            super::record_rewrite(&mut reviews, &rewrite)?;
+        }
+    }
+    let number = Reviews::new(&mut reviews)
+        .add_round(reference, round)?
+        .round
+        .number;
+    let after = reviews.get_review(reference)?;
+    let header = after.header.clone();
     let added = AddedRound { number, recorded };
     // A draft waits on no one yet: its tasks stay as they are (ATM-713)
     if header.status == Status::Draft {
+        keep_round(project, &after, number)?;
         return Ok(added);
     }
     // The author's own task its lapse sent back to to do, started again first (the design's hole 1); its review note
     // says so, as opening a review does
     for id in &outcome.take_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
+    }
+    // A round on an ended review takes back its tasks decided in review first (ATM-1111): the round asks again
+    for (id, moves) in &outcome.reopened {
+        for change in moves {
+            change_task_status(project, change, id, None)?;
+        }
     }
     let (back, rest): (Vec<TaskId>, Vec<TaskId>) = outcome
         .named
@@ -111,42 +178,29 @@ pub fn add_round(
     ask_review(project, &rest, &header, &format!("round {number}"))?;
     let lapsed = format!("round {number} (its claim had lapsed: taken back for this round)");
     ask_review(project, &back, &header, &lapsed)?;
+    keep_round(project, &after, number)?;
     Ok(added)
 }
 
-/// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
-/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
+/// Round `number` of `review` kept in the project's version control (ADR-018 §7, [`atm_review::rounds::keep`]), last,
+/// once the review and its tasks are as the command leaves them: a keep refused leaves nothing half done, only the
+/// round's commit not kept, as the error says. With no version control, nothing to keep.
 ///
 /// # Errors
-/// Task data that can't be read.
-fn task_names(project: &Project, tasks: &[TaskHandle]) -> Result<atm_review::rounds::TaskNames> {
-    let mut own = tasks.to_vec();
-    own.extend(
-        tasks
-            .iter()
-            .filter_map(|t| project.resolve_task(&t.to_string()).ok())
-            .map(TaskHandle::Id),
-    );
-    let by_text = |a: &TaskHandle, b: &TaskHandle| a.to_string().cmp(&b.to_string());
-    own.sort_by(by_text);
-    own.dedup();
-    let store = project.store();
-    let record = store.record()?;
-    let mut others: Vec<TaskHandle> = store
-        .list_tasks()?
-        .into_iter()
-        .chain(store.list_archived()?)
-        .flat_map(|task| {
-            let id = task.id().cloned().map(TaskHandle::Id);
-            let key = atm_common::keys::key_of(record, task).map(TaskHandle::Key);
-            [key, id]
-        })
-        .flatten()
-        .filter(|name| !own.contains(name))
-        .collect();
-    others.sort_by(by_text);
-    others.dedup();
-    Ok(atm_review::rounds::TaskNames { own, others })
+/// The keep refused.
+fn keep_round(project: &Project, review: &atm_review::model::Review, number: u32) -> Result<()> {
+    let (Some(vcs), Some(round)) = (
+        project.vcs(),
+        review.rounds.iter().find(|r| r.number == number),
+    ) else {
+        return Ok(());
+    };
+    atm_review::rounds::keep(&vcs, &review.header.reference, round).map_err(|e| {
+        Error::failed(format!(
+            "{} round {number} is recorded, but its commit isn't kept, so a deleted branch or garbage collection could drop it: {e}",
+            review.header.reference
+        ))
+    })
 }
 
 /// The author changes the review's summary, its Description (with a round: `atm review round --summary-file`).
@@ -159,10 +213,28 @@ pub fn edit_summary(project: &mut Project, reference: &ReviewRef, summary: &str)
     Reviews::new(&mut reviews).edit_summary(reference, summary, &by)
 }
 
+/// A live review's working copy compared with another revision (ATM-1123): `rev` resolved to its commit here (a branch
+/// to the commit it is at now), kept as the review's baseline; the header it left.
+///
+/// # Errors
+/// A revision that isn't a commit here, what the review's rules refuse (a review that isn't live, someone who may
+/// not), or a store error.
+pub fn set_baseline(
+    project: &mut Project,
+    reference: &ReviewRef,
+    rev: &str,
+) -> Result<ReviewHeader> {
+    let baseline = crate::reviews::rounds::baseline(&crate::reviews::vcs(project)?, rev)?;
+    let by = project.review_actor();
+    let mut reviews = store(project)?;
+    Reviews::new(&mut reviews).set_baseline(reference, &baseline, &by)?;
+    Ok(reviews.get_review(reference)?.header)
+}
+
 /// A reviewer submits (§3.11's *Submit*); approving or sending back is every named task's decision, recorded as the
 /// reviewer: approved, or changes requested with a note linking the review (`atm loop next` then hands the task back).
-/// A task not in review (a live review's, still in progress) waits for [`apply_live_approval`]. `overriding`: a
-/// person's explicit override of who may decide, with why, recorded in the review (the rules' `submit`).
+/// A task not in review is left as it is. `overriding`: a person's explicit override of who may decide, with why,
+/// recorded in the review (the rules' `submit`).
 ///
 /// # Errors
 /// What the review's rules refuse, or a store error.
@@ -184,11 +256,6 @@ pub fn submit(
         also_open: &[],
     };
     let outcome = crate::lifecycle::check(project, &before, &event, &by)?;
-    // A live review is approved as the working copy is now (ATM-576): that is the checkpoint its task's change is
-    // compared with when it is done
-    if verdict == Verdict::Approve && before.header.status == Status::Live {
-        checkpoint_now(project, reference)?;
-    }
     Reviews::new(&mut reviews).submit(reference, verdict, body, overriding, &by)?;
     let after = reviews.get_review(reference)?;
     for (id, command) in outcome.tasks {
@@ -269,6 +336,114 @@ pub fn close(
         for (id, _) in outcome.tasks {
             change_task_status(project, &rejection, &id, None)?;
         }
+    }
+    Ok(())
+}
+
+/// A person skips a review's tasks in review, saying why (ATM-1111, the page's *Skip task*): each in one step, as a
+/// person's `atm task state <key> skipped` does, which closes the review with them, saying so
+/// ([`follow_task_decision`]).
+///
+/// # Errors
+/// An agent skipping, a review that can't be closed now, no task in review, no reason, a task the skip can't reach
+/// (nothing is written then), or a store error.
+pub fn skip_tasks(project: &mut Project, reference: &ReviewRef, reason: &str) -> Result<()> {
+    let by = project.review_actor();
+    let before = store(project)?.get_review(reference)?;
+    let outcome = crate::lifecycle::check(project, &before, &Event::Skip, &by)?;
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(Error::Invalid("the reason is empty".into()));
+    }
+    let skip = StatusCommand::Skip {
+        resolution: SkipResolution::WontDo,
+        reason: Some(NoteText::try_from(reason.to_owned())?),
+    };
+    // The person's own skip, as `atm task state` makes it: its rules, and the review following it
+    for (id, _) in outcome.tasks {
+        crate::changes::change_task_status(project, &skip, &id, None)?;
+    }
+    Ok(())
+}
+
+/// A person reopens an approved or closed review with no round (ATM-1111, `atm review reopen`): it is waiting again,
+/// its approval no longer counting, the reason on its record, and each of its tasks that left review goes back in
+/// review, its note naming the review and the reason.
+///
+/// # Errors
+/// An agent reopening, a review not ended, no reason, a task that can't go back in review (nothing is written then),
+/// or a store error.
+pub fn reopen(project: &mut Project, reference: &ReviewRef, reason: &str) -> Result<()> {
+    let by = project.review_actor();
+    let mut reviews = store(project)?;
+    let before = reviews.get_review(reference)?;
+    let outcome = crate::lifecycle::check(project, &before, &Event::Reopen, &by)?;
+    let note = NoteText::try_from(format!(
+        "{} reopened: {}",
+        before.header.reference,
+        reason.trim()
+    ))?;
+    Reviews::new(&mut reviews).reopen(reference, reason, &by)?;
+    for (id, moves) in outcome.reopened {
+        for change in moves {
+            let change = match change {
+                StatusCommand::Reopen { .. } => StatusCommand::Reopen {
+                    reason: Some(note.clone()),
+                },
+                StatusCommand::Review { .. } => StatusCommand::Review {
+                    note: Some(note.clone()),
+                },
+                other => other,
+            };
+            change_task_status(project, &change, &id, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// A review follows its task's decision (ATM-1111): a person's done, skip or rejection of a task outside its review
+/// ends each review still waiting on it the same way, with a resolved note saying why: done approves it, a skip or a
+/// rejection closes it. A review already decided is left as it is (its own decision moved the task). An agent's move
+/// ends none: an agent never decides a review (I23).
+///
+/// # Errors
+/// A store error.
+pub(crate) fn follow_task_decision(
+    project: &mut Project,
+    id: &TaskId,
+    change: &StatusCommand,
+) -> Result<()> {
+    if project.by_agent() {
+        return Ok(());
+    }
+    let (status, what) = match change.command() {
+        crate::state::Command::Done => (
+            Status::Approved,
+            "was done outside the review: approved with it",
+        ),
+        crate::state::Command::Skip => (Status::Closed, "was skipped: closed with it"),
+        crate::state::Command::Reject => (Status::Closed, "was rejected: closed with it"),
+        _ => return Ok(()),
+    };
+    let waiting = super::awaited_reviews(project, id)?;
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let by = project.review_actor();
+    let key = key_of_id(project, id);
+    let why = change
+        .reason()
+        .map_or_else(String::new, |r| format!(" ({})", r.as_str()));
+    let mut reviews = store(project)?;
+    for reference in waiting {
+        let review = reviews.get_review(&reference)?;
+        let anchor = crate::reviews::on_the_review(&review);
+        let body = format!("Its task {key} {what}{why}.");
+        let comment = reviews
+            .add_comment(&review.header.id, anchor, &body, &by)?
+            .comment;
+        reviews.resolve(&review.header.id, &comment, true)?;
+        reviews.set_status(&review.header.id, status, &by)?;
     }
     Ok(())
 }

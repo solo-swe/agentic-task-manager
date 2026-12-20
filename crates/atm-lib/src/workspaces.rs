@@ -34,7 +34,7 @@ use atm_db::WorkspaceStore;
 use crate::AtmRuntime;
 
 /// Task data atm will read into memory to show (a big project's archive is a few MB).
-pub const MAX_SERVED_BYTES: u64 = 100_000_000;
+pub const MAX_SERVED_BYTES: atm_common::ByteCount = atm_common::ByteCount::new(100_000_000);
 /// Characters of a search query that count.
 pub const SEARCH_QUERY_CAP: usize = 200;
 /// Task IDs per project in a search's answer.

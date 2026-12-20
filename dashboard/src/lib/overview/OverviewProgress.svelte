@@ -150,3 +150,138 @@
     </section>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. The overview's Progress tab (T-329): a row per project, then the burndown and velocity of
+     all of them */
+  .overview-progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-7);
+    min-width: 0;
+  }
+  .overview-progress-projects {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .overview-progress-row {
+    display: grid;
+    grid-template-columns: minmax(160px, 1.2fr) minmax(160px, 1fr) minmax(200px, 1.4fr) minmax(140px, 1fr);
+    align-items: center;
+    gap: var(--space-7);
+    padding: var(--space-5) var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-md);
+    text-align: left;
+    cursor: pointer;
+  }
+  .overview-progress-row:hover {
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  }
+  .overview-progress-row > span {
+    min-width: 0;
+  }
+  .overview-progress-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    font-weight: 600;
+  }
+  .overview-progress-name > span:last-child,
+  .overview-progress-sprint strong {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .overview-progress-total {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .overview-progress-bar {
+    flex: 1;
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    overflow: hidden;
+  }
+  .overview-progress-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--green);
+  }
+  .overview-progress-count {
+    flex-shrink: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .overview-progress-sprint {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    white-space: nowrap;
+  }
+  .overview-progress-sprint .overdue {
+    color: var(--red);
+  }
+  .overview-progress-releases {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+  .overview-progress-release {
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--purple) 12%, transparent);
+    color: var(--purple);
+    font-variant-numeric: tabular-nums;
+  }
+  .overview-progress .muted {
+    color: var(--text-muted);
+  }
+  @media (max-width: 900px) {
+    .overview-progress-row {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  /* The velocity (T-329): a column stacked by project, oldest project at the bottom, a color each; the chart's frame
+     is shared with the Progress tab's (app.css) */
+  .velocity-stack {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    display: flex;
+    flex-direction: column-reverse;
+    width: min(60%, 36px);
+    transform: translateX(-50%);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    overflow: hidden;
+  }
+  .velocity-segment {
+    flex-basis: 0;
+    min-height: 2px;
+  }
+  .velocity-column:hover .velocity-stack {
+    filter: brightness(1.15);
+  }
+  .velocity-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .velocity-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

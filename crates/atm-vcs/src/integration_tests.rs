@@ -4,9 +4,14 @@
 use super::*;
 use atm_common::ObjectId;
 
+mod blame;
+mod changes;
 mod commit;
 mod files;
 mod history;
+mod keep;
+mod merge;
+mod range_comparison;
 mod remote;
 
 /// A folder of its own, removed when the test ends.

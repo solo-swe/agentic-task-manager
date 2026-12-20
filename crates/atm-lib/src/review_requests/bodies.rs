@@ -9,7 +9,8 @@ use crate::reviews::{Side, Status};
 /// The longest text a request takes (a comment, a summary, a reason): a page's, not a file's.
 pub const MAX_TEXT: usize = 100_000;
 
-/// What a new review's first round is made from.
+/// What a new review's first round is made from: a range or the working copy (files as they are are no longer
+/// reviewed, CR-471: a document is reviewed as the commit adding it).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeToReview {
@@ -21,9 +22,6 @@ pub struct ChangeToReview {
     pub uncommitted: bool,
     #[serde(default)]
     pub base: Option<String>,
-    /// Files as they are, from the project's root.
-    #[serde(default)]
-    pub files: Vec<String>,
 }
 
 /// How a new review starts.
@@ -74,6 +72,39 @@ pub struct NewComment {
     #[serde(default)]
     pub round: Option<u32>,
     pub body: String,
+}
+
+/// `POST …/reviews/live/comments` (ATM-628): an unsaved live view's first comment, which saves it, against `base`
+/// (else `HEAD`). A live review's comment is on no round.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FirstLiveComment {
+    #[serde(default)]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub lines: Option<(u32, u32)>,
+    #[serde(default)]
+    pub side: Side,
+    #[serde(default)]
+    pub quote: Option<String>,
+    pub body: String,
+}
+
+impl FirstLiveComment {
+    /// The comment it carries, on no round.
+    #[must_use]
+    pub fn comment(&self) -> NewComment {
+        NewComment {
+            path: self.path.clone(),
+            lines: self.lines,
+            side: self.side,
+            quote: self.quote.clone(),
+            round: None,
+            body: self.body.clone(),
+        }
+    }
 }
 
 /// `POST …/comments/<c>/replies`: a reply.
@@ -139,6 +170,17 @@ pub struct ReviewClosing {
     /// Its tasks rejected too
     #[serde(default)]
     pub reject_tasks: bool,
+    /// Its tasks in review skipped, a person's *Skip task* (ATM-1111): the review closes with them, the reason theirs.
+    /// Not with `reject_tasks`
+    #[serde(default)]
+    pub skip_tasks: bool,
+}
+
+/// `POST …/reviews/<CR>/reopenings`: an approved or closed review opened again by a person (ATM-1111), with why.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewReopening {
+    pub reason: String,
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
@@ -147,6 +189,14 @@ pub struct ReviewClosing {
 pub struct ReviewTasks {
     /// Each as a person names it ([`crate::reviews::task_handle`])
     pub tasks: Vec<String>,
+}
+
+/// `PUT …/reviews/<CR>/baseline`: the revision a live review's working copy is compared with (ATM-1123), a commit or
+/// a branch, resolved to its commit.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewBaseline {
+    pub baseline: String,
 }
 
 /// A page's JSON, as `body` reads it (the request's text, or the app's argument), as the request it is.

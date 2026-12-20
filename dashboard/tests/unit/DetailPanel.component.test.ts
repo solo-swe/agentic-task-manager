@@ -2,6 +2,8 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
+import { defaultCustomization, everything, withFeature } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import { compmdSettled } from './compmd.helpers';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { TaskDerived } from '$generated/types';
@@ -435,9 +437,22 @@ describe('DetailPanel', () => {
     ];
     beforeEach(() => {
       dashboard.projectId = 'p1';
+      // Review on (ATM-1119): its links shown
+      customization.value = everything();
     });
     afterEach(() => {
       dashboard.projectId = null;
+      customization.value = defaultCustomization();
+    });
+
+    // ATM-1119: Review off hides the links, not why the task waits
+    it('with Review off: no review link, in review or not; in review, still why it waits', () => {
+      customization.value = withFeature(everything(), 'reviews', false);
+      const inReview = open({ status: 'in_review', ...forReview, code_reviews: reviews });
+      expect(inReview.querySelector('#detail-review')).not.toBeNull();
+      expect(inReview.querySelector('.review-link')).toBeNull();
+      const done = open({ status: 'done', code_reviews: reviews });
+      expect(done.querySelector('#detail-code-reviews')).toBeNull();
     });
 
     it('in review with one: it, prominent, linking to its page; with two, the latest first and the other after it', () => {

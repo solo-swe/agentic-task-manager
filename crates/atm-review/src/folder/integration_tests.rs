@@ -30,6 +30,7 @@ fn new_review(title: &str) -> NewReview {
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(agent()),
         reviewers: vec![Actor::from("Hakan Serce")],
+        baseline: None,
         status: Status::Waiting,
         first: NewRound {
             kind: RoundKind::Range {
@@ -41,6 +42,7 @@ fn new_review(title: &str) -> NewReview {
             files: Vec::new(),
             patch: Patch("diff --git a/x b/x\n+one\n".into()),
             by: agent(),
+            note: None,
         },
     }
 }

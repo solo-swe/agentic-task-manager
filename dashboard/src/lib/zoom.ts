@@ -4,6 +4,9 @@ import { getPref, setPref } from './prefs';
 // steps from 50% to 200%, or fitted to the viewer (its width, or the whole page); kept per viewer (the window and a
 // document's own page) in the browser's storage. A level that isn't a step (a fitted one, a stored one from elsewhere)
 // moves to the next step either way.
+//
+// The diff viewer's (ATM-978): the same steps, one level for each of its views. In the source view, the code's text
+// size; in the rendered view, a Markdown file's page scaled as a whole, as the document viewer's is.
 
 /** The levels, in percent */
 export const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
@@ -11,8 +14,9 @@ export const ZOOM_DEFAULT = 100;
 export const ZOOM_MIN = ZOOM_STEPS[0];
 export const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 
-/** Where a viewer shows: its zoom is kept for each */
-export type ZoomViewer = 'panel' | 'page';
+/** Where a viewer shows: its zoom is kept for each. The document viewer's window and page; the diff viewer's source and
+ * rendered views */
+export type ZoomViewer = 'panel' | 'page' | 'diff-source' | 'diff-rendered';
 
 /** `level` within the limits; anything not a finite number, the default */
 export function clampZoom(level: unknown): number {

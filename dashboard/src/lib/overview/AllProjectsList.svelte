@@ -5,6 +5,8 @@
   // search and options, but no cap per column: every card the summaries carry, and "+ N more" for what they leave out
   // (they carry a project's first cards of each column). A row opens the task's details over the list, as a card does.
   import { allBoard, cardStatus, type AllBoardCard } from '../allboard';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { projectColor, projectColors } from '../project-colors';
   import { boardSearch } from './board-search.svelte';
   import type { ProjectEntry } from '../load';
@@ -84,7 +86,7 @@
                 <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
               </div>
               <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
-              {#if group.id === 'review' && card.review}
+              {#if group.id === 'review' && card.review && featureOn(customization.value, 'reviews')}
                 <div class="card-review">
                   <ReviewLink
                     project={row.project.id}

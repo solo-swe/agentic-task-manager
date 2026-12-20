@@ -103,6 +103,26 @@ fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_chang
     assert_eq!(theirs, refs(&["CR-5"]));
 }
 
+/// ATM-1155: a review taken over counts as its worker's open review, and no longer as the session's that opened it or
+/// worked its task
+#[test]
+fn a_taken_review_is_open_for_its_worker_and_no_longer_for_the_session_before() {
+    let mut taken = header(
+        2,
+        Status::Waiting,
+        "claude:me",
+        &["ATM-1"],
+        "2026-11-19T05:00:00Z",
+    );
+    taken.worker = Some(taken.taken_by(&Actor::from("claude:next"), taken.updated));
+    let headers = vec![taken];
+    let mine: HashSet<TaskHandle> = [TaskHandle::parse("ATM-1").unwrap()].into();
+    let (before, _) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);
+    assert!(before.is_empty(), "{before:?}");
+    let (next, _) = open_and_changed(&headers, &HashSet::new(), &Actor::from("claude:next"), None);
+    assert_eq!(next, refs(&["CR-2"]));
+}
+
 #[test]
 fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_ten_minutes_or_a_change()
  {
@@ -110,6 +130,7 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
         running,
         open: refs(open),
         since_last_watch: refs(changed),
+        orphaned: Vec::new(),
     };
     let at = |at: Instant, changed: &[&str]| {
         atm_common::review_watch::WatchReminder::new(at, refs(changed))

@@ -139,7 +139,7 @@
   }
 
   async function projectsAdded() {
-    await dashboard.reloadWorkspaces();
+    await dashboard.loader.reloadWorkspaces();
     close();
   }
 

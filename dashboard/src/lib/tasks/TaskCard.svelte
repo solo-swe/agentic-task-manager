@@ -1,5 +1,7 @@
 <script lang="ts">
   import { claimSummary } from '../claims';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { followInPlace } from '../new-tab-clicks';
   import ReviewLink from '../details/ReviewLink.svelte';
   import { scrollToTask } from '../scroll';
@@ -13,9 +15,10 @@
   import { statusLabel } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
   import CardChips from '../ui/CardChips.svelte';
-  import SprintMarker from '../progress/SprintMarker.svelte';
+  import SprintBadge from '../ui/SprintBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
+  import TaskWaits from '../ui/TaskWaits.svelte';
 
   // `showSprint`: the list shows tasks of more than one sprint and doesn't group by them, so the card names its own
   let { task, showSprint = false }: { task: Task; showSprint?: boolean } = $props();
@@ -45,14 +48,7 @@
     {#if excerpt}<div class="task-excerpt">{excerpt}</div>{/if}
     <div class="task-meta">
       {#if showSprint}
-        <span
-          class="badge task-card-sprint"
-          data-sprint={sprint ?? 'backlog'}
-          class:leftover={stranded}
-          title={stranded ? `${sprint} is closed: no loop takes this task until it is moved` : undefined}
-          style="background:color-mix(in srgb, {pc} 12.5%, transparent);color:{pc}"
-          >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
-        >
+        <SprintBadge {sprint} color={pc} {stranded} name="task-card-sprint" />
       {/if}
       <!-- What describes it, as the user chose (ATM-905); then where it stands -->
       <CardChips {task} />
@@ -77,15 +73,9 @@
       <div class="task-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>
     {/if}
     {#if wait}
-      <div
-        class="task-waiting {wait.kind}-wait"
-        class:on-user={wait.onUser}
-        title={wait.note ? markdownPlainText(wait.note.text) : wait.questions.map(markdownPlainText).join('\n')}
-      >
-        {wait.text}
-      </div>
+      <TaskWaits {wait} name="task-waiting" />
     {/if}
-    {#if codeReview && dashboard.projectId}
+    {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
       <div class="card-review">
         <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
       </div>
@@ -115,3 +105,66 @@
       >{/each}{#each task.requirements ?? [] as req (req)}<span class="req-badge">{markdownPlainText(req)}</span>{/each}
   </div>
 </div>
+
+<style>
+  /* ATM-1144: from app.css; the row's frame (.task-card, its id, body, facts and tags) is shared with All projects' List
+     and stays there. The row's width (T-338): the description's start and the latest note under the chips */
+  .task-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    margin: calc(-1 * var(--space-1)) 0 var(--space-4);
+    font-size: var(--text-md);
+    line-height: 18px;
+    color: var(--text-muted);
+  }
+  .task-note {
+    margin-top: var(--space-3);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .task-note-kind {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .task-fact-label {
+    flex-shrink: 0;
+    width: 84px;
+  }
+  .task-fact-who {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text);
+  }
+  .uc-badge {
+    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--cyan) 12%, transparent);
+    color: var(--cyan);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    cursor: pointer;
+  }
+  .uc-badge:hover {
+    background: color-mix(in srgb, var(--cyan) 25%, transparent);
+  }
+  .req-badge {
+    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--pink) 12%, transparent);
+    color: var(--pink);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+  .deps-label {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    margin-right: var(--space-1);
+  }
+</style>

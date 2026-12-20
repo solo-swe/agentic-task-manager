@@ -5,11 +5,16 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
+use atm_common::{BranchName, Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
-use super::{CommitLogEntry, FakeRepository, RepositoryCommit, id, tree_id};
-use crate::{Diff, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE};
+use super::range_comparison;
+use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
+use crate::{
+    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
+    LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, MergeTrial, Rev,
+    ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+};
 
 /// The version control of a [`FakeRepository`].
 #[derive(Debug)]
@@ -34,6 +39,10 @@ impl FakeRepository {
     /// The commit `rev` names: `HEAD`, a name, a commit's ID or an unambiguous start of one (four characters at
     /// least).
     fn resolve_commit(&self, rev: &str) -> Option<ObjectId> {
+        // A branch by its full ref is its name
+        if let Some(branch) = rev.strip_prefix("refs/heads/") {
+            return self.names.get(branch).cloned();
+        }
         if rev == "HEAD" && !self.names.contains_key(rev)
             || self.head.as_ref().is_some_and(|head| head == rev)
         {
@@ -82,6 +91,37 @@ impl FakeRepository {
         }
     }
 
+    /// What a blame of `path` (as the project shows it) over `from..to` reads, refused as git refuses an end it hasn't
+    /// or a path outside it.
+    fn blame_ends(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<blame::BlameEnds> {
+        let commit = |rev: &Rev| {
+            self.resolve_commit(rev.as_str())
+                .filter(|sha| self.commits.contains_key(sha))
+                .ok_or_else(|| {
+                    Error::failed(format!("git blame failed: fatal: bad revision '{rev}'"))
+                })
+        };
+        let folder = self
+            .shown_folder
+            .as_deref()
+            .map(ProjectPath::parse)
+            .transpose()?;
+        let inside = match &folder {
+            Some(folder) => path
+                .as_str()
+                .strip_prefix(&format!("{folder}/"))
+                .ok_or_else(|| Error::Invalid(format!("{path} isn't in this repository")))
+                .and_then(ProjectPath::parse)?,
+            None => path.clone(),
+        };
+        Ok(blame::BlameEnds {
+            from: commit(from)?,
+            to: commit(to)?,
+            path: inside,
+            folder,
+        })
+    }
+
     fn files_or_refuse(&self, rev: &Rev) -> Result<Files> {
         self.files_of(rev.as_str())
             .ok_or_else(|| Error::failed(format!("{rev} isn't a commit or a tree here")))
@@ -107,13 +147,26 @@ impl VersionControl for FakeGit {
     fn in_repository(&self) -> bool {
         !self.repo().not_a_repository
     }
+    fn data_folder(&self) -> Option<std::path::PathBuf> {
+        let repo = self.repo();
+        (!repo.not_a_repository)
+            .then(|| repo.data_folder.clone())
+            .flatten()
+    }
     fn shown_folder(&self) -> Option<String> {
         self.repo().shown_folder.clone()
     }
+    /// As git's: its files shown from the project's root (`lib/a.rs`), under this one's own folder when it is a
+    /// submodule too.
     fn submodule_at(&self, folder: &str) -> Option<Vcs> {
         let repo = self.repo();
         let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
-        sub.as_ref().map(FakeRepository::handle)
+        let mut sub = sub.clone()?;
+        sub.shown_folder = Some(match &repo.shown_folder {
+            Some(outer) => format!("{outer}/{folder}"),
+            None => folder.to_owned(),
+        });
+        Some(sub.handle())
     }
     /// The fake has no folders on disk: no folder is in a submodule.
     fn submodule_containing(&self, _: &Path) -> Option<String> {
@@ -191,6 +244,21 @@ impl VersionControl for FakeGit {
             .collect();
         files.sort();
         Some(format!("{:?}\n{}", repo.head, files.join("\n")))
+    }
+    /// The files that differ from `HEAD`'s, outside the task folder, as its working-copy diff has them.
+    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
+        if self.repo().not_a_repository {
+            return None;
+        }
+        let diff = self
+            .diff_working(&Rev::head(), &[atm_common::TASK_DIR])
+            .ok()?;
+        Some(
+            diff.files
+                .into_iter()
+                .filter_map(|f| ProjectPath::parse(&f.path).ok())
+                .collect(),
+        )
     }
     fn listed_files(&self) -> Option<Listing> {
         let repo = self.repo();
@@ -324,15 +392,21 @@ impl VersionControl for FakeGit {
             }
         }
         let sha = id(&format!("commit {parent:?} {message} {tree:?}"));
+        let submodules = repo.head_submodules();
         repo.commits.insert(
             sha.clone(),
             RepositoryCommit {
                 files: tree,
+                submodules,
                 message: message.to_owned(),
                 parent,
+                merged: None,
             },
         );
         repo.head = Some(sha.clone());
+        if let Some(branch) = repo.checked_out.clone() {
+            repo.names.insert(branch, sha.clone());
+        }
         repo.log().commits.push(CommitLogEntry {
             sha: sha.clone(),
             files: files.to_vec(),
@@ -342,6 +416,24 @@ impl VersionControl for FakeGit {
     }
     fn remote_url(&self) -> Option<String> {
         self.repo().remote.clone()
+    }
+    /// The origin's branch as [`FakeRepository::origin_branches`] has it, now its remote-tracking branch; no origin,
+    /// or no such branch there, fails as git's fetch does
+    fn fetch_branch(&self, branch: &atm_common::BranchName) -> Result<()> {
+        let mut repo = self.repo();
+        if repo.remote.is_none() {
+            return Err(Error::failed(
+                "fatal: 'origin' does not appear to be a git repository",
+            ));
+        }
+        let tip = repo
+            .origin_branches
+            .get(branch.as_str())
+            .cloned()
+            .ok_or_else(|| Error::failed(format!("fatal: couldn't find remote ref {branch}")))?;
+        repo.names
+            .insert(Rev::remote_branch(branch).as_str().to_owned(), tip);
+        Ok(())
     }
     fn default_base(&self) -> atm_common::BranchName {
         atm_common::BranchName::main()
@@ -368,6 +460,21 @@ impl VersionControl for FakeGit {
         repo.head
             .as_ref()
             .is_some_and(|head| repo.ancestors(head).iter().any(|a| a == sha.as_str()))
+    }
+    /// As git's `merge-base --is-ancestor`: a commit is in its own history; either not a commit held is git's failure.
+    fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool> {
+        let repo = self.repo();
+        let held = |rev: &Rev| {
+            repo.resolve_commit(rev.as_str())
+                .filter(|sha| repo.commits.contains_key(sha))
+                .ok_or_else(|| {
+                    Error::failed(format!(
+                        "git merge-base failed: fatal: Not a valid commit name {rev}"
+                    ))
+                })
+        };
+        let (ancestor, descendant) = (held(ancestor)?, held(descendant)?);
+        Ok(repo.ancestors(&descendant).contains(&ancestor))
     }
     fn message(&self, sha: &Rev) -> Result<String> {
         let repo = self.repo();
@@ -438,6 +545,297 @@ impl VersionControl for FakeGit {
             .iter()
             .any(|(folder, _)| folder == relative)
             .then(|| id(relative))
+    }
+    /// As git's `ls-tree -r`: the commit's submodule entries, by path; not a commit held is git's failure.
+    fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
+        let repo = self.repo();
+        let held = repo
+            .resolve_commit(commit.as_str())
+            .and_then(|sha| repo.commits.get(&sha))
+            .ok_or_else(|| {
+                Error::failed(format!(
+                    "git ls-tree failed: fatal: Not a valid object name {commit}^{{commit}}"
+                ))
+            })?;
+        held.submodules
+            .iter()
+            .map(|(folder, sha)| {
+                Ok(Gitlink {
+                    path: ProjectPath::parse(folder)?,
+                    commit: sha.clone(),
+                })
+            })
+            .collect()
+    }
+    /// What the diff from one commit or tree to another did to each file, as `options` ask (`changes`' module says
+    /// where that isn't git's); its submodules' pointers are not files.
+    /// As git's: the path as the project shows it, and each origin's too, under a submodule's folder.
+    fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(from, to, path)?;
+        let mut lines = blame::blame(&repo.commits, &ends.from, &ends.to, &ends.path)?;
+        for origin in lines.iter_mut().filter_map(|line| line.origin.as_mut()) {
+            origin.path = ends.shown(&origin.path);
+        }
+        Ok(lines)
+    }
+    fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(at, at, path)?;
+        let mut origins = blame::line_origins(&repo.commits, &ends.to, &ends.path)?;
+        for origin in &mut origins {
+            origin.path = ends.shown(&origin.path);
+        }
+        Ok(origins)
+    }
+    fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>> {
+        let working = self.read_file(path)?;
+        let head = self.head();
+        blame::working_line_origins(&self.repo().commits, head.as_ref(), path, &working)
+    }
+    fn blame_reverse(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+    ) -> Result<Vec<ReverseBlameLine>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(from, to, path)?;
+        let mut lines = blame::blame_reverse(&repo.commits, &ends.from, &ends.to, &ends.path)?;
+        for line in &mut lines {
+            line.last.path = ends.shown(&line.last.path);
+        }
+        Ok(lines)
+    }
+    fn line_history(
+        &self,
+        from: Option<&Rev>,
+        to: &Rev,
+        path: &ProjectPath,
+        lines: LineRange,
+    ) -> Result<Vec<LineStep>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(from.unwrap_or(to), to, path)?;
+        let from = from.map(|_| &ends.from);
+        let mut steps = blame::line_history(&repo.commits, from, &ends.to, &ends.path, lines)?;
+        for before in steps.iter_mut().filter_map(|step| step.before.as_mut()) {
+            before.path = ends.shown(&before.path);
+        }
+        Ok(steps)
+    }
+    fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>> {
+        let old = self.commits_between(&old.base, &old.head)?;
+        let new = self.commits_between(&new.base, &new.head)?;
+        let repo = self.repo();
+        let read = |range: &[(ObjectId, String)]| -> Vec<crate::range_comparison::RangeCommit> {
+            range
+                .iter()
+                .map(|(sha, _)| range_comparison::range_commit(&repo.commits, sha))
+                .collect()
+        };
+        Ok(crate::range_comparison::pair(&read(&old), &read(&new)))
+    }
+    /// As git's: a commit it hasn't is refused, and so is a name keeping another commit
+    fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId> {
+        let sha = self
+            .resolve(commit)
+            .ok_or_else(|| Error::NotFound(format!("{commit} isn't a commit this clone has")))?;
+        let mut repo = self.repo();
+        let kept = repo
+            .keeps
+            .entry(name.clone())
+            .or_insert_with(|| sha.clone());
+        if *kept == sha {
+            Ok(sha)
+        } else {
+            Err(Error::Conflict(format!(
+                "{} keeps {kept}, not {sha}",
+                name.git_ref()
+            )))
+        }
+    }
+    fn kept(&self, name: &KeepName) -> Option<ObjectId> {
+        self.repo().keeps.get(name).cloned()
+    }
+    /// As git's `switch`: `HEAD` moves to the branch (made from `from` first), the files it doesn't change on the way
+    /// follow it, and a change not committed is carried along, or refused where the branches' versions differ.
+    fn switch_branch(&self, branch: &BranchName, from: Option<&BranchName>) -> Result<()> {
+        let mut repo = self.repo();
+        let exists = repo.names.contains_key(branch.as_str());
+        let target = match from {
+            Some(_) if exists => {
+                return Err(Error::failed(format!(
+                    "git switch failed: fatal: a branch named '{branch}' already exists"
+                )));
+            }
+            Some(start) => repo.names.get(start.as_str()).cloned(),
+            None => repo.names.get(branch.as_str()).cloned(),
+        };
+        let target = target.ok_or_else(|| {
+            let name = from.unwrap_or(branch);
+            Error::failed(format!(
+                "git switch failed: fatal: invalid reference: {name}"
+            ))
+        })?;
+        let (old, new) = (
+            repo.head_files(),
+            repo.files_of(target.as_str()).unwrap_or_default(),
+        );
+        let changed: Vec<String> = repo
+            .working
+            .iter()
+            .filter(|(path, file)| file.tracked && old.get(*path) != Some(&file.data))
+            .map(|(path, _)| path.clone())
+            .collect();
+        if let Some(path) = changed.iter().find(|path| old.get(*path) != new.get(*path)) {
+            return Err(Error::failed(format!(
+                "git switch failed: error: Your local changes to the following files would be overwritten by \
+                 checkout:\n\t{path}"
+            )));
+        }
+        for path in old.keys().chain(new.keys()) {
+            if changed.contains(path) {
+                continue;
+            }
+            match new.get(path) {
+                Some(data) => {
+                    let file = repo.file(path);
+                    file.data.clone_from(data);
+                    file.tracked = true;
+                }
+                None => {
+                    repo.working.remove(path);
+                }
+            }
+        }
+        if from.is_some() {
+            repo.names.insert(branch.to_string(), target.clone());
+        }
+        repo.head = Some(target);
+        repo.checked_out = Some(branch.to_string());
+        Ok(())
+    }
+    /// As git's `merge-base`: the first of `one`'s history that `other`'s holds.
+    fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId> {
+        let repo = self.repo();
+        let (one, other) = (
+            repo.resolve_commit(one.as_str())?,
+            repo.resolve_commit(other.as_str())?,
+        );
+        let theirs = repo.ancestors(&other);
+        repo.ancestors(&one)
+            .into_iter()
+            .find(|sha| theirs.contains(sha))
+    }
+    /// As git's `merge-tree`: each file as the side that changed it from the merge base has it; a file both changed,
+    /// differently, conflicts. A clean merge's tree is kept for [`VersionControl::land_merge`].
+    fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial> {
+        let (ours, theirs) = (Rev::branch(into), Rev::branch(from));
+        let tip = |branch: &BranchName, rev: &Rev| {
+            self.resolve(rev)
+                .ok_or_else(|| Error::NotFound(format!("{branch} isn't a branch here")))
+        };
+        let (our_tip, their_tip) = (tip(into, &ours)?, tip(from, &theirs)?);
+        if self.is_ancestor(&theirs, &ours)? {
+            return Ok(MergeTrial::Contained);
+        }
+        let base = self.merge_base(&ours, &theirs);
+        let repo = self.repo();
+        let files = |sha: Option<&ObjectId>| {
+            sha.and_then(|sha| repo.files_of(sha.as_str()))
+                .unwrap_or_default()
+        };
+        let (base, mine, other) = (
+            files(base.as_ref()),
+            files(Some(&our_tip)),
+            files(Some(&their_tip)),
+        );
+        let mut merged = Files::new();
+        let mut conflicted: Vec<ProjectPath> = Vec::new();
+        let mut paths: Vec<&String> = mine.keys().chain(other.keys()).collect();
+        paths.sort();
+        paths.dedup();
+        for path in paths {
+            let (was, mine, other) = (base.get(path), mine.get(path), other.get(path));
+            let kept = if mine == other || other == was {
+                mine
+            } else if mine == was {
+                other
+            } else {
+                conflicted.push(ProjectPath::parse(path)?);
+                continue;
+            };
+            if let Some(data) = kept {
+                merged.insert(path.clone(), data.clone());
+            }
+        }
+        if !conflicted.is_empty() {
+            return Ok(MergeTrial::Conflicted { paths: conflicted });
+        }
+        let tree = id(&format!("merge {our_tip} {their_tip}"));
+        repo.log().trees.insert(tree.clone(), merged);
+        Ok(MergeTrial::Clean { tree })
+    }
+    /// As git's `commit-tree` and `update-ref`: a commit of `tree` on both tips, `into` moved to it.
+    fn land_merge(
+        &self,
+        into: &BranchName,
+        from: &BranchName,
+        tree: &ObjectId,
+        message: &str,
+    ) -> Result<ObjectId> {
+        let mut repo = self.repo();
+        let tip = |branch: &BranchName| {
+            repo.names
+                .get(branch.as_str())
+                .cloned()
+                .ok_or_else(|| Error::NotFound(format!("{branch} isn't a branch here")))
+        };
+        let (ours, theirs) = (tip(into)?, tip(from)?);
+        let files = repo.files_of(tree.as_str()).ok_or_else(|| {
+            Error::failed(format!(
+                "git commit-tree failed: fatal: {tree} is not a valid tree"
+            ))
+        })?;
+        let sha = id(&format!("merge commit {ours} {theirs} {message}"));
+        let submodules = repo
+            .commits
+            .get(&ours)
+            .map(|commit| commit.submodules.clone())
+            .unwrap_or_default();
+        repo.commits.insert(
+            sha.clone(),
+            RepositoryCommit {
+                files,
+                submodules,
+                message: message.to_owned(),
+                parent: Some(ours),
+                merged: Some(theirs),
+            },
+        );
+        repo.names.insert(into.to_string(), sha.clone());
+        if repo.checked_out.as_deref() == Some(into.as_str()) {
+            repo.head = Some(sha.clone());
+        }
+        Ok(sha)
+    }
+    fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
+        let repo = self.repo();
+        // A submodule's, as git's: shown from the project's root
+        let folder = repo
+            .shown_folder
+            .as_deref()
+            .map(ProjectPath::parse)
+            .transpose()?;
+        changes::file_changes(
+            &repo.files_or_refuse(from)?,
+            &repo.files_or_refuse(to)?,
+            *options,
+        )
+        .map(|changes| match &folder {
+            Some(folder) => changes.into_iter().map(|c| c.under(folder)).collect(),
+            None => changes,
+        })
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         let repo = self.repo();
@@ -550,9 +948,15 @@ impl VersionControl for FakeGit {
         repo.log().trees.insert(id.clone(), files);
         Ok(id)
     }
+    /// As git's: the path as the project shows it, none in a submodule's when it isn't under its folder.
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
-        let files = self.repo().files_of(tree.as_str())?;
-        String::from_utf8(files.get(path)?.clone()).ok()
+        let repo = self.repo();
+        let inside = match &repo.shown_folder {
+            Some(folder) => path.strip_prefix(folder.as_str())?.strip_prefix('/')?,
+            None => path,
+        };
+        let files = repo.files_of(tree.as_str())?;
+        String::from_utf8(files.get(inside)?.clone()).ok()
     }
 }
 

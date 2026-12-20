@@ -1,11 +1,14 @@
 //! `atm vcs`: version control: commit, pr, pushed, repository.
 
+use atm_common::PathText;
 use atm_common::quote::quoted;
 use atm_common::{Error, Instant, ProjectPath, Result};
 use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
     repository_paths, set_repository,
 };
+use atm_lib::maintenance::{HookState, RewriteHook};
+use atm_lib::reviews::{HistoryEdit, RewriteRecording, record_hook_rewrite};
 use clap::Subcommand;
 use serde::Serialize;
 
@@ -62,6 +65,18 @@ pub enum VcsCommand {
         #[arg(long)]
         agent: Option<String>,
     },
+    /// Record a history rewrite the VCS's rewrite hook reports (git's post-rewrite: its old and new commit pairs on
+    /// standard input), so review comments on the old commits follow them. Run by the hook `atm db init` installs.
+    Rewritten {
+        /// What rewrote history: amend or rebase
+        #[arg(value_parser = ["amend", "rebase"])]
+        edit: String,
+    },
+    /// Install a git hook atm uses (`atm db init` installs them).
+    Hooks {
+        #[command(subcommand)]
+        command: HooksCommand,
+    },
     /// Print or set the repository's web address.
     Repository {
         /// An http(s) URL or git remote
@@ -73,6 +88,41 @@ pub enum VcsCommand {
         #[arg(long)]
         agent: Option<String>,
     },
+}
+
+/// `atm vcs hooks`: the git hooks atm installs.
+#[derive(Debug, Subcommand)]
+pub enum HooksCommand {
+    /// Install the hook again: rewrite (git's post-rewrite, so review comments follow amends and rebases).
+    Install {
+        /// The hook: rewrite
+        #[arg(value_parser = ["rewrite"])]
+        hook: String,
+    },
+}
+
+/// What installing the rewrite hook did, in a line (none when it was current already).
+pub(super) fn rewrite_hook_line(hook: &RewriteHook) -> Option<String> {
+    let path = hook.folder.join("post-rewrite").shown();
+    let committed = if hook.committed {
+        " It is in the repository's hooks folder: commit it for everyone, or leave it out."
+    } else {
+        ""
+    };
+    let line = match hook.state {
+        HookState::Current => return None,
+        HookState::Missing => format!(
+            "Installed the rewrite hook ({path}): review comments follow amends and rebases.{committed}"
+        ),
+        HookState::Outdated => format!("Brought the rewrite hook up to date ({path}).{committed}"),
+        HookState::Other => format!(
+            "Installed the rewrite hook ({path}): the hook there before is kept as post-rewrite.before-atm and runs first.{committed}"
+        ),
+        HookState::OtherWithPrevious => format!(
+            "Left the rewrite hook out: {path} is another hook, and post-rewrite.before-atm is taken. Once one of them is gone, `atm vcs hooks install rewrite` installs it."
+        ),
+    };
+    Some(line)
 }
 
 /// A required option, missing: as Click words it.
@@ -266,6 +316,71 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                     pending.release,
                     joined(&pending.waiting, ", ")
                 );
+            }
+        }
+        VcsCommand::Rewritten { edit } => {
+            if ctx.dry_run {
+                dry_run(folder, &[format!("atm vcs rewritten {edit}")]);
+                return Ok(());
+            }
+            let edit = if edit == "amend" {
+                HistoryEdit::Amend
+            } else {
+                HistoryEdit::Rebase
+            };
+            let input = folder.input().to_owned();
+            let recorded = record_hook_rewrite(folder.project()?, edit, &input)?;
+            if ctx.json {
+                print_json(&recorded);
+                return Ok(());
+            }
+            match recorded {
+                None => say!(folder, "Nothing rewritten: the hook named no commit."),
+                Some(r) if r.applied.recording == RewriteRecording::AlreadyRecorded => {
+                    say!(folder, "Rewrite {} already recorded.", r.rewrite.as_str());
+                }
+                Some(r) => say!(
+                    folder,
+                    "Recorded rewrite {}: {} commit{}, {} comment{} moved.",
+                    r.rewrite.as_str(),
+                    r.pairs,
+                    if r.pairs == 1 { "" } else { "s" },
+                    r.applied.moved,
+                    if r.applied.moved == 1 { "" } else { "s" }
+                ),
+            }
+        }
+        VcsCommand::Hooks {
+            command: HooksCommand::Install { hook },
+        } => {
+            if ctx.dry_run {
+                dry_run(folder, &[format!("atm vcs hooks install {hook}")]);
+                return Ok(());
+            }
+            let installed = folder
+                .project()?
+                .store_maintenance()
+                .ok_or_else(|| {
+                    Error::Invalid("this project's store has no working copy to hook".into())
+                })?
+                .install_rewrite_hook()?;
+            if ctx.json {
+                print_json(&installed);
+                return Ok(());
+            }
+            match installed {
+                None => say!(
+                    folder,
+                    "Not in a git repository: there is no hook to install."
+                ),
+                Some(hook) => match rewrite_hook_line(&hook) {
+                    Some(line) => say!(folder, "{line}"),
+                    None => say!(
+                        folder,
+                        "The rewrite hook is installed already ({}).",
+                        hook.folder.join("post-rewrite").shown()
+                    ),
+                },
             }
         }
         VcsCommand::Repository { url, old, agent } => {

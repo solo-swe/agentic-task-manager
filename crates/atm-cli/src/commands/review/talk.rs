@@ -241,12 +241,14 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.dry(&format!("reply to {comment} in {review}")) {
                 return Ok(0);
             }
-            let id = Reviews::new(&mut store).reply(
-                &reference(&review),
-                &CommentId(comment.clone()),
-                &text,
-                &project.review_actor(),
-            )?;
+            let id = Reviews::new(&mut store)
+                .reply(
+                    &reference(&review),
+                    &CommentId(comment.clone()),
+                    &text,
+                    &project.review_actor(),
+                )?
+                .comment;
             if ctx.json {
                 print_json(&ReplyAnswer {
                     review: &review,
@@ -339,8 +341,13 @@ pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
     };
     // Kept as it was typed on the page (ATM-883): never sent with a decision
     let unfinished = if draft.unfinished { ", unfinished" } else { "" };
+    // Refused the last time it was sent (ATM-1127): why, so it can be changed or removed
+    let refused = draft
+        .refusal
+        .as_ref()
+        .map_or_else(String::new, |r| format!(" (not sent: {r})"));
     format!(
-        "{} ({place}{unfinished}): {}",
+        "{} ({place}{unfinished}): {}{refused}",
         draft.id,
         draft.body.replace('\n', " ")
     )

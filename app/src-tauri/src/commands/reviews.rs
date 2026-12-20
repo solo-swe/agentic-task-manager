@@ -2,7 +2,9 @@
 
 use atm_common::review_draft::DraftId;
 use atm_common::{ProjectId, WorkspaceId};
-use atm_lib::Workspaces;
+use atm_lib::review_pages::{self, ReviewChange};
+use atm_lib::reviews::CommentId;
+use atm_lib::{Project, Workspaces};
 use atm_lib::{review_drafts, review_requests};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -106,6 +108,30 @@ pub async fn set_review_tasks(
     .map(Json)
 }
 
+/// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123), from a
+/// revision (a commit or a branch).
+///
+/// # Errors
+/// As [`create_review`].
+#[tauri::command]
+#[specta::specta]
+pub async fn set_review_baseline(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    review: String,
+    baseline: String,
+) -> Result<Json, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let wanted = review_requests::ReviewBaseline { baseline };
+    header_json(&review_requests::set_review_baseline(
+        &mut project,
+        &review_ref(&review),
+        &wanted,
+    )?)
+    .map(Json)
+}
+
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision.
 ///
 /// # Errors
@@ -129,7 +155,8 @@ pub async fn submit_review_decision(
     .map(Json)
 }
 
-/// `POST …/reviews/<CR>/comments`: a new chain.
+/// `POST …/reviews/<CR>/comments`: a new chain; on `live`, an unsaved live view's first comment, which saves it as a
+/// live review (ATM-628), answered with the review saved.
 ///
 /// # Errors
 /// As [`create_review`].
@@ -142,10 +169,27 @@ pub async fn add_review_comment(
     review: String,
     comment: ReviewRequest,
 ) -> Result<Json, AppError> {
-    let project = as_user(&state.workspaces, &workspace, &project)?;
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    if review == review_pages::UNSAVED_LIVE {
+        let first = review_requests::request_from(comment.0)?;
+        let (header, id) = review_requests::save_live_review(&mut project, &first)?;
+        let change = change_of(&project, &header.reference.0, &id);
+        return Ok(Json(
+            json!({ "review": header.reference, "comment": id, "change": change }),
+        ));
+    }
     let comment = review_requests::request_from(comment.0)?;
     let id = review_requests::add_comment(&project, &review_ref(&review), comment)?;
-    Ok(Json(json!({ "review": review, "comment": id })))
+    let change = change_of(&project, &review, &id);
+    Ok(Json(
+        json!({ "review": review, "comment": id, "change": change }),
+    ))
+}
+
+/// What a change to `comment` (or a reply to it) left `review` showing, for the page to apply without reading the
+/// review again (ATM-982); none when it can't be read, and the page reads it.
+fn change_of(project: &Project, review: &str, comment: &CommentId) -> Option<ReviewChange> {
+    review_pages::review_change(project, &review_ref(review), Some(comment)).ok()
 }
 
 /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text (one's own), or its resolved box.
@@ -170,7 +214,10 @@ pub async fn update_review_comment(
         &comment_id(&comment),
         update,
     )?;
-    Ok(Json(json!({ "review": review, "comment": comment })))
+    let change = change_of(&project, &review, &comment_id(&comment));
+    Ok(Json(
+        json!({ "review": review, "comment": comment, "change": change }),
+    ))
 }
 
 /// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
@@ -195,8 +242,9 @@ pub async fn reply_to_review_comment(
         &comment_id(&comment),
         &reply,
     )?;
+    let change = change_of(&project, &review, &id);
     Ok(Json(
-        json!({ "review": review, "comment": id, "reply_to": comment }),
+        json!({ "review": review, "comment": id, "reply_to": comment, "change": change }),
     ))
 }
 
@@ -217,6 +265,29 @@ pub async fn poke_review(
     let poke = review_requests::NewPoke { body };
     let id = review_requests::poke_review(&project, &review_ref(&review), &poke)?;
     Ok(Json(json!({ "review": review, "poke": id })))
+}
+
+/// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why.
+///
+/// # Errors
+/// As [`create_review`].
+#[tauri::command]
+#[specta::specta]
+pub async fn reopen_review(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    review: String,
+    reason: String,
+) -> Result<Json, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let reopening = review_requests::ReviewReopening { reason };
+    header_json(&review_requests::reopen_review(
+        &mut project,
+        &review_ref(&review),
+        &reopening,
+    )?)
+    .map(Json)
 }
 
 fn draft_json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppError> {

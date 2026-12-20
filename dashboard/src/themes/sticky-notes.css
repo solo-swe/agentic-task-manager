@@ -7,6 +7,14 @@
 
 /* The Blackboard palette: slate green, chalk text, colored chalk */
 :root[data-theme='sticky-notes'] {
+  --project-1: #86d580;
+  --project-2: #85cdfe;
+  --project-3: #9d84eb;
+  --project-4: #ffa846;
+  --project-5: #ffa6fc;
+  --project-6: #009eaf;
+  --project-7: #9d8e10;
+  --project-8: #e07083;
   color-scheme: dark;
   --bg: #1d2924;
   --surface: #24332c;
@@ -37,6 +45,14 @@
 
 /* The Blackboard palette in light mode, a whiteboard: off-white, marker colors */
 :root[data-theme='sticky-notes'][data-mode='light'] {
+  --project-1: #0e7824;
+  --project-2: #015085;
+  --project-3: #7a57ba;
+  --project-4: #72480c;
+  --project-5: #811e60;
+  --project-6: #0a899e;
+  --project-7: #9e8419;
+  --project-8: #c04447;
   color-scheme: light;
   --bg: #e9ebe8;
   --surface: #fbfcfa;

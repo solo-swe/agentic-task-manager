@@ -3,20 +3,23 @@
   // What is always on, as chips; then each part of atm as a card, with a switch for the whole in its head (off, its
   // own switches gray out and keep their setting) and a row for each thing in it, its icon its tab's. Coming ones are
   // listed grayed, *Soon*. Off is what the dashboard shows, never what atm does.
-  import { switchOn, withFeatureSwitched, type Feature } from '../customization';
+  import { newProjectReview, switchOn, withFeatureSwitched, type Feature } from '../customization';
   import { customization } from '../customization.svelte';
+  import type { ReviewMode } from '../review';
   import { FEATURE_GROUPS, featureIcon } from '../settings-sections';
   import { tabEntry } from '../tabs';
   import Icon, { type IconName } from '../ui/Icon.svelte';
 
   const c = $derived(customization.value);
   const set = (feature: Feature, on: boolean) => void customization.change(withFeatureSwitched(c, feature, on));
+  // The review mode new projects start with (ATM-1119): none while Review is off, the choice kept for when it is on
+  const mode = $derived(newProjectReview(c));
+  const setMode = (m: ReviewMode) => void customization.change({ ...c, new_project_review: m });
 
   /** What is always on, each with the icon the dashboard shows it with */
   const ALWAYS: { label: string; icon: IconName }[] = [
     { label: 'Kanban', icon: tabEntry('project', 'kanban').icon },
     { label: 'All Projects’ Overview', icon: tabEntry('all', 'projects').icon },
-    { label: 'Review lane and links', icon: 'file-diff' },
   ];
 </script>
 
@@ -68,6 +71,32 @@
           </span>
           {#if group.switch}{@render track(group.switch, false, group.title)}{/if}
         </svelte:element>
+        {#if group.modes}
+          <!-- The review mode new projects start with: none while the group is off -->
+          <fieldset class="review-modes" id="new-project-review" disabled={groupOff}>
+            <legend class="feature-name">Review mode for new projects</legend>
+            {#each group.modes as choice (choice.mode)}
+              <label class="review-mode" class:disabled={groupOff}>
+                <input
+                  type="radio"
+                  name="new-project-review"
+                  id="new-project-review-{choice.mode}"
+                  value={choice.mode}
+                  checked={mode === choice.mode}
+                  onchange={() => setMode(choice.mode)}
+                />
+                <span class="feature-text"
+                  ><span class="review-mode-name">{choice.label}</span><span class="feature-detail"
+                    >{choice.detail}</span
+                  ></span
+                >
+              </label>
+            {/each}
+            <p class="feature-detail review-modes-note">
+              A project you have already keeps its own mode: an agent changes it for you.
+            </p>
+          </fieldset>
+        {/if}
         {#if group.rows.length || group.options?.length || group.coming?.length}
           <ul class="feature-rows">
             {#each group.rows as feature (feature.feature)}
@@ -253,6 +282,40 @@
     color: var(--text-muted);
     font-size: var(--text-xs);
     padding: 0 var(--space-3);
+  }
+  /* The review mode new projects start with: one radio row per mode, under the group's head */
+  .review-modes {
+    border: 0;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-3) var(--space-5);
+  }
+  .review-modes legend {
+    float: left;
+    padding: 0;
+    width: 100%;
+  }
+  .review-mode {
+    align-items: baseline;
+    cursor: pointer;
+    display: flex;
+    gap: var(--space-3);
+  }
+  .review-mode.disabled {
+    cursor: default;
+  }
+  .review-mode.disabled .review-mode-name {
+    opacity: 0.55;
+  }
+  .review-mode-name {
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
+  .review-modes-note {
+    margin: var(--space-1) 0 0;
   }
   /* The flash a switch gets when "Off in Features" leads to it */
   :global(.feature-switch.pointed) {

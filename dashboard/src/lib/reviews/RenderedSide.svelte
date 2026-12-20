@@ -25,6 +25,7 @@
     picking = null,
     label,
     docStyle = null,
+    zoom = 100,
     whole = false,
     chains = [],
     chainBox,
@@ -52,6 +53,9 @@
     picking?: [number, number] | null;
     label: string;
     docStyle?: string | null;
+    /** In percent (ATM-978): the page, its margin and their callouts drawn larger or smaller as a whole, laid out as at
+     * 100%, as the document viewer zooms its page; the side scrolls sideways when they are wider than it */
+    zoom?: number;
     /** A project file's address at this side's revision: the document's relative images load from it (ATM-898) */
     imageUrl?: (path: string) => string | null;
     /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
@@ -140,7 +144,8 @@
     // Under the last line's text: its lowest box drawn, else its row in the margin
     const boxes = drawn.filter((l) => l.line >= from && l.line <= to).flatMap((l) => l.rects);
     const bottom = boxes.length ? Math.max(...boxes.map((r) => r.y + r.height)) : 0;
-    onpick({ side, lines: [from, to], quote }, el.getBoundingClientRect().top + bottom);
+    // The boxes are in the page's own pixels; the screen's are those times the zoom
+    onpick({ side, lines: [from, to], quote }, el.getBoundingClientRect().top + bottom * scale);
   }
   /** The lines whose + stays: those being dragged over, else those whose comment is being written */
   const held = $derived(dragged?.lines ?? picking);
@@ -181,9 +186,10 @@
     if (!el || !selection || selection.isCollapsed || !onpick) return;
     const box = el.getBoundingClientRect();
     const range = selection.getRangeAt(0);
+    // In the page's own pixels, as its lines were measured: the screen's over the zoom
     const rects = [...range.getClientRects()].map((r) => ({
-      top: r.top - box.top,
-      bottom: r.bottom - box.top,
+      top: (r.top - box.top) / scale,
+      bottom: (r.bottom - box.top) / scale,
     }));
     const lines = linesUnder(drawn, rects);
     if (lines) onpick({ side, lines, quote: selection.toString() }, range.getBoundingClientRect().bottom);
@@ -203,11 +209,12 @@
     if (!page || !margin || !row) return;
     const at = row.getBoundingClientRect();
     const p = page.getBoundingClientRect();
+    // In the row's own pixels, where the balloons and callouts are drawn: the screen's over the zoom
     const next = {
-      left: p.left - at.left,
-      top: p.top - at.top,
-      right: p.right - at.left,
-      margin: margin.getBoundingClientRect().left - at.left,
+      left: (p.left - at.left) / scale,
+      top: (p.top - at.top) / scale,
+      right: (p.right - at.left) / scale,
+      margin: (margin.getBoundingClientRect().left - at.left) / scale,
     };
     if (JSON.stringify(next) !== JSON.stringify(geometry)) geometry = next;
   }
@@ -262,72 +269,108 @@
   /** The margin as tall as its last balloon, so the row grows for one below the page's end */
   const marginHeight = $derived(balloons.length ? Math.max(...balloons.map((b) => b.top + (heights[b.id] ?? 64))) : 0);
   const hasMargin = $derived(chains.length > 0 || (!!picking && !!composer));
+
+  // ---- Zoom (ATM-978) ----
+  const scale = $derived(zoom / 100);
+  /** The row at 100%: the page, at its paper's fixed width (ATM-983), and the margin beside it; as tall as it lays out
+   * (a transform doesn't change either) */
+  let natural = $state({ width: 0, height: 0 });
+  /** Drawn at another size than its own: the row is scaled, in a frame of the size it is drawn at */
+  const scaled = $derived(zoom !== 100 && natural.width > 0);
+  $effect(() => {
+    const row = rowEl;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const next = { width: row.offsetWidth, height: row.offsetHeight };
+      if (next.width !== natural.width || next.height !== natural.height) natural = next;
+    };
+    measure();
+    const sized = new ResizeObserver(measure);
+    sized.observe(row);
+    return () => sized.disconnect();
+  });
 </script>
 
 <svelte:window onmouseup={letGo} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions (a selection, made with the mouse, offers a comment) -->
-<div class="diff-pane diff-{side} doc-sheet" class:with-margin={hasMargin} data-doc-style={docStyle} onmouseup={select}>
+<div
+  class="diff-pane diff-{side} doc-sheet"
+  class:with-margin={hasMargin}
+  class:zoomed={scaled}
+  data-doc-style={docStyle}
+  data-zoom={zoom}
+  onmouseup={select}
+>
   <div class="diff-pane-label">{label}</div>
   {#if parts}
-    <div class="doc-margined" bind:this={rowEl}>
-      <DocumentPage
-        {text}
-        path={doc.path}
-        {imageUrl}
-        kind="markdown"
-        lines={doc.lines}
-        {parts}
-        marked={rowMarked}
-        onplaced={placedOn}
-        onunfold={unfold}
-        onpress={onpick ? press : undefined}
-        onover={over}
-        {held}
-        bind:page={pageEl}
-      >
-        {#snippet overlay()}
-          {#each marks as mark, i (i)}
-            <div
-              class="diff-block-mark diff-{mark.kind}"
-              data-change={mark.start ? '' : undefined}
-              style:left="{mark.rect.x - 4}px"
-              style:top="{mark.rect.y}px"
-              style:width="{mark.rect.width + 8}px"
-              style:height="{mark.rect.height}px"
-            ></div>
-          {/each}
-        {/snippet}
-      </DocumentPage>
-      {#if hasMargin}
-        <!-- The comments, each in a balloon beside the text it is on, as Word's margin -->
-        <div class="doc-margin" bind:this={marginEl} style:min-height="{marginHeight}px">
-          {#each balloons as b (b.id)}
-            <div
-              class="doc-balloon"
-              class:selected={b.chain !== null && b.chain.id === selectedChain}
-              class:writing={b.id === NEW}
-              data-balloon={b.chain?.id ?? 'new'}
-              style:top="{b.top}px"
-              bind:offsetHeight={heights[b.id]}
-            >
-              {#if b.chain}{@render chainBox?.(b.chain)}{:else}{@render composer?.()}{/if}
-            </div>
-          {/each}
-        </div>
-        <!-- Callouts: from the text, along to the page's edge, then to its balloon -->
-        {#if geometry}
-          <svg class="doc-callouts" aria-hidden="true">
+    <!-- Zoomed (ATM-978), the row is laid out at its width at 100% and drawn larger or smaller as a whole, in a frame of
+         the size it is drawn at; at 100% the frame takes no part in the layout -->
+    <div
+      class="diff-zoom-frame"
+      style:width={scaled ? `${natural.width * scale}px` : null}
+      style:height={scaled ? `${natural.height * scale}px` : null}
+    >
+      <div class="doc-margined" bind:this={rowEl} style:transform={scaled ? `scale(${scale})` : null}>
+        <DocumentPage
+          {zoom}
+          {text}
+          path={doc.path}
+          {imageUrl}
+          kind="markdown"
+          lines={doc.lines}
+          {parts}
+          marked={rowMarked}
+          onplaced={placedOn}
+          onunfold={unfold}
+          onpress={onpick ? press : undefined}
+          onover={over}
+          {held}
+          bind:page={pageEl}
+        >
+          {#snippet overlay()}
+            {#each marks as mark, i (i)}
+              <div
+                class="diff-block-mark diff-{mark.kind}"
+                data-change={mark.start ? '' : undefined}
+                style:left="{mark.rect.x - 4}px"
+                style:top="{mark.rect.y}px"
+                style:width="{mark.rect.width + 8}px"
+                style:height="{mark.rect.height}px"
+              ></div>
+            {/each}
+          {/snippet}
+        </DocumentPage>
+        {#if hasMargin}
+          <!-- The comments, each in a balloon beside the text it is on, as Word's margin -->
+          <div class="doc-margin" bind:this={marginEl} style:min-height="{marginHeight}px">
             {#each balloons as b (b.id)}
-              <polyline
+              <div
+                class="doc-balloon"
                 class:selected={b.chain !== null && b.chain.id === selectedChain}
                 class:writing={b.id === NEW}
-                points="{b.from.x},{b.from.y} {geometry.right},{b.from.y} {geometry.margin},{b.top + 16}"
-              />
+                data-balloon={b.chain?.id ?? 'new'}
+                style:top="{b.top}px"
+                bind:offsetHeight={heights[b.id]}
+              >
+                {#if b.chain}{@render chainBox?.(b.chain)}{:else}{@render composer?.()}{/if}
+              </div>
             {/each}
-          </svg>
+          </div>
+          <!-- Callouts: from the text, along to the page's edge, then to its balloon -->
+          {#if geometry}
+            <svg class="doc-callouts" aria-hidden="true">
+              {#each balloons as b (b.id)}
+                <polyline
+                  class:selected={b.chain !== null && b.chain.id === selectedChain}
+                  class:writing={b.id === NEW}
+                  points="{b.from.x},{b.from.y} {geometry.right},{b.from.y} {geometry.margin},{b.top + 16}"
+                />
+              {/each}
+            </svg>
+          {/if}
         {/if}
-      {/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -335,8 +378,11 @@
 <style>
   /* The desk the page lies on: the viewer's, in the document style or the theme's page (Auto) as the viewer draws it
      (app.css, doc-styles.css, themes/*.css), so the two never differ */
+  /* Narrower than its page, or zoomed wider than the side (ATM-983, ATM-978): the side scrolls sideways, the page whole,
+     as a word processor's or a PDF's */
   .diff-pane {
     min-width: 0;
+    overflow-x: auto;
     padding: var(--space-6) var(--space-8) var(--space-9);
     background: var(--doc-desk);
   }
@@ -354,18 +400,24 @@
   .diff-pane :global(.doc-page) {
     min-height: 0;
   }
-  /* The page and its comments' margin, side by side (ATM-651); the callouts over both */
+  /* The page and its comments' margin, side by side (ATM-651), as wide as the two (the page's width is its paper's,
+     app.css); in the middle of a wider side, at its left in a narrower one; the callouts over both */
   .doc-margined {
     position: relative;
     display: flex;
     align-items: flex-start;
     gap: var(--space-8);
+    width: max-content;
+    margin: 0 auto;
+    transform-origin: 0 0;
   }
-  /* The page takes the room the margin leaves (up to its own width), never its content's least: its text is CompMD's,
-     which a flex item sized by its content shrank to a letter a line */
-  .doc-margined > :global(.doc-page) {
-    flex: 1 1 0%;
-    min-width: 0;
+  /* Zoomed: the frame is the row's size as drawn, in the middle of the side as the row is at 100% */
+  .diff-zoom-frame {
+    margin: 0 auto;
+  }
+  /* Inside it, the row at its corner: the scale draws it from there to the frame's size */
+  .diff-pane.zoomed .doc-margined {
+    margin: 0;
   }
   /* The margin's width, and the room it takes beside the page (the split gives a side with one that much more) */
   .diff-pane {

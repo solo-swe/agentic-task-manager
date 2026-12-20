@@ -4,10 +4,10 @@
 // refused (a conflict), never written over.
 import { invoke } from '@tauri-apps/api/core';
 import type { Customization } from '../customization';
-import { browserFetch, inApp, type Fetch } from './http';
+import { CUSTOMIZATION_URL, browserFetch, inApp, request, type Fetch } from './http';
 import { token } from './review-changes';
 
-export const CUSTOMIZATION_URL = '/api/v1/customization';
+export { CUSTOMIZATION_URL };
 
 /** The customization as atm keeps it, and the revision it is at (none when unknown: the next change is kept whatever
  * it is at) */
@@ -43,11 +43,10 @@ export async function loadCustomization(fetchFn: Fetch = browserFetch): Promise<
         kept: keptIn(answer),
       };
     }
-    const resp = await fetchFn(CUSTOMIZATION_URL, { cache: 'no-store' });
-    if (!resp.ok) return null;
-    const body: unknown = await resp.json();
-    if (!isObject(body)) return null;
-    return { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')), kept: keptIn(body) };
+    const answer = await request<unknown>(CUSTOMIZATION_URL, { cache: 'no-store' }, fetchFn);
+    if (!answer.ok || answer.unchanged || !isObject(answer.body)) return null;
+    const body = answer.body;
+    return { customization: body.customization, revision: revisionOf(answer.etag), kept: keptIn(body) };
   } catch {
     return null;
   }
@@ -83,23 +82,15 @@ export async function saveCustomization(
       conflict: false,
       message: 'This page wasn’t served by atm, so it can’t keep the customization.',
     };
-  try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Atm-Session': session };
-    if (revision) headers['If-Match'] = `"${revision}"`;
-    const resp = await fetchFn(CUSTOMIZATION_URL, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(customization),
-      cache: 'no-store',
-    });
-    const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!resp.ok)
-      return { ok: false, conflict: resp.status === 409, message: String(body.error ?? `HTTP ${resp.status}`) };
-    return {
-      ok: true,
-      snapshot: { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')), kept: true },
-    };
-  } catch (e) {
-    return { ok: false, conflict: false, message: (e as Error).message };
-  }
+  const headers: Record<string, string> = { 'X-Atm-Session': session };
+  if (revision) headers['If-Match'] = `"${revision}"`;
+  const answer = await request<Record<string, unknown>>(
+    CUSTOMIZATION_URL,
+    { method: 'PUT', headers, body: customization, cache: 'no-store' },
+    fetchFn,
+  );
+  if (!answer.ok) return { ok: false, conflict: answer.status === 409, message: answer.message };
+  const body = answer.unchanged ? {} : answer.body;
+  const tag = answer.unchanged ? null : answer.etag;
+  return { ok: true, snapshot: { customization: body.customization, revision: revisionOf(tag), kept: true } };
 }

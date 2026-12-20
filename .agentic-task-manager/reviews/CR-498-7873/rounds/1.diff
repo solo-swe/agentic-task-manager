@@ -1,0 +1,229 @@
+diff --git a/crates/atm-common/src/task/writing.rs b/crates/atm-common/src/task/writing.rs
+index 3824f5fa..472d5c80 100644
+--- a/crates/atm-common/src/task/writing.rs
++++ b/crates/atm-common/src/task/writing.rs
+@@ -163,6 +163,15 @@ impl Task {
+         Self::put(&mut self.reviewed_at, layout, "reviewed_at", at);
+     }
+ 
++    /// Its block settled by a person's decision (skipped, or done: ATM-1150): who it waited on, its questions and when it
++    /// was blocked go; [`Task::end_block`] keeps the interval in its history.
++    pub fn stop_waiting(&mut self) {
++        let layout = &mut self.layout;
++        Self::take(&mut self.waiting_on, layout, "waiting_on");
++        Self::take(&mut self.questions, layout, "questions");
++        Self::take(&mut self.blocked_at, layout, "blocked_at");
++    }
++
+     /// Skipped at `at`: it waits on nothing any more. `resolution` says why when it isn't the default (won't do),
+     /// `duplicate_of` the task it duplicates.
+     pub fn skip(
+@@ -171,10 +180,8 @@ impl Task {
+         resolution: Option<TaskResolution>,
+         duplicate_of: Option<&TaskReference>,
+     ) {
++        self.stop_waiting();
+         let layout = &mut self.layout;
+-        Self::take(&mut self.waiting_on, layout, "waiting_on");
+-        Self::take(&mut self.questions, layout, "questions");
+-        Self::take(&mut self.blocked_at, layout, "blocked_at");
+         Self::put(&mut self.skipped_at, layout, "skipped_at", at);
+         if let Some(resolution) = resolution {
+             Self::put(&mut self.resolution, layout, "resolution", resolution);
+diff --git a/crates/atm-lib/src/state.rs b/crates/atm-lib/src/state.rs
+index 9da12063..957b9b5a 100644
+--- a/crates/atm-lib/src/state.rs
++++ b/crates/atm-lib/src/state.rs
+@@ -91,7 +91,8 @@ impl Command {
+             // (ATM-1112: the claim given back, CMD-639). Block from review too, a person's (ATM-1111): the block is
+             // the task's, its review stays as it is
+             Command::Review | Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
+-            Command::Done => &[Kind::Active, Kind::Review],
++            // Done from blocked too, a person's (ATM-1150): their decision settles the block
++            Command::Done => &[Kind::Active, Kind::Review, Kind::Blocked],
+             Command::Fail | Command::Release => &[Kind::Active],
+             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
+                 &[Kind::Review]
+@@ -414,6 +415,13 @@ fn check_guards(
+             }
+         }
+         Command::Done => {
++            // A blocked task waits on someone's answer: a person may decide it done instead (ATM-1150), an agent waits
++            if kind == Kind::Blocked && !by_person {
++                return Err(fail(format!(
++                    "can't done {id}: it is blocked, waiting on an answer (a person may finish it, or answer it with \
++                     atm task state {id} todo --answer …)"
++                )));
++            }
+             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
+             let mode = vocab.effective_review(task);
+             if matches!(mode, ReviewMode::Blocker | ReviewMode::Async)
+@@ -631,6 +639,9 @@ fn apply(
+             task.start(stamp, agent);
+         }
+         StatusCommand::Done { commit, .. } => {
++            if old == Kind::Blocked {
++                task.stop_waiting();
++            }
+             task.complete(stamp, agent, commit.as_ref());
+             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
+             let batch = old == Kind::Active
+diff --git a/crates/atm-lib/src/state/tests.rs b/crates/atm-lib/src/state/tests.rs
+index f2359070..8aff94ff 100644
+--- a/crates/atm-lib/src/state/tests.rs
++++ b/crates/atm-lib/src/state/tests.rs
+@@ -135,7 +135,7 @@ fn full_options() -> CommandOptions {
+ }
+ 
+ /// docs/task-states.md's transitions: (command, from, to). Every other pair is refused.
+-const TABLE: [(Command, Kind, Kind); 22] = [
++const TABLE: [(Command, Kind, Kind); 23] = [
+     (Command::Start, Kind::Todo, Kind::Active),
+     (Command::Start, Kind::Review, Kind::Active),
+     // A person's from to do (ATM-1112); an agent's is refused (its own test)
+@@ -145,6 +145,8 @@ const TABLE: [(Command, Kind, Kind); 22] = [
+     (Command::Review, Kind::Review, Kind::Review),
+     (Command::Done, Kind::Active, Kind::Done),
+     (Command::Done, Kind::Review, Kind::Done),
++    // A person's, settling the block (ATM-1150); an agent's is refused (its own test)
++    (Command::Done, Kind::Blocked, Kind::Done),
+     (Command::Fail, Kind::Active, Kind::Todo),
+     (Command::Release, Kind::Active, Kind::Todo),
+     (Command::Approve, Kind::Review, Kind::Review),
+@@ -1190,6 +1192,58 @@ fn skipping_a_blocked_task_ends_its_block() {
+     assert_eq!(json!(t)["resolution"], json!("obsolete"));
+ }
+ 
++/// ATM-1150: a person finishes a blocked task in one step, its block ended and its questions gone, the outcome noted;
++/// an agent waits for the answer, and nothing changes
++#[test]
++fn a_person_finishes_a_blocked_task_and_an_agent_doesnt() {
++    let blocked = || {
++        task(json!({
++            "id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Mark it done?"], "blocked_at": R
++        }))
++    };
++    let decided = opts(|o| o.note = Some("Built by T-2.".into()));
++    let mut by_person = blocked();
++    run(
++        &mut by_person,
++        Command::Done,
++        &decided,
++        Some(&Actor::named("alice")),
++    )
++    .unwrap();
++    let done = json!(by_person);
++    assert_eq!(done["status"], "done");
++    assert_eq!(done["completed_at"], "2026-01-01T00:00:00Z");
++    assert_eq!(
++        done["blocks"],
++        json!([{"from": R, "to": "2026-01-01T00:00:00Z", "on": "user"}])
++    );
++    for gone in ["waiting_on", "questions", "blocked_at"] {
++        assert!(done.get(gone).is_none(), "{gone}");
++    }
++    assert_eq!(done["notes"][0]["kind"], "outcome");
++    assert_eq!(done["notes"][0]["text"], "Built by T-2.");
++
++    let mut by_agent = blocked();
++    let before = json!(by_agent);
++    let refused = run(
++        &mut by_agent,
++        Command::Done,
++        &decided,
++        Some(&Actor::named("claude:1")),
++    )
++    .unwrap_err();
++    assert_eq!(
++        refused.to_string(),
++        "can't done T-1: it is blocked, waiting on an answer (a person may finish it, or answer it with atm task \
++         state T-1 todo --answer …)"
++    );
++    assert_eq!(json!(by_agent), before, "nothing changed");
++
++    // Nobody named counts as no person
++    let mut by_nobody = blocked();
++    assert!(run(&mut by_nobody, Command::Done, &decided, None).is_err());
++}
++
+ #[test]
+ fn block_with_a_reason_notes_it_and_keeps_who_started_the_work() {
+     let mut t = task(json!({"id": "T-1", "status": "in_progress", "started_by": "a"}));
+diff --git a/docs/agent/states.md b/docs/agent/states.md
+index 71e800d6..75a39c5f 100644
+--- a/docs/agent/states.md
++++ b/docs/agent/states.md
+@@ -35,7 +35,7 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
+ |---|---|---|
+ | start | todo, review | active |
+ | review | todo, active, review | review |
+-| done | active, review | done |
++| done | active, review, blocked | done |
+ | fail | active | todo |
+ | release | active | todo |
+ | approve | review | review |
+@@ -49,7 +49,8 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
+ 
+ From review, `start` needs changes asked for or an approval (rework), `review` changes asked for (a round), `done` an
+ approval, and `skip` or `drop` a rejection. A person blocks or skips a task in review without one; an agent never
+-blocks a task in review. `review` from to do is a person's only (an agent starts its task first).
++blocks a task in review. `review` from to do is a person's only (an agent starts its task first). `done` from blocked
++is a person's only, settling the block: an agent waits for the answer (`todo --answer`).
+ 
+ ## Reviews
+ A review's decision is the user's: `atm task review approve <id> [--note]`, `request-changes <id> --reason '…'` or
+diff --git a/tests/scripts/scenarios/block.json b/tests/scripts/scenarios/block.json
+index 11ff98a5..3c1421b6 100644
+--- a/tests/scripts/scenarios/block.json
++++ b/tests/scripts/scenarios/block.json
+@@ -299,5 +299,50 @@
+         "Next\n  none: 1 todo task(s) waiting on dependencies\n"
+       ]
+     }
++  },
++  {
++    "name": "a person finishes a blocked task in one step, its block settled (ATM-1150)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [
++            {
++              "id": "T-1",
++              "status": "blocked",
++              "waiting_on": "user",
++              "questions": ["Mark it done?"],
++              "blocked_at": "2026-01-01T00:00:00Z"
++            },
++            { "id": "T-2", "status": "todo", "dependencies": ["T-1"] }
++          ]
++        }
++      }
++    },
++    "args": ["task", "state", "T-1", "done", "--note", "Built by T-0."],
++    "env": { "ATM_AGENT": "Hakan" },
++    "expect": {
++      "stdoutIncludes": ["T-1: blocked -> done\n", "Now ready: T-2"]
++    }
++  },
++  {
++    "name": "an agent can't finish a blocked task: it waits for the answer, nothing written (ATM-1150)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [{ "id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Mark it done?"] }]
++        }
++      }
++    },
++    "args": ["task", "state", "T-1", "done"],
++    "env": { "ATM_AGENT": "claude:1" },
++    "expect": {
++      "exit": 1,
++      "stderrIncludes": ["atm: can't done T-1: it is blocked, waiting on an answer"],
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [{ "id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Mark it done?"] }]
++        }
++      }
++    }
+   }
+ ]

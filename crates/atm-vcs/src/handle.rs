@@ -4,14 +4,17 @@
 //! one. Each method is [`GitVcs`]'s of the same name.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
+use atm_common::{BranchName, FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
-use crate::{Diff, GitVcs, Listing, Rev};
+use crate::{
+    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
+    KeepName, LineOrigin, LineRange, LineStep, Listing, MergeTrial, Rev, ReverseBlameLine,
+};
 
 /// What atm asks of a project's version control.
 #[allow(missing_docs, clippy::missing_errors_doc)] // reason: each is GitVcs's method of the same name, documented there
@@ -19,6 +22,7 @@ use crate::{Diff, GitVcs, Listing, Rev};
 pub trait VersionControl: Send + Sync + fmt::Debug {
     // The repository and its submodules
     fn in_repository(&self) -> bool;
+    fn data_folder(&self) -> Option<PathBuf>;
     fn shown_folder(&self) -> Option<String>;
     fn submodule_at(&self, folder: &str) -> Option<Vcs>;
     fn submodule_containing(&self, dir: &Path) -> Option<String>;
@@ -32,6 +36,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn any_not_ignored(&self, relative: &[ProjectPath]) -> bool;
     fn tracked(&self, relative: &ProjectPath) -> Option<bool>;
     fn working_state(&self) -> Option<String>;
+    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>>;
     fn listed_files(&self) -> Option<Listing>;
     // Committing
     fn paths<'a>(&self, files: &[String], cwd: Option<&'a Path>) -> Result<Vec<ProjectPath>>;
@@ -42,6 +47,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     ) -> Result<Vec<ProjectPath>>;
     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId>;
     fn remote_url(&self) -> Option<String>;
+    fn fetch_branch(&self, branch: &BranchName) -> Result<()>;
     fn default_base(&self) -> atm_common::BranchName;
     fn user(&self) -> Option<atm_common::Person>;
     // History and objects
@@ -49,13 +55,46 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn resolve(&self, rev: &Rev) -> Option<ObjectId>;
     fn resolve_tree(&self, rev: &Rev) -> Option<ObjectId>;
     fn in_history(&self, sha: &Rev) -> bool;
+    fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool>;
     fn message(&self, sha: &Rev) -> Result<String>;
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>>;
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId>;
     fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, ObjectId)>;
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>>;
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId>;
+    fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>>;
+    fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>>;
+    fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>>;
+    fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>>;
+    fn blame_reverse(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+    ) -> Result<Vec<ReverseBlameLine>>;
+    fn line_history<'a>(
+        &self,
+        from: Option<&'a Rev>,
+        to: &Rev,
+        path: &ProjectPath,
+        lines: LineRange,
+    ) -> Result<Vec<LineStep>>;
+    fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>>;
+    fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId>;
+    fn kept(&self, name: &KeepName) -> Option<ObjectId>;
+    // Branches and merging them
+    fn switch_branch<'a>(&self, branch: &BranchName, from: Option<&'a BranchName>) -> Result<()>;
+    fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId>;
+    fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial>;
+    fn land_merge(
+        &self,
+        into: &BranchName,
+        from: &BranchName,
+        tree: &ObjectId,
+        message: &str,
+    ) -> Result<ObjectId>;
     // Diffs and trees
+    fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>>;
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
     fn diff_working<'a>(&self, base: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
     fn diff_files(&self, paths: &[ProjectPath]) -> Result<Diff>;
@@ -121,6 +160,9 @@ impl VersionControl for GitVcs {
     fn in_repository(&self) -> bool {
         GitVcs::in_repository(self)
     }
+    fn data_folder(&self) -> Option<PathBuf> {
+        GitVcs::data_folder(self)
+    }
     fn shown_folder(&self) -> Option<String> {
         GitVcs::shown_folder(self).map(String::from)
     }
@@ -158,6 +200,9 @@ impl VersionControl for GitVcs {
     fn working_state(&self) -> Option<String> {
         GitVcs::working_state(self)
     }
+    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
+        GitVcs::uncommitted_files(self)
+    }
     fn listed_files(&self) -> Option<Listing> {
         GitVcs::listed_files(self)
     }
@@ -172,6 +217,9 @@ impl VersionControl for GitVcs {
     }
     fn remote_url(&self) -> Option<String> {
         GitVcs::remote_url(self)
+    }
+    fn fetch_branch(&self, branch: &BranchName) -> Result<()> {
+        GitVcs::fetch_branch(self, branch)
     }
     fn default_base(&self) -> atm_common::BranchName {
         GitVcs::default_base(self)
@@ -191,6 +239,9 @@ impl VersionControl for GitVcs {
     fn in_history(&self, sha: &Rev) -> bool {
         GitVcs::in_history(self, sha)
     }
+    fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool> {
+        GitVcs::is_ancestor(self, ancestor, descendant)
+    }
     fn message(&self, sha: &Rev) -> Result<String> {
         GitVcs::message(self, sha)
     }
@@ -208,6 +259,65 @@ impl VersionControl for GitVcs {
     }
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId> {
         GitVcs::gitlink_in(self, object, relative)
+    }
+    fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
+        GitVcs::submodules_at(self, commit)
+    }
+    fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
+        GitVcs::blame(self, from, to, path)
+    }
+    fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>> {
+        GitVcs::line_origins(self, at, path)
+    }
+    fn working_line_origins(&self, path: &ProjectPath) -> Result<Vec<Option<LineOrigin>>> {
+        GitVcs::working_line_origins(self, path)
+    }
+    fn blame_reverse(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+    ) -> Result<Vec<ReverseBlameLine>> {
+        GitVcs::blame_reverse(self, from, to, path)
+    }
+    fn line_history(
+        &self,
+        from: Option<&Rev>,
+        to: &Rev,
+        path: &ProjectPath,
+        lines: LineRange,
+    ) -> Result<Vec<LineStep>> {
+        GitVcs::line_history(self, from, to, path, lines)
+    }
+    fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>> {
+        GitVcs::compare_ranges(self, old, new)
+    }
+    fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId> {
+        GitVcs::keep(self, name, commit)
+    }
+    fn kept(&self, name: &KeepName) -> Option<ObjectId> {
+        GitVcs::kept(self, name)
+    }
+    fn switch_branch(&self, branch: &BranchName, from: Option<&BranchName>) -> Result<()> {
+        GitVcs::switch_branch(self, branch, from)
+    }
+    fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId> {
+        GitVcs::merge_base(self, one, other)
+    }
+    fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial> {
+        GitVcs::merge_trial(self, into, from)
+    }
+    fn land_merge(
+        &self,
+        into: &BranchName,
+        from: &BranchName,
+        tree: &ObjectId,
+        message: &str,
+    ) -> Result<ObjectId> {
+        GitVcs::land_merge(self, into, from, tree, message)
+    }
+    fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
+        GitVcs::file_changes(self, from, to, options)
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         GitVcs::diff_range(self, base, head, leave_out)

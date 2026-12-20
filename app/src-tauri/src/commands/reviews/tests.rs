@@ -46,14 +46,14 @@ fn request(body: Value) -> ReviewRequest {
     ReviewRequest(body)
 }
 
-/// `fixture`'s app with the review `CR-1` opened, of `a.txt`, as the user
+/// `fixture`'s app with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user
 fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
     let app = app_on(fixture);
     let opened = block_on(create_review(
         app.state(),
         default(),
         p1(),
-        request(json!({"title": "Look", "change": {"files": ["a.txt"]}})),
+        request(json!({"title": "Look", "change": {"uncommitted": true}})),
     ))
     .expect("CR-1 opened");
     assert_eq!(opened.0["reference"], "CR-1");
@@ -92,6 +92,33 @@ fn page(atm: &MemoryRuntime) -> String {
     .to_string()
 }
 
+/// ATM-628: a comment on `live`, an unsaved live view's first, saves it as a live review with the comment, answered with
+/// the review saved; a refused one saves nothing
+#[test]
+fn a_first_comment_on_an_unsaved_live_view_saves_it() {
+    let dir = TestDir::new();
+    let atm = fixture(&dir);
+    let app = app_on(&atm);
+    let first = |body: &str| {
+        block_on(add_review_comment(
+            app.state(),
+            default(),
+            p1(),
+            "live".into(),
+            request(json!({"path": "a.txt", "lines": [1, 1], "body": body})),
+        ))
+    };
+    assert!(first(" ").is_err());
+    assert!(written(&atm)["page"].is_null(), "nothing saved");
+    let saved = first("Why one?").expect("saved");
+    assert_eq!(
+        (&saved.0["review"], &saved.0["comment"]),
+        (&json!("CR-1"), &json!("c1"))
+    );
+    assert_eq!(saved.0["change"]["review"]["status"], "live");
+    assert!(page(&atm).contains("Why one?"));
+}
+
 /// A review opened is its header; its tasks, comments, replies, pokes and a comment resolved are each written as the
 /// user and answer what they made or changed
 #[test]
@@ -122,6 +149,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert_eq!(made.0["review"], "CR-1");
     let id = made.0["comment"].as_str().expect("its ID").to_owned();
     assert!(page(&atm).contains("Why?"));
+    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, for the page to apply
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    assert_eq!(top(&made.0)["id"], json!(id));
+    assert_eq!(made.0["change"]["review"]["reference"], "CR-1");
+    assert!(made.0["change"]["can"].is_object());
 
     let edited = block_on(update_review_comment(
         app.state(),
@@ -132,7 +164,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         request(json!({"body": "Why, though?"})),
     ))
     .expect("edited");
-    assert_eq!(edited.0, json!({"review": "CR-1", "comment": id}));
+    assert_eq!(
+        (&edited.0["review"], &edited.0["comment"]),
+        (&json!("CR-1"), &json!(id))
+    );
+    assert_eq!(top(&edited.0)["body"], "Why, though?");
     assert!(page(&atm).contains("Why, though?"));
 
     let reply = block_on(reply_to_review_comment(
@@ -149,6 +185,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         (&json!("CR-1"), &json!(id))
     );
     assert!(reply.0["comment"].is_string());
+    assert_eq!(top(&reply.0)["replies"][0]["body"], "Because.");
     assert!(page(&atm).contains("Because."));
 
     for body in [Some("Where are we?".to_string()), None] {
@@ -168,7 +205,8 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         request(json!({"resolved": true})),
     ))
     .expect("resolved");
-    assert_eq!(resolved.0, json!({"review": "CR-1", "comment": id}));
+    assert_eq!(resolved.0["comment"], json!(id));
+    assert_eq!(top(&resolved.0)["resolved"], true);
 }
 
 /// A decision and closing answer the review's header with the status they leave
@@ -190,7 +228,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         app.state(),
         default(),
         p1(),
-        request(json!({"title": "Another", "change": {"files": ["docs/plan.md"]}})),
+        request(json!({"title": "Another", "change": {"uncommitted": true}})),
     ))
     .expect("CR-2 opened");
     assert_eq!(another.0["reference"], "CR-2");
@@ -203,6 +241,16 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     ))
     .expect("closed");
     assert_eq!(closed.0["status"], "closed");
+    // ATM-1111: reopened, with why
+    let reopened = block_on(reopen_review(
+        app.state(),
+        default(),
+        p1(),
+        "CR-2".into(),
+        "Needed after all.".into(),
+    ))
+    .expect("reopened");
+    assert_eq!(reopened.0["status"], "waiting");
 }
 
 /// The user's drafts: none, then one made, changed and thrown away, each answered as atm-lib has it
@@ -344,6 +392,28 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
             "a poke of no such review",
             kind(block_on(poke_review(state(), default(), p1(), cr9(), None))),
             "not_found",
+        ),
+        (
+            "a reopening of no such review",
+            kind(block_on(reopen_review(
+                state(),
+                default(),
+                p1(),
+                cr9(),
+                "Again.".into(),
+            ))),
+            "not_found",
+        ),
+        (
+            "a reopening without a reason",
+            kind(block_on(reopen_review(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                " ".into(),
+            ))),
+            "invalid",
         ),
         (
             "a decision that isn't one",

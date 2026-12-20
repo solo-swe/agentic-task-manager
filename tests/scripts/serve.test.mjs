@@ -1233,10 +1233,11 @@ describe('serve', () => {
     const comments = () => JSON.parse(atm(['review', 'comments', 'CR-1', '--json'], root).stdout);
 
     // With the token, from the page's origin, as JSON, each route its resource: a review, a chain, a reply, the
-    // reviewer's own text changed, the chain resolved, its tasks, a decision; as the user
+    // reviewer's own text changed, the chain resolved, its tasks, a decision; as the user. The change: a.txt, edited
+    fs.writeFileSync(path.join(root, 'a.txt'), 'one\nTWO\n');
     let r = await send('POST', reviews, {
       title: 'Look at a',
-      change: { files: ['a.txt'] },
+      change: { uncommitted: true },
     });
     assert.equal(r.status, 201, await r.clone().text());
     assert.equal((await r.json()).reference, 'CR-1');
@@ -1372,7 +1373,7 @@ describe('serve', () => {
     // Another review closed, as its author may
     r = await send('POST', reviews, {
       title: 'Look at a again',
-      change: { files: ['a.txt'] },
+      change: { uncommitted: true },
     });
     assert.equal(r.status, 201, await r.clone().text());
     r = await send('PATCH', `${reviews}/CR-2`, {
@@ -1385,7 +1386,7 @@ describe('serve', () => {
     // ATM-612: drafts, the user's alone, kept in atm's state folder and never in the repository, sent together
     r = await send('POST', reviews, {
       title: 'Drafted',
-      change: { files: ['a.txt'] },
+      change: { uncommitted: true },
     });
     assert.equal(r.status, 201, await r.clone().text());
     const drafts = `${reviews}/CR-3/drafts`;

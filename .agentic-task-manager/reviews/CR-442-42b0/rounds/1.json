@@ -1,0 +1,17 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "5dcf5b815266377d1bec139e156beb60b0039d32",
+    "head": "5f7abd90837542425fd5172c171143469118614f"
+  },
+  "files": [
+    {
+      "path": "docs/git-ref-store-design.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T07:17:56Z"
+}

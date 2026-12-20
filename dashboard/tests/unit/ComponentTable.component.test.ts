@@ -93,20 +93,20 @@ describe('ComponentTable', () => {
     const { row } = show();
     expect(row('ui')).toHaveAttribute('aria-selected', 'false');
     await fireEvent.click(row('ui'));
-    expect([...dashboard.filters.component]).toEqual(['ui']);
+    expect([...dashboard.view.filters.component]).toEqual(['ui']);
     expect(row('ui')).toHaveClass('selected');
     expect(row('ui')).toHaveAttribute('aria-selected', 'true');
     await fireEvent.click(row('ui'));
-    expect([...dashboard.filters.component]).toEqual([]);
+    expect([...dashboard.view.filters.component]).toEqual([]);
     expect(row('ui')).not.toHaveClass('selected');
   });
 
   it.each(['Enter', ' '])('the key %j filters by a component; other keys don’t', async (key) => {
     const { row } = show();
     await fireEvent.keyDown(row('api'), { key: 'a' });
-    expect([...dashboard.filters.component]).toEqual([]);
+    expect([...dashboard.view.filters.component]).toEqual([]);
     await fireEvent.keyDown(row('api'), { key });
-    expect([...dashboard.filters.component]).toEqual(['api']);
+    expect([...dashboard.view.filters.component]).toEqual(['api']);
   });
 
   it('the tasks in no component are no filter: not focusable, and a click does nothing', async () => {
@@ -116,6 +116,6 @@ describe('ComponentTable', () => {
     expect(row('')).not.toHaveClass('selectable');
     await fireEvent.click(row(''));
     await fireEvent.keyDown(row(''), { key: 'Enter' });
-    expect([...dashboard.filters.component]).toEqual([]);
+    expect([...dashboard.view.filters.component]).toEqual([]);
   });
 });

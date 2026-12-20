@@ -10,9 +10,12 @@ import {
   openReview,
   pokeReview,
   removeDraft,
+  reopenReview,
   replyTo,
   resolveComment,
   sessionToken,
+  setReviewBaseline,
+  skipReviewTasks,
   submitDecision,
   updateDraft,
 } from '../../src/lib/api/review-changes';
@@ -121,18 +124,41 @@ describe('in the browser', () => {
         `${reviews}/CR-7/decisions`,
         { decision: 'approve' },
       ],
-      // ATM-576: a live review opened, and a review closed
+      // ATM-576: a live review opened, with no task (ATM-1123), and a review closed
       [
-        () => openReview('p1', { title: 'Live', tasks: ['ATM-1'], start: 'live', change: { base: 'main' } }),
+        () => openReview('p1', { title: 'Live', start: 'live', change: { base: 'main' } }),
         'POST',
         reviews,
-        { title: 'Live', tasks: ['ATM-1'], start: 'live', change: { base: 'main' } },
+        { title: 'Live', start: 'live', change: { base: 'main' } },
       ],
+      // ATM-1123: a live review's baseline
+      [() => setReviewBaseline('p1', 'CR-7', 'main'), 'PUT', `${reviews}/CR-7/baseline`, { baseline: 'main' }],
       [
         () => closeReview('p1', 'CR-7', 'Wrong turn.'),
         'PATCH',
         `${reviews}/CR-7`,
         { status: 'closed', reason: 'Wrong turn.' },
+      ],
+      // ATM-747: closed with its tasks in review rejected
+      [
+        () => closeReview('p1', 'CR-7', 'Not needed.', true),
+        'PATCH',
+        `${reviews}/CR-7`,
+        { status: 'closed', reason: 'Not needed.', reject_tasks: true },
+      ],
+      // ATM-1111: Skip task, through the closing
+      [
+        () => skipReviewTasks('p1', 'CR-7', 'Not needed.'),
+        'PATCH',
+        `${reviews}/CR-7`,
+        { status: 'closed', reason: 'Not needed.', skip_tasks: true },
+      ],
+      // ATM-1111: an ended review reopened
+      [
+        () => reopenReview('p1', 'CR-7', 'Missed a case.'),
+        'POST',
+        `${reviews}/CR-7/reopenings`,
+        { reason: 'Missed a case.' },
       ],
     ] as const;
     for (const [change, method, url, body] of cases) {
@@ -272,6 +298,10 @@ describe('in the app', () => {
     await submitDecision('p1', 'CR-7', { decision: 'comment', body: 'Fine.' });
     await openReview('p1', { title: 'Live', start: 'live', change: {} });
     await closeReview('p1', 'CR-7', 'Done elsewhere.');
+    await closeReview('p1', 'CR-7', 'Not needed.', true);
+    await skipReviewTasks('p1', 'CR-7', 'Not needed.');
+    await reopenReview('p1', 'CR-7', 'Needed after all.');
+    await setReviewBaseline('p1', 'CR-7', 'main');
     await pokeReview('p1', 'CR-7', 'Hello?');
     await pokeReview('p1', 'CR-7');
     await addDraft('p1', 'CR-7', { reply_to: 'c4', body: 'No.' });
@@ -287,6 +317,10 @@ describe('in the app', () => {
       ['submit_review_decision', { ...at, decision: { decision: 'comment', body: 'Fine.' } }],
       ['create_review', { workspace: 'w', project: 'p1', opening: { title: 'Live', start: 'live', change: {} } }],
       ['close_review', { ...at, closing: { status: 'closed', reason: 'Done elsewhere.' } }],
+      ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', reject_tasks: true } }],
+      ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', skip_tasks: true } }],
+      ['reopen_review', { ...at, reason: 'Needed after all.' }],
+      ['set_review_baseline', { ...at, baseline: 'main' }],
       ['poke_review', { ...at, body: 'Hello?' }],
       ['poke_review', { ...at, body: null }],
       ['add_review_draft', { ...at, draft: { reply_to: 'c4', body: 'No.' } }],

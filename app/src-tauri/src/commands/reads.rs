@@ -225,6 +225,23 @@ pub fn review_of(
     Ok(json!(member.review(&review_ref(review), round, against)?))
 }
 
+/// `GET …/projects/<p>/annotations?path=&at=&lines=` (ATM-1133): what is behind the file's lines, `lines` in full, else
+/// each at a glance; as the user.
+///
+/// # Errors
+/// No such workspace or project; as [`atm_lib::reviews::annotations`].
+pub fn annotations_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    path: &str,
+    at: Option<&str>,
+    lines: Option<&str>,
+) -> Result<Value, AppError> {
+    let member = workspaces.workspace(w)?.member(p)?;
+    Ok(json!(member.annotations(path, at, lines)?))
+}
+
 /// `GET …/projects/<p>/files?path=` (`&at=`: as a commit or tree has it, a review's image file's side, ATM-689).
 ///
 /// # Errors
@@ -449,10 +466,11 @@ pub async fn project_reviews(
     reviews_of(&state.workspaces, &workspace, &project, filters).map(Json)
 }
 
-/// A review's page, for one view of it.
+/// A review's page, for one view of it; `live`, the working copy against `base` (else `HEAD`) as an unsaved live view
+/// (ATM-628), nothing stored.
 ///
 /// # Errors
-/// As [`review_of`].
+/// As [`review_of`]; for `live`, as [`atm_lib::review_pages::unsaved_live_page`].
 #[tauri::command]
 #[specta::specta]
 pub async fn project_review(
@@ -462,7 +480,12 @@ pub async fn project_review(
     review: String,
     round: Option<u32>,
     against: Option<u32>,
+    base: Option<String>,
 ) -> Result<Json, AppError> {
+    if review == atm_lib::review_pages::UNSAVED_LIVE {
+        let member = state.workspaces.workspace(&workspace)?.member(&project)?;
+        return Ok(Json(json!(member.unsaved_live(base.as_deref())?)));
+    }
     review_of(
         &state.workspaces,
         &workspace,
@@ -470,6 +493,32 @@ pub async fn project_review(
         &review,
         round,
         against,
+    )
+    .map(Json)
+}
+
+/// What is behind a file's lines (ATM-1133): `lines` (`<line>` or `<first>-<last>`) in full, else each at a glance; as
+/// the commit `at` (a full object ID) has the file, else the working copy.
+///
+/// # Errors
+/// As [`annotations_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_annotations(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    path: String,
+    at: Option<String>,
+    lines: Option<String>,
+) -> Result<Json, AppError> {
+    annotations_of(
+        &state.workspaces,
+        &workspace,
+        &project,
+        &path,
+        at.as_deref(),
+        lines.as_deref(),
     )
     .map(Json)
 }

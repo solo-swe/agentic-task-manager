@@ -8,9 +8,34 @@ import type { ProjectNaming } from './places';
 export const PROJECT_NAMES = ['key', 'name', 'both'] as const;
 export type ProjectNameShown = (typeof PROJECT_NAMES)[number];
 
-/** How the tabs (Pinned and Open alike) show their project: in each tab's title, or a header over its tabs */
+/** How a section's tabs show their project: in each tab's title, or a header over its tabs */
 export const TAB_LAYOUTS = ['titled', 'grouped'] as const;
 export type TabLayout = (typeof TAB_LAYOUTS)[number];
+
+/** The sidebar's sections of tabs, each laid out by its own setting (ATM-1151) */
+export const TAB_SECTIONS = ['pinned', 'open'] as const;
+export type TabSection = (typeof TAB_SECTIONS)[number];
+export type TabLayouts = Record<TabSection, TabLayout>;
+
+/** Each section's layout from what is stored: its own (`stored`, by section), else the one layout both had before
+ * ATM-1151 (`shared`), else titled */
+export function knownTabLayouts(stored: unknown, shared: unknown): TabLayouts {
+  const own = stored !== null && typeof stored === 'object' ? (stored as Record<string, unknown>) : {};
+  const fallback = knownTabLayout(shared);
+  return {
+    pinned: TAB_LAYOUTS.find((l) => l === own.pinned) ?? fallback,
+    open: TAB_LAYOUTS.find((l) => l === own.open) ?? fallback,
+  };
+}
+
+/** How big the tabs (Pinned and Open alike) are: one line, or a card with the title of what they show (ATM-1110) */
+export const TAB_SIZES = ['minimal', 'card'] as const;
+export type TabSize = (typeof TAB_SIZES)[number];
+
+/** `value` as the tabs' size; minimal, as before ATM-1110, for anything else */
+export function knownTabSize(value: unknown): TabSize {
+  return TAB_SIZES.find((s) => s === value) ?? 'minimal';
+}
 
 /** `value` as a way to name projects; both, as before ATM-1091, for anything else */
 export function knownProjectName(value: unknown): ProjectNameShown {

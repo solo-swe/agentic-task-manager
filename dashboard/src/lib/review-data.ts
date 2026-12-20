@@ -1,18 +1,27 @@
 // The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
 // the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
 // browser by review, round and file content (docs/code-review-design.md §3.11).
-import { type Fetch, browserFetch, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
+import {
+  type Fetch,
+  annotationsUrl,
+  browserFetch,
+  request,
+  reviewUrl,
+  reviewsUrl,
+  unsavedLiveUrl,
+  v1FileUrl,
+} from './api/http';
 import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
 import { viewedKey } from './reviews/page';
-import type { ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
+import type { LineAnnotations, ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
 
 async function getJson<T>(url: string, fetchFn: Fetch): Promise<T> {
-  const resp = await fetchFn(url, { cache: 'no-store' });
-  const body = (await resp.json().catch(() => ({}))) as { error?: unknown };
-  if (!resp.ok) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${resp.status}`);
-  return body as T;
+  const answer = await request<T>(url, { cache: 'no-store' }, fetchFn);
+  if (!answer.ok) throw new Error(answer.message);
+  if (answer.unchanged) throw new Error('HTTP 304');
+  return answer.body;
 }
 
 /** Project `project`'s reviews the query keeps */
@@ -36,18 +45,30 @@ export async function loadReview(
   against: number | null,
   fetchFn: Fetch = browserFetch,
 ): Promise<ReviewPageData> {
-  const url = reviewUrl(project, review, round, against);
+  return loadPage(reviewUrl(project, review, round, against), fetchFn);
+}
+
+/** An unsaved live view's page (ATM-628): the working copy against `base` (else `HEAD`), nothing stored; tagged as a
+ * live review's page is, so following it costs a 304 while the working copy is the same */
+export function loadUnsavedLive(
+  project: string,
+  base: string | null,
+  fetchFn: Fetch = browserFetch,
+): Promise<ReviewPageData> {
+  return loadPage(unsavedLiveUrl(project, base), fetchFn);
+}
+
+async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPageData> {
   const kept = tagged?.url === url ? tagged : null;
-  const resp = await fetchFn(url, {
-    cache: 'no-store',
-    ...(kept ? { headers: { 'If-None-Match': kept.tag } } : {}),
-  });
-  if (resp.status === 304 && kept) return kept.page;
-  const body = (await resp.json().catch(() => ({}))) as ReviewPageData & { error?: unknown };
-  if (!resp.ok) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${resp.status}`);
-  const tag = resp.headers?.get('ETag');
-  tagged = tag ? { url, tag, page: body } : tagged?.url === url ? null : tagged;
-  return body;
+  const answer = await request<ReviewPageData>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
+  if (!answer.ok) throw new Error(answer.message);
+  if (answer.unchanged) {
+    if (kept) return kept.page;
+    throw new Error('HTTP 304');
+  }
+  const tag = answer.etag;
+  tagged = tag ? { url, tag, page: answer.body } : tagged?.url === url ? null : tagged;
+  return answer.body;
 }
 
 /** The sides made, by client and `project@revision`: the same source each time, so a page asked for again (its
@@ -86,9 +107,16 @@ export function sideLoads(): { loading: number; waiting: number } {
 }
 
 /** A round's side: the project's files as commit or tree `revision` has them; never changing, so each file is loaded
- * once (a failed load is asked again next time), LOADS_AT_ONCE at a time */
-export function revisionDocuments(project: string, revision: string, fetchFn: Fetch = browserFetch): DocumentSource {
-  const id = `${project}@${revision}`;
+ * once (a failed load is asked again next time), LOADS_AT_ONCE at a time. `held`: the tree holds only these files (a
+ * files round's, ATM-1105), so a document's other files (its images, data files and imports) are the working copy's */
+export function revisionDocuments(
+  project: string,
+  revision: string,
+  fetchFn: Fetch = browserFetch,
+  held?: readonly string[],
+): DocumentSource {
+  const id = `${project}@${revision}${held ? '+' : ''}`;
+  const at = (path: string) => (!held || held.includes(path) ? revision : undefined);
   let made = sources.get(fetchFn);
   if (!made) sources.set(fetchFn, (made = new Map()));
   const known = made.get(id);
@@ -99,7 +127,7 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
     load: (path) => {
       let loading = files.get(path);
       if (!loading) {
-        loading = inTurn(() => loadDocument(project, path, fetchFn, undefined, revision));
+        loading = inTurn(() => loadDocument(project, path, fetchFn, undefined, at(path)));
         files.set(path, loading);
         loading.then(
           (result) => 'error' in result && files.delete(path),
@@ -109,12 +137,42 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
       return loading;
     },
     // A rendered side's images as the revision has them (ATM-898)
-    imageUrl: (path) => v1FileUrl(project, path, revision),
+    imageUrl: (path) => v1FileUrl(project, path, at(path)),
     repositoryLink: () => null,
   };
   made.set(id, source);
   if (made.size > SOURCES_CAP) made.delete(made.keys().next().value!);
   return source;
+}
+
+/** What is behind lines, read (ATM-1133), by their address: a commit's never changes; the working copy's is asked
+ * again once this old */
+const annotated = new Map<string, { at: number; answer: Promise<LineAnnotations | null> }>();
+/** At most this many lines' answers are kept; the oldest go first */
+export const ANNOTATIONS_CAP = 500;
+/** How long the working copy's answer for a line is kept */
+export const WORKING_ANNOTATION_MS = 5000;
+
+/** What is behind line `line` of `path` in project `project`, as commit `at` has the file (the working copy's when
+ * null), in full; null when atm can't say (the line isn't in git, the read failed) */
+export function loadLineAnnotations(
+  project: string,
+  path: string,
+  at: string | null,
+  line: number,
+  fetchFn: Fetch = browserFetch,
+  now: () => number = Date.now,
+): Promise<LineAnnotations | null> {
+  const url = annotationsUrl(project, path, at, String(line));
+  const kept = annotated.get(url);
+  if (kept && (at || now() - kept.at < WORKING_ANNOTATION_MS)) return kept.answer;
+  const answer = getJson<LineAnnotations>(url, fetchFn).catch(() => null);
+  annotated.delete(url);
+  annotated.set(url, { at: now(), answer });
+  if (annotated.size > ANNOTATIONS_CAP) annotated.delete(annotated.keys().next().value!);
+  // A failed read is asked again next time
+  void answer.then((a) => a === null && annotated.get(url)?.answer === answer && annotated.delete(url));
+  return answer;
 }
 
 /** Where the ticks are kept in this browser */

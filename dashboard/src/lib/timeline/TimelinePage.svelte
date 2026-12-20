@@ -298,3 +298,97 @@
     {/each}
   {/snippet}
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css. A project's lanes; the bars, the sprints and the releases are drawn like All projects'
+     (AllTimelinePage), so those stay in app.css */
+  .tl-track[data-lane='sprints'] {
+    height: calc(var(--rows) * 26px + 12px);
+  }
+  .tl-track[data-lane='reviews'] {
+    height: calc(var(--rows) * 16px + 14px);
+  }
+  .tl-track[data-lane='releases'] {
+    height: 44px;
+  }
+  .tl-track.tl-tasks {
+    height: 60px;
+  }
+  .tl-dot:hover,
+  .tl-count:hover {
+    filter: brightness(1.2);
+    z-index: 5;
+  }
+  .tl-dot:focus-visible,
+  .tl-count:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    z-index: 5;
+  }
+  .tl-review {
+    --row: 0;
+    top: calc(7px + var(--row) * 16px);
+    height: 12px;
+    border: 1px solid var(--purple);
+    background: color-mix(in srgb, var(--purple) 22%, var(--surface));
+  }
+  .tl-review[data-status='approved'] {
+    border-color: var(--green);
+    background: color-mix(in srgb, var(--green) 22%, var(--surface));
+  }
+  .tl-review[data-status='closed'] {
+    border-color: var(--border);
+    background: var(--surface2);
+  }
+  .tl-review .tl-bar-label {
+    line-height: 10px;
+  }
+  .tl-round {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 2px solid var(--purple);
+  }
+  .tl-dot {
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    border-radius: var(--radius-round);
+    cursor: pointer;
+  }
+  .tl-task[data-kind='started'] {
+    top: 35%;
+    border: 2px solid var(--accent);
+    background: var(--surface);
+  }
+  .tl-task[data-kind='done'] {
+    top: 68%;
+    border: 1px solid var(--green);
+    background: var(--green);
+  }
+  .tl-inbox {
+    border: 1px solid var(--orange);
+    background: var(--orange);
+  }
+  .tl-inbox[data-kind='discarded'] {
+    background: var(--surface);
+  }
+  .tl-count {
+    position: absolute;
+    bottom: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .tl-count.tl-span {
+    width: max(3px, calc((var(--e) - var(--t)) / var(--cover) * 100% - 1px));
+  }
+</style>

@@ -1,0 +1,85 @@
+//! A review's comments (ADR-018 §3, §4.1): chains, each a thread at one [`Anchor`]. A draft is a comment like any
+//! other, kept in its chain with its state `Draft` and shown to its author only, so whatever asks the review (the page,
+//! the approval rule, a command) sees one list of chains with nothing joined in from elsewhere (CR-467 c9).
+
+use atm_common::review::{ChainId, CommentId};
+use atm_common::{Actor, Error, Instant, Result};
+
+use super::{Anchor, Markdown, RoundNumber, Snippet};
+
+/// Whether a comment is shown to everyone or, still a draft, to its author only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CommentState {
+    Draft,
+    Published,
+}
+
+/// A comment in a chain: its first, or a reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    pub id: CommentId,
+    pub author: Actor,
+    pub at: Instant,
+    pub body: Markdown,
+    pub state: CommentState,
+}
+
+/// Who resolved a chain, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolution {
+    pub by: Actor,
+    pub at: Instant,
+}
+
+/// A thread of comments at one anchor. Its first comment is who began it, a draft until its author publishes it; an
+/// open chain has no resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chain {
+    pub id: ChainId,
+    pub anchor: Anchor,
+    /// The round it was made in.
+    pub made_in: RoundNumber,
+    /// The lines it was made on, as they were: none for a chain about a whole file or the whole review.
+    pub snippet: Option<Snippet>,
+    pub first: Comment,
+    /// The replies, oldest first.
+    pub replies: Vec<Comment>,
+    pub resolution: Option<Resolution>,
+}
+
+impl Chain {
+    /// Every published chain to everyone, and a chain begun by a draft to that draft's author only.
+    #[must_use]
+    pub fn visible_to(&self, reader: &Actor) -> bool {
+        self.first.state == CommentState::Published || &self.first.author == reader
+    }
+
+    /// Its comments, the first, then the replies.
+    pub fn comments(&self) -> impl Iterator<Item = &Comment> {
+        std::iter::once(&self.first).chain(&self.replies)
+    }
+
+    /// Publishes `comment`, a draft of `by`'s: shown to everyone from then on. Publishing a published comment changes
+    /// nothing.
+    ///
+    /// # Errors
+    /// `NotFound` when the chain hasn't the comment; `Refused` when it is another person's draft.
+    pub fn publish(&mut self, comment: &CommentId, by: &Actor) -> Result<()> {
+        let chain = self.id.clone();
+        let found = std::iter::once(&mut self.first)
+            .chain(&mut self.replies)
+            .find(|c| &c.id == comment)
+            .ok_or_else(|| Error::NotFound(format!("{} has no comment {comment}", chain.0)))?;
+        if found.state == CommentState::Draft && &found.author != by {
+            return Err(Error::Refused(format!(
+                "{comment} is {}'s draft: only they can publish it",
+                found.author
+            )));
+        }
+        found.state = CommentState::Published;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

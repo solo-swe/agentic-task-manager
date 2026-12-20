@@ -7,6 +7,14 @@
 
 /* The Notebook palette: the black notebook, white gel pen */
 :root[data-theme='hand-drawn'] {
+  --project-1: #5eb568;
+  --project-2: #40a7ee;
+  --project-3: #d4b2fe;
+  --project-4: #a4770f;
+  --project-5: #c46fb7;
+  --project-6: #40e4e6;
+  --project-7: #e6b643;
+  --project-8: #d7323f;
   color-scheme: dark;
   --bg: #141417;
   --surface: #1e1e22;
@@ -37,6 +45,14 @@
 
 /* The Notebook palette in light mode: cream paper, pencil and blue ballpoint */
 :root[data-theme='hand-drawn'][data-mode='light'] {
+  --project-1: #257d30;
+  --project-2: #164781;
+  --project-3: #7250b9;
+  --project-4: #ab5e07;
+  --project-5: #b8437b;
+  --project-6: #1c80a1;
+  --project-7: #474503;
+  --project-8: #892025;
   color-scheme: light;
   --bg: #e7e1cf;
   --surface: #fbf7ea;

@@ -406,6 +406,10 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             // other registered projects' about what this one left there
             let questions = atm_lib::inbox::questions_waiting(project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
+            // The open reviews no one listens to (ATM-1157); reviews that can't be read name none
+            let unlistened = atm_lib::review_listen::unlistened(project)
+                .map(|found| atm_lib::review_listen::references(&found))
+                .unwrap_or_default();
             if ctx.json {
                 let output = StatusOutput {
                     report: &status.report,
@@ -420,6 +424,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                             questions: *questions,
                         })
                         .collect(),
+                    unlistened_reviews: &unlistened,
                 };
                 print_json(&output);
                 return Ok(());
@@ -446,6 +451,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 say!(labels, "{line}");
             }
             for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+                say!(labels, "{line}");
+            }
+            if let Some(line) = glance::unlistened_line(&unlistened) {
                 say!(labels, "{line}");
             }
             if let Some(warning) = shared {
@@ -476,7 +484,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
     }
 }
 
+mod glance;
 mod settings;
+pub use glance::glance;
 /// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
 #[derive(Serialize)]
 struct KeyShown<'a, K, F> {
@@ -586,6 +596,8 @@ struct StatusOutput<'a> {
     inbox_open: usize,
     inbox_questions: usize,
     inbox_asked_elsewhere: Vec<QuestionsElsewhere<'a>>,
+    /// The open reviews no one listens to (ATM-1157), by number.
+    unlistened_reviews: &'a [atm_common::review::ReviewRef],
 }
 
 /// Another registered project's questions about what this one left there (ATM-810).
@@ -802,7 +814,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
         .largest_tasks
         .iter()
         .map(|i| {
-            let kb = i.bytes / 1024;
+            let kb = i.bytes.kilobytes();
             format!(
                 "{} {} KB",
                 label(i.id.as_ref().map(TaskId::as_str)),
@@ -810,7 +822,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
             )
         })
         .collect();
-    let mut file = format!("file: {} KB", r.file_bytes / 1024);
+    let mut file = format!("file: {} KB", r.file_bytes.kilobytes());
     if !largest.is_empty() {
         let _ = write!(file, " (largest {})", largest.join(", "));
     }
@@ -819,7 +831,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
             file,
             " · archive: {} tasks, {} KB",
             r.archived,
-            r.archive_bytes / 1024
+            r.archive_bytes.kilobytes()
         );
     }
     lines.push(paint(DIM, &file));

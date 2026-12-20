@@ -1,0 +1,52 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "b268faa760193c516f72a44c1764baf5020ebf1f",
+    "head": "0885b7c220da7fa4d36afa429a6bf955f0279867"
+  },
+  "files": [
+    {
+      "path": "docs/git-ref-store-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/sidedb-0.1-spike.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/.gitignore",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/Cargo.lock",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/Cargo.toml",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/README.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/src/main.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/src/model.rs",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-17T17:39:57Z"
+}

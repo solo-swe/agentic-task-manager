@@ -7,11 +7,13 @@
 //! | POST | `reviews` | open a review |
 //! | PATCH | `reviews/<CR>` | close it |
 //! | PUT | `reviews/<CR>/tasks` | the tasks it reviews |
+//! | PUT | `reviews/<CR>/baseline` | the commit a live review's working copy is compared with (ATM-1123) |
 //! | POST | `reviews/<CR>/decisions` | a reviewer's decision |
 //! | POST | `reviews/<CR>/comments` | a new chain |
 //! | PATCH | `reviews/<CR>/comments/<c>` | a comment's text or resolved box |
 //! | POST | `reviews/<CR>/comments/<c>/replies` | a reply |
 //! | POST | `reviews/<CR>/pokes` | a poke (ATM-611): a nudge its agent answers |
+//! | POST | `reviews/<CR>/reopenings` | an approved or closed review opened again, with why (ATM-1111) |
 //! | POST | `reviews/<CR>/drafts` | a draft of the user's (ATM-612), sent with their next decision |
 //! | PATCH | `reviews/<CR>/drafts/<d>` | a draft's text |
 //! | DELETE | `reviews/<CR>/drafts/<d>` | a draft thrown away |
@@ -23,7 +25,7 @@ use atm_common::json_text::to_json;
 use atm_common::review_draft::{Draft, DraftId};
 use atm_lib::Project;
 use atm_lib::review_drafts;
-use atm_lib::review_pages::ReviewQuery;
+use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
 use atm_lib::review_requests;
 use atm_lib::reviews::{CommentId, ReviewRef};
 use atm_lib::workspaces::{Member, project_id, workspace_id};
@@ -99,19 +101,49 @@ pub(super) fn get_review(
     }
 }
 
-/// A comment made or changed: its review and its ID.
+/// `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (else `HEAD`) as an unsaved live view, nothing
+/// stored; tagged from the working copy's state as a live review's page is, so the page's poll gets a 304 while it is
+/// the same.
+pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &HeaderMap) -> Response {
+    let base = query.first("base").filter(|b| !b.is_empty());
+    let tag = match project.unsaved_live_stamp(base) {
+        Ok(stamp) => stamp.map(|s| etag(&s)),
+        Err(e) => return error_response(&e),
+    };
+    if let Some(tag) = &tag
+        && unchanged(request, tag)
+    {
+        return not_modified(tag, &[]);
+    }
+    match project.unsaved_live(base) {
+        Ok(page) => ok_json(&stamped(page, now_of(project)), tag.as_deref()),
+        Err(e) => error_response(&e),
+    }
+}
+
+/// A comment made or changed: its review, its ID, and what the change left a page to show (ATM-982), so the page
+/// applies it without reading the review again; none when that couldn't be read, and the page reads it.
 #[derive(Serialize)]
 struct CommentAnswer<'a, C> {
     review: &'a str,
     comment: C,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<ReviewChange>,
 }
 
-/// A reply made: its review, its ID and the comment it answers.
+/// A reply made: its review, its ID, the comment it answers, and what the change left a page to show.
 #[derive(Serialize)]
 struct ReplyAnswer<'a, C> {
     review: &'a str,
     comment: C,
     reply_to: &'a CommentId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<ReviewChange>,
+}
+
+/// What a change to `comment` (or a reply to it) left `review` showing, for the page; none when it can't be read.
+fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
+    review_pages::review_change(project, review, Some(comment)).ok()
 }
 
 /// A poke made: its review and its ID.
@@ -198,6 +230,21 @@ fn put_review_tasks(
     )
 }
 
+/// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123).
+fn put_review_baseline(
+    project: &mut Project,
+    review: &ReviewRef,
+    body: &RequestBody,
+    now: Instant,
+) -> Response {
+    review_answer(
+        now,
+        false,
+        body.request()
+            .and_then(|baseline| review_requests::set_review_baseline(project, review, &baseline)),
+    )
+}
+
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
 fn post_decision(
     project: &mut Project,
@@ -227,9 +274,35 @@ fn post_comment(
             .and_then(|comment| review_requests::add_comment(project, review, comment))
             .map(|id| CommentAnswer {
                 review: &review.0,
+                change: change_of(project, review, &id),
                 comment: id,
             }),
     )
+}
+
+/// `POST …/reviews/live/comments` (ATM-628): an unsaved live view's first comment, which saves it as a live review;
+/// answered as a comment is, its review the one saved. A refused comment saves nothing.
+fn post_first_live_comment(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
+    review_answer(
+        now,
+        true,
+        body.request()
+            .and_then(|first| review_requests::save_live_review(project, &first))
+            .map(|(header, id)| FirstLiveAnswer {
+                change: change_of(project, &header.reference, &id),
+                review: header.reference,
+                comment: id,
+            }),
+    )
+}
+
+/// An unsaved live view's first comment made: the review it saved, the comment's ID, and what the page shows now.
+#[derive(Serialize)]
+struct FirstLiveAnswer {
+    review: ReviewRef,
+    comment: CommentId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<ReviewChange>,
 }
 
 /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text, or its resolved box.
@@ -247,6 +320,7 @@ fn patch_comment(
             .and_then(|update| review_requests::update_comment(project, review, comment, update))
             .map(|()| CommentAnswer {
                 review: &review.0,
+                change: change_of(project, review, comment),
                 comment,
             }),
     )
@@ -267,6 +341,7 @@ fn post_reply(
             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
             .map(|id| ReplyAnswer {
                 review: &review.0,
+                change: change_of(project, review, &id),
                 comment: id,
                 reply_to: comment,
             }),
@@ -289,6 +364,21 @@ fn post_poke(
                 review: &review.0,
                 poke: id,
             }),
+    )
+}
+
+/// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why; its header.
+fn post_reopening(
+    project: &mut Project,
+    review: &ReviewRef,
+    body: &RequestBody,
+    now: Instant,
+) -> Response {
+    review_answer(
+        now,
+        true,
+        body.request()
+            .and_then(|reopening| review_requests::reopen_review(project, review, &reopening)),
     )
 }
 
@@ -382,13 +472,16 @@ pub fn is_reviews_path(path: &str) -> bool {
 /// One of the routes of the table above.
 enum Route {
     OpenReview,
+    SaveLive,
     CloseReview(ReviewRef),
     SetTasks(ReviewRef),
+    SetBaseline(ReviewRef),
     Decide(ReviewRef),
     Comment(ReviewRef),
     UpdateComment(ReviewRef, CommentId),
     Reply(ReviewRef, CommentId),
     Poke(ReviewRef),
+    Reopen(ReviewRef),
     AddDraft(ReviewRef),
     UpdateDraft(ReviewRef, DraftId),
     RemoveDraft(ReviewRef, DraftId),
@@ -402,13 +495,17 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
     let draft = |d: &str| DraftId(d.to_string());
     Ok(match (method.as_str(), resource) {
         ("POST", []) => Route::OpenReview,
+        // An unsaved live view's first comment saves it (ATM-628): `live` is never a review's reference
+        ("POST", [review_pages::UNSAVED_LIVE, "comments"]) => Route::SaveLive,
         ("PATCH", [cr]) => Route::CloseReview(review(cr)),
         ("PUT", [cr, "tasks"]) => Route::SetTasks(review(cr)),
+        ("PUT", [cr, "baseline"]) => Route::SetBaseline(review(cr)),
         ("POST", [cr, "decisions"]) => Route::Decide(review(cr)),
         ("POST", [cr, "comments"]) => Route::Comment(review(cr)),
         ("PATCH", [cr, "comments", c]) => Route::UpdateComment(review(cr), comment(c)),
         ("POST", [cr, "comments", c, "replies"]) => Route::Reply(review(cr), comment(c)),
         ("POST", [cr, "pokes"]) => Route::Poke(review(cr)),
+        ("POST", [cr, "reopenings"]) => Route::Reopen(review(cr)),
         ("POST", [cr, "drafts"]) => Route::AddDraft(review(cr)),
         ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), draft(d)),
         ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), draft(d)),
@@ -416,7 +513,10 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
             _,
             []
             | [_]
-            | [_, "tasks" | "decisions" | "comments" | "pokes" | "drafts"]
+            | [
+                _,
+                "tasks" | "baseline" | "decisions" | "comments" | "pokes" | "reopenings" | "drafts",
+            ]
             | [_, "comments" | "drafts", _]
             | [_, "comments", _, "replies"],
         ) => return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method")),
@@ -463,8 +563,10 @@ pub fn serve_review_change(
     let reviews = &mut project;
     match route {
         Route::OpenReview => post_review(reviews, body, now),
+        Route::SaveLive => post_first_live_comment(reviews, body, now),
         Route::CloseReview(review) => patch_review(reviews, &review, body, now),
         Route::SetTasks(review) => put_review_tasks(reviews, &review, body, now),
+        Route::SetBaseline(review) => put_review_baseline(reviews, &review, body, now),
         Route::Decide(review) => post_decision(reviews, &review, body, now),
         Route::Comment(review) => post_comment(reviews, &review, body, now),
         Route::UpdateComment(review, comment) => {
@@ -472,6 +574,7 @@ pub fn serve_review_change(
         }
         Route::Reply(review, comment) => post_reply(reviews, &review, &comment, body, now),
         Route::Poke(review) => post_poke(reviews, &review, body, now),
+        Route::Reopen(review) => post_reopening(reviews, &review, body, now),
         Route::AddDraft(review) => post_draft(reviews, &review, body, now),
         Route::UpdateDraft(review, draft) => patch_draft(reviews, &review, &draft, body, now),
         Route::RemoveDraft(review, draft) => delete_draft(reviews, &review, &draft, body, now),

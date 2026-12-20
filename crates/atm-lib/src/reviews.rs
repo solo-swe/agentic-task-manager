@@ -1,7 +1,8 @@
 //! Code reviews and tasks (docs/code-review-design.md §3.1's link, §3.8, ATM-565): the one place the two meet. A
 //! review names its tasks (by key), each task links its reviews (`code_reviews`, by UUID and reference), and a
 //! reviewer's decision on a review is every named task's review decision, recorded as the reviewer (I23: the user's,
-//! never an agent's). A live review's approval is a task's when the task's change hasn't moved since (§3.5).
+//! never an agent's). A review's approval still counts for its task until a commit lands on it that the review didn't
+//! see (ATM-1112); a live review is never approved (ATM-1123).
 //!
 //! The front ends call these, never `atm-review`'s store directly, so the tasks always follow.
 
@@ -16,10 +17,11 @@ pub use atm_review::{
     model::{FileStatus, Round},
 };
 
-pub use atm_review::rules::Verdict;
+pub use atm_review::rules::{Verdict, check_anchor, is_live_review, on_the_review};
 pub use atm_review::{
-    Actor, Anchor, Chain, Comment, CommentFilter, CommentId, NewReview, NewRound, Patch, Review,
-    ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
+    Actor, Anchor, Chain, Comment, CommentFilter, CommentId, NewLiveReview, NewReview, NewRound,
+    Patch, Review, ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews,
+    RoundKind, Status,
 };
 
 // The reviews' own moves: each as a review asks it, so not refused as an agent's review without one (ATM-770)
@@ -28,21 +30,43 @@ use crate::project::Project;
 use crate::review_keys;
 use crate::state::StatusCommand;
 
-/// Where the project's reviews are kept: its review store ([`Project::review_store`]).
+/// Where the project's reviews are kept: its review store ([`Project::review_store`]), read beside its version control
+/// when it has one, so each review read has its commit rounds' files (ADR-018 §7: they aren't stored).
 ///
 /// # Errors
 /// None since every project has its review store (ATM-929): the callers' `?` goes with ATM-925's audit.
 pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
-    Ok(Box::new(project.review_store()))
+    let held = project.review_store();
+    Ok(match project.vcs() {
+        Some(vcs) => Box::new(atm_review::store::RepositoryReviews::new(held, vcs)),
+        None => Box::new(held),
+    })
 }
 
+mod adoption;
+mod annotations;
+mod approvals;
 mod commands;
 mod doctor;
 mod linking;
 mod live;
 mod naming;
+mod origins;
 mod repo;
 
+pub(crate) use adoption::take_reviews;
+pub use adoption::{Adoption, adopt, adopt_orphaned, orphaned};
+pub use annotations::{
+    Annotations, EXCERPT_CHARS, LineAnnotations, LineComment, LineReview, LineTask,
+    MOST_LINES_ANNOTATED, annotate_lines, annotate_whole_file, annotations, line_range, shown_file,
+};
+pub use approvals::*;
+// What an annotation is asked of and answers, for the front ends (ADR-003 §4: they depend on atm-lib alone)
+pub use atm_review::code_review::{
+    ChainRef, CommitId, FileAnnotation, FileVersion, LineAnnotation, LineChain, LineChange,
+    LineSummary, LineVersion, Owner, RoundNumber, RoundRef, ShownFile,
+};
+pub use atm_vcs::{LineNumber, LineOrigin, LineRange};
 pub use commands::*;
 pub use doctor::*;
 pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};
@@ -50,7 +74,14 @@ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
 pub use linking::{task_handle, task_handles};
 pub use live::*;
 pub use naming::*;
+pub use origins::{
+    RewriteApplication, blame_origin, on_working_copy, reanchor_live, record_rewrite,
+};
+mod rewritten;
+pub use atm_review::RewriteRecording;
+pub use atm_review::code_review::HistoryEdit;
 pub use repo::*;
+pub use rewritten::{HookRewrite, hook_pairs, record_hook_rewrite, rewrite_before_round};
 
 #[cfg(test)]
 pub(crate) mod test_support;

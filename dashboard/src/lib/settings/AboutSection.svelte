@@ -40,3 +40,34 @@
     </dd>
   </dl>
 </section>
+
+<style>
+  /* Settings ▸ About (the About dialog before ATM-964). ATM-1144: from app.css */
+  .about .about-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    font-size: var(--text-xl);
+    font-weight: 600;
+  }
+  .about .about-description {
+    font-size: var(--text-lg);
+    color: var(--text-muted);
+    margin: var(--space-2) 0 var(--space-7);
+  }
+  .about .about-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-3) var(--space-7);
+    font-size: var(--text-md);
+  }
+  .about dt {
+    color: var(--text-muted);
+  }
+  .about dd {
+    overflow-wrap: anywhere;
+  }
+  .about a {
+    color: var(--accent);
+  }
+</style>

@@ -1,7 +1,8 @@
 //! The history: revisions resolved, what is in `HEAD`'s history, a commit's message, `HEAD` itself.
 
-use atm_common::{ObjectId, Result};
+use atm_common::{Error, ObjectId, Result};
 
+use crate::git::failure;
 use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
 
 impl GitVcs {
@@ -40,6 +41,30 @@ impl GitVcs {
             "HEAD",
         ])
         .is_some_and(|o| o.success())
+    }
+
+    /// Whether `ancestor` is in the history of `descendant` (a commit is in its own): what a review round's commit
+    /// must be of the commit its round starts at (ADR-018 §4.1).
+    ///
+    /// # Errors
+    /// When git can't tell: either isn't a commit it has (a commit gone), or it can't be run.
+    pub fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool> {
+        let args = [
+            "merge-base",
+            "--is-ancestor",
+            END_OF_OPTIONS,
+            ancestor.as_str(),
+            descendant.as_str(),
+        ];
+        let answer = self
+            .run(&args)
+            .ok_or_else(|| Error::failed("git isn't available"))?;
+        // 0: it is; 1: it isn't; anything else: git couldn't tell
+        match answer.code {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(failure(&args, &answer)),
+        }
     }
 
     /// The commit's message.

@@ -39,14 +39,14 @@ fn fixture(dir: &TestDir) -> MemoryRuntime {
     reviewed(&repository()).with_state_dir(dir.path())
 }
 
-/// `fixture`'s project with the review `CR-1` opened, of `a.txt`, as the user.
+/// `fixture`'s project with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user.
 fn with_review(dir: &TestDir) -> MemoryRuntime {
     let fixture = fixture(dir);
     let opened = send(
         &fixture,
         &Method::POST,
         "",
-        json!({"title": "Look", "change": {"files": ["a.txt"]}}),
+        json!({"title": "Look", "change": {"uncommitted": true}}),
     );
     assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.json());
     assert_eq!(opened.unstamped()["reference"], "CR-1");
@@ -219,6 +219,82 @@ fn a_page_atm_lib_refuses_is_its_status() {
     }
 }
 
+/// ATM-628: an unsaved live view's page is the working copy, tagged; asked again with the tag while the working copy is
+/// the same, a 304; nothing is stored, and a base that isn't a commit is refused
+#[test]
+fn an_unsaved_live_view_is_served_tagged_and_stores_nothing() {
+    let dir = TestDir::new();
+    let fixture = fixture(&dir);
+    let member = fixture.member("p1");
+    let first = answer(get_unsaved_live(&member, &query(""), &plain()));
+    assert_eq!(first.status, StatusCode::OK, "{}", first.json());
+    let page = first.unstamped();
+    assert_eq!(page["review"]["reference"], "live");
+    assert_eq!(page["can"]["comment"]["ok"], true);
+    assert_eq!(page["can"]["approve"]["ok"], false);
+    let tag = first.tag();
+    assert_ne!(tag, "", "tagged");
+    let again = answer(get_unsaved_live(&member, &query(""), &having(&tag)));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    let gone = answer(get_unsaved_live(&member, &query("base=nowhere"), &plain()));
+    assert_eq!(gone.status, StatusCode::BAD_REQUEST, "{}", gone.json());
+    assert_eq!(
+        written(&fixture)["reviews"]["reviews"],
+        json!([]),
+        "nothing stored"
+    );
+}
+
+/// ATM-628: an unsaved live view's first comment saves it as CR-1 with that comment, answered with its reference; a
+/// refused one saves nothing; only a POST is taken there
+#[test]
+fn an_unsaved_live_views_first_comment_saves_it() {
+    let dir = TestDir::new();
+    let fixture = fixture(&dir);
+    let empty = send(
+        &fixture,
+        &Method::POST,
+        "/live/comments",
+        json!({"path": "a.txt", "lines": [1, 1], "body": " "}),
+    );
+    assert_eq!(empty.status, StatusCode::BAD_REQUEST, "{}", empty.json());
+    assert_eq!(
+        written(&fixture)["reviews"]["reviews"],
+        json!([]),
+        "nothing saved"
+    );
+    let saved = send(
+        &fixture,
+        &Method::POST,
+        "/live/comments",
+        json!({"path": "a.txt", "lines": [1, 1], "body": "Why one?"}),
+    );
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.json());
+    let body = saved.unstamped();
+    assert_eq!(
+        (&body["review"], &body["comment"]),
+        (&json!("CR-1"), &json!("c1"))
+    );
+    let written = written(&fixture);
+    assert_eq!(written["page"]["review"]["status"], "live");
+    assert_eq!(written["page"]["review"]["title"], "Live review");
+    assert_eq!(
+        written["page"]["chains"][0]["comments"][0]["body"],
+        "Why one?"
+    );
+    let unknown = send(
+        &fixture,
+        &Method::POST,
+        "/live/comments",
+        json!({"body": "x", "round": 1}),
+    );
+    assert_eq!(
+        unknown.status,
+        StatusCode::BAD_REQUEST,
+        "a live comment is on no round"
+    );
+}
+
 /// ATM-607: a live review's page of its working copy now is tagged from what it is made of; asked again with the tag
 /// while that is the same, a 304; once a file changes, the page and a new tag
 #[test]
@@ -265,6 +341,212 @@ fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     ));
     assert_eq!(after.status, StatusCode::OK);
     assert_ne!(after.tag(), tag);
+}
+
+/// ATM-1123: a live review's baseline set by the user is answered as its header, and its page's tag moves; one that
+/// isn't a commit is refused and leaves it, and a review of commits has none to set
+#[test]
+fn a_live_reviews_baseline_is_set_its_header_answered_and_its_page_tag_moved() {
+    let dir = TestDir::new();
+    let mut repo = repository();
+    let first = repo.commit_on_head("first", "first", &[("a.txt", Some(b"one\n"))]);
+    repo.commit_on_head("second", "second", &[("a.txt", Some(b"one\ntwo\n"))]);
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
+    let opened = send(
+        &fixture,
+        &Method::POST,
+        "",
+        json!({"title": "Live", "start": "live", "change": {}}),
+    );
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.json());
+    let live = r(opened.unstamped()["reference"].as_str().unwrap());
+    let tag = || {
+        answer(get_review(
+            &fixture.member("p1"),
+            &live,
+            &query(""),
+            &plain(),
+        ))
+        .tag()
+    };
+    let before = tag();
+    let set = send(
+        &fixture,
+        &Method::PUT,
+        &format!("/{}/baseline", live.0),
+        json!({"baseline": "first"}),
+    );
+    check(&set, StatusCode::OK);
+    assert_eq!(set.unstamped()["baseline"], json!(first.as_str()));
+    assert_ne!(tag(), before, "the page's tag moves with its baseline");
+    let gone = send(
+        &fixture,
+        &Method::PUT,
+        &format!("/{}/baseline", live.0),
+        json!({"baseline": "nowhere"}),
+    );
+    assert_ne!(gone.status, StatusCode::OK, "{}", gone.json());
+    let header = fixture.member("p1").review(&live, None, None).unwrap();
+    assert_eq!(json!(header)["review"]["baseline"], json!(first.as_str()));
+    let of_commits = send(
+        &fixture,
+        &Method::POST,
+        "",
+        json!({"title": "Look", "change": {"uncommitted": true}}),
+    );
+    let reference = of_commits.unstamped()["reference"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let refused = send(
+        &fixture,
+        &Method::PUT,
+        &format!("/{reference}/baseline"),
+        json!({"baseline": "first"}),
+    );
+    assert_ne!(refused.status, StatusCode::OK);
+    assert!(
+        refused.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("only a live review has one"),
+        "{}",
+        refused.json()
+    );
+}
+
+/// ATM-1130: the page places a comment by its line's blame origin; one whose line a later round's commit changed is
+/// answered outdated, naming that commit, where it was made kept
+#[test]
+fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_commit() {
+    use atm_lib::reviews::{
+        FileStatus, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status,
+    };
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.txt", Some(b"one\ntwo\n"))]);
+    repo.commit_on_head("c1", "c1", &[("a.txt", Some(b"one\nTWO\n"))]);
+    repo.commit_on_head("c2", "c2", &[("a.txt", Some(b"one\nzwei\n"))]);
+    let dir = TestDir::new();
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
+    let member = fixture.member("p1");
+    // The fake repository's commit named `name`: its name's SHA-1
+    let id = |name: &str| atm_common::sha1::sha1_hex(name.as_bytes());
+    let range = |base: &str, head: &str| NewRound {
+        kind: RoundKind::Range {
+            base: id(base),
+            head: id(head),
+        },
+        submodule: None,
+        files: vec![atm_common::review::FileChange {
+            path: "a.txt".into(),
+            status: FileStatus::Modified,
+            binary: false,
+        }],
+        patch: Patch(String::new()),
+        by: "claude:a".into(),
+        note: None,
+    };
+    let mut user = member.project_as_user().unwrap();
+    let opened = atm_lib::reviews::create(
+        &mut user,
+        NewReview {
+            title: "Upper case".into(),
+            summary: String::new(),
+            tasks: Vec::new(),
+            author: Some("claude:a".into()),
+            reviewers: Vec::new(),
+            baseline: None,
+            status: Status::Waiting,
+            first: range("base", "c1"),
+        },
+    )
+    .unwrap();
+    let on_two = atm_lib::review_requests::NewComment {
+        path: Some("a.txt".into()),
+        lines: Some((2, 2)),
+        side: atm_lib::reviews::Side::New,
+        quote: Some("TWO".into()),
+        round: None,
+        body: "Why upper case?".into(),
+    };
+    atm_lib::review_requests::add_comment(&user, &opened.reference, on_two).unwrap();
+    atm_lib::reviews::store(&user)
+        .unwrap()
+        .add_round(&opened.id, range("c1", "c2"))
+        .unwrap();
+    let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
+    assert_eq!(page.status, StatusCode::OK, "{}", page.json());
+    let chain = &page.unstamped()["chains"][0];
+    assert_eq!(chain["outdated_by"], id("c2"));
+    assert_eq!(
+        (&chain["placed"], &chain["drifted"]),
+        (&Value::Null, &json!({"round": 1, "lines": [2, 2]}))
+    );
+}
+
+/// ATM-1129: each file of the page's view says which of its lines the review's tasks wrote; a file only another task
+/// changed is not the review's
+#[test]
+fn each_file_says_which_of_its_lines_the_reviews_tasks_wrote() {
+    use atm_lib::reviews::{NewReview, NewRound, Patch, RoundKind, Status};
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head(
+        "base",
+        "base",
+        &[("a.txt", Some(b"one\ntwo\n")), ("b.txt", Some(b"x\n"))],
+    );
+    repo.commit_on_head("c1", "feat(APP-1): one", &[("a.txt", Some(b"one\nTWO\n"))]);
+    repo.commit_on_head("c2", "feat(APP-2): two", &[("b.txt", Some(b"y\n"))]);
+    let dir = TestDir::new();
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
+    let member = fixture.member("p1");
+    let id = |name: &str| atm_common::sha1::sha1_hex(name.as_bytes());
+    let mut user = member.project_as_user().unwrap();
+    let opened = atm_lib::reviews::create(
+        &mut user,
+        NewReview {
+            title: "One".into(),
+            summary: String::new(),
+            tasks: vec![atm_common::TaskHandle::parse("APP-1").unwrap()],
+            author: Some("claude:a".into()),
+            reviewers: Vec::new(),
+            baseline: None,
+            status: Status::Waiting,
+            first: NewRound {
+                kind: RoundKind::Range {
+                    base: id("base"),
+                    head: id("c2"),
+                },
+                submodule: None,
+                files: Vec::new(),
+                patch: Patch(String::new()),
+                by: "claude:a".into(),
+                note: None,
+            },
+        },
+    )
+    .unwrap();
+    let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
+    assert_eq!(page.status, StatusCode::OK, "{}", page.json());
+    let lines: Vec<(Value, Value)> = page.unstamped()["view"]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["path"].clone(), f["review_lines"].clone()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (
+                json!("a.txt"),
+                json!({"in_review": true, "added": [2], "deleted": [2]})
+            ),
+            (
+                json!("b.txt"),
+                json!({"in_review": false, "added": [], "deleted": []})
+            ),
+        ]
+    );
 }
 
 /// ATM-612: the user's drafts, read as the user, never cached: none, then each one made, changed, thrown away
@@ -394,6 +676,16 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert_eq!(made["review"], "CR-1");
     let id = made["comment"].as_str().unwrap().to_owned();
     assert!(page().contains("Why?"));
+    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, its header and what the
+    // reader may do, for the page to apply without reading the review again
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    let without_change = |mut answer: Value| {
+        answer.as_object_mut().unwrap().remove("change");
+        answer
+    };
+    assert_eq!(top(&made)["id"], json!(id));
+    assert_eq!(made["change"]["review"]["reference"], "CR-1");
+    assert!(made["change"]["can"].is_object());
 
     let edited = send(
         &fixture,
@@ -402,7 +694,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         json!({"body": "Why, though?"}),
     );
     check(&edited, StatusCode::OK);
-    assert_eq!(edited.unstamped(), json!({"review": "CR-1", "comment": id}));
+    assert_eq!(top(&edited.unstamped())["body"], "Why, though?");
+    assert_eq!(
+        without_change(edited.unstamped()),
+        json!({"review": "CR-1", "comment": id})
+    );
     assert!(page().contains("Why, though?"));
 
     let reply = send(
@@ -413,6 +709,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     );
     check(&reply, StatusCode::CREATED);
     assert_eq!(reply.unstamped()["reply_to"], id.as_str());
+    assert_eq!(top(&reply.unstamped())["replies"][0]["body"], "Because.");
     assert!(page().contains("Because."));
 
     for body in [json!({"body": "Where are we?"}), json!({})] {
@@ -430,8 +727,9 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         json!({"resolved": true}),
     );
     check(&resolved, StatusCode::OK);
+    assert_eq!(top(&resolved.unstamped())["resolved"], true);
     assert_eq!(
-        resolved.unstamped(),
+        without_change(resolved.unstamped()),
         json!({"review": "CR-1", "comment": id})
     );
     assert!(!page().contains(r#""resolved":false"#), "{}", page());
@@ -458,7 +756,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         &fixture,
         &Method::POST,
         "",
-        json!({"title": "Another", "change": {"files": ["docs/plan.md"]}}),
+        json!({"title": "Another", "change": {"uncommitted": true}}),
     );
     check(&opened, StatusCode::CREATED);
     assert_eq!(opened.unstamped()["reference"], "CR-2");
@@ -472,6 +770,17 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     assert_eq!(closed.unstamped()["status"], "closed");
     assert_eq!(listed_status(&fixture, "CR-1"), Some(json!("approved")));
     assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("closed")));
+
+    // Reopened, with why (ATM-1111): it waits again
+    let reopened = send(
+        &fixture,
+        &Method::POST,
+        "/CR-2/reopenings",
+        json!({"reason": "Needed after all."}),
+    );
+    check(&reopened, StatusCode::CREATED);
+    assert_eq!(reopened.unstamped()["status"], "waiting");
+    assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("waiting")));
 }
 
 /// What atm-lib refuses (the rules, a malformed text, no such review or comment, nothing to review): its status and
@@ -481,25 +790,23 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
     let dir = TestDir::new();
     let fixture = with_review(&dir);
     let before = written(&fixture);
-    for (method, resource, body, status) in [
-        (
-            Method::POST,
-            "",
-            json!({"title": "x", "change": {}}),
-            StatusCode::BAD_REQUEST,
-        ),
-        (
-            Method::POST,
-            "",
-            json!({"title": "x", "change": {"files": ["../x"]}}),
-            StatusCode::BAD_REQUEST,
-        ),
-        (
-            Method::POST,
-            "",
-            json!({"title": " ", "change": {"files": ["a.txt"]}}),
-            StatusCode::BAD_REQUEST,
-        ),
+    for (method, resource, body, status) in refused_closings().into_iter().chain(refused_changes())
+    {
+        let got = send(&fixture, &method, resource, body.clone());
+        assert_eq!(
+            got.status,
+            status,
+            "{method} {resource} {body}: {}",
+            got.json()
+        );
+        assert_ne!(got.error(), "", "{method} {resource} {body}");
+        assert_eq!(written(&fixture), before, "{method} {resource} {body}");
+    }
+}
+
+/// The closings atm-lib refuses on [`with_review`]'s project, each with the status it maps to
+fn refused_closings() -> [(Method, &'static str, Value, StatusCode); 4] {
+    [
         (
             Method::PATCH,
             "/CR-1",
@@ -510,6 +817,43 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
             Method::PATCH,
             "/CR-1",
             json!({"status": "approved", "reason": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        // Skip task (ATM-1111): a review of files has no task in review to skip; rejected or skipped, not both
+        (
+            Method::PATCH,
+            "/CR-1",
+            json!({"status": "closed", "reason": "x", "skip_tasks": true}),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::PATCH,
+            "/CR-1",
+            json!({"status": "closed", "reason": "x", "skip_tasks": true, "reject_tasks": true}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ]
+}
+
+/// The other changes atm-lib refuses on [`with_review`]'s project, each with the status it maps to
+fn refused_changes() -> [(Method, &'static str, Value, StatusCode); 14] {
+    [
+        (
+            Method::POST,
+            "",
+            json!({"title": "x", "change": {}}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            "",
+            json!({"title": "x", "change": {"range": "nope..HEAD"}}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            "",
+            json!({"title": " ", "change": {"uncommitted": true}}),
             StatusCode::BAD_REQUEST,
         ),
         (
@@ -560,17 +904,27 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
             json!({"tasks": []}),
             StatusCode::NOT_FOUND,
         ),
-    ] {
-        let got = send(&fixture, &method, resource, body.clone());
-        assert_eq!(
-            got.status,
-            status,
-            "{method} {resource} {body}: {}",
-            got.json()
-        );
-        assert_ne!(got.error(), "", "{method} {resource} {body}");
-        assert_eq!(written(&fixture), before, "{method} {resource} {body}");
-    }
+        // Waiting: nothing to reopen (the review table's "not now", as every route answers it); no reason; no such
+        // review
+        (
+            Method::POST,
+            "/CR-1/reopenings",
+            json!({"reason": "Again."}),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (
+            Method::POST,
+            "/CR-1/reopenings",
+            json!({"reason": " "}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            "/CR-9/reopenings",
+            json!({"reason": "Again."}),
+            StatusCode::NOT_FOUND,
+        ),
+    ]
 }
 
 /// A body that isn't its route's request (a field it doesn't take, one missing, a wrong type, not an object) is 400,
@@ -581,7 +935,13 @@ fn a_body_that_isnt_the_routes_request_is_400_and_writes_nothing() {
     let fixture = with_review(&dir);
     let before = written(&fixture);
     for (method, resource, body) in [
-        (Method::POST, "", json!({"change": {"files": ["a"]}})),
+        (Method::POST, "", json!({"change": {"uncommitted": true}})),
+        // Files as they are are no longer reviewed (CR-471)
+        (
+            Method::POST,
+            "",
+            json!({"title": "x", "change": {"files": ["a.txt"]}}),
+        ),
         (
             Method::POST,
             "",
@@ -598,6 +958,7 @@ fn a_body_that_isnt_the_routes_request_is_400_and_writes_nothing() {
         (Method::PATCH, "/CR-1", json!({"status": "closed"})),
         (Method::PUT, "/CR-1/tasks", json!({"tasks": "T-1"})),
         (Method::PUT, "/CR-1/tasks", json!([])),
+        (Method::PUT, "/CR-1/baseline", json!({"baseline": 1})),
         (
             Method::POST,
             "/CR-1/decisions",
@@ -635,6 +996,12 @@ fn a_body_that_isnt_the_routes_request_is_400_and_writes_nothing() {
             json!({"body": "x", "author": "claude:x"}),
         ),
         (Method::POST, "/CR-1/pokes", json!({"body": 3})),
+        (Method::POST, "/CR-1/reopenings", json!({})),
+        (
+            Method::POST,
+            "/CR-1/reopenings",
+            json!({"reason": "x", "by": "claude:x"}),
+        ),
         (Method::POST, "/CR-1/drafts", json!({"path": "a"})),
         (
             Method::POST,
@@ -687,6 +1054,7 @@ fn a_method_or_resource_no_route_has_is_405_or_404() {
         (Method::PATCH, "/CR-1/comments/c1/replies"),
         (Method::DELETE, "/CR-1/comments/c1"),
         (Method::GET, "/CR-1/pokes"),
+        (Method::PATCH, "/CR-1/reopenings"),
         (Method::PUT, "/CR-1/drafts"),
         (Method::DELETE, "/CR-1/drafts"),
         (Method::POST, "/CR-1/drafts/d1"),
@@ -730,7 +1098,7 @@ fn a_path_outside_a_projects_reviews_is_not_found() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
+            &super::super::tests::body(json!({"title": "x", "change": {"uncommitted": true}})),
         ));
         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
     }
@@ -751,7 +1119,7 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
+            &super::super::tests::body(json!({"title": "x", "change": {"uncommitted": true}})),
         ))
     };
     let unknown = open("/api/v2/workspaces/nope/projects/p1/reviews");

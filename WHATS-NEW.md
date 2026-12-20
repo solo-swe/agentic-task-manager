@@ -2,6 +2,18 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.52.0] - 2026-12-20
+
+- The review page is new: one header, the threads beside the document, both sidebars close, and it opens in a moment
+  however long the review has run.
+- Your comments stay on their line through every new round, a rebase or a squash, and nothing you type is lost while
+  the page updates.
+- Approving works as you'd expect: an approval holds until new work lands, and a finished review still takes comments.
+- Work follows whoever takes it: a task an agent is on never locks anyone out, taking it over takes its reviews too,
+  and atm tells you when no one is listening to a review.
+- See where a project stands at a glance in the terminal, and finish a blocked task yourself in one step.
+- Tabs remember where you were in each project, and the sidebar's tabs can be minimal or cards, pinned with a click.
+
 ## [0.51.0] - 2026-12-17
 
 - Agents send their work to you for review by default, and go on with other tasks while it waits.

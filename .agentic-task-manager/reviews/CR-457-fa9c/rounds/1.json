@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "0a21445f0adbf6efad5d3f0ddca6d1a194e22e6f",
+    "head": "56e2663263aa5e3b36ce2cbb19c11a9a1c15fe93"
+  },
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/playwright.config.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T21:59:04Z"
+}

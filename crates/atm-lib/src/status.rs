@@ -5,7 +5,8 @@ use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::coordination::WaitingEntry;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{
-    Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+    ByteCount, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
+    WorktreePath,
 };
 
 use crate::loop_rules::{Selection, next_task};
@@ -13,7 +14,9 @@ use crate::project::Project;
 use crate::query::{Filters, Scope};
 use crate::summary::NamedTask;
 
+mod glance;
 mod view;
+pub use glance::{BlockWait, Glance, Progress, ReviewWait, SprintGlance, glance};
 pub use view::{
     BlockedTask, DependentTask, OtherCopy, ProjectStatus, SprintStatus, Suggestion, Tally,
     TaskInReview, TaskSize, WorkInProgress,
@@ -88,7 +91,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let record = store.record()?;
     let all = store.list_tasks()?;
     let claims = store.read_coordination();
-    let (file_bytes, archive_bytes) = store.sizes();
+    let atm_db::StoredSize {
+        working: file_bytes,
+        archive: archive_bytes,
+    } = store.stored_size();
     let archived = |id: &TaskId| crate::query::archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
@@ -164,6 +170,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             name: name_of(t),
             elsewhere: None,
             since: t.review_requested_at(),
+            review: t
+                .code_reviews()
+                .filter_map(|link| link.reference().cloned())
+                .last(),
         })
         .collect();
 
@@ -199,6 +209,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
                 name,
                 elsewhere,
                 since: r.at(),
+                review: None,
             });
         } else {
             blocked.push(BlockedTask {
@@ -229,10 +240,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     );
     let (next, reason) = found?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
-    let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
+    let mut largest: Vec<(ByteCount, String, Option<TaskId>)> = tasks
         .iter()
         .map(|t| {
-            let size = serde_json::to_string(t).map_or(0, |text| text.chars().count());
+            let size = serde_json::to_string(t)
+                .map_or_else(|_| ByteCount::default(), |text| ByteCount::of_text(&text));
             (size, t.id().map_or("", TaskId::as_str).to_string(), id(t))
         })
         .collect();

@@ -376,7 +376,12 @@ export interface ReviewAddress {
   against: number | null;
   file: string | null;
   comment: string | null;
+  /** An unsaved live view's base (ATM-628, `reviews/live?base=…`): the commit its working copy is shown against */
+  base: string | null;
 }
+
+/** The review address of an unsaved live view (ATM-628): the working copy, nothing stored until its first comment */
+export const UNSAVED_LIVE = 'live';
 
 const roundParam = (value: string | null) => {
   const n = Number(value);
@@ -394,6 +399,7 @@ export function reviewOf(address: string): ReviewAddress {
     against: review ? roundParam(params.get('against')) : null,
     file: review ? params.get('file') : null,
     comment: review ? params.get('comment') || null : null,
+    base: review === UNSAVED_LIVE ? params.get('base') || null : null,
   };
 }
 
@@ -402,8 +408,9 @@ export function reviewOf(address: string): ReviewAddress {
 export function withReview(address: string, at: Partial<ReviewAddress> & { review: string | null }): string {
   const params = addressParams(address);
   params.set('view', REVIEWS);
-  for (const key of ['review', 'section', 'round', 'against', 'file', 'comment'] as const) params.delete(key);
+  for (const key of ['review', 'section', 'round', 'against', 'file', 'comment', 'base'] as const) params.delete(key);
   if (at.review) {
+    if (at.review === UNSAVED_LIVE && at.base) params.set('base', at.base);
     for (const key of LIST_KEYS) params.delete(key);
     params.set('review', at.review);
     if (at.section && at.section !== 'overview') params.set('section', at.section);
@@ -561,6 +568,22 @@ export function taskPageAddress(address: string, project: string, key: string): 
   params.set('view', TASKS);
   params.set('taskpage', key);
   return formatAddress(params);
+}
+
+/** What is open over a page, in its query: a task's details, a document, a sprint */
+const OVER_KEYS = ['task', 'doc', 'sprint'];
+
+/** Whether two addresses show the same thing (ATM-1118): the same page (its path; a review's sub-tab, the page's own
+ * view of it, aside) and the same task, document and sprint open over it, whatever the query's order; the rest of the
+ * query (filters, the view's state) aside */
+export function sameAddress(a: string, b: string): boolean {
+  const shows = (address: string) => {
+    const params = addressParams(address);
+    return [...PATH_KEYS.filter((k) => k !== 'section'), ...OVER_KEYS]
+      .map((k) => (params.has(k) ? `${k}=${params.getAll(k).join('\n')}` : ''))
+      .join('\0');
+  };
+  return shows(a) === shows(b);
 }
 
 /** The workspace an address is in: its `/w/<w>`, else `default` */

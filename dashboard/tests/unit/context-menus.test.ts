@@ -27,6 +27,7 @@ function deps(
     tabs: () => tabs,
     go: said('go'),
     openTab: (address: string, background?: boolean) => done.push(`open-tab ${address} ${!!background}`),
+    duplicateTab: said('duplicate'),
     closeTab: said('close'),
     openWindow: vi.fn(async (address: string) => (done.push(`window ${address}`), true)),
     copy: vi.fn(async (text: string) => void done.push(`copy ${text}`)),
@@ -102,7 +103,8 @@ describe('the menus', () => {
       'Close',
       'Close Other Tabs',
     ]);
-    expect(await run(t1, 'duplicate')).toEqual(['open-tab /projects/a/kanban false']);
+    // A copy, whatever tab shows its address already (ATM-1118)
+    expect(await run(t1, 'duplicate')).toEqual(['duplicate /projects/a/kanban']);
     // Moved: opened in its own window, then closed here
     expect(await run(t1, 'to-window')).toEqual(['window /projects/a/kanban', 'close t1']);
     expect(await run(t1, 'copy-link')).toEqual(['copy link:/projects/a/kanban']);
@@ -215,9 +217,10 @@ describe('the menus', () => {
       ['Remove a', false],
     ]);
     expect(menuItems({ kind: 'tab', id: 'r2' }, d.fake).map((i) => i.label)).toEqual(['Open in New Tab', 'Copy Link']);
-    expect(await run({ kind: 'tab', id: 'r1' }, 'open-tab', d)).toEqual(['open-tab /projects/a/kanban false']);
+    // A copy of the row, which already shows its address (ATM-1118)
+    expect(await run({ kind: 'tab', id: 'r1' }, 'open-tab', d)).toEqual(['duplicate /projects/a/kanban']);
     expect(await run({ kind: 'tab', id: 'r2' }, 'copy-link', d)).toEqual([
-      'open-tab /projects/a/kanban false',
+      'duplicate /projects/a/kanban',
       'copy link:/projects',
     ]);
     // An open tab's Close Other Tabs closes no row: here, nothing

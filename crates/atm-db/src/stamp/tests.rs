@@ -36,7 +36,7 @@ fn a_store_stamp_is_served_by_part_each_copy_as_a_pair() {
         tasks: Some(at(1)),
         head: Some(at(4)),
         copies: vec![CopyStamp(main, Some(at(1)))],
-        size: 10,
+        size: atm_common::ByteCount::new(10),
         ..StoreStamp::default()
     };
     assert_eq!(

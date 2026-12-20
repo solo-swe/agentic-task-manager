@@ -242,7 +242,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   parts (a panel, a menu, a card, a theme's Kanban column) rather than whole pages, so one change touches few; a
   few dozen differing pixels pass (anti-aliasing), a real change doesn't.
 - A test that waits in real time is a slow test: the tests reduce motion (`reducedMotion`), so scrolls and fits are
-  instant, and a timer is skipped with `page.clock` (`cards.spec.ts`). More workers than Playwright's default don't
+  instant, and a timer is skipped with `page.clock` (`cards.spec.ts`). One Playwright run at a time in a checkout:
+  each starts the e2e server on the checkout's port and never reuses another run's (ATM-1124: the first to end stopped
+  it under the other), so a second run stops at once, the port in use; a worktree has a port of its own.
+  More workers than Playwright's default don't
   help here (the machine is saturated at 5) and break the timing budgets. A test measured against a budget is tagged
   `@timed` (`test.describe('…', { tag: '@timed' }, …)`): it runs in the `timed` project, once every other test has
   passed, so no heavy test shares the machine with it (`playwright.config.ts`, ATM-641), and on one worker, so no

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use atm_common::test_dir::TestDir;
 
 use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, printed};
-use super::{WorkspaceCommand, describe_look, run};
+use super::{WorkspaceCommand, describe_look, entry_to_remove, run};
 use crate::commands::{Context, WorkingFolder};
 
 fn workspace(f: &WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
@@ -149,6 +149,142 @@ fn a_look_in_words_names_what_is_set() {
         (look(None, Some("Home"), Some("red")), "w: \"Home\", red"),
     ] {
         assert_eq!(describe_look("w", &given), said);
+    }
+}
+
+/// Box's entry of its workspace `workspace`: the project `(id, name)`, or all of that workspace's (none)
+fn remote(workspace: &str, project: Option<(&str, &str)>) -> atm_lib::workspaces::RemoteListEntry {
+    use atm_common::{MachineId, ProjectId, WorkspaceId};
+    atm_lib::workspaces::RemoteListEntry {
+        machine: MachineId::parse("box").unwrap(),
+        machine_name: "Build box".into(),
+        machine_os: None,
+        workspace: WorkspaceId::parse(workspace).unwrap(),
+        all: project.is_none(),
+        id: project.map(|(id, _)| ProjectId::parse(id).unwrap()),
+        name: project.map(|(_, name)| name.to_string()),
+    }
+}
+
+/// The entry of `listed` `remove-project --machine` takes off for `named`, in words: `atm of work`, `all of games`
+fn removed(
+    listed: &[atm_lib::workspaces::RemoteListEntry],
+    named: Option<&str>,
+) -> Result<Option<String>> {
+    Ok(entry_to_remove(listed, named)?.map(|e| match &e.id {
+        Some(id) => format!("{id} of {}", e.workspace),
+        None => format!("all of {}", e.workspace),
+    }))
+}
+
+/// ATM-1107: the machine's entry `remove-project --machine` takes off, of those it lists (of the server workspace
+/// given, or of all of them): the one found by its ID there, else its name, or all of the one workspace's
+#[test]
+fn the_entry_removed_is_the_one_listed_by_its_id_or_name_or_all_of_one_workspaces() {
+    let atm_of_work = remote("work", Some(("atm", "ATM")));
+    let lab_named_atm = remote("work", Some(("lab", "atm")));
+    let web = remote("work", Some(("web", "Web site")));
+    let all_of_games = remote("games", None);
+    let all_of_work = remote("work", None);
+    let cases = [
+        ("nothing listed", vec![], Some("atm"), None),
+        (
+            "by its ID",
+            vec![web.clone(), atm_of_work.clone()],
+            Some("atm"),
+            Some("atm of work"),
+        ),
+        (
+            "by its name, any case",
+            vec![web.clone(), atm_of_work.clone()],
+            Some("WEB SITE"),
+            Some("web of work"),
+        ),
+        (
+            "its ID first, over another's name",
+            vec![lab_named_atm, atm_of_work.clone()],
+            Some("atm"),
+            Some("atm of work"),
+        ),
+        (
+            "a project not listed",
+            vec![web, all_of_games.clone()],
+            Some("lab"),
+            None,
+        ),
+        (
+            "never all of a workspace's for a project",
+            vec![all_of_work],
+            Some("work"),
+            None,
+        ),
+        (
+            "all of the one workspace's",
+            vec![atm_of_work.clone(), all_of_games],
+            None,
+            Some("all of games"),
+        ),
+        ("no all of a workspace's", vec![atm_of_work], None, None),
+        (
+            "its workspace given: the one listed of it",
+            vec![remote("default", Some(("atm", "ATM")))],
+            Some("ATM"),
+            Some("atm of default"),
+        ),
+    ];
+    for (case, listed, named, expected) in cases {
+        assert_eq!(
+            removed(&listed, named).unwrap().as_deref(),
+            expected,
+            "{case}"
+        );
+    }
+}
+
+/// ATM-1107: several entries found are refused, each named, with what tells them apart: their IDs, their workspaces
+/// there, or either
+#[test]
+fn several_entries_found_are_refused_saying_what_tells_them_apart() {
+    let atm_of_work = remote("work", Some(("atm", "ATM")));
+    let cases = [
+        (
+            "the project in two of its workspaces: by its workspace there",
+            vec![atm_of_work.clone(), remote("default", Some(("atm", "ATM")))],
+            Some("atm"),
+            "the workspace lists 2 entries for atm: atm of work, atm of default; name its workspace there with --server-workspace",
+        ),
+        (
+            "a name two of one workspace's projects have: by its ID",
+            vec![
+                atm_of_work.clone(),
+                remote("work", Some(("lab", "atm"))),
+                remote("work", Some(("web", "Web site"))),
+            ],
+            Some("ATM"),
+            "the workspace lists 2 entries for ATM: atm of work, lab of work; name one by its ID",
+        ),
+        (
+            "a name two projects of two workspaces have: either",
+            vec![atm_of_work.clone(), remote("default", Some(("lab", "atm")))],
+            Some("ATM"),
+            "atm of work, lab of default; name one by its ID, or its workspace there with --server-workspace",
+        ),
+        (
+            "all of two workspaces': by its workspace there",
+            vec![remote("games", None), remote("work", None)],
+            None,
+            "the workspace lists 2 entries for all of a workspace's projects: all projects of games, all projects of work; name its workspace there with --server-workspace",
+        ),
+        (
+            "the same entry twice: neither tells them apart",
+            vec![atm_of_work.clone(), atm_of_work],
+            Some("atm"),
+            "atm of work, atm of work; name one by its ID, and its workspace there with --server-workspace",
+        ),
+    ];
+    for (case, listed, named, message) in cases {
+        let error = removed(&listed, named).unwrap_err().to_string();
+        assert!(error.ends_with(message), "{case}: {error}");
     }
 }
 

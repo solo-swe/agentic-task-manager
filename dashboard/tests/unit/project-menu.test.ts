@@ -109,16 +109,21 @@ describe('a project’s workspace items (ATM-845)', () => {
     expect(calls).toEqual(['refused No workspace lists lfb.', 'changed']);
   });
 
-  it('a project on another machine (ATM-1039): only Copy path on it, which copies its folder there', async () => {
+  it('a project on another machine (ATM-1039, ATM-1107): Copy path on it, then Remove from the workspace…', async () => {
     const { deps, calls } = fake();
     const list = items(deps, 'atm@box');
-    expect(list.map((i) => i.label)).toEqual(['Copy path on Build box']);
+    expect(list.map((i) => [i.label, i.separated ?? false])).toEqual([
+      ['Copy path on Build box', false],
+      ['Remove from Work…', true],
+    ]);
     find(list, 'copy-path').run();
-    expect(calls).toEqual(['copy /home/me/atm']);
+    find(list, 'remove').run();
+    expect(calls).toEqual(['copy /home/me/atm', 'go /workspaces?w=work&remove=atm%40box']);
+    expect(deps.remove).not.toHaveBeenCalled();
   });
 
-  it('a remote project whose folder there isn’t known yet: nothing to offer', () => {
+  it('a remote project whose folder there isn’t known yet: only Remove from the workspace…, with no line before it', () => {
     const { deps } = fake({ remote: () => ({ machineName: 'Build box', path: '' }) });
-    expect(items(deps, 'atm@box')).toEqual([]);
+    expect(items(deps, 'atm@box').map((i) => [i.label, i.separated ?? false])).toEqual([['Remove from Work…', false]]);
   });
 });

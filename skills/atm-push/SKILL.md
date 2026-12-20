@@ -3,7 +3,8 @@ name: atm-push
 description: >
   Push the work: push the branch (direct) or open or update its pull request (pull-request), watch CI, fix
   failures until it is green, and record PRs and merges on the tasks. Use when the user says "push", "ship it",
-  "open a PR", "push and watch CI", or "get CI green".
+  "open a PR", "push and watch CI", or "get CI green". Also use before you run `git push` or `gh pr create`
+  yourself in a project atm manages.
 ---
 
 # Push
@@ -74,6 +75,18 @@ and no PR was opened.
 ## Step 3: Push
 
 `git push` (with `-u origin <branch>` when the branch has no upstream yet). Never force-push.
+
+Then the **round keeps**, which go with the reviews (`atm docs reviews`): each commit round's commit, kept under
+`refs/atm/rounds/`, outside the branches, so a rebase or a deleted branch never loses what a review showed. Fetch the
+others' first, then push yours, both plain (never forced):
+
+```bash
+git fetch origin 'refs/atm/rounds/*:refs/atm/rounds/*'
+git push origin 'refs/atm/rounds/*:refs/atm/rounds/*'
+```
+
+A keep that is refused, either way, names a round two clones kept with different commits: leave both as they are and
+say which in your report. A project without reviews has none, and both do nothing.
 
 ## Step 4: The pull request (pull-request only)
 

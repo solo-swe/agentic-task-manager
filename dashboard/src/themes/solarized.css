@@ -13,6 +13,14 @@
    - orange: #cb4b16 -> #d26437 (label contrast)
    - on-accent: #fdf6e3 -> #002630 (text on accent) */
 :root[data-theme='solarized'] {
+  --project-1: #a3ae38;
+  --project-2: #3e98e3;
+  --project-3: #b1b7fd;
+  --project-4: #e4752d;
+  --project-5: #d472ab;
+  --project-6: #16cbbf;
+  --project-7: #f2d855;
+  --project-8: #ffaba4;
   color-scheme: dark;
   --bg: #002b36;
   --surface: #073642;
@@ -52,6 +60,14 @@
    - cyan: #2aa198 -> #22847d (label contrast)
    - accent: #217ab9 -> #2075b2 (text on accent) */
 :root[data-theme='solarized'][data-mode='light'] {
+  --project-1: #378a0a;
+  --project-2: #01437a;
+  --project-3: #605ab6;
+  --project-4: #b56025;
+  --project-5: #b44585;
+  --project-6: #18848d;
+  --project-7: #635100;
+  --project-8: #9b1014;
   color-scheme: light;
   --bg: #fdf6e3;
   --surface: #eee8d5;

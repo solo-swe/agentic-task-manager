@@ -7,15 +7,20 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::super::test_support::{
-    AGENT, HAKAN, LATER, NOW, as_actor, claim, has_review, in_progress, new_review, notes, project,
-    project_at, review, round, task, tasks, tid, with_status,
+    AGENT, HAKAN, LATER, NOW, as_actor, claim, has_review, in_progress, new_live, new_review,
+    notes, project, project_at, review, round, task, tasks, tid, with_status,
 };
-use super::{add_round, check_decision, close, create, edit_summary, set_tasks, submit};
+use super::{
+    add_round, check_decision, close, create, create_live, edit_summary, set_tasks, submit,
+};
 use crate::project::Project;
-use crate::reviews::{Actor, ReviewRef, Status, Verdict};
+use crate::reviews::{Actor, NewLiveReview, ReviewRef, Status, Verdict};
 use crate::runtime::MemoryRuntime;
 use crate::state::Command;
 use crate::state::test_support::plain;
+
+mod following;
+mod taking;
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
@@ -58,14 +63,12 @@ fn an_agents_open_review_links_its_tasks_and_puts_them_in_review() {
 }
 
 #[test]
-fn a_draft_or_live_review_links_its_tasks_and_leaves_them_as_they_are() {
-    for status in [Status::Draft, Status::Live] {
-        let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-        create(&mut p, new_review(&["T-1"], status, Some(AGENT))).unwrap();
-        let t = task(&p, "T-1");
-        assert_eq!(t["status"], "in_progress", "{status:?}");
-        assert_eq!(t["code_reviews"][0]["ref"], "CR-1", "{status:?}");
-    }
+fn a_draft_links_its_tasks_and_leaves_them_as_they_are() {
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Draft, Some(AGENT))).unwrap();
+    let t = task(&p, "T-1");
+    assert_eq!(t["status"], "in_progress");
+    assert_eq!(t["code_reviews"][0]["ref"], "CR-1");
 }
 
 #[test]
@@ -87,18 +90,34 @@ fn a_persons_review_puts_the_tasks_in_progress_in_review_and_links_the_rest_as_t
     );
 }
 
+/// ATM-1123: a live review is opened with no round and no task: its tasks are left as they are, and a person opening
+/// one reviews it, the working copy the agent's at work in it, here none (a project with no folder has no copy)
 #[test]
-fn a_live_review_a_person_opens_is_of_the_agents_work_and_the_person_reviews_it() {
+fn a_live_review_opens_with_no_round_or_task_and_the_person_opening_it_reviews_it() {
     let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN);
-    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    opening.reviewers = Vec::new();
-    let header = create(&mut p, opening).unwrap();
-    assert_eq!(header.author.unwrap(), AGENT);
-    assert_eq!(header.reviewers, [Actor::from(HAKAN)]);
-    // Of a task no agent started: nobody's change yet
-    let mut p = project(&tasks(&[with_status("T-1", "in_progress")]), HAKAN);
-    let header = create(&mut p, new_review(&["T-1"], Status::Live, Some(HAKAN))).unwrap();
-    assert_eq!(header.author, None);
+    let header = create_live(&mut p, new_live(HAKAN)).unwrap();
+    assert_eq!(
+        (header.status, header.author, header.reviewers),
+        (Status::Live, None, vec![Actor::from(HAKAN)])
+    );
+    let opened = review(&p, "CR-1");
+    assert!(opened.rounds.is_empty() && opened.header.tasks.is_empty());
+    assert_eq!(task(&p, "T-1")["status"], "in_progress");
+    assert_eq!(task(&p, "T-1").get("code_reviews"), None);
+    // An agent's is its own, its reviewers as it named them
+    let mut p = project(&tasks(&[]), AGENT);
+    let header = create_live(&mut p, new_live(AGENT)).unwrap();
+    assert_eq!(
+        (header.author, header.reviewers),
+        (Some(Actor::from(AGENT)), Vec::new())
+    );
+    // An untitled one is refused, and nothing written
+    let untitled = NewLiveReview {
+        title: " ".into(),
+        ..new_live(AGENT)
+    };
+    assert!(create_live(&mut p, untitled).is_err());
+    assert!(!has_review(&p, "CR-2"));
 }
 
 #[test]
@@ -153,17 +172,23 @@ fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
 }
 
 #[test]
-fn a_task_another_agent_holds_refuses_the_review() {
+fn a_task_another_agent_holds_is_taken_over_by_the_review() {
     let claims = json!({"T-1": claim("T-1", "claude:2", LATER)});
+    let theirs = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress", "started_by": "claude:2"});
     let mut p = project_at(
-        &tasks(&[in_progress("T-1")]),
+        &tasks(&[theirs]),
         &claims,
         AGENT,
         MemoryRuntime::default().at_iso(NOW),
     );
-    let error = create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap_err();
-    assert_eq!(error.code(), 4);
-    assert!(!has_review(&p, "CR-1"));
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    assert!(has_review(&p, "CR-1"));
+    let t1 = task(&p, "T-1");
+    assert_eq!(t1["status"], "in_review");
+    assert!(
+        t1["notes"].to_string().contains("Taken over from claude:2"),
+        "{t1}"
+    );
 }
 
 #[test]
@@ -246,16 +271,24 @@ fn a_round_in_git_is_recorded_as_its_increment() {
     }
     let mut p =
         super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
-    let range = |base: &str, head: &str| crate::reviews::RoundKind::Range {
-        base: id(base).to_string(),
-        head: id(head).to_string(),
+    // A commit round, as a range makes it (ADR-018 §2), the range's base given apart
+    let at = |head: &str| crate::reviews::RoundKind::Commit {
+        commit: id(head).to_string(),
+        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
     };
+    let a = atm_common::ObjectId::parse(id("a").as_ref()).unwrap();
     let mut first = new_review(&["T-1"], Status::Draft, Some(AGENT));
-    first.first.kind = range("a", "b");
+    first.baseline = Some(a.clone());
+    first.first.kind = at("b");
     create(&mut p, first).unwrap();
     let mut next = round(AGENT);
-    next.kind = range("a", "c");
-    let added = add_round(&mut p, &cr1(), next).unwrap();
+    next.kind = at("c");
+    next.note = Some("Fixed c1.".into());
+    let range = atm_review::rounds::RangeRound {
+        round: next,
+        base: a,
+    };
+    let added = super::add_range_round(&mut p, &cr1(), range).unwrap();
     let recorded = added.recorded.unwrap();
     let (a, b) = (id("a").to_string(), id("b").to_string());
     assert!(
@@ -266,7 +299,53 @@ fn a_round_in_git_is_recorded_as_its_increment() {
         )),
         "{recorded}"
     );
-    assert_eq!(review(&p, "CR-1").rounds[1].kind, range("b", "c"));
+    // Recorded from round 1's commit, the round keeps its author's note (ATM-1115)
+    let second = &review(&p, "CR-1").rounds[1];
+    assert_eq!(
+        (&second.kind, second.note.as_deref()),
+        (&at("c"), Some("Fixed c1."))
+    );
+    assert_eq!(
+        review(&p, "CR-1").header.baseline.map(|b| b.to_string()),
+        Some(id("a").to_string()),
+        "the review's baseline, as it opened"
+    );
+}
+
+/// ADR-018 §7: each commit round's commit is kept as the review opens and as a round is added, last; a keep refused
+/// says the round is recorded and what isn't kept, the review and its tasks left as the command made them
+#[test]
+fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_recorded() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    for name in ["a", "b", "c"] {
+        repo.commit_on_head(name, name, &[("x.rs", Some(name.as_bytes()))]);
+    }
+    // Round 2's keep already holds another commit (a review folder copied from another clone)
+    let second = atm_vcs::KeepName::new(&["rounds", "CR-1", "2"]).unwrap();
+    repo.keeps.insert(second.clone(), id("a"));
+    let vcs = repo.handle();
+    let mut p =
+        super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, vcs.clone());
+    let at = |head: &str| crate::reviews::RoundKind::Commit {
+        commit: id(head).to_string(),
+        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
+    };
+    let mut first = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    first.first.kind = at("b");
+    create(&mut p, first).unwrap();
+    let first_keep = atm_vcs::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();
+    assert_eq!(vcs.kept(&first_keep), Some(id("b")));
+    let mut next = round(AGENT);
+    next.kind = at("c");
+    let refused = add_round(&mut p, &cr1(), next).unwrap_err().to_string();
+    assert!(
+        refused.starts_with("CR-1 round 2 is recorded, but its commit isn't kept"),
+        "{refused}"
+    );
+    assert_eq!(review(&p, "CR-1").rounds.len(), 2);
+    assert_eq!(task(&p, "T-1")["status"], "in_review");
+    assert_eq!(vcs.kept(&second), Some(id("a")));
 }
 
 /// A task added whose claim lapsed while its agent worked is taken back first, then goes in review

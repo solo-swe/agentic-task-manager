@@ -57,7 +57,6 @@ async function openReview(page: Page) {
   const id = (Array.isArray(listed) ? listed : (listed.projects ?? []))[0]?.id;
   expect(id, 'the project is listed').toBeTruthy();
   await page.goto(`${base}/projects/${id}/reviews/${REVIEW}`);
-  await expect(page.locator('#review-tab-diffs')).toBeVisible({ timeout: 30_000 });
 }
 
 /** In the page: the frames from now for `ms`, each frame's length; and what is busy (frames over 50 ms) */
@@ -94,16 +93,17 @@ function summary(frames: number[]) {
 async function measure(browser: Browser, engine: string) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   await openReview(page);
-  // Opening the Diffs tab: the first file's lines, then how long the page stays busy (5 s watched)
+  // The page opened (its diffs with it, ATM-1136): the first file's lines from the navigation's start, then how long
+  // the page stays busy (5 s watched)
   const opened = await page.evaluate(async (framesSource) => {
     const frames = eval(framesSource) as (ms: number) => Promise<number[]>;
-    const start = performance.now();
-    (document.querySelector('#review-tab-diffs') as HTMLElement).click();
+    const start = 0;
     const watching = frames(5000);
     while (!document.querySelector('.diff-view .diff-line')) await new Promise((r) => requestAnimationFrame(r));
     const firstDrawn = performance.now() - start;
     const all = await watching;
-    // When each long frame ended, from the click, and when CompMD's runtime arrived: what the long frames line up with
+    // When each long frame ended, from when watching began, and when CompMD's runtime arrived (from the navigation):
+    // what the long frames line up with
     let at = 0;
     const longAt: [number, number][] = [];
     for (const f of all) {

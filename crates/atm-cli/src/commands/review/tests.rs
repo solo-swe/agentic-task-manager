@@ -31,7 +31,7 @@ fn a_review_shows_its_header_summary_rounds_and_chains() {
         review(&mut f, &["show", "CR-1"], TEXT).unwrap(),
         format!(
             "CR-1 · waiting · The change · T-1\n  by {AGENT} · decided by {PERSON} · opened {NOW}\n\n  What it \
-             does.\n\n  round 1 · aaaaaaa..bbbbbbb · 0 file(s) · {AGENT} · {NOW}\n  0 chain(s), 0 open\n",
+             does.\n\n  round 1 · aaaaaaa..bbbbbbb · 1 file(s) · {AGENT} · {NOW}\n  0 chain(s), 0 open\n",
             NOW = super::super::test_project::NOW
         )
     );
@@ -126,6 +126,7 @@ fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
         ),
         (vec!["submit", "CR-1", "--approve"], "submit on CR-1"),
         (vec!["close", "CR-1", "--reason", "r"], "close CR-1"),
+        (vec!["reopen", "CR-1", "--reason", "r"], "reopen CR-1"),
     ] {
         assert_eq!(
             review(&mut f, &words, DRY).unwrap(),
@@ -372,11 +373,12 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
         .unwrap(),
         "CR-1 · changes requested · The change · T-1\n"
     );
-    // The request's text is a comment of its own, open until resolved
+    // The request's text is a comment of its own: approving waits until it is resolved (ATM-1135)
+    let refused = as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, JSON)
+        .unwrap_err()
+        .to_string();
     assert_eq!(
-        as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, TEXT)
-            .unwrap_err()
-            .to_string(),
+        refused,
         "CR-1 can't be approved while comments are open: c1"
     );
     as_who(&mut f, &["resolve", "CR-1", "c1"], PERSON, TEXT).unwrap();
@@ -385,6 +387,11 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
     )
     .unwrap();
     assert_eq!(header["status"], json!("approved"));
+    assert!(
+        review(&mut f, &["show", "CR-1"], TEXT)
+            .unwrap()
+            .ends_with("  1 chain(s), 0 open\n")
+    );
 }
 
 #[test]
@@ -418,6 +425,37 @@ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
     );
     let closed = as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, JSON).unwrap();
     assert_eq!(answer(&closed)["status"], json!("closed"));
+}
+
+/// ATM-1111: a person reopens an ended review with why, and it waits again; an agent is refused, and a review that
+/// hasn't ended can't be reopened
+#[test]
+fn a_person_reopens_an_ended_review_and_an_agent_is_pointed_to_a_round() {
+    let dir = TestDir::new();
+    let mut f = folder_with_review(&dir);
+    let again = ["reopen", "CR-1", "--reason", "Another look."];
+    let waiting = as_who(&mut f, &again, PERSON, TEXT).unwrap_err();
+    assert!(
+        waiting.to_string().contains("can't be reopened"),
+        "{waiting}"
+    );
+    as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, TEXT).unwrap();
+    let by_agent = review(&mut f, &again, TEXT).unwrap_err();
+    assert!(
+        by_agent.to_string().contains("atm review round"),
+        "{by_agent}"
+    );
+    assert_eq!(
+        as_who(&mut f, &again, PERSON, TEXT).unwrap(),
+        "CR-1 · waiting · The change · T-1\n"
+    );
+    let reopened: Value =
+        serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
+    assert_eq!(reopened["header"]["status"], json!("waiting"));
+    // With --json, its header
+    as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, TEXT).unwrap();
+    let header = as_who(&mut f, &again, PERSON, JSON).unwrap();
+    assert_eq!(answer(&header)["status"], json!("waiting"));
 }
 
 /// With nothing said: what it lists once something was is `listen/tests.rs`'s

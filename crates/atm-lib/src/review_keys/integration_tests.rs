@@ -67,6 +67,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
             tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
             author: Some(Actor::from("claude:a")),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind,
@@ -74,6 +75,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
                 files: Vec::new(),
                 patch: Patch::default(),
                 by: Actor::from("claude:a"),
+                note: None,
             },
         })
         .unwrap()

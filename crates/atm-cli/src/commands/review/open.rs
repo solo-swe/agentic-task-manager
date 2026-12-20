@@ -2,16 +2,19 @@
 
 use clap::Subcommand;
 
+use atm_lib::reviews::rounds::RangeRound;
+
 use super::RoundRecord;
 use super::{
-    Actor, Change, Context, NewReview, Result, ReviewStore, Status, WorkingFolder, new_round,
-    print_json, reference, reviews, summary_line, task_list,
+    Actor, Change, Context, NewLiveReview, NewReview, Result, ReviewStore, Status, WorkingFolder,
+    new_round, print_json, reference, reviews, summary_line, task_list,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
 pub enum OpenCommand {
-    /// Open a review of a change: a commit range, uncommitted changes, or files as they are.
+    /// Open a review of a change: a commit range, or uncommitted changes. A document is reviewed as the commit adding
+    /// it.
     Create {
         /// One line saying what it is
         #[arg(long)]
@@ -34,17 +37,18 @@ pub enum OpenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
-    /// Open a live review: the working tree against --base, as it is being made.
+    /// Open a live review: the working tree against --baseline, as it is being made, commented on and closed. With a
+    /// live review named, compare its working tree with --baseline instead.
     Live {
-        /// The commit it is against (HEAD by default)
-        #[arg(long, value_name = "REV")]
-        base: Option<String>,
-        /// A task it reviews (repeatable; its key)
-        #[arg(long = "task", value_name = "KEY")]
-        tasks: Vec<String>,
+        /// The live review whose baseline to change (CR-7); none: open one
+        #[arg(requires = "baseline", conflicts_with_all = ["title", "reviewers"])]
+        review: Option<String>,
+        /// The commit it is against, or a branch, resolved to the commit it is at (HEAD by default)
+        #[arg(long, visible_alias = "base", value_name = "REV")]
+        baseline: Option<String>,
         /// One line saying what it is
-        #[arg(long, default_value = "Live review")]
-        title: String,
+        #[arg(long)]
+        title: Option<String>,
         /// Who decides it (repeatable)
         #[arg(long = "reviewer", value_name = "NAME")]
         reviewers: Vec<String>,
@@ -58,7 +62,11 @@ pub enum OpenCommand {
         review: String,
         #[command(flatten)]
         change: Change,
-        /// A new summary (the review's Description), in Markdown, from a file: what the reviewers should check now
+        /// The round's own note, in Markdown, from a file: what this round changed and what to check now, listed
+        /// under the review's description with the earlier rounds' notes
+        #[arg(long, value_name = "FILE")]
+        note_file: Option<String>,
+        /// A new summary (the review's Description), in Markdown, from a file: when what the review is about changed
         #[arg(long, value_name = "FILE")]
         summary_file: Option<String>,
         /// Who adds it
@@ -103,7 +111,9 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 Some(file) => crate::option_file::read_option_file(cwd, "summary-file", &file)?,
                 None => String::new(),
             };
-            let first = new_round(project, change, cwd, None, &[])?;
+            let (mut first, baseline) = new_round(project, &change, cwd, None)?;
+            // The first round's note is the summary it opens with (ATM-1115)
+            first.note = note_text(&summary);
             if ctx.dry_run {
                 say!(
                     project,
@@ -121,6 +131,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                     tasks: reviews::task_handles(&tasks)?,
                     author: Some(author),
                     reviewers: reviewers.into_iter().map(Actor::from).collect(),
+                    baseline,
                     status: if draft {
                         Status::Draft
                     } else {
@@ -136,36 +147,50 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             }
         }
         OpenCommand::Live {
-            base,
-            tasks,
+            review,
+            baseline: rev,
             title,
             reviewers,
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            let change = Change {
-                uncommitted: true,
-                base,
-                ..Change::default()
-            };
-            let first = new_round(project, change, cwd, None, &[])?;
+            let rev = rev.as_deref().unwrap_or("HEAD");
+            if let Some(review) = review {
+                // Another baseline for an open live review (ATM-1123)
+                if ctx.dry_run {
+                    say!(project, "[dry-run] would compare {review} with {rev}");
+                    return Ok(0);
+                }
+                let header = reviews::set_baseline(project, &reference(&review), rev)?;
+                if ctx.json {
+                    print_json(&header);
+                } else {
+                    let commit = header.baseline.as_ref().map_or("", |b| &b.as_str()[..7]);
+                    say!(
+                        project,
+                        "{}: the working copy against {commit}",
+                        header.reference
+                    );
+                }
+                return Ok(0);
+            }
+            let title = title.unwrap_or_else(|| "Live review".into());
+            // The working copy against its baseline, with no round and no task (ADR-018 §4.7, ATM-1123)
+            let baseline = reviews::rounds::baseline(&reviews::vcs(project)?, rev)?;
             if ctx.dry_run {
                 say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);
             }
             let author = project.review_actor();
-            let live = NewReview {
+            let live = NewLiveReview {
                 title,
-                summary: String::new(),
-                tasks: reviews::task_handles(&tasks)?,
-                // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
+                // A person opening it reviews an agent's work: atm-lib names the author
                 author: Some(author),
                 reviewers: reviewers.into_iter().map(Actor::from).collect(),
-                status: Status::Live,
-                first,
+                baseline,
             };
             // Refused only by a review store that can't be written (atm-lib's tests)
-            let header = reviews::create(project, live);
+            let header = reviews::create_live(project, live);
             let header = header?;
             if ctx.json {
                 print_json(&header);
@@ -176,6 +201,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
         OpenCommand::Round {
             review,
             change,
+            note_file,
             summary_file,
             agent,
         } => {
@@ -183,25 +209,21 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             let last = found.rounds.last();
-            // As the round recorded them: one that names no path in the project is not kept
-            let files: Vec<atm_common::ProjectPath> = last
-                .map(|r| {
-                    r.files
-                        .iter()
-                        .filter_map(|f| atm_common::ProjectPath::parse(&f.path).ok())
-                        .collect()
-                })
-                .unwrap_or_default();
-            // The new summary read before anything is written
+            // The note and the new summary read before anything is written
             let summary = summary_file
                 .map(|file| crate::option_file::read_option_file(cwd, "summary-file", &file))
                 .transpose()?;
-            let round = new_round(project, change, cwd, last, &files)?;
+            let note = note_file
+                .map(|file| crate::option_file::read_option_file(cwd, "note-file", &file))
+                .transpose()?;
+            let (mut round, base) = new_round(project, &change, cwd, last)?;
+            round.note = note.as_deref().and_then(note_text);
             if ctx.dry_run {
-                let with = if summary.is_some() {
-                    ", with a new summary"
-                } else {
-                    ""
+                let with = match (round.note.is_some(), summary.is_some()) {
+                    (true, true) => ", with its note and a new summary",
+                    (true, false) => ", with its note",
+                    (false, true) => ", with a new summary",
+                    (false, false) => "",
                 };
                 say!(
                     project,
@@ -210,7 +232,13 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 );
                 return Ok(0);
             }
-            let added = reviews::add_round(project, &found.header.reference, round)?;
+            let reference = &found.header.reference;
+            let added = match base {
+                Some(base) => {
+                    reviews::add_range_round(project, reference, RangeRound { round, base })?
+                }
+                None => reviews::add_round(project, reference, round)?,
+            };
             let number = added.number;
             if let Some(summary) = summary {
                 reviews::edit_summary(project, &found.header.reference, summary.trim_end())?;
@@ -262,6 +290,12 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
         }
     }
     Ok(0)
+}
+
+/// A round's note as given in a file: without its trailing blank lines; none when it says nothing.
+fn note_text(text: &str) -> Option<String> {
+    let note = text.trim_end();
+    (!note.trim().is_empty()).then(|| note.to_string())
 }
 
 #[cfg(test)]

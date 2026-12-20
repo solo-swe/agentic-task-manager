@@ -1,48 +1,32 @@
-import { browserFetch, inApp } from './api/http';
-import { listRemoteProjects, onWriteLost, remoteHome, setRemoteHomes, type RemoteListing } from './api/remote';
-import { keepProjects, keptProjects } from './kept-projects';
+import { inApp } from './api/http';
+import { onWriteLost, remoteHome } from './api/remote';
+import { keptProjects } from './kept-projects';
 import { linkDown } from './machine-link';
 import { machineLinks } from './machines/links.svelte';
-import {
-  absentMachines,
-  onMachine,
-  presentProjects,
-  remoteEntries,
-  remoteSources,
-  returnedMachines,
-  sourceKey,
-  type AbsentMachine,
-  type RemoteEntry,
-} from './remote-projects';
-import {
-  checkAppUpdate,
-  installAppUpdate,
-  RESTART_WAIT_MS,
-  restartApp,
-  UPDATE_CHECK_MS,
-  type AppUpdate,
-  type ReleaseStatus,
-} from './api/updates';
-import { apiWorkspace, DEFAULT_WORKSPACE, setApiWorkspace } from './api/workspace';
-import { loadClaims, type ClaimMap } from './claims';
+import { absentMachines, onMachine, presentProjects } from './remote-projects';
+import { UpdateOffer } from './update-offer.svelte';
+import { DEFAULT_WORKSPACE } from './api/workspace';
+import type { ClaimMap } from './claims';
 import {
   DEFAULT_PROJECT_NAME,
-  loadArchive,
-  loadProjects,
-  loadTasks,
-  loadWorkspaces,
-  newBuildReady,
-  serverBuild,
   type LoadedTasks,
   type ProjectEntry,
   type RemoteProject,
-  type Validators,
   type WorkspaceEntry,
 } from './load';
 import { compareVersions } from './changelog';
 import { getPref, setPref, storageAvailable } from './prefs';
-import { dashboardBuild, dashboardVersion } from './release-notes';
-import { knownProjectName, knownTabLayout, type ProjectNameShown, type TabLayout } from './sidebar-look';
+import { dashboardVersion } from './release-notes';
+import {
+  knownProjectName,
+  knownTabLayout,
+  knownTabLayouts,
+  knownTabSize,
+  type ProjectNameShown,
+  type TabLayouts,
+  type TabSection,
+  type TabSize,
+} from './sidebar-look';
 import { knownChoice, type NeedsYouChoice } from './needs-you-choice';
 import {
   DEFAULT_DOC_STYLE,
@@ -70,11 +54,8 @@ import {
   filtersFrom,
   filterTasks,
   searchTasks,
-  sprintSelection as appliedSprintSelection,
-  toggleFilter,
   type FilterGroup,
   type Filters,
-  type ListSort,
 } from './filters';
 import type { DialogId } from './dialogs';
 import { openPage } from './page-tabs';
@@ -89,8 +70,9 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
-import { availableView, shownOr } from './customization';
+import { availableView, firstProjectTab, shownOr, shownProjectTabs } from './customization';
 import { customization } from './customization.svelte';
+import { onOwnTab, rememberTab } from './project-tabs';
 import {
   isOverviewTab,
   overviewTabOf,
@@ -119,47 +101,25 @@ import {
   type SettingsSection,
 } from './address';
 import type { BoardScope } from './allboard';
-import type { BurndownRange } from './burndown';
 import type { ActivityRange } from './insights';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
 import type { ForeignTask, Stats } from '$generated/types';
-import { loadStats } from './stats';
 import { findTask, refView, taskLabel, type OtherProject, type RefView } from './keys';
-import { latest, type Ticket } from './latest';
 import type { ListGroupBy } from './list-groups';
-import { loadProjectSources, type ProjectSource } from './overview-data';
+import type { ProjectSource } from './overview-data';
 import { scopeOf } from './scope';
 import { statusListAddress } from './sprint-param';
 import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
 import type { Release } from './releases';
 import { NO_SPRINTS, type SprintModel } from './sprints';
-import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
-import { loadWorktrees, mergeWorktrees, type Worktree, type WorktreesResult } from './worktrees';
-import {
-  defaultView,
-  forgetSavedViews,
-  projectKey,
-  readView,
-  sanitizeView,
-  writeView,
-  type SavedView,
-} from './view-store';
+import { DEFAULT_VOCABULARY, statusLabel, taskKind, type StatusKind, type Vocabulary } from './vocab';
+import { mergeWorktrees, type Worktree } from './worktrees';
+import { projectKey, readView, sanitizeView } from './view-store';
+import { ProjectCache } from './project-cache.svelte';
+import { ViewSettings } from './view-settings.svelte';
+import { PageLoader } from './page-loader.svelte';
 
-/** A project as last loaded, kept to show it again at once (T-525) */
-interface KeptProject {
-  loaded: LoadedTasks;
-  validators: Validators | undefined;
-  claims: ClaimMap;
-  worktrees: Worktree[];
-  worktreesValidators: Validators | undefined;
-}
-/** How many projects are kept */
-const KEPT_PROJECTS = 8;
-
-const RELOAD_SPIN_MS = 400;
-/** How long the list waits for a machine's projects (ATM-1039): one slower, or away, shows its last answer */
-const REMOTE_LIST_MS = 3000;
 /** A filter group with nothing selected ("All"), for the groups the Progress tab doesn't apply */
 const NO_VALUES = emptyFilters().status;
 
@@ -171,11 +131,11 @@ function savedOverviewTab(): OverviewTab {
 }
 
 /** The tab a project's `address` shows: the one it names (a link, even to a tab the user's view hides: it visits it,
- * docs/ui-simplification-design.md §2.3), else `current` if the project's view shows it, else the first it shows */
-function tabOf(address: string, current: ViewId | null): ViewId {
-  if (namesView(address)) return viewOf(address);
-  const c = customization.value;
-  return shownOr(availableView(c, 'project', c.project_view), current);
+ * docs/ui-simplification-design.md §2.3), else the first its view shows. Never the tab shown before, another
+ * project's (ATM-1122: a project reached with no tab named took the last one's, so the order they were clicked in
+ * decided it); a project's own last tab is in its address (its row's, its tab's) */
+export function tabOf(address: string): ViewId {
+  return namesView(address) ? viewOf(address) : firstProjectTab(customization.value);
 }
 
 /** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
@@ -208,27 +168,8 @@ export class DashboardState {
   route = $state.raw<Route>({ page: 'project', id: '' });
   /** The project whose files are loaded, by id; null until one is shown */
   projectId = $state<string | null>(null);
-  /** The server holds a newer dashboard than this page (after a plugin update): a bar offers to reload */
-  newVersionReady = $state(false);
-  /** The atm version of that dashboard, when the server says it (ATM-891: "atm 0.48.0 is ready") */
-  newVersion = $state<string | null>(null);
-  /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
-  appUpdate = $state.raw<AppUpdate | null>(null);
-  /** What Check for Updates found, when it offers nothing (ATM-908): up to date, a build that doesn't update itself,
-   * or why the check failed; until it is closed or an update is offered */
-  updateAnswer = $state.raw<Exclude<ReleaseStatus, { status: 'available' }> | null>(null);
-  /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
-   * Restart Now (the app didn't restart by itself); null before the click and after a failure */
-  updateStep = $state<'downloading' | 'installing' | 'restarting' | 'installed' | null>(null);
-  /** The download's bytes so far, and the archive's size when the app knows it */
-  updateDownload = $state.raw<{ downloaded: number; total: number | null } | null>(null);
-  /** The install has started and not failed: the bar's buttons wait */
-  get installingUpdate() {
-    return this.updateStep !== null && this.updateStep !== 'installed';
-  }
-  /** Why the last install failed, shown on the bar */
-  updateError = $state<string | null>(null);
-  #updateCheckedAt = 0;
+  /** What the page offers to update: a newer dashboard on the server, a newer app (ATM-745) */
+  readonly updates = new UpdateOffer(() => this.live);
   /** The overview shows only active projects (open work, or activity lately); remembered per browser */
   overviewActiveOnly = $state(getPref('overviewActiveOnly', true));
   /** The overview's tab, project cards or the board (T-259): /board in a link, else the last one chosen */
@@ -276,9 +217,6 @@ export class DashboardState {
   loadedAt = $state(Date.now());
   /** True once tasks.json has loaded successfully at least once. */
   loaded = $state(false);
-  /** Message from a failed initial load; shown instead of the task grid. */
-  loadError = $state<string | null>(null);
-  reloading = $state(false);
 
   /** tasks.json's size (characters), for the archive notice */
   tasksBytes = $state(0);
@@ -312,7 +250,10 @@ export class DashboardState {
    * project color at their left edge, how they name a project, and its tabs titled with their project or grouped */
   sidebarStripe = $state(getPref('sidebarStripe', true));
   sidebarProjectName = $state<ProjectNameShown>(knownProjectName(getPref('sidebarProjectName', 'both')));
-  sidebarTabLayout = $state<TabLayout>(knownTabLayout(getPref('sidebarTabLayout', 'titled')));
+  /** Pinned's and Open's layouts, each its own (ATM-1151); until set, the one layout both had before */
+  sidebarTabLayouts = $state<TabLayouts>(
+    knownTabLayouts(getPref('sidebarTabLayouts', {}), getPref('sidebarTabLayout', 'titled')),
+  );
 
   setSidebarStripe(on: boolean) {
     this.sidebarStripe = on;
@@ -324,9 +265,31 @@ export class DashboardState {
     setPref('sidebarProjectName', this.sidebarProjectName);
   }
 
-  setSidebarTabLayout(value: string) {
-    this.sidebarTabLayout = knownTabLayout(value);
-    setPref('sidebarTabLayout', this.sidebarTabLayout);
+  setSidebarTabLayout(section: TabSection, value: string) {
+    this.sidebarTabLayouts = { ...this.sidebarTabLayouts, [section]: knownTabLayout(value) };
+    setPref('sidebarTabLayouts', this.sidebarTabLayouts);
+  }
+
+  /** The sidebar's tabs one line each, or cards with the title and status of what they show (ATM-1110) */
+  sidebarTabSize = $state<TabSize>(knownTabSize(getPref('sidebarTabSize', 'minimal')));
+
+  setSidebarTabSize(value: string) {
+    this.sidebarTabSize = knownTabSize(value);
+    setPref('sidebarTabSize', this.sidebarTabSize);
+  }
+
+  /** Task `ref` of project `id` as a card tab shows it (ATM-1110): its name, its status's kind (atm's) and label, from the
+   * project shown or one kept from before (T-525); null for a project not loaded, or a task it doesn't have */
+  cardTask(id: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null {
+    let task: Task | undefined;
+    let vocab: Vocabulary;
+    if (id === this.projectId && this.loaded) [task, vocab] = [this.findTask(ref), this.vocab];
+    else {
+      const kept = this.kept.get(this.keptKey(id))?.loaded;
+      if (!kept) return null;
+      [task, vocab] = [findTask(ref, [kept.taskMap], kept.meta), kept.vocab];
+    }
+    return task ? { name: task.name, kind: taskKind(task), label: statusLabel(vocab, task.status) } : null;
   }
 
   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */
@@ -432,24 +395,22 @@ export class DashboardState {
    * ATM-762): the router's, kept here so a component needn't read the router itself */
   address = $state(typeof location === 'undefined' ? '/' : currentAddress());
 
-  filters = $state.raw<Filters>(emptyFilters());
-  /** Keyword search over ID, name, description and type; part of the saved view */
-  query = $state('');
-  /** Tasks matching the search, before the phase/type/status filters (the filter counts are based on these) */
+  /** The filters, the search and each page's settings, saved per project and window tab (ATM-1143) */
+  readonly view = new ViewSettings(
+    () => this.sprints,
+    () => this.tab,
+  );
   /** The tasks the lists, the board and the graph start from: tasks.json's, plus the archive's with Include archived */
   base = $derived(this.includeArchived ? this.history : this.tasks);
-  searched = $derived(searchTasks(this.base, this.query));
-  filtered = $derived(filterTasks(this.searched, this.filters, this.vocab, this.sprints));
-  /** The Sprint filter as it applies: "the active sprint" selects nothing while no sprint is active */
-  sprintSelection = $derived(appliedSprintSelection(this.filters.sprint, this.sprints));
+  /** Tasks matching the search, before the filters (the filter counts are based on these) */
+  searched = $derived(searchTasks(this.base, this.view.query));
+  filtered = $derived(filterTasks(this.searched, this.view.filters, this.vocab, this.sprints));
   /** What the Kanban, List and Graph show, by sprint (the scope bar) */
-  scope = $derived(scopeOf(this.sprints, this.sprintSelection));
-  /** Filters other than Sprint, or a search, narrow the board within its sprints (the scope bar says "filtered") */
-  narrowed = $derived(
-    this.query.trim() !== '' || FILTER_GROUPS.some((g) => g !== 'sprint' && this.filters[g].size > 0),
-  );
+  scope = $derived(scopeOf(this.sprints, this.view.sprintSelection));
   /** The tasks matching the search and the filters but Sprint, which scopes only the Kanban, List and Graph (T-323) */
-  unscoped = $derived(filterTasks(this.searched, { ...this.filters, sprint: NO_VALUES }, this.vocab, this.sprints));
+  unscoped = $derived(
+    filterTasks(this.searched, { ...this.view.filters, sprint: NO_VALUES }, this.vocab, this.sprints),
+  );
   /**
    * The Progress tab's tasks: the history (archived tasks too, once loaded) matching the search and filters, except
    * the status and stage filters. Progress *is* the split by status, so those would make it meaningless (T-239).
@@ -457,8 +418,8 @@ export class DashboardState {
    */
   historyFiltered = $derived(
     filterTasks(
-      searchTasks(this.history, this.query),
-      { ...this.filters, sprint: NO_VALUES, status: NO_VALUES, stage: NO_VALUES },
+      searchTasks(this.history, this.view.query),
+      { ...this.view.filters, sprint: NO_VALUES, status: NO_VALUES, stage: NO_VALUES },
       this.vocab,
       this.sprints,
     ),
@@ -471,47 +432,13 @@ export class DashboardState {
   peeking = $state(false);
 
   /** The selected view tab; mirrored in the address (/projects/<id>/kanban) */
-  tab = $state<ViewId>(tabOf(currentAddress(), null));
-  kanbanGroupBySprint = $state(false);
-  kanbanShowSkipped = $state(false);
-  /** The Kanban done column shows every card, not just the most recent */
-  kanbanShowAllDone = $state(false);
-  /** The List tab's order: as in the file, or by priority */
-  listSort = $state<ListSort>('file');
-  /** The List tab's groups, and whether its closed sprints are open (part of the saved view) */
-  listGroupBy = $state<ListGroupBy>('sprint');
-  listShowClosed = $state(false);
+  tab = $state<ViewId>(tabOf(currentAddress()));
   /** The List's groups as they apply: by sprint only where it shows more than one sprint */
   listGroups = $derived<ListGroupBy>(
-    this.listGroupBy === 'sprint' && this.scope.kind !== 'all' && this.scope.kind !== 'several'
+    this.view.listGroupBy === 'sprint' && this.scope.kind !== 'all' && this.scope.kind !== 'several'
       ? 'none'
-      : this.listGroupBy,
+      : this.view.listGroupBy,
   );
-  /** The sprint the Progress tab focuses on (its ID, BACKLOG, or ACTIVE: the active one); null for all of them */
-  progressSprint = $state<string | null>(defaultView().progressSprint);
-  /** The filter panel's Sprint group lists the closed sprints too (part of the saved view) */
-  filterClosedSprints = $state(false);
-  /** The Progress tab's burndown range (part of the saved view) */
-  progressRange = $state<BurndownRange>('sprint');
-  /** Tasks outside the search and filters: left out of the graph, or grayed out in it */
-  graphFiltered = $state<'hide' | 'dim'>('hide');
-  /** The graph grays out done tasks, whatever the filters (part of the saved view) */
-  graphDimDone = $state(false);
-  /** The graph keeps the matching tasks fitted; panning or zooming turns it off (part of the saved view) */
-  graphAutoFit = $state(true);
-  /** What auto-fit keeps fitted, set by the fit buttons (part of the saved view) */
-  graphFitTarget = $state<'all' | 'matches'>('matches');
-  /** The graph's zoom and position once the user moved it; null while it is the automatic view */
-  graphView = $state.raw<{ k: number; x: number; y: number } | null>(null);
-  /** The Agents tab's zoomed time range; null shows everything */
-  agentsWindow = $state.raw<ViewWindow | null>(null);
-  /** The Agents timeline runs up to now and moves with time */
-  agentsLive = $state(false);
-  /** The period the Activity panel shows */
-  activityRange = $state.raw<ActivityRange>({ preset: 'all' });
-  /** Where this project's view is saved; set once the first load says which project this is */
-  viewKey = $state<string | null>(null);
-
   whatsNewOpen = $state(false);
   /** The open About or Help dialog: app-wide, not in the address (ATM-697); an older address's flag opens it */
   dialog = $state<DialogId | null>(null);
@@ -565,230 +492,36 @@ export class DashboardState {
    * its own timer: machines/RemoteStatus.svelte) */
   polls = $derived(!this.live && this.autoRefresh);
 
-  // The last tasks.json's ETag / Last-Modified: polls ask whether it changed, and skip the work when it hasn't
-  #validators: Validators | undefined;
-  #projectsValidators: Validators | undefined;
   #pendingNeedsYou = false;
   /** ?sprint= in the address (syncSprintParam): not until the project's view is restored, then replaced once, then
    * pushed */
   #sprintParam: 'pending' | 'restored' | 'synced' = 'pending';
-  /** The old per-project views are removed on the first load (ATM-894) */
-  #savedViewsForgotten = false;
   /** The addresses the filters and search wrote (syncFilterParams) whose echo hasn't come yet: an echo arrives after
    * them, maybe after a newer change (a search typed since), so it isn't followed back into them */
   // Nothing drawn reads it: a plain set
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #filterEchoes = new Set<string>();
-  // The build the server last said it holds, and the one dismissed in this page (for when storage is unavailable)
-  #serverBuild: string | null = null;
-  #dismissedBuild = '';
-  #archiveValidators: Validators | undefined;
-  #archiveWanted = false;
-  /** What is shown, by workspace and project: a load's answer applies only while it is (ATM-675) */
-  #shownKey = () => (this.projectId === null ? '' : this.#keptKey(this.projectId));
-  /** The page's loads (fetchAndApply, a task opened on the Omniboard), the archive's and the overview's: only the
-   * latest one's answer is applied, and only while what it was for is shown (ATM-675, audit D1) */
-  #loads = latest(this.#shownKey);
-  #archiveLoads = latest(this.#shownKey);
-  #sourcesLoads = latest(() => this.workspace);
+  /** What the page asks the server, and when: the project list, the project's files, the archive (ATM-1143) */
+  readonly loader = new PageLoader(this);
   /** The task opened on the Omniboard whose details show once its project's data is in */
   #peekTask: string | null = null;
   // The main worktree's tasks as loaded, and the project's worktrees: `tasks` is the two merged
   #mainTasks: Task[] = [];
   #worktrees: Worktree[] = [];
-  #worktreesValidators: Validators | undefined;
   /** The tasks as last loaded (what `tasks` was made from) */
   #loaded: LoadedTasks | undefined;
   /** The projects shown lately, by workspace and ID, as last loaded (T-525): going back to one (an app tab, the
-   * picker, Back) shows it at once, and the load that follows finds it unchanged or brings what changed. Not
-   * reactive: nothing draws from it (keptNames is what the tabs show) */
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  #kept = new Map<string, KeptProject>();
-
-  /**
-   * A view needs history (D-5.2): load the archive now, and keep it current with the polls from then on. Failures
-   * are logged only; the views then show tasks.json alone.
-   */
-  wantArchive() {
-    if (this.#archiveWanted) return;
-    this.#archiveWanted = true;
-    void this.refreshArchive().catch((e) => console.error('Loading the archive failed:', e));
-  }
+   * picker, Back) shows it at once, and the load that follows finds it unchanged or brings what changed */
+  readonly kept = new ProjectCache();
 
   setIncludeArchived(on: boolean) {
     this.includeArchived = on;
-    if (on) this.wantArchive();
+    if (on) this.loader.wantArchive();
   }
 
-  private async refreshArchive() {
-    if (!this.projectId) return;
-    const key = this.#shownKey();
-    const ticket = this.#archiveLoads.ask();
-    try {
-      const result = await loadArchive(
-        this.projectId,
-        browserFetch,
-        this.archiveLoaded ? this.#archiveValidators : undefined,
-      );
-      // Another project shown by now, or a newer answer already in: this one changes nothing
-      if (!ticket.current(key)) return;
-      if (!result.unchanged) {
-        this.#archiveValidators = result.validators;
-        this.archive = result.tasks;
-      }
-      this.archiveLoaded = true;
-    } finally {
-      ticket.done();
-    }
-  }
-
-  async load() {
-    // The per-project views older atms kept in the browser's storage: given up, on trial (ATM-894)
-    if (!this.#savedViewsForgotten) {
-      this.#savedViewsForgotten = true;
-      forgetSavedViews();
-    }
-    try {
-      await this.fetchAndApply();
-      this.loadError = null;
-    } catch (e) {
-      this.loadError = (e as Error).message;
-    }
-  }
-
-  /** Re-fetch the project list and the project's files. Failures keep the current data (logged only). */
-  async reload() {
-    this.reloading = true;
-    try {
-      await this.fetchAndApply();
-      this.loadError = null;
-    } catch (e) {
-      console.error('Reload failed:', e);
-    }
-    setTimeout(() => (this.reloading = false), RELOAD_SPIN_MS);
-  }
-
-  /** The timer's reload: never piled on a load still out (ATM-675), so slow answers don't pile up; but not lost either
-   * (ATM-781): the tick is kept, and done once the loads are over, unless a load started after it brought the page up
-   * to date. At most one waits, whatever the ticks */
-  poll() {
-    if (this.#loads.busy) {
-      this.#pollMissed = true;
-      return;
-    }
-    void this.reload();
-  }
-  /** A tick came while a load was out, and no load has started since */
-  #pollMissed = false;
-
-  /** Re-fetch the project list and decide the page from the URL; returns the project to load, or null for a page
-   * without one (the overview, how to add a project, an unknown project); undefined when a newer load was asked for
-   * meanwhile (its answer is the page's). */
-  private async refreshProjects(ticket: Ticket): Promise<string | null | undefined> {
-    // Another workspace: its own projects, from its own routes; a project of the same ID there is another project
-    const workspace = workspaceOf(currentAddress());
-    if (workspace !== apiWorkspace()) {
-      setApiWorkspace(workspace);
-      this.#projectsValidators = undefined;
-      this.projects = [];
-      this.#local = [];
-      this.#remoteShown = '[]';
-      this.remote = [];
-      this.listedIn = null;
-      this.projectSources = [];
-      this.projectId = null;
-    }
-    this.workspace = workspace;
-    const result = await loadProjects(browserFetch, this.#projectsValidators);
-    if (!ticket.current()) return undefined;
-    if (!result.unchanged) {
-      this.#projectsValidators = result.validators;
-      this.#local = result.projects;
-      this.remote = result.remote;
-      this.listedIn = workspace;
-      if (inApp) keepProjects(workspace, result.listed, result.remoteListed, result.validators);
-    }
-    // In the app, its remote projects too, read through their machines (ATM-1039); the browser's server reaches none
-    const remote = inApp && this.remote.length ? await this.listRemote(this.remote) : [];
-    if (!ticket.current()) return undefined;
-    if (!remote.length) setRemoteHomes([]);
-    const shown = JSON.stringify(remote);
-    if (!result.unchanged || shown !== this.#remoteShown) {
-      this.#remoteShown = shown;
-      this.projects = [...this.#local, ...remote];
-    }
-    return this.showRoute();
-  }
-
-  /** The remote projects shown, as text: the list is replaced only when they change */
-  #remoteShown = '[]';
-
-  /** The workspace's own projects, as its list gives them, before its remote ones */
-  #local: ProjectEntry[] = [];
-  /** Each machine's workspace's last answer (its tag and projects), by source key: what its projects show while the
-   * machine can't be read (§5.2: kept in memory only) */
-  #remoteListed: Record<string, { tag: string | null; projects: unknown }> = {};
-
-  /** The workspace's remote projects as page projects, each machine's workspace read once (its last answer while it
-   * can't be read, or doesn't answer within REMOTE_LIST_MS); the transport told where each is */
-  private async listRemote(remote: readonly RemoteProject[]): Promise<RemoteEntry[]> {
-    const read = await Promise.all(
-      remoteSources(remote).map(async (source) => {
-        const key = sourceKey(source);
-        const known = this.#remoteListed[key];
-        const answer = await Promise.race([
-          listRemoteProjects(source.machine, source.workspace, known?.tag ?? undefined),
-          new Promise<RemoteListing>((resolve) =>
-            setTimeout(() => resolve({ ok: false, message: 'no answer' }), REMOTE_LIST_MS),
-          ),
-        ]);
-        if (answer.ok && !answer.unchanged) this.#remoteListed[key] = { tag: answer.tag, projects: answer.projects };
-        return remoteEntries(source, this.#remoteListed[key]?.projects ?? null);
-      }),
-    );
-    const entries = read.flat();
-    setRemoteHomes(entries.map((e) => [e.id, e.home] as const));
-    return entries;
-  }
-
-  /** The page decided from the projects the page knows, before the fresh list (ATM-776, ATM-777): those listed already
-   * (a switch to another project's tab, a reload), else at the app's first load those kept at its last start, its tag
-   * asked with the fresh list so an unchanged one costs atm nothing. The project to load at once, before the fresh
-   * list; null for a page without one; undefined when the page knows no projects of this workspace yet */
-  private showKnownProjects(): string | null | undefined {
-    const workspace = workspaceOf(currentAddress());
-    if (workspace !== apiWorkspace()) {
-      // Another workspace (a switch), in the app: its list as last kept, at once, rather than none until atm answers
-      // (an empty page, or the last workspace's page under the new address)
-      const kept = inApp && this.projectsLoaded ? keptProjects(workspace) : null;
-      if (!kept) return undefined;
-      setApiWorkspace(workspace);
-      this.workspace = workspace;
-      this.projects = kept.projects;
-      this.#local = kept.projects;
-      this.#remoteShown = '[]';
-      this.remote = kept.remote;
-      this.listedIn = workspace;
-      this.projectSources = [];
-      this.projectId = null;
-      this.#projectsValidators = kept.validators;
-      return this.showRoute();
-    }
-    if (this.projectsLoaded) return this.workspace === workspace ? this.showRoute() : undefined;
-    if (!inApp) return undefined;
-    const kept = keptProjects(workspace);
-    if (!kept) return undefined;
-    this.workspace = workspace;
-    this.projects = kept.projects;
-    this.#local = kept.projects;
-    this.remote = kept.remote;
-    this.listedIn = workspace;
-    this.#projectsValidators = kept.validators;
-    return this.showRoute();
-  }
-
-  /** The page the address names, with the projects listed now: the project to load, or null for a page without one */
-  private showRoute(): string | null {
+  /** The page the address names, with the projects listed now (the loader's): the project to load, or null for a page
+   * without one */
+  showRoute(): string | null {
     this.projectsLoaded = true;
     this.route = routeFor(this.projects, currentAddress());
     if (this.route.page !== 'project') {
@@ -804,40 +537,42 @@ export class DashboardState {
       this.switchProject(this.route.id);
       this.showKept(this.route.id);
     }
-    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, the tab shown
-    // if this project's view shows it too
-    this.tab = tabOf(currentAddress(), this.tab);
+    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, its first
+    this.#showTab(currentAddress());
     return this.route.id;
   }
 
+  /** The tab project `address` names, or its first (`tabOf`), shown; a tab it names becomes the project's own, opened
+   * the next time it is (ATM-1074) */
+  #showTab(address: string) {
+    this.tab = tabOf(address);
+    if (this.route.page === 'project' && this.route.id && namesView(address)) rememberTab(this.route.id, this.tab);
+  }
+
   /** The key a project is kept under: its workspace's and its own */
-  #keptKey(id: string): string {
+  keptKey(id: string): string {
     return `${this.workspace}/${id}`;
   }
 
   /** Show project `id` at once from what was kept of it, with its saved view, the page's view and task from the
    * address (T-525); the load that follows brings what changed. Whether it was kept. */
   private showKept(id: string): boolean {
-    const kept = this.#kept.get(this.#keptKey(id));
+    const kept = this.kept.get(this.keptKey(id));
     if (!kept) return false;
-    this.#validators = kept.validators;
-    this.#worktreesValidators = kept.worktreesValidators;
+    this.loader.resumeProject(kept);
     this.#worktrees = kept.worktrees;
     this.apply(kept.loaded, kept.claims);
     this.restoreView();
-    this.tab = tabOf(currentAddress(), this.tab);
+    this.#showTab(currentAddress());
     this.loaded = true;
     const task = taskOf(currentAddress());
     if (task) this.openAddressed(task);
     return true;
   }
 
-  /** The kept projects' own names (their tasks.json's), by key: the app's tabs name a project as its page does */
-  keptNames = $state.raw<Record<string, string>>({});
-
   /** Project `id`'s name: its own, once loaded (its page's title), else as the workspace lists it; none when unknown */
   nameOf(id: string): string | undefined {
-    return this.keptNames[this.#keptKey(id)] ?? this.projects.find((p) => p.id === id)?.name;
+    return this.kept.names[this.keptKey(id)] ?? this.projects.find((p) => p.id === id)?.name;
   }
 
   /** Project `id`'s own name as its page shows it: a remote one's with its machine's (`ATM @ build-box`, ATM-1039) */
@@ -849,28 +584,19 @@ export class DashboardState {
   /** Keep project `id` as loaded now, the latest of the few kept */
   #keep(id: string) {
     if (!this.#loaded) return;
-    const key = this.#keptKey(id);
-    const name = this.#named(id, this.#loaded.projectName);
-    if (this.keptNames[key] !== name) this.keptNames = { ...this.keptNames, [key]: name };
-    this.#kept.delete(key);
-    this.#kept.set(key, {
+    this.kept.keep(this.keptKey(id), this.#named(id, this.#loaded.projectName), {
+      ...this.loader.projectValidators(),
       loaded: this.#loaded,
-      validators: this.#validators,
       claims: this.claims,
       worktrees: this.#worktrees,
-      worktreesValidators: this.#worktreesValidators,
     });
-    if (this.#kept.size > KEPT_PROJECTS) this.#kept.delete(this.#kept.keys().next().value!);
   }
 
   /** Forget the shown project's data and view state, so the next load brings in `id`'s files and saved view. */
   private switchProject(id: string) {
     this.projectId = id;
     this.loaded = false;
-    this.loadError = null;
-    this.#validators = undefined;
-    this.#archiveValidators = undefined;
-    this.#archiveWanted = false;
+    this.loader.forgetProject();
     this.archive = [];
     this.archiveLoaded = false;
     this.includeArchived = false;
@@ -884,7 +610,6 @@ export class DashboardState {
     this.branches = new Map();
     this.#mainTasks = [];
     this.#worktrees = [];
-    this.#worktreesValidators = undefined;
     this.meta = undefined;
     this.#loaded = undefined;
     this.vocab = DEFAULT_VOCABULARY;
@@ -894,7 +619,7 @@ export class DashboardState {
     this.projectName = DEFAULT_PROJECT_NAME;
     this.detailOpen = false;
     this.detailId = null;
-    this.viewKey = null;
+    this.view.key = null;
     this.#sprintParam = 'pending';
   }
 
@@ -918,8 +643,10 @@ export class DashboardState {
   /** Where project `id` (the overview for null) is, from here: what openProject goes to, and the app opens in a new
    * tab (T-515) */
   projectAddress(id: string | null): string {
-    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults
-    return withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
+    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults.
+    // Nor is its tab: it opens on the one it was last on, or its first (ATM-1074)
+    const address = withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
+    return id === null ? address : onOwnTab(address, id, shownProjectTabs(customization.value));
   }
 
   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
@@ -951,17 +678,17 @@ export class DashboardState {
         route.page === 'project' &&
         route.id !== this.projectId &&
         workspaceOf(address) === this.workspace &&
-        this.#kept.has(this.#keptKey(route.id))
+        this.kept.has(this.keptKey(route.id))
       ) {
         this.route = route;
         this.switchProject(route.id);
         this.showKept(route.id);
       }
-      void this.reload();
+      void this.loader.reload();
       return;
     }
     if (route.page !== 'project' || !this.loaded) return;
-    this.tab = tabOf(address, null);
+    this.#showTab(address);
     // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
     // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
     if (!this.peeking) {
@@ -978,101 +705,6 @@ export class DashboardState {
     // A step of its own (Back, a link, another tab): what was waiting for an echo is past
     this.#filterEchoes.clear();
     this.followFilterParams(address);
-  }
-
-  /** Whether the server now holds a newer dashboard than this page (the plugin was updated): offer a reload, unless
-   * the user dismissed this build already (in this tab, another, or before a reload). A failed check changes nothing. */
-  private async checkServerBuild() {
-    const server = await serverBuild();
-    if (server === null) return;
-    this.#serverBuild = server.build;
-    this.newVersion = server.version;
-    const dismissed = getPref('dismissedBuild', '') || this.#dismissedBuild;
-    this.newVersionReady = newBuildReady(dashboardBuild(), server.build, dismissed);
-  }
-
-  /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by
-   * the menu's Check for Updates, T-512). One put off ("Not now") isn't offered again on its own, a newer one is; asked
-   * for, it is (ATM-908). Asked for, the check always answers: the update, or `updateAnswer` (up to date, a build
-   * that doesn't update itself, or why it failed). A failed check on its own keeps what it offered, and says nothing */
-  async checkAppUpdate(now = Date.now(), force = false) {
-    if (!this.live || (!force && now - this.#updateCheckedAt < UPDATE_CHECK_MS)) return;
-    this.#updateCheckedAt = now;
-    const found = await checkAppUpdate();
-    if (found.status === 'available') {
-      const dismissed = force ? '' : getPref('dismissedAppUpdate', '');
-      this.appUpdate = found.update.version !== dismissed ? found.update : null;
-      if (this.appUpdate) this.updateAnswer = null;
-      return;
-    }
-    if (found.status !== 'unknown') this.appUpdate = null;
-    if (force) this.updateAnswer = found;
-  }
-
-  /** The answer to Check for Updates closed */
-  dismissUpdateAnswer() {
-    this.updateAnswer = null;
-  }
-
-  /** Install the offered update, on the user's click, showing how it goes: the app restarts into it, or the bar says
-   * why it couldn't */
-  async installAppUpdate() {
-    if (!this.appUpdate || this.installingUpdate) return;
-    this.updateStep = 'downloading';
-    this.updateDownload = null;
-    this.updateError = null;
-    const result = await installAppUpdate((p) => {
-      if (p.step === 'downloading') this.updateDownload = { downloaded: p.downloaded, total: p.total };
-      else this.updateStep = 'installing';
-    });
-    if ('error' in result) {
-      this.updateStep = null;
-      this.updateError = result.error;
-    } else if (!result.installed) {
-      this.updateStep = null;
-      this.appUpdate = null; // nothing was left to install
-    } else await this.restartApp();
-  }
-
-  /** Restart into the installed update (after the install, or Restart Now): the app quits and starts again; a page
-   * still here after RESTART_WAIT_MS offers Restart Now */
-  async restartApp(wait = RESTART_WAIT_MS) {
-    this.updateStep = 'restarting';
-    await restartApp();
-    setTimeout(() => {
-      if (this.updateStep === 'restarting') this.updateStep = 'installed';
-    }, wait);
-  }
-
-  /** "Not now" on the app's update: not offered again until a newer version */
-  dismissAppUpdate() {
-    if (this.appUpdate) setPref('dismissedAppUpdate', this.appUpdate.version);
-    this.appUpdate = null;
-    this.updateError = null;
-  }
-
-  /** "Not now": the bar stays away for this build, also after a reload; only another build brings it back */
-  dismissNewVersion() {
-    if (this.#serverBuild) {
-      this.#dismissedBuild = this.#serverBuild;
-      setPref('dismissedBuild', this.#serverBuild);
-    }
-    this.newVersionReady = false;
-  }
-
-  /** The workspaces read again, after the Workspaces screen changed them (ATM-844) */
-  reloadWorkspaces(): Promise<void> {
-    return this.refreshWorkspaces();
-  }
-
-  /** The workspaces; on the first load, `/` (no workspace, no page named) opens the last opened one (ADR-003 §5) */
-  private async refreshWorkspaces() {
-    const { workspaces, recent } = await loadWorkspaces();
-    this.workspaces = workspaces;
-    if (this.projectsLoaded) return;
-    const params = addressParams(currentAddress());
-    const landing = !params.has('workspace') && !params.has('project') && !params.has('overview');
-    if (landing && recent !== DEFAULT_WORKSPACE) navigate(withWorkspace(currentAddress(), recent), { replace: true });
   }
 
   /** Show workspace `id`: in the app, in either layout, its own tabs as the window left them (ATM-842); in the webapp
@@ -1124,58 +756,8 @@ export class DashboardState {
     return withWorkspace(workspacesPage(at), this.workspace);
   }
 
-  private async fetchAndApply() {
-    const ticket = this.#loads.ask();
-    // A tick missed before this load started: this load asks for everything it would have
-    this.#pollMissed = false;
-    try {
-      await this.fetchAndApplyFor(ticket);
-    } finally {
-      ticket.done();
-      // The loads over, and a tick missed meanwhile: done now, once (ATM-781)
-      if (this.#pollMissed && !this.#loads.busy) {
-        this.#pollMissed = false;
-        void this.reload();
-      }
-    }
-  }
-
-  /** One load of the page, its answers applied only while it is the latest (ATM-675) */
-  private async fetchAndApplyFor(ticket: Ticket) {
-    // The first load waits, as `/` may go to another workspace; a poll doesn't
-    if (this.projectsLoaded) void this.refreshWorkspaces();
-    else await this.refreshWorkspaces();
-    if (!ticket.current()) return;
-    // From the projects the page knows (listed already, or kept at the app's last start: ATM-776, ATM-777), the page at
-    // once, and its project's data first, shown as soon as it is in; the fresh list after it, not before (waiting on it
-    // first, a switch to another project's tab showed the last project's board; asked together, they slowed each other
-    // down). A list out of date (a project gone) only means it wasn't shown early: the path below loads it, and says why
-    // it can't
-    const early = this.showKnownProjects();
-    const shownEarly = early ? await this.loadProjectData(early, ticket).catch(() => false) : false;
-    if (shownEarly) this.showProjectData();
-    if (!ticket.current()) return;
-    const project = await this.refreshProjects(ticket);
-    // A newer load was asked for meanwhile: its answers are the page's
-    if (project === undefined) return;
-    void this.checkServerBuild(); // the server answered: ask which dashboard it holds now
-    void this.checkAppUpdate(); // in the app: on start, then now and then
-    if (project === null) {
-      if (this.route.page === 'overview') await this.refreshProjectSources();
-      // A task open on the Omniboard (T-411): its project's data kept current under the board
-      if (this.peeking && this.projectId && (await this.loadProjectData(this.projectId, ticket))) this.showPeeked();
-      if (ticket.current()) this.loadedAt = Date.now();
-      return;
-    }
-    // The kept list's project, when the fresh list names the same page: shown already
-    if (shownEarly && project === early) return;
-    // Another project by now, or a newer load: that load shows it
-    if (!(await this.loadProjectData(project, ticket))) return;
-    this.showProjectData();
-  }
-
-  /** The project's data is in: its page shown, with its saved view the first time */
-  private showProjectData() {
+  /** The project's data is in (the loader's): its page shown, with its saved view the first time */
+  showProjectData() {
     const first = !this.loaded;
     if (first) this.restoreView();
     if (this.#pendingNeedsYou) {
@@ -1183,7 +765,7 @@ export class DashboardState {
       this.#pendingNeedsYou = false;
       const status = this.vocab.statuses.filter((s) => s.kind === 'review' || s.kind === 'blocked').map((s) => s.id);
       const none = Object.fromEntries(FILTER_GROUPS.map((g) => [g, []])) as unknown as Record<FilterGroup, string[]>;
-      this.filters = filtersFrom({ ...none, status });
+      this.view.filters = filtersFrom({ ...none, status });
     }
     this.loaded = true;
     // A task's address (?task=, a link, or an overview card's "needs you" list): its details
@@ -1198,17 +780,11 @@ export class DashboardState {
     if (projectId !== this.projectId) this.switchProject(projectId);
     this.peeking = true;
     this.#peekTask = taskId;
-    const ticket = this.#loads.ask();
-    try {
-      // Not applied: another card was opened meanwhile, another page, or a newer load came (which shows the task)
-      if (await this.loadProjectData(projectId, ticket)) this.showPeeked();
-    } finally {
-      ticket.done();
-    }
+    await this.loader.peek(projectId);
   }
 
-  /** The details of the task opened on the Omniboard, once its project's data is in */
-  private showPeeked() {
+  /** The details of the task opened on the Omniboard, once its project's data is in (the loader's) */
+  showPeeked() {
     const taskId = this.#peekTask;
     this.#peekTask = null;
     if (!taskId || !this.peeking || !this.projectId) return;
@@ -1221,52 +797,18 @@ export class DashboardState {
     this.openProject(this.projectId, { task: taskId });
   }
 
-  /** The project's tasks, claims and worktrees, applied to the state (the project's page, or a task opened on the
-   * Omniboard); whether they were: not when another project (or the same ID in another workspace) is shown by the
-   * time they come, or a newer load was asked for (ATM-675) */
-  private async loadProjectData(project: string, ticket: Ticket): Promise<boolean> {
-    const key = this.#keptKey(project);
-    const loads = Promise.all([
-      // The validators are this project's (switchProject forgets another's), from its page or the Omniboard
-      loadTasks(project, browserFetch, this.#validators),
-      loadClaims(project),
-      // Worktrees are extra: a failure leaves the board on the main worktree's tasks (logged only)
-      loadWorktrees(project, browserFetch, this.#worktreesValidators).catch((e): WorktreesResult => {
-        console.error('Loading the worktrees failed:', e);
-        return { unchanged: true };
-      }),
-      this.#archiveWanted
-        ? this.refreshArchive().catch((e) => console.error('Reloading the archive failed:', e))
-        : undefined,
-    ]);
-    // The whole project's figures (ATM-722), on every load: they run to now. Asked for with the rest, but the tasks
-    // never wait for them (the figures take atm longer to work out): they come in when they come, if the page still
-    // shows the project. A failure leaves the last ones
-    void loadStats(project).then(
-      (stats) => {
-        if (ticket.current(key)) this.stats = stats;
-      },
-      (e) => console.error('Loading the stats failed:', e),
-    );
-    const [result, claims, trees] = await loads;
-    // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's, the
-    // worktrees neither
-    if (!ticket.current(key)) return false;
-    if (!trees.unchanged) {
-      this.#worktreesValidators = trees.validators;
-      this.#worktrees = trees.worktrees;
-    }
-    if (result.unchanged) {
+  /** Project `project`'s answer is in (the loader's, for the project shown): its tasks when they changed, its claims,
+   * and its worktrees when they changed; then it is kept as shown (T-525) */
+  showLoaded(project: string, answer: { loaded: LoadedTasks | null; claims: ClaimMap; worktrees: Worktree[] | null }) {
+    if (answer.worktrees) this.#worktrees = answer.worktrees;
+    if (answer.loaded) this.apply(answer.loaded, answer.claims);
+    else {
       // tasks.json is as it was: keep the tasks (no re-parse, no re-render); claims and the clock still move
-      this.claims = claims;
-      if (!trees.unchanged) this.mergeWorktrees();
+      this.claims = answer.claims;
+      if (answer.worktrees) this.mergeWorktrees();
       this.loadedAt = Date.now();
-    } else {
-      this.#validators = result.validators;
-      this.apply(result.loaded, claims);
     }
     this.#keep(project);
-    return true;
   }
 
   /** Select an overview tab: remembered per browser, and in the URL so Back returns to the other */
@@ -1280,31 +822,6 @@ export class DashboardState {
       navigate(formatAddress(params));
     }
     this.overviewTab = tab;
-  }
-
-  /** The machines left out of the views across projects changed from `before` (ATM-1041): one connected again has
-   * its workspace's projects read again (their summaries are its list's) and their tasks asked for, on the overview,
-   * as a load while it was out left them out. Never piled on a load still out: done once it is over, as a poll is */
-  async machinesChanged(before: readonly AbsentMachine[]) {
-    if (this.route.page !== 'overview' || !returnedMachines(before, this.absent).length) return;
-    if (this.#loads.busy) this.#pollMissed = true;
-    else await this.reload();
-  }
-
-  /** Every listed project's tasks and claims, for the overview's views across projects; a failure keeps what was
-   * there. A machine that isn't connected isn't asked: its projects are left out of those views (ATM-1041) */
-  private async refreshProjectSources() {
-    const key = this.workspace;
-    const ticket = this.#sourcesLoads.ask();
-    try {
-      const sources = await loadProjectSources(this.present, this.projectSources);
-      // Another workspace by now, or a newer answer already in (ATM-675)
-      if (!ticket.current(key)) return;
-      this.projectSources = sources;
-      this.projectSourcesLoaded = true;
-    } finally {
-      ticket.done();
-    }
   }
 
   setBoardGroupByProject(on: boolean) {
@@ -1393,25 +910,6 @@ export class DashboardState {
     setPref('autoRefreshSeconds', seconds);
   }
 
-  toggleFilter(group: FilterGroup, value: string) {
-    // A Sprint pick replaces "the active sprint" kept while none is active: it isn't shown, so it isn't kept either
-    const filters = group === 'sprint' ? { ...this.filters, sprint: this.sprintSelection } : this.filters;
-    this.filters = toggleFilter(filters, group, value);
-  }
-
-  /** No filters and no search */
-  clearFilters() {
-    this.filters = emptyFilters();
-    this.query = '';
-  }
-
-  /** The scope bar's choice: exactly these sprints (ACTIVE, a sprint's ID, BACKLOG), or none for all tasks */
-  setSprintScope(values: string[]) {
-    // A fresh set replaces the old one (filters is $state.raw): nothing mutates it
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    this.filters = { ...this.filters, sprint: new Set(values) };
-  }
-
   /** The List of the project's tasks in `status`, in every sprint, as the Overview counts them (its status counts'
    * links, ATM-756): the other filters and the search cleared, in place */
   showStatus(status: string) {
@@ -1422,12 +920,6 @@ export class DashboardState {
   /** `address` on the tasks in `statuses`, every sprint, nothing else (the Overview's and the Progress popup's links) */
   statusesAddress(address: string, statuses: readonly string[]): string {
     return statusesAddress(address, statuses, this.sprints.sprints.length > 0);
-  }
-
-  /** The other filters and the search cleared, the sprints kept (the scope bar's "filtered ✕") */
-  clearNarrowing() {
-    this.filters = { ...emptyFilters(), sprint: this.filters.sprint };
-    this.query = '';
   }
 
   /** The address of task `task`'s details over this page (ATM-698): a card's and a row's link, for Copy Link and a new
@@ -1571,40 +1063,7 @@ export class DashboardState {
   selectTab(tab: ViewId) {
     if (tab !== this.tab) navigate(withView(currentAddress(), tab));
     this.tab = tab;
-  }
-
-  /** The current view, as saved per project. */
-  currentView(): SavedView {
-    return {
-      filters: Object.fromEntries(FILTER_GROUPS.map((g) => [g, [...this.filters[g]]])) as SavedView['filters'],
-      version: defaultView().version,
-      query: this.query,
-      tab: this.tab,
-      kanban: {
-        groupBySprint: this.kanbanGroupBySprint,
-        showSkipped: this.kanbanShowSkipped,
-        showAllDone: this.kanbanShowAllDone,
-      },
-      listSort: this.listSort,
-      listGroupBy: this.listGroupBy,
-      listShowClosed: this.listShowClosed,
-      progressSprint: this.progressSprint,
-      filterClosedSprints: this.filterClosedSprints,
-      progressRange: this.progressRange,
-      graphFiltered: this.graphFiltered,
-      graphDimDone: this.graphDimDone,
-      graphAutoFit: this.graphAutoFit,
-      graphFitTarget: this.graphFitTarget,
-      graph: this.graphView,
-      agents: this.agentsWindow,
-      agentsLive: this.agentsLive,
-      activity: this.activityRange,
-    };
-  }
-
-  saveView() {
-    const view = this.currentView(); // read first, so an $effect calling this tracks every field
-    if (this.viewKey) writeView(this.viewKey, view);
+    if (this.route.page === 'project' && this.route.id) rememberTab(this.route.id, tab);
   }
 
   /** This tab's view of the project shown (ATM-894): its filters, search, sorts and each page's settings, kept for the
@@ -1612,8 +1071,8 @@ export class DashboardState {
    * Overview (ATM-751), not the one seen last. Then the filters and search the address names win (a link, Back) */
   private restoreView() {
     // The server's project id is meta.id (or stands in for it)
-    this.viewKey = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
-    this.applyView(sanitizeView(readView(this.viewKey), this.tasks, this.vocab, this.sprints), false);
+    this.view.key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
+    this.view.apply(sanitizeView(readView(this.view.key), this.tasks, this.vocab, this.sprints));
     this.followFilterParams(currentAddress());
     this.#sprintParam = 'restored';
   }
@@ -1621,9 +1080,9 @@ export class DashboardState {
   /** Another tab of the project shown (ATM-894): its own view, kept apart from this one's */
   private followTab() {
     const key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
-    if (!this.viewKey || key === this.viewKey) return;
-    this.viewKey = key;
-    this.applyView(sanitizeView(readView(key), this.tasks, this.vocab, this.sprints), false);
+    if (!this.view.key || key === this.view.key) return;
+    this.view.key = key;
+    this.view.apply(sanitizeView(readView(key), this.tasks, this.vocab, this.sprints));
   }
 
   /** The filters and search `address` names, when it names them (a link, Back, a tab's own address): the state's.
@@ -1636,16 +1095,16 @@ export class DashboardState {
     const offered = filterOptions(this.tasks, this.vocab, this.sprints, this.components);
     const filters = Object.fromEntries(
       FILTER_GROUPS.map((g) => {
-        if (g === 'sprint') return [g, this.sprints.sprints.length ? linked.filters.sprint : this.filters.sprint];
+        if (g === 'sprint') return [g, this.sprints.sprints.length ? linked.filters.sprint : this.view.filters.sprint];
         const values = offered[g].map((o) => o.value);
         // A fresh set, never changed
         // eslint-disable-next-line svelte/prefer-svelte-reactivity
         return [g, new Set([...linked.filters[g]].filter((v) => values.includes(v)))];
       }),
     ) as unknown as Filters;
-    if (sameFilters({ filters, query: linked.query }, { filters: this.filters, query: this.query })) return;
-    this.filters = filters;
-    this.query = linked.query;
+    if (sameFilters({ filters, query: linked.query }, { filters: this.view.filters, query: this.view.query })) return;
+    this.view.filters = filters;
+    this.view.query = linked.query;
   }
 
   /**
@@ -1654,7 +1113,7 @@ export class DashboardState {
    * search's (a step a key would be too many) changes the entry; the first write after a view is restored too.
    */
   syncFilterParams() {
-    const current = { filters: this.filters, query: this.query };
+    const current = { filters: this.view.filters, query: this.view.query };
     if (this.#sprintParam === 'pending' || this.route.page !== 'project') return;
     // Only on the views they filter (ATM-784): a review's page, the Inbox and the Documents never gain them, nor a
     // task's page (ATM-805), whose tab reads as the default view
@@ -1672,32 +1131,6 @@ export class DashboardState {
     this.#filterEchoes.add(address);
     navigate(address, { replace: this.#sprintParam === 'restored' || searchOnly });
     this.#sprintParam = 'synced';
-  }
-
-  private applyView(view: SavedView, includeTab: boolean) {
-    this.filters = filtersFrom(view.filters);
-    this.query = view.query;
-    this.kanbanGroupBySprint = view.kanban.groupBySprint;
-    this.kanbanShowSkipped = view.kanban.showSkipped;
-    this.kanbanShowAllDone = view.kanban.showAllDone;
-    this.listSort = view.listSort;
-    this.listGroupBy = view.listGroupBy;
-    this.listShowClosed = view.listShowClosed;
-    this.progressSprint = view.progressSprint;
-    this.filterClosedSprints = view.filterClosedSprints;
-    this.progressRange = view.progressRange;
-    this.graphFiltered = view.graphFiltered;
-    this.graphDimDone = view.graphDimDone;
-    this.graphAutoFit = view.graphAutoFit;
-    this.graphFitTarget = view.graphFitTarget;
-    this.graphView = view.graph;
-    this.agentsWindow = view.agents;
-    this.agentsLive = view.agentsLive;
-    this.activityRange = view.activity;
-    if (includeTab && view.tab !== this.tab) {
-      navigate(withView(currentAddress(), view.tab), { replace: true });
-      this.tab = view.tab;
-    }
   }
 
   private apply(loaded: LoadedTasks, claims: ClaimMap) {
@@ -1738,4 +1171,4 @@ export const dashboard = new DashboardState();
 
 // A change to a remote project whose link dropped before its answer may or may not have been made: the page reads
 // again before it is offered again (ATM-1039, docs/remote-projects-design.md §5.2)
-onWriteLost(() => void dashboard.reload());
+onWriteLost(() => void dashboard.loader.reload());

@@ -1,9 +1,9 @@
 //! The workflow: none until set, its type and what is given set, the rest kept, the trailer rule set or removed.
 
-use atm_common::project_info::WorkflowType;
+use atm_common::project_info::{Branches, WorkflowType};
 use serde_json::json;
 
-use super::super::test_support::{meta, project_with};
+use super::super::test_support::{meta, project_with, shared_only};
 use super::{WorkflowChange, get_workflow, set_workflow};
 
 #[test]
@@ -36,19 +36,56 @@ fn what_is_given_is_set_and_the_rest_kept() {
         max_rounds: Some(5),
         commit_template: Some("{id}: {name}".into()),
         shared: Some(true),
+        branches: Some(Branches::Task),
         ..WorkflowChange::default()
     };
-    set_workflow(&mut p, Some("pull-request"), &change).unwrap();
+    let set = set_workflow(&mut p, Some("pull-request"), &change).unwrap();
+    assert_eq!(set.branches_or_default(), Branches::Task);
     assert_eq!(
         meta(&p)["workflow"],
-        json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}", "shared": true})
+        json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}", "shared": true, "branches": "task"})
     );
+    // Back to the shared branch: written, not removed, so the choice shows
+    let shared = WorkflowChange {
+        branches: Some(Branches::Shared),
+        ..WorkflowChange::default()
+    };
+    set_workflow(&mut p, Some("pull-request"), &shared).unwrap();
+    assert_eq!(meta(&p)["workflow"]["branches"], "shared");
     let based = WorkflowChange {
         base: Some(atm_common::BranchName::parse("dev").unwrap()),
         ..WorkflowChange::default()
     };
     set_workflow(&mut p, Some("pull-request"), &based).unwrap();
     assert_eq!(meta(&p)["workflow"]["base"], "dev");
+}
+
+#[test]
+fn a_branch_per_task_is_refused_where_the_store_keeps_the_shared_branch_only_and_nothing_written() {
+    let before = json!({"workflow": {"type": "direct"}});
+    let mut p = shared_only(&before);
+    let task = WorkflowChange {
+        branches: Some(Branches::Task),
+        verify: Some(false),
+        ..WorkflowChange::default()
+    };
+    let refused = set_workflow(&mut p, Some("direct"), &task).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "--branches task can't be set: its tasks are kept with the work"
+    );
+    assert_eq!(meta(&p)["workflow"], before["workflow"], "nothing written");
+    // The shared branch, and the rest, are set as ever
+    let shared = WorkflowChange {
+        branches: Some(Branches::Shared),
+        verify: Some(false),
+        ..WorkflowChange::default()
+    };
+    set_workflow(&mut p, Some("direct"), &shared).unwrap();
+    assert_eq!(
+        meta(&p)["workflow"],
+        json!({"type": "direct", "verify": false, "branches": "shared"})
+    );
 }
 
 #[test]

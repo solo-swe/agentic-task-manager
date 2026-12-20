@@ -54,8 +54,13 @@ export interface Prefs {
   sidebarStripe: boolean;
   /** How the sidebar names a project: 'key', 'name' or 'both' (lib/sidebar-look.ts, ATM-1091) */
   sidebarProjectName: string;
-  /** The sidebar's tabs: 'titled' (each with its project) or 'grouped' (under a header per project; ATM-1091) */
+  /** The sidebar's tabs before ATM-1151, Pinned and Open alike: 'titled' (each with its project) or 'grouped' (under a
+   * header per project; ATM-1091). Read only as each section's layout until it has its own */
   sidebarTabLayout: string;
+  /** Each sidebar section's tabs, by section ('pinned', 'open'): 'titled' or 'grouped' (ATM-1151) */
+  sidebarTabLayouts: Record<string, string>;
+  /** The sidebar's Pinned and Open tabs: 'minimal' (one line) or 'card' (with what they show's title; ATM-1110) */
+  sidebarTabSize: string;
   /** The app's icon shows the workspace's needs-you count (T-517's switch, T-518's badge) */
   needsYouBadge: boolean;
   /** The app notifies when a project's needs-you count goes up (T-520) */
@@ -76,6 +81,10 @@ export interface Prefs {
   frozenTabs: string[];
   /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
   rowsUpgraded: string[];
+  /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
+  projectTabs: Record<string, string>;
+  /** A review page's About box shows one line only, the description's first (CR-487 c1) */
+  reviewAboutFolded: boolean;
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */

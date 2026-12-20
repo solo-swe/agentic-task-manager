@@ -1,0 +1,4503 @@
+diff --git a/docs/sidedb-0.3-spike.md b/docs/sidedb-0.3-spike.md
+new file mode 100644
+index 00000000..ddc82eaa
+--- /dev/null
++++ b/docs/sidedb-0.3-spike.md
+@@ -0,0 +1,169 @@
++# Spike: sidedb 0.3 carries atm's data (ATM-1126)
++
++[0.2's spike](sidedb-0.2-spike.md) (ATM-1125) found one cost: every call took about 3 ms at 10,000 tasks, and a query
++could only count by loading every match. Those findings were filed as SDB-IN-9 and SDB-IN-8. sidedb 0.3.0 came out on
++crates.io on 2026-12-18 with both fixed, and nothing else changed. This spike runs 0.2's program on 0.3, counts with the
++new calls where 0.2 loaded items, and sets the numbers beside 0.1's and 0.2's.
++
++**Result: go, and the cost 0.2 had is gone.**
++- **A call's cost no longer grows with the database.** A read of one item takes 0.03 ms at 1,000, 10,000 and 30,000
++  tasks alike (0.2: 0.43, 2.7 and 9.1 ms). A status change at 10,000 takes 0.24 to 0.29 ms (0.2: 3.5 ms; 0.1: 0.4 ms).
++- **A query counts, or returns IDs, without loading anything.** `Items::count` counts 10,000 matches in 0.43 ms, where
++  loading them takes 210 ms. `Items::ids` lists them in 0.7 ms.
++- **What 0.2 slowed is back at 0.1's speed:**
++  - the server's 200 requests take 28 ms (0.2: 340 ms; 0.1: 20 ms);
++  - 1,000 links take 0.45 s (0.2: 4.5 s; 0.1: 0.37 s);
++  - a sprint's counts by queries take 1.5 ms (0.2: 60 ms; 0.1: 1.6 ms).
++- **Everything that held in 0.2 still holds,** with the same results, section by section.
++
++Nothing in it is a problem for atm. What 0.2's spike proposed and wasn't filed (a handle that never syncs on its own,
++`Change` as JSON) is still open.
++
++- **sidedb:** `sidedb` 0.3.0 from crates.io (`=0.3.0`), with the same `loro` 1.21.1, `cel` 0.16.1 and `rusqlite` 0.44
++  as 0.2 in the lock file. Rust 1.99.0, as before.
++- **Its one breaking change:** `Items` gains `ids` and `count`, which only an application implementing `Items` itself
++  has to add. Stored data is unchanged: 0.2 and 0.3 open each other's files. The spike's code built unchanged.
++- **Measured on Linux,** the same developer machine as 0.2, release build. Two full runs, plus a second run of the
++  write costs, all agreeing within 10% except where a range is given.
++  - **Windows:** not run yet. It needs the Windows VM started (*What it didn't cover*).
++  - **macOS:** not run, as before.
++- **The code:** [`spikes/sidedb-0.3/`](../spikes/sidedb-0.3/), 0.2's spike with its counts and IDs on the new calls,
++  0.2's loading count kept beside them for comparison, and two lines added to section 18 (below). It is a workspace of
++  its own that CI never builds. `cargo run --release --manifest-path spikes/sidedb-0.3/Cargo.toml -- <an empty folder>`
++  runs it all again. What 0.3 changed comes from its changelog and docs.rs, and the compiler.
++
++## What 0.3 changed
++
++From its changelog:
++- **Added:** `Items::ids(&Query)` and `Items::count(&Query)`, and the CLI's `sidedb item ids` and `sidedb item count`.
++  Both match what `Items::list` returns: the same deleted items, order and limit. **SDB-IN-8.**
++- **Fixed:** a call's cost no longer grows with the database. **SDB-IN-9,** and what 0.2's spike traced:
++  - no call reads every item's version any more;
++  - the database's record is decoded once, not twice;
++  - the sync schedule is read only when a sync can run;
++  - the first unpushed write is found by scanning from the last push.
++- **Fixed:** a restore no longer leaves every restored item's ID in the database's record.
++
++## What held
++
++The same sections as 0.2's spike, with the same results; only the times changed (*Measured*).
++
++| § | What | Held |
++|---|---|---|
++| 1 | atm's kinds: ready, search, notes, a sprint's derived counts | yes |
++| 2 | Sync through git: 7 items pushed in 21 ms, opened by name on the other clone before its first pull | yes |
++| 3 | Writes made apart: the status settled by the resolve rule and not reported; `name` reported once, the same value kept on both | yes |
++| 4 | The change feed: another process's write seen 95 ms after it returned (0.2: 97 to 98) | yes |
++| 5 | History and revert: 9 revisions with their authors and fields; a revert restores the whole item | yes |
++| 8 | A newer atm on one machine: refused before its sync, schema 2 and `due` after it | yes |
++| 9 | Sync on a schedule: the other clone has the write 5.4 to 5.5 s later, its feed 5.4 s | yes |
++| 6 | 10,000 tasks | yes, faster (*Measured*) |
++| 7 | In an async server: 200 requests, 28 to 29 ms, the watch thread saw all 50 writes | yes, **back to 0.1's speed** |
++| 10 | Sprint stats derived over neighbors: right, 81 to 86 ms a write | still too slow; the design never derives over neighbors |
++| 16 | Aggregates: right, 0.4 to 0.5 ms a write, queryable, the same on two clones | yes |
++| 11 | 20 watchers: ready in 0.09 s, median 48 to 59 ms to see a write, almost no CPU | yes |
++| 12 | Several agents on one task: nothing lost apart or at once (200 notes from four processes in 0.43 to 0.47 s) | yes |
++| 13 | Counts kept as writes go: the counters still drift on two clones and a repair fixes them; the local view stays right | as 0.2 |
++| 14 | A link to a big item: 0.22 ms a status change, linked or not | yes |
++| 15 | Counts derived as events, by group: right, one sprint's in 0.3 ms | yes |
++| 17 | Database revisions: the log, a read at a revision, a revert | yes |
++| 18 | What a write costs | **yes: SDB-IN-9 fixed it** |
++
++## Measured
++
++| | 0.1 | 0.2 | 0.3 |
++|---|---|---|---|
++| Sync of 7 items: a's push | 25 ms | 22 ms | 21 ms |
++| 10,000 tasks in one transaction | 1.0 to 1.1 s | 1.25 to 1.38 s | 1.29 to 1.45 s |
++| 1,000 links, one write each | 0.37 s | 4.5 to 4.6 s | **0.42 to 0.48 s** |
++| Open the database again | 8 to 10 ms | 6.4 to 6.7 ms | 3.4 to 5.0 ms |
++| Query `status = todo` (2,000) | 1.4 ms (IDs) | 56 to 60 ms (items) | **1.6 to 2.1 ms (counted)** |
++| Query `ready` (1,001) | 0.4 ms | 26 to 27 ms | **0.41 to 0.45 ms** |
++| Load those 2,000 tasks | 42 to 46 ms | 59 ms | 54 to 56 ms |
++| Full-text search | 0.4 ms | 4.0 ms | 0.55 ms |
++| One status change (§6: links, full schema) | 0.4 ms | 3.5 to 4.0 ms | **0.52 to 0.54 ms** |
++| First push of the 10,000 | 1.1 to 1.2 s | 0.45 to 0.47 s | 0.43 s |
++| A push of one change after it | 0.07 s | 0.052 s | 0.048 s |
++| A push of 100 changes | 0.12 s | 0.082 s | 0.075 s |
++| A sync with nothing new | 0.04 s | 0.032 s | 0.030 s |
++| A new clone's first pull of the 10,000 | 1.7 s | 1.77 s | 1.85 s |
++| A pull of one change | 0.05 s | 0.047 to 0.049 s | 0.041 s |
++| 20 watchers: ready; seeing one write | 0.14 s; median 47 ms | 0.09 s; median 67 to 69 ms | 0.09 s; median 48 to 59 ms |
++| The remote after `git gc`; the local store | 3.1 MB; 26 MB | 3.2 MB; 26 MB | 3.5 MB; 26 MB |
++| 200 requests in the server (§7) | 20 ms | 323 to 362 ms | **28 to 29 ms** |
++| A status change under a sprint of 2,000 deriving its counts | 175 ms | 84 ms | 76 to 86 ms |
++| The same, the sprint deriving nothing | 132 ms | 3.5 ms | **0.22 ms** |
++| The same, the counts as aggregates | | 3.9 to 4.1 ms | **0.39 to 0.40 ms** |
++| A sprint's counts: queries; events by group | 1.6 ms; 4 ms | 59 to 61 ms; 3.1 ms | **1.4 to 1.6 ms; 0.29 to 0.33 ms** |
++| The project's counts, four queries | 3.8 ms | 223 ms | **3.4 to 3.6 ms** |
++
++**Section 18, what one call costs,** in a database of that many tasks, 0.3 (0.2's in brackets):
++
++| | 100 | 1,000 | 10,000 | 10,000 in memory |
++|---|---|---|---|---|
++| A status change, sync scheduled | 0.22 to 0.30 ms (0.64 to 0.75) | 0.26 to 0.28 ms (0.78) | 0.24 to 0.29 ms (3.5 to 3.6) | 0.21 to 0.27 ms (2.7 to 2.8) |
++| A read of one item | 0.05 to 0.06 ms (0.35 to 0.50) | 0.05 to 0.06 ms (0.53) | 0.05 to 0.06 ms (3.1 to 3.2) | 0.024 ms (2.3) |
++| A query matching one task | 0.05 to 0.06 ms (0.40 to 0.48) | 0.05 to 0.06 ms (0.58) | 0.05 to 0.07 ms (3.1 to 3.2) | |
++| Counting every task: `Items::count` | 0.02 ms | 0.06 ms | **0.42 to 0.44 ms** | 0.43 to 0.46 ms |
++| Their IDs: `Items::ids` | 0.02 ms | 0.08 to 0.10 ms | 0.70 to 0.77 ms | |
++| Every one loaded, as 0.2 had to | 4.1 to 5.0 ms (4.4 to 5.5) | 23 ms (22) | 194 to 223 ms (194 to 200) | (175 to 179) |
++| A query with `limit(10)` | 0.02 to 0.05 ms (0.78 to 1.2) | 0.03 to 0.05 ms (1.0) | 0.04 to 0.07 ms (4.0 to 4.3) | |
++
++**Section 18b, where 0.2's cost came from,** a read of one item, run again:
++
++| | 1,000 tasks | 10,000 | 30,000 |
++|---|---|---|---|
++| never pushed | 0.037 ms | 0.030 ms | 0.031 ms |
++| just pushed | 0.029 ms | 0.029 ms | 0.031 ms |
++| pushed, sync manual | 0.025 ms | 0.028 ms | 0.027 ms |
++| *0.2: pushed, sync manual* | *0.43 ms* | *2.7 ms* | *9.1 ms* |
++
++- **The cost per call is flat.** A read costs the same at 30,000 tasks as at 1,000, pushed or not, in any sync mode:
++  both of 0.2's causes are gone (the per-call read of every version, and the change-log scan before the first push).
++  A status change at 10,000 is now faster than 0.1's (0.24 against 0.4 ms).
++- **Counting costs almost nothing.** 0.4 ms for 10,000 matches, against 200 ms loading them. Loading items costs what
++  it did, about 20 µs an item, so the speed-ups come from not loading.
++- **Git is as in 0.2:** the pushes and pulls are within a few milliseconds of 0.2's. 0.3 didn't touch them.
++- **One small thing, not worth filing.** In 0.2's table, sync manual looked slower than scheduled. In 0.3 it still
++  does (0.36 against 0.24 ms), so the spike checked whether the mode is the cause. It isn't. A task's first status
++  change costs about 0.29 ms in either mode, and its second and third about 0.38 ms, the mode set from the start or
++  not. Section 18 measures the manual mode on each task's second change. An item's history adds about 0.1 ms to a
++  write, which is fine.
++
++## What it changes in the design
++
++Against [the design](git-ref-store-design.md) and 0.2's spike's *What it changes*:
++1. **A call's cost is no longer something atm designs around.** 0.2's report said its 3 ms a call was "bearable today"
++   for a project of this size, a command making a handful of calls. At 0.03 to 0.3 ms a call, flat in the database's
++   size, a command or a view can make as many as it needs. Nothing in the design batches calls to save cost, so
++   nothing is removed. The caveat just goes.
++2. **A filter's count and the list views use `count` and `ids`.** The dashboard's "12 tasks match" is
++   `Items::count(&query)`, and a long list can page through `Items::ids` and load only what is shown. Before 0.3 both
++   loaded every match.
++3. **The sprint's counts stay aggregates** (0.2's point 1). Queries would now do too (1.5 ms for a sprint's four counts),
++   but aggregates are read with the sprint, can be queried (`open = 0`) and are right across clones, for 0.2 ms more a
++   write. The events stay for counts over time. Never derive a count over the neighbors (76 to 86 ms a write).
++4. **Unchanged from 0.2:**
++   - a due sync can run inside any call, a read included (0.2's *What it changes* 3);
++   - atm writes bulk changes as JSON lines itself (0.2's point 6);
++   - undo of one change is atm's to build (0.2's point 5).
++
++## What it didn't cover
++
++- **Windows.** 0.2's per-call cost was three times Linux's there (8.7 ms at 10,000), so the fix should matter most on
++  Windows. The probe and the pushes are ready to run in the Windows VM (`-- probe <folder>`, `-- push <folder> 10000`).
++  It needs the VM started.
++- **macOS:** not run, as before.
++- **A store written by 0.2 opened by 0.3:** the changelog says they open each other's files. Each run here started from
++  empty folders.
++- As in 0.2: trimming, `Lens::convert_field`, `InMemoryRepository`'s replicas syncing, and long histories.
++
++## For sidedb
++
++- **SDB-IN-8 and SDB-IN-9 are done,** as measured above. They can be closed in sidedb's inbox, on your word.
++- **Still open from 0.2's report, not filed:**
++  - 3, a handle that never syncs on its own;
++  - 4, `Change` as JSON (`Serialize`, or a documented line format for `Items::import`).
++
++  0.3 didn't change either. Filing them is your call, as before.
++- **Nothing new to propose.**
+diff --git a/spikes/sidedb-0.3/.gitignore b/spikes/sidedb-0.3/.gitignore
+new file mode 100644
+index 00000000..b83d2226
+--- /dev/null
++++ b/spikes/sidedb-0.3/.gitignore
+@@ -0,0 +1 @@
++/target/
+diff --git a/spikes/sidedb-0.3/Cargo.lock b/spikes/sidedb-0.3/Cargo.lock
+new file mode 100644
+index 00000000..fc14e7b9
+--- /dev/null
++++ b/spikes/sidedb-0.3/Cargo.lock
+@@ -0,0 +1,1806 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 4
++
++[[package]]
++name = "ahash"
++version = "0.8.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
++dependencies = [
++ "cfg-if",
++ "getrandom 0.4.4",
++ "once_cell",
++ "serde",
++ "version_check",
++ "zerocopy",
++]
++
++[[package]]
++name = "aho-corasick"
++version = "1.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
++name = "anstream"
++version = "1.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "85c097ce94629611e0a15ef1078a2fe2ce3b4a0f4b44708e85eeb09dd5f188eb"
++dependencies = [
++ "anstyle",
++ "anstyle-parse",
++ "anstyle-query",
++ "anstyle-wincon",
++ "colorchoice",
++ "is_terminal_polyfill",
++ "utf8parse",
++]
++
++[[package]]
++name = "anstyle"
++version = "1.0.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
++
++[[package]]
++name = "anstyle-parse"
++version = "1.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a0571a23d2188b4aae7adc1df454cc81d6232cf37674fa717ac119f6c74d0dc1"
++dependencies = [
++ "utf8parse",
++]
++
++[[package]]
++name = "anstyle-query"
++version = "1.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
++dependencies = [
++ "windows-sys 0.101.0",
++]
++
++[[package]]
++name = "anstyle-wincon"
++version = "3.0.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
++dependencies = [
++ "anstyle",
++ "once_cell_polyfill",
++ "windows-sys 0.101.0",
++]
++
++[[package]]
++name = "antlr4rust"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "003352ee03bab0eea34057cc541fa4362734220ca381343c7e9c35050c1fc942"
++dependencies = [
++ "bit-set",
++ "byteorder",
++ "lazy_static",
++ "murmur3",
++ "once_cell",
++ "parking_lot",
++ "typed-arena",
++ "uuid",
++]
++
++[[package]]
++name = "append-only-bytes"
++version = "0.1.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ac436601d6bdde674a0d7fb593e829ffe7b3387c351b356dd20e2d40f5bf3ee5"
++
++[[package]]
++name = "arbitrary"
++version = "1.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
++dependencies = [
++ "derive_arbitrary",
++]
++
++[[package]]
++name = "archery"
++version = "1.2.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
++
++[[package]]
++name = "arrayvec"
++version = "0.7.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
++
++[[package]]
++name = "arref"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2ccd462b64c3c72f1be8305905a85d85403d768e8690c9b8bd3b9009a5761679"
++
++[[package]]
++name = "atomic-polyfill"
++version = "1.0.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cf2bce30dfe09ef0bfaef228b9d414faaf7e563035494d7fe092dba54b300f4"
++dependencies = [
++ "critical-section",
++]
++
++[[package]]
++name = "autocfg"
++version = "1.5.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
++
++[[package]]
++name = "bit-set"
++version = "0.11.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
++dependencies = [
++ "bit-vec",
++]
++
++[[package]]
++name = "bit-vec"
++version = "0.10.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
++dependencies = [
++ "borsh",
++ "serde",
++]
++
++[[package]]
++name = "bitflags"
++version = "2.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
++
++[[package]]
++name = "borsh"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8a1f4a482976d8fcdf7c3077aace5d52caadd1a736cd79dbceeb339a934c6706"
++dependencies = [
++ "borsh-derive",
++ "bytes",
++ "cfg_aliases",
++]
++
++[[package]]
++name = "borsh-derive"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b1a69e8200f49ed7aa75b19107fae0a78aaf87356cb2383f959e4933a22f44c5"
++dependencies = [
++ "once_cell",
++ "proc-macro-crate",
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "bumpalo"
++version = "3.20.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
++
++[[package]]
++name = "bytemuck"
++version = "1.25.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
++
++[[package]]
++name = "byteorder"
++version = "1.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
++
++[[package]]
++name = "bytes"
++version = "1.12.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
++
++[[package]]
++name = "cc"
++version = "1.15.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
++dependencies = [
++ "find-msvc-tools",
++ "shlex",
++]
++
++[[package]]
++name = "cel"
++version = "0.16.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0d7008e7aec1c7ea461e0c670b9d2aaf8fc8049ab10de26647a2065c7c9c5446"
++dependencies = [
++ "antlr4rust",
++ "lazy_static",
++ "nom",
++ "pastey",
++ "serde",
++ "thiserror 2.0.21",
++]
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
++[[package]]
++name = "cfg_aliases"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
++
++[[package]]
++name = "clap"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
++dependencies = [
++ "clap_builder",
++ "clap_derive",
++]
++
++[[package]]
++name = "clap_builder"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
++dependencies = [
++ "anstream",
++ "anstyle",
++ "clap_lex",
++ "strsim",
++]
++
++[[package]]
++name = "clap_derive"
++version = "4.6.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
++dependencies = [
++ "heck 0.5.0",
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "clap_lex"
++version = "1.1.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
++
++[[package]]
++name = "cobs"
++version = "0.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
++dependencies = [
++ "thiserror 2.0.21",
++]
++
++[[package]]
++name = "colorchoice"
++version = "1.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
++
++[[package]]
++name = "critical-section"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
++
++[[package]]
++name = "darling"
++version = "0.20.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fc7f46116c46ff9ab3eb1597a45688b6715c6e628b5c133e288e709a29bcb4ee"
++dependencies = [
++ "darling_core",
++ "darling_macro",
++]
++
++[[package]]
++name = "darling_core"
++version = "0.20.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0d00b9596d185e565c2207a0b01f8bd1a135483d02d9b7b0a54b11da8d53412e"
++dependencies = [
++ "fnv",
++ "ident_case",
++ "proc-macro2",
++ "quote",
++ "strsim",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "darling_macro"
++version = "0.20.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fc34b93ccb385b40dc71c6fceac4b2ad23662c7eeb248cf10d529b7e055b6ead"
++dependencies = [
++ "darling_core",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "derive_arbitrary"
++version = "1.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "either"
++version = "1.19.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
++
++[[package]]
++name = "embedded-io"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ef1a6892d9eef45c8fa6b9e0086428a2cca8491aca8f787c534a3d6d0bcb3ced"
++
++[[package]]
++name = "embedded-io"
++version = "0.6.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
++
++[[package]]
++name = "ensure-cov"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "33753185802e107b8fa907192af1f0eca13b1fb33327a59266d650fef29b2b4e"
++
++[[package]]
++name = "enum-as-inner"
++version = "0.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c9720bba047d567ffc8a3cba48bf19126600e249ab7f128e9233e6376976a116"
++dependencies = [
++ "heck 0.4.1",
++ "proc-macro2",
++ "quote",
++ "syn 1.0.109",
++]
++
++[[package]]
++name = "enum-as-inner"
++version = "0.6.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a1e6a265c649f3f5979b601d26f1d05ada116434c87741c9493cb56218f76cbc"
++dependencies = [
++ "heck 0.5.0",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "enum_dispatch"
++version = "0.3.13"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "aa18ce2bc66555b3218614519ac839ddb759a7d6720732f979ef8d13be147ecd"
++dependencies = [
++ "once_cell",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "equivalent"
++version = "1.0.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
++
++[[package]]
++name = "fallible-iterator"
++version = "0.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
++
++[[package]]
++name = "fallible-streaming-iterator"
++version = "0.1.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
++
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
++
++[[package]]
++name = "fnv"
++version = "1.0.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
++
++[[package]]
++name = "foldhash"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
++
++[[package]]
++name = "futures-core"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
++
++[[package]]
++name = "futures-task"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
++
++[[package]]
++name = "futures-util"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
++dependencies = [
++ "futures-core",
++ "futures-task",
++ "pin-project-lite",
++ "slab",
++]
++
++[[package]]
++name = "generator"
++version = "0.8.16"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6a21f54afe86e67834c2a19ac93fd4f35d46033b89020bd4ba2daaf5770b041b"
++dependencies = [
++ "libc",
++ "log",
++ "windows-link 0.101.0",
++]
++
++[[package]]
++name = "generic-btree"
++version = "0.10.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3fc692835f5ce9d9d92b438641b9620608148bfd3a20551048771c262b8c4df3"
++dependencies = [
++ "arref",
++ "heapless 0.9.4",
++ "itertools 0.11.0",
++ "loro-thunderdome",
++ "proc-macro2",
++ "rustc-hash",
++]
++
++[[package]]
++name = "getrandom"
++version = "0.2.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
++dependencies = [
++ "cfg-if",
++ "js-sys",
++ "libc",
++ "wasi",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "getrandom"
++version = "0.4.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
++dependencies = [
++ "cfg-if",
++ "js-sys",
++ "libc",
++ "r-efi",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "hash32"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0c35f58762feb77d74ebe43bdbc3210f09be9fe6742234d573bacc26ed92b67"
++dependencies = [
++ "byteorder",
++]
++
++[[package]]
++name = "hash32"
++version = "0.3.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "47d60b12902ba28e2730cd37e95b8c9223af2808df9e902d4df49588d1470606"
++dependencies = [
++ "byteorder",
++]
++
++[[package]]
++name = "hashbrown"
++version = "0.16.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
++
++[[package]]
++name = "hashbrown"
++version = "0.17.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
++dependencies = [
++ "foldhash",
++]
++
++[[package]]
++name = "hashlink"
++version = "0.12.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
++dependencies = [
++ "hashbrown 0.17.2",
++]
++
++[[package]]
++name = "heapless"
++version = "0.7.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cdc6457c0eb62c71aac4bc17216026d8410337c4126773b9c5daba343f17964f"
++dependencies = [
++ "atomic-polyfill",
++ "hash32 0.2.1",
++ "rustc_version",
++ "serde",
++ "spin",
++ "stable_deref_trait",
++]
++
++[[package]]
++name = "heapless"
++version = "0.9.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
++dependencies = [
++ "hash32 0.3.1",
++ "stable_deref_trait",
++]
++
++[[package]]
++name = "heck"
++version = "0.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "95505c38b4572b2d910cecb0281560f54b440a19336cbbcb27bf6ce6adc6f5a8"
++
++[[package]]
++name = "heck"
++version = "0.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
++
++[[package]]
++name = "ident_case"
++version = "1.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
++
++[[package]]
++name = "imbl"
++version = "7.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0f57620c9602ad7ade7ff5ab28d93b44d1de60fa7950e5f361ddeb2993af109e"
++dependencies = [
++ "archery",
++ "equivalent",
++ "imbl-sized-chunks",
++ "rand_core 0.9.5",
++ "rand_xoshiro",
++ "serde_core",
++ "version_check",
++ "wide",
++]
++
++[[package]]
++name = "imbl-sized-chunks"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2a0813be332553f857953298749fa19549e8b61b80589757c29b4e2a804fa9c6"
++
++[[package]]
++name = "indexmap"
++version = "2.15.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
++dependencies = [
++ "equivalent",
++ "hashbrown 0.17.2",
++]
++
++[[package]]
++name = "is_terminal_polyfill"
++version = "1.70.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
++
++[[package]]
++name = "itertools"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b1c173a5686ce8bfa551b3563d0c2170bf24ca44da99c7ca4bfdab5418c3fe57"
++dependencies = [
++ "either",
++]
++
++[[package]]
++name = "itertools"
++version = "0.12.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ba291022dbbd398a455acf126c1e341954079855bc60dfdda641363bd6922569"
++dependencies = [
++ "either",
++]
++
++[[package]]
++name = "itoa"
++version = "1.0.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
++
++[[package]]
++name = "js-sys"
++version = "0.3.107"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a"
++dependencies = [
++ "cfg-if",
++ "futures-util",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "lazy_static"
++version = "1.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
++
++[[package]]
++name = "leb128"
++version = "0.2.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c83bff1d572d6b9aeef67ddfc8448e4a3737909cb28e81f97c791b9018703e52"
++
++[[package]]
++name = "libc"
++version = "0.2.191"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
++
++[[package]]
++name = "libsqlite3-sys"
++version = "0.41.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
++dependencies = [
++ "cc",
++ "pkg-config",
++ "sqlite-wasm-rs",
++ "vcpkg",
++]
++
++[[package]]
++name = "lock_api"
++version = "0.4.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
++dependencies = [
++ "scopeguard",
++]
++
++[[package]]
++name = "log"
++version = "0.4.35"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
++
++[[package]]
++name = "loom"
++version = "0.7.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f1611ddbf89dc6ae42cfbd51fc207836140130257646eab8d6d2fb16577db2d2"
++dependencies = [
++ "cfg-if",
++ "generator",
++ "scoped-tls",
++ "serde",
++ "serde_json",
++ "tracing",
++ "tracing-subscriber",
++]
++
++[[package]]
++name = "loro"
++version = "1.21.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "07251d40f7fbadffb11d33f9d85343293fdc65fe91c27118bc3586f1a70185f1"
++dependencies = [
++ "bytes",
++ "enum-as-inner 0.6.1",
++ "loro-common",
++ "loro-delta",
++ "loro-internal",
++ "loro-kv-store",
++ "rustc-hash",
++ "tracing",
++]
++
++[[package]]
++name = "loro-common"
++version = "1.21.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "689dcbd339c901e86231d1a4062b5e9c0e60647d49feeca2151ff6a0dac0cebb"
++dependencies = [
++ "arbitrary",
++ "enum-as-inner 0.6.1",
++ "leb128",
++ "loro-rle",
++ "nonmax",
++ "rustc-hash",
++ "serde",
++ "serde_columnar",
++ "serde_json",
++ "smallvec",
++ "thiserror 1.0.69",
++]
++
++[[package]]
++name = "loro-delta"
++version = "1.21.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f6e24741119033574387c2412a50fe5ce044254407ac888dd97854858f77d67b"
++dependencies = [
++ "arrayvec",
++ "enum-as-inner 0.5.1",
++ "generic-btree",
++ "heapless 0.9.4",
++]
++
++[[package]]
++name = "loro-internal"
++version = "1.21.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3c48b4da3b72cbfa4ad68c6761a1e8ba79c26388fd17111f8a4483c27478eec5"
++dependencies = [
++ "append-only-bytes",
++ "arref",
++ "bytes",
++ "either",
++ "ensure-cov",
++ "enum-as-inner 0.6.1",
++ "enum_dispatch",
++ "generic-btree",
++ "getrandom 0.2.17",
++ "imbl",
++ "itertools 0.12.1",
++ "leb128",
++ "loom",
++ "loro-common",
++ "loro-delta",
++ "loro-kv-store",
++ "loro-rle",
++ "loro_fractional_index",
++ "md5",
++ "nonmax",
++ "num",
++ "num-traits",
++ "once_cell",
++ "parking_lot",
++ "postcard",
++ "rand",
++ "rustc-hash",
++ "serde",
++ "serde_columnar",
++ "serde_json",
++ "smallvec",
++ "thiserror 1.0.69",
++ "thread_local",
++ "tracing",
++ "wasm-bindgen",
++ "xxhash-rust",
++]
++
++[[package]]
++name = "loro-kv-store"
++version = "1.21.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "28e32fed656fc7bcfc34057b44027f7876f6414b827cacf3fa8fc0b619b0622d"
++dependencies = [
++ "bytes",
++ "ensure-cov",
++ "loro-common",
++ "lz4_flex",
++ "once_cell",
++ "quick_cache",
++ "rustc-hash",
++ "tracing",
++ "xxhash-rust",
++]
++
++[[package]]
++name = "loro-rle"
++version = "1.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "76400c3eea6bb39b013406acce964a8db39311534e308286c8d8721baba8ee20"
++dependencies = [
++ "append-only-bytes",
++ "num",
++ "smallvec",
++]
++
++[[package]]
++name = "loro-thunderdome"
++version = "0.6.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3f3d053a135388e6b1df14e8af1212af5064746e9b87a06a345a7a779ee9695a"
++
++[[package]]
++name = "loro_fractional_index"
++version = "1.18.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ab66fa924d1686474de690d7842dc27a19aed96fd35308d3d6d4355c27d3f4d3"
++dependencies = [
++ "once_cell",
++ "rand",
++ "serde",
++]
++
++[[package]]
++name = "lz4_flex"
++version = "0.11.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
++
++[[package]]
++name = "matchers"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
++dependencies = [
++ "regex-automata",
++]
++
++[[package]]
++name = "md5"
++version = "0.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "490cc448043f947bae3cbee9c203358d62dbee0db12107a74be5c30ccfd09771"
++
++[[package]]
++name = "memchr"
++version = "2.8.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
++
++[[package]]
++name = "minimal-lexical"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
++
++[[package]]
++name = "murmur3"
++version = "0.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a198f9589efc03f544388dfc4a19fe8af4323662b62f598b8dcfdac62c14771c"
++dependencies = [
++ "byteorder",
++]
++
++[[package]]
++name = "nom"
++version = "7.1.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
++dependencies = [
++ "memchr",
++ "minimal-lexical",
++]
++
++[[package]]
++name = "nonmax"
++version = "0.5.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "610a5acd306ec67f907abe5567859a3c693fb9886eb1f012ab8f2a47bef3db51"
++
++[[package]]
++name = "nu-ansi-term"
++version = "0.50.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
++dependencies = [
++ "windows-sys 0.61.2",
++]
++
++[[package]]
++name = "num"
++version = "0.4.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23"
++dependencies = [
++ "num-bigint",
++ "num-complex",
++ "num-integer",
++ "num-iter",
++ "num-rational",
++ "num-traits",
++]
++
++[[package]]
++name = "num-bigint"
++version = "0.4.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
++dependencies = [
++ "num-integer",
++ "num-traits",
++]
++
++[[package]]
++name = "num-complex"
++version = "0.4.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
++dependencies = [
++ "num-traits",
++]
++
++[[package]]
++name = "num-integer"
++version = "0.1.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
++dependencies = [
++ "num-traits",
++]
++
++[[package]]
++name = "num-iter"
++version = "0.1.46"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b"
++dependencies = [
++ "num-integer",
++ "num-traits",
++]
++
++[[package]]
++name = "num-rational"
++version = "0.4.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
++dependencies = [
++ "num-bigint",
++ "num-integer",
++ "num-traits",
++]
++
++[[package]]
++name = "num-traits"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
++dependencies = [
++ "autocfg",
++]
++
++[[package]]
++name = "once_cell"
++version = "1.21.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
++
++[[package]]
++name = "once_cell_polyfill"
++version = "1.70.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
++
++[[package]]
++name = "parking_lot"
++version = "0.12.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
++dependencies = [
++ "lock_api",
++ "parking_lot_core",
++]
++
++[[package]]
++name = "parking_lot_core"
++version = "0.9.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "redox_syscall",
++ "smallvec",
++ "windows-link 0.2.1",
++]
++
++[[package]]
++name = "pastey"
++version = "0.2.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
++
++[[package]]
++name = "pin-project-lite"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
++
++[[package]]
++name = "pkg-config"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
++
++[[package]]
++name = "postcard"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5431b3dcfdf6d1985c87d11f267a171c0dec0a8cd544c6727b747d36365f1fca"
++dependencies = [
++ "cobs",
++ "embedded-io 0.4.0",
++ "embedded-io 0.6.1",
++ "heapless 0.7.17",
++ "serde",
++]
++
++[[package]]
++name = "ppv-lite86"
++version = "0.2.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
++dependencies = [
++ "zerocopy",
++]
++
++[[package]]
++name = "proc-macro-crate"
++version = "3.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
++dependencies = [
++ "toml_edit",
++]
++
++[[package]]
++name = "proc-macro2"
++version = "1.0.107"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "quick_cache"
++version = "0.6.24"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b9c6658afe513a3b484e3abfdaa0d03ef3c0bbf017542c178dd55f94eb3051f9"
++dependencies = [
++ "ahash",
++ "equivalent",
++ "hashbrown 0.16.1",
++ "parking_lot",
++]
++
++[[package]]
++name = "quote"
++version = "1.0.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
++dependencies = [
++ "proc-macro2",
++]
++
++[[package]]
++name = "r-efi"
++version = "7.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
++
++[[package]]
++name = "rand"
++version = "0.8.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
++dependencies = [
++ "libc",
++ "rand_chacha",
++ "rand_core 0.6.4",
++]
++
++[[package]]
++name = "rand_chacha"
++version = "0.3.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88"
++dependencies = [
++ "ppv-lite86",
++ "rand_core 0.6.4",
++]
++
++[[package]]
++name = "rand_core"
++version = "0.6.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
++dependencies = [
++ "getrandom 0.2.17",
++]
++
++[[package]]
++name = "rand_core"
++version = "0.9.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
++
++[[package]]
++name = "rand_xoshiro"
++version = "0.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f703f4665700daf5512dcca5f43afa6af89f09db47fb56be587f80636bda2d41"
++dependencies = [
++ "rand_core 0.9.5",
++]
++
++[[package]]
++name = "redox_syscall"
++version = "0.5.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
++dependencies = [
++ "bitflags",
++]
++
++[[package]]
++name = "regex-automata"
++version = "0.4.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
++dependencies = [
++ "aho-corasick",
++ "memchr",
++ "regex-syntax",
++]
++
++[[package]]
++name = "regex-syntax"
++version = "0.8.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
++
++[[package]]
++name = "rsqlite-vfs"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
++dependencies = [
++ "thiserror 2.0.21",
++]
++
++[[package]]
++name = "rusqlite"
++version = "0.44.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
++dependencies = [
++ "bitflags",
++ "fallible-iterator",
++ "fallible-streaming-iterator",
++ "hashlink",
++ "libsqlite3-sys",
++ "smallvec",
++]
++
++[[package]]
++name = "rustc-hash"
++version = "2.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
++
++[[package]]
++name = "rustc_version"
++version = "0.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
++dependencies = [
++ "semver",
++]
++
++[[package]]
++name = "rustversion"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
++
++[[package]]
++name = "safe_arch"
++version = "0.7.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "96b02de82ddbe1b636e6170c21be622223aea188ef2e139be0a5b219ec215323"
++dependencies = [
++ "bytemuck",
++]
++
++[[package]]
++name = "scoped-tls"
++version = "1.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
++
++[[package]]
++name = "scopeguard"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
++
++[[package]]
++name = "semver"
++version = "1.0.28"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
++
++[[package]]
++name = "serde"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
++dependencies = [
++ "serde_core",
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_columnar"
++version = "0.3.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2a16e404f17b16d0273460350e29b02d76ba0d70f34afdc9a4fa034c97d6c6eb"
++dependencies = [
++ "itertools 0.11.0",
++ "postcard",
++ "serde",
++ "serde_columnar_derive",
++ "thiserror 1.0.69",
++]
++
++[[package]]
++name = "serde_columnar_derive"
++version = "0.3.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "45958fce4903f67e871fbf15ac78e289269b21ebd357d6fecacdba233629112e"
++dependencies = [
++ "darling",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "serde_core"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
++dependencies = [
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_derive"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "serde_json"
++version = "1.0.157"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++
++[[package]]
++name = "sharded-slab"
++version = "0.1.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
++dependencies = [
++ "lazy_static",
++]
++
++[[package]]
++name = "shlex"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
++
++[[package]]
++name = "sidedb"
++version = "0.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "df9097133b292ec9dc904d4063db857ccf191fdae8b85c5ed4f85698e264e1b3"
++dependencies = [
++ "cel",
++ "clap",
++ "loro",
++ "rusqlite",
++ "serde",
++ "serde_json",
++ "thiserror 2.0.21",
++ "uuid",
++]
++
++[[package]]
++name = "sidedb-spike"
++version = "0.0.0"
++dependencies = [
++ "serde_json",
++ "sidedb",
++ "tokio",
++]
++
++[[package]]
++name = "slab"
++version = "0.4.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
++
++[[package]]
++name = "smallvec"
++version = "1.16.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
++dependencies = [
++ "serde",
++]
++
++[[package]]
++name = "spin"
++version = "0.9.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
++dependencies = [
++ "lock_api",
++]
++
++[[package]]
++name = "sqlite-wasm-rs"
++version = "0.7.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
++dependencies = [
++ "cc",
++ "rsqlite-vfs",
++]
++
++[[package]]
++name = "stable_deref_trait"
++version = "1.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
++
++[[package]]
++name = "strsim"
++version = "0.11.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
++
++[[package]]
++name = "syn"
++version = "1.0.109"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "syn"
++version = "2.0.119"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "syn"
++version = "3.0.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "thiserror"
++version = "1.0.69"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
++dependencies = [
++ "thiserror-impl 1.0.69",
++]
++
++[[package]]
++name = "thiserror"
++version = "2.0.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
++dependencies = [
++ "thiserror-impl 2.0.21",
++]
++
++[[package]]
++name = "thiserror-impl"
++version = "1.0.69"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "thiserror-impl"
++version = "2.0.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "thread_local"
++version = "1.1.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
++dependencies = [
++ "cfg-if",
++]
++
++[[package]]
++name = "tokio"
++version = "1.54.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
++dependencies = [
++ "pin-project-lite",
++ "tokio-macros",
++]
++
++[[package]]
++name = "tokio-macros"
++version = "2.7.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "toml_datetime"
++version = "1.1.3+spec-1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
++dependencies = [
++ "serde_core",
++]
++
++[[package]]
++name = "toml_edit"
++version = "0.25.22+spec-1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
++dependencies = [
++ "indexmap",
++ "toml_datetime",
++ "toml_parser",
++ "winnow",
++]
++
++[[package]]
++name = "toml_parser"
++version = "1.1.7+spec-1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
++dependencies = [
++ "winnow",
++]
++
++[[package]]
++name = "tracing"
++version = "0.1.45"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
++dependencies = [
++ "pin-project-lite",
++ "tracing-attributes",
++ "tracing-core",
++]
++
++[[package]]
++name = "tracing-attributes"
++version = "0.1.32"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "tracing-core"
++version = "0.1.37"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
++dependencies = [
++ "valuable",
++]
++
++[[package]]
++name = "tracing-log"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
++dependencies = [
++ "log",
++ "once_cell",
++ "tracing-core",
++]
++
++[[package]]
++name = "tracing-subscriber"
++version = "0.3.24"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
++dependencies = [
++ "matchers",
++ "nu-ansi-term",
++ "once_cell",
++ "regex-automata",
++ "sharded-slab",
++ "smallvec",
++ "thread_local",
++ "tracing",
++ "tracing-core",
++ "tracing-log",
++]
++
++[[package]]
++name = "typed-arena"
++version = "2.0.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a"
++
++[[package]]
++name = "unicode-ident"
++version = "1.0.27"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
++
++[[package]]
++name = "utf8parse"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
++
++[[package]]
++name = "uuid"
++version = "1.29.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
++dependencies = [
++ "getrandom 0.4.4",
++ "js-sys",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "valuable"
++version = "0.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
++
++[[package]]
++name = "vcpkg"
++version = "0.2.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
++
++[[package]]
++name = "version_check"
++version = "0.9.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
++
++[[package]]
++name = "wasi"
++version = "0.11.1+wasi-snapshot-preview1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
++
++[[package]]
++name = "wasm-bindgen"
++version = "0.2.130"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c"
++dependencies = [
++ "cfg-if",
++ "rustversion",
++ "wasm-bindgen-macro",
++ "wasm-bindgen-shared",
++]
++
++[[package]]
++name = "wasm-bindgen-macro"
++version = "0.2.130"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9"
++dependencies = [
++ "quote",
++ "wasm-bindgen-macro-support",
++]
++
++[[package]]
++name = "wasm-bindgen-macro-support"
++version = "0.2.130"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a"
++dependencies = [
++ "bumpalo",
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++ "wasm-bindgen-shared",
++]
++
++[[package]]
++name = "wasm-bindgen-shared"
++version = "0.2.130"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "wide"
++version = "0.7.33"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0ce5da8ecb62bcd8ec8b7ea19f69a51275e91299be594ea5cc6ef7819e16cd03"
++dependencies = [
++ "bytemuck",
++ "safe_arch",
++]
++
++[[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++
++[[package]]
++name = "windows-link"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
++
++[[package]]
++name = "windows-sys"
++version = "0.61.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
++dependencies = [
++ "windows-link 0.2.1",
++]
++
++[[package]]
++name = "windows-sys"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
++dependencies = [
++ "windows-link 0.101.0",
++]
++
++[[package]]
++name = "winnow"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
++name = "xxhash-rust"
++version = "0.8.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
++
++[[package]]
++name = "zerocopy"
++version = "0.8.66"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
++dependencies = [
++ "zerocopy-derive",
++]
++
++[[package]]
++name = "zerocopy-derive"
++version = "0.8.66"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "zmij"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+diff --git a/spikes/sidedb-0.3/Cargo.toml b/spikes/sidedb-0.3/Cargo.toml
+new file mode 100644
+index 00000000..f65e77b8
+--- /dev/null
++++ b/spikes/sidedb-0.3/Cargo.toml
+@@ -0,0 +1,22 @@
++# ATM-1126's spike: sidedb 0.3 carries atm's data (docs/sidedb-0.3-spike.md). Not part of atm's workspace: its own
++# workspace, built and run by hand, never by CI
++[package]
++name = "sidedb-spike"
++version = "0.0.0"
++edition = "2024"
++publish = false
++license = "Apache-2.0"
++
++[workspace]
++
++[dependencies]
++sidedb = "=0.3.0"
++# The bulk writes' changes, as the JSON lines `Items::import` reads (sidedb's own dependency already)
++serde_json = "1"
++tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
++
++[profile.release]
++codegen-units = 4
++
++[profile.dev]
++codegen-units = 4
+diff --git a/spikes/sidedb-0.3/README.md b/spikes/sidedb-0.3/README.md
+new file mode 100644
+index 00000000..2dc7cf44
+--- /dev/null
++++ b/spikes/sidedb-0.3/README.md
+@@ -0,0 +1,13 @@
++# sidedb 0.3's spike (ATM-1126)
++
++Puts sidedb 0.3.0, from crates.io, through what atm needs from it: [0.2's spike](../sidedb-0.2/) on 0.3, counting
++and listing IDs with 0.3's `Items::count` and `Items::ids` where 0.2 loaded every match, and measuring again what a
++call costs: [the report](../../docs/sidedb-0.3-spike.md). A workspace of its own, outside atm's, never built by CI.
++
++    cargo run --release --manifest-path spikes/sidedb-0.3/Cargo.toml -- <an empty work folder>
++
++It needs git on the PATH, and makes bare remotes and clones of them in the folder given. One section alone:
++`-- <section> <folder>`, where the section is `stats`, `feeds`, `agents`, `incremental`, `links`, `events`,
++`aggregates`, `revisions`, `writes` or `probe` (where a call's cost comes from: reads before and after a push, at
++1,000, 10,000 and 30,000 tasks); `-- push <folder> <items>` for the pushes and pulls; `-- reads` for one
++item's read, in memory.
+diff --git a/spikes/sidedb-0.3/src/main.rs b/spikes/sidedb-0.3/src/main.rs
+new file mode 100644
+index 00000000..ce9f78b8
+--- /dev/null
++++ b/spikes/sidedb-0.3/src/main.rs
+@@ -0,0 +1,2279 @@
++//! ATM-1126's spike: does sidedb 0.3 carry atm's data? ATM-1125's spike of 0.2 on 0.3, counting and listing IDs
++//! with 0.3's `Items::count` and `Items::ids` (SDB-IN-8) where 0.2 loaded every match, and measuring again what a
++//! call costs (SDB-IN-9). Each section prints what it found; the report is docs/sidedb-0.3-spike.md. Run:
++//! `cargo run --release -- <an empty work folder>`
++
++mod model;
++
++use std::collections::{BTreeMap, HashMap};
++use std::path::{Path, PathBuf};
++use std::process::Command;
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++
++use sidedb::{
++    Change, ChangesQuery, Cursor, Database, EventQuery, EventRule, Events, FieldType,
++    GitRepository, Item, ItemId, Items, Kind, KindSchema, Lens, LoroSqliteDatabase, Query,
++    Repository, RepositoryOptions, Revision, Scalar, Schema, SchemaChange, Settings, SyncOptions,
++    Update, Value, Width,
++};
++
++type Res<T> = Result<T, Box<dyn std::error::Error>>;
++type Db = LoroSqliteDatabase;
++
++fn main() -> Res<()> {
++    let args: Vec<String> = std::env::args().collect();
++    // The child process of the change-feed section: one write, then the time it was made
++    if args.get(1).map(String::as_str) == Some("write") {
++        let db = open(Path::new(&args[2]), &model::schema())?;
++        let id = Draft::create("task")
++            .set("key", "ATM-900")
++            .set("name", "from another process")
++            .write(&db)?;
++        println!("{} {id}", now_ms());
++        return Ok(());
++    }
++    // `push <folder> <tasks>`: only the push's cost, for a store of that many tasks
++    if args.get(1).map(String::as_str) == Some("push") {
++        let work = PathBuf::from(args.get(2).ok_or("give an empty work folder")?);
++        std::fs::create_dir_all(&work)?;
++        let n: usize = args.get(3).map_or(Ok(10_000), |s| s.parse())?;
++        push_section(&work, n)?;
++        return Ok(());
++    }
++    // `reads`: 10,000 tasks in memory, then 2,000 reads of one item, alone, for a profiler
++    if args.get(1).map(String::as_str) == Some("reads") {
++        let mem = sidedb::InMemoryRepository::new();
++        let s = mem.create(model::NAME, Some(&model::schema_lean()))?;
++        let ids = import(&s, &bulk_tasks(10_000, &["todo"]))?;
++        let t = Instant::now();
++        for i in 0..2_000 {
++            get(&s, ids[i % ids.len()])?;
++        }
++        println!("- 2,000 reads of one item: {:?} each", t.elapsed() / 2_000);
++        return Ok(());
++    }
++    // A watcher of the feeds section: ready, then the time it saw the next write, and its CPU time
++    if args.get(1).map(String::as_str) == Some("watcher") {
++        return watcher(Path::new(&args[2]));
++    }
++    // An agent of the many-agents section: `hammer <repo> <agent> <writes>`
++    if args.get(1).map(String::as_str) == Some("hammer") {
++        return hammer(Path::new(&args[2]), &args[3], args[4].parse()?);
++    }
++    // One section alone: `<section> <folder>`
++    if let (Some(mode), Some(folder)) = (args.get(1), args.get(2)) {
++        let work = PathBuf::from(folder);
++        std::fs::create_dir_all(&work)?;
++        match mode.as_str() {
++            "stats" => return stats_section(&work),
++            "agents" => return many_agents_section(&work),
++            "incremental" => return incremental_section(&work),
++            "links" => return links_section(&work),
++            "events" => return derived_events_section(&work),
++            "aggregates" => return aggregates_section(&work),
++            "revisions" => return revisions_section(&work),
++            "writes" => return write_cost_section(&work),
++            "probe" => return per_call_probe(&work),
++            "feeds" => {
++                let n: usize = args.get(3).map_or(Ok(20), |s| s.parse())?;
++                return feeds_section(&work, n);
++            }
++            _ => {}
++        }
++    }
++    let work = PathBuf::from(args.get(1).ok_or("give an empty work folder")?);
++    std::fs::create_dir_all(&work)?;
++    let (a, b) = clones(&work)?;
++
++    let sa = open(&a, &model::schema())?;
++    let ids = model_section(&sa)?;
++    let sb = sync_section(&a, &b, &sa, &ids)?;
++    concurrent_section(&sa, &sb, &ids)?;
++    feed_section(&a, &sa)?;
++    history_section(&sa, ids.t1)?;
++    drop((sa, sb));
++    upgrade_section(&a, &b, &ids)?;
++    schedule_section(&a, &b, &ids)?;
++    bulk_section(&work)?;
++    server_section(&a)?;
++    stats_section(&work)?;
++    feeds_section(&work, 20)?;
++    many_agents_section(&work)?;
++    incremental_section(&work)?;
++    links_section(&work)?;
++    derived_events_section(&work)?;
++    aggregates_section(&work)?;
++    revisions_section(&work)?;
++    write_cost_section(&work)?;
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Opening, writing and reading
++
++/// The clone's `atm` database: its own if it has one, else the remote's, pulled, else a new one with `schema`.
++/// `schema` is given to an existing database too (idempotent for a version it keeps)
++fn open(path: &Path, schema: &SchemaChange) -> Res<Db> {
++    let repo = GitRepository::open(&RepositoryOptions::new(path))?;
++    if let Ok(db) = repo.database(Some(model::NAME)) {
++        return Ok(db);
++    }
++    for (_, report) in repo.sync(&SyncOptions::new())? {
++        let _ = report;
++    }
++    if let Ok(db) = repo.database(Some(model::NAME)) {
++        return Ok(db);
++    }
++    Ok(repo.create(model::NAME, Some(schema))?)
++}
++
++/// One operation of a change, kept so the same change can be written alone or as a line of a bulk import
++#[derive(Clone)]
++enum Op {
++    Set(String, Scalar),
++    SetText(String, String),
++    InsertText(String, usize, String),
++    Push(String, Scalar),
++    Link(String, ItemId),
++    Increment(String, f64),
++}
++
++#[derive(Clone)]
++enum Target {
++    Create(&'static str),
++    Update(ItemId),
++}
++
++/// A change to one item: written alone with `write`, or with others in one transaction with `import`
++#[derive(Clone)]
++struct Draft {
++    target: Target,
++    ops: Vec<Op>,
++    message: Option<String>,
++}
++
++impl Draft {
++    fn create(kind: &'static str) -> Self {
++        Draft {
++            target: Target::Create(kind),
++            ops: Vec::new(),
++            message: None,
++        }
++    }
++    fn update(id: ItemId) -> Self {
++        Draft {
++            target: Target::Update(id),
++            ops: Vec::new(),
++            message: None,
++        }
++    }
++    fn set(mut self, field: impl Into<String>, value: impl Into<Scalar>) -> Self {
++        self.ops.push(Op::Set(field.into(), value.into()));
++        self
++    }
++    fn set_text(mut self, field: &str, text: impl Into<String>) -> Self {
++        self.ops.push(Op::SetText(field.into(), text.into()));
++        self
++    }
++    fn insert_text(mut self, field: &str, at: usize, text: impl Into<String>) -> Self {
++        self.ops.push(Op::InsertText(field.into(), at, text.into()));
++        self
++    }
++    fn push(mut self, field: &str, value: impl Into<Scalar>) -> Self {
++        self.ops.push(Op::Push(field.into(), value.into()));
++        self
++    }
++    fn link(mut self, rel: &str, target: ItemId) -> Self {
++        self.ops.push(Op::Link(rel.into(), target));
++        self
++    }
++    fn increment(mut self, field: impl Into<String>, by: f64) -> Self {
++        self.ops.push(Op::Increment(field.into(), by));
++        self
++    }
++    fn message(mut self, message: &str) -> Self {
++        self.message = Some(message.into());
++        self
++    }
++
++    fn change(&self) -> Change {
++        let mut c = Change::new();
++        for op in &self.ops {
++            c = match op.clone() {
++                Op::Set(f, v) => c.set(f, v),
++                Op::SetText(f, t) => c.set_text(f, t),
++                Op::InsertText(f, at, t) => c.insert_text(f, at, t),
++                Op::Push(f, v) => c.push(f, v),
++                Op::Link(r, t) => c.link(r, t),
++                Op::Increment(f, by) => c.increment(f, by),
++            };
++        }
++        if let Some(m) = &self.message {
++            c = c.message(m.clone());
++        }
++        c
++    }
++
++    fn write(&self, db: &Db) -> Res<ItemId> {
++        let change = self.change();
++        Ok(match self.target {
++            Target::Create(kind) => db.items().create(&Kind::new(kind), &change)?,
++            Target::Update(id) => {
++                db.items().update(id, &change)?;
++                id
++            }
++        })
++    }
++
++    /// The change as a line of `Items::import`
++    fn json(&self) -> serde_json::Value {
++        use serde_json::json;
++        let ops: Vec<serde_json::Value> = self
++            .ops
++            .iter()
++            .map(|op| match op {
++                Op::Set(f, v) => json!({"op": "set", "field": f, "value": scalar_json(v)}),
++                Op::SetText(f, t) => json!({"op": "set_text", "field": f, "text": t}),
++                Op::InsertText(f, at, t) => {
++                    json!({"op": "insert_text", "field": f, "at": at, "text": t})
++                }
++                Op::Push(f, v) => json!({"op": "push", "field": f, "value": scalar_json(v)}),
++                Op::Link(r, t) => json!({"op": "link", "rel": r, "target": t.to_string()}),
++                Op::Increment(f, by) => json!({"op": "increment", "field": f, "by": by}),
++            })
++            .collect();
++        let mut line = match self.target {
++            Target::Create(kind) => json!({"create": kind, "ops": ops}),
++            Target::Update(id) => json!({"update": id.to_string(), "ops": ops}),
++        };
++        if let Some(m) = &self.message {
++            line["message"] = json!(m);
++        }
++        line
++    }
++}
++
++fn scalar_json(v: &Scalar) -> serde_json::Value {
++    serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
++}
++
++/// Many changes in one transaction (0.1's `put_all`): the IDs in the order given
++fn import(db: &Db, drafts: &[Draft]) -> Res<Vec<ItemId>> {
++    let mut lines = String::new();
++    for d in drafts {
++        lines.push_str(&d.json().to_string());
++        lines.push('\n');
++    }
++    Ok(db.items().import(&mut lines.as_bytes())?)
++}
++
++fn get(db: &Db, id: ItemId) -> Res<Item> {
++    Ok(db.items().show(&[id])?.next().ok_or("no item")??)
++}
++
++fn exists(db: &Db, id: ItemId) -> bool {
++    get(db, id).map(|i| !i.is_deleted()).unwrap_or(false)
++}
++
++/// The matches' IDs, by 0.3's `Items::ids` (SDB-IN-8): no item loaded
++fn ids(db: &Db, q: &Query) -> Res<Vec<ItemId>> {
++    Ok(db.items().ids(q)?.into_iter().collect())
++}
++
++/// How many match, by 0.3's `Items::count` (SDB-IN-8): no item loaded
++fn count(db: &Db, q: &Query) -> Res<usize> {
++    Ok(usize::try_from(db.items().count(q)?)?)
++}
++
++/// How many match, the 0.2 way: every match loaded, to compare with `count`
++fn count_loaded(db: &Db, q: &Query) -> Res<usize> {
++    let mut n = 0;
++    for r in db.items().list(q)? {
++        r?;
++        n += 1;
++    }
++    Ok(n)
++}
++
++fn value_str(v: Option<&Value>) -> String {
++    match v {
++        Some(Value::Text(s)) => s.clone(),
++        Some(Value::Scalar(Scalar::String(s))) => s.clone(),
++        Some(v) => format!("{v:?}"),
++        None => "(none)".into(),
++    }
++}
++
++fn text(db: &Db, id: ItemId, field: &str) -> Res<String> {
++    Ok(value_str(get(db, id)?.field(field)))
++}
++
++fn scalar_str(db: &Db, id: ItemId, field: &str) -> Res<String> {
++    Ok(match get(db, id)?.field(field) {
++        Some(Value::Scalar(Scalar::String(v))) => v.clone(),
++        _ => String::new(),
++    })
++}
++
++fn counter(db: &Db, id: ItemId, field: &str) -> Res<f64> {
++    Ok(match get(db, id)?.field(field) {
++        Some(Value::Counter(n)) => *n,
++        _ => 0.0,
++    })
++}
++
++fn derived_count(db: &Db, id: ItemId, field: &str) -> Res<String> {
++    Ok(match get(db, id)?.derived_field(field) {
++        Some(Scalar::Int(n)) => n.to_string(),
++        Some(v) => format!("{v:?}"),
++        None => "(none)".into(),
++    })
++}
++
++fn sync(db: &Db) -> Res<sidedb::SyncReport> {
++    Ok(db.sync(&SyncOptions::new().message("atm: sync"))?)
++}
++
++/// The cursor after everything the database holds now: the last of a read of it all
++fn now_cursor(db: &Db) -> Res<Cursor> {
++    let mut last = None;
++    for u in db.changes(&ChangesQuery::new())? {
++        last = Some(u?.cursor());
++    }
++    Ok(last.ok_or("an empty database gives no cursor")?)
++}
++
++/// What changed after `cursor`, read to the end: the items changed and the cursor after them
++fn changed_since(db: &Db, cursor: Cursor) -> Res<(Vec<Item>, Cursor)> {
++    let mut items = Vec::new();
++    let mut last = cursor;
++    for u in db.changes(&ChangesQuery::new().since(cursor))? {
++        let u = u?;
++        last = u.cursor();
++        if let Update::Item { item, .. } = u {
++            items.push(item);
++        }
++    }
++    Ok((items, last))
++}
++
++/// The first item changed after `cursor`, waited for up to `timeout`
++fn next_change(db: &Db, cursor: Cursor, timeout: Duration) -> Res<Option<(Item, Cursor)>> {
++    for u in db.changes(&ChangesQuery::new().since(cursor).follow().timeout(timeout))? {
++        let u = u?;
++        let c = u.cursor();
++        if let Update::Item { item, .. } = u {
++            return Ok(Some((item, c)));
++        }
++    }
++    Ok(None)
++}
++
++fn ready(db: &Db) -> Res<Vec<String>> {
++    ids(db, &Query::kind("task").eq("ready", true))?
++        .into_iter()
++        .map(|id| text(db, id, "key"))
++        .collect()
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// git
++
++fn now_ms() -> u128 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .unwrap()
++        .as_millis()
++}
++
++fn git(dir: &Path, args: &[&str]) -> Res<String> {
++    let out = Command::new("git").current_dir(dir).args(args).output()?;
++    if !out.status.success() {
++        return Err(format!("git {args:?}: {}", String::from_utf8_lossy(&out.stderr)).into());
++    }
++    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
++}
++
++/// A repository of its own, with one commit, for a section that needs no remote
++fn repo(work: &Path, name: &str) -> Res<PathBuf> {
++    let r = work.join(name);
++    git(work, &["init", "-q", "-b", "main", r.to_str().unwrap()])?;
++    git(&r, &["config", "user.name", "Cy"])?;
++    git(&r, &["config", "user.email", "cy@example.invalid"])?;
++    std::fs::write(r.join("README.md"), "spike\n")?;
++    git(&r, &["add", "README.md"])?;
++    git(&r, &["commit", "-q", "-m", "start"])?;
++    Ok(r)
++}
++
++/// A bare remote and two clones of it, each with a commit
++fn clones(work: &Path) -> Res<(PathBuf, PathBuf)> {
++    let remote = work.join("remote.git");
++    git(
++        work,
++        &[
++            "init",
++            "-q",
++            "--bare",
++            "-b",
++            "main",
++            remote.to_str().unwrap(),
++        ],
++    )?;
++    let a = work.join("a");
++    git(work, &["clone", "-q", remote.to_str().unwrap(), "a"])?;
++    for (k, v) in [("user.name", "Ada"), ("user.email", "ada@example.invalid")] {
++        git(&a, &["config", k, v])?;
++    }
++    std::fs::write(a.join("README.md"), "spike\n")?;
++    git(&a, &["add", "README.md"])?;
++    git(&a, &["commit", "-q", "-m", "start"])?;
++    git(&a, &["push", "-q", "origin", "main"])?;
++    let b = work.join("b");
++    git(work, &["clone", "-q", remote.to_str().unwrap(), "b"])?;
++    for (k, v) in [("user.name", "Bo"), ("user.email", "bo@example.invalid")] {
++        git(&b, &["config", k, v])?;
++    }
++    Ok((a, b))
++}
++
++fn size_of(path: &Path) -> u64 {
++    std::fs::read_dir(path).map_or(0, |entries| {
++        entries
++            .flatten()
++            .map(|e| {
++                let p = e.path();
++                if p.is_dir() {
++                    size_of(&p)
++                } else {
++                    e.metadata().map_or(0, |m| m.len())
++                }
++            })
++            .sum()
++    })
++}
++
++/// The process's CPU time so far, in ticks of 10 ms, where /proc has it (Linux)
++fn cpu_ticks() -> String {
++    std::fs::read_to_string("/proc/self/stat")
++        .ok()
++        .and_then(|st| {
++            let rest = st
++                .rsplit(')')
++                .next()?
++                .split_whitespace()
++                .collect::<Vec<_>>();
++            Some(
++                (rest.get(11)?.parse::<u64>().ok()? + rest.get(12)?.parse::<u64>().ok()?)
++                    .to_string(),
++            )
++        })
++        .unwrap_or_else(|| "-".into())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 1 to 5: the model, sync, concurrent writes, the change feed, history
++
++struct Ids {
++    t1: ItemId,
++    t2: ItemId,
++}
++
++fn model_section(s: &Db) -> Res<Ids> {
++    println!("## 1. atm's kinds as a schema");
++    let sprint = Draft::create("sprint")
++        .set("name", "Reviews")
++        .set("state", "active")
++        .write(s)?;
++    let t1 = Draft::create("task")
++        .set("key", "ATM-1")
++        .set("name", "first")
++        .set("status", "todo")
++        .set_text("description", "The middle.")
++        .link("in", sprint)
++        .write(s)?;
++    let t2 = Draft::create("task")
++        .set("key", "ATM-2")
++        .set("name", "second, after the first")
++        .set("status", "todo")
++        .link("depends_on", t1)
++        .link("in", sprint)
++        .write(s)?;
++    Draft::update(t1)
++        .push("notes", "a note")
++        .push("notes", "another")
++        .write(s)?;
++    let review = Draft::create("review")
++        .set("key", "CR-1")
++        .set("state", "waiting")
++        .link("about", t1)
++        .write(s)?;
++    Draft::create("round")
++        .set("number", 1i64)
++        .set("recipe", "commits a1b2..c3d4")
++        .link("of", review)
++        .write(s)?;
++    let c = Draft::create("comment")
++        .set_text("body", "Why this way?")
++        .set("path", "src/x.rs")
++        .set("lines", "10-12")
++        .link("on", review)
++        .write(s)?;
++    Draft::create("comment")
++        .set_text("body", "Because.")
++        .link("on", review)
++        .link("reply_to", c)
++        .write(s)?;
++    println!("- ready, with ATM-2 waiting on ATM-1: {:?}", ready(s)?);
++    Draft::update(t1).set("status", "done").write(s)?;
++    println!(
++        "- ready, once ATM-1 is done: {:?} (ATM-2 derived again as ATM-1's neighbor)",
++        ready(s)?
++    );
++    println!("- notes: {}", text(s, t1, "notes")?);
++    println!("- search 'middle': {} item(s)", db_search(s, "middle")?);
++    println!(
++        "- the sprint's derived counts: tasks {}, done {}, open {}",
++        derived_count(s, sprint, "tasks")?,
++        derived_count(s, sprint, "done")?,
++        derived_count(s, sprint, "open")?
++    );
++    Ok(Ids { t1, t2 })
++}
++
++fn db_search(s: &Db, q: &str) -> Res<usize> {
++    let mut n = 0;
++    for r in s.items().search(q)? {
++        r?;
++        n += 1;
++    }
++    Ok(n)
++}
++
++fn sync_section(a: &Path, b: &Path, sa: &Db, ids: &Ids) -> Res<Db> {
++    println!("\n## 2. Sync through git");
++    let t = Instant::now();
++    let report = sync(sa)?;
++    println!(
++        "- a pushes: {} item(s) in {:?}",
++        report.pushed.len(),
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let sb = open(b, &model::schema())?;
++    println!(
++        "- b opens the database, pulled with its clone's first sync, in {:?}",
++        t.elapsed()
++    );
++    let report = sync(&sb)?;
++    println!("- b syncs again: {} pulled", report.pulled.len());
++    println!("- b sees ATM-2 as {}", text(&sb, ids.t2, "status")?);
++    println!(
++        "- refs on the remote: {}",
++        git(a, &["ls-remote", "origin"])?.replace('\n', "; ")
++    );
++    Ok(sb)
++}
++
++fn concurrent_section(sa: &Db, sb: &Db, ids: &Ids) -> Res<()> {
++    println!("\n## 3. Writes made apart");
++    Draft::update(ids.t2)
++        .set("status", "in_progress")
++        .write(sa)?;
++    Draft::update(ids.t2).set("status", "done").write(sb)?;
++    Draft::update(ids.t1)
++        .insert_text("description", 0, "Ada's start. ")
++        .write(sa)?;
++    let len = text(sb, ids.t1, "description")?.chars().count();
++    Draft::update(ids.t1)
++        .insert_text("description", len, " Bo's end.")
++        .write(sb)?;
++    // The same field set apart, with no rule: the name
++    Draft::update(ids.t1).set("name", "a's name").write(sa)?;
++    Draft::update(ids.t1).set("name", "b's name").write(sb)?;
++    let ka = Draft::create("task")
++        .set("key", "ATM-3")
++        .set("name", "a's third")
++        .set("status", "todo")
++        .write(sa)?;
++    let kb = Draft::create("task")
++        .set("key", "ATM-3")
++        .set("name", "b's third")
++        .set("status", "todo")
++        .write(sb)?;
++    sync(sa)?;
++    let report = sync(sb)?;
++    println!(
++        "- b's merge reports {} concurrent write(s):",
++        report.concurrent_writes.len()
++    );
++    for w in &report.concurrent_writes {
++        println!(
++            "  - {} ours {:?} theirs {:?} kept {:?}",
++            w.field, w.ours, w.theirs, w.kept
++        );
++    }
++    let report = sync(sa)?;
++    println!(
++        "- a's next sync reports {} concurrent write(s)",
++        report.concurrent_writes.len()
++    );
++    println!(
++        "- ATM-2's status: a {}, b {} (the resolve rule: the later state in atm's order wins)",
++        text(sa, ids.t2, "status")?,
++        text(sb, ids.t2, "status")?
++    );
++    println!(
++        "- ATM-1's name: a {:?}, b {:?} (no rule)",
++        text(sa, ids.t1, "name")?,
++        text(sb, ids.t1, "name")?
++    );
++    println!(
++        "- ATM-1's description on a: {:?}",
++        text(sa, ids.t1, "description")?
++    );
++    println!(
++        "- ATM-1's description on b: {:?}",
++        text(sb, ids.t1, "description")?
++    );
++    let clash = ids_of_key(sa, "ATM-3")?;
++    println!(
++        "- tasks keyed ATM-3 after the merge: {} (a's {ka}, b's {kb}): a clash atm must renumber",
++        clash.len()
++    );
++    let loser = *clash.iter().max().ok_or("no clash")?;
++    Draft::update(loser)
++        .set("key", "ATM-4")
++        .message("renumber a clashing key")
++        .write(sa)?;
++    sync(sa)?;
++    sync(sb)?;
++    println!(
++        "- after renumbering on a and syncing: b has ATM-3 x{}, ATM-4 x{}",
++        ids_of_key(sb, "ATM-3")?.len(),
++        ids_of_key(sb, "ATM-4")?.len()
++    );
++    // The feed's view of a clash: what a reader of the changes since before them sees
++    Ok(())
++}
++
++fn ids_of_key(s: &Db, key: &str) -> Res<Vec<ItemId>> {
++    ids(s, &Query::kind("task").eq("key", key))
++}
++
++fn feed_section(a: &Path, sa: &Db) -> Res<()> {
++    println!("\n## 4. The change feed, across processes");
++    let cursor = now_cursor(sa)?;
++    let exe = std::env::current_exe()?;
++    let child = std::thread::spawn({
++        let a = a.to_path_buf();
++        move || Command::new(exe).arg("write").arg(a).output()
++    });
++    let seen_item = next_change(sa, cursor, Duration::from_secs(10))?;
++    let seen = now_ms();
++    let out = child.join().unwrap()?;
++    let line = String::from_utf8_lossy(&out.stdout);
++    let written: u128 = line
++        .split_whitespace()
++        .next()
++        .ok_or_else(|| {
++            format!(
++                "child wrote nothing: {}",
++                String::from_utf8_lossy(&out.stderr)
++            )
++        })?
++        .parse()?;
++    println!(
++        "- seen {}, {} ms after the other process's write returned",
++        seen_item.map_or("nothing".to_string(), |(i, _)| value_str(i.field("key"))),
++        seen.saturating_sub(written)
++    );
++    Ok(())
++}
++
++fn history_section(s: &Db, t1: ItemId) -> Res<()> {
++    println!("\n## 5. History and revert");
++    for name in ["first, renamed", "first, renamed again"] {
++        Draft::update(t1).set("name", name).write(s)?;
++    }
++    let history = s.items().history(t1)?;
++    println!("- ATM-1 has {} revision(s):", history.revisions.len());
++    for r in &history.revisions {
++        println!(
++            "  - {} by {:?}: {:?} ({:?})",
++            r.id,
++            r.author.as_ref().map(|a| a.to_string()),
++            r.changed,
++            r.message
++        );
++    }
++    let first = history.revisions.first().ok_or("none")?.id;
++    let report = s.items().revert(&[t1], &Revision::Item(first))?;
++    println!(
++        "- revert to its first revision: changed {}",
++        report.changed.len()
++    );
++    println!(
++        "- after it: name {:?}, status {:?}, description {:?}, notes {}",
++        text(s, t1, "name")?,
++        text(s, t1, "status")?,
++        text(s, t1, "description")?,
++        text(s, t1, "notes")?
++    );
++    println!(
++        "- history now has {} revision(s)",
++        s.items().history(t1)?.revisions.len()
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 8 and 9: a schema upgrade, sync on a schedule
++
++fn upgrade_section(a: &Path, b: &Path, ids: &Ids) -> Res<()> {
++    println!("\n## 8. A newer atm on one machine");
++    let sa = open(a, &model::schema())?;
++    let v1 = sa.schema().update(&model::schema())?;
++    let lens = Lens::new()
++        .add_field("task", "due", FieldType::Scalar, None)
++        .index("task", "due");
++    let v2 = sa
++        .schema()
++        .update(&SchemaChange::new(lens).parent(v1.clone()))?;
++    println!("- a's schema: {v1} -> {v2}");
++    Draft::update(ids.t2).set("due", "2026-12-31").write(&sa)?;
++    sync(&sa)?;
++    println!("- a writes `due` with schema 2 and pushes");
++    let sb = open(b, &model::schema())?;
++    match Draft::update(ids.t2).set("due", "2027-01-01").write(&sb) {
++        Ok(_) => println!("- b, before it syncs, writes ATM-2's due: ok"),
++        Err(e) => println!("- b, before it syncs, writes ATM-2's due: refused: {e}"),
++    }
++    let r = sync(&sb);
++    println!(
++        "- b syncs: {:?}",
++        r.map(|r| (r.pulled.len(), r.refused.len()))
++    );
++    let versions = sb.schema().list()?.count();
++    println!("- b's schema versions after it: {versions}");
++    println!("- b reads ATM-2's due: {:?}", text(&sb, ids.t2, "due"));
++    match Draft::update(ids.t2).set("name", "renamed on b").write(&sb) {
++        Ok(_) => println!("- b writes ATM-2's name: ok"),
++        Err(e) => println!("- b writes ATM-2's name: refused: {e}"),
++    }
++    match Draft::update(ids.t2).set("due", "2027-01-02").write(&sb) {
++        Ok(_) => println!("- b writes ATM-2's due after the sync: ok"),
++        Err(e) => println!("- b writes ATM-2's due after the sync: refused: {e}"),
++    }
++    if let Ok(r) = sync(&sb) {
++        println!("- b pushes: {} item(s)", r.pushed.len());
++    }
++    sync(&sa)?;
++    println!(
++        "- a after b's push: ATM-2 is {:?}, due {:?}",
++        text(&sa, ids.t2, "name")?,
++        text(&sa, ids.t2, "due")?
++    );
++    println!(
++        "- a queries due = 2027-01-02: {}",
++        count(&sa, &Query::kind("task").eq("due", "2027-01-02"))?
++    );
++    Ok(())
++}
++
++fn schedule_section(a: &Path, b: &Path, ids: &Ids) -> Res<()> {
++    println!("\n## 9. Sync on a schedule");
++    let settings = Settings::new()
++        .sync_every(Duration::from_secs(5))
++        .sync_after_write(Duration::from_secs(1));
++    let sa = open(a, &model::schema())?;
++    sa.update(&settings)?;
++    let sb = open(b, &model::schema())?;
++    sb.update(&settings)?;
++    Draft::update(ids.t1)
++        .set("name", "named on a, synced by schedule")
++        .write(&sa)?;
++    let r = sa.sync(&SyncOptions::new().if_due())?;
++    println!(
++        "- a's sync if due, right after a write: {} pushed",
++        r.pushed.len()
++    );
++    let start = Instant::now();
++    loop {
++        sa.sync(&SyncOptions::new().if_due())?;
++        sb.sync(&SyncOptions::new().if_due())?;
++        if text(&sb, ids.t1, "name")? == "named on a, synced by schedule" {
++            println!(
++                "- b sees a's write after {:?}, each side syncing if due",
++                start.elapsed()
++            );
++            break;
++        }
++        if start.elapsed() > Duration::from_secs(30) {
++            println!("- b didn't see it in 30 s");
++            break;
++        }
++        std::thread::sleep(Duration::from_millis(250));
++    }
++    println!("- b's status: {:?}", sb.status()?);
++    // The same with follow: a reader of the changes that syncs when due, and nothing else
++    let cursor = now_cursor(&sb)?;
++    Draft::update(ids.t1)
++        .set("name", "seen by b's feed")
++        .write(&sa)?;
++    sa.sync(&SyncOptions::new().if_due())?;
++    let start = Instant::now();
++    let seen = next_change(&sb, cursor, Duration::from_secs(90))?;
++    println!(
++        "- b following its changes, a's next write (pushed by a's sync if due): {} after {:?}",
++        seen.map_or("nothing".to_string(), |(i, _)| value_str(i.field("name"))),
++        start.elapsed()
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 6, 7 and the pushes: 10,000 tasks, an async server
++
++fn bulk_tasks(n: usize, statuses: &[&'static str]) -> Vec<Draft> {
++    (0..n)
++        .map(|i| {
++            Draft::create("task")
++                .set("key", format!("ATM-{i}"))
++                .set("name", format!("task number {i}"))
++                .set("status", statuses[i % statuses.len()])
++                .set("priority", format!("P{}", i % 4))
++                .set_text(
++                    "description",
++                    format!("Describes task {i}: a few words about the work, and why."),
++                )
++        })
++        .collect()
++}
++
++/// A bare remote and a clone of it, with one commit
++fn remote_and_clone(work: &Path, remote: &str, clone: &str) -> Res<(PathBuf, PathBuf)> {
++    let r = work.join(remote);
++    git(
++        work,
++        &["init", "-q", "--bare", "-b", "main", r.to_str().unwrap()],
++    )?;
++    let c = work.join(clone);
++    git(work, &["clone", "-q", r.to_str().unwrap(), clone])?;
++    git(&c, &["config", "user.name", "Cy"])?;
++    git(&c, &["config", "user.email", "cy@example.invalid"])?;
++    std::fs::write(c.join("README.md"), "spike\n")?;
++    git(&c, &["add", "README.md"])?;
++    git(&c, &["commit", "-q", "-m", "start"])?;
++    git(&c, &["push", "-q", "origin", "main"])?;
++    Ok((r, c))
++}
++
++fn bulk_section(work: &Path) -> Res<()> {
++    println!("\n## 6. 10,000 tasks");
++    let (remote, c) = remote_and_clone(work, "bulk.git", "c")?;
++    let s = open(&c, &model::schema())?;
++    let t = Instant::now();
++    let ids = import(
++        &s,
++        &bulk_tasks(10_000, &["todo", "in_progress", "done", "done", "done"]),
++    )?;
++    println!("- 10,000 written in one import: {:?}", t.elapsed());
++    let t = Instant::now();
++    for w in ids.chunks(10).take(1000).collect::<Vec<_>>().windows(2) {
++        Draft::update(w[1][0])
++            .link("depends_on", w[0][0])
++            .write(&s)?;
++    }
++    println!("- 1,000 links, one write each: {:?}", t.elapsed());
++    drop(s);
++    let t = Instant::now();
++    let s = open(&c, &model::schema())?;
++    println!("- open again: {:?}", t.elapsed());
++    let t = Instant::now();
++    let todo = ids_q(&s, Query::kind("task").eq("status", "todo"))?;
++    println!("- query status = todo: {} in {:?}", todo, t.elapsed());
++    let t = Instant::now();
++    let r = ids_q(&s, Query::kind("task").eq("ready", true))?;
++    println!("- query ready: {} in {:?}", r, t.elapsed());
++    let t = Instant::now();
++    let items: Vec<Item> = s
++        .items()
++        .list(&Query::kind("task").eq("status", "todo"))?
++        .collect::<Result<_, _>>()?;
++    println!(
++        "- list those {} items, loaded: {:?}",
++        items.len(),
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let found = db_search(&s, "number 4242")?;
++    println!("- search: {} in {:?}", found, t.elapsed());
++    let t = Instant::now();
++    Draft::update(ids[7]).set("status", "done").write(&s)?;
++    println!("- one status change: {:?}", t.elapsed());
++    let t = Instant::now();
++    let report = sync(&s)?;
++    println!(
++        "- first push: {} item(s) in {:?}",
++        report.pushed.len(),
++        t.elapsed()
++    );
++    Draft::update(ids[8]).set("status", "done").write(&s)?;
++    let t = Instant::now();
++    sync(&s)?;
++    println!("- push of one change: {:?}", t.elapsed());
++    git(&remote, &["gc", "-q"])?;
++    println!(
++        "- the remote after gc: {} KB",
++        size_of(&remote.join("objects")) / 1024
++    );
++    println!(
++        "- the local store: {} KB",
++        size_of(&c.join(".git").join("sidedb")) / 1024
++    );
++    Ok(())
++}
++
++fn ids_q(s: &Db, q: Query) -> Res<usize> {
++    count(s, &q)
++}
++
++/// A push's phases for a store of `n` tasks: the first push, then one change, then 100; and a new clone's pulls
++fn push_section(work: &Path, n: usize) -> Res<()> {
++    println!("\n## Pushes: {n} tasks");
++    let (_remote, c) = remote_and_clone(work, "push.git", "p")?;
++    let s = open(&c, &model::schema())?;
++    let drafts: Vec<Draft> = (0..n)
++        .map(|i| {
++            Draft::create("task")
++                .set("key", format!("ATM-{i}"))
++                .set("name", format!("task number {i}"))
++                .set("status", "todo")
++                .set_text(
++                    "description",
++                    format!("Describes task {i}: a few words about the work, and why."),
++                )
++        })
++        .collect();
++    let t = Instant::now();
++    let ids = import(&s, &drafts)?;
++    println!("- {n} written in one import: {:?}", t.elapsed());
++    let t = Instant::now();
++    let report = sync(&s)?;
++    println!(
++        "- first push: {} item(s) in {:?}",
++        report.pushed.len(),
++        t.elapsed()
++    );
++    for count in [1, 1, 100] {
++        let batch: Vec<Draft> = ids
++            .iter()
++            .take(count)
++            .map(|id| Draft::update(*id).set("status", "done"))
++            .collect();
++        import(&s, &batch)?;
++        let t = Instant::now();
++        let report = sync(&s)?;
++        println!(
++            "- push of {count} change(s): {} item(s) in {:?}",
++            report.pushed.len(),
++            t.elapsed()
++        );
++    }
++    let t = Instant::now();
++    let report = sync(&s)?;
++    println!(
++        "- sync with nothing new: {} pushed in {:?}",
++        report.pushed.len(),
++        t.elapsed()
++    );
++    let remote = work.join("push.git");
++    git(work, &["clone", "-q", remote.to_str().unwrap(), "q"])?;
++    let d = work.join("q");
++    git(&d, &["config", "user.name", "Di"])?;
++    git(&d, &["config", "user.email", "di@example.invalid"])?;
++    let t = Instant::now();
++    let sd = open(&d, &model::schema())?;
++    println!("- a new clone opens the database: {:?}", t.elapsed());
++    let t = Instant::now();
++    let report = sync(&sd)?;
++    println!(
++        "- its first sync: {} pulled in {:?}",
++        report.pulled.len(),
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let todo = count(&sd, &Query::kind("task").eq("status", "todo"))?;
++    println!("- then a query there: {todo} to do, in {:?}", t.elapsed());
++    let t = Instant::now();
++    let todo = count(&sd, &Query::kind("task").eq("status", "todo"))?;
++    println!("- the same query again: {todo} to do, in {:?}", t.elapsed());
++    Draft::update(ids[n - 1]).set("status", "done").write(&s)?;
++    sync(&s)?;
++    let t = Instant::now();
++    let report = sync(&sd)?;
++    println!(
++        "- a pull of one change: {} item(s) in {:?}",
++        report.pulled.len(),
++        t.elapsed()
++    );
++    Ok(())
++}
++
++fn server_section(a: &Path) -> Res<()> {
++    println!("\n## 7. In an async server");
++    let store = Arc::new(Mutex::new(open(a, &model::schema())?));
++    // The watch on its own thread, with a database of its own, following its changes
++    let stop = Arc::new(AtomicBool::new(false));
++    let shown = Arc::new(AtomicUsize::new(0));
++    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
++    let watcher = std::thread::spawn({
++        let (a, stop, shown) = (a.to_path_buf(), stop.clone(), shown.clone());
++        move || -> Result<(), String> {
++            let w = open(&a, &model::schema()).map_err(|e| e.to_string())?;
++            let mut cursor = now_cursor(&w).map_err(|e| e.to_string())?;
++            ready_tx.send(()).ok();
++            while !stop.load(Ordering::Relaxed) {
++                let q = ChangesQuery::new()
++                    .since(cursor)
++                    .kind("task")
++                    .follow()
++                    .timeout(Duration::from_millis(200));
++                for u in w.changes(&q).map_err(|e| e.to_string())? {
++                    let u = u.map_err(|e| e.to_string())?;
++                    cursor = u.cursor();
++                    if let Update::Item { .. } = u {
++                        shown.fetch_add(1, Ordering::Relaxed);
++                    }
++                }
++            }
++            Ok(())
++        }
++    });
++    ready_rx.recv()?;
++    let rt = tokio::runtime::Runtime::new()?;
++    let t = Instant::now();
++    rt.block_on(async {
++        let mut handles = Vec::new();
++        for i in 0..200 {
++            let store = store.clone();
++            handles.push(tokio::task::spawn_blocking(
++                move || -> Result<(), String> {
++                    let s = store.lock().unwrap();
++                    if i % 4 == 0 {
++                        Draft::create("task")
++                            .set("key", format!("ATM-S{i}"))
++                            .set("status", "todo")
++                            .write(&s)
++                            .map_err(|e| e.to_string())?;
++                    } else {
++                        count(&s, &Query::kind("task").eq("status", "todo"))
++                            .map_err(|e| e.to_string())?;
++                    }
++                    Ok(())
++                },
++            ));
++        }
++        for h in handles {
++            h.await.unwrap().unwrap();
++        }
++    });
++    println!(
++        "- 200 requests (50 writes, 150 queries) through spawn_blocking and one mutex: {:?}",
++        t.elapsed()
++    );
++    std::thread::sleep(Duration::from_millis(1500));
++    stop.store(true, Ordering::Relaxed);
++    watcher.join().unwrap()?;
++    println!(
++        "- the watch thread saw {} task change(s)",
++        shown.load(Ordering::Relaxed)
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 10 and 11: sprint and project stats, many watchers
++
++/// 10. A sprint's counts derived in CEL from the tasks linking to it, and the project's counted by queries
++fn stats_section(work: &Path) -> Res<()> {
++    println!("\n## 10. Sprint and project stats (derived over neighbors)");
++    stats_of(work, "stats", &model::schema())
++}
++
++fn stats_of(work: &Path, name: &str, schema: &SchemaChange) -> Res<()> {
++    let r = repo(work, name)?;
++    let s = open(&r, schema)?;
++    let sprints = import(
++        &s,
++        &(0..5)
++            .map(|i| {
++                Draft::create("sprint")
++                    .set("name", format!("Sprint {i}"))
++                    .set("state", "planned")
++            })
++            .collect::<Vec<_>>(),
++    )?;
++    let statuses = ["todo", "in_progress", "done", "done", "skipped"];
++    let drafts: Vec<Draft> = (0..10_000)
++        .map(|i| {
++            Draft::create("task")
++                .set("key", format!("ATM-{i}"))
++                .set("name", format!("task number {i}"))
++                .set("status", statuses[(i / 5) % statuses.len()])
++                .set("sprint", format!("Sprint {}", i % sprints.len()))
++                .link("in", sprints[i % sprints.len()])
++        })
++        .collect();
++    let t = Instant::now();
++    let ids = import(&s, &drafts)?;
++    println!(
++        "- 10,000 tasks in 5 sprints of 2,000, one import: {:?}",
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let counts = (
++        derived_count(&s, sprints[0], "tasks")?,
++        derived_count(&s, sprints[0], "done")?,
++        derived_count(&s, sprints[0], "open")?,
++    );
++    println!(
++        "- sprint 0's tasks, done, open: {counts:?}, read in {:?}",
++        t.elapsed()
++    );
++    let t = Instant::now();
++    Draft::update(ids[0]).set("status", "done").write(&s)?;
++    println!(
++        "- one task in it done: {:?}; done, open now {}, {}",
++        t.elapsed(),
++        derived_count(&s, sprints[0], "done")?,
++        derived_count(&s, sprints[0], "open")?
++    );
++    let t = Instant::now();
++    for id in &ids[1..51] {
++        Draft::update(*id).set("status", "done").write(&s)?;
++    }
++    println!(
++        "- 50 more status changes in it: {:?} each",
++        t.elapsed() / 50
++    );
++    let t = Instant::now();
++    Draft::update(ids[0]).set("name", "renamed").write(&s)?;
++    println!("- one task in it renamed: {:?}", t.elapsed());
++    let small = Draft::create("sprint")
++        .set("name", "Small")
++        .set("state", "active")
++        .write(&s)?;
++    for st in ["done", "done", "skipped"] {
++        Draft::create("task")
++            .set("status", st)
++            .link("in", small)
++            .write(&s)?;
++    }
++    let t = Instant::now();
++    let finished = crate::ids(&s, &Query::kind("sprint").eq("open", 0i64))?;
++    println!(
++        "- query sprints with open = 0: {} found ({}), in {:?}",
++        finished.len(),
++        finished.contains(&small),
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let mut line = Vec::new();
++    for st in ["todo", "in_progress", "done", "skipped"] {
++        line.push(format!(
++            "{st} {}",
++            count(&s, &Query::kind("task").eq("status", st))?
++        ));
++    }
++    println!(
++        "- the project's counts by status, four queries: {} in {:?}",
++        line.join(", "),
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let mut line = Vec::new();
++    for st in ["todo", "in_progress", "done", "skipped"] {
++        line.push(format!(
++            "{st} {}",
++            count(
++                &s,
++                &Query::kind("task")
++                    .eq("sprint", "Sprint 0")
++                    .eq("status", st)
++            )?
++        ));
++    }
++    println!(
++        "- sprint 0's counts by status, by the task's indexed sprint, four queries: {} in {:?}",
++        line.join(", "),
++        t.elapsed()
++    );
++    Ok(())
++}
++
++/// The child of the feeds section: a database of its own, a cursor, "ready", then the next write it sees
++fn watcher(r: &Path) -> Res<()> {
++    let s = open(r, &model::schema())?;
++    let cursor = now_cursor(&s)?;
++    println!("ready");
++    let seen = next_change(&s, cursor, Duration::from_secs(30))?;
++    println!(
++        "{} {} {}",
++        now_ms(),
++        usize::from(seen.is_some()),
++        cpu_ticks()
++    );
++    Ok(())
++}
++
++/// 11. Many watchers on one database: each agent's review watch is a process of its own
++fn feeds_section(work: &Path, n: usize) -> Res<()> {
++    use std::io::{BufRead, BufReader};
++    use std::process::Stdio;
++    println!("\n## 11. {n} watchers, one write");
++    let r = repo(work, &format!("feeds-{n}"))?;
++    let s = open(&r, &model::schema())?;
++    Draft::create("task")
++        .set("key", "ATM-1")
++        .set("name", "first")
++        .write(&s)?;
++    let exe = std::env::current_exe()?;
++    let t = Instant::now();
++    let mut children = Vec::new();
++    for _ in 0..n {
++        let mut c = Command::new(&exe)
++            .arg("watcher")
++            .arg(&r)
++            .stdout(Stdio::piped())
++            .spawn()?;
++        let mut out = BufReader::new(c.stdout.take().ok_or("no stdout")?);
++        let mut line = String::new();
++        out.read_line(&mut line)?;
++        if line.trim() != "ready" {
++            return Err(format!("a watcher said {line:?}").into());
++        }
++        children.push((c, out));
++    }
++    println!("- {n} watchers started and ready in {:?}", t.elapsed());
++    let idle = Duration::from_secs(8);
++    std::thread::sleep(idle);
++    Draft::create("task")
++        .set("key", "ATM-2")
++        .set("name", "seen by all")
++        .write(&s)?;
++    let written = now_ms();
++    let mut lags = Vec::new();
++    let mut ticks = Vec::new();
++    for (mut c, mut out) in children {
++        let mut line = String::new();
++        out.read_line(&mut line)?;
++        c.wait()?;
++        let parts: Vec<&str> = line.split_whitespace().collect();
++        let seen: u128 = parts.first().ok_or("a watcher printed nothing")?.parse()?;
++        lags.push(seen.saturating_sub(written));
++        ticks.push(parts.get(2).copied().unwrap_or("-").to_string());
++    }
++    lags.sort();
++    println!(
++        "- after {:?} idle, each saw the write: fastest {} ms, median {} ms, slowest {} ms",
++        idle,
++        lags[0],
++        lags[lags.len() / 2],
++        lags[lags.len() - 1]
++    );
++    println!(
++        "- each watcher's CPU time, start to end, in 10 ms ticks: {}",
++        ticks.join(" ")
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 12: several agents on one task
++
++/// A child of the many-agents section: `count` writes to ATM-77 in the same clone as the others
++fn hammer(r: &Path, agent: &str, count: usize) -> Res<()> {
++    let s = open(r, &model::schema())?;
++    let id = *ids_of_key(&s, "ATM-77")?.first().ok_or("no ATM-77")?;
++    for i in 0..count {
++        Draft::update(id)
++            .push("notes", format!("agent {agent} note {i}"))
++            .insert_text("description", 0, agent)
++            .set(
++                "status",
++                if i % 2 == 0 {
++                    "in_progress"
++                } else {
++                    "in_review"
++                },
++            )
++            .write(&s)?;
++    }
++    println!("ok");
++    Ok(())
++}
++
++fn count_in(s: &Db, id: ItemId, field: &str, needle: &str) -> Res<usize> {
++    Ok(text(s, id, field)?.matches(needle).count())
++}
++
++fn many_agents_section(work: &Path) -> Res<()> {
++    println!("\n## 12. Several agents on one task");
++    let w = work.join("many");
++    std::fs::create_dir_all(&w)?;
++    let (a, b) = clones(&w)?;
++    let sa = open(&a, &model::schema())?;
++    let id = Draft::create("task")
++        .set("key", "ATM-77")
++        .set("name", "shared")
++        .set("status", "todo")
++        .set_text("description", "Base.")
++        .push("notes", "first note")
++        .write(&sa)?;
++    sync(&sa)?;
++    let sb = open(&b, &model::schema())?;
++    Draft::update(id)
++        .push("notes", "a's note")
++        .set("name", "a's name")
++        .insert_text("description", 0, "A: ")
++        .set("status", "in_review")
++        .write(&sa)?;
++    Draft::update(id)
++        .push("notes", "b's note")
++        .set("name", "b's name")
++        .insert_text("description", 5, " :B")
++        .set("status", "in_progress")
++        .write(&sb)?;
++    sync(&sa)?;
++    let report = sync(&sb)?;
++    sync(&sa)?;
++    let fields: Vec<&str> = report
++        .concurrent_writes
++        .iter()
++        .map(|w| w.field.as_str())
++        .collect();
++    println!("- b's merge reports concurrent writes on: {fields:?}");
++    for (who, s) in [("a", &sa), ("b", &sb)] {
++        println!(
++            "- on {who}: name {:?}, status {:?}, description {:?}, notes {}",
++            text(s, id, "name")?,
++            text(s, id, "status")?,
++            text(s, id, "description")?,
++            text(s, id, "notes")?
++        );
++    }
++    drop(sa);
++    let exe = std::env::current_exe()?;
++    let t = Instant::now();
++    let mut children = Vec::new();
++    for agent in ["W", "X", "Y", "Z"] {
++        children.push(
++            Command::new(&exe)
++                .arg("hammer")
++                .arg(&a)
++                .arg(agent)
++                .arg("50")
++                .stdout(std::process::Stdio::piped())
++                .stderr(std::process::Stdio::piped())
++                .spawn()?,
++        );
++    }
++    let mut ok = 0;
++    for c in children {
++        let out = c.wait_with_output()?;
++        if out.status.success() {
++            ok += 1;
++        } else {
++            println!(
++                "- an agent failed: {}",
++                String::from_utf8_lossy(&out.stderr).trim()
++            );
++        }
++    }
++    let elapsed = t.elapsed();
++    let sa = open(&a, &model::schema())?;
++    println!(
++        "- four processes at once, 50 writes each: {ok} of 4 finished in {elapsed:?}; the task has {} of their 200 notes, and {} of their 200 letters in its description, status {:?}",
++        count_in(&sa, id, "notes", "agent ")?,
++        ["W", "X", "Y", "Z"]
++            .iter()
++            .map(|l| count_in(&sa, id, "description", l))
++            .sum::<Res<usize>>()?,
++        text(&sa, id, "status")?
++    );
++    sync(&sa)?;
++    sync(&sb)?;
++    println!(
++        "- after a sync, b has {} of the 200 notes",
++        count_in(&sb, id, "notes", "agent ")?
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 13: counts kept as writes go
++
++const COUNTED: [&str; 4] = ["todo", "in_progress", "done", "skipped"];
++
++/// The truth: each sprint's counts by status, by queries
++fn truth(s: &Db, names: &[String]) -> Res<Vec<[usize; 4]>> {
++    names
++        .iter()
++        .map(|name| {
++            let mut row = [0; 4];
++            for (i, st) in COUNTED.iter().enumerate() {
++                row[i] = count(
++                    s,
++                    &Query::kind("task")
++                        .eq("sprint", name.as_str())
++                        .eq("status", *st),
++                )?;
++            }
++            Ok(row)
++        })
++        .collect()
++}
++
++fn check(s: &Db, sprints: &[ItemId], names: &[String]) -> Res<String> {
++    let truth = truth(s, names)?;
++    let (mut off, mut by) = (0, 0.0);
++    for (sp, row) in sprints.iter().zip(&truth) {
++        for (i, st) in COUNTED.iter().enumerate() {
++            let d = counter(s, *sp, &format!("n_{st}"))? - row[i] as f64;
++            if d != 0.0 {
++                off += 1;
++                by += d.abs();
++            }
++        }
++    }
++    Ok(if off == 0 {
++        "right".into()
++    } else {
++        format!("WRONG: {off} of 20 counters off, by {by} in all")
++    })
++}
++
++fn repair(s: &Db, sprints: &[ItemId], names: &[String]) -> Res<()> {
++    let truth = truth(s, names)?;
++    let mut drafts = Vec::new();
++    for (sp, row) in sprints.iter().zip(&truth) {
++        let mut c = Draft::update(*sp);
++        for (i, st) in COUNTED.iter().enumerate() {
++            let field = format!("n_{st}");
++            let d = row[i] as f64 - counter(s, *sp, &field)?;
++            if d != 0.0 {
++                c = c.increment(field, d);
++            }
++        }
++        drafts.push(c);
++    }
++    import(s, &drafts)?;
++    Ok(())
++}
++
++fn eager_set(s: &Db, task: ItemId, sprint: ItemId, new: &str) -> Res<()> {
++    let old = scalar_str(s, task, "counted")?;
++    import(
++        s,
++        &[
++            Draft::update(task).set("status", new).set("counted", new),
++            Draft::update(sprint)
++                .increment(format!("n_{old}"), -1.0)
++                .increment(format!("n_{new}"), 1.0),
++        ],
++    )?;
++    Ok(())
++}
++
++fn lazy_set(s: &Db, task: ItemId, new: &str) -> Res<()> {
++    Draft::update(task)
++        .set("status", new)
++        .set("dirty", true)
++        .write(s)?;
++    Ok(())
++}
++
++fn sweep(s: &Db, sprint_of: &HashMap<String, ItemId>) -> Res<usize> {
++    let dirty = ids(s, &Query::kind("task").eq("dirty", true))?;
++    let mut drafts = Vec::new();
++    for t in &dirty {
++        let (old, new) = (scalar_str(s, *t, "counted")?, scalar_str(s, *t, "status")?);
++        let sp = sprint_of[&scalar_str(s, *t, "sprint")?];
++        drafts.push(
++            Draft::update(*t)
++                .set("counted", new.as_str())
++                .set("dirty", false),
++        );
++        if old != new {
++            drafts.push(
++                Draft::update(sp)
++                    .increment(format!("n_{old}"), -1.0)
++                    .increment(format!("n_{new}"), 1.0),
++            );
++        }
++    }
++    if !drafts.is_empty() {
++        import(s, &drafts)?;
++    }
++    Ok(dirty.len())
++}
++
++/// Way 3: counts kept by this process alone, never synced: built once, then moved by the change feed
++struct LocalView {
++    of_task: HashMap<ItemId, (String, String)>,
++    counts: HashMap<(String, String), i64>,
++    cursor: Cursor,
++}
++
++fn item_str(item: &Item, field: &str) -> String {
++    match item.field(field) {
++        Some(Value::Scalar(Scalar::String(v))) => v.clone(),
++        _ => String::new(),
++    }
++}
++
++impl LocalView {
++    /// Built from one read of the feed: every item as it is now, and the cursor after them
++    fn build(s: &Db) -> Res<Self> {
++        let mut view = LocalView {
++            of_task: Default::default(),
++            counts: Default::default(),
++            cursor: now_cursor(s)?,
++        };
++        for item in s.items().list(&Query::kind("task"))? {
++            let item = item?;
++            let key = (item_str(&item, "sprint"), item_str(&item, "status"));
++            *view.counts.entry(key.clone()).or_default() += 1;
++            view.of_task.insert(item.id(), key);
++        }
++        Ok(view)
++    }
++
++    fn catch_up(&mut self, s: &Db) -> Res<usize> {
++        let (items, cursor) = changed_since(s, self.cursor)?;
++        self.cursor = cursor;
++        let mut moved = 0;
++        for item in items {
++            if item.kind().as_str() != "task" || item.is_deleted() {
++                continue;
++            }
++            let key = (item_str(&item, "sprint"), item_str(&item, "status"));
++            if let Some(old) = self.of_task.insert(item.id(), key.clone()) {
++                *self.counts.entry(old).or_default() -= 1;
++            }
++            *self.counts.entry(key).or_default() += 1;
++            moved += 1;
++        }
++        Ok(moved)
++    }
++
++    fn check(&self, s: &Db, names: &[String]) -> Res<String> {
++        let truth = truth(s, names)?;
++        let mut off = 0;
++        for (name, row) in names.iter().zip(&truth) {
++            for (i, st) in COUNTED.iter().enumerate() {
++                let have = self
++                    .counts
++                    .get(&(name.clone(), st.to_string()))
++                    .copied()
++                    .unwrap_or(0);
++                if have != row[i] as i64 {
++                    off += 1;
++                }
++            }
++        }
++        Ok(if off == 0 {
++            "right".into()
++        } else {
++            format!("WRONG: {off} of 20 off")
++        })
++    }
++}
++
++fn incremental_section(work: &Path) -> Res<()> {
++    println!("\n## 13. Counts kept as writes go");
++    let w = work.join("incr");
++    std::fs::create_dir_all(&w)?;
++    let (a, b) = clones(&w)?;
++    let sa = open(&a, &model::schema_lean())?;
++    let names: Vec<String> = (0..5).map(|i| format!("Sprint {i}")).collect();
++    let sprints = import(
++        &sa,
++        &names
++            .iter()
++            .map(|n| {
++                Draft::create("sprint")
++                    .set("name", n.as_str())
++                    .set("state", "active")
++            })
++            .collect::<Vec<_>>(),
++    )?;
++    let sprint_of: HashMap<String, ItemId> =
++        names.iter().cloned().zip(sprints.iter().copied()).collect();
++    let mut drafts = Vec::new();
++    let mut totals = vec![[0.0; 4]; 5];
++    for i in 0..10_000 {
++        let st = (i / 5) % 4;
++        totals[i % 5][st] += 1.0;
++        drafts.push(
++            Draft::create("task")
++                .set("key", format!("ATM-{i}"))
++                .set("status", COUNTED[st])
++                .set("counted", COUNTED[st])
++                .set("dirty", false)
++                .set("sprint", names[i % 5].as_str())
++                .link("in", sprints[i % 5]),
++        );
++    }
++    for (sp, row) in sprints.iter().zip(&totals) {
++        let mut c = Draft::update(*sp);
++        for (i, st) in COUNTED.iter().enumerate() {
++            c = c.increment(format!("n_{st}"), row[i]);
++        }
++        drafts.push(c);
++    }
++    let t = Instant::now();
++    let ids = import(&sa, &drafts)?;
++    println!(
++        "- 10,000 tasks and their sprints' counters, one import: {:?}; {}",
++        t.elapsed(),
++        check(&sa, &sprints, &names)?
++    );
++    let tasks = &ids[..10_000];
++    let next = |i: usize| COUNTED[(i / 5 + 1) % 4];
++
++    let t = Instant::now();
++    for st in COUNTED {
++        counter(&sa, sprints[0], &format!("n_{st}"))?;
++    }
++    let read_counters = t.elapsed();
++    let t = Instant::now();
++    truth(&sa, &names[..1])?;
++    println!(
++        "- reading a sprint's counts: counters {read_counters:?}, queries {:?}",
++        t.elapsed()
++    );
++
++    let t = Instant::now();
++    for i in 0..100 {
++        Draft::update(tasks[i]).set("status", next(i)).write(&sa)?;
++    }
++    println!("- 100 plain status changes: {:?} each", t.elapsed() / 100);
++    for i in 0..100 {
++        Draft::update(tasks[i])
++            .set("status", COUNTED[(i / 5) % 4])
++            .write(&sa)?;
++    }
++
++    let t = Instant::now();
++    for i in 100..200 {
++        eager_set(&sa, tasks[i], sprints[i % 5], "done")?;
++    }
++    println!(
++        "- way 1, eager: 100 changes, {:?} each; {}",
++        t.elapsed() / 100,
++        check(&sa, &sprints, &names)?
++    );
++
++    let t = Instant::now();
++    for i in 200..300 {
++        lazy_set(&sa, tasks[i], "skipped")?;
++    }
++    let writes = t.elapsed() / 100;
++    let before = check(&sa, &sprints, &names)?;
++    let t = Instant::now();
++    let n = sweep(&sa, &sprint_of)?;
++    println!(
++        "- way 2, marker and sweep: 100 changes, {writes:?} each ({before} before the sweep); a sweep of {n} in {:?}; {}",
++        t.elapsed(),
++        check(&sa, &sprints, &names)?
++    );
++    let t = Instant::now();
++    let n = sweep(&sa, &sprint_of)?;
++    println!("- a sweep with nothing marked ({n}): {:?}", t.elapsed());
++
++    let t = Instant::now();
++    let mut view = LocalView::build(&sa)?;
++    println!(
++        "- way 3, a local view: built from 10,000 tasks in {:?}; {}",
++        t.elapsed(),
++        view.check(&sa, &names)?
++    );
++    for i in 300..400 {
++        Draft::update(tasks[i])
++            .set("status", "in_progress")
++            .write(&sa)?;
++    }
++    let t = Instant::now();
++    let moved = view.catch_up(&sa)?;
++    println!(
++        "- 100 plain changes later, the view caught up on {moved} in {:?}; {}",
++        t.elapsed(),
++        view.check(&sa, &names)?
++    );
++    for i in 300..400 {
++        Draft::update(tasks[i])
++            .set("status", COUNTED[(i / 5) % 4])
++            .write(&sa)?;
++    }
++    view.catch_up(&sa)?;
++
++    sync(&sa)?;
++    let sb = open(&b, &model::schema_lean())?;
++    let mut vb = LocalView::build(&sb)?;
++    println!(
++        "\n- two clones, each with all of it; b {}",
++        check(&sb, &sprints, &names)?
++    );
++    let sync_both = |sa: &Db, sb: &Db| -> Res<()> {
++        sync(sa)?;
++        sync(sb)?;
++        sync(sa)?;
++        Ok(())
++    };
++    let (t1, sp1) = (tasks[1000], sprints[0]);
++    eager_set(&sa, t1, sp1, "done")?;
++    eager_set(&sb, t1, sp1, "in_progress")?;
++    sync_both(&sa, &sb)?;
++    println!(
++        "- way 1, the same task changed on both: status {:?}, counted as {:?}; a {}; b {}",
++        scalar_str(&sa, t1, "status")?,
++        scalar_str(&sa, t1, "counted")?,
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    let t = Instant::now();
++    repair(&sa, &sprints, &names)?;
++    let took = t.elapsed();
++    sync_both(&sa, &sb)?;
++    println!(
++        "- a repair from queries on a alone ({took:?}), then a sync: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    let t2 = tasks[1005];
++    lazy_set(&sa, t2, "done")?;
++    lazy_set(&sb, t2, "skipped")?;
++    sweep(&sa, &sprint_of)?;
++    sweep(&sb, &sprint_of)?;
++    sync_both(&sa, &sb)?;
++    println!(
++        "- way 2, the same task marked on both, each clone sweeping it: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    repair(&sa, &sprints, &names)?;
++    sync_both(&sa, &sb)?;
++    let t3 = tasks[1010];
++    lazy_set(&sa, t3, "done")?;
++    sync_both(&sa, &sb)?;
++    sweep(&sb, &sprint_of)?;
++    sweep(&sa, &sprint_of)?;
++    sync_both(&sa, &sb)?;
++    println!(
++        "- way 2, one change on a, pulled by b before a swept, both sweeping it: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    repair(&sa, &sprints, &names)?;
++    repair(&sb, &sprints, &names)?;
++    sync_both(&sa, &sb)?;
++    println!(
++        "- a repair from queries run on both clones before they sync: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    view.catch_up(&sa)?;
++    vb.catch_up(&sb)?;
++    println!(
++        "- way 3, each clone's view after all of it: a {}; b {}",
++        view.check(&sa, &names)?,
++        vb.check(&sb, &names)?
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 14: a link to a big item
++
++fn links_section(work: &Path) -> Res<()> {
++    println!("\n## 14. A link to a big item");
++    for (name, schema, linked, per_sprint) in [
++        (
++            "linked to a sprint of 2,000, no counts on it",
++            model::schema_lean(),
++            true,
++            2_000,
++        ),
++        (
++            "linked to a sprint of 200, no counts on it",
++            model::schema_lean(),
++            true,
++            200,
++        ),
++        (
++            "not linked, sprint as a field",
++            model::schema_lean(),
++            false,
++            2_000,
++        ),
++        (
++            "linked to a sprint of 2,000 counting it by neighbors",
++            model::schema(),
++            true,
++            2_000,
++        ),
++        (
++            "linked to a sprint of 2,000 counting it by aggregates",
++            model::schema_aggregates(),
++            true,
++            2_000,
++        ),
++    ] {
++        let r = repo(work, &format!("links-{}", name.replace([' ', ','], "-")))?;
++        let s = open(&r, &schema)?;
++        let n_sprints = 10_000 / per_sprint;
++        let sprints = import(
++            &s,
++            &(0..n_sprints)
++                .map(|i| Draft::create("sprint").set("name", format!("S{i}")))
++                .collect::<Vec<_>>(),
++        )?;
++        let drafts: Vec<Draft> = (0..10_000)
++            .map(|i| {
++                let c = Draft::create("task")
++                    .set("key", format!("ATM-{i}"))
++                    .set("status", "todo")
++                    .set("sprint", format!("S{}", i % n_sprints));
++                if linked {
++                    c.link("in", sprints[i % n_sprints])
++                } else {
++                    c
++                }
++            })
++            .collect();
++        let t = Instant::now();
++        let ids = import(&s, &drafts)?;
++        let load = t.elapsed();
++        let t = Instant::now();
++        for id in &ids[..50] {
++            Draft::update(*id).set("status", "done").write(&s)?;
++        }
++        let status = t.elapsed() / 50;
++        let t = Instant::now();
++        for id in &ids[50..100] {
++            Draft::update(*id).set("name", "renamed").write(&s)?;
++        }
++        println!(
++            "- {name}: 10,000 written in {load:?}; a status change {status:?}; a rename {:?}",
++            t.elapsed() / 50
++        );
++    }
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 15: counts derived as events, grouped by sprint
++
++fn derived_events_section(work: &Path) -> Res<()> {
++    println!("\n## 15. Counts derived as events, grouped by sprint");
++    for (name, expr) in [
++        ("its own earlier derived value", "has(item.derived) ? 1 : 0"),
++        ("a previous value", "has(previous) ? 1 : 0"),
++        ("an unknown name", "zzz"),
++    ] {
++        let r = repo(
++            work,
++            &format!("probe-{}", name.replace(' ', "-").replace('\'', "")),
++        )?;
++        let schema = SchemaChange::first().kind(
++            "task",
++            KindSchema::new()
++                .field("status", FieldType::Scalar)
++                .derived("x", expr),
++        );
++        let said = match GitRepository::open(&RepositoryOptions::new(&r))
++            .and_then(|repo| repo.create("probe", Some(&schema)))
++        {
++            Err(e) => format!("refused: {e}"),
++            Ok(db) => match db
++                .items()
++                .create(&Kind::new("task"), &Change::new().set("status", "todo"))
++            {
++                Ok(id) => format!("taken; derived {:?}", get(&db, id)?.derived_field("x")),
++                Err(e) => format!("a write refused: {e}"),
++            },
++        };
++        println!("- probe, {name} ({expr}): {said}");
++    }
++    let mut statuses = KindSchema::new()
++        .field("status", FieldType::Scalar)
++        .index("status")
++        .field("sprint", FieldType::Scalar)
++        .index("sprint")
++        .field("at", FieldType::Scalar);
++    for st in COUNTED {
++        statuses = statuses.event(
++            st,
++            EventRule::new(
++                format!("has(item.fields.status) && item.fields.status == '{st}'"),
++                "has(item.fields.at) ? item.fields.at : 0",
++            )
++            .group("has(item.fields.sprint) ? item.fields.sprint : ''"),
++        );
++    }
++    let schema = SchemaChange::first().kind("task", statuses.clone());
++    let w = work.join("events");
++    std::fs::create_dir_all(&w)?;
++    let (a, b) = clones(&w)?;
++    let sa = open(&a, &schema)?;
++    let names: Vec<String> = (0..5).map(|i| format!("Sprint {i}")).collect();
++    let drafts: Vec<Draft> = (0..10_000)
++        .map(|i| {
++            Draft::create("task")
++                .set("status", COUNTED[(i / 5) % 4])
++                .set("sprint", names[i % 5].as_str())
++                .set("at", i as i64)
++        })
++        .collect();
++    let t = Instant::now();
++    let ids = import(&sa, &drafts)?;
++    println!("- 10,000 tasks, each deriving its event: {:?}", t.elapsed());
++    let all = Width::from_millis(std::num::NonZeroU64::new(u64::MAX / 4).unwrap());
++    let project = |s: &Db| -> Res<Vec<u64>> {
++        COUNTED
++            .iter()
++            .map(|st| {
++                Ok(s.events()
++                    .count(&EventQuery::new().kind(*st), all)?
++                    .iter()
++                    .map(|c| c.count)
++                    .sum())
++            })
++            .collect()
++    };
++    // The sprints' counts by events().count by group: one call per status
++    let by_group = |s: &Db| -> Res<BTreeMap<(String, String), usize>> {
++        let mut m = BTreeMap::new();
++        for st in COUNTED {
++            for c in s
++                .events()
++                .count(&EventQuery::new().kind(st).by_group(), all)?
++            {
++                *m.entry((c.group.clone(), st.to_string())).or_insert(0) += c.count as usize;
++            }
++        }
++        Ok(m)
++    };
++    let agree = |s: &Db| -> Res<String> {
++        let ev = by_group(s)?;
++        let truth = truth(s, &names)?;
++        let mut off = 0;
++        for (name, row) in names.iter().zip(&truth) {
++            for (i, st) in COUNTED.iter().enumerate() {
++                if ev
++                    .get(&(name.clone(), st.to_string()))
++                    .copied()
++                    .unwrap_or(0)
++                    != row[i]
++                {
++                    off += 1;
++                }
++            }
++        }
++        Ok(if off == 0 {
++            "right".into()
++        } else {
++            format!("WRONG: {off} of 20 off")
++        })
++    };
++    let t = Instant::now();
++    let p = project(&sa)?;
++    println!(
++        "- the project's counts from events().count: {p:?} in {:?}",
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let m = by_group(&sa)?;
++    println!(
++        "- the sprints' counts, events().count by group: {} groups in {:?}; {}",
++        m.len(),
++        t.elapsed(),
++        agree(&sa)?
++    );
++    let t = Instant::now();
++    let one = sa
++        .events()
++        .count(&EventQuery::new().kind("done").group("Sprint 0"), all)?;
++    println!(
++        "- one sprint's done, by group: {:?} in {:?}",
++        one.iter().map(|c| c.count).sum::<u64>(),
++        t.elapsed()
++    );
++    let t = Instant::now();
++    for id in &ids[..100] {
++        Draft::update(*id).set("status", "done").write(&sa)?;
++    }
++    println!(
++        "- 100 status changes: {:?} each; counts after: {:?}; {}",
++        t.elapsed() / 100,
++        project(&sa)?,
++        agree(&sa)?
++    );
++    sync(&sa)?;
++    let sb = open(&b, &schema)?;
++    let t1 = ids[1000];
++    Draft::update(t1).set("status", "done").write(&sa)?;
++    Draft::update(t1).set("status", "in_progress").write(&sb)?;
++    sync(&sa)?;
++    sync(&sb)?;
++    sync(&sa)?;
++    println!(
++        "- the same task changed on two clones apart, then synced: a {}; b {}",
++        agree(&sa)?,
++        agree(&sb)?
++    );
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// 16 and 17: what 0.2 adds: aggregates, database revisions
++
++/// 16. The sprint's counts as aggregates (ADR-008), on the same data as section 10
++fn aggregates_section(work: &Path) -> Res<()> {
++    println!("\n## 16. Sprint counts as aggregates");
++    stats_of(work, "aggregates", &model::schema_aggregates())?;
++    // Two clones setting one task's status apart: does each sprint's aggregate agree once they sync?
++    let w = work.join("agg-clones");
++    std::fs::create_dir_all(&w)?;
++    let (a, b) = clones(&w)?;
++    let sa = open(&a, &model::schema_aggregates())?;
++    let sprint = Draft::create("sprint").set("name", "S").write(&sa)?;
++    let tasks = import(
++        &sa,
++        &(0..10)
++            .map(|i| {
++                Draft::create("task")
++                    .set("key", format!("ATM-{i}"))
++                    .set("status", "todo")
++                    .link("in", sprint)
++            })
++            .collect::<Vec<_>>(),
++    )?;
++    sync(&sa)?;
++    let sb = open(&b, &model::schema_aggregates())?;
++    Draft::update(tasks[0]).set("status", "done").write(&sa)?;
++    Draft::update(tasks[0])
++        .set("status", "in_progress")
++        .write(&sb)?;
++    Draft::update(tasks[1])
++        .set("status", "blocked")
++        .write(&sb)?;
++    // A task moved to another sprint on b
++    let other = Draft::create("sprint").set("name", "T").write(&sb)?;
++    Draft::create("task")
++        .set("key", "ATM-X")
++        .set("status", "done")
++        .link("in", other)
++        .write(&sb)?;
++    sync(&sa)?;
++    sync(&sb)?;
++    sync(&sa)?;
++    for (who, s) in [("a", &sa), ("b", &sb)] {
++        println!(
++            "- on {who} after the sync: S tasks {}, done {}, open {}, in_progress {}, blocked {}; T tasks {}",
++            derived_count(s, sprint, "tasks")?,
++            derived_count(s, sprint, "done")?,
++            derived_count(s, sprint, "open")?,
++            derived_count(s, sprint, "in_progress")?,
++            derived_count(s, sprint, "blocked")?,
++            derived_count(s, other, "tasks")?,
++        );
++    }
++    Ok(())
++}
++
++fn ids_only(s: &Db) -> Res<usize> {
++    count(s, &Query::kind("task"))
++}
++
++/// 100 status changes, one write each: the time of one
++fn status_changes(s: &Db, ids: &[ItemId], status: &str) -> Res<Duration> {
++    let t = Instant::now();
++    for id in &ids[..100] {
++        Draft::update(*id).set("status", status).write(s)?;
++    }
++    Ok(t.elapsed() / 100)
++}
++
++/// 18. What one write costs, and where: by the database's size, its sync mode, and on disk or in memory
++fn write_cost_section(work: &Path) -> Res<()> {
++    use sidedb::{InMemoryRepository, SyncMode};
++    println!("\n## 18. What a write costs");
++    for n in [100, 1_000, 10_000] {
++        let r = repo(work, &format!("writes-{n}"))?;
++        let s = open(&r, &model::schema_lean())?;
++        let ids = import(&s, &bulk_tasks(n, &["todo"]))?;
++        println!(
++            "- {n} tasks on disk, sync scheduled (the default): a status change {:?}",
++            status_changes(&s, &ids, "done")?
++        );
++        s.update(&Settings::new().sync(SyncMode::Manual))?;
++        println!(
++            "- the same, sync manual: {:?}",
++            status_changes(&s, &ids, "in_progress")?
++        );
++        // Whether the gap is the mode or the change: manual again, back to the first change's value
++        println!(
++            "- sync manual again, back to done: {:?}",
++            status_changes(&s, &ids, "done")?
++        );
++        let t = Instant::now();
++        for id in &ids[..100] {
++            get(&s, *id)?;
++        }
++        println!("- reading one item: {:?}", t.elapsed() / 100);
++        // A query yields whole items: its cost grows with the matches, whatever the caller needs of them
++        let t = Instant::now();
++        let one = count(&s, &Query::kind("task").eq("key", "ATM-42"))?;
++        println!("- a query matching {one}: {:?}", t.elapsed());
++        let t = Instant::now();
++        let all = ids_only(&s)?;
++        println!("- a query matching {all}, counted: {:?}", t.elapsed());
++        let t = Instant::now();
++        let all = count_loaded(&s, &Query::kind("task"))?;
++        println!("- the same, every match loaded (0.2's way): {all} in {:?}", t.elapsed());
++        let t = Instant::now();
++        let listed = crate::ids(&s, &Query::kind("task"))?.len();
++        println!("- the same, its IDs: {listed} in {:?}", t.elapsed());
++        let t = Instant::now();
++        let limited = count(&s, &Query::kind("task").limit(10))?;
++        println!("- the same with limit 10: {limited} in {:?}", t.elapsed());
++    }
++    // Manual from the start, on a fresh database: is the gap above the mode, or the items' third change?
++    let r = repo(work, "writes-manual")?;
++    let s = open(&r, &model::schema_lean())?;
++    let ids = import(&s, &bulk_tasks(10_000, &["todo"]))?;
++    s.update(&Settings::new().sync(SyncMode::Manual))?;
++    println!(
++        "- 10,000 tasks, sync manual from the start: a first status change {:?}",
++        status_changes(&s, &ids, "done")?
++    );
++    println!(
++        "- then a second, and a third: {:?}, {:?}",
++        status_changes(&s, &ids, "in_progress")?,
++        status_changes(&s, &ids, "done")?
++    );
++    let mem = InMemoryRepository::new();
++    let s = mem.create(model::NAME, Some(&model::schema_lean()))?;
++    let ids = import(&s, &bulk_tasks(10_000, &["todo"]))?;
++    println!(
++        "- 10,000 tasks in memory: a status change {:?}",
++        status_changes(&s, &ids, "done")?
++    );
++    let t = Instant::now();
++    let n = ids_only(&s)?;
++    println!(
++        "- in memory, a query of 10,000 matches, counted: {n} in {:?}",
++        t.elapsed()
++    );
++    Ok(())
++}
++
++/// 18b. Where a call's cost comes from (CR-447 c1): every call checks whether a sync is due, which scans the change
++/// log since the last push, and reconciles deletions, which reads every item's version. A push moves the first; only
++/// the number of items moves the second
++fn per_call_probe(work: &Path) -> Res<()> {
++    println!("\n## 18b. Where a call's cost comes from");
++    for n in [1_000, 10_000, 30_000] {
++        let (_remote, c) = remote_and_clone(work, &format!("probe-{n}.git"), &format!("probe-{n}"))?;
++        let s = open(&c, &model::schema_lean())?;
++        let ids = import(&s, &bulk_tasks(n, &["todo"]))?;
++        let reads = |label: &str| -> Res<()> {
++            let t = Instant::now();
++            for id in &ids[..200] {
++                get(&s, *id)?;
++            }
++            println!("- {n} tasks, {label}: a read of one item {:?}", t.elapsed() / 200);
++            Ok(())
++        };
++        reads("never pushed")?;
++        sync(&s)?;
++        reads("just pushed")?;
++        s.update(&Settings::new().sync(sidedb::SyncMode::Manual))?;
++        reads("pushed, sync manual")?;
++    }
++    Ok(())
++}
++
++/// 17. A database's revisions: its log, reading it at a revision, and reverting it to one
++fn revisions_section(work: &Path) -> Res<()> {
++    println!("\n## 17. Database revisions");
++    let w = work.join("revs");
++    std::fs::create_dir_all(&w)?;
++    let (_a, _) = clones(&w)?;
++    let s = open(&w.join("a"), &model::schema())?;
++    let t = Draft::create("task")
++        .set("key", "ATM-1")
++        .set("name", "before")
++        .set("status", "todo")
++        .write(&s)?;
++    sync(&s)?;
++    let before = s
++        .status()?
++        .status
++        .last_revision
++        .ok_or("no revision after a sync")?;
++    Draft::update(t)
++        .set("name", "after")
++        .set("status", "done")
++        .write(&s)?;
++    let u = Draft::create("task")
++        .set("key", "ATM-2")
++        .set("name", "new")
++        .write(&s)?;
++    sync(&s)?;
++    println!("- the log:");
++    for r in s.log(Some(10))? {
++        let r = r?;
++        println!(
++            "  - {} at {}: {:?}, {} item(s)",
++            &r.id[..r.id.len().min(12)],
++            r.time,
++            r.message,
++            r.items.len()
++        );
++    }
++    let then = s.at(&Revision::Database(before.clone()))?;
++    println!(
++        "- read at the first revision: ATM-1 {:?} {:?}; ATM-2 there: {}",
++        text(&then, t, "name")?,
++        text(&then, t, "status")?,
++        exists(&then, u)
++    );
++    match Draft::update(t)
++        .set("name", "written in the past")
++        .write(&then)
++    {
++        Ok(_) => println!("- a write to it: taken"),
++        Err(e) => println!("- a write to it: refused: {e}"),
++    }
++    let report = s.revert(&Revision::Database(before))?;
++    println!(
++        "- the database reverted to it: changed {}, deleted {}, unchanged {}",
++        report.changed.len(),
++        report.deleted.len(),
++        report.unchanged.len()
++    );
++    println!(
++        "- after: ATM-1 {:?} {:?}; ATM-2 there: {}",
++        text(&s, t, "name")?,
++        text(&s, t, "status")?,
++        exists(&s, u)
++    );
++    Ok(())
++}
+diff --git a/spikes/sidedb-0.3/src/model.rs b/spikes/sidedb-0.3/src/model.rs
+new file mode 100644
+index 00000000..c374e14c
+--- /dev/null
++++ b/spikes/sidedb-0.3/src/model.rs
+@@ -0,0 +1,171 @@
++//! atm's kinds as a sidedb schema (docs/git-ref-store-design.md §2.1), and atm's rule for a status set apart as the
++//! schema's resolve rule (sidedb 0.2: `KindSchema::resolve`, in place of 0.1's `Hook`)
++
++use sidedb::{Aggregate, FieldType, KindSchema, SchemaChange};
++
++pub const NAME: &str = "atm";
++
++/// A task is ready when it is to do and every task it depends on is done (one hop: sidedb's neighbors)
++pub const READY: &str = "has(item.fields.status) && item.fields.status == 'todo' && \
++    !neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
++    !(has(n.item.fields.status) && n.item.fields.status == 'done'))";
++
++/// A task finished, either way
++const DONE: &str = "has(n.item.fields.status) && n.item.fields.status in ['done', 'skipped']";
++/// The same, of an aggregate's linking item (which reads `item` only)
++const ITEM_DONE: &str = "has(item.fields.status) && item.fields.status in ['done', 'skipped']";
++
++/// A sprint's count of the tasks in it (linking to it by `in`) that match `cond`, over `n`, the linking neighbor
++fn sprint_count(cond: &str) -> String {
++    format!(
++        "neighbors.filter(n, n.edge.rel == 'in' && n.edge.to == item.id && !n.item.deleted && ({cond})).size()"
++    )
++}
++
++/// The order a status wins in when two replicas set different ones (ADR-012 §6's "a later state wins"), latest first
++const STATUS_ORDER: [&str; 6] = [
++    "done",
++    "skipped",
++    "in_review",
++    "blocked",
++    "in_progress",
++    "todo",
++];
++
++/// atm's rule as CEL over the two values set apart: the latest status in atm's order, the same on every replica
++pub fn status_rule() -> String {
++    let mut rule = String::from("null");
++    for status in STATUS_ORDER.iter().rev() {
++        rule = format!("'{status}' in values ? '{status}' : ({rule})");
++    }
++    rule
++}
++
++/// How a sprint's counts are had
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub enum SprintCounts {
++    /// Derived over the sprint's neighbors (0.1's section 10)
++    Neighbors,
++    /// None on the sprint: counted by queries, or from events (0.1's sections 13 to 15)
++    None,
++    /// sidedb 0.2's aggregates over the tasks linking to the sprint (ADR-008)
++    Aggregates,
++}
++
++pub fn schema() -> SchemaChange {
++    schema_of(SprintCounts::Neighbors)
++}
++
++/// Section 13's: the same without the sprint's derived counts, so a task's write doesn't derive its sprint again
++pub fn schema_lean() -> SchemaChange {
++    schema_of(SprintCounts::None)
++}
++
++/// Section 16's: the sprint's counts as aggregates
++pub fn schema_aggregates() -> SchemaChange {
++    schema_of(SprintCounts::Aggregates)
++}
++
++pub fn task_kind() -> KindSchema {
++    KindSchema::new()
++        .field("key", FieldType::Scalar)
++        .index("key")
++        .field("name", FieldType::Scalar)
++        .search("name")
++        .field("description", FieldType::Text)
++        .search("description")
++        .field("status", FieldType::Scalar)
++        .index("status")
++        .resolve("status", status_rule())
++        .field("priority", FieldType::Scalar)
++        .index("priority")
++        .field("labels", FieldType::Scalar)
++        .field("notes", FieldType::List)
++        .field("owner", FieldType::Scalar)
++        .field("worker", FieldType::Scalar)
++        .index("worker")
++        .field("heartbeat", FieldType::Scalar)
++        .field("sprint", FieldType::Scalar)
++        .index("sprint")
++        // Section 13: the status the task is counted as in its sprint's counters, and whether a sweep owes it one
++        .field("counted", FieldType::Scalar)
++        .field("dirty", FieldType::Scalar)
++        .index("dirty")
++        .link("depends_on", ["task"])
++        .link("in", ["sprint"])
++        .link("from", ["inbox_item"])
++        .derived("ready", READY)
++}
++
++fn schema_of(counts: SprintCounts) -> SchemaChange {
++    let sprint = KindSchema::new()
++        .field("name", FieldType::Scalar)
++        .index("name")
++        .field("goal", FieldType::Text)
++        .field("state", FieldType::Scalar)
++        .index("state")
++        // Section 13: counts kept as writes go, one counter per status
++        .field("n_todo", FieldType::Counter)
++        .field("n_in_progress", FieldType::Counter)
++        .field("n_done", FieldType::Counter)
++        .field("n_skipped", FieldType::Counter);
++    let sprint = match counts {
++        SprintCounts::Neighbors => sprint
++            .derived("tasks", sprint_count("true"))
++            .derived("done", sprint_count(DONE))
++            .derived("open", sprint_count(&format!("!({DONE})"))),
++        SprintCounts::None => sprint,
++        SprintCounts::Aggregates => sprint
++            .aggregate("tasks", Aggregate::count("task", "in"))
++            .aggregate("done", Aggregate::count("task", "in").when(ITEM_DONE))
++            .aggregate(
++                "open",
++                Aggregate::count("task", "in").when(format!("!({ITEM_DONE})")),
++            )
++            .aggregate(
++                "in_progress",
++                Aggregate::count("task", "in")
++                    .when("has(item.fields.status) && item.fields.status == 'in_progress'"),
++            )
++            .aggregate(
++                "blocked",
++                Aggregate::count("task", "in")
++                    .when("has(item.fields.status) && item.fields.status == 'blocked'"),
++            ),
++    };
++    let inbox = KindSchema::new()
++        .field("key", FieldType::Scalar)
++        .index("key")
++        .field("text", FieldType::Text)
++        .search("text")
++        .field("state", FieldType::Scalar)
++        .field("replies", FieldType::List)
++        .link("became", ["task"]);
++    let review = KindSchema::new()
++        .field("key", FieldType::Scalar)
++        .index("key")
++        .field("title", FieldType::Scalar)
++        .field("state", FieldType::Scalar)
++        .index("state")
++        .field("decision", FieldType::Scalar)
++        .link("about", ["task"]);
++    let round = KindSchema::new()
++        .field("number", FieldType::Scalar)
++        .field("recipe", FieldType::Scalar)
++        .link("of", ["review"]);
++    let comment = KindSchema::new()
++        .field("body", FieldType::Text)
++        .search("body")
++        .field("path", FieldType::Scalar)
++        .field("lines", FieldType::Scalar)
++        .field("state", FieldType::Scalar)
++        .link("on", ["review"])
++        .link("reply_to", ["comment"]);
++    SchemaChange::first()
++        .kind("task", task_kind())
++        .kind("sprint", sprint)
++        .kind("inbox_item", inbox)
++        .kind("review", review)
++        .kind("round", round)
++        .kind("comment", comment)
++}

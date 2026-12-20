@@ -17,10 +17,26 @@ pub struct NewReview {
     pub author: Option<Actor>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
+    /// The commit its work starts from, when its first round is a commit round: the start of the range it was made of.
+    pub baseline: Option<crate::ObjectId>,
     /// Draft, open or live.
     pub status: Status,
     /// Its first round.
     pub first: NewRound,
+}
+
+/// A new live review (ADR-018 §3, C12; ATM-1123): the working copy against `baseline`, with no round, no task and no
+/// summary. It is commented on and closed, never approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLiveReview {
+    /// One line.
+    pub title: String,
+    /// Whose working copy it is: the agent at work there, or the person who opened it.
+    pub author: Option<Actor>,
+    /// Who looks at it; empty: anyone but the author.
+    pub reviewers: Vec<Actor>,
+    /// The commit the working copy is shown against.
+    pub baseline: crate::ObjectId,
 }
 
 /// A new round: what it was made from, its files and its diff.
@@ -36,6 +52,8 @@ pub struct NewRound {
     pub patch: Patch,
     /// Who makes it.
     pub by: Actor,
+    /// Its author's note on it, in Markdown (ATM-1115); none for a round without one.
+    pub note: Option<String>,
 }
 
 /// Which reviews to list; the default lists them all.

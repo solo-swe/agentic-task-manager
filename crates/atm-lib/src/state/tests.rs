@@ -135,14 +135,18 @@ fn full_options() -> CommandOptions {
 }
 
 /// docs/task-states.md's transitions: (command, from, to). Every other pair is refused.
-const TABLE: [(Command, Kind, Kind); 20] = [
+const TABLE: [(Command, Kind, Kind); 23] = [
     (Command::Start, Kind::Todo, Kind::Active),
     (Command::Start, Kind::Review, Kind::Active),
+    // A person's from to do (ATM-1112); an agent's is refused (its own test)
+    (Command::Review, Kind::Todo, Kind::Review),
     (Command::Review, Kind::Active, Kind::Review),
     // A round on a review sent back (ATM-713)
     (Command::Review, Kind::Review, Kind::Review),
     (Command::Done, Kind::Active, Kind::Done),
     (Command::Done, Kind::Review, Kind::Done),
+    // A person's, settling the block (ATM-1150); an agent's is refused (its own test)
+    (Command::Done, Kind::Blocked, Kind::Done),
     (Command::Fail, Kind::Active, Kind::Todo),
     (Command::Release, Kind::Active, Kind::Todo),
     (Command::Approve, Kind::Review, Kind::Review),
@@ -151,6 +155,8 @@ const TABLE: [(Command, Kind, Kind); 20] = [
     (Command::Drop, Kind::Review, Kind::Todo),
     (Command::Block, Kind::Todo, Kind::Blocked),
     (Command::Block, Kind::Active, Kind::Blocked),
+    // A person's, in one step (ATM-1111)
+    (Command::Block, Kind::Review, Kind::Blocked),
     (Command::Unblock, Kind::Blocked, Kind::Todo),
     (Command::Reopen, Kind::Done, Kind::Todo),
     (Command::Reopen, Kind::Skipped, Kind::Todo),
@@ -207,6 +213,81 @@ fn every_kind_and_command_follows_the_table() {
             }
         }
     }
+}
+
+/// ATM-1111: a person blocks or skips a task in review in one step, whatever its review's state; an agent blocks none
+/// there, and skips one only once its review rejected it
+#[test]
+fn a_person_blocks_or_skips_a_task_in_review_and_an_agent_doesnt() {
+    let options = full_options();
+    for state in ["waiting", "approved", "changes_requested", "rejected"] {
+        for command in [Command::Block, Command::Skip] {
+            let fresh = || task(json!({"id": "T-1", "status": "in_review", "review_state": state}));
+            let mut by_person = fresh();
+            let person = run(
+                &mut by_person,
+                command,
+                &options,
+                Some(&Actor::named("alice")),
+            );
+            assert!(person.is_ok(), "{} {state}: {person:?}", command.name());
+            let mut by_agent = fresh();
+            let agent = run(
+                &mut by_agent,
+                command,
+                &options,
+                Some(&Actor::named("claude:1")),
+            );
+            match (command, state) {
+                (Command::Skip, "rejected") => assert!(agent.is_ok(), "{agent:?}"),
+                (Command::Block, _) => assert_eq!(
+                    agent.unwrap_err().to_string(),
+                    "can't block T-1: it is in review, and a person blocks a task in review"
+                ),
+                _ => assert!(
+                    agent
+                        .unwrap_err()
+                        .to_string()
+                        .contains("its review isn't rejected"),
+                    "skip {state}"
+                ),
+            }
+            let agent_left = if command == Command::Skip && state == "rejected" {
+                Kind::Skipped
+            } else {
+                Kind::Review
+            };
+            assert_eq!(by_agent.kind(&vocab()), Some(agent_left));
+        }
+    }
+}
+
+/// ATM-1112: in review from to do is a person's, the first move of an approval that still counts on a task whose claim
+/// was given back (CMD-639); an agent starts its task first
+#[test]
+fn a_person_puts_a_task_in_to_do_in_review_and_an_agent_doesnt() {
+    let options = full_options();
+    let mut by_person = task(json!({"id": "T-1", "status": "todo"}));
+    let person = run(
+        &mut by_person,
+        Command::Review,
+        &options,
+        Some(&Actor::named("alice")),
+    );
+    assert!(person.is_ok(), "{person:?}");
+    assert_eq!(by_person.kind(&vocab()), Some(Kind::Review));
+    let mut by_agent = task(json!({"id": "T-1", "status": "todo"}));
+    let agent = run(
+        &mut by_agent,
+        Command::Review,
+        &options,
+        Some(&Actor::named("claude:1")),
+    );
+    assert_eq!(
+        agent.unwrap_err().to_string(),
+        "can't put T-1 in review from to do: start it first (atm task state T-1 in_progress)"
+    );
+    assert_eq!(by_agent.kind(&vocab()), Some(Kind::Todo));
 }
 
 /// ATM-713 (docs/task-review-state-machine.md §3.2: changes requested → waiting, a round): a review sent back asks for
@@ -1109,6 +1190,58 @@ fn skipping_a_blocked_task_ends_its_block() {
         assert!(json!(t).get(gone).is_none(), "{gone}");
     }
     assert_eq!(json!(t)["resolution"], json!("obsolete"));
+}
+
+/// ATM-1150: a person finishes a blocked task in one step, its block ended and its questions gone, the outcome noted;
+/// an agent waits for the answer, and nothing changes
+#[test]
+fn a_person_finishes_a_blocked_task_and_an_agent_doesnt() {
+    let blocked = || {
+        task(json!({
+            "id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Mark it done?"], "blocked_at": R
+        }))
+    };
+    let decided = opts(|o| o.note = Some("Built by T-2.".into()));
+    let mut by_person = blocked();
+    run(
+        &mut by_person,
+        Command::Done,
+        &decided,
+        Some(&Actor::named("alice")),
+    )
+    .unwrap();
+    let done = json!(by_person);
+    assert_eq!(done["status"], "done");
+    assert_eq!(done["completed_at"], "2026-01-01T00:00:00Z");
+    assert_eq!(
+        done["blocks"],
+        json!([{"from": R, "to": "2026-01-01T00:00:00Z", "on": "user"}])
+    );
+    for gone in ["waiting_on", "questions", "blocked_at"] {
+        assert!(done.get(gone).is_none(), "{gone}");
+    }
+    assert_eq!(done["notes"][0]["kind"], "outcome");
+    assert_eq!(done["notes"][0]["text"], "Built by T-2.");
+
+    let mut by_agent = blocked();
+    let before = json!(by_agent);
+    let refused = run(
+        &mut by_agent,
+        Command::Done,
+        &decided,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "can't done T-1: it is blocked, waiting on an answer (a person may finish it, or answer it with atm task \
+         state T-1 todo --answer …)"
+    );
+    assert_eq!(json!(by_agent), before, "nothing changed");
+
+    // Nobody named counts as no person
+    let mut by_nobody = blocked();
+    assert!(run(&mut by_nobody, Command::Done, &decided, None).is_err());
 }
 
 #[test]

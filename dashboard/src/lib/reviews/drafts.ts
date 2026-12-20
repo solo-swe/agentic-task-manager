@@ -34,7 +34,17 @@ export function draftActions(): DraftActions | undefined {
 
 /** A draft as a comment the chains show: the user's, never resolved, marked */
 function asComment(d: PlacedDraft, you: string): ReviewComment {
-  return { id: d.id, author: you, at: d.at, body: d.body, resolved: null, draft: true, replies: [] };
+  const comment: ReviewComment = {
+    id: d.id,
+    author: you,
+    at: d.at,
+    body: d.body,
+    resolved: null,
+    draft: true,
+    replies: [],
+  };
+  // Refused when last sent (ATM-1127): the reason goes with it, shown on it
+  return d.refusal ? { ...comment, refusal: d.refusal } : comment;
 }
 
 /**

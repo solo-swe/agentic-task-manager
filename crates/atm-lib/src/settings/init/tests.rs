@@ -3,8 +3,54 @@
 
 use serde_json::{Map, Value, json};
 
+use atm_db::MemoryStore;
+
 use super::super::test_support::{meta, project_with, without_data};
-use super::{ensure_project_id, init_meta};
+use super::{ensure_project_id, init_meta, with_new_project_review};
+use crate::runtime::MemoryRuntime;
+
+// ATM-1119: the review mode a user chose for the projects they create, from their customization
+#[test]
+fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_none_written_out() {
+    let given = map(&json!({"project": "x"}));
+    let customized = |text: &str| {
+        MemoryRuntime::of(MemoryStore::without_data())
+            .customized(text)
+            .runtime()
+    };
+    let review = |text: &str, exists: bool, given: &Map<String, Value>| {
+        with_new_project_review(&customized(text), exists, given)
+            .get("review")
+            .cloned()
+    };
+    let on =
+        r#"{"features": [{"feature": "reviews", "on": true}], "new_project_review": "blocker"}"#;
+    // Chosen, Review on: the new project's
+    assert_eq!(review(on, false, &given), Some(json!("blocker")));
+    // Review off: none, written out (a project naming none is reviewed async), whatever was chosen
+    let off =
+        r#"{"features": [{"feature": "reviews", "on": false}], "new_project_review": "blocker"}"#;
+    assert_eq!(review(off, false, &given), Some(json!("none")));
+    // A new user's: nothing kept, Review off
+    assert_eq!(review("", false, &given), Some(json!("none")));
+    // Chosen none
+    let none =
+        r#"{"features": [{"feature": "reviews", "on": true}], "new_project_review": "none"}"#;
+    assert_eq!(review(none, false, &given), Some(json!("none")));
+    // Review on, none chosen (kept before there was a choice): async, as new projects were before
+    let unchosen = r#"{"features": [{"feature": "reviews", "on": true}]}"#;
+    assert_eq!(review(unchosen, false, &given), Some(json!("async")));
+    // The meta file's own mode is kept
+    let own = map(&json!({"project": "x", "review": "async"}));
+    assert_eq!(review(on, false, &own), Some(json!("async")));
+    // An existing project's mode isn't changed here
+    assert_eq!(review(on, true, &given), None);
+    // The rest of the meta as given
+    assert_eq!(
+        with_new_project_review(&customized(on), false, &given)["project"],
+        "x"
+    );
+}
 
 fn map(value: &Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()

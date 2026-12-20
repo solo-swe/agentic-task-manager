@@ -3,14 +3,14 @@
 
 pub mod claims;
 pub mod files;
+pub mod hooks;
 pub mod inbox_merge;
 // atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;
-pub mod logo;
+pub mod maintenance;
 pub mod merge;
 pub mod migrate;
 pub mod paths;
-pub mod readme;
 pub mod setup;
 pub mod worktrees;
 
@@ -26,7 +26,7 @@ use atm_common::{Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabu
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
-use crate::interface::{Problems, Store, StoredData};
+use crate::interface::{Problems, Store, StoredData, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
@@ -205,7 +205,7 @@ impl JsonGitStore {
         let record = read.clone();
         drop(loading);
         let reading = phase("store: claims and the working copy");
-        let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
+        let size = atm_common::ByteCount::of_file(&self.paths.tasks);
         let root = self.paths.root.clone();
         let here = WorkLocation {
             worktree: atm_common::WorktreePath::of(&root).ok(),
@@ -295,14 +295,12 @@ impl Store for JsonGitStore {
         read_store(&self.paths)
     }
 
-    fn sizes(&self) -> (u64, u64) {
-        let size = |p: &std::path::Path| {
-            std::fs::metadata(p)
-                .ok()
-                .filter(std::fs::Metadata::is_file)
-                .map_or(0, |m| m.len())
-        };
-        (size(&self.paths.tasks), size(&self.paths.archive()))
+    /// Its two files' sizes: `tasks.json` and the archive (a missing one, nothing).
+    fn stored_size(&self) -> StoredSize {
+        StoredSize {
+            working: atm_common::ByteCount::of_file(&self.paths.tasks),
+            archive: atm_common::ByteCount::of_file(&self.paths.archive()),
+        }
     }
 
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
@@ -370,6 +368,15 @@ impl Store for JsonGitStore {
         checked_out_branch(&self.paths.root)
     }
 
+    // Its statuses are files committed with the work: a branch per task would give each task branch statuses of its
+    // own, and a claim switching branches would meet a task file that differs (ATM-1132, Hakan: jsongit's limit)
+    fn task_branches(&self) -> crate::TaskBranchSupport {
+        crate::TaskBranchSupport::SharedOnly(
+            "this project's tasks are kept in .agentic-task-manager/ and committed with the work, so every branch would \
+             carry statuses of its own: its tasks are worked on one shared branch",
+        )
+    }
+
     fn stamp(&self) -> StoreStamp {
         let relative = self.relative_tasks();
         let revision = |file: &std::path::Path| FileStamp::of(file).map(Revision::of_file);
@@ -388,7 +395,7 @@ impl Store for JsonGitStore {
             head: revision(&self.paths.root.join(".git").join("HEAD")),
             copies,
             inbox: revision(&self.paths.inbox()),
-            size: tasks.map_or(0, |t| t.size),
+            size: atm_common::ByteCount::new(tasks.map_or(0, |t| t.size)),
         }
     }
 

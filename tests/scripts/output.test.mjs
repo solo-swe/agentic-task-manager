@@ -137,7 +137,8 @@ describe('styles', () => {
       const out = runAtm(['db', 'init', '--meta-file', 'meta.json', '--json'], root);
       assert.equal(out.code, 0, out.stderr);
       const said = JSON.parse(out.stdout);
-      assert.deepEqual(said.meta, { created: true, keys: ['project'] });
+      // `review`: the review mode its user chose for new projects (ATM-1119)
+      assert.deepEqual(said.meta, { created: true, keys: ['project', 'review'] });
       assert.ok('project_id' in said && 'git' in said, out.stdout);
       // Without a meta file: none
       assert.equal(JSON.parse(runAtm(['db', 'init', '--json'], root).stdout).meta, null);

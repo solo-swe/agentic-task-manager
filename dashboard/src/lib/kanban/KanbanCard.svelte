@@ -1,18 +1,20 @@
 <script lang="ts">
   import { claimSummary } from '../claims';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { followInPlace } from '../new-tab-clicks';
   import ReviewLink from '../details/ReviewLink.svelte';
   import type { KanbanCard } from '../kanban';
   import { dashboard } from '../state.svelte';
   import { taskCardState } from '../card-state';
-  import { markdownPlainText } from '../plain-text';
   import { REVIEW_STATE_LABELS } from '../review';
   import { priorityOf } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
   import CardChips from '../ui/CardChips.svelte';
-  import SprintMarker from '../progress/SprintMarker.svelte';
+  import SprintBadge from '../ui/SprintBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
+  import TaskWaits from '../ui/TaskWaits.svelte';
 
   // `showSprint`: the board shows tasks of more than one sprint, so the card names its own (SR-7.3)
   let { card, showSprint = false }: { card: KanbanCard; showSprint?: boolean } = $props();
@@ -40,14 +42,7 @@
   <div class="kanban-card-top">
     <span class="kanban-card-id"><TaskKey {task} /></span>
     {#if showSprint}
-      <span
-        class="badge kanban-card-sprint"
-        data-sprint={sprint ?? 'backlog'}
-        class:leftover={stranded}
-        title={stranded ? `${sprint} is closed: no loop takes this task until it is moved` : undefined}
-        style="background:color-mix(in srgb, {pc} 12.5%, transparent);color:{pc}"
-        >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
-      >
+      <SprintBadge {sprint} color={pc} {stranded} name="kanban-card-sprint" />
     {/if}
     <!-- What describes it, as the user chose (ATM-905); then where it stands, when that applies -->
     <CardChips {task} compact />
@@ -70,15 +65,9 @@
     <div class="kanban-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>
   {/if}
   {#if wait}
-    <div
-      class="kanban-waiting {wait.kind}-wait"
-      class:on-user={wait.onUser}
-      title={wait.note ? markdownPlainText(wait.note.text) : wait.questions.map(markdownPlainText).join('\n')}
-    >
-      {wait.text}
-    </div>
+    <TaskWaits {wait} name="kanban-waiting" />
   {/if}
-  {#if codeReview && dashboard.projectId}
+  {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
     <div class="card-review">
       <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
     </div>

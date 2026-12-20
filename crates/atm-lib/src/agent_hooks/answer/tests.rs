@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{HookAnswer, hook_answer};
-use crate::review_listen::{CommentKind, HeardComment, HeardDecision, ReviewEvent};
+use crate::review_listen::{Arrival, CommentKind, HeardComment, HeardDecision, ReviewEvent};
 use crate::reviews::Status;
 use atm_common::Instant;
 
@@ -27,6 +27,7 @@ fn comment(body: &str) -> HeardComment {
         path: None,
         lines: None,
         body: body.into(),
+        arrival: Arrival::Here,
     }
 }
 
@@ -37,6 +38,7 @@ fn decided(review: &str, task: Option<&str>, decision: Status) -> ReviewEvent {
         decision,
         at: at("2026-12-01T11:00:00Z"),
         title: "Look".into(),
+        arrival: Arrival::Here,
     })
 }
 

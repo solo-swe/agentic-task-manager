@@ -32,21 +32,21 @@ describe('KanbanBoard grouping by sprint', () => {
   beforeEach(() => loadIntoDashboard(sprints as TasksFile));
 
   it('groups only where the board shows more than one sprint', async () => {
-    dashboard.kanbanGroupBySprint = true;
+    dashboard.view.kanbanGroupBySprint = true;
     const { container } = render(KanbanBoard);
     expect(container.querySelectorAll('.kanban-lane').length).toBeGreaterThan(1);
-    dashboard.setSprintScope([ACTIVE]);
+    dashboard.view.setSprintScope([ACTIVE]);
     await tick();
     expect(container.querySelectorAll('.kanban-lane')).toHaveLength(0);
-    dashboard.kanbanGroupBySprint = false;
+    dashboard.view.kanbanGroupBySprint = false;
   });
 
   it('a lane marks the active sprint ▶ and a closed one ✓', () => {
-    dashboard.kanbanGroupBySprint = true;
+    dashboard.view.kanbanGroupBySprint = true;
     const { container } = render(KanbanBoard);
     const lane = (key: string) => container.querySelector(`.kanban-lane[data-sprint="${key}"]`)!;
     expect(lane('Ada Lovelace').querySelector('.sprint-marker.active')).not.toBeNull();
     expect(lane('Foundations').querySelector('.sprint-marker.closed')).not.toBeNull();
-    dashboard.kanbanGroupBySprint = false;
+    dashboard.view.kanbanGroupBySprint = false;
   });
 });

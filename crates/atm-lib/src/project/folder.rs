@@ -1,10 +1,12 @@
 //! What only a project in a folder has: the default workspace it joins, and what only its store has.
 
+use std::sync::Arc;
+
 use atm_common::Result;
-use atm_db::StoreKind;
+use atm_db::folder::ProjectFolder;
+use atm_db::{StoreKind, StoreMaintenance};
 
 use super::Project;
-use crate::maintenance::StoreMaintenance;
 
 impl Project {
     /// List it in the `default` workspace, which every project atm meets joins (refreshing its entry), and say the ID
@@ -16,10 +18,10 @@ impl Project {
         let root = self.root().ok_or_else(|| {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
         })?;
-        let paths = atm_db::jsongit::paths::find_paths(root, self.runtime().git())?;
+        let folder = ProjectFolder::find(root, self.runtime().git())?;
         let store = self.runtime().workspace_store();
-        atm_db::registry::register(store, &paths, true)?;
-        Ok(atm_db::registry::registered_id(store, &paths))
+        atm_db::registry::register(store, &folder, true)?;
+        Ok(atm_db::registry::registered_id(store, &folder))
     }
 
     /// The harness hook's cheap way into `default` (after every tool call): one read of the workspace's file, and
@@ -27,9 +29,9 @@ impl Project {
     /// Never fails: the hook must not disturb a tool call.
     pub fn join_default_workspace_if_needed(&self) {
         if let Some(root) = self.root()
-            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, self.runtime().git())
+            && let Ok(folder) = ProjectFolder::find(root, self.runtime().git())
         {
-            let _ = atm_db::registry::register_if_needed(self.runtime().workspace_store(), &paths);
+            let _ = atm_db::registry::register_if_needed(self.runtime().workspace_store(), &folder);
         }
     }
 
@@ -38,8 +40,15 @@ impl Project {
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
         let root = self.root()?;
-        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit))
-            .then(|| StoreMaintenance::of(root, self.runtime()))
+        let runtime = self.runtime();
+        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit)).then(|| {
+            StoreMaintenance::new(
+                root,
+                Arc::clone(runtime.clock()),
+                Arc::clone(runtime.processes()),
+                runtime.git().clone(),
+            )
+        })
     }
 }
 

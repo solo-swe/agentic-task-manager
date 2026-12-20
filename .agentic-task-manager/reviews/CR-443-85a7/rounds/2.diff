@@ -1,0 +1,319 @@
+diff --git a/crates/atm-review/src/rounds/tests/scenarios.rs b/crates/atm-review/src/rounds/tests/scenarios.rs
+index a45cde37..3f1d1614 100644
+--- a/crates/atm-review/src/rounds/tests/scenarios.rs
++++ b/crates/atm-review/src/rounds/tests/scenarios.rs
+@@ -258,8 +258,9 @@ fn range_rounds_follow_files_added_changed_deleted_and_changed_back() {
+ 
+ #[test]
+ fn files_rounds_follow_a_document_through_its_edits() {
+-    let mut s = Scenario::on(&[("plan.md", text("# Plan\n\nstep 1\n"))]);
+-    s.edit(&[]);
++    // A new document, not committed yet: added, then changed
++    let mut s = Scenario::on(&[("a.rs", text("1\n"))]);
++    s.edit(&[("plan.md", text("# Plan\n\nstep 1\n"))]);
+     let first = s.files(&["plan.md"]);
+     assert_eq!(s.view(RoundStart::Base, first), shown(&[("plan.md", 'A')]));
+     s.edit(&[("plan.md", text("# Plan\n\nstep 1\nstep 2\n"))]);
+@@ -277,6 +278,94 @@ fn files_rounds_follow_a_document_through_its_edits() {
+     assert_eq!(s.view(RoundStart::Round(second), third), shown(&[]));
+ }
+ 
++/// The lines a view since `since` adds to `path`, as its patch has them.
++fn added_lines(s: &Scenario, since: RoundStart, n: u32, path: &str) -> Vec<String> {
++    let view = between(&s.repo.handle(), s, &s.review(), since, n).unwrap();
++    let mut out = Vec::new();
++    let mut inside = false;
++    for line in view.diff.patch.lines() {
++        if let Some(header) = line.strip_prefix("diff --git ") {
++            inside = header.ends_with(&format!(" b/{path}"));
++        } else if inside && line.starts_with('+') && !line.starts_with("+++") {
++            out.push(line[1..].to_owned());
++        }
++    }
++    out
++}
++
++#[test]
++#[ignore = "a file HEAD already has, added by --file in round 2 after a files round, shows whole, as added: the view since round 1 starts from round 1's tree, which holds only round 1's files, so every line is green though a few changed (Hakan, CR-443 c2)"]
++fn a_file_head_has_added_by_file_in_round_two_shows_only_its_changed_lines() {
++    let mut s = Scenario::on(&[("guide.md", text("# Guide\n\nstep 1\nstep 2\nstep 3\n"))]);
++    // Round 1: a new plan, reviewed whole
++    s.edit(&[("plan.md", text("# Plan\n"))]);
++    let first = s.files(&["plan.md"]);
++    // Round 2: a few lines of the guide changed too, added to the review by --file
++    s.edit(&[
++        ("plan.md", text("# Plan\n")),
++        ("guide.md", text("# Guide\n\nstep 1\nstep two\nstep 3\n")),
++    ]);
++    let second = s.files(&["plan.md", "guide.md"]);
++    assert_eq!(
++        s.view(RoundStart::Round(first), second),
++        shown(&[("guide.md", 'M')])
++    );
++    assert_eq!(
++        added_lines(&s, RoundStart::Round(first), second, "guide.md"),
++        ["step two"]
++    );
++    // From the base: the plan added, the guide changed
++    assert_eq!(
++        s.view(RoundStart::Base, second),
++        shown(&[("guide.md", 'M'), ("plan.md", 'A')])
++    );
++    assert_eq!(
++        added_lines(&s, RoundStart::Base, second, "guide.md"),
++        ["step two"]
++    );
++}
++
++#[test]
++#[ignore = "the view from the base after a files round drops the files earlier rounds changed: a files round limits the view to its own files, so the review's code is missing from \"all rounds\""]
++fn a_files_round_after_a_range_keeps_the_ranges_files_in_the_view_from_the_base() {
++    let mut s = Scenario::on(&[
++        ("a.rs", text("1\n2\n3\n")),
++        ("guide.md", text("# Guide\n\nstep 1\nstep 2\nstep 3\n")),
++    ]);
++    s.commit("b", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
++    let first = s.range("base", "b");
++    // A few lines of the guide changed, reviewed by --file before they are committed
++    s.edit(&[("guide.md", text("# Guide\n\nstep 1\nstep two\nstep 3\n"))]);
++    let second = s.files(&["guide.md"]);
++    // Since round 1: the guide's change alone
++    assert_eq!(
++        s.view(RoundStart::Round(first), second),
++        shown(&[("guide.md", 'M')])
++    );
++    assert_eq!(
++        added_lines(&s, RoundStart::Round(first), second, "guide.md"),
++        ["step two"]
++    );
++    // From the base: the code as round 1 changed it, and the guide
++    assert_eq!(
++        s.view(RoundStart::Base, second),
++        shown(&[("a.rs", 'M'), ("guide.md", 'M')])
++    );
++}
++
++#[test]
++#[ignore = "a first round by --file of a file HEAD has shows it whole, as added, for the same reason: the round doesn't know the file was there"]
++fn a_first_round_by_file_of_a_changed_file_shows_its_change() {
++    let mut s = Scenario::on(&[("guide.md", text("# Guide\n\nstep 1\nstep 2\n"))]);
++    s.edit(&[("guide.md", text("# Guide\n\nstep 1\nstep 2\nstep 3\n"))]);
++    let first = s.files(&["guide.md"]);
++    assert_eq!(s.view(RoundStart::Base, first), shown(&[("guide.md", 'M')]));
++    assert_eq!(
++        added_lines(&s, RoundStart::Base, first, "guide.md"),
++        ["step 3"]
++    );
++}
++
+ #[test]
+ #[ignore = "a range after a files round shows its files whole, as added: the view since the files round starts from that round's tree, which holds only the files it names"]
+ fn a_range_then_a_files_round_then_a_range_show_what_each_changed() {
+@@ -311,6 +400,108 @@ fn a_range_then_a_files_round_then_a_range_show_what_each_changed() {
+     );
+ }
+ 
++// A submodule moved between rounds (§3.1's checks; ATM-1020: "a diff can't list a submodule's files")
++
++/// The submodule `lib`'s commits, each a name and its files, on top of each other; and the gitlink a project's commit
++/// records for one of them, as git's patch shows it.
++struct Submodule {
++    repo: FakeRepository,
++}
++
++impl Submodule {
++    fn new(commits: &[(&str, &[Change])]) -> Self {
++        let mut repo = FakeRepository::default();
++        repo.shown_folder = Some("lib".into());
++        for (name, files) in commits {
++            repo.commit_on_head(name, name, files);
++        }
++        Self { repo }
++    }
++
++    fn link(name: &str) -> String {
++        format!("Subproject commit {}\n", id(name))
++    }
++}
++
++impl Scenario {
++    /// A project whose base holds `files` and the submodule `lib` at its commit `at`.
++    fn with_submodule(files: &[Change], lib: &Submodule, at: &str) -> Self {
++        let link = Submodule::link(at);
++        let mut all: Vec<Change> = files.to_vec();
++        all.push(("lib", Some(link.as_bytes())));
++        let mut s = Self::on(&all);
++        s.repo.submodules = vec![("lib".into(), Some(lib.repo.clone()))];
++        s
++    }
++
++    /// A commit of the project moving `lib` to its commit `to`, with `files` changed beside it.
++    fn move_submodule(&mut self, name: &str, message: &str, to: &str, files: &[Change]) {
++        let link = Submodule::link(to);
++        let mut all: Vec<Change> = files.to_vec();
++        all.push(("lib", Some(link.as_bytes())));
++        self.commit(name, message, &all);
++    }
++}
++
++#[test]
++#[ignore = "a range that moves a submodule lists only its pointer: the round shows `lib` changed, never the files the submodule's commits changed, so a task's work in a submodule can't be reviewed from the project"]
++fn a_range_that_moves_a_submodule_lists_the_files_it_changed() {
++    let lib = Submodule::new(&[
++        ("lib0", &[("x.md", text("x\n")), ("y.md", text("y\n"))]),
++        ("lib1", &[("x.md", text("x, changed\n"))]),
++    ]);
++    let mut s = Scenario::with_submodule(&[("a.rs", text("1\n"))], &lib, "lib0");
++    s.move_submodule("b", &own("lib"), "lib1", &[]);
++    let first = s.range("base", "b");
++    assert_eq!(s.view(RoundStart::Base, first), shown(&[("lib/x.md", 'M')]));
++    assert_eq!(
++        added_lines(&s, RoundStart::Base, first, "lib/x.md"),
++        ["x, changed"]
++    );
++}
++
++#[test]
++#[ignore = "a task's change to the project and a submodule isn't one review: the project's range shows the submodule as its pointer, and files from both are refused as \"in different repositories\""]
++fn a_change_to_the_project_and_a_submodule_is_one_round() {
++    let lib = Submodule::new(&[
++        ("lib0", &[("x.md", text("x\n"))]),
++        (
++            "lib1",
++            &[("x.md", text("x, changed\n")), ("z.md", text("z\n"))],
++        ),
++    ]);
++    let mut s = Scenario::with_submodule(&[("a.rs", text("1\n"))], &lib, "lib0");
++    s.move_submodule("b", &own("both"), "lib1", &[("a.rs", text("one\n"))]);
++    let first = s.range("base", "b");
++    assert_eq!(
++        s.view(RoundStart::Base, first),
++        shown(&[("a.rs", 'M'), ("lib/x.md", 'M'), ("lib/z.md", 'A')])
++    );
++}
++
++#[test]
++#[ignore = "a submodule moved again shows only its pointer between rounds: the view since the round before can't say which of its files changed"]
++fn a_submodule_moved_again_shows_what_changed_since_the_round_before() {
++    let lib = Submodule::new(&[
++        ("lib0", &[("x.md", text("x\n")), ("y.md", text("y\n"))]),
++        ("lib1", &[("x.md", text("x, changed\n"))]),
++        ("lib2", &[("y.md", None)]),
++    ]);
++    let mut s = Scenario::with_submodule(&[("a.rs", text("1\n"))], &lib, "lib0");
++    s.move_submodule("b", &own("lib"), "lib1", &[]);
++    let first = s.range("base", "b");
++    s.move_submodule("c", &own("lib again"), "lib2", &[]);
++    let second = s.range("b", "c");
++    assert_eq!(
++        s.view(RoundStart::Round(first), second),
++        shown(&[("lib/y.md", 'D')])
++    );
++    assert_eq!(
++        s.view(RoundStart::Base, second),
++        shown(&[("lib/x.md", 'M'), ("lib/y.md", 'D')])
++    );
++}
++
+ // Scenario 2: interleaved work
+ 
+ #[test]
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 00eca74c..91b89019 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -726,6 +726,13 @@ export class TasksServer {
+     return this;
+   }
+ 
++  /** Serve review `reference`'s page as round `round` shows it, to an ask naming that round (`?round=N`), as atm
++   * does; an ask naming none still gets `setReview`'s, the latest round's (ATM-979) */
++  setReviewRound(reference: string, round: number, page: unknown) {
++    this.reviewPages.set(`${reference}?round=${round}`, withAtmAnswers(reference, page as ReviewPageFake));
++    return this;
++  }
++
+   /** Refuse review `reference`'s page as atm serve does (a reference two reviews share is a 400 naming both) */
+   refuseReview(reference: string, status: number, error: string) {
+     this.reviewRefusals.set(reference, { status, error });
+@@ -1176,7 +1183,11 @@ export class TasksServer {
+           contentType: 'application/json',
+           body: JSON.stringify({ error: refused.error }),
+         });
+-      const found = review ? this.reviewPages.get(decodeURIComponent(review)) : this.reviewList;
++      const round = url.searchParams.get('round');
++      const found = review
++        ? ((round && this.reviewPages.get(`${decodeURIComponent(review)}?round=${round}`)) ??
++          this.reviewPages.get(decodeURIComponent(review)))
++        : this.reviewList;
+       return found
+         ? route.fulfill({
+             status: 200,
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 3d8a1f51..2c773825 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -2333,6 +2333,63 @@ test.describe('the diff viewer on a review’s page', () => {
+     },
+   );
+ 
++  // ATM-979 (Hakan, CR-443 c1; ATM-IN-43: "flickers", "looses draft comments … when there is an update"): ATM-866's case
++  // with the update atm really sends. The address names no round, so the next ask gets the latest: round 4's page
++  test.fail(
++    'a new round arriving while round 3 is read keeps round 3: the comment being written, the place and the file stay, round 4 offered',
++    {
++      annotation: {
++        type: 'problem',
++        description:
++          'the page moves to the latest round under the reader: with no round in its address, its next ask is answered with round 4, which replaces round 3 with no offer, a file added above the one read (§3.10; ATM-980, ATM-981)',
++      },
++    },
++    async ({ page, tasksServer }) => {
++      const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
++      const round = (number: number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' });
++      await openReviews(page, tasksServer);
++      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
++      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
++      const view = diffOf(page, 'docs/plan.md');
++      await expect(view.locator('.diff-line').first()).toBeVisible();
++      await page.getByRole('button', { name: 'Rendered' }).click();
++      const newSide = view.locator('.diff-pane.diff-new');
++      // A comment half written on line 3
++      await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
++      await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
++      const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
++      await box.fill('Half a comment');
++      const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
++      const before = (await ending.boundingBox())!.y;
++      // The page drawn now, marked: drawn again, the mark is gone
++      await newSide.locator('.compmd-page').evaluate((el) => el.setAttribute('data-seen', ''));
++      // The agent adds round 4, another file changed; atm answers round 4 to an ask naming no round, round 3 to one
++      // naming it
++      const rounds = [1, 2, 3, 4].map(round);
++      const updated = { ...header(2), updated: '2026-11-19T12:05:00Z' };
++      tasksServer
++        .setReview(
++          'CR-2',
++          reviewPage({
++            review: updated,
++            rounds,
++            chains: [],
++            view: { round: 4, against: null, files: [file('docs/plan.md', PATCH_D), file('src/a.rs', PATCH_A)] },
++          }),
++        )
++        .setReviewRound('CR-2', 3, reviewPage({ review: updated, rounds, chains: [], view: view3 }));
++      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
++      await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
++      // Still round 3, as it was: the comment, the place, the page not drawn again
++      await expect(page.locator('#review-round')).toHaveValue('3');
++      await expect(box).toHaveValue('Half a comment');
++      await expect(box).toBeFocused();
++      expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
++      await expect(newSide.locator('.compmd-page[data-seen]')).toHaveCount(1);
++      await expect(card(page, 'src/a.rs')).toHaveCount(0);
++    },
++  );
++
+   // ATM-692 (Hakan): the numbers in the margin are subtle gray, a changed line's only a little darker (it was bold blue);
+   // a row of several lines (a paragraph's two short lines on one visual line) shows its first, not a range
+   test('Rendered: line numbers subtle gray, a changed one a little darker; a row of several lines shows its first', async ({

@@ -2,7 +2,7 @@
 // change something, from atm's own page with its session token (the `atm-session` meta tag the server puts in it), as
 // JSON; in the app the app's commands of the same names. Either acts as the user; only ever on the user's action.
 import { invoke } from '@tauri-apps/api/core';
-import { inApp } from './http';
+import { type Answer, inApp, projectChangeUrl, request } from './http';
 import { remoteFetch, remoteRoute } from './remote';
 import { apiWorkspace } from './workspace';
 
@@ -43,11 +43,13 @@ export interface Change {
 const DOTTED = new Set(['.', '..']);
 const dotted = (segments: string[]) => segments.some((s) => DOTTED.has(s));
 
-/** What a change's route answered: its body, or the error it says */
-async function answerOf(resp: Response): Promise<ChangeResult> {
-  const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) return { ok: false, message: String(body.error ?? `HTTP ${resp.status}`) };
-  return { ok: true, body };
+/** A change's answer as the change's result: its body, or the error it says. A success that isn't JSON (a 204) is
+ * done, with an empty body: the change was made (`request` rejects only for that) */
+export async function changeResult(asked: Promise<Answer<Record<string, unknown>>>): Promise<ChangeResult> {
+  const answer = await asked.catch(() => null);
+  if (!answer) return { ok: true, body: {} };
+  if (!answer.ok) return { ok: false, message: answer.message };
+  return { ok: true, body: answer.unchanged ? {} : answer.body };
 }
 
 /** A change of the project's, from the page, as the user: the app's command, or the REST route with the page's token.
@@ -58,15 +60,11 @@ export async function send(project: string, change: Change): Promise<ChangeResul
   if (dotted([workspace, project, ...change.resource.split('/').map((s) => decodeURIComponent(s))]))
     return { ok: false, message: 'A review, project or workspace ID can’t be . or ..' };
   const area = change.area ?? 'reviews';
-  const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${change.resource}`;
+  const url = projectChangeUrl(workspace, project, area, change.resource);
   const remote = inApp ? remoteRoute(url) : null;
   if (remote) {
-    const init = {
-      method: change.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change.body),
-    };
-    return answerOf(await remoteFetch(remote, init));
+    const sent = (_: RequestInfo | URL, init?: RequestInit) => remoteFetch(remote, init);
+    return changeResult(request(url, { method: change.method, body: change.body }, sent));
   }
   if (inApp) {
     try {
@@ -82,17 +80,13 @@ export async function send(project: string, change: Change): Promise<ChangeResul
       ok: false,
       message: `This page wasn’t served by atm, so it can’t change ${area === 'inbox' ? 'the inbox' : 'a review'}.`,
     };
-  try {
-    const resp = await fetch(url, {
-      method: change.method,
-      headers: { 'Content-Type': 'application/json', 'X-Atm-Session': session },
-      body: JSON.stringify(change.body),
-      cache: 'no-store',
-    });
-    return await answerOf(resp);
-  } catch (e) {
-    return { ok: false, message: (e as Error).message };
-  }
+  const options = {
+    method: change.method,
+    body: change.body,
+    headers: { 'X-Atm-Session': session },
+    cache: 'no-store' as const,
+  };
+  return changeResult(request(url, options, fetch));
 }
 
 const ref = (review: string) => `/${encodeURIComponent(review)}`;
@@ -114,6 +108,27 @@ export function addComment(project: string, review: string, comment: NewComment)
     body: comment,
     command: 'add_review_comment',
     args: { review, comment },
+  });
+}
+
+/** An unsaved live view's first comment (ATM-628): it saves the view as a live review against `base` (else `HEAD`),
+ * answered with the review saved (`review`, its reference). A live review's comment is on no round */
+export interface FirstLiveComment {
+  base: string | null;
+  path?: string | null;
+  lines?: [number, number] | null;
+  side?: 'new' | 'old';
+  quote?: string | null;
+  body: string;
+}
+
+export function saveLiveReview(project: string, first: FirstLiveComment): Promise<ChangeResult> {
+  return send(project, {
+    method: 'POST',
+    resource: '/live/comments',
+    body: first,
+    command: 'add_review_comment',
+    args: { review: 'live', comment: first },
   });
 }
 
@@ -165,11 +180,11 @@ export function editComment(project: string, review: string, comment: string, bo
   });
 }
 
-/** A review opened from the page: a live one follows the working copy against `base` (HEAD by default; ATM-576) */
+/** A review opened from the page: a live one follows the working copy against `base` (HEAD by default; ATM-576), and
+ * names no task (ATM-1123) */
 export interface Opening {
   title: string;
   summary?: string;
-  tasks?: string[];
   start: 'live';
   change: { base?: string };
 }
@@ -179,15 +194,56 @@ export function openReview(project: string, opening: Opening): Promise<ChangeRes
   return send(project, { method: 'POST', resource: '', body: opening, command: 'create_review', args: { opening } });
 }
 
-/** A review closed, ended without approval, with why */
-export function closeReview(project: string, review: string, reason: string): Promise<ChangeResult> {
-  const closing = { status: 'closed', reason };
+/** A review closed, ended without approval, with why; with `rejectTasks`, its tasks in review rejected too
+ * (`atm review close --reject-tasks`, ATM-747) */
+export function closeReview(
+  project: string,
+  review: string,
+  reason: string,
+  rejectTasks = false,
+): Promise<ChangeResult> {
+  const closing = rejectTasks ? { status: 'closed', reason, reject_tasks: true } : { status: 'closed', reason };
   return send(project, {
     method: 'PATCH',
     resource: ref(review),
     body: closing,
     command: 'close_review',
     args: { review, closing },
+  });
+}
+
+/** A person's *Skip task* (ATM-1111): the review's tasks in review skipped, with why, and the review closed with them */
+export function skipReviewTasks(project: string, review: string, reason: string): Promise<ChangeResult> {
+  const closing = { status: 'closed', reason, skip_tasks: true };
+  return send(project, {
+    method: 'PATCH',
+    resource: ref(review),
+    body: closing,
+    command: 'close_review',
+    args: { review, closing },
+  });
+}
+
+/** An approved or closed review opened again, with why (ATM-1111): it waits on its reviewers, its tasks back in review */
+export function reopenReview(project: string, review: string, reason: string): Promise<ChangeResult> {
+  return send(project, {
+    method: 'POST',
+    resource: `${ref(review)}/reopenings`,
+    body: { reason },
+    command: 'reopen_review',
+    args: { review, reason },
+  });
+}
+
+/** A live review's working copy compared with another commit (ATM-1123): `baseline` a commit or a branch, which atm
+ * resolves to the commit it is at; the answer its header */
+export function setReviewBaseline(project: string, review: string, baseline: string): Promise<ChangeResult> {
+  return send(project, {
+    method: 'PUT',
+    resource: `${ref(review)}/baseline`,
+    body: { baseline },
+    command: 'set_review_baseline',
+    args: { review, baseline },
   });
 }
 
@@ -250,11 +306,10 @@ export async function listDrafts(
     const body = inApp
       ? await invoke<{ drafts: Draft[] }>('list_review_drafts', { workspace, project, review })
       : await (async () => {
-          const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/reviews${ref(review)}/drafts`;
-          const resp = await fetch(url, { cache: 'no-store' });
-          const json = (await resp.json().catch(() => ({}))) as { drafts?: Draft[]; error?: string };
-          if (!resp.ok) throw new Error(json.error ?? `HTTP ${resp.status}`);
-          return { drafts: json.drafts ?? [] };
+          const url = projectChangeUrl(workspace, project, 'reviews', `${ref(review)}/drafts`);
+          const answer = await request<{ drafts?: Draft[] }>(url, { cache: 'no-store' }, fetch);
+          if (!answer.ok) throw new Error(answer.message);
+          return { drafts: (!answer.unchanged && answer.body.drafts) || [] };
         })();
     return { ok: true, drafts: body.drafts };
   } catch (e) {

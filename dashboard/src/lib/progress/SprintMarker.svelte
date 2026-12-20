@@ -11,3 +11,22 @@
 {:else if state === 'closed'}
   <span class="sprint-marker closed" title="Closed" aria-label="closed"><Icon name="check" size={11} /></span>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. In the scope bar, its menu, the filters and lanes */
+  .sprint-marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    margin-right: var(--space-1);
+  }
+  .sprint-marker.active {
+    color: var(--green);
+  }
+  .sprint-marker.closed {
+    color: var(--text-muted);
+  }
+</style>

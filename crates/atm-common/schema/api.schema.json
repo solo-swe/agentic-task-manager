@@ -231,7 +231,8 @@
         "max_rounds": { "type": "integer" },
         "commit_template": { "type": "string" },
         "trailers": { "$ref": "#/$defs/ServedTrailers" },
-        "shared": {}
+        "shared": {},
+        "branches": {}
       }
     },
     "ArchiveHint": {

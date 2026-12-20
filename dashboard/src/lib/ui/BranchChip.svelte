@@ -14,3 +14,25 @@
     ><Icon name="git-branch" size={11} />{branch}</span
   >
 {/if}
+
+<style>
+  /* ATM-1144: from app.css */
+  .branch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 160px;
+    overflow: hidden;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-lg);
+    color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 12%, transparent);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .branch-chip :global(.icon) {
+    flex: none;
+  }
+</style>

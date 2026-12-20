@@ -1,0 +1,26 @@
+{
+  "number": 9,
+  "kind": {
+    "kind": "commits",
+    "base": "019e3a7d0af68b8d3733a2ec84daa3de62e34a98",
+    "head": "41708152b7cf928b81ed04f4b73460b583cc12dd",
+    "commits": [
+      "f989205a7a7c91016585c423e41858e5e474f027",
+      "41708152b7cf928b81ed04f4b73460b583cc12dd"
+    ]
+  },
+  "files": [
+    {
+      "path": "docs/adr/ADR-018-reviews-redesign.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/guides/rust.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-19T00:16:16Z"
+}

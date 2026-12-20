@@ -492,12 +492,12 @@ describe('merge driver: code reviews (ATM-568)', () => {
     git(['add', '-A'], root);
     git(['commit', '-q', '-m', message], root);
   };
-  /** A repo with `a.txt` and review CR-1 of it, committed. */
+  /** A repo with `a.txt` and review CR-1 of the commit adding it, committed. */
   const reviewed = () => {
     const root = repo();
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
     commitAll(root, 'a.txt');
-    ok(['review', 'create', '--title', 'Look at a', '--file', 'a.txt'], root);
+    ok(['review', 'create', '--title', 'Look at a', '--range', 'HEAD~1..HEAD'], root);
     // The first review gives the reviews' files to atm's merge driver, staged with it
     assert.match(
       git(['diff', '--cached', '--', '.agentic-task-manager/.gitattributes'], root),
@@ -568,7 +568,8 @@ describe('merge driver: code reviews (ATM-568)', () => {
         [root, 'Mine'],
         [clone, 'Theirs'],
       ]) {
-        ok(['review', 'create', '--title', title, '--file', 'a.txt'], where);
+        // The commit adding a.txt, under the one recording CR-1
+        ok(['review', 'create', '--title', title, '--range', 'HEAD~2..HEAD~1'], where);
         commitAll(where, title);
       }
       const r = spawnSync('git', ['pull', '-q', '--no-rebase', '--no-edit', clone, 'main'], {

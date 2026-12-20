@@ -44,6 +44,7 @@ fn new_review(title: &str, kind: RoundKind) -> NewReview {
         tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
         author: None,
         reviewers: Vec::new(),
+        baseline: None,
         status: Status::Draft,
         first: NewRound {
             kind,
@@ -51,6 +52,7 @@ fn new_review(title: &str, kind: RoundKind) -> NewReview {
             files: Vec::new(),
             patch: Patch(String::new()),
             by: Actor::from(PERSON),
+            note: None,
         },
     }
 }
@@ -167,6 +169,22 @@ fn a_round_of_its_own_commits_says_how_many_and_between_which() {
     );
 }
 
+/// ATM-1071: a commit round says its commit, its start being the round before's
+#[test]
+fn a_commit_round_says_its_commit() {
+    let dir = TestDir::new();
+    let mut f = two_reviews(&dir);
+    let kind = RoundKind::Commit {
+        commit: "c".repeat(40),
+        version: std::num::NonZeroU32::MIN,
+    };
+    let mut store = reviews::store(f.project().unwrap()).unwrap();
+    store.create_review(new_review("Commit", kind)).unwrap();
+    drop(store);
+    let shown = review(&mut f, &["show", "CR-3"], TEXT);
+    assert!(shown.contains("round 1 · at ccccccc · "), "{shown}");
+}
+
 #[test]
 fn a_review_atm_cant_read_is_listed_as_such() {
     let dir = TestDir::new();
@@ -207,10 +225,11 @@ fn a_review_is_shown_with_who_decides_it_and_each_rounds_kind() {
         shown.contains(&format!("  by {AGENT} · decided by {PERSON} · ")),
         "{shown}"
     );
-    // A round from where the one before ended: its own commits
+    // A live review: the working copy against its baseline, no round (ATM-1123)
     review(&mut f, &["live", "--title", "Live", "--base", "base"], TEXT);
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
-    assert!(shown.contains("round 1 · uncommitted, on "), "{shown}");
+    assert!(shown.contains("\n  the working copy against "), "{shown}");
+    assert!(!shown.contains("round 1"), "{shown}");
 }
 
 #[test]
@@ -244,4 +263,90 @@ fn the_comments_as_json_are_the_chains() {
     );
     let chains: Value = serde_json::from_str(&review(&mut f, &["comments", "CR-1"], JSON)).unwrap();
     assert_eq!(chains.as_array().map(Vec::len), Some(1), "{chains}");
+}
+
+/// ATM-1130: the line `atm review comments` prints for where a chain stands in the latest round, per kind of
+/// placement
+#[test]
+fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
+    use atm_lib::review_pages::{ChainStanding, CommentOrigin, ViewPlacement};
+    let made = Some(CommentOrigin {
+        round: 1,
+        lines: Some((2, 3)),
+    });
+    let at = |placed, drifted, path: Option<&str>, outdated_by: Option<&str>| ChainStanding {
+        chain: atm_common::review::ChainId("t1".into()),
+        round: 4,
+        placement: ViewPlacement {
+            placed,
+            drifted,
+            in_view: true,
+            path: path.map(String::from),
+            outdated_by: outdated_by.map(String::from),
+        },
+    };
+    let cases: [(ChainStanding, Option<&str>, Option<&str>); 7] = [
+        (
+            at(Some((5, 5)), None, None, None),
+            Some("a.rs"),
+            Some("  t1: on a.rs, line 5 in round 4"),
+        ),
+        (
+            at(Some((5, 6)), None, Some("b.rs"), None),
+            Some("a.rs"),
+            Some("  t1: on b.rs, lines 5-6 in round 4"),
+        ),
+        (
+            at(None, made, None, Some("0123456789abcdef")),
+            Some("a.rs"),
+            Some(
+                "  t1: outdated in round 4: commit 0123456789ab changed its line (made on round 1, lines 2-3)",
+            ),
+        ),
+        (
+            at(Some((7, 8)), made, None, None),
+            Some("a.rs"),
+            Some(
+                "  t1: its text changed: last on a.rs, lines 7-8 in round 4 (made on round 1, lines 2-3)",
+            ),
+        ),
+        (
+            at(None, made, None, None),
+            Some("a.rs"),
+            Some("  t1: not found in round 4 (made on round 1, lines 2-3)"),
+        ),
+        // A whole file's, and the review's: where they were made
+        (at(None, None, None, None), Some("a.rs"), None),
+        (at(Some((1, 1)), None, None, None), None, None),
+    ];
+    for (found, path, line) in cases {
+        assert_eq!(
+            super::super::read::standing("t1", path, &found).as_deref(),
+            line
+        );
+    }
+}
+
+/// ATM-1129: `atm review show --round` lists each file's lines the review's tasks wrote, in runs: added, deleted, both,
+/// the whole file where none of its changes could say, another task's file
+#[test]
+fn the_reviews_lines_are_one_line_a_file_in_runs() {
+    use atm_lib::review_pages::ReviewLines;
+    let file = |in_review: bool, added: &[u32], deleted: &[u32]| ReviewLines {
+        in_review,
+        added: added.to_vec(),
+        deleted: deleted.to_vec(),
+    };
+    let lines = std::collections::BTreeMap::from([
+        ("a.rs".to_owned(), file(true, &[1, 2, 3, 7], &[])),
+        ("b.rs".to_owned(), file(true, &[], &[4])),
+        ("c.rs".to_owned(), file(true, &[5, 6], &[5, 9, 10])),
+        ("d.bin".to_owned(), file(true, &[], &[])),
+        ("e.rs".to_owned(), file(false, &[], &[])),
+    ]);
+    assert_eq!(
+        super::super::read::review_lines_text(&lines),
+        "This review's lines (its tasks'):\n  a.rs: lines 1-3, 7\n  b.rs: deleted 4\n  c.rs: lines 5-6; deleted 5, \
+         9-10\n  d.bin: the whole file\n  e.rs: another task's\n"
+    );
 }

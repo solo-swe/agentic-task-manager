@@ -250,7 +250,11 @@ test.describe('remote projects in the app', () => {
     });
   });
 
-  test('its right-click: Copy path on its machine, no workspace changes', async ({ page, context, tasksServer }) => {
+  test('its right-click: Copy path on its machine, then Remove from the workspace…', async ({
+    page,
+    context,
+    tasksServer,
+  }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await withRemote(tasksServer);
     await page.goto('/');
@@ -262,8 +266,61 @@ test.describe('remote projects in the app', () => {
       'Open in New Tab',
       'Copy Link',
       'Copy path on Build box',
+      /^Remove from .+…$/,
     ]);
+    // Over the sidebar it opened from, not under it
+    const box = (await menu.boundingBox())!;
+    const onTop = await page.evaluate(
+      ([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('#app-context-menu')),
+      [box.x + 4, box.y + box.height / 2],
+    );
+    expect(onTop).toBe(true);
     await menu.locator('[data-item="copy-path"]').click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('/home/me/atm');
+    expect(tasksServer.workspaceChanges).toEqual([]);
+  });
+
+  // ATM-1107: a remote project leaves the workspace, after the Workspaces screen's question, nothing on its machine
+  test.describe('removed from the workspace', () => {
+    const row = (page: Page) => page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
+    const removed = (tasksServer: TasksServer) =>
+      tasksServer.workspaceChanges.filter((c) => c.method === 'remove_remote_project').map((c) => c.path);
+
+    test('from its right-click: asked on the Workspaces screen, naming its tab, then gone from the sidebar', async ({
+      page,
+      tasksServer,
+    }) => {
+      await withRemote(tasksServer);
+      await page.goto('/');
+      await row(page).locator('[role="tab"]').click();
+      await expect(page).toHaveTitle(/Minimal Project @ Build box/);
+      await row(page).locator('[role="tab"]').click({ button: 'right' });
+      await page.locator('#app-context-menu [data-item="remove"]').click();
+      const asking = page.locator('.workspace-project.remote[data-entry="work atm"] #workspace-remove-panel');
+      await expect(asking).toContainText('Remove ATM on Build box?');
+      await expect(asking).toContainText('Nothing on Build box changes');
+      await expect(asking).toContainText('Its 1 open tab in this window closes.');
+      expect(removed(tasksServer)).toEqual([]);
+      await page.locator('#workspace-remove-confirm').click();
+      await expect(page.locator('#workspace-editor .workspace-machine-group')).toHaveCount(0);
+      expect(removed(tasksServer)).toEqual(['default/box/work/atm']);
+      // The app's watcher tells of the workspace's list, and the sidebar lists it no more
+      await tasksServer.pushChange();
+      await expect(row(page)).toHaveCount(0);
+    });
+
+    test('from its row on the Workspaces screen; Cancel removes nothing', async ({ page, tasksServer }) => {
+      await withRemote(tasksServer);
+      await page.goto('/workspaces?w=default');
+      const remove = page.getByRole('button', { name: /^Remove ATM on Build box from / });
+      await remove.click();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('#workspace-remove-panel')).toHaveCount(0);
+      expect(removed(tasksServer)).toEqual([]);
+      await remove.click();
+      await page.locator('#workspace-remove-confirm').click();
+      await expect(page.locator('#workspace-editor .workspace-machine-group')).toHaveCount(0);
+      expect(removed(tasksServer)).toEqual(['default/box/work/atm']);
+    });
   });
 });

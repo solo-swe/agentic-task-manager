@@ -462,6 +462,178 @@ fn a_machine_and_its_project_are_named_by_their_names_too() {
     assert_eq!(kept(&f), Vec::<String>::new());
 }
 
+/// ATM-1107: `remove-project --machine`, the reverse of `add-project --machine`: one project by its ID or name there,
+/// or all of a workspace's, from what the workspace lists, with no connection; the machine and the other entries stay
+#[test]
+fn a_machines_project_is_removed_from_a_workspace() {
+    let link = atm_there();
+    let f = with_box(&link);
+    workspace_cmd(&f, &["add-project", "--machine", "box", "atm"], TEXT).unwrap();
+    let all_of_games = [
+        "add-project",
+        "--machine",
+        "box",
+        "--all",
+        "--server-workspace",
+        "games",
+    ];
+    workspace_cmd(&f, &all_of_games, TEXT).unwrap();
+    let calls = link.calls().len();
+
+    assert_eq!(
+        workspace_cmd(&f, &["remove-project", "--machine", "box", "ATM"], DRY).unwrap(),
+        "[dry-run] would remove atm of default on Build box from the workspace default\n"
+    );
+    assert_eq!(
+        workspace_cmd(
+            &f,
+            &["remove-project", "--machine", "Build box", "ATM"],
+            TEXT
+        )
+        .unwrap(),
+        "Removed from default: atm of default on Build box. Nothing on Build box changed.\n"
+    );
+    assert_eq!(
+        workspace_cmd(&f, &["projects"], TEXT).unwrap(),
+        "all projects of games  on Build box (box, its workspace games)\n",
+        "the other entry stays"
+    );
+    // All of games', the one such entry: its workspace there needn't be named
+    let removed: Value = serde_json::from_str(
+        &workspace_cmd(
+            &f,
+            &["remove-project", "--machine", "box", "--all", "default"],
+            JSON,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        removed,
+        json!({"workspace": "default", "machine": "box", "server_workspace": "games", "project": null})
+    );
+    // Named, too
+    workspace_cmd(&f, &all_of_games, TEXT).unwrap();
+    assert_eq!(
+        workspace_cmd(
+            &f,
+            &[
+                "remove-project",
+                "--machine",
+                "box",
+                "--all",
+                "--server-workspace",
+                "games"
+            ],
+            TEXT
+        )
+        .unwrap(),
+        "Removed from default: all projects of games on Build box. Nothing on Build box changed.\n"
+    );
+    assert_eq!(link.calls().len(), calls, "no connection needed");
+    let listed: Value =
+        serde_json::from_str(&workspace_cmd(&f, &["projects"], JSON).unwrap()).unwrap();
+    assert_eq!(listed["remote"], json!([]));
+    assert_eq!(kept(&f), ["box"], "the machine stays");
+    assert_eq!(f.runtime().unwrap().machines().uses().len(), 0);
+}
+
+#[test]
+fn remove_project_machine_refuses_what_the_workspace_doesnt_list() {
+    let f = with_box(&atm_there());
+    workspace_cmd(&f, &["add-project", "--machine", "box", "atm"], TEXT).unwrap();
+    let refused = |words: &[&str]| workspace_cmd(&f, words, TEXT).unwrap_err().to_string();
+    let cases: [(&[&str], &str); 8] = [
+        (
+            &["remove-project", "--machine", "box"],
+            "name the machine's project, or --all: `remove-project --machine M (PROJECT | --all) [WORKSPACE]`",
+        ),
+        (
+            &[
+                "remove-project",
+                "--machine",
+                "box",
+                "--all",
+                "default",
+                "extra",
+            ],
+            "--all takes no project: `remove-project --machine M --all [WORKSPACE]`",
+        ),
+        (
+            &["remove-project", "--machine", "box", "lab"],
+            "default doesn't list lab on Build box (see `atm workspace projects default`)",
+        ),
+        (
+            &[
+                "remove-project",
+                "--machine",
+                "box",
+                "atm",
+                "--server-workspace",
+                "games",
+            ],
+            "default doesn't list atm of games on Build box (see `atm workspace projects default`)",
+        ),
+        (
+            &["remove-project", "--machine", "box", "--all"],
+            "default doesn't list all of a workspace's projects on Build box (see `atm workspace projects default`)",
+        ),
+        (
+            &[
+                "remove-project",
+                "--machine",
+                "box",
+                "--all",
+                "--server-workspace",
+                "games",
+            ],
+            "default doesn't list all projects of games on Build box",
+        ),
+        (&["remove-project", "--machine", "nope", "atm"], "nope"),
+        (
+            &["remove-project", "--machine", "box", "atm", "nowhere"],
+            "no workspace nowhere",
+        ),
+    ];
+    for (words, message) in cases {
+        let error = refused(words);
+        assert!(error.contains(message), "{words:?}: {error}");
+    }
+    let listed: Value =
+        serde_json::from_str(&workspace_cmd(&f, &["projects"], JSON).unwrap()).unwrap();
+    assert_eq!(
+        listed["remote"][0]["id"], "atm",
+        "nothing removed by a refusal"
+    );
+}
+
+/// ATM-1056: a name two of the machine's projects have names neither: refused, saying their IDs
+#[test]
+fn add_project_machine_refuses_a_name_two_of_its_projects_have() {
+    let twins = Arc::new(FakeMachineLink::answering(|call| {
+        let Call::Http { path, .. } = call;
+        Ok(match path.as_str() {
+            "__atm/whoami" => reply(200, r#"{"atm": true, "version": "0.50.0"}"#),
+            "api/v2/workspaces" => reply(200, r#"{"workspaces": [{"id": "default"}]}"#),
+            "api/v2/workspaces/default/projects" => reply(
+                200,
+                r#"{"projects": [{"id": "t1", "name": "Twin", "path": "/src/t1"},
+                                 {"id": "t2", "name": "Twin", "path": "/src/t2"}]}"#,
+            ),
+            _ => reply(404, ""),
+        })
+    }));
+    let f = with_box(&twins);
+    let refused = workspace_cmd(&f, &["add-project", "--machine", "box", "twin"], TEXT)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("t1") && refused.contains("t2"),
+        "{refused}"
+    );
+    assert_eq!(f.runtime().unwrap().machines().uses().len(), 0);
+}
+
 #[test]
 fn add_project_machine_refuses_what_isnt_there() {
     let f = with_box(&atm_there());

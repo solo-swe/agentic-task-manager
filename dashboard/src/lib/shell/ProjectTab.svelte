@@ -17,7 +17,7 @@
   // vocabularies, Information on the left; Stats on the right (T-253). From the history, archived tasks too, and
   // whatever the search and filters: it describes the project, not the slice on screen.
   $effect(() => {
-    if (dashboard.archivedCount > 0) dashboard.wantArchive();
+    if (dashboard.archivedCount > 0) dashboard.loader.wantArchive();
   });
   const tasks = $derived(dashboard.history);
   const vocab = $derived(dashboard.vocab);
@@ -320,3 +320,93 @@
     </section>
   </div>
 </div>
+
+<style>
+  /* ATM-1144: from app.css. The Project tab (T-252): the logo and name, then Information and Stats side by side,
+     stacked when narrow. Its cards' frame (.project-card, its h4 and title) is shared with the overview's and the last
+     two weeks' cards and stays in app.css. */
+  .project-view {
+    padding: var(--space-2) var(--space-2) var(--space-6);
+  }
+  .project-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin-bottom: var(--space-7);
+  }
+  .project-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    font-size: var(--text-2xl);
+  }
+  /* Its own and its parts' (the time per task, the last two weeks) */
+  .project-view :global(.muted) {
+    color: var(--text-muted);
+  }
+  .project-view :global(.link-button) {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  /* Side by side, the two panels end at the same height (T-268); stacked, each row is as tall as its panel */
+  .project-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: var(--space-7);
+    align-items: stretch;
+  }
+  /* Stats (T-253): the numbers in a grid, each with its label under it */
+  .project-numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: var(--space-6) var(--space-7);
+    margin-top: var(--space-6);
+  }
+  .project-number {
+    display: flex;
+    flex-direction: column;
+  }
+  .project-parallelism {
+    margin-top: var(--space-6);
+    font-size: var(--text-md);
+    color: var(--text-muted);
+  }
+  .project-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-4) var(--space-7);
+    margin-top: var(--space-5);
+    font-size: var(--text-md);
+  }
+  .project-facts dt {
+    color: var(--text-muted);
+  }
+  .project-facts dd {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .project-vocab dd {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+  }
+  .vocab-item strong {
+    font-variant-numeric: tabular-nums;
+  }
+  /* A sprint or a status that opens the Board or the List (ATM-756): the text's own color, a link on hover */
+  .vocab-link {
+    color: inherit;
+    text-decoration: none;
+  }
+  .vocab-link:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+</style>

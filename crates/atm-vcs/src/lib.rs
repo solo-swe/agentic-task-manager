@@ -13,13 +13,19 @@ use std::path::{Path, PathBuf};
 use atm_common::project_config::VCS_KEY;
 use atm_common::{Error, ProjectConfig, Result};
 
+mod blame;
+pub use blame::{BlameLine, LineOrigin, ReverseBlameLine};
 mod commit;
 pub mod diff;
 #[cfg(feature = "mock")]
 pub mod fake;
-pub use diff::{ChangedFile, Diff};
+pub use diff::{
+    BinaryFiles, BinaryPatch, ChangeKind, ChangedFile, ContextLines, Diff, DiffAlgorithm,
+    DiffOptions, FileChange, FileContent, Hunk, HunkLine, HunkSide, LineCount, LineEnd, LineKind,
+    LineNumber, RenameDetection, Similarity,
+};
 mod files;
-pub use files::{ListedFile, ListedSubmodule, Listing};
+pub use files::{Gitlink, ListedFile, ListedSubmodule, Listing};
 mod git;
 use atm_fs::git::Git;
 #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
@@ -29,6 +35,14 @@ mod handle;
 pub use handle::MockVersionControl;
 pub use handle::{Vcs, VersionControl};
 mod history;
+mod keep;
+pub use keep::KeepName;
+mod line_history;
+pub use line_history::{LineRange, LineStep, ParentLines};
+mod merge;
+pub use merge::MergeTrial;
+mod range_comparison;
+pub use range_comparison::{CommitPairing, CommitRange};
 mod paths;
 use paths::{real_path, relative_to};
 mod remote;
@@ -172,6 +186,15 @@ impl GitVcs {
     #[must_use]
     pub fn in_repository(&self) -> bool {
         self.ask(&["rev-parse", "--git-dir"]).is_some()
+    }
+
+    /// The folder atm keeps the clone's own data in (ADR-018 §7: the cache), which every worktree of it shares:
+    /// `atm/` in git's common folder. None outside a repository. git names the common folder from this root, relative
+    /// unless it is elsewhere (`--path-format` is newer than the git atm supports).
+    #[must_use]
+    pub fn data_folder(&self) -> Option<PathBuf> {
+        let common = self.ask(&["rev-parse", "--git-common-dir"])?;
+        Some(self.root.join(common).join("atm"))
     }
 }
 

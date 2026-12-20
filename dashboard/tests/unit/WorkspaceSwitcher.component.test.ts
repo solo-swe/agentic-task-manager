@@ -31,7 +31,7 @@ describe('WorkspaceSwitcher', () => {
     dashboard.projects = [];
     waiting.counts = {};
     vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
-    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+    vi.spyOn(dashboard.loader, 'reloadWorkspaces').mockResolvedValue();
     navigate.mockClear();
     api.editWorkspace.mockClear();
   });
@@ -56,7 +56,7 @@ describe('WorkspaceSwitcher', () => {
     const mark = (id: string) => container.querySelector(`.sidebar-workspace[data-id="${id}"] .workspace-mark`)!;
     expect(mark('work')).toHaveAttribute('data-icon', 'briefcase');
     expect(mark('work').querySelector('svg')).toHaveAttribute('stroke', 'currentColor');
-    expect(mark('work')).toHaveAttribute('style', expect.stringContaining('--mark-color: var(--accent)'));
+    expect(mark('work')).toHaveAttribute('style', expect.stringContaining('--mark-color: var(--project-2)'));
     expect(mark('home')).toHaveTextContent('H');
     expect(mark('home')).toHaveAttribute('data-color', 'green');
     expect(mark('default')).toHaveTextContent('D');

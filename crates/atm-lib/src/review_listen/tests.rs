@@ -23,7 +23,7 @@ fn chain(path: Option<&str>, comments: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId("t1".into()),
         anchor: Anchor {
-            round: 1,
+            round: Some(1),
             path: path.map(String::from),
             lines: path.map(|_| (3, 4)),
             ..Anchor::default()
@@ -44,7 +44,9 @@ fn review(status: Status, tasks: &[&str]) -> Review {
                 .map(|t| atm_common::TaskHandle::parse(t).unwrap())
                 .collect(),
             author: Some(Actor::from("claude:me")),
+            worker: None,
             reviewers: Vec::new(),
+            baseline: None,
             created: Instant::EPOCH,
             updated: Instant::EPOCH,
         },
@@ -108,5 +110,7 @@ mod cursor;
 mod heard;
 mod inbox;
 mod lease;
+mod listener;
 mod listening;
+mod upstream;
 mod work;

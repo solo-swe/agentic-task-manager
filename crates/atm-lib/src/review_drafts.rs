@@ -7,14 +7,14 @@
 //! that round's comments; on a live review, one about what is there now is anchored when it is sent, as a comment made
 //! then would be (`add_comment`). A person drafts; an agent comments at once.
 
-use atm_common::review_draft::{Draft, DraftId, Place};
+use atm_common::review_draft::{Draft, DraftId, Place, Refusal};
 use atm_common::{Error, Result};
 use atm_db::{DraftKey, DraftStore};
 use serde::Deserialize;
 
 use crate::project::Project;
 use crate::review_requests::{self, NewComment, NewReply};
-use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Side, Status};
+use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Side};
 
 /// `POST …/reviews/<CR>/drafts`: a draft comment, as a new comment is given (its file, lines, side, quote and round),
 /// or a draft reply, with `reply_to`.
@@ -76,17 +76,6 @@ fn drafts(project: &Project) -> &dyn DraftStore {
     project.runtime().draft_store()
 }
 
-fn not_ended(review: &reviews::Review, what: &str) -> Result<()> {
-    if review.header.status.ended() {
-        return Err(Error::Invalid(format!(
-            "{} is {}: it can't {what}",
-            review.header.reference,
-            review.header.status.name()
-        )));
-    }
-    Ok(())
-}
-
 /// The user's drafts on `review`, the oldest first (`atm review drafts`).
 ///
 /// # Errors
@@ -100,10 +89,9 @@ pub fn list_drafts(project: &Project, review: &ReviewRef) -> Result<Vec<Draft>> 
 ///
 /// # Errors
 /// An agent drafting, an empty text, a reply with a place of its own, a comment it answers that the review hasn't, a
-/// round it hasn't, an ended review, or drafts that can't be kept.
+/// round it hasn't, or drafts that can't be kept. An ended review takes drafts, as it takes comments (ATM-1111).
 pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result<Draft> {
     let (found, key) = opened(project, review)?;
-    not_ended(&found, "take drafts")?;
     let body = review_requests::checked_text("the draft", &new.body)?.to_string();
     let place = if let Some(to) = new.reply_to {
         if new.path.is_some() || new.lines.is_some() || new.quote.is_some() || new.round.is_some() {
@@ -122,9 +110,8 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
     } else {
         let last = found.rounds.last().map_or(1, |r| r.number);
         // On the round it was written on (the latest when none is named), so it stays with that round's lines; on a
-        // live review, what is there now is anchored when it is sent
-        let now = new.round.is_none_or(|r| r > last);
-        let round = if found.header.status == Status::Live && now {
+        // live review, which has none, what is there now is anchored when it is sent (ATM-1123)
+        let round = if reviews::is_live_review(&found) {
             None
         } else {
             let round = new.round.unwrap_or(last);
@@ -133,6 +120,20 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
                     "{} has no round {round}",
                     found.header.reference
                 )));
+            }
+            // Checked now as sending will check it, so a draft atm won't take is refused while it is being written
+            // (ATM-1127), never found out at Submit: the review's rule, then its commit's file and lines (ATM-1130)
+            let anchor = reviews::Anchor {
+                round: Some(round),
+                path: new.path.clone(),
+                side: new.side,
+                lines: new.lines,
+                quote: new.quote.clone(),
+                origin: None,
+            };
+            reviews::check_anchor(&found, &anchor)?;
+            if let Some(vcs) = project.vcs() {
+                reviews::blame_origin(&found, &anchor, &*vcs)?;
             }
             Some(round)
         };
@@ -173,6 +174,8 @@ pub fn update_draft(
             .ok_or_else(|| no_draft(&found, id))?;
         draft.body.clone_from(&body);
         draft.at = project.now();
+        // Changed, it is tried afresh at the next send
+        draft.refusal = None;
         changed = Ok(draft.clone());
         Ok(())
     })?;
@@ -202,37 +205,82 @@ fn no_draft(review: &reviews::Review, id: &DraftId) -> Error {
     ))
 }
 
-/// Every draft of the user's on `review` sent, in the order written, each as the comment or reply it is: their IDs.
-/// Each is sent in a change of its own, and gone from the drafts in it, so two sends at once never send a draft twice,
-/// and one that can't be sent (its comment gone, a refusal) leaves it and those after it to send again, the error
-/// naming it. An unfinished one (ATM-883) stays, unsent: its box is still being written.
+/// A draft sending didn't send, and why: it stays a draft, its refusal kept on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptDraft {
+    pub id: DraftId,
+    pub refusal: Refusal,
+}
+
+/// What sending a person's drafts came to (ATM-1127): the comments and replies made, in the order written, and the
+/// drafts atm refused, kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftDelivery {
+    pub sent: Vec<CommentId>,
+    pub kept: Vec<KeptDraft>,
+}
+
+impl DraftDelivery {
+    /// What it says when a draft was kept: how many were sent, and each kept one with its reason.
+    #[must_use]
+    pub fn kept_message(&self) -> String {
+        let reasons: Vec<String> = self
+            .kept
+            .iter()
+            .map(|k| format!("{}: {}", k.id, k.refusal))
+            .collect();
+        format!(
+            "{} sent, {} kept as drafts, each with its reason: {}",
+            self.sent.len(),
+            self.kept.len(),
+            reasons.join("; ")
+        )
+    }
+}
+
+/// Every draft of the user's on `review` sent, in the order written, each as the comment or reply it is. Each is sent
+/// in a change of its own, and gone from the drafts in it, so two sends at once never send a draft twice. One atm
+/// refuses (its comment gone, a file it won't take) stays a draft with its refusal on it, and the rest are still sent
+/// (ATM-1127): one refusal never holds back the others. An unfinished one (ATM-883) stays, unsent: its box is still
+/// being written.
 ///
 /// # Errors
-/// What sending a comment or a reply refuses, naming the draft, or drafts that can't be kept.
-pub fn send_drafts(project: &Project, review: &ReviewRef) -> Result<Vec<CommentId>> {
+/// Drafts that can't be read or kept. A draft atm refuses is no error: it is in the delivery's `kept`.
+pub fn send_drafts(project: &Project, review: &ReviewRef) -> Result<DraftDelivery> {
     let (_, key) = opened(project, review)?;
-    let mut sent = Vec::new();
+    let mut delivery = DraftDelivery::default();
+    let mut tried: Vec<DraftId> = Vec::new();
     loop {
-        let mut this = None;
+        let mut more = false;
         drafts(project).update(&key, &mut |kept| {
-            let Some(at) = kept.drafts.iter().position(|d| !d.unfinished) else {
+            let Some(at) = kept
+                .drafts
+                .iter()
+                .position(|d| !d.unfinished && !tried.contains(&d.id))
+            else {
                 return Ok(());
             };
+            more = true;
             let draft = kept.drafts[at].clone();
-            let id = send(project, review, draft.place, draft.body).map_err(|e| {
-                Error::failed(format!(
-                    "your draft {} wasn't sent ({} sent before it): {e}",
-                    draft.id,
-                    sent.len()
-                ))
-            })?;
-            kept.drafts.remove(at);
-            this = Some(id);
+            tried.push(draft.id.clone());
+            match send(project, review, draft.place, draft.body) {
+                Ok(id) => {
+                    kept.drafts.remove(at);
+                    delivery.sent.push(id);
+                }
+                Err(e) => {
+                    let refusal = Refusal(e.to_string());
+                    kept.drafts[at].refusal = Some(refusal.clone());
+                    delivery.kept.push(KeptDraft {
+                        id: draft.id,
+                        refusal,
+                    });
+                }
+            }
             Ok(())
         })?;
-        match this {
-            Some(id) => sent.push(id),
-            None => return Ok(sent),
+        if !more {
+            return Ok(delivery);
         }
     }
 }

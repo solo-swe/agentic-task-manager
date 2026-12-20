@@ -20,9 +20,11 @@ fn review_page(
 ) -> atm_common::Result<Value> {
     super::super::review_page(project, reference, round, against).map(|page| json!(page))
 }
-use crate::review_requests::{NewComment, add_comment};
+use crate::review_requests::{NewComment, NewReply, add_comment, reply_to_comment};
+use crate::reviews::CommentId;
 use crate::reviews::test_support::{
-    AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
+    AGENT, HAKAN, NOW, as_actor, in_progress, new_live, new_review, project, project_on,
+    project_on_in, review, tasks,
 };
 use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
 use crate::runtime::MemoryRuntime;
@@ -76,6 +78,29 @@ fn repository_changing(
     });
     git.expect_working_state()
         .returning(|| Some("clean".into()));
+    // a.rs after the patch, its one line made by the commit asked about (ATM-1130: a comment's blame origin)
+    git.expect_file_in()
+        .returning(|_, _| Some("b\n".to_owned()));
+    git.expect_line_origins().returning(|rev, path| {
+        Ok(vec![atm_vcs::LineOrigin {
+            commit: ObjectId::parse(rev.as_str())?,
+            path: path.clone(),
+            line: atm_vcs::LineNumber(1),
+        }])
+    });
+    // Every commit after the one before it, a.rs's one line kept where it is
+    git.expect_is_ancestor().returning(|_, _| Ok(true));
+    git.expect_blame_reverse().returning(|from, _, path| {
+        Ok(vec![atm_vcs::ReverseBlameLine {
+            line: atm_vcs::LineNumber(1),
+            last: atm_vcs::LineOrigin {
+                commit: ObjectId::parse(from.as_str())?,
+                path: path.clone(),
+                line: atm_vcs::LineNumber(1),
+            },
+            deleted_by: None,
+        }])
+    });
     Vcs::new(Arc::new(git))
 }
 
@@ -100,6 +125,12 @@ fn opened_in(mut p: Project) -> Project {
         base: BASE.into(),
         head: "2".repeat(40),
     };
+    // The file its range changes, as a round made by atm records it
+    range.first.files = vec![atm_common::review::FileChange {
+        path: "a.rs".into(),
+        status: crate::reviews::FileStatus::Modified,
+        binary: false,
+    }];
     create(&mut p, range).unwrap();
     as_actor(p, HAKAN)
 }
@@ -121,8 +152,29 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "view",
             "needs_you",
             "you",
+            "listener",
+            "delivery",
             "can"
         ]
+    );
+    // Its author never ran atm here: whether it listens isn't known here (ATM-1157)
+    assert_eq!(page["listener"]["kind"], json!("elsewhere"));
+    // Not a shared branch: a decision is where everyone reads it (ATM-1159)
+    assert_eq!(page["delivery"], json!("here"));
+    // On a shared branch, it goes out with the reader's next pull and push
+    let mut shared = opened();
+    let change = crate::settings::WorkflowChange {
+        shared: Some(true),
+        ..Default::default()
+    };
+    crate::settings::set_workflow(&mut shared, Some("direct"), &change).unwrap();
+    let page_shared = review_page(&shared, &cr1(), None, None).unwrap();
+    assert_eq!(page_shared["delivery"], json!("next_push"));
+    let outside = project(&tasks(&[in_progress("T-1")]), HAKAN);
+    assert_eq!(
+        super::super::DecisionDelivery::of(&outside),
+        super::super::DecisionDelivery::Here,
+        "outside git"
     );
     assert_eq!(keys(&page["view"]), ["round", "against", "files", "now"]);
     assert_eq!(
@@ -152,9 +204,14 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             }]
         })
     );
-    // What the reader may do: decide it; not add a round, the author's
+    // What the reader may do: decide it, and skip its task in review (ATM-1111); not add a round, the author's; not
+    // reopen it, as it hasn't ended
     assert_eq!(page["can"]["approve"], json!({"ok": true}));
+    assert_eq!(page["can"]["skip"], json!({"ok": true}));
     assert_eq!(page["can"]["round"]["ok"], false);
+    assert_eq!(page["can"]["reopen"]["ok"], false);
+    // Nor change a baseline: a review of commits has none (ATM-1123)
+    assert_eq!(page["can"]["baseline"]["ok"], false);
     assert_eq!(page["needs_you"], true);
 }
 
@@ -270,6 +327,64 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
     );
 }
 
+/// What a change left the page showing (ATM-982) is what reading the page again shows of it: its header, the chain
+/// the comment or reply is in (without its place), whether it needs the reader and what they may do
+#[test]
+fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
+    let hakan = opened();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine?".into(),
+    };
+    let top = add_comment(&hakan, &cr1(), whole).unwrap();
+    let agent = as_actor(hakan, AGENT);
+    let reply = reply_to_comment(
+        &agent,
+        &cr1(),
+        &top,
+        &NewReply {
+            body: "Yes.".into(),
+        },
+    )
+    .unwrap();
+    let page = review_page(&agent, &cr1(), None, None).unwrap();
+    for comment in [&top, &reply] {
+        let change = json!(super::super::review_change(&agent, &cr1(), Some(comment)).unwrap());
+        let chain = &page["chains"][0];
+        assert_eq!(
+            change["chain"],
+            json!({ "id": chain["id"], "anchor": chain["anchor"], "comments": chain["comments"] }),
+            "found by {comment}"
+        );
+        for field in ["review", "needs_you", "can"] {
+            assert_eq!(change[field], page[field], "{field}");
+        }
+    }
+    let whole_review = json!(super::super::review_change(&agent, &cr1(), None).unwrap());
+    assert_eq!(whole_review["chain"], Value::Null);
+    // ATM-1147: the review's version as the change left it, 16 hexadecimal digits
+    let version = crate::reviews::store(&agent)
+        .unwrap()
+        .get_review(&cr1())
+        .unwrap()
+        .version();
+    assert_eq!(whole_review["version"], json!(version.to_string()));
+    assert_eq!(whole_review["can"], page["can"]);
+    let missing = super::super::review_change(&agent, &cr1(), Some(&CommentId("c99".into())));
+    assert!(
+        matches!(missing, Err(atm_common::Error::NotFound(_))),
+        "{missing:?}"
+    );
+    assert!(
+        super::super::review_change(&agent, &ReviewRef("CR-9".into()), None).is_err(),
+        "no such review"
+    );
+}
+
 /// The reader's drafts come with the page: a draft comment placed where its anchor shows (on the newest round when it
 /// names none), a draft reply not placed
 #[test]
@@ -315,6 +430,38 @@ fn the_readers_drafts_are_placed_in_the_view() {
     assert_eq!(drafts[1]["in_view"], Value::Null, "a reply: no placement");
 }
 
+/// ATM-1130: where each chain stands in the latest round, as `atm review comments` lists them: a chain on a.rs's line
+/// followed from its blame origin to it, the review's where it was made
+#[test]
+fn each_chains_standing_is_in_the_latest_round() {
+    let hakan = opened();
+    let on_line = NewComment {
+        path: Some("a.rs".into()),
+        lines: Some((1, 1)),
+        side: Side::New,
+        quote: Some("b".into()),
+        round: None,
+        body: "This?".into(),
+    };
+    add_comment(&hakan, &cr1(), on_line).unwrap();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall.".into(),
+    };
+    add_comment(&hakan, &cr1(), whole).unwrap();
+    let standings = super::super::chain_standings(&hakan, &cr1()).unwrap();
+    let got: Vec<_> = standings
+        .iter()
+        .map(|s| (s.chain.0.as_str(), s.round, s.placement.placed))
+        .collect();
+    assert_eq!(got, [("t1", 1, Some((1, 1))), ("t2", 1, None)]);
+    assert!(super::super::chain_standings(&hakan, &ReviewRef("CR-9".into())).is_err());
+}
+
 #[test]
 fn a_round_against_itself_or_one_the_review_hasnt_is_refused() {
     let hakan = opened();
@@ -343,46 +490,40 @@ fn a_projects_page_outside_git_is_refused() {
     );
 }
 
-/// CR-1, Hakan's live review of the agent's T-1, its checkpoint the working copy at "one"; and that working copy
+/// CR-1, Hakan's live review of the working copy against [`BASE`] (ATM-1123); and that working copy's diff
 fn live() -> (Project, Arc<Mutex<String>>) {
-    let working = Arc::new(Mutex::new("one".to_owned()));
+    let working = Arc::new(Mutex::new(PATCH.to_owned()));
     let mut p = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working));
-    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    opening.first.kind = RoundKind::Working { base: BASE.into() };
-    opening.first.patch = crate::reviews::Patch("one".into());
-    create(&mut p, opening).unwrap();
+    crate::reviews::create_live(&mut p, new_live(HAKAN)).unwrap();
     (p, working)
 }
 
+/// ATM-1123: a live review's page is its working copy against its baseline, as round 1, now, never stored; a round
+/// named changes nothing (the working copy's real diff on the page: the integration tests')
 #[test]
-fn a_live_reviews_working_copy_changed_since_its_checkpoint_is_the_round_after_the_stored_ones() {
+fn a_live_reviews_page_is_its_working_copy_against_its_baseline_never_stored() {
     let (p, working) = live();
-    let unchanged = review_page(&p, &cr1(), None, None).unwrap();
+    let page = review_page(&p, &cr1(), None, None).unwrap();
     assert_eq!(
-        (&unchanged["view"]["round"], &unchanged["view"]["now"]),
+        (
+            &page["view"]["round"],
+            &page["view"]["now"],
+            &page["rounds"]
+        ),
+        (&json!(1), &json!(true), &json!([]))
+    );
+    assert_eq!(page["view"]["files"][0]["before"], json!(BASE));
+    // Its reader may compare it with another commit, comment and close it; never approve it or add a round
+    assert_eq!(page["can"]["baseline"], json!({"ok": true}));
+    assert_eq!(page["can"]["approve"]["ok"], false);
+    assert_eq!(page["can"]["round"]["ok"], false);
+    *working.lock().unwrap() = PATCH.replace("+b", "+c");
+    let named = review_page(&p, &cr1(), Some(1), None).unwrap();
+    assert_eq!(
+        (&named["view"]["round"], &named["view"]["now"]),
         (&json!(1), &json!(true))
     );
-    *working.lock().unwrap() = "two".into();
-    let changed = review_page(&p, &cr1(), None, None).unwrap();
-    assert_eq!(
-        (&changed["view"]["round"], &changed["view"]["now"]),
-        (&json!(2), &json!(true))
-    );
-    assert_eq!(
-        changed["rounds"].as_array().unwrap().len(),
-        1,
-        "the working copy isn't stored"
-    );
-    // Asked for by the number the page shows it as
-    assert_eq!(
-        review_page(&p, &cr1(), Some(2), Some(1)).unwrap()["view"]["round"],
-        2
-    );
-    // A stored round: not now
-    assert_eq!(
-        review_page(&p, &cr1(), Some(1), None).unwrap()["view"]["now"],
-        false
-    );
+    assert!(review(&p, "CR-1").rounds.is_empty(), "nothing stored");
 }
 
 #[test]
@@ -399,20 +540,89 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
         (None, "clean", Some(HAKAN), 0)
     );
     assert!(stamp.reviews.is_some());
-    // Against an earlier round, another page
-    let against = live_page_stamp(&p, &cr1(), None, Some(1)).unwrap().unwrap();
-    assert_eq!(against.against, Some(1));
-    assert_ne!(against, stamp);
     assert_eq!(
         live_page_stamp(&p, &cr1(), Some(1), None).unwrap(),
         None,
-        "a stored round"
+        "a round named"
     );
     assert_eq!(
         live_page_stamp(&opened(), &cr1(), None, None).unwrap(),
         None,
         "not live"
     );
+}
+
+/// Hakan's project with no review, its working copy's diff `PATCH` (ATM-628)
+fn unsaved() -> Project {
+    let working = Arc::new(Mutex::new(PATCH.to_owned()));
+    project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working))
+}
+
+/// ATM-628: an unsaved live view is the working copy against its base (HEAD when none), shown as a live review's page,
+/// with no CR number; its reader may comment and set its base, nothing else; nothing is stored
+#[test]
+fn an_unsaved_live_view_is_the_working_copy_against_its_base_with_nothing_stored() {
+    let p = unsaved();
+    let page = json!(super::super::unsaved_live_page(&p, Some(BASE)).unwrap());
+    assert_eq!(page["review"]["reference"], "live");
+    assert_eq!(page["review"]["number"], 0);
+    assert_eq!(page["review"]["title"], "Live review");
+    assert_eq!(page["review"]["status"], "live");
+    assert_eq!(page["review"]["baseline"], BASE);
+    assert_eq!(
+        (
+            &page["view"]["round"],
+            &page["view"]["now"],
+            &page["rounds"]
+        ),
+        (&json!(1), &json!(true), &json!([]))
+    );
+    assert_eq!(page["view"]["files"][0]["path"], "a.rs");
+    assert_eq!(page["view"]["files"][0]["before"], BASE);
+    for allowed in ["comment", "close", "baseline"] {
+        assert_eq!(page["can"][allowed], json!({"ok": true}), "{allowed}");
+    }
+    for refused in ["approve", "request_changes", "round", "reopen", "skip"] {
+        assert_eq!(page["can"][refused]["ok"], false, "{refused}");
+        assert!(
+            page["can"][refused]["why"]
+                .as_str()
+                .unwrap()
+                .contains("first comment saves it"),
+            "{refused}"
+        );
+    }
+    assert_eq!(page["needs_you"], false);
+    assert!(
+        crate::reviews::store(&p)
+            .unwrap()
+            .list_reviews(&crate::reviews::ReviewFilter::default())
+            .unwrap()
+            .is_empty(),
+        "nothing stored"
+    );
+    // A base that isn't a commit here is refused
+    assert!(super::super::unsaved_live_page(&p, Some("not-a-commit")).is_err());
+}
+
+/// ATM-628: an unsaved view's page is stamped from its base and the working copy's state, nothing else
+#[test]
+fn an_unsaved_live_view_is_stamped_from_its_base_and_the_working_copy() {
+    let p = unsaved();
+    let stamp = super::super::unsaved_live_stamp(&p, None).unwrap().unwrap();
+    assert_eq!(
+        (
+            stamp.review.as_str(),
+            stamp.working_copy.as_str(),
+            stamp.reviews,
+            stamp.drafts.len()
+        ),
+        ("live:HEAD", "clean", None, 0)
+    );
+    let based = super::super::unsaved_live_stamp(&p, Some(BASE))
+        .unwrap()
+        .unwrap();
+    assert_ne!(based, stamp, "another base, another stamp");
 }
 
 /// A live review whose working copy's state can't be read: no stamp, the page made each time
@@ -427,8 +637,7 @@ fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
         HAKAN,
         Vcs::new(Arc::new(git)),
     );
-    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
-    opening.first.kind = RoundKind::Working { base: BASE.into() };
-    create(&mut p, opening).unwrap();
+    crate::reviews::create_live(&mut p, new_live(HAKAN)).unwrap();
     assert_eq!(live_page_stamp(&p, &cr1(), None, None).unwrap(), None);
+    assert_eq!(super::super::unsaved_live_stamp(&p, None).unwrap(), None);
 }

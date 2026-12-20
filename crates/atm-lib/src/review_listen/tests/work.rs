@@ -35,6 +35,33 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
     }
 }
 
+/// ATM-1155: a review with a worker is its worker's alone: the agent that took it hears its comments and decisions,
+/// about its task, though it never held one; the session that worked its tasks before doesn't
+#[test]
+fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
+    let taken = |worker: &str, tasks: &[&str]| {
+        let mut r = review(Status::Waiting, tasks);
+        r.header.worker = Some(r.header.taken_by(&Actor::from(worker), r.header.updated));
+        r
+    };
+    // Taken over by the agent: a task it never held (ATM-3) is about that task
+    let mine = taken("claude:me", &["ATM-3"]);
+    assert_eq!(about(&mine, &by_hakan(Some("src/x.rs"), "x")), "ATM-3");
+    let decided = |header: &ReviewHeader| match decision_about_my_work(
+        &work(),
+        &Actor::from("claude:me"),
+        header,
+    ) {
+        Ownership::No => None,
+        Ownership::About(task) => Some(task.map(|t| t.to_string())),
+    };
+    assert_eq!(decided(&mine.header), Some(Some("ATM-3".into())));
+    // Taken by another: not the agent's, though it held ATM-1 and opened the review
+    let theirs = taken("claude:other", &["ATM-1"]);
+    assert_eq!(about(&theirs, &by_hakan(Some("src/a.rs"), "x")), NOT_MINE);
+    assert_eq!(decided(&theirs.header), None);
+}
+
 /// The agent's work as atm's records have it: the task it holds, each task it has held with its declared files and its
 /// commit's (asked of git once, then kept by the runtime's watch store, ATM-708), every other task's declared files, and its
 /// working copy's changes

@@ -43,6 +43,8 @@ const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
 const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)?$/;
 /** The review routes that change something, always v2 (ATM-572): the project, and the path past `reviews` */
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
+/** What is behind a file's lines (ATM-1133), a v2 route only */
+const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
@@ -114,6 +116,7 @@ const FEATURES = [
   'sprints',
   'releases',
   'components',
+  'reviews',
   'live_reviews',
   'inbox',
   'timeline',
@@ -122,6 +125,7 @@ const FEATURES = [
   'forecasts',
   'activity',
   'workspaces',
+  'frozen_tabs',
 ];
 
 /** Every feature on, as atm keeps them; a customization kept without any reads as this */
@@ -453,23 +457,31 @@ export interface ReviewPageFake {
   can?: Record<string, Answer>;
 }
 
-/** atm's answers on a review's page (ATM-633, ATM-723), as the fixture plays atm: what its reader may do (`can`:
- * nothing on an ended review; Approve not while a comment is open; sent back only while waiting; rounds the author's,
- * whom the fixture's reader never is) and which comments they may edit (`editable`: their own, not a poke, the review
- * not ended). What the page gives is kept: a test's own `can` answers, its own `editable` */
+/** atm's answers on a review's page (ATM-633, ATM-723, ATM-1111), as the fixture plays atm: what its reader may do
+ * (`can`: on an ended review no decision, only reopening, as a person; Approve not while a comment is open, ATM-1135; sent
+ * back only while waiting; rounds the author's, whom the fixture's reader never is) and which comments they may edit
+ * (`editable`: their own, not a poke, whatever the review's status). What the page gives is kept: a test's own `can`
+ * answers, its own `editable` */
 function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
   const status = page.review.status;
   const ended = status === 'approved' || status === 'closed';
   const all = (cs: CommentFake[]): CommentFake[] => cs.flatMap((c) => [c, ...all(c.replies ?? [])]);
   const open = page.chains.flatMap((ch) => all(ch.comments)).filter((c) => c.resolved === false);
   const no = (why: string): Answer => ({ ok: false, why });
-  const actions = ['approve', 'request_changes', 'comment', 'round', 'close'];
+  const decisions = ['approve', 'request_changes', 'comment', 'round', 'close'];
   const can: Record<string, Answer> = ended
-    ? Object.fromEntries(actions.map((a) => [a, no(`${reference} is ${status}: it can’t be changed`)]))
+    ? {
+        ...Object.fromEntries(decisions.map((a) => [a, no(`${reference} is ${status}: it can’t be changed`)])),
+        reopen: { ok: true },
+      }
     : {
-        approve: open.length
-          ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
-          : { ok: true },
+        // A live review is commented on and closed, never approved (ATM-1123)
+        approve:
+          status === 'live'
+            ? no(`${reference} is live: it can’t be approved`)
+            : open.length
+              ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
+              : { ok: true },
         request_changes:
           status === 'waiting'
             ? { ok: true }
@@ -477,10 +489,15 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         comment: { ok: true },
         round: no(`only ${reference}’s author adds its rounds`),
         close: { ok: true },
+        reopen: no(`${reference} is ${status.replace('_', ' ')}: it can’t be reopened`),
+        baseline:
+          status === 'live'
+            ? { ok: true }
+            : no(`${reference} is ${status.replace('_', ' ')}: it can’t change its baseline`),
       };
   const mark = (c: CommentFake): CommentFake => ({
     ...c,
-    editable: c.editable ?? (!ended && !c.poke && c.author === page.you),
+    editable: c.editable ?? (!c.poke && c.author === page.you),
     replies: (c.replies ?? []).map(mark),
   });
   return {
@@ -513,6 +530,19 @@ export function loadFixture(name: string): TasksData {
 }
 
 const toBody = (data: string | TasksData) => JSON.stringify(typeof data === 'string' ? loadFixture(data) : data);
+
+/**
+ * A review's page as atm serves it for the view asked (`?round=&against=`): the round and the round against are the
+ * ones asked, as atm's are, when no page of that round was set (CR-487 c15: the range shows what was asked). A live
+ * review's view (`now`) and a page without a view are served as they are
+ */
+function echoedView(page: unknown, url: URL): unknown {
+  const round = Number(url.searchParams.get('round'));
+  const view = (page as { view?: { now?: unknown } } | undefined)?.view;
+  if (!page || !view || view.now || !Number.isInteger(round) || round < 1) return page;
+  const against = Number(url.searchParams.get('against'));
+  return { ...page, view: { ...view, round, against: Number.isInteger(against) && against > 0 ? against : null } };
+}
 
 /**
  * Plays atm serve for the dashboard: api/projects lists one project by default (its id is the served data's meta.id,
@@ -726,12 +756,35 @@ export class TasksServer {
     return this;
   }
 
+  /** Serve review `reference`'s page as round `round` shows it, to an ask naming that round (`?round=N`), as atm
+   * does; an ask naming none still gets `setReview`'s, the latest round's (ATM-979) */
+  setReviewRound(reference: string, round: number, page: unknown) {
+    this.reviewPages.set(`${reference}?round=${round}`, withAtmAnswers(reference, page as ReviewPageFake));
+    return this;
+  }
+
   /** Refuse review `reference`'s page as atm serve does (a reference two reviews share is a 400 naming both) */
   refuseReview(reference: string, status: number, error: string) {
     this.reviewRefusals.set(reference, { status, error });
     return this;
   }
   private reviewRefusals = new Map<string, { status: number; error: string }>();
+
+  /** Serve review `reference`'s page again after `refuseReview` (ATM-1114: the feed back after it dropped) */
+  acceptReview(reference: string) {
+    this.reviewRefusals.delete(reference);
+    return this;
+  }
+
+  /** What is behind line `line` of `path` as commit `at` has it (null: the working copy's), served by the annotations
+   * route (ATM-1133) as atm answers `lines=<line>`; a line without one has nothing behind it */
+  setLineAnnotations(path: string, at: string | null, line: number, answer: unknown) {
+    this.lineAnnotations.set(`${path}@${at ?? ''}:${line}`, answer);
+    return this;
+  }
+  private lineAnnotations = new Map<string, unknown>();
+  /** The annotations asked for, as `path@at:lines` */
+  annotationRequests: string[] = [];
 
   /** Serve a file as revision `revision` has it (`documents?path=&at=`) */
   setRevisionDocument(revision: string, doc: { path: string } & Record<string, unknown>) {
@@ -1176,7 +1229,11 @@ export class TasksServer {
           contentType: 'application/json',
           body: JSON.stringify({ error: refused.error }),
         });
-      const found = review ? this.reviewPages.get(decodeURIComponent(review)) : this.reviewList;
+      const round = url.searchParams.get('round');
+      const ofRound = round ? this.reviewPages.get(`${decodeURIComponent(review)}?round=${round}`) : undefined;
+      const found = review
+        ? (ofRound ?? echoedView(this.reviewPages.get(decodeURIComponent(review)), url))
+        : this.reviewList;
       return found
         ? route.fulfill({
             status: 200,
@@ -1188,6 +1245,16 @@ export class TasksServer {
             contentType: 'application/json',
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
+    });
+    await this.page.route(V2_ANNOTATIONS, (route) => {
+      const [, id] = V2_ANNOTATIONS.exec(route.request().url())!;
+      if (decodeURIComponent(id) !== this.projectId)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      const query = new URL(route.request().url()).searchParams;
+      const key = `${query.get('path')}@${query.get('at') ?? ''}:${query.get('lines')}`;
+      this.annotationRequests.push(key);
+      const answer = this.lineAnnotations.get(key) ?? { lines: [], tasks: [], reviews: [], comments: [] };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
     });
     await this.page.route(V2_REVIEW_CHANGES, async (route) => {
       const request = route.request();
@@ -2214,6 +2281,27 @@ export class TasksServer {
                 message: 'error' in answer ? answer.error : 'refused',
               },
             };
+      }
+      // A remote entry taken off the workspace (ATM-1107), as atm-lib's `remove_from_workspace`: a project by its ID on
+      // the machine, or all of a machine workspace's without one
+      case 'remove_remote_project': {
+        const project = (args.project as string | null | undefined) ?? null;
+        this.workspaceChanges.push({
+          method: command,
+          path: `${args.workspace}/${args.machine}/${args.serverWorkspace}/${project ?? '*'}`,
+          body: {},
+          session: undefined,
+        });
+        const before = this.remote.length;
+        this.remote = this.remote.filter(
+          (e) =>
+            !(
+              e.machine === args.machine &&
+              e.workspace === args.serverWorkspace &&
+              (project === null ? e.all === true : e.all !== true && e.id === project)
+            ),
+        );
+        return { ok: { removed: this.remote.length < before } };
       }
       case 'remove_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];

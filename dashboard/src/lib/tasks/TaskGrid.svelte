@@ -15,7 +15,7 @@
   const groups = $derived(
     groupList(dashboard.filtered, groupBy, dashboard.sprints, dashboard.vocab, dashboard.components).map((g) => ({
       ...g,
-      tasks: sortTasks(g.tasks, dashboard.listSort, dashboard.vocab),
+      tasks: sortTasks(g.tasks, dashboard.view.listSort, dashboard.vocab),
     })),
   );
   // A closed sprint still holding open tasks (reopened after it closed) doesn't fold away with the others (T-323)
@@ -68,7 +68,7 @@
     {/if}
     <div class="list-groups">
       {#each open as g (g.key)}{@render group(g)}{/each}
-      {#if closed.length && (dashboard.narrowed || dashboard.sprints.derived)}
+      {#if closed.length && (dashboard.view.narrowed || dashboard.sprints.derived)}
         <!-- A search or filter looks for something: what it finds in closed sprints shows, not folded. Nor in a project
              not migrated yet, whose finished phases are read as closed sprints nobody closed -->
         {#each closed as g (g.key)}{@render group(g)}{/each}
@@ -76,13 +76,13 @@
         <button
           class="finished-chip list-closed-toggle"
           id="list-closed-toggle"
-          aria-expanded={dashboard.listShowClosed}
-          onclick={() => (dashboard.listShowClosed = !dashboard.listShowClosed)}
+          aria-expanded={dashboard.view.listShowClosed}
+          onclick={() => (dashboard.view.listShowClosed = !dashboard.view.listShowClosed)}
           ><SprintMarker state="closed" />{closed.length === 1 ? closed[0].label : `${closed.length} closed sprints`}
           · {tasksText(closed.reduce((n, g) => n + g.tasks.length, 0))}
           <Icon name="chevron-down" size={12} /></button
         >
-        {#if dashboard.listShowClosed}
+        {#if dashboard.view.listShowClosed}
           {#each closed as g (g.key)}{@render group(g)}{/each}
         {/if}
       {/if}
@@ -103,3 +103,39 @@
     </div>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css; a group's header line, name and count are shared with All projects' List and stay there.
+     The groups (T-323): a header line per sprint, label or component */
+  .list-groups {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-7);
+  }
+  .list-group-goal,
+  .list-group-hint {
+    color: var(--text-muted);
+  }
+  .list-group-goal {
+    flex: 1 1 0;
+    min-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .list-group-hint code {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+  .list-closed-toggle,
+  .list-archived-toggle {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

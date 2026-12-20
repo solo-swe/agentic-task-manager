@@ -71,9 +71,9 @@ describe('DashboardState', () => {
 
   it('loads tasks', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(s.loaded).toBe(true);
-    expect(s.loadError).toBeNull();
+    expect(s.loader.loadError).toBeNull();
     expect(s.tasks).toHaveLength(12);
     expect(s.taskMap.get('T-004')?.name).toBe('User login');
     expect(s.projectName).toBe('Standard Project');
@@ -113,7 +113,7 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', fetchMock);
       try {
         const s = new DashboardState();
-        await s.load();
+        await s.loader.load();
         expect(location.pathname).toBe('/w/work/projects/w1');
         expect([s.workspace, s.projectId]).toEqual(['work', 'w1']);
         expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'work']);
@@ -126,12 +126,12 @@ describe('DashboardState', () => {
         ]);
         s.openWorkspace('default');
         expect(location.pathname).toBe('/');
-        await s.reload();
+        await s.loader.reload();
         expect([s.workspace, s.projectId, location.pathname]).toEqual(['default', 'p1', '/projects/p1']);
         // Back to work: the page it showed, not default's page under work's address
         s.openWorkspace('work');
         expect(location.pathname).toBe('/w/work/projects/w1');
-        await s.reload();
+        await s.loader.reload();
         s.openWorkspace('default');
         expect(location.pathname).toBe('/projects/p1');
       } finally {
@@ -143,7 +143,7 @@ describe('DashboardState', () => {
       fetchMock = server({ projects: [project('gone', true), project('p2')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(s.route).toEqual({ page: 'project', id: 'p2' });
       expect(s.projectId).toBe('p2');
       // and its stats, atm's figures (ATM-722)
@@ -164,7 +164,7 @@ describe('DashboardState', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(s.loaded).toBe(true);
       expect(s.tasks.length).toBeGreaterThan(0);
       expect(s.stats).toBeNull();
@@ -176,9 +176,9 @@ describe('DashboardState', () => {
       fetchMock = server({ projects: [project('p2'), project('p3')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(s.route).toEqual({ page: 'overview' });
-      expect([s.loaded, s.loadError, s.projectsLoaded]).toEqual([false, null, true]);
+      expect([s.loaded, s.loader.loadError, s.projectsLoaded]).toEqual([false, null, true]);
       // For the overview's views across projects (T-333, T-328): each project's tasks, archive (T-355) and claims, no
       // project opened
       expect(urls()[0]).toBe('/api/projects');
@@ -198,17 +198,17 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', fetchMock);
       history.replaceState(null, '', '/projects/p3');
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect([s.projectId, s.loaded]).toEqual(['p3', true]);
-      s.query = 'login';
-      s.saveView();
+      s.view.query = 'login';
+      s.view.save();
       s.showDetail('T-004');
 
       history.replaceState(null, '', '/projects/p2');
       s.onNavigate();
       await vi.waitFor(() => expect(s.projectId).toBe('p2'));
       await vi.waitFor(() => expect(s.loaded).toBe(true));
-      expect([s.detailOpen, s.query]).toEqual([false, '']);
+      expect([s.detailOpen, s.view.query]).toEqual([false, '']);
       expect(urls()).toContain(v1Tasks('p2'));
     });
 
@@ -216,20 +216,20 @@ describe('DashboardState', () => {
       fetchMock = server({ projects: [project('p2'), project('p3')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       await s.openOnBoard('p3', 'T-004');
       expect(s.route).toEqual({ page: 'overview' });
       expect([s.projectId, s.peeking, s.detailOpen, s.detailId]).toEqual(['p3', true, true, 'T-004']);
       // The refresh keeps it open, and the project's data current
       fetchMock.mockClear();
-      await s.reload();
+      await s.loader.reload();
       expect(s.detailOpen).toBe(true);
       expect(urls()).toContain(v1Tasks('p3'));
       // Closing ends it: the next refresh loads the overview alone again
       s.closeDetail();
       expect(s.peeking).toBe(false);
       fetchMock.mockClear();
-      await s.reload();
+      await s.loader.reload();
       expect(urls().filter((u) => u === v1Tasks('p3'))).toHaveLength(2); // the overview's tasks and archive only
       // The project's page later: its saved view is applied then, as on any first open
       await s.openOnBoard('p3', 'T-004');
@@ -243,7 +243,7 @@ describe('DashboardState', () => {
       fetchMock = server({ projects: [project('p2'), project('p3')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       await s.openOnBoard('p2', 'T-999');
       expect([s.peeking, s.detailOpen]).toEqual([false, false]);
       expect(location.pathname).toBe('/projects/p2');
@@ -254,7 +254,7 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', fetchMock);
       history.replaceState(null, '', '/projects/p3/list?task=T-004');
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect([s.tab, s.detailOpen, s.detailId]).toEqual(['list', true, 'T-004']);
       // Closing them: no new history entry
       const length = history.length;
@@ -285,7 +285,7 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', fetchMock);
       history.replaceState(null, '', '/projects/p3/list?task=t-2');
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect([s.detailOpen, s.detailId]).toEqual([true, U2]);
       expect(location.search).toBe('?task=ATM-2');
       for (const [ref, id, key] of [
@@ -312,7 +312,7 @@ describe('DashboardState', () => {
 
     it('an address that only switches the tab reloads nothing', async () => {
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       fetchMock.mockClear();
       history.replaceState(null, '', '/?view=kanban');
       s.onNavigate();
@@ -322,10 +322,10 @@ describe('DashboardState', () => {
     it('without a project to show, says how to add one; an unknown project is its own page', async () => {
       vi.stubGlobal('fetch', server({ projects: [project('gone', true)] }));
       const s = new DashboardState();
-      await s.load();
-      expect([s.route, s.loadError]).toEqual([{ page: 'none' }, null]);
+      await s.loader.load();
+      expect([s.route, s.loader.loadError]).toEqual([{ page: 'none' }, null]);
       history.replaceState(null, '', '/projects/nope');
-      await s.load();
+      await s.loader.load();
       expect(s.route).toEqual({ page: 'unknown', id: 'nope' });
     });
   });
@@ -355,7 +355,7 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', held.fn);
       history.replaceState(null, '', '/projects/p3');
       const s = new DashboardState();
-      const first = s.load();
+      const first = s.loader.load();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
       history.replaceState(null, '', '/projects/p2');
       s.onNavigate();
@@ -367,13 +367,13 @@ describe('DashboardState', () => {
 
     it("an older poll's answer coming after a newer one's changes nothing", async () => {
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       let holdNext = true;
       const held = holding(server(), (url) => tasksOf('p1')(url) && holdNext && !(holdNext = false));
       vi.stubGlobal('fetch', held.fn);
-      const older = s.reload();
+      const older = s.loader.reload();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      await s.reload(); // the newer one: the server's answer now
+      await s.loader.reload(); // the newer one: the server's answer now
       expect(s.projectName).toBe('Standard Project');
       held.waiting[0](asTaskViews(OTHER));
       await older;
@@ -382,15 +382,15 @@ describe('DashboardState', () => {
 
     it('a poll waits while a load is still out; a reload asked for goes ahead', async () => {
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       const held = holding(server(), tasksOf('p1'));
       vi.stubGlobal('fetch', held.fn);
-      const out = s.reload();
+      const out = s.loader.reload();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      s.poll();
+      s.loader.poll();
       await new Promise((r) => setTimeout(r, 0));
       expect(held.waiting).toHaveLength(1);
-      const asked = s.reload();
+      const asked = s.loader.reload();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(2));
       for (const answer of held.waiting) answer(asTaskViews(standard));
       await Promise.all([out, asked]);
@@ -398,21 +398,21 @@ describe('DashboardState', () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(held.waiting).toHaveLength(2);
       // Nothing out: the next poll asks
-      s.poll();
+      s.loader.poll();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(3));
       held.waiting[2](asTaskViews(standard));
     });
 
     it('a tick a load still out made wait is done once that load is over, however many came (ATM-781)', async () => {
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       const held = holding(server(), tasksOf('p1'));
       vi.stubGlobal('fetch', held.fn);
-      const out = s.reload();
+      const out = s.loader.reload();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      s.poll();
-      s.poll();
-      s.poll();
+      s.loader.poll();
+      s.loader.poll();
+      s.loader.poll();
       await new Promise((r) => setTimeout(r, 0));
       expect(held.waiting).toHaveLength(1);
       held.waiting[0](asTaskViews(standard));
@@ -430,8 +430,8 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', held.fn);
       history.replaceState(null, '', '/projects/p3');
       const s = new DashboardState();
-      await s.load();
-      s.wantArchive();
+      await s.loader.load();
+      s.loader.wantArchive();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
       history.replaceState(null, '', '/projects/p2');
       s.onNavigate();
@@ -444,62 +444,62 @@ describe('DashboardState', () => {
 
   it('keeps showing the same project across reloads', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     fetchMock.mockClear();
-    await s.reload();
+    await s.loader.reload();
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(v1Tasks('p1'));
   });
 
   it('records an initial load failure', async () => {
     failProjects(404);
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(s.loaded).toBe(false);
-    expect(s.loadError).toBe('HTTP 404');
+    expect(s.loader.loadError).toBe('HTTP 404');
   });
 
   it('keeps current data when a reload fails', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     failProjects(500);
-    await s.reload();
+    await s.loader.reload();
     expect(s.tasks).toHaveLength(12);
-    expect(s.loadError).toBeNull();
+    expect(s.loader.loadError).toBeNull();
     expect(error).toHaveBeenCalledWith('Reload failed:', expect.any(Error));
   });
 
   it('a successful reload replaces data and clears a load error', async () => {
     failProjects(404);
     const s = new DashboardState();
-    await s.load();
-    await s.reload();
+    await s.loader.load();
+    await s.loader.reload();
     expect(s.loaded).toBe(true);
-    expect(s.loadError).toBeNull();
+    expect(s.loader.loadError).toBeNull();
     expect(s.tasks).toHaveLength(12);
   });
 
   it('shows the reloading flag for 400ms', async () => {
     vi.useFakeTimers();
     const s = new DashboardState();
-    await s.reload();
-    expect(s.reloading).toBe(true);
+    await s.loader.reload();
+    expect(s.loader.reloading).toBe(true);
     vi.advanceTimersByTime(400);
-    expect(s.reloading).toBe(false);
+    expect(s.loader.reloading).toBe(false);
   });
 
   it('filters', async () => {
     const s = new DashboardState();
-    await s.load();
-    s.toggleFilter('sprint', 'Phase 1');
+    await s.loader.load();
+    s.view.toggleFilter('sprint', 'Phase 1');
     expect(s.filtered.map((t) => t.id)).toEqual(['T-004', 'T-005', 'T-006', 'T-007']);
-    s.toggleFilter('sprint', 'all');
+    s.view.toggleFilter('sprint', 'all');
     expect(s.filtered).toHaveLength(12);
   });
 
   it('opens and closes the detail panel for known tasks only', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     s.showDetail('T-999');
     expect(s.detailOpen).toBe(false);
     s.showDetail('T-004');
@@ -550,26 +550,26 @@ describe('DashboardState update notice', () => {
 
   /** A poll, then the whoami check it starts in the background. */
   async function poll(s: DashboardState) {
-    await s.load();
+    await s.loader.load();
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   it('dismissing a build keeps it away after a reload and in other tabs; another build brings it back', async () => {
     const s = new DashboardState();
     await poll(s);
-    expect(s.newVersionReady).toBe(true);
-    s.dismissNewVersion();
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(true);
+    s.updates.dismissNewVersion();
+    expect(s.updates.newVersionReady).toBe(false);
     await poll(s);
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(false);
 
     const reloaded = new DashboardState(); // a reload, or another tab
     await poll(reloaded);
-    expect(reloaded.newVersionReady).toBe(false);
+    expect(reloaded.updates.newVersionReady).toBe(false);
 
     held = 'b3';
     await poll(reloaded);
-    expect(reloaded.newVersionReady).toBe(true);
+    expect(reloaded.updates.newVersionReady).toBe(true);
   });
 
   it('dismissed in another tab: this one hides it on its next check', async () => {
@@ -577,10 +577,10 @@ describe('DashboardState update notice', () => {
     const other = new DashboardState();
     await poll(s);
     await poll(other);
-    expect([s.newVersionReady, other.newVersionReady]).toEqual([true, true]);
-    other.dismissNewVersion();
+    expect([s.updates.newVersionReady, other.updates.newVersionReady]).toEqual([true, true]);
+    other.updates.dismissNewVersion();
     await poll(s);
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(false);
   });
 
   it('without storage, dismissing still holds for this page', async () => {
@@ -589,22 +589,22 @@ describe('DashboardState update notice', () => {
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    s.dismissNewVersion();
+    s.updates.dismissNewVersion();
     await poll(s);
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(false);
     vi.restoreAllMocks();
   });
 
   it('a failed check leaves the notice as it was', async () => {
     const s = new DashboardState();
     await poll(s);
-    expect(s.newVersionReady).toBe(true);
+    expect(s.updates.newVersionReady).toBe(true);
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('offline'))),
     );
     await poll(s);
-    expect(s.newVersionReady).toBe(true);
+    expect(s.updates.newVersionReady).toBe(true);
   });
 });
 
@@ -623,20 +623,20 @@ describe('DashboardState: the tab’s view', () => {
 
   async function changeEverything() {
     const s = new DashboardState();
-    await s.load();
-    s.toggleFilter('type', 'feature');
-    s.query = 'login';
+    await s.loader.load();
+    s.view.toggleFilter('type', 'feature');
+    s.view.query = 'login';
     s.selectTab('agents');
-    s.kanbanGroupBySprint = true;
-    s.kanbanShowSkipped = true;
-    s.kanbanShowAllDone = true;
-    s.progressSprint = 'Phase 1';
-    s.graphFiltered = 'dim';
-    s.graphView = { k: 2, x: 10, y: 20 };
-    s.agentsWindow = { start: 1000, end: 400_000, followEnd: true };
-    s.agentsLive = true;
-    s.activityRange = { preset: 'week' };
-    s.saveView();
+    s.view.kanbanGroupBySprint = true;
+    s.view.kanbanShowSkipped = true;
+    s.view.kanbanShowAllDone = true;
+    s.view.progressSprint = 'Phase 1';
+    s.view.graphFiltered = 'dim';
+    s.view.graphView = { k: 2, x: 10, y: 20 };
+    s.view.agentsWindow = { start: 1000, end: 400_000, followEnd: true };
+    s.view.agentsLive = true;
+    s.view.activityRange = { preset: 'week' };
+    s.view.save();
     return s;
   }
 
@@ -644,10 +644,10 @@ describe('DashboardState: the tab’s view', () => {
     const first = await changeEverything();
     history.replaceState(null, '', '/');
     const next = new DashboardState();
-    await next.load();
-    expect({ ...next.currentView(), tab: 'agents' }).toEqual(first.currentView());
+    await next.loader.load();
+    expect({ ...next.view.snapshot(), tab: 'agents' }).toEqual(first.view.snapshot());
     expect(next.tab).toBe('kanban');
-    expect([...next.filters.type]).toEqual(['feature']);
+    expect([...next.view.filters.type]).toEqual(['feature']);
     // Nothing kept in the browser's storage: a restart opens on the defaults
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
     expect(keys.filter((k) => k.includes(':view:'))).toEqual([]);
@@ -657,9 +657,9 @@ describe('DashboardState: the tab’s view', () => {
     await changeEverything();
     history.replaceState(null, '', '/?view=kanban');
     const next = new DashboardState();
-    await next.load();
+    await next.loader.load();
     expect(next.tab).toBe('kanban');
-    expect(next.query).toBe('login');
+    expect(next.view.query).toBe('login');
   });
 
   it('another tab has its own: the defaults, not this one’s', async () => {
@@ -667,29 +667,29 @@ describe('DashboardState: the tab’s view', () => {
     useTabHistory({ active: 't2', push() {}, replace() {}, go: () => null, canGo: () => false, entry: () => null });
     history.replaceState(null, '', '/');
     const other = new DashboardState();
-    await other.load();
-    expect(other.query).toBe('');
-    expect(other.filters.type.size).toBe(0);
-    expect([other.kanbanShowAllDone, other.agentsWindow, other.graphView]).toEqual([false, null, null]);
+    await other.loader.load();
+    expect(other.view.query).toBe('');
+    expect(other.view.filters.type.size).toBe(0);
+    expect([other.view.kanbanShowAllDone, other.view.agentsWindow, other.view.graphView]).toEqual([false, null, null]);
   });
 
   it('the filters and search the address names win over the tab’s, unknown values dropped', async () => {
     await changeEverything();
     history.replaceState(null, '', '/?view=kanban&sprint=all&status=blocked&status=nope&q=auth');
     const next = new DashboardState();
-    await next.load();
-    expect([...next.filters.status]).toEqual(['blocked']);
-    expect(next.filters.type.size).toBe(0);
-    expect(next.filters.sprint.size).toBe(0);
-    expect(next.query).toBe('auth');
+    await next.loader.load();
+    expect([...next.view.filters.status]).toEqual(['blocked']);
+    expect(next.view.filters.type.size).toBe(0);
+    expect(next.view.filters.sprint.size).toBe(0);
+    expect(next.view.query).toBe('auth');
   });
 
   it('a project’s view kept in the browser’s storage by an older atm is ignored and removed', async () => {
     localStorage.setItem('atm-dashboard:view:id:abc', JSON.stringify({ query: 'old', filters: { type: ['feature'] } }));
     const s = new DashboardState();
-    await s.load();
-    expect(s.query).toBe('');
-    expect(s.filters.type.size).toBe(0);
+    await s.loader.load();
+    expect(s.view.query).toBe('');
+    expect(s.view.filters.type.size).toBe(0);
     expect(localStorage.getItem('atm-dashboard:view:id:abc')).toBeNull();
   });
 });

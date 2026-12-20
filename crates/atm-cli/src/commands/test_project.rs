@@ -272,6 +272,7 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
             tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],
             author: Some(Actor::from(AGENT)),
             reviewers: vec![Actor::from(PERSON)],
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Range {
@@ -279,9 +280,16 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
                     head: "b".repeat(40),
                 },
                 submodule: None,
-                files: Vec::new(),
+                // The file its range changes, as a round atm makes records it: a comment or draft goes on one
+                // the round shows (ATM-1127)
+                files: vec![atm_common::review::FileChange {
+                    path: "src/a.rs".into(),
+                    status: reviews::FileStatus::Modified,
+                    binary: false,
+                }],
                 patch: reviews::Patch(String::new()),
                 by: Actor::from(AGENT),
+                note: None,
             },
         })
         .expect("CR-1");

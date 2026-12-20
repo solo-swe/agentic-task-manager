@@ -2,7 +2,17 @@
 // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
 import type { ChangeResult } from '../api/review-changes';
 import { elapsedIn } from '../format';
-import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
+import {
+  STATUS_LABELS,
+  type Chain,
+  type PlacedChain,
+  type ReviewEntry,
+  type ReviewHeader,
+  type ReviewComment,
+  type ReviewLines,
+  type ReviewPageData,
+  type ViewFile,
+} from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
 export const RECENT_DAYS = 5;
@@ -118,6 +128,42 @@ export function treeOrder(files: ViewFile[]): ViewFile[] {
   return fileTree(files).flatMap((row) => (row.kind === 'file' ? [row.file] : []));
 }
 
+/** Which files the page shows (ATM-1129): *This review*'s, those its tasks changed (one atm can't say of is the
+ * review's), or *Everything in the range* */
+export type FileScope = 'review' | 'range';
+
+/** Whether `file` is the review's own: atm says so, or doesn't know whose its lines are */
+export const inReview = (file: ViewFile): boolean => file.review_lines?.in_review ?? true;
+
+/** The files of `scope`, in their order */
+export function scopedFiles(files: ViewFile[], scope: FileScope): ViewFile[] {
+  return scope === 'range' ? files : files.filter(inReview);
+}
+
+/** Whether the scope tells files apart: the range holds a file the review's tasks didn't change */
+export function hasOthers(files: readonly ViewFile[]): boolean {
+  return files.some((f) => !inReview(f));
+}
+
+/** The lines another task wrote, among `lines`, by their index (ATM-1129): a changed line not in `ours`, an added or
+ * changed one by its number after, a removed or changed one by its number before. None when `ours` is unknown */
+export function otherLines(
+  lines: readonly { old: number | null; new: number | null; kind: string }[],
+  ours: ReviewLines | undefined,
+): Set<number> {
+  const others = new Set<number>();
+  if (!ours) return others;
+  const [added, deleted] = [new Set(ours.added), new Set(ours.deleted)];
+  lines.forEach((line, i) => {
+    if (line.kind === 'context' || line.kind === 'pad') return;
+    const isOurs =
+      (line.kind !== 'removed' && line.new !== null && added.has(line.new)) ||
+      (line.kind !== 'added' && line.old !== null && deleted.has(line.old));
+    if (!isOurs) others.add(i);
+  });
+  return others;
+}
+
 /** A row's path: a folder's own, a file's */
 const rowPath = (row: TreeRow) => (row.kind === 'folder' ? row.path : row.file.path);
 
@@ -152,7 +198,7 @@ export function filesIn(rows: TreeRow[], folder: string): ViewFile[] {
 }
 
 /** How many lines a file's patch adds and removes (its hunks' lines, not its headers) */
-export function lineCounts(patch: string): { added: number; removed: number } {
+export function lineCounts(patch: string): FileTotals {
   let added = 0;
   let removed = 0;
   let inHunk = false;
@@ -165,14 +211,98 @@ export function lineCounts(patch: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-const onFile = (c: PlacedChain, file: ViewFile) =>
-  c.anchor.path === file.path || (file.old_path !== file.path && c.anchor.path === file.old_path);
+/** The lines a patch, or a round's files together, add and remove */
+export interface FileTotals {
+  added: number;
+  removed: number;
+}
+
+/** The lines `files` add and remove together: the Overview's Changes and the tree's head */
+export function fileTotals(files: readonly { patch: string }[]): FileTotals {
+  return files.reduce(
+    (sum, f) => {
+      const c = lineCounts(f.patch);
+      return { added: sum.added + c.added, removed: sum.removed + c.removed };
+    },
+    { added: 0, removed: 0 },
+  );
+}
+
+/** The view's sides that are a files round's tree, each with the files it holds (ATM-1105): round N's side (`after`)
+ * when N is a files round, and round M's (`before`) when the view is since a files round M. A range round's commit
+ * holds every file, so it isn't listed */
+export function filesRoundTrees(page: Pick<ReviewPageData, 'rounds' | 'view'>): Map<string, string[]> {
+  const trees = new Map<string, string[]>();
+  const add = (number: number | null, side: 'before' | 'after') => {
+    const round = page.rounds.find((r) => r.number === number);
+    if (round?.kind.kind !== 'files') return;
+    const paths = round.files.map((f) => f.path);
+    for (const file of page.view.files) {
+      const revision = file[side];
+      if (revision) trees.set(revision, paths);
+    }
+  };
+  add(page.view.round, 'after');
+  add(page.view.against, 'before');
+  return trees;
+}
+
+/** A round's own note, as the page lists it (ATM-1115) */
+export interface RoundNote {
+  round: number;
+  note: string;
+  by: string;
+  at: string;
+}
+
+/** Whose turn it is on a review, in words (ATM-1136): a sign of where it stands, never a gate (docs/review-page-design.md
+ * §1). Ended, its end; else the reader when atm says it needs them, its author once changes were asked for, its
+ * reviewers while it waits */
+export function turnOf(page: Pick<ReviewPageData, 'review' | 'needs_you'>): string {
+  const { status, author, reviewers } = page.review;
+  if (status === 'approved' || status === 'closed' || status === 'live' || status === 'draft')
+    return STATUS_LABELS[status];
+  if (page.needs_you) return 'Waiting on you';
+  if (status === 'changes_requested') return `Waiting on ${author ?? 'its author'}`;
+  return reviewers.length ? `Waiting on ${reviewers.join(', ')}` : 'Waiting on a reviewer';
+}
+
+/** Round `round`'s note, none when it has none (or one that says nothing) */
+export function roundNote(page: Pick<ReviewPageData, 'rounds'>, round: number): RoundNote | null {
+  const found = page.rounds.find((r) => r.number === round);
+  const note = found?.note?.trimEnd();
+  return found && note?.trim() ? { round: found.number, note, by: found.by, at: found.at } : null;
+}
+
+/** What a folded note shows of itself: its first line that says something, as plain text: without the Markdown that
+ * starts it (a heading's, a list's or a quote's marks), a link or an image as its text, and emphasis and code marks
+ * left out */
+export function noteFirstLine(note: string): string {
+  for (const line of note.split('\n')) {
+    const text = line
+      .replace(/^\s*(?:[-*_]\s*){3,}$/, '')
+      .replace(/^\s*(?:#{1,6}\s+|>\s?|[*+-]\s+|\d+[.)]\s+)*/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|\*|`)(\S(?:.*?\S)?)\1/g, '$2')
+      .replace(/(^|\W)(__|_)(\S(?:.*?\S)?)\2(?=\W|$)/g, '$1$3')
+      .trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+/** Whether a chain is on `file`: its anchor's file, or the one a rename since moved its line to (ATM-1130) */
+const onFile = (c: PlacedChain, file: ViewFile) => {
+  const path = c.path ?? c.anchor.path;
+  return path === file.path || (file.old_path !== file.path && path === file.old_path);
+};
 
 /** A file's chains as the diff viewer places them: those the view holds (ATM-725, atm's `in_view`), at their lines in
- * the round shown (a drifted one at its last place), a whole file's anywhere */
+ * the round shown (a drifted one at its last place), a whole file's anywhere. A drifted one with no place there
+ * (outdated, or lost: ATM-1130) isn't a whole file's: it is listed by `driftedOf`, linking to where it was made */
 export function chainsOf(chains: PlacedChain[], file: ViewFile): Chain[] {
   return chains
-    .filter((c) => c.in_view && onFile(c, file))
+    .filter((c) => c.in_view && onFile(c, file) && !(c.drifted && !c.placed))
     .map((c) => ({ id: c.id, comments: c.comments, anchor: { ...c.anchor, path: file.path, lines: c.placed } }));
 }
 
@@ -197,6 +327,39 @@ export function isOpen(chain: Chain): boolean {
   return chain.comments.some((c) => c.resolved === false);
 }
 
+/** A thread at a glance, as the threads sidebar shows it collapsed (docs/review-page-design.md §5, ATM-1137) */
+export interface ThreadGist {
+  /** Who began it */
+  author: string;
+  /** When it was begun */
+  at: string;
+  /** Its first comment's first line, its Markdown taken off */
+  firstLine: string;
+  /** Every comment after the first, replies to replies too */
+  replies: number;
+  /** Open, and its latest comment someone else's: an answer of yours is due */
+  waitsOnYou: boolean;
+}
+
+/** Thread `chain`'s gist for reader `you`; none for a chain with no comment */
+export function threadGist(chain: Chain, you: string): ThreadGist | null {
+  const first = chain.comments[0];
+  if (!first) return null;
+  const all = (list: ReviewComment[]): ReviewComment[] => list.flatMap((c) => [c, ...all(c.replies)]);
+  const sent = all(chain.comments).filter((c) => !c.draft);
+  const latest = sent.reduce<ReviewComment | null>(
+    (last, c) => (!last || Date.parse(c.at) >= Date.parse(last.at) ? c : last),
+    null,
+  );
+  return {
+    author: first.author,
+    at: first.at,
+    firstLine: noteFirstLine(first.body),
+    replies: all(chain.comments).length - 1,
+    waitsOnYou: isOpen(chain) && !!latest && latest.author !== you,
+  };
+}
+
 /** Whether a chain is resolved: a box ticked, and none left open (a chain of pokes is neither) */
 export function isResolved(chain: Chain): boolean {
   return chain.comments.some((c) => c.resolved === true) && !isOpen(chain);
@@ -214,6 +377,48 @@ export function withResolved(page: ReviewPageData, comment: string, resolved: bo
         ? { ...chain, comments: chain.comments.map((c) => (c.id === comment ? { ...c, resolved } : c)) }
         : chain,
     ),
+  };
+}
+
+/** What a change to a review left its page showing, as atm answers a comment's reply, resolve or edit (ATM-982): the
+ * review's header, the chain the change was in (its comments, not its place), and what the reader may do now */
+export interface ReviewChange {
+  review: ReviewHeader;
+  chain: Chain | null;
+  needs_you: boolean;
+  can: ReviewPageData['can'];
+}
+
+/** The `change` in a change's answer, or null: none (an older atm), or not one */
+export function reviewChangeOf(body: Record<string, unknown>): ReviewChange | null {
+  const change = body.change as Partial<ReviewChange> | undefined;
+  return change && typeof change === 'object' && change.review && change.can ? (change as ReviewChange) : null;
+}
+
+/** The page with `change` applied, so it shows it without reading the review again: a chain it shows keeps its place;
+ * a new one made on the round shown is placed as atm places it there (`rounds::place`: at its lines, a file's or the
+ * review's nowhere; never drifted, and in the view). Null for a new chain on another round, or on a live review's
+ * working copy (a comment there makes it a round): only a read of the page says where it is */
+export function withChange(page: ReviewPageData, change: ReviewChange): ReviewPageData | null {
+  const { chain } = change;
+  const known = !chain || page.chains.some((c) => c.id === chain.id);
+  if (chain && !known && (page.view.now || chain.anchor.round !== page.view.round)) return null;
+  const placed = (made: Chain): PlacedChain => ({
+    ...made,
+    placed: made.anchor.path ? made.anchor.lines : null,
+    drifted: null,
+    in_view: true,
+  });
+  return {
+    ...page,
+    review: change.review,
+    needs_you: change.needs_you,
+    can: change.can,
+    chains: !chain
+      ? page.chains
+      : known
+        ? page.chains.map((c) => (c.id === chain.id ? { ...c, anchor: chain.anchor, comments: chain.comments } : c))
+        : [...page.chains, placed(chain)],
   };
 }
 
@@ -250,6 +455,14 @@ export const TREE_WIDTH = { least: 160, default: 280 } as const;
 export function treeWidth(width: number, page: number): number {
   const most = Math.max(TREE_WIDTH.least, Math.floor(page / 2));
   return Math.round(Math.min(most, Math.max(TREE_WIDTH.least, Number.isFinite(width) ? width : TREE_WIDTH.default)));
+}
+
+/** The threads sidebar's width (CR-487 c6), kept between its least and at most half the page, as the tree's */
+export const THREADS_WIDTH = { least: 260, default: 340 } as const;
+export function threadsWidth(width: number, page: number): number {
+  const most = Math.max(THREADS_WIDTH.least, Math.floor(page / 2));
+  const asked = Number.isFinite(width) ? width : THREADS_WIDTH.default;
+  return Math.round(Math.min(most, Math.max(THREADS_WIDTH.least, asked)));
 }
 
 /** A short hash of a text (FNV-1a), for a key that changes with a file's change */

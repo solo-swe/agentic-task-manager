@@ -1,4 +1,4 @@
-//! Deciding a review: `submit`, `close`.
+//! Deciding a review: `submit`, `close`, `reopen`.
 
 use clap::Subcommand;
 
@@ -10,7 +10,8 @@ use super::{
 /// The commands that decide a review (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
 pub enum DecideCommand {
-    /// A reviewer's verdict: approve (every top-level comment resolved), request changes, or a comment on the whole.
+    /// A reviewer's verdict: approve (once every top-level comment is resolved), request changes, or a comment on the
+    /// whole.
     Submit {
         /// The review (CR-7)
         review: String,
@@ -44,6 +45,18 @@ pub enum DecideCommand {
         #[arg(long)]
         reject_tasks: bool,
         /// Who closes it
+        #[arg(long)]
+        agent: Option<String>,
+    },
+    /// Open an approved or closed review again, with why: it waits on its reviewers, its tasks back in review. A
+    /// person's: an agent reopens one with its next round (`atm review round`).
+    Reopen {
+        /// The review (CR-7)
+        review: String,
+        /// Why
+        #[arg(long)]
+        reason: String,
+        /// Who reopens it
         #[arg(long)]
         agent: Option<String>,
     },
@@ -115,6 +128,26 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
                 return Ok(0);
             }
             reviews::close(project, &reference(&review), &reason, reject_tasks)?;
+            let header = reviews::store(project)?
+                .get_review(&reference(&review))?
+                .header;
+            if ctx.json {
+                print_json(&header);
+            } else {
+                say!(project, "{}", summary_line(&header));
+            }
+        }
+        DecideCommand::Reopen {
+            review,
+            reason,
+            agent,
+        } => {
+            let project = folder.project_as(agent.as_deref())?;
+            reviews::store(project)?.get_review(&reference(&review))?;
+            if ctx.dry(&format!("reopen {review}")) {
+                return Ok(0);
+            }
+            reviews::reopen(project, &reference(&review), &reason)?;
             let header = reviews::store(project)?
                 .get_review(&reference(&review))?
                 .header;

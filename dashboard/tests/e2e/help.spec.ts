@@ -74,5 +74,7 @@ test.describe('Help', () => {
 /** The topics listed, by their slugs */
 async function topicSlugs(page: import('@playwright/test').Page) {
   await page.goto('/help');
+  // Drawn before it is read: read at once, a loaded machine found no topics, and so no links to check
+  await expect(page.locator('#help-list button').first()).toBeVisible();
   return page.locator('#help-list button').evaluateAll((items) => items.map((b) => b.id.replace(/^help-item-/, '')));
 }

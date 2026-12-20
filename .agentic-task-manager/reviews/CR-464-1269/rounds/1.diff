@@ -1,0 +1,1454 @@
+diff --git a/crates/atm-cli/src/commands/db/tests.rs b/crates/atm-cli/src/commands/db/tests.rs
+index cf01a5c1..4f964a24 100644
+--- a/crates/atm-cli/src/commands/db/tests.rs
++++ b/crates/atm-cli/src/commands/db/tests.rs
+@@ -215,11 +215,13 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
+     assert_eq!(
+         out,
+         format!(
+-            "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
+-             saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n\
+-             Not in a git repository: there is no merge driver to set up.\n"
++            "Created tasks.json; meta: project, review\nGave this project an id ({id}) in tasks.json meta, for the \
++             dashboard's saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its \
++             skills.\nNot in a git repository: there is no merge driver to set up.\n"
+         )
+     );
++    // A new user's review mode for new projects (ATM-1119): none, their Review being off
++    assert_eq!(meta_now(&mut f)["review"], "none");
+     let listed = f.workspaces().unwrap().default_workspace().entries().len();
+     assert_eq!(listed, 1);
+     // Again, as JSON: the meta file updates it, the ID is kept
+@@ -251,7 +253,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
+             "fresh, a meta file",
+             None,
+             true,
+-            "[dry-run] would create tasks.json with the meta keys project\n\
++            "[dry-run] would create tasks.json with the meta keys project, review\n\
+              [dry-run] would give this project a meta.id in tasks.json\n\
+              [dry-run] would write .agentic-task-manager/README.md\n",
+         ),
+diff --git a/crates/atm-common/src/customization.rs b/crates/atm-common/src/customization.rs
+index ec20edc9..83325a11 100644
+--- a/crates/atm-common/src/customization.rs
++++ b/crates/atm-common/src/customization.rs
+@@ -13,7 +13,7 @@
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::json_record::{Layout, json_record, lenient, lenient_list};
+-use crate::{Error, Result};
++use crate::{Error, Result, ReviewMode};
+ 
+ /// A project's tabs, in their default order (§5.1): Kanban first. The names its addresses have (`…/kanban`).
+ pub const PROJECT_TABS: [&str; 10] = [
+@@ -112,15 +112,16 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
+ }
+ 
+ /// The features a user can turn on or off (docs/settings-page-design.md §3.4, ATM-964), in Settings' order: each a
+-/// part of atm the dashboard shows, not what atm does. `analysis` is its group's own switch, over the features after
+-/// it; the dashboard shows a feature when it and its group's switch are on. What is always on (a project's Kanban,
+-/// All Projects' Overview, the basic code reviews) has no switch, and neither does a tab that is only a tab (Task List,
+-/// Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature no longer here reads
+-/// without it ([`features_from`]).
+-pub const FEATURES: [&str; 11] = [
++/// part of atm the dashboard shows, not what atm does. `reviews` and `analysis` are their groups' own switches, over
++/// `live_reviews` and the features after `analysis`; the dashboard shows a feature when it and its group's switch are
++/// on. What is always on (a project's Kanban, All Projects' Overview) has no switch, and neither does a tab that is
++/// only a tab (Task List, Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature
++/// no longer here reads without it ([`features_from`]).
++pub const FEATURES: [&str; 12] = [
+     "sprints",
+     "releases",
+     "components",
++    "reviews",
+     "live_reviews",
+     "inbox",
+     "timeline",
+@@ -149,8 +150,12 @@ fn features_all(on: bool) -> Vec<FeatureSwitch> {
+         .collect()
+ }
+ 
++/// The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
++/// record kept before then, which doesn't name them, has them on, so nothing its user saw goes away.
++const SWITCHED_LATER: [&str; 1] = ["reviews"];
++
+ /// The switches `entries` give, as a record holds them: every feature in [`FEATURES`]' order, each as the first entry
+-/// naming it says, off when none does.
++/// naming it says; one no entry names is off, unless it was always on before it had a switch ([`SWITCHED_LATER`]).
+ fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
+     FEATURES
+         .iter()
+@@ -159,7 +164,7 @@ fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
+             on: entries
+                 .iter()
+                 .find(|entry| entry.feature == *feature)
+-                .is_some_and(|entry| entry.on),
++                .map_or(SWITCHED_LATER.contains(feature), |entry| entry.on),
+         })
+         .collect()
+ }
+@@ -302,6 +307,19 @@ pub struct Customization {
+     pub pills: PillStyle,
+     /// The features' switches (ATM-964): every feature this atm has, on or not.
+     pub features: Vec<FeatureSwitch>,
++    /// The review mode the user chose for the projects they create (ATM-1119), kept whether or not the `reviews`
++    /// feature is on: [`Self::new_project_review`] is the one a new project starts with. Not chosen (and from a page
++    /// from before it, which sends none), [`UNCHOSEN_REVIEW`].
++    #[serde(default = "unchosen_review")]
++    pub new_project_review: ReviewMode,
++}
++
++/// The review mode of new projects for a user who hasn't chosen one: `async`, a project's own when it names none
++/// (ATM-1097), so a user with Review on gets what new projects got before there was a choice.
++pub const UNCHOSEN_REVIEW: ReviewMode = ReviewMode::Async;
++
++fn unchosen_review() -> ReviewMode {
++    UNCHOSEN_REVIEW
+ }
+ 
+ impl Default for Customization {
+@@ -315,11 +333,24 @@ impl Default for Customization {
+             card_chips: default_card_chips(),
+             pills: PillStyle::default(),
+             features: features_all(false),
++            new_project_review: UNCHOSEN_REVIEW,
+         }
+     }
+ }
+ 
+ impl Customization {
++    /// The review mode a project this user creates starts with, as its `meta.review` (ATM-1119): the one they chose
++    /// while the `reviews` feature is on, `none` while it is off.
++    #[must_use]
++    pub fn new_project_review(&self) -> ReviewMode {
++        let reviews = self.features.iter().any(|f| f.feature == "reviews" && f.on);
++        if reviews {
++            self.new_project_review
++        } else {
++            ReviewMode::None
++        }
++    }
++
+     /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips and the
+     /// features this atm's, each once.
+     ///
+@@ -374,6 +405,12 @@ pub struct CustomizationRecord {
+         skip_serializing_if = "Option::is_none"
+     )]
+     features: Option<Vec<FeatureSwitch>>,
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    new_project_review: Option<ReviewMode>,
+     #[serde(skip)]
+     layout: Layout,
+ }
+@@ -415,6 +452,7 @@ impl CustomizationRecord {
+                 .features
+                 .as_deref()
+                 .map_or_else(|| features_all(self.keeps_any()), features_from),
++            new_project_review: self.new_project_review.unwrap_or(UNCHOSEN_REVIEW),
+         }
+     }
+ 
+@@ -431,6 +469,7 @@ impl CustomizationRecord {
+             "card_chips",
+             "pills",
+             "features",
++            "new_project_review",
+         ] {
+             self.layout.forget(name);
+         }
+@@ -439,7 +478,20 @@ impl CustomizationRecord {
+         self.timeline_strip = Some(customization.timeline_strip);
+         self.card_chips = Some(customization.card_chips.clone());
+         self.pills = Some(customization.pills);
+-        self.features = Some(customization.features.clone());
++        // Every feature named, so one switched later reads as kept, not as a record from before it
++        self.features = Some(
++            FEATURES
++                .iter()
++                .map(|feature| FeatureSwitch {
++                    feature: (*feature).to_string(),
++                    on: customization
++                        .features
++                        .iter()
++                        .any(|f| f.feature == *feature && f.on),
++                })
++                .collect(),
++        );
++        self.new_project_review = Some(customization.new_project_review);
+         Ok(())
+     }
+ }
+diff --git a/crates/atm-common/src/customization/tests.rs b/crates/atm-common/src/customization/tests.rs
+index 9c26647e..611cf9cf 100644
+--- a/crates/atm-common/src/customization/tests.rs
++++ b/crates/atm-common/src/customization/tests.rs
+@@ -114,7 +114,11 @@ fn the_features_are_read_by_name_each_as_its_first_entry_says_the_rest_off() {
+         7
+     ]}))
+     .customization();
+-    assert_eq!(on(&customization.features), ["live_reviews", "inbox"]);
++    // Reviews, not named, was always on before its switch (ATM-1119)
++    assert_eq!(
++        on(&customization.features),
++        ["reviews", "live_reviews", "inbox"]
++    );
+     assert_eq!(customization.features.len(), FEATURES.len());
+     // Not a list: not kept, as for a record keeping something else: every feature on
+     let customization = record(json!({"features": {"inbox": true}})).customization();
+@@ -147,6 +151,7 @@ fn a_saved_customization_reads_back_as_it_was_set() {
+         ],
+         pills: PillStyle::Hidden,
+         features: vec![switch("inbox", true), switch("analysis", false)],
++        new_project_review: ReviewMode::Blocker,
+     };
+     let mut record = CustomizationRecord::default();
+     record.set(&chosen).unwrap();
+@@ -173,9 +178,68 @@ fn a_saved_customization_reads_back_as_it_was_set() {
+             ("components", false, ChipLook::Text),
+         ]
+     );
+-    // The features it lacked are off
++    // The features it lacked are off, Reviews too: kept by this atm, every feature is named
+     assert_eq!(on(&customization.features), ["inbox"]);
+     assert_eq!(customization.features.len(), FEATURES.len());
++    assert_eq!(customization.new_project_review, ReviewMode::Blocker);
++}
++
++// ATM-1119: the Review switch, and the review mode new projects start with
++#[test]
++fn reviews_is_off_for_a_new_user_and_on_for_one_whose_features_were_kept_before_it_had_a_switch() {
++    let new = CustomizationRecord::default().customization();
++    assert!(!on(&new.features).contains(&"reviews"));
++    let before = record(json!({"features": [{"feature": "inbox", "on": true}]})).customization();
++    assert_eq!(on(&before.features), ["reviews", "inbox"]);
++    // Named, it is what was kept
++    let off = record(json!({"features": [{"feature": "reviews", "on": false}]})).customization();
++    assert_eq!(on(&off.features), [] as [&str; 0]);
++}
++
++#[test]
++fn a_new_project_starts_with_the_chosen_review_mode_only_while_reviews_is_on() {
++    let with = |reviews: bool, mode: ReviewMode| Customization {
++        features: vec![switch("reviews", reviews)],
++        new_project_review: mode,
++        ..Customization::default()
++    };
++    for mode in ReviewMode::ALL.iter().copied() {
++        assert_eq!(with(true, mode).new_project_review(), mode, "{mode}");
++        assert_eq!(
++            with(false, mode).new_project_review(),
++            ReviewMode::None,
++            "{mode}"
++        );
++    }
++    // A new user's: Review off, none
++    assert_eq!(
++        CustomizationRecord::default()
++            .customization()
++            .new_project_review(),
++        ReviewMode::None
++    );
++    // One who kept features before the switch: Review on, none chosen, async as new projects were
++    let before = record(json!({"features": [{"feature": "inbox", "on": true}]})).customization();
++    assert_eq!(before.new_project_review(), ReviewMode::Async);
++}
++
++#[test]
++fn the_new_projects_review_mode_is_read_by_name_anything_else_or_none_sent_is_async_as_before() {
++    for (kept, expected) in [
++        (json!("none"), ReviewMode::None),
++        (json!("batch"), ReviewMode::Batch),
++        // Not one: not chosen, async
++        (json!("weekly"), ReviewMode::Async),
++        (json!(2), ReviewMode::Async),
++    ] {
++        let customization = record(json!({ "new_project_review": kept })).customization();
++        assert_eq!(customization.new_project_review, expected, "{kept}");
++    }
++    let mut page = serde_json::to_value(Customization::default()).unwrap();
++    assert_eq!(page["new_project_review"], json!("async"));
++    page.as_object_mut().unwrap().remove("new_project_review");
++    let sent: Customization = serde_json::from_value(page).unwrap();
++    assert_eq!(sent.new_project_review, ReviewMode::Async);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/settings/init.rs b/crates/atm-lib/src/settings/init.rs
+index 0052b658..d99963bb 100644
+--- a/crates/atm-lib/src/settings/init.rs
++++ b/crates/atm-lib/src/settings/init.rs
+@@ -166,6 +166,27 @@ pub struct ProjectSetupPlan {
+     pub store: crate::maintenance::StoreSetup,
+ }
+ 
++/// `meta` as a project is set up from it (ATM-1119): for a new one (`exists` false), with the review mode its user
++/// chose for the projects they create (`none` while their Review is off, a new user's), unless `meta` sets one. Written
++/// out whatever it is, as a project naming none is reviewed `async`. An existing project's mode is never changed here.
++fn with_new_project_review(
++    runtime: &AtmRuntime,
++    exists: bool,
++    meta: &Map<String, Value>,
++) -> Map<String, Value> {
++    let mut meta = meta.clone();
++    if !exists && !meta.contains_key("review") {
++        let mode = runtime
++            .customization_store()
++            .customization()
++            .0
++            .customization()
++            .new_project_review();
++        meta.insert("review".into(), json!(mode.name()));
++    }
++    meta
++}
++
+ /// [`set_up_project`]'s decisions in the project at or above `cwd`, made without writing anything.
+ ///
+ /// # Errors
+@@ -180,6 +201,7 @@ pub fn plan_project_setup(
+     let project = runtime.open_project(&address, false)?;
+     let exists = project.store().exists();
+     let meta = meta.map(|new| {
++        let new = with_new_project_review(runtime, exists, new);
+         let mut keys: Vec<String> = new.keys().filter(|k| *k != "id").cloned().collect();
+         keys.sort();
+         (!exists, keys)
+@@ -218,8 +240,9 @@ pub fn plan_project_setup(
+ }
+ 
+ /// `atm db init`'s work in the project at or above `cwd` (the CLI's, and the app's for a folder the user picked,
+-/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none), a `meta.id`, the
+-/// repository's address, and atm's merge driver registered in git. Joining a workspace is the caller's.
++/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none, with the review
++/// mode its user chose for new projects: [`with_new_project_review`]), a `meta.id`, the repository's address, and atm's
++/// merge driver registered in git. Joining a workspace is the caller's.
+ ///
+ /// # Errors
+ /// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
+@@ -233,7 +256,8 @@ pub fn set_up_project(
+     let mut project = runtime.open_project(&address, false)?;
+     let meta = match meta {
+         Some(new) => {
+-            let done = init_meta(&mut project, new)?;
++            let new = with_new_project_review(runtime, project.store().exists(), new);
++            let done = init_meta(&mut project, &new)?;
+             // The task data as it is now
+             project = runtime.open_project(&address, false)?;
+             Some(done)
+diff --git a/crates/atm-lib/src/settings/init/tests.rs b/crates/atm-lib/src/settings/init/tests.rs
+index 8ca1b662..12174df5 100644
+--- a/crates/atm-lib/src/settings/init/tests.rs
++++ b/crates/atm-lib/src/settings/init/tests.rs
+@@ -3,8 +3,54 @@
+ 
+ use serde_json::{Map, Value, json};
+ 
++use atm_db::MemoryStore;
++
+ use super::super::test_support::{meta, project_with, without_data};
+-use super::{ensure_project_id, init_meta};
++use super::{ensure_project_id, init_meta, with_new_project_review};
++use crate::runtime::MemoryRuntime;
++
++// ATM-1119: the review mode a user chose for the projects they create, from their customization
++#[test]
++fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_none_written_out() {
++    let given = map(&json!({"project": "x"}));
++    let customized = |text: &str| {
++        MemoryRuntime::of(MemoryStore::without_data())
++            .customized(text)
++            .runtime()
++    };
++    let review = |text: &str, exists: bool, given: &Map<String, Value>| {
++        with_new_project_review(&customized(text), exists, given)
++            .get("review")
++            .cloned()
++    };
++    let on =
++        r#"{"features": [{"feature": "reviews", "on": true}], "new_project_review": "blocker"}"#;
++    // Chosen, Review on: the new project's
++    assert_eq!(review(on, false, &given), Some(json!("blocker")));
++    // Review off: none, written out (a project naming none is reviewed async), whatever was chosen
++    let off =
++        r#"{"features": [{"feature": "reviews", "on": false}], "new_project_review": "blocker"}"#;
++    assert_eq!(review(off, false, &given), Some(json!("none")));
++    // A new user's: nothing kept, Review off
++    assert_eq!(review("", false, &given), Some(json!("none")));
++    // Chosen none
++    let none =
++        r#"{"features": [{"feature": "reviews", "on": true}], "new_project_review": "none"}"#;
++    assert_eq!(review(none, false, &given), Some(json!("none")));
++    // Review on, none chosen (kept before there was a choice): async, as new projects were before
++    let unchosen = r#"{"features": [{"feature": "reviews", "on": true}]}"#;
++    assert_eq!(review(unchosen, false, &given), Some(json!("async")));
++    // The meta file's own mode is kept
++    let own = map(&json!({"project": "x", "review": "async"}));
++    assert_eq!(review(on, false, &own), Some(json!("async")));
++    // An existing project's mode isn't changed here
++    assert_eq!(review(on, true, &given), None);
++    // The rest of the meta as given
++    assert_eq!(
++        with_new_project_review(&customized(on), false, &given)["project"],
++        "x"
++    );
++}
+ 
+ fn map(value: &Value) -> Map<String, Value> {
+     value.as_object().unwrap().clone()
+diff --git a/dashboard/src/lib/allboard.ts b/dashboard/src/lib/allboard.ts
+index 043b80bc..cef895bc 100644
+--- a/dashboard/src/lib/allboard.ts
++++ b/dashboard/src/lib/allboard.ts
+@@ -67,6 +67,17 @@ export interface AllBoardColumn {
+   total: number;
+ }
+ 
++/** `columns` as the board shows them (ATM-1119): with Review off, its Review column only while a task is in it (in
++ * `all`, every lane's columns, so the lanes stay aligned), so no task is hidden */
++export function shownColumns(
++  columns: AllBoardColumn[],
++  reviews: boolean,
++  all: readonly AllBoardColumn[] = columns,
++): AllBoardColumn[] {
++  const inReview = all.some((c) => c.id === 'review' && c.total > 0);
++  return reviews || inReview ? columns : columns.filter((c) => c.id !== 'review');
++}
++
+ export const BOARD_COLUMNS: { id: BoardColumnId; label: string; empty: string }[] = [
+   { id: 'todo', label: 'To Do', empty: 'Nothing to do' },
+   { id: 'active', label: 'In progress', empty: 'Nothing in progress' },
+diff --git a/dashboard/src/lib/customization.ts b/dashboard/src/lib/customization.ts
+index bd1dab32..7d2297bf 100644
+--- a/dashboard/src/lib/customization.ts
++++ b/dashboard/src/lib/customization.ts
+@@ -5,6 +5,7 @@
+ // or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
+ // hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
+ import type { OverviewTab } from './address';
++import { REVIEW_MODES, type ReviewMode } from './review';
+ import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
+ 
+ export interface ViewTab<T extends string = string> {
+@@ -43,14 +44,15 @@ export type ProjectView = ViewTab<ViewId>[];
+ export type AllProjectsView = ViewTab<OverviewTab>[];
+ 
+ /** The features a user turns on or off (docs/settings-page-design.md §3.4, ATM-964), in Settings' order, as atm has
+- * them (atm-common's `FEATURES`): what the dashboard shows, never what atm does. `analysis` is its group's own switch.
+- * What is always on (a project's Kanban, All Projects' Overview, the basic code reviews: the Review lane and a task's
+- * review links) has none, and neither has a tab that is only a tab (Task List, Omniboard, Dependencies, …): Settings
+- * ▸ Tabs shows or hides it */
++ * them (atm-common's `FEATURES`): what the dashboard shows, never what atm does. `reviews` (the Review lane and a
++ * task's review links, ATM-1119) and `analysis` are their groups' own switches. What is always on (a project's Kanban,
++ * All Projects' Overview) has none, and neither has a tab that is only a tab (Task List, Omniboard, Dependencies, …):
++ * Settings ▸ Tabs shows or hides it */
+ export const FEATURES = [
+   'sprints',
+   'releases',
+   'components',
++  'reviews',
+   'live_reviews',
+   'inbox',
+   'timeline',
+@@ -69,6 +71,7 @@ export interface FeatureSwitch {
+ 
+ /** The group switch a feature is under: shown only when both are on */
+ export const FEATURE_GROUP: Partial<Record<Feature, Feature>> = {
++  live_reviews: 'reviews',
+   progress: 'analysis',
+   forecasts: 'analysis',
+   activity: 'analysis',
+@@ -115,8 +118,21 @@ export interface Customization {
+   pills: PillStyle;
+   /** The features' switches: every feature, on or not, in Settings' order */
+   features: FeatureSwitch[];
++  /** The review mode chosen for the projects the user creates (ATM-1119), kept whether or not Review is on:
++   * `newProjectReview` is the one a new project starts with */
++  new_project_review: ReviewMode;
+ }
+ 
++/** The review mode a project the user creates starts with (ATM-1119): the one chosen while Review is on, none while
++ * it is off, as atm decides it */
++export function newProjectReview(c: Customization): ReviewMode {
++  return switchOn(c, 'reviews') ? c.new_project_review : 'none';
++}
++
++/** New projects' review mode before the user chooses one, as atm has it (atm-common's `UNCHOSEN_REVIEW`): async, a
++ * project's own when it names none (ATM-1097), so Review on gives what new projects had before there was a choice */
++const UNCHOSEN_REVIEW: ReviewMode = 'async';
++
+ /** The page a view is of: a project's (every project's), or All Projects' */
+ export type Page = 'project' | 'all';
+ 
+@@ -140,6 +156,7 @@ export function defaultCustomization(): Customization {
+     card_chips: chipsOf(CARD_CHIPS, ['priority']),
+     pills: 'basic',
+     features: featuresAll(false),
++    new_project_review: UNCHOSEN_REVIEW,
+   };
+ }
+ 
+@@ -153,13 +170,14 @@ export function everything(): Customization {
+     card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
+     pills: 'advanced',
+     features: featuresAll(true),
++    new_project_review: UNCHOSEN_REVIEW,
+   };
+ }
+ 
+ /** View's Show everything and Back to the defaults (docs/settings-page-design.md §3.3): `to`'s views, chips and pills,
+- * `c`'s features, which these never turn on or off */
++ * `c`'s features and new projects' review mode, which these never change */
+ export function resetView(c: Customization, to: Customization): Customization {
+-  return { ...to, features: c.features };
++  return { ...to, features: c.features, new_project_review: c.new_project_review };
+ }
+ 
+ /** Settings ▸ Header and tabs' Show all (ATM-964): every tab of both views shown, in their default order; the rest of
+@@ -295,15 +313,19 @@ function chipsFrom(entries: unknown): CardChip[] | null {
+   return chips;
+ }
+ 
+-/** The switches `entries` (a record's) give: every feature in order, each as the first entry naming it says, off when
+- * none does; null when `entries` isn't a list */
++/** The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
++ * record kept before then, which doesn't name them, has them on, as atm reads it */
++const SWITCHED_LATER: readonly Feature[] = ['reviews'];
++
++/** The switches `entries` (a record's) give: every feature in order, each as the first entry naming it says; off when
++ * none does, unless it was always on before it had a switch; null when `entries` isn't a list */
+ function featuresFrom(entries: unknown): FeatureSwitch[] | null {
+   if (!Array.isArray(entries)) return null;
+   const named = (feature: Feature) =>
+     entries.find(
+       (e): e is { feature: string; on: boolean } => isObject(e) && e.feature === feature && typeof e.on === 'boolean',
+     );
+-  return FEATURES.map((feature) => ({ feature, on: named(feature)?.on ?? false }));
++  return FEATURES.map((feature) => ({ feature, on: named(feature)?.on ?? SWITCHED_LATER.includes(feature) }));
+ }
+ 
+ /** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults'. Features not
+@@ -319,6 +341,9 @@ export function readCustomization(value: unknown): Customization {
+     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
+     card_chips: chipsFrom(record.card_chips) ?? defaults.card_chips,
+     pills: PILL_STYLES.includes(record.pills as PillStyle) ? (record.pills as PillStyle) : defaults.pills,
++    new_project_review: REVIEW_MODES.includes(record.new_project_review as ReviewMode)
++      ? (record.new_project_review as ReviewMode)
++      : defaults.new_project_review,
+   };
+ }
+ 
+diff --git a/dashboard/src/lib/details/TaskDetails.svelte b/dashboard/src/lib/details/TaskDetails.svelte
+index c231068e..1bbdb00c 100644
+--- a/dashboard/src/lib/details/TaskDetails.svelte
++++ b/dashboard/src/lib/details/TaskDetails.svelte
+@@ -5,6 +5,8 @@
+   // shows at a time
+   import { tick } from 'svelte';
+   import { dashboard } from '../state.svelte';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { kindStyle, phaseColor, typeStyle } from '../theme';
+   import { DEFAULT_REVIEW, effectiveReview, REVIEW_STATE_LABELS } from '../review';
+   import { effectiveRelease } from '../sprints';
+@@ -104,7 +106,8 @@
+   const earlierReviews = $derived(codeReviews.filter((r) => r.id !== latestReview?.id).reverse());
+   /** Where a review of the task stands, as its view from atm says (ATM-621) */
+   const reviewStatusOf = (id: string) => task.derived?.review_statuses?.[id];
+-  const reviewProject = $derived(dashboard.projectId);
++  // With Review off (ATM-1119) its review links aren't shown; why it waits still is
++  const reviewProject = $derived(featureOn(customization.value, 'reviews') ? dashboard.projectId : null);
+   const actors = $derived(actorsLine(task));
+   const attempts = $derived(earlierAttempts(task));
+   // The tasks that depend on it, as atm finds them (ATM-719: `derived.required_by`), those the page has
+diff --git a/dashboard/src/lib/kanban.ts b/dashboard/src/lib/kanban.ts
+index 54bcf774..fa0fa04e 100644
+--- a/dashboard/src/lib/kanban.ts
++++ b/dashboard/src/lib/kanban.ts
+@@ -36,6 +36,9 @@ export interface BoardOptions {
+   sprints?: SprintModel;
+   /** The task the loop takes next, as atm says it: the project summary's `next` from api/projects (T-321) */
+   nextUp?: string | null;
++  /** Whether Review is on (ATM-1119; on when absent): off, a review-kind column shows only while a task is in it, so
++   * none is hidden */
++  reviews?: boolean;
+ }
+ 
+ // By number with task keys, else by ID (lib/keys.ts)
+@@ -73,7 +76,7 @@ const ORDER: Partial<Record<StatusKind, (a: Task, b: Task) => number>> = {
+ export function buildBoard(
+   tasks: Task[],
+   allTasks: Task[],
+-  { showSkipped, statusFilter, vocab = DEFAULT_VOCABULARY, nextUp = null }: BoardOptions,
++  { showSkipped, statusFilter, vocab = DEFAULT_VOCABULARY, nextUp = null, reviews = true }: BoardOptions,
+   columns?: ColumnId[],
+ ): KanbanColumn[] {
+   const known = new Map(vocab.statuses.map((s) => [s.id, s]));
+@@ -82,10 +85,14 @@ export function buildBoard(
+   for (const t of tasks) grouped.set(columnOf(t.status), [...(grouped.get(columnOf(t.status)) ?? []), t]);
+ 
+   // The columns stay put whatever the filters (a status filter empties columns, it doesn't remove them); a
+-  // skipped-kind column shows behind its toggle, or when the status filter asks for it
++  // skipped-kind column shows behind its toggle, or when the status filter asks for it; with Review off, a
++  // review-kind column while a task (of all of them, so lanes stay aligned) is in it
++  const inStatus = (id: ColumnId) => allTasks.some((t) => columnOf(t.status) === id);
+   const wanted = (id: ColumnId): boolean => {
+     if (id === OTHER_COLUMN) return (grouped.get(OTHER_COLUMN) ?? []).length > 0;
+-    return known.get(id)!.kind !== 'skipped' || showSkipped || statusFilter.has(id);
++    const kind = known.get(id)!.kind;
++    if (kind === 'review' && !reviews) return inStatus(id);
++    return kind !== 'skipped' || showSkipped || statusFilter.has(id);
+   };
+ 
+   const ids = columns ?? [...vocab.statuses.map((s) => s.id), OTHER_COLUMN].filter(wanted);
+diff --git a/dashboard/src/lib/kanban/KanbanBoard.svelte b/dashboard/src/lib/kanban/KanbanBoard.svelte
+index 02b9cd92..12bcc923 100644
+--- a/dashboard/src/lib/kanban/KanbanBoard.svelte
++++ b/dashboard/src/lib/kanban/KanbanBoard.svelte
+@@ -1,5 +1,7 @@
+ <script lang="ts">
+   import { BACKLOG } from '../filters';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { buildBoard, buildLanes } from '../kanban';
+   import { dashboard } from '../state.svelte';
+   import { phaseColor } from '../theme';
+@@ -28,6 +30,7 @@
+     sprints: dashboard.sprints,
+     // Next up is atm's own answer (T-321): the open project's summary, which every poll reloads with the tasks
+     nextUp: dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary?.next?.[0]?.id ?? null,
++    reviews: featureOn(customization.value, 'reviews'),
+   });
+   const board = $derived(groupBySprint ? [] : buildBoard(dashboard.filtered, dashboard.tasks, options));
+   const lanes = $derived(groupBySprint ? buildLanes(dashboard.filtered, dashboard.tasks, options) : []);
+diff --git a/dashboard/src/lib/kanban/KanbanCard.svelte b/dashboard/src/lib/kanban/KanbanCard.svelte
+index 9277676d..9ce79ea1 100644
+--- a/dashboard/src/lib/kanban/KanbanCard.svelte
++++ b/dashboard/src/lib/kanban/KanbanCard.svelte
+@@ -1,5 +1,7 @@
+ <script lang="ts">
+   import { claimSummary } from '../claims';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { followInPlace } from '../new-tab-clicks';
+   import ReviewLink from '../details/ReviewLink.svelte';
+   import type { KanbanCard } from '../kanban';
+@@ -65,7 +67,7 @@
+   {#if wait}
+     <TaskWaits {wait} name="kanban-waiting" />
+   {/if}
+-  {#if codeReview && dashboard.projectId}
++  {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
+     <div class="card-review">
+       <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
+     </div>
+diff --git a/dashboard/src/lib/overview/AllProjectsBoard.svelte b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+index 9808f228..19ad559d 100644
+--- a/dashboard/src/lib/overview/AllProjectsBoard.svelte
++++ b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+@@ -2,7 +2,16 @@
+   // The All projects board (T-259, docs/all-projects-kanban-proposal.md §3): what's happening now, everywhere. Cards
+   // like a project's Kanban cards, each with its project's chip; a card opens the task's details over the board
+   // (T-411), the chip the project, "+ N more" the project's Kanban. Grouped by project, a lane per project instead of the chips.
+-  import { allBoard, allBoardLanes, cardStatus, type AllBoardCard, type AllBoardColumn } from '../allboard';
++  import {
++    allBoard,
++    allBoardLanes,
++    cardStatus,
++    shownColumns,
++    type AllBoardCard,
++    type AllBoardColumn,
++  } from '../allboard';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { boardSearch } from './board-search.svelte';
+   import type { ProjectEntry } from '../load';
+   import { dashboard } from '../state.svelte';
+@@ -26,8 +35,17 @@
+   const scope = $derived(dashboard.boardScope);
+ 
+   // Grouped by project (T-260): a lane per project with something on the board, the most recently active first
+-  const columns = $derived(dashboard.boardGroupByProject ? [] : allBoard(projects, undefined, match, scope));
+-  const lanes = $derived(dashboard.boardGroupByProject ? allBoardLanes(projects, undefined, match, scope) : []);
++  // With Review off (ATM-1119), the Review column only while a task is in it, on every lane alike
++  const reviewsOn = $derived(featureOn(customization.value, 'reviews'));
++  const columns = $derived(
++    dashboard.boardGroupByProject ? [] : shownColumns(allBoard(projects, undefined, match, scope), reviewsOn),
++  );
++  const lanes = $derived.by(() => {
++    if (!dashboard.boardGroupByProject) return [];
++    const all = allBoardLanes(projects, undefined, match, scope);
++    const every = all.flatMap((l) => l.columns);
++    return all.map((l) => ({ ...l, columns: shownColumns(l.columns, reviewsOn, every) }));
++  });
+   // Each project's color (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
+   // the board, distinct while the palette goes round (lib/project-colors.ts)
+   const onBoard = $derived.by(() => {
+@@ -111,7 +129,7 @@
+               </div>
+             {/if}
+             <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
+-            {#if column.id === 'review' && card.review}
++            {#if column.id === 'review' && card.review && reviewsOn}
+               <div class="card-review">
+                 <ReviewLink
+                   project={item.project.id}
+diff --git a/dashboard/src/lib/overview/AllProjectsList.svelte b/dashboard/src/lib/overview/AllProjectsList.svelte
+index 01537046..1b222edf 100644
+--- a/dashboard/src/lib/overview/AllProjectsList.svelte
++++ b/dashboard/src/lib/overview/AllProjectsList.svelte
+@@ -5,6 +5,8 @@
+   // search and options, but no cap per column: every card the summaries carry, and "+ N more" for what they leave out
+   // (they carry a project's first cards of each column). A row opens the task's details over the list, as a card does.
+   import { allBoard, cardStatus, type AllBoardCard } from '../allboard';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { projectColor, projectColors } from '../project-colors';
+   import { boardSearch } from './board-search.svelte';
+   import type { ProjectEntry } from '../load';
+@@ -84,7 +86,7 @@
+                 <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
+               </div>
+               <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
+-              {#if group.id === 'review' && card.review}
++              {#if group.id === 'review' && card.review && featureOn(customization.value, 'reviews')}
+                 <div class="card-review">
+                   <ReviewLink
+                     project={row.project.id}
+diff --git a/dashboard/src/lib/settings-sections.ts b/dashboard/src/lib/settings-sections.ts
+index 07c57285..0b39cf27 100644
+--- a/dashboard/src/lib/settings-sections.ts
++++ b/dashboard/src/lib/settings-sections.ts
+@@ -2,6 +2,7 @@
+ // name and the names of its rows, so typing a row's name finds the section that has it.
+ import { OVERVIEW_TABS, SETTINGS_SECTIONS, type SettingsSection } from './address';
+ import { ALL_TAB_FEATURE, PROJECT_TAB_FEATURE, type Feature } from './customization';
++import type { ReviewMode } from './review';
+ import { tabEntry, VIEWS } from './tabs';
+ import type { IconName } from './ui/Icon.svelte';
+ 
+@@ -62,6 +63,7 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
+     'Releases',
+     'Components',
+     'Code reviews',
++    'Review mode for new projects',
+     'Live reviews',
+     'Inbox',
+     'Timeline',
+@@ -128,9 +130,26 @@ export interface FeatureGroup {
+   rows: readonly FeatureRow[];
+   /** Its choices that aren't features: a switch of the customization's own, under the group's switch */
+   options?: readonly FeatureOption[];
++  /** The review modes new projects can start with (ATM-1119): Code reviews' choice, under its switch */
++  modes?: readonly ReviewModeChoice[];
+   coming?: readonly ComingFeature[];
+ }
+ 
++/** A review mode a project the user creates can start with, and what it means */
++export interface ReviewModeChoice {
++  mode: ReviewMode;
++  label: string;
++  detail: string;
++}
++
++/** The review modes new projects can start with (ATM-1119), in the order Settings lists them */
++export const NEW_PROJECT_REVIEW_MODES: readonly ReviewModeChoice[] = [
++  { mode: 'none', label: 'None', detail: 'A task is done when its work is committed.' },
++  { mode: 'async', label: 'Async', detail: 'Reviewed while agents go on with other tasks.' },
++  { mode: 'blocker', label: 'Blocker', detail: 'Reviewed before anything goes on.' },
++  { mode: 'batch', label: 'Batch', detail: 'Reviewed together in the end-of-sprint review.' },
++];
++
+ /** A choice in Features that isn't a feature, kept in the customization as a field of its own (the timeline strip) */
+ export interface FeatureOption {
+   option: 'timeline_strip';
+@@ -175,8 +194,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
+     id: 'reviews',
+     title: 'Code reviews',
+     icon: 'file-diff',
+-    note: 'The Review lane and the review links on tasks are always there; the Code Reviews tab is in Tabs.',
+-    switch: null,
++    note: 'The Review lane and the review links on tasks; a link to a review still opens it when this is off. The Code Reviews tab is in Tabs.',
++    switch: 'reviews',
++    modes: NEW_PROJECT_REVIEW_MODES,
+     rows: [
+       {
+         feature: 'live_reviews',
+diff --git a/dashboard/src/lib/settings/FeaturesSection.svelte b/dashboard/src/lib/settings/FeaturesSection.svelte
+index d8f0bf51..99f5346b 100644
+--- a/dashboard/src/lib/settings/FeaturesSection.svelte
++++ b/dashboard/src/lib/settings/FeaturesSection.svelte
+@@ -3,20 +3,23 @@
+   // What is always on, as chips; then each part of atm as a card, with a switch for the whole in its head (off, its
+   // own switches gray out and keep their setting) and a row for each thing in it, its icon its tab's. Coming ones are
+   // listed grayed, *Soon*. Off is what the dashboard shows, never what atm does.
+-  import { switchOn, withFeatureSwitched, type Feature } from '../customization';
++  import { newProjectReview, switchOn, withFeatureSwitched, type Feature } from '../customization';
+   import { customization } from '../customization.svelte';
++  import type { ReviewMode } from '../review';
+   import { FEATURE_GROUPS, featureIcon } from '../settings-sections';
+   import { tabEntry } from '../tabs';
+   import Icon, { type IconName } from '../ui/Icon.svelte';
+ 
+   const c = $derived(customization.value);
+   const set = (feature: Feature, on: boolean) => void customization.change(withFeatureSwitched(c, feature, on));
++  // The review mode new projects start with (ATM-1119): none while Review is off, the choice kept for when it is on
++  const mode = $derived(newProjectReview(c));
++  const setMode = (m: ReviewMode) => void customization.change({ ...c, new_project_review: m });
+ 
+   /** What is always on, each with the icon the dashboard shows it with */
+   const ALWAYS: { label: string; icon: IconName }[] = [
+     { label: 'Kanban', icon: tabEntry('project', 'kanban').icon },
+     { label: 'All Projects’ Overview', icon: tabEntry('all', 'projects').icon },
+-    { label: 'Review lane and links', icon: 'file-diff' },
+   ];
+ </script>
+ 
+@@ -68,6 +71,32 @@
+           </span>
+           {#if group.switch}{@render track(group.switch, false, group.title)}{/if}
+         </svelte:element>
++        {#if group.modes}
++          <!-- The review mode new projects start with: none while the group is off -->
++          <fieldset class="review-modes" id="new-project-review" disabled={groupOff}>
++            <legend class="feature-name">Review mode for new projects</legend>
++            {#each group.modes as choice (choice.mode)}
++              <label class="review-mode" class:disabled={groupOff}>
++                <input
++                  type="radio"
++                  name="new-project-review"
++                  id="new-project-review-{choice.mode}"
++                  value={choice.mode}
++                  checked={mode === choice.mode}
++                  onchange={() => setMode(choice.mode)}
++                />
++                <span class="feature-text"
++                  ><span class="review-mode-name">{choice.label}</span><span class="feature-detail"
++                    >{choice.detail}</span
++                  ></span
++                >
++              </label>
++            {/each}
++            <p class="feature-detail review-modes-note">
++              A project you have already keeps its own mode: an agent changes it for you.
++            </p>
++          </fieldset>
++        {/if}
+         {#if group.rows.length || group.options?.length || group.coming?.length}
+           <ul class="feature-rows">
+             {#each group.rows as feature (feature.feature)}
+@@ -254,6 +283,40 @@
+     font-size: var(--text-xs);
+     padding: 0 var(--space-3);
+   }
++  /* The review mode new projects start with: one radio row per mode, under the group's head */
++  .review-modes {
++    border: 0;
++    border-top: 1px solid var(--border);
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-2);
++    margin: 0;
++    padding: var(--space-3) var(--space-5);
++  }
++  .review-modes legend {
++    float: left;
++    padding: 0;
++    width: 100%;
++  }
++  .review-mode {
++    align-items: baseline;
++    cursor: pointer;
++    display: flex;
++    gap: var(--space-3);
++  }
++  .review-mode.disabled {
++    cursor: default;
++  }
++  .review-mode.disabled .review-mode-name {
++    opacity: 0.55;
++  }
++  .review-mode-name {
++    font-size: var(--text-sm);
++    font-weight: 500;
++  }
++  .review-modes-note {
++    margin: var(--space-1) 0 0;
++  }
+   /* The flash a switch gets when "Off in Features" leads to it */
+   :global(.feature-switch.pointed) {
+     background: color-mix(in srgb, var(--accent) 14%, transparent);
+diff --git a/dashboard/src/lib/tasks/TaskCard.svelte b/dashboard/src/lib/tasks/TaskCard.svelte
+index d49bf9e6..223b6040 100644
+--- a/dashboard/src/lib/tasks/TaskCard.svelte
++++ b/dashboard/src/lib/tasks/TaskCard.svelte
+@@ -1,5 +1,7 @@
+ <script lang="ts">
+   import { claimSummary } from '../claims';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { followInPlace } from '../new-tab-clicks';
+   import ReviewLink from '../details/ReviewLink.svelte';
+   import { scrollToTask } from '../scroll';
+@@ -73,7 +75,7 @@
+     {#if wait}
+       <TaskWaits {wait} name="task-waiting" />
+     {/if}
+-    {#if codeReview && dashboard.projectId}
++    {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
+       <div class="card-review">
+         <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
+       </div>
+diff --git a/dashboard/tests/e2e/customization.spec.ts b/dashboard/tests/e2e/customization.spec.ts
+index ae2a5baf..75876e53 100644
+--- a/dashboard/tests/e2e/customization.spec.ts
++++ b/dashboard/tests/e2e/customization.spec.ts
+@@ -5,6 +5,7 @@ import {
+   EVERYTHING,
+   expect,
+   leaveSettings,
++  loadFixture,
+   openCustomization,
+   openDashboard,
+   openSettings,
+@@ -158,6 +159,8 @@ test.describe('customization', () => {
+       project_view: EVERYTHING.project_view,
+       all_projects_view: EVERYTHING.all_projects_view,
+       features: ALL_FEATURES,
++      // Not chosen: async, as new projects were before (ATM-1119)
++      new_project_review: 'async',
+     };
+     await expect.poll(() => tasksServer.customization).toEqual(everyTab);
+     await leaveSettings(page);
+@@ -166,7 +169,13 @@ test.describe('customization', () => {
+     await openCustomization(page);
+     await page.locator('#customize-defaults').click();
+     await page.locator('#customize-confirm-yes').click();
+-    await expect.poll(() => tasksServer.customization).toEqual({ ...DEFAULTS, features: ALL_FEATURES });
++    await expect
++      .poll(() => tasksServer.customization)
++      .toEqual({
++        ...DEFAULTS,
++        features: ALL_FEATURES,
++        new_project_review: 'async',
++      });
+   });
+ 
+   // ATM-964, docs/settings-page-design.md §3.4
+@@ -204,6 +213,60 @@ test.describe('customization', () => {
+     await expect(page.locator('#graph-section [role=tablist]')).toHaveCount(0);
+   });
+ 
++  // ATM-1119: Review is a switch: off hides the review lane and the review links, never a task; on brings them back.
++  // Under it, the review mode new projects start with
++  test('Settings ▸ Features: Review off hides the empty In Review lane and a card’s review link; on again, both back; a mode chosen is kept', async ({
++    page,
++    tasksServer,
++  }) => {
++    const reviewsOn = () =>
++      (tasksServer.customization as { features: { feature: string; on: boolean }[] }).features.find(
++        (f) => f.feature === 'reviews',
++      )?.on;
++    await tasksServer.customize({ ...EVERYTHING, features: ALL_FEATURES });
++    await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
++    const lane = page.locator('#kanban .kanban-column[data-status="in_review"]');
++    await expect(lane).toBeVisible();
++    // Off: the empty lane goes
++    await openSettings(page);
++    await page.locator('#settings-item-features').click();
++    await expect(page.locator('#new-project-review-blocker')).toBeEnabled();
++    await page.locator('label:has(#new-project-review-blocker)').click();
++    await expect
++      .poll(() => (tasksServer.customization as { new_project_review?: string }).new_project_review)
++      .toBe('blocker');
++    await flip(page, 'feature-reviews');
++    await expect.poll(reviewsOn).toBe(false);
++    // Off, the choice shows none, disabled, and is kept for when it is on again
++    await expect(page.locator('#new-project-review-blocker')).toBeDisabled();
++    await expect(page.locator('#new-project-review-none')).toBeChecked();
++    await leaveSettings(page);
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    await expect(lane).toHaveCount(0);
++    // A task in review keeps its lane, without its review link
++    const data = loadFixture('standard');
++    Object.assign(
++      data.tasks.find((t) => t.id === 'T-004')!,
++      {
++        status: 'in_review',
++        code_reviews: [{ id: 'u2', ref: 'CR-2' }],
++      },
++    );
++    tasksServer.use(data);
++    await page.reload();
++    const card = lane.locator('.kanban-card[data-id="T-004"]');
++    await expect(card).toBeVisible();
++    await expect(card.locator('.card-review')).toHaveCount(0);
++    // On again: the link is back, and the mode chosen before
++    await openSettings(page);
++    await page.locator('#settings-item-features').click();
++    await flip(page, 'feature-reviews');
++    await expect.poll(reviewsOn).toBe(true);
++    await expect(page.locator('#new-project-review-blocker')).toBeChecked();
++    await leaveSettings(page);
++    await expect(card.locator('.card-review .review-link')).toHaveAttribute('data-review', 'CR-2');
++  });
++
+   // An "Off in Features" link scrolls Features to the switch, which can leave it just past where the title bar
+   // compacts: the shrinking bar used to scroll it back under that point, and the bar flickered between its sizes for
+   // as long as the page stayed open (compactAt, scroll.ts)
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index c86fac9d..ff3aee12 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -114,6 +114,7 @@ const FEATURES = [
+   'sprints',
+   'releases',
+   'components',
++  'reviews',
+   'live_reviews',
+   'inbox',
+   'timeline',
+diff --git a/dashboard/tests/unit/DetailPanel.component.test.ts b/dashboard/tests/unit/DetailPanel.component.test.ts
+index 08790ba9..8e427143 100644
+--- a/dashboard/tests/unit/DetailPanel.component.test.ts
++++ b/dashboard/tests/unit/DetailPanel.component.test.ts
+@@ -2,6 +2,8 @@ import { fireEvent, render } from '@testing-library/svelte';
+ import { flushSync } from 'svelte';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
++import { defaultCustomization, everything, withFeature } from '../../src/lib/customization';
++import { customization } from '../../src/lib/customization.svelte';
+ import { compmdSettled } from './compmd.helpers';
+ import { dashboard } from '../../src/lib/state.svelte';
+ import type { TaskDerived } from '$generated/types';
+@@ -435,9 +437,22 @@ describe('DetailPanel', () => {
+     ];
+     beforeEach(() => {
+       dashboard.projectId = 'p1';
++      // Review on (ATM-1119): its links shown
++      customization.value = everything();
+     });
+     afterEach(() => {
+       dashboard.projectId = null;
++      customization.value = defaultCustomization();
++    });
++
++    // ATM-1119: Review off hides the links, not why the task waits
++    it('with Review off: no review link, in review or not; in review, still why it waits', () => {
++      customization.value = withFeature(everything(), 'reviews', false);
++      const inReview = open({ status: 'in_review', ...forReview, code_reviews: reviews });
++      expect(inReview.querySelector('#detail-review')).not.toBeNull();
++      expect(inReview.querySelector('.review-link')).toBeNull();
++      const done = open({ status: 'done', code_reviews: reviews });
++      expect(done.querySelector('#detail-code-reviews')).toBeNull();
+     });
+ 
+     it('in review with one: it, prominent, linking to its page; with two, the latest first and the other after it', () => {
+diff --git a/dashboard/tests/unit/FeaturesSection.component.test.ts b/dashboard/tests/unit/FeaturesSection.component.test.ts
+index b27ecceb..4e15295f 100644
+--- a/dashboard/tests/unit/FeaturesSection.component.test.ts
++++ b/dashboard/tests/unit/FeaturesSection.component.test.ts
+@@ -49,13 +49,53 @@ describe('FeaturesSection', () => {
+     expect(groups).toEqual(['Tasks', 'Code reviews', 'Inbox', 'Timeline', 'Analysis', 'Projects']);
+     const boxes = [...container.querySelectorAll<HTMLInputElement>('input[role=switch]')];
+     expect(boxes.every((b) => !b.checked)).toBe(true);
+-    // Tasks and Code reviews have no group switch: what they have always on is their own
++    // Tasks has no group switch: what it has always on is its own; Code reviews has Review's (ATM-1119)
+     expect(container.querySelector('#features-tasks .feature-group-head input')).toBeNull();
+-    expect(container.querySelector('#features-reviews .feature-group-head input')).toBeNull();
++    expect(box(container, 'reviews')).toHaveAccessibleName('Code reviews');
++    expect(container.querySelector('#features-always')).not.toHaveTextContent('Review');
+     expect(box(container, 'inbox')).toHaveAccessibleName('Inbox');
+     expect(box(container, 'live_reviews').closest('label')).toHaveTextContent('before it is committed');
+   });
+ 
++  // ATM-1119: the review mode new projects start with, under Review's switch
++  describe('the review mode for new projects', () => {
++    const radio = (container: HTMLElement, mode: string) =>
++      container.querySelector<HTMLInputElement>(`#new-project-review-${mode}`)!;
++    const checked = (container: HTMLElement) =>
++      [...container.querySelectorAll<HTMLInputElement>('#new-project-review input')]
++        .filter((r) => r.checked)
++        .map((r) => r.value);
++
++    it('the four modes, each saying what it means; a new user’s none, disabled with Review off', () => {
++      const { container } = render(FeaturesSection);
++      const modes = [...container.querySelectorAll<HTMLInputElement>('#new-project-review input')].map((r) => r.value);
++      expect(modes).toEqual(['none', 'async', 'blocker', 'batch']);
++      expect(radio(container, 'none').closest('label')).toHaveTextContent('done when its work is committed');
++      expect(radio(container, 'blocker').closest('label')).toHaveTextContent('before anything goes on');
++      expect(checked(container)).toEqual(['none']);
++      expect(container.querySelector('#new-project-review')).toBeDisabled();
++      expect(container.querySelector('#new-project-review')).toHaveTextContent('keeps its own mode');
++    });
++
++    it('with Review on: a mode chosen at once and sent; off again, none shown and the choice kept', async () => {
++      customization.value = withFeature(defaultCustomization(), 'reviews', true);
++      const { container } = render(FeaturesSection);
++      expect(container.querySelector('#new-project-review')).not.toBeDisabled();
++      await fireEvent.click(radio(container, 'blocker'));
++      await settle();
++      expect(customization.value.new_project_review).toBe('blocker');
++      expect(api.saved).toHaveLength(1);
++      expect(checked(container)).toEqual(['blocker']);
++      await fireEvent.click(box(container, 'reviews'));
++      await settle();
++      expect(checked(container)).toEqual(['none']);
++      expect(customization.value.new_project_review).toBe('blocker');
++      await fireEvent.click(box(container, 'reviews'));
++      await settle();
++      expect(checked(container)).toEqual(['blocker']);
++    });
++  });
++
+   it('a tab that is only a tab has no switch here: Tabs shows or hides it', () => {
+     const { container } = render(FeaturesSection);
+     for (const gone of ['task_list', 'omniboard', 'dependencies', 'documents', 'agents', 'reviews_view'])
+diff --git a/dashboard/tests/unit/allboard.test.ts b/dashboard/tests/unit/allboard.test.ts
+index a309dcb3..f80d0b6e 100644
+--- a/dashboard/tests/unit/allboard.test.ts
++++ b/dashboard/tests/unit/allboard.test.ts
+@@ -5,6 +5,7 @@ import {
+   BOARD_COLUMNS,
+   boardOf,
+   cardStatus,
++  shownColumns,
+   withoutActiveSprint,
+ } from '../../src/lib/allboard';
+ import { shortAgent } from '../../src/lib/claims';
+@@ -45,6 +46,27 @@ function project(
+ const ids = (columns: ReturnType<typeof allBoard>, id: BoardColumnId) =>
+   columns.find((c) => c.id === id)!.cards.map((c) => `${c.project.id}/${c.card.id}`);
+ 
++// ATM-1119: Review off hides the Review column, never a task in it
++describe('the columns shown, with Review on or off', () => {
++  const columnIds = (columns: ReturnType<typeof allBoard>) => columns.map((c) => c.id);
++  const quiet = [project('a', null, { todo: [card('a-1')] })];
++  const reviewing = [project('a', null, { todo: [card('a-1')] }), project('b', null, { review: [card('b-1')] })];
++
++  it('on: all five; off: no Review column while no task is in review, its column while one is', () => {
++    expect(columnIds(shownColumns(allBoard(quiet), true))).toContain('review');
++    expect(columnIds(shownColumns(allBoard(quiet), false))).not.toContain('review');
++    expect(columnIds(shownColumns(allBoard(reviewing), false))).toContain('review');
++  });
++
++  it('a lane keeps the column while another lane has a task in review, so the lanes line up', () => {
++    const lanes = allBoardLanes(reviewing);
++    const every = lanes.flatMap((l) => l.columns);
++    const quietLane = lanes.find((l) => l.project.id === 'a')!;
++    expect(columnIds(shownColumns(quietLane.columns, false, every))).toContain('review');
++    expect(columnIds(shownColumns(quietLane.columns, false))).not.toContain('review');
++  });
++});
++
+ describe('allBoard', () => {
+   it('has the five columns, empty ones saying why', () => {
+     const columns = allBoard([]);
+diff --git a/dashboard/tests/unit/customization.test.ts b/dashboard/tests/unit/customization.test.ts
+index 6a8a2319..c8e8db9e 100644
+--- a/dashboard/tests/unit/customization.test.ts
++++ b/dashboard/tests/unit/customization.test.ts
+@@ -25,6 +25,7 @@ import {
+   FEATURES,
+   featureOn,
+   firstProjectTab,
++  newProjectReview,
+   resetView,
+   shownProjectTabs,
+   switchOn,
+@@ -102,10 +103,33 @@ describe('the features', () => {
+         'progress',
+       ],
+     });
+-    expect(onNames(read)).toEqual(['inbox']);
++    // Reviews, not named, was always on before its switch (ATM-1119)
++    expect(onNames(read)).toEqual(['reviews', 'inbox']);
+     expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
+     expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(FEATURES);
+     expect(onNames(readCustomization({}))).toEqual([]);
++    expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual([]);
++  });
++
++  // ATM-1119: the review mode new projects start with
++  it('new projects’ review mode: read by name, else none; the chosen one only while Review is on', () => {
++    // Not chosen: async, as new projects were before; a new user's Review is off, so none
++    expect(defaultCustomization().new_project_review).toBe('async');
++    expect(newProjectReview(defaultCustomization())).toBe('none');
++    for (const mode of ['none', 'async', 'blocker', 'batch'] as const)
++      expect(readCustomization({ new_project_review: mode }).new_project_review).toBe(mode);
++    expect(readCustomization({ new_project_review: 'weekly' }).new_project_review).toBe('async');
++    expect(newProjectReview(readCustomization({ features: [] }))).toBe('async');
++    const chosen = { ...everything(), new_project_review: 'blocker' as const };
++    expect(newProjectReview(chosen)).toBe('blocker');
++    expect(newProjectReview(withFeature(chosen, 'reviews', false))).toBe('none');
++    // Show everything and Back to the defaults keep it, as they keep the features
++    expect(resetView(chosen, defaultCustomization()).new_project_review).toBe('blocker');
++  });
++
++  it('Live reviews is under Review: shown only with both on', () => {
++    expect(featureOn(only('live_reviews'), 'live_reviews')).toBe(false);
++    expect(featureOn(only('live_reviews', 'reviews'), 'live_reviews')).toBe(true);
+   });
+ 
+   it('a feature shows with its switch on and its group’s; what is always on has none', () => {
+diff --git a/dashboard/tests/unit/kanban.test.ts b/dashboard/tests/unit/kanban.test.ts
+index 65bbed9c..9b8b455b 100644
+--- a/dashboard/tests/unit/kanban.test.ts
++++ b/dashboard/tests/unit/kanban.test.ts
+@@ -105,6 +105,18 @@ describe('buildBoard', () => {
+     expect(boardOf([tasks[2]], tasks, all).map((c) => c.id)).not.toContain('other');
+   });
+ 
++  // ATM-1119: Review off hides the review lane, never a task in it
++  it('with Review off: no In Review column, unless a task (filtered out or not) is in review', () => {
++    const tasks = standard.tasks as Task[];
++    const off = { ...all, reviews: false };
++    expect(boardOf(tasks, tasks, off).map((c) => c.id)).toEqual(['todo', 'in_progress', 'blocked', 'done']);
++    const inReview = [...tasks, t('r', 'in_review')];
++    expect(boardOf(inReview, inReview, off).map((c) => c.id)).toContain('in_review');
++    // Filtered out of the board, it still keeps the column, as a status filter does
++    expect(boardOf(tasks, inReview, off).map((c) => c.id)).toContain('in_review');
++    expect(boardOf(tasks, tasks, all).map((c) => c.id)).toContain('in_review');
++  });
++
+   it('keeps every column under a status filter, adding Skipped when the filter names it', () => {
+     const tasks = standard.tasks as Task[];
+     const done = tasks.filter((x) => x.status === 'done');
+diff --git a/docs/agent/commands.md b/docs/agent/commands.md
+index 51fb8524..da9c15d2 100644
+--- a/docs/agent/commands.md
++++ b/docs/agent/commands.md
+@@ -63,7 +63,8 @@ it, is still taken and ignored.)
+   commit (a check done with the user) keeps `atm vcs pushed` from doing it; refused while a task of it is open, unless
+   `--force`; `--planned` takes it back. Only when the user says the release is out
+ - `atm db init --meta-file F`: the project and its vocabularies (a new project gets task keys: give `key`, 3 to 6
+-  letters and digits, in the file). On an existing project it changes only its name, description, settings and
++  letters and digits, in the file). A new project also gets the review mode its user chose for new projects
++  (`meta.review`, Settings ▸ Features; `none` while their Review is off), unless the file gives one. On an existing project it changes only its name, description, settings and
+   vocabularies; a new `key`, sprints, releases or atm's own counters in the file are refused, naming the command that
+   changes each (`atm project key set`, `atm sprint …`); `atm project workflow set`: how it pushes
+ - `atm project key show|set <KEY>`: the project's key, its tasks' prefix. `set` on a project of IDs (`T-527`) gives
+diff --git a/docs/settings-page-design.md b/docs/settings-page-design.md
+index b23e5db8..f756a2ac 100644
+--- a/docs/settings-page-design.md
++++ b/docs/settings-page-design.md
+@@ -542,3 +542,19 @@ Documents' choices are.
+   project's group, or between groups when its section has none; the hidden sidebar's rail keeps each header's line,
+   its logo alone.
+ - **Remote projects** are always grouped under their machine (ATM-1092): nothing to set.
++
++## 8. Review, a switch (ATM-1119)
++
++Basic code reviews are no longer always on: **Review** is the Code reviews group's switch, and Live reviews sits under
++it.
++
++- **Off** hides the Review lane while no task is in review, and the review links on the cards, in the task list, on
++  the Omniboard and in a task's details. A task in review keeps its lane and still says *In review*: off hides the
++  feature, never a task.
++- **A new user's** Review is off. Someone who kept their features before there was a switch has it on, so nothing
++  they had goes away.
++- **The review mode for new projects**, under the switch: none, async, blocker or batch, each with a line on what it
++  means. A project created from the dashboard, the app or `atm db init` starts with it as its `meta.review`, unless
++  its meta file gives one. While Review is off the mode is none, and the choice is kept for when it is on again.
++  Until one is chosen it is async, as new projects were before.
++- **Only new projects:** a project you already have keeps its own mode, which an agent changes for you.
+diff --git a/docs/test-reports/ATM-1119/dark-1-review-on-board.png b/docs/test-reports/ATM-1119/dark-1-review-on-board.png
+new file mode 100644
+index 00000000..64e1a923
+Binary files /dev/null and b/docs/test-reports/ATM-1119/dark-1-review-on-board.png differ
+diff --git a/docs/test-reports/ATM-1119/dark-2-features-review-on.png b/docs/test-reports/ATM-1119/dark-2-features-review-on.png
+new file mode 100644
+index 00000000..60bcc433
+Binary files /dev/null and b/docs/test-reports/ATM-1119/dark-2-features-review-on.png differ
+diff --git a/docs/test-reports/ATM-1119/dark-3-features-review-off.png b/docs/test-reports/ATM-1119/dark-3-features-review-off.png
+new file mode 100644
+index 00000000..04ce4930
+Binary files /dev/null and b/docs/test-reports/ATM-1119/dark-3-features-review-off.png differ
+diff --git a/docs/test-reports/ATM-1119/dark-4-review-off-task-in-review.png b/docs/test-reports/ATM-1119/dark-4-review-off-task-in-review.png
+new file mode 100644
+index 00000000..bacbc812
+Binary files /dev/null and b/docs/test-reports/ATM-1119/dark-4-review-off-task-in-review.png differ
+diff --git a/docs/test-reports/ATM-1119/dark-5-review-off-no-lane.png b/docs/test-reports/ATM-1119/dark-5-review-off-no-lane.png
+new file mode 100644
+index 00000000..4dcfe9a7
+Binary files /dev/null and b/docs/test-reports/ATM-1119/dark-5-review-off-no-lane.png differ
+diff --git a/docs/test-reports/ATM-1119/light-1-review-on-board.png b/docs/test-reports/ATM-1119/light-1-review-on-board.png
+new file mode 100644
+index 00000000..ef270138
+Binary files /dev/null and b/docs/test-reports/ATM-1119/light-1-review-on-board.png differ
+diff --git a/docs/test-reports/ATM-1119/light-2-features-review-on.png b/docs/test-reports/ATM-1119/light-2-features-review-on.png
+new file mode 100644
+index 00000000..35f154fc
+Binary files /dev/null and b/docs/test-reports/ATM-1119/light-2-features-review-on.png differ
+diff --git a/docs/test-reports/ATM-1119/light-3-features-review-off.png b/docs/test-reports/ATM-1119/light-3-features-review-off.png
+new file mode 100644
+index 00000000..1c3cf80a
+Binary files /dev/null and b/docs/test-reports/ATM-1119/light-3-features-review-off.png differ
+diff --git a/docs/test-reports/ATM-1119/light-4-review-off-task-in-review.png b/docs/test-reports/ATM-1119/light-4-review-off-task-in-review.png
+new file mode 100644
+index 00000000..8653533d
+Binary files /dev/null and b/docs/test-reports/ATM-1119/light-4-review-off-task-in-review.png differ
+diff --git a/docs/test-reports/ATM-1119/light-5-review-off-no-lane.png b/docs/test-reports/ATM-1119/light-5-review-off-no-lane.png
+new file mode 100644
+index 00000000..596e5acf
+Binary files /dev/null and b/docs/test-reports/ATM-1119/light-5-review-off-no-lane.png differ
+diff --git a/docs/test-reports/ATM-1119/report.md b/docs/test-reports/ATM-1119/report.md
+new file mode 100644
+index 00000000..b03dda9e
+--- /dev/null
++++ b/docs/test-reports/ATM-1119/report.md
+@@ -0,0 +1,67 @@
++# ATM-1119: Review as a switch, and the review mode for new projects — test report
++
++Tested on 2026-12-18 on Linux, in the built dashboard (`pnpm run build:page`) under Playwright, Chromium, 1280 × 760,
++light and dark, on the standard fixture with T-004 in review (its code review CR-2).
++
++## Review on
++
++The In Review lane, and T-004's card with its review link.
++
++| Light | Dark |
++| --- | --- |
++| ![Review on, light](light-1-review-on-board.png) | ![Review on, dark](dark-1-review-on-board.png) |
++
++## Settings ▸ Features
++
++Code reviews is a switch now, out of *Always on*. Under it is the review mode for new projects: None, Async, Blocker
++or Batch, each with a line on what it means. Blocker is chosen here.
++
++| Light | Dark |
++| --- | --- |
++| ![Review on, Blocker chosen, light](light-2-features-review-on.png) | ![Review on, Blocker chosen, dark](dark-2-features-review-on.png) |
++
++Turned off, the modes gray out and show None. Blocker is kept, and comes back when Review is turned on again (the e2e
++test checks that).
++
++| Light | Dark |
++| --- | --- |
++| ![Review off, light](light-3-features-review-off.png) | ![Review off, dark](dark-3-features-review-off.png) |
++
++## Review off
++
++With T-004 still in review, the lane stays so the task isn't hidden. The card says *Waiting for review* but has no
++review link.
++
++| Light | Dark |
++| --- | --- |
++| ![Off, a task in review, light](light-4-review-off-task-in-review.png) | ![Off, a task in review, dark](dark-4-review-off-task-in-review.png) |
++
++With nothing in review there is no In Review lane.
++
++| Light | Dark |
++| --- | --- |
++| ![Off, no lane, light](light-5-review-off-no-lane.png) | ![Off, no lane, dark](dark-5-review-off-no-lane.png) |
++
++## In the tests
++
++- e2e (`customization.spec.ts`): Review off hides the empty lane and a card's link, and the lane stays for a task in
++  review. On again, the link is back with the chosen mode kept.
++- unit: the board's columns with Review off, on the project board and on the Omniboard, where the lanes line up across
++  projects. The customization: Review off for a new user, on for one who kept features before the switch existed. The
++  mode is read leniently, and is async until chosen.
++- component: the switch and the modes in Features; a task's details with no review link when Review is off.
++- Rust: a new project from `set_up_project` (the dashboard, the app and `atm db init`) gets the chosen mode as
++  `meta.review`. It gets none while Review is off, async until a mode is chosen, and the meta file's own mode wins. An
++  existing project is never changed.
++- CLI suite (`init-review-mode.json`): `db init` writes the chosen mode, and `--dry-run` says it would, writing
++  nothing. An existing project's meta is left alone.
++
++## Checks run
++
++- cargo nextest (the workspace, 3,096 passed), clippy, fmt: clean
++- the CLI suite: passed, after `output.test.mjs`'s list of the keys `db init` sets gained `review`
++- svelte-check, ESLint, Prettier: clean
++- the unit tests with coverage (2,288), the integration tests and the repository checks (1,880): all passed
++- the whole e2e suite: the 69 screenshot tests fail outside Docker, as expected. The one other failure
++  (`customization.spec.ts`, Show everything) came from this change: the customization now carries
++  `new_project_review`. Its expectation was updated and it passes.
+diff --git a/tests/scripts/output.test.mjs b/tests/scripts/output.test.mjs
+index 7d6c32fd..076938d0 100644
+--- a/tests/scripts/output.test.mjs
++++ b/tests/scripts/output.test.mjs
+@@ -137,7 +137,8 @@ describe('styles', () => {
+       const out = runAtm(['db', 'init', '--meta-file', 'meta.json', '--json'], root);
+       assert.equal(out.code, 0, out.stderr);
+       const said = JSON.parse(out.stdout);
+-      assert.deepEqual(said.meta, { created: true, keys: ['project'] });
++      // `review`: the review mode its user chose for new projects (ATM-1119)
++      assert.deepEqual(said.meta, { created: true, keys: ['project', 'review'] });
+       assert.ok('project_id' in said && 'git' in said, out.stdout);
+       // Without a meta file: none
+       assert.equal(JSON.parse(runAtm(['db', 'init', '--json'], root).stdout).meta, null);
+diff --git a/tests/scripts/scenarios/init-review-mode.json b/tests/scripts/scenarios/init-review-mode.json
+new file mode 100644
+index 00000000..2b2ef66a
+--- /dev/null
++++ b/tests/scripts/scenarios/init-review-mode.json
+@@ -0,0 +1,63 @@
++[
++  {
++    "name": "init --meta-file gives a new project the review mode its user chose for new projects, with Review on (ATM-1119)",
++    "setup": {
++      "files": {
++        ".atm-home/customization.json": {
++          "features": [{ "feature": "reviews", "on": true }],
++          "new_project_review": "blocker"
++        },
++        "meta.json": { "project": "Demo" }
++      }
++    },
++    "env": { "ATM_NOW": "2026-05-01T12:00:00Z" },
++    "args": ["db", "init", "--meta-file", "meta.json"],
++    "expect": {
++      "stdoutIncludes": ["Created tasks.json; meta: project, review\n"]
++    }
++  },
++  {
++    "name": "init --meta-file --dry-run says the chosen review mode would be set too, and writes nothing (ATM-1119)",
++    "setup": {
++      "files": {
++        ".atm-home/customization.json": {
++          "features": [{ "feature": "reviews", "on": true }],
++          "new_project_review": "blocker"
++        },
++        "meta.json": { "project": "Demo" }
++      }
++    },
++    "env": { "ATM_NOW": "2026-05-01T12:00:00Z" },
++    "args": ["db", "init", "--meta-file", "meta.json", "--dry-run"],
++    "expect": {
++      "stdoutIncludes": ["[dry-run] would create tasks.json with the meta keys project, review\n"],
++      "files": { ".agentic-task-manager/tasks.json": false }
++    }
++  },
++  {
++    "name": "init --meta-file leaves an existing project's review mode as it is, whatever was chosen for new projects (ATM-1119)",
++    "setup": {
++      "files": {
++        ".atm-home/customization.json": {
++          "features": [{ "feature": "reviews", "on": true }],
++          "new_project_review": "blocker"
++        },
++        ".agentic-task-manager/tasks.json": {
++          "meta": { "id": "abcd1234", "project": "Old", "created": "2026-01-01" },
++          "tasks": []
++        },
++        "meta.json": { "project": "New" }
++      }
++    },
++    "args": ["db", "init", "--meta-file", "meta.json"],
++    "expect": {
++      "stdoutIncludes": ["Updated tasks.json meta: project\n"],
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "meta": { "id": "abcd1234", "project": "New", "created": "2026-01-01" },
++          "tasks": []
++        }
++      }
++    }
++  }
++]

@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use atm_common::ProjectPath;
+
 use super::Vcs;
 use crate::Rev;
 use crate::git::test_support::vcs;
@@ -40,6 +42,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     );
     assert_eq!(handle.tracked(&file), None);
     assert_eq!(handle.working_state(), None);
+    assert_eq!(handle.uncommitted_files(), None);
     assert_eq!(handle.listed_files(), None);
     assert!(handle.paths(&names, None).is_err());
     assert!(handle.changes_under(&["build".into()], None).is_err());
@@ -51,6 +54,38 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert_eq!(handle.resolve(&rev), None);
     assert_eq!(handle.resolve_tree(&rev), None);
     assert!(!handle.in_history(&rev));
+    assert!(handle.is_ancestor(&rev, &rev).is_err());
+    assert!(handle.submodules_at(&rev).is_err());
+    let a = ProjectPath::parse("a.md").unwrap();
+    assert!(handle.blame(&rev, &rev, &a).is_err());
+    assert!(handle.line_origins(&rev, &a).is_err());
+    assert!(handle.working_line_origins(&a).is_err());
+    assert!(handle.blame_reverse(&rev, &rev, &a).is_err());
+    let first = crate::LineNumber(1);
+    assert!(
+        handle
+            .line_history(
+                Some(&rev),
+                &rev,
+                &ProjectPath::parse("a.md").unwrap(),
+                crate::LineRange::new(first, first).unwrap()
+            )
+            .is_err()
+    );
+    let range = crate::CommitRange {
+        base: rev.clone(),
+        head: rev.clone(),
+    };
+    assert!(handle.compare_ranges(&range, &range).is_err());
+    let keep = crate::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();
+    assert!(handle.keep(&keep, &rev).is_err());
+    assert_eq!(handle.data_folder(), None);
+    assert_eq!(handle.kept(&keep), None);
+    assert!(
+        handle
+            .file_changes(&rev, &rev, &crate::DiffOptions::default())
+            .is_err()
+    );
     assert!(handle.message(&rev).is_err());
     assert!(handle.commits_between(&rev, &rev).is_err());
     assert_eq!(handle.first_commit_adding("a.md"), None);

@@ -25,8 +25,8 @@ pub struct TaskSnapshot {
     pub sprints: SprintViews,
     /// With their figures.
     pub releases: Vec<ReleaseView>,
-    /// How big the task data is.
-    pub bytes: u64,
+    /// How big the working task data is where the store keeps it.
+    pub bytes: atm_common::ByteCount,
     /// The tasks the filters keep, each with what atm derives for it.
     pub tasks: Vec<TaskView>,
     /// What a tolerant read found wrong with the file.
@@ -50,7 +50,7 @@ impl Default for TaskSnapshot {
                 from_phases: false,
             },
             releases: Vec::new(),
-            bytes: 0,
+            bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
             problems: Vec::new(),
             archive_hint: None,
@@ -100,7 +100,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         atm_common::archive::archive_hint(
             store.record()?,
             store.vocabulary()?,
-            store.sizes().0,
+            store.stored_size().working,
             project.now(),
         )
     };
@@ -109,7 +109,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         meta,
         sprints: crate::sprints::sprint_views(project)?,
         releases: crate::releases::release_views(project)?,
-        bytes: store.sizes().0,
+        bytes: store.stored_size().working,
         tasks: crate::query::task_views(project, filters)?,
         problems: crate::query::read_problems(project)?,
         archive_hint,

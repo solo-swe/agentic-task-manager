@@ -6,6 +6,14 @@
 /* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - burndown series #6482c6/#cb7f54: blue/orange shifted 22% toward the background for the chart validator's lightness band */
 :root[data-theme='tokyo-night'] {
+  --project-1: #83ae53;
+  --project-2: #319ae0;
+  --project-3: #c3affd;
+  --project-4: #cc712a;
+  --project-5: #b1548f;
+  --project-6: #2ad7d7;
+  --project-7: #f8b55e;
+  --project-8: #ff77a2;
   color-scheme: dark;
   --bg: #16161e;
   --surface: #1a1b26;
@@ -42,6 +50,14 @@
    - purple: #9854f1 -> #9552ec (label contrast)
    - on-accent: #e1e2e7 -> #03050a (text on accent) */
 :root[data-theme='tokyo-night'][data-mode='light'] {
+  --project-1: #447914;
+  --project-2: #0e3e86;
+  --project-3: #744ac3;
+  --project-4: #b3631c;
+  --project-5: #c54d92;
+  --project-6: #107a9b;
+  --project-7: #543e0d;
+  --project-8: #990b3a;
   color-scheme: light;
   --bg: #e1e2e7;
   --surface: #e9e9ec;

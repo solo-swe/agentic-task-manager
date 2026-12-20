@@ -29,6 +29,15 @@ fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
 }
 
 #[test]
+fn its_tasks_are_worked_on_the_shared_branch_only_saying_why() {
+    let (_dir, store) = project_with(r#"{"tasks": []}"#);
+    let crate::TaskBranchSupport::SharedOnly(why) = store.task_branches() else {
+        panic!("a branch per task refused (ATM-1132)");
+    };
+    assert!(why.contains("committed with the work"), "{why}");
+}
+
+#[test]
 fn the_store_reads_tasks_and_the_archive_on_first_use() {
     let (dir, store) = project_with(r#"{"tasks": [{"id": "T-2"}]}"#);
     let folder = dir.path().join(TASK_DIR);
@@ -91,6 +100,30 @@ fn the_stored_data_is_read_as_it_is() {
             .to_string()
             .contains("Run /atm-create-tasks first")
     );
+}
+
+/// Its stored size is its two files', each apart: no archive is none, and an archive that is a folder is none too
+#[test]
+fn the_stored_size_is_its_two_files() {
+    use crate::StoredSize;
+    use atm_common::ByteCount;
+    let tasks = r#"{"tasks": [{"id": "T-2"}]}"#;
+    let (dir, store) = project_with(tasks);
+    let working = ByteCount::new(tasks.len() as u64);
+    assert_eq!(
+        store.stored_size(),
+        StoredSize {
+            working,
+            archive: ByteCount::new(0)
+        }
+    );
+    let archive = dir.path().join(TASK_DIR).join("tasks-archive.json");
+    std::fs::write(&archive, "{\"tasks\": []}\n").unwrap();
+    assert_eq!(store.stored_size().archive, ByteCount::new(14));
+    std::fs::remove_file(&archive).unwrap();
+    std::fs::create_dir(&archive).unwrap();
+    assert_eq!(store.stored_size().archive, ByteCount::new(0));
+    assert_eq!(store.stored_size().working, working);
 }
 
 /// The folders watched: the task folder and the claims store's, each once and only when it is there

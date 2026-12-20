@@ -359,7 +359,7 @@ pub fn archive_document(paths: &Paths) -> Result<Value> {
 }
 
 /// The inbox a file holds (`inbox.json` or its archive, ATM-759), or an empty one when there is none. Read through
-/// no symlink (the task folder's check refuses one, `paths::check_task_folder`), and checked
+/// no symlink (the task folder's check refuses one, `folder::check_task_folder`), and checked
 /// ([`Inbox::read`]), so a change never writes back a file it couldn't read.
 ///
 /// # Errors

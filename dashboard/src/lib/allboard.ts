@@ -67,6 +67,17 @@ export interface AllBoardColumn {
   total: number;
 }
 
+/** `columns` as the board shows them (ATM-1119): with Review off, its Review column only while a task is in it (in
+ * `all`, every lane's columns, so the lanes stay aligned), so no task is hidden */
+export function shownColumns(
+  columns: AllBoardColumn[],
+  reviews: boolean,
+  all: readonly AllBoardColumn[] = columns,
+): AllBoardColumn[] {
+  const inReview = all.some((c) => c.id === 'review' && c.total > 0);
+  return reviews || inReview ? columns : columns.filter((c) => c.id !== 'review');
+}
+
 export const BOARD_COLUMNS: { id: BoardColumnId; label: string; empty: string }[] = [
   { id: 'todo', label: 'To Do', empty: 'Nothing to do' },
   { id: 'active', label: 'In progress', empty: 'Nothing in progress' },

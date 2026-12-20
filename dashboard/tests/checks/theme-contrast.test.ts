@@ -5,85 +5,9 @@
 //   colored labels (badges, type/status colors) on their tint and on the surface: 3:1; High contrast: 4.5:1
 //   text on accent buttons: 4.5:1; High contrast: 7:1
 //   burndown lines on the surface: 3:1 (the series colors were also run through the dataviz palette validator)
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../src/lib/appearance';
-
-const src = path.resolve(import.meta.dirname, '../../src');
-type Tokens = Record<string, string>;
-
-/** Custom properties of every rule in a stylesheet whose selector matches `selector`. */
-function tokens(file: string, selector: (sel: string) => boolean): Tokens {
-  const css = readFileSync(path.join(src, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const out: Tokens = {};
-  for (const [, sel, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!selector(sel.trim())) continue;
-    for (const [, name, value] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) out[name] = value.trim();
-  }
-  return out;
-}
-
-function palette(theme: string, mode: 'light' | 'dark'): Tokens {
-  if (theme === 'default') {
-    const dark = tokens('tokens.css', (s) => s === ':root');
-    return mode === 'dark'
-      ? dark
-      : { ...dark, ...tokens('themes/default.css', (s) => s.includes("[data-mode='light']")) };
-  }
-  // The page's tokens: the :root rules only. A theme may set tokens inside an element too (the sticky-notes and
-  // hand-drawn themes' board and cards, a `.class` in the selector); those are checked below.
-  return tokens(
-    `themes/${theme}.css`,
-    (s) => s.includes(`'${theme}'`) && !s.includes('.') && s.includes("[data-mode='light']") === (mode === 'light'),
-  );
-}
-
-/** The tokens a theme sets inside `element` (e.g. `.kanban-board`), over the page's, for one mode. */
-function scoped(theme: string, mode: 'light' | 'dark', element: string): Tokens {
-  const inside = (light: boolean) =>
-    tokens(
-      `themes/${theme}.css`,
-      (s) => s.includes(`'${theme}'`) && s.endsWith(element) && s.includes("[data-mode='light']") === light,
-    );
-  // A light rule adds to the dark one, as in the browser; a token may name another (var(--note-ink))
-  const page = mode === 'light' ? { ...palette(theme, 'dark'), ...palette(theme, 'light') } : palette(theme, 'dark');
-  const t: Tokens = { ...page, ...inside(false), ...(mode === 'light' ? inside(true) : {}) };
-  const resolve = (value: string): string => {
-    const ref = /^var\(--([\w-]+)\)$/.exec(value);
-    return ref ? resolve(t[ref[1]]) : value;
-  };
-  return Object.fromEntries(Object.entries(t).map(([name, value]) => [name, resolve(value)]));
-}
-
-const rgb = (hex: string) => {
-  const h = hex.replace('#', '');
-  if (/^[0-9a-f]{3}$/i.test(h)) return [...h].map((c) => parseInt(c + c, 16) / 255);
-  if (!/^[0-9a-f]{6}$/i.test(h)) throw new Error(`not a #rgb or #rrggbb color: ${hex}`);
-  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-};
-const luminance = (hex: string) => {
-  const [r, g, b] = rgb(hex).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-export const contrast = (a: string, b: string) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
-/** `color-mix(in srgb, fg pct%, transparent)` painted over `bg`. */
-const tint = (fg: string, bg: string, pct: number) => {
-  const [f, b] = [rgb(fg), rgb(bg)];
-  return (
-    '#' +
-    f
-      .map((c, i) =>
-        Math.round((c * pct + b[i] * (1 - pct)) * 255)
-          .toString(16)
-          .padStart(2, '0'),
-      )
-      .join('')
-  );
-};
+import { contrast, palette, rgb, scoped, tint } from './theme-tokens';
 
 const COLORED = ['accent', 'green', 'yellow', 'red', 'purple', 'pink', 'orange', 'cyan'];
 

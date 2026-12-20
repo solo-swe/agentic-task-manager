@@ -1,0 +1,63 @@
+[
+  {
+    "name": "init --meta-file gives a new project the review mode its user chose for new projects, with Review on (ATM-1119)",
+    "setup": {
+      "files": {
+        ".atm-home/customization.json": {
+          "features": [{ "feature": "reviews", "on": true }],
+          "new_project_review": "blocker"
+        },
+        "meta.json": { "project": "Demo" }
+      }
+    },
+    "env": { "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["db", "init", "--meta-file", "meta.json"],
+    "expect": {
+      "stdoutIncludes": ["Created tasks.json; meta: project, review\n"]
+    }
+  },
+  {
+    "name": "init --meta-file --dry-run says the chosen review mode would be set too, and writes nothing (ATM-1119)",
+    "setup": {
+      "files": {
+        ".atm-home/customization.json": {
+          "features": [{ "feature": "reviews", "on": true }],
+          "new_project_review": "blocker"
+        },
+        "meta.json": { "project": "Demo" }
+      }
+    },
+    "env": { "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["db", "init", "--meta-file", "meta.json", "--dry-run"],
+    "expect": {
+      "stdoutIncludes": ["[dry-run] would create tasks.json with the meta keys project, review\n"],
+      "files": { ".agentic-task-manager/tasks.json": false }
+    }
+  },
+  {
+    "name": "init --meta-file leaves an existing project's review mode as it is, whatever was chosen for new projects (ATM-1119)",
+    "setup": {
+      "files": {
+        ".atm-home/customization.json": {
+          "features": [{ "feature": "reviews", "on": true }],
+          "new_project_review": "blocker"
+        },
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "abcd1234", "project": "Old", "created": "2026-01-01" },
+          "tasks": []
+        },
+        "meta.json": { "project": "New" }
+      }
+    },
+    "args": ["db", "init", "--meta-file", "meta.json"],
+    "expect": {
+      "stdoutIncludes": ["Updated tasks.json meta: project\n"],
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "abcd1234", "project": "New", "created": "2026-01-01" },
+          "tasks": []
+        }
+      }
+    }
+  }
+]

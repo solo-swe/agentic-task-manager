@@ -51,8 +51,9 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: None,
             reviewers: Vec::new(),
+            baseline: Some(first.base),
             status: Status::Waiting,
-            first,
+            first: first.round,
         },
     )
     .unwrap();
@@ -130,8 +131,9 @@ fn a_submodule_only_moved_shows_as_the_submodule_at_its_commit() {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: None,
             reviewers: Vec::new(),
+            baseline: Some(first.base),
             status: Status::Waiting,
-            first,
+            first: first.round,
         },
     )
     .unwrap();

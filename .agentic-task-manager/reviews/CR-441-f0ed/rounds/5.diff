@@ -1,0 +1,27 @@
+diff --git a/docs/sidedb-0.1-spike.md b/docs/sidedb-0.1-spike.md
+index 7246ca8d..b215b50e 100644
+--- a/docs/sidedb-0.1-spike.md
++++ b/docs/sidedb-0.1-spike.md
+@@ -217,17 +217,17 @@ Filed in its inbox (round 2, on the user's word in CR-441):
+ 3. **SDB-IN-3, undo of one commit, keeping later changes** (*What it changes* 3), which A13 needs: `Store::undo(item,
+    commit)`, with `get_at` or before-and-after values in history as a nice-to-have.
+ 
+-**Drafted for the user, not filed** (round 3, CR-441 c19: shared with the user first):
+-4. **Derive a neighbor again only when it needs it.** A write derives each linked item again with all of its own
++Filed in round 3, on the user's word (CR-441 c23), as SDB-IN-4 to SDB-IN-7:
++4. **SDB-IN-4, derive a neighbor again only when it needs it.** A write derives each linked item again with all of its own
+    neighbors, even when its kind derives nothing (section 14: 132 ms a write under a sprint of 2,000). Skip a neighbor
+    whose kind has no derived field and no event, and load a neighbor's neighbors only for an expression that reads
+    them. With no hook's `derive` either, nothing need be loaded at all.
+-5. **Aggregates kept incrementally.** A count, or a sum, over the items linking to one (a sprint's tasks by status),
++5. **SDB-IN-5, aggregates kept incrementally.** A count, or a sum, over the items linking to one (a sprint's tasks by status),
+    kept by each change of a linking item, as the delta of its old and new contribution, rather than derived again over
+    every neighbor (sections 10 and 13). The delta is computed on the merged item, so two replicas changing it apart
+    can't count it twice, as counters kept by the application do (section 13).
+-6. **Events queried by their `what`, or grouped by it.** `EventQuery::what(...)`, or `event_counts` by `what`, so a
++6. **SDB-IN-6, events queried by their `what`, or grouped by it.** `EventQuery::what(...)`, or `event_counts` by `what`, so a
+    sprint's counts come from the index rather than reading every event (section 15: 4 ms a sprint, against 0.84 ms for
+    the project).
+-7. **Say in the docs that a `Counter` adds every replica's increments,** so counts an application keeps with them
++7. **SDB-IN-7, say in the docs that a `Counter` adds every replica's increments,** so counts an application keeps with them
+    from its own reading of an item drift when two replicas count the same change (section 13).

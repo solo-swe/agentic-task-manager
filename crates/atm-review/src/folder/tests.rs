@@ -4,8 +4,32 @@
 mod folders;
 mod places;
 
-use super::{folder_name, folder_number};
-use crate::model::ReviewId;
+use super::{ReviewKey, folder_name, folder_number, review_key};
+use crate::model::{ReviewId, ReviewRef};
+
+// ATM-1113: what a reference is looked up by, so only those folders are read
+#[test]
+fn a_reference_is_looked_up_by_its_number_an_id_by_its_end_anything_else_everywhere() {
+    let tag = |t: &str| Some(ReviewKey::IdTag(t.into()));
+    for (reference, key) in [
+        ("CR-7", Some(ReviewKey::Number(7))),
+        ("CR-8.2", Some(ReviewKey::Number(8))),
+        ("CR-0", Some(ReviewKey::Number(0))),
+        ("0193a8f2-0000-7000-8000-000000003fa1", tag("3fa1")),
+        ("0193A8F2-0000-7000-8000-000000003FA1", tag("3fa1")),
+        ("CR-8.", None),
+        ("CR-8.x", None),
+        ("CR-x", None),
+        ("CR-", None),
+        ("CR-99999999999", None),
+        ("CR-7-3fa1", None),
+        ("cr-7", None),
+        ("abc", None),
+        ("", None),
+    ] {
+        assert_eq!(review_key(&ReviewRef(reference.into())), key, "{reference}");
+    }
+}
 
 #[test]
 fn a_folder_is_a_reviews_only_when_named_cr_its_number_and_four_lowercase_hex_digits() {

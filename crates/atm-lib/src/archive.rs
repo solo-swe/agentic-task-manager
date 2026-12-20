@@ -36,8 +36,8 @@ pub struct ArchiveReport {
     pub duplicates_dropped: Vec<Option<TaskId>>,
     /// The finished tasks that stay, and why, in file order.
     pub kept: Vec<KeptTask>,
-    /// The files' sizes afterwards, in bytes: (`tasks.json`, the archive).
-    pub sizes: (u64, u64),
+    /// The task data's stored size afterwards.
+    pub sizes: atm_db::StoredSize,
 }
 
 /// A finished task that stays in `tasks.json` when the others are archived, and why (T-352): `--json` serves it as
@@ -199,7 +199,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,
             kept,
-            sizes: store.sizes(),
+            sizes: store.stored_size(),
         });
     }
     let (moved, duplicates_dropped, kept) = project.change(|work: &mut ChangeData| {
@@ -220,7 +220,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         moved,
         duplicates_dropped,
         kept,
-        sizes: project.store().sizes(),
+        sizes: project.store().stored_size(),
     })
 }
 

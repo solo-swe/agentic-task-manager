@@ -39,12 +39,14 @@ use commands::{
 };
 use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
-    poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
-    set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
+    poke_review, project_annotations, project_review, project_reviews, remove_review_draft,
+    reopen_review, reply_to_review_comment, set_review_baseline, set_review_tasks,
+    submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
-    move_workspace_project, prune_workspace, remove_workspace_project, set_up_workspace_project,
+    move_workspace_project, prune_workspace, remove_remote_project, remove_workspace_project,
+    set_up_workspace_project,
 };
 use commands::{customization, customize};
 use commands::{project_timeline, timeline};
@@ -103,6 +105,7 @@ macro_rules! app_commands {
             logo,
             project_reviews,
             project_review,
+            project_annotations,
             subscribe_workspace::<$runtime>,
             subscribe_project::<$runtime>,
             subscribe_working_copy::<$runtime>,
@@ -112,11 +115,13 @@ macro_rules! app_commands {
             create_review,
             close_review,
             set_review_tasks,
+            set_review_baseline,
             submit_review_decision,
             add_review_comment,
             update_review_comment,
             reply_to_review_comment,
             poke_review,
+            reopen_review,
             list_review_drafts,
             add_review_draft,
             update_review_draft,
@@ -150,6 +155,7 @@ macro_rules! app_commands {
             set_up_workspace_project::<$runtime>,
             move_workspace_project::<$runtime>,
             move_remote_project::<$runtime>,
+            remove_remote_project::<$runtime>,
             remove_workspace_project::<$runtime>,
             prune_workspace::<$runtime>,
             choose_folder::<$runtime>,

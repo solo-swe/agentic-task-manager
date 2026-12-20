@@ -190,4 +190,50 @@
     color: var(--text);
     font-weight: 600;
   }
+  /* The `⋯` menu (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers. Its right-click menu is the
+     app's own (ATM-884). ATM-1144: from app.css */
+  .sidebar-workspace-menu {
+    gap: var(--space-1);
+    min-width: 200px;
+    padding: var(--space-2);
+    position: static;
+    z-index: 200;
+  }
+  /* A workspace in it */
+  .workspace-option {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .workspace-option:hover,
+  .workspace-option[data-highlighted] {
+    background: var(--surface2);
+  }
+  /* Its workspaces are none the current one's: their marks dimmed, as the row's others (ATM-885); at full strength
+     when highlighted */
+  .workspace-option :global(.workspace-mark) {
+    opacity: 0.55;
+  }
+  .workspace-option[data-highlighted] :global(.workspace-mark) {
+    opacity: 1;
+  }
+  /* Its mark first, then its name, taking the room before the count (ATM-846) */
+  .workspace-option-name {
+    flex: 1;
+    text-align: left;
+  }
+  .workspace-option-count {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
 </style>

@@ -231,13 +231,19 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             &project.config().unknown_keys(),
         ));
         // The README telling agents to use atm's skills (ATM-972)
-        warnings.extend(atm_db::jsongit::readme::readme_warning(
+        warnings.extend(atm_db::readme::readme_warning(
             &root.join(atm_common::TASK_DIR),
         ));
     }
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));
+    // The rewrite hook review comments follow amends and rebases by (ADR-018 §4.6), in git
+    if let Some(maintenance) = project.store_maintenance()
+        && let Ok(Some(hook)) = maintenance.rewrite_hook()
+    {
+        warnings.extend(atm_db::rewrite_hook_warning(&hook));
+    }
     match project.store().inbox(false) {
         Ok(inbox) => {
             required::check_inbox(&inbox, &mut found);

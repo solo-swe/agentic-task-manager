@@ -150,7 +150,9 @@ fn header() -> ReviewHeader {
         status: Status::ChangesRequested,
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(Actor::from("claude:0f56a916")),
+        worker: None,
         reviewers: vec![Actor::from("Hakan Serce")],
+        baseline: None,
         created: at("2026-11-17T03:20:00Z"),
         updated: at("2026-11-17T04:02:00Z"),
     }
@@ -224,6 +226,76 @@ fn review_md_is_the_header_in_toml_then_the_summary_and_reads_back() {
     let text = review_md::write(&unknown, "").unwrap();
     assert!(!text.contains("author"), "{text}");
     assert_eq!(review_md::read(&text).unwrap().0.author, None);
+    assert!(!text.contains("baseline"), "none: left out\n{text}");
+}
+
+/// ATM-1155, ATM-1156: a taken review keeps its worker after its author, whom it was taken from and when, read back;
+/// none left out, so an older atm reads the file as before
+#[test]
+fn a_reviews_worker_is_written_after_its_author_and_read_back_and_none_is_left_out() {
+    let base = header();
+    let take = base.taken_by(
+        &Actor::from("claude:310896f7"),
+        Instant::parse("2026-12-20T09:00:00Z").unwrap(),
+    );
+    let taken = ReviewHeader {
+        worker: Some(take),
+        ..base
+    };
+    let text = review_md::write(&taken, "").unwrap();
+    assert!(
+        text.contains(
+            "author = \"claude:0f56a916\"\nworker = \"claude:310896f7\"\ntaken_from = \
+             \"claude:0f56a916\"\ntaken_at = 2026-12-20T09:00:00Z\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(review_md::read(&text).unwrap().0, taken);
+    assert!(!review_md::write(&header(), "").unwrap().contains("worker"));
+    // ATM-1155's take, untimed and from no one named: made when the review last changed
+    let untimed = text
+        .replace("taken_from = \"claude:0f56a916\"\n", "")
+        .replace("taken_at = 2026-12-20T09:00:00Z\n", "");
+    let read = review_md::read(&untimed).unwrap().0;
+    let take = read.worker.expect("its worker");
+    assert_eq!((take.from, take.at), (None, read.updated));
+}
+
+/// ADR-018 §7: a review of commit rounds keeps its baseline, written after its reviewers and read back
+#[test]
+fn a_reviews_baseline_is_written_in_its_header_and_read_back() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let based = ReviewHeader {
+        baseline: Some(atm_common::ObjectId::parse(sha).unwrap()),
+        ..header()
+    };
+    let text = review_md::write(&based, "").unwrap();
+    assert!(
+        text.contains(&format!(
+            "reviewers = [\"Hakan Serce\"]\nbaseline = \"{sha}\"\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(review_md::read(&text).unwrap().0, based);
+}
+
+/// ATM-659: the baseline reaches git, and review.md is anyone's to write: a full object ID only
+#[test]
+fn a_baseline_that_isnt_a_full_object_id_cant_be_read() {
+    for baseline in ["main", "-p", "abc1234", "--output=x"] {
+        let text = format!(
+            "+++\nid = \"u\"\nnumber = 1\ntitle = \"T\"\nstatus = \"open\"\nbaseline = \"{baseline}\"\n\
+             created = 2026-11-17T03:20:00Z\nupdated = 2026-11-17T03:20:00Z\n+++\n"
+        );
+        let read = review_md::read(&text);
+        assert!(
+            read.as_ref()
+                .is_err_and(|e| e.to_string().contains(&format!(
+                    "its baseline {baseline:?} isn't a commit's full ID"
+                ))),
+            "{baseline}: {read:?}"
+        );
+    }
 }
 
 #[test]
@@ -360,11 +432,12 @@ fn a_heading_names_a_line_a_range_a_whole_file_or_the_review_on_either_side() {
         let chain = Chain {
             id: ChainId("t1".into()),
             anchor: Anchor {
-                round: 2,
+                round: Some(2),
                 path: path.map(String::from),
                 side,
                 lines,
                 quote: None,
+                origin: None,
             },
             comments: Vec::new(),
         };
@@ -421,6 +494,51 @@ fn a_quote_keeps_its_blank_lines_and_ends_at_the_first_comment() {
     assert_eq!(file.unread.len(), 1);
     assert_eq!(file.unread[0].line, 8);
     assert_eq!(comments_md::write(&file), text);
+}
+
+/// ATM-1130: a chain's blame origin is the line under its heading, read back whole; one atm can't read, or one after
+/// the quote, is kept as the line it is and the chain has none, as an older file's chains have none
+#[test]
+fn a_chains_blame_origin_is_written_under_its_heading_and_read_back() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let text = format!(
+        "\
+## b.rs:3-4 · round 2 · t1
+<!-- origin {sha} src/old name.rs:12 -->
+> three
+> four
+
+- [ ] **Hakan Serce** · 2026-11-17T03:31:00Z · c1
+  Why?
+"
+    );
+    let file = comments_md::read(&text);
+    let origin = file.chains[0].anchor.origin.as_ref().unwrap();
+    assert_eq!(origin.commit.to_string(), sha);
+    assert_eq!(origin.path.as_str(), "src/old name.rs");
+    assert_eq!(origin.line.get(), 12);
+    assert_eq!(file.chains[0].anchor.quote.as_deref(), Some("three\nfour"));
+    assert_eq!(file.unread, Vec::new());
+    assert_eq!(comments_md::write(&file), text);
+
+    for odd in [
+        "<!-- origin nothex src/a.rs:12 -->",
+        &format!("<!-- origin {sha} src/a.rs:0 -->"),
+        &format!("<!-- origin {sha} src/a.rs -->"),
+        &format!("<!-- origin {sha} -->"),
+        &format!("<!-- origin {sha} src/a.rs:12"),
+    ] {
+        let text = format!("## b.rs:3 · round 2 · t1\n{odd}\n");
+        let file = comments_md::read(&text);
+        assert_eq!(file.chains[0].anchor.origin, None, "{odd}");
+        assert_eq!(file.unread.len(), 1, "{odd}");
+        assert_eq!(comments_md::write(&file), text, "{odd}");
+    }
+    // After the quote: not the chain's origin
+    let late = format!("## b.rs:3 · round 2 · t1\n> three\n<!-- origin {sha} b.rs:3 -->\n");
+    let file = comments_md::read(&late);
+    assert_eq!(file.chains[0].anchor.origin, None);
+    assert_eq!(file.unread.len(), 1);
 }
 
 #[test]

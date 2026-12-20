@@ -101,7 +101,7 @@ fn bodies(events: &[ReviewEvent]) -> Vec<&str> {
         .iter()
         .filter_map(|e| match e {
             ReviewEvent::Comment(c) => Some(c.body.as_str()),
-            ReviewEvent::Decision(_) => None,
+            ReviewEvent::Decision(_) | ReviewEvent::Takeover(_) => None,
         })
         .collect()
 }
@@ -203,19 +203,19 @@ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_t
         (now.running, now.open.clone()),
         (false, vec![ReviewRef("CR-1".to_string())])
     );
-    let first = reminder(&p, &the_agent()).unwrap();
+    let first = reminder(&p, &the_agent());
     assert!(
-        first.starts_with("you aren't watching your reviews (1 open: CR-1)"),
-        "{first}"
+        first.len() == 1 && first[0].starts_with("you aren't watching your reviews (1 open: CR-1)"),
+        "{first:?}"
     );
     assert_eq!(
         reminder(&p, &the_agent()),
-        None,
+        Vec::<String>::new(),
         "not again within ten minutes"
     );
     assert_eq!(
         reminder(&as_actor(p, HAKAN), &Actor::from(HAKAN)),
-        None,
+        Vec::<String>::new(),
         "a person isn't reminded"
     );
 }
@@ -372,9 +372,7 @@ fn a_watch_tells_a_comment_made_while_it_waits() {
 fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
     let state = TestDir::new();
     let (mut p, clock) = reviewed_on_clock(&state);
-    let mut live = new_review(&["T-1"], Status::Live, Some(AGENT));
-    live.title = "Live".into();
-    create(&mut p, live).unwrap();
+    crate::reviews::create_live(&mut p, crate::reviews::test_support::new_live(AGENT)).unwrap();
     comments_meanwhile(&p, &clock, HAKAN, "Why?");
     let once = WatchOptions {
         once: true,

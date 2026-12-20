@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChainBox from '../../src/lib/reviews/ChainBox.svelte';
+import { ThreadFolds } from '../../src/lib/reviews/thread-folds.svelte';
 import type { Chain, ReviewComment } from '../../src/lib/reviews/types';
 import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
 
@@ -276,6 +277,18 @@ describe('ChainBox: drafts (ATM-612)', () => {
     await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
+  it('a draft atm refused when last sent (ATM-1127) says why under its text, until it is being edited', async () => {
+    drafting(1);
+    const refused = comment('d1', { resolved: null, draft: true, body: 'On it.', refusal: 'CR-1 has no comment c9' });
+    const { container } = show(chain([refused]));
+    expect(container.querySelector('.chain-draft-refused')).toHaveTextContent('Not sent: CR-1 has no comment c9');
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
+    expect(container.querySelector('.chain-draft-refused')).toBeNull();
+    // A draft never refused, and a sent comment, say nothing of it
+    const fine = show(chain([comment('d2', { resolved: null, draft: true })]));
+    expect(fine.container.querySelector('.chain-draft-refused')).toBeNull();
+  });
+
   it('a draft reply under a comment is marked; the comment keeps its Reply', () => {
     drafting(1);
     show(chain([comment('c1', { replies: [comment('d2', { resolved: null, draft: true })] })]));
@@ -314,6 +327,63 @@ describe('ChainBox: selecting it', () => {
   it('selected, it says so', () => {
     const { container } = show(chain([comment('c1')]), { selected: true });
     expect(container.querySelector('.chain')).toHaveClass('selected');
+  });
+});
+
+describe('ChainBox: in the threads sidebar, collapsed and expanded by its header (ATM-1137, ATM-984)', () => {
+  const header = (container: HTMLElement) => container.querySelector('.chain-gist') as HTMLElement;
+  const bodies = (container: HTMLElement) => container.querySelectorAll('.chain-body').length;
+  const thread = () =>
+    chain([comment('c1', { body: '**Rename** it\n\nplease', replies: [comment('c2', { author: 'Me' })] })]);
+
+  it('its header says who began it and when; collapsed, its first line, its replies and whether it waits on you', async () => {
+    const folds = new ThreadFolds();
+    const { container } = show(chain([comment('c1', { body: '**Rename** it' })]), { folds, you: 'Me' });
+    expect(header(container).getAttribute('aria-expanded')).toBe('true');
+    expect(header(container).textContent?.replace(/\s+/g, ' ').trim()).toBe('Ana Nov 17, 10:00 AM Waits on you');
+    await fireEvent.click(header(container));
+    expect(header(container).getAttribute('aria-expanded')).toBe('false');
+    expect(header(container).textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Ana Nov 17, 10:00 AM Rename it Waits on you',
+    );
+    expect(bodies(container)).toBe(0);
+  });
+
+  it('a click on its header, or Enter or Space on it, toggles it; links, buttons and the reply box never do', async () => {
+    const folds = new ThreadFolds();
+    const { container } = show(thread(), { folds, you: 'Me', onwhere: vi.fn() });
+    expect(within(header(container)).queryByText(/repl/)).toBeNull();
+    await fireEvent.keyDown(header(container), { key: 'Enter' });
+    expect(header(container).getAttribute('aria-expanded')).toBe('false');
+    expect(header(container).textContent).toContain('1 reply');
+    await fireEvent.keyDown(header(container), { key: ' ' });
+    expect(header(container).getAttribute('aria-expanded')).toBe('true');
+    await fireEvent.keyDown(header(container), { key: 'a' });
+    expect(header(container).getAttribute('aria-expanded')).toBe('true');
+    await fireEvent.click(screen.getByRole('button', { name: 'Lines 3–5' }));
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0]);
+    await fireEvent.click(screen.getByRole('textbox'));
+    await fireEvent.click(screen.getAllByRole('button', { name: /Resolve/ })[0]);
+    expect(header(container).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a resolved one starts collapsed, Reopen at hand; its folds are the review’s, kept when it is made again', async () => {
+    const folds = new ThreadFolds();
+    const resolved = chain([comment('c1', { resolved: true })]);
+    const { container, onresolve, unmount } = show(resolved, { folds });
+    expect(header(container).getAttribute('aria-expanded')).toBe('false');
+    expect(header(container).textContent).not.toContain('Waits on you');
+    await fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    expect(onresolve).toHaveBeenCalledWith('c1', false);
+    await fireEvent.click(header(container));
+    unmount();
+    const again = show(resolved, { folds });
+    expect(header(again.container).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('under its lines, without folds, it has no such header', () => {
+    const { container } = show(thread());
+    expect(header(container)).toBeNull();
   });
 });
 

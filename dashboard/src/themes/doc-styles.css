@@ -48,7 +48,7 @@
   --doc-page-ink: #1f2328;
 }
 :is(.doc-viewer, .doc-sheet)[data-doc-style='github'] .doc-page {
-  max-width: var(--doc-page-width);
+  --doc-paper-width: var(--doc-page-width);
   --text: #e6edf3;
   --text-muted: #9198a1;
   --border: #3d444d;
@@ -176,7 +176,7 @@
 }
 /* GitHub's width, as every style's page (ATM-706: its own narrower measure read as too small a page) */
 :is(.doc-viewer, .doc-sheet)[data-doc-style='docs'] .doc-page[data-kind='markdown'] {
-  max-width: var(--doc-page-width);
+  --doc-paper-width: var(--doc-page-width);
 }
 :is(.doc-viewer, .doc-sheet)[data-doc-style='docs'] .doc-page[data-kind='markdown'] .compmd {
   font-family: Charter, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
@@ -270,7 +270,7 @@
   --accent: #c8102e;
 }
 :is(.doc-viewer, .doc-sheet)[data-doc-style='magazine'] .doc-page[data-kind='markdown'] {
-  max-width: var(--doc-page-width);
+  --doc-paper-width: var(--doc-page-width);
 }
 :is(.doc-viewer, .doc-sheet)[data-doc-style='magazine'] .doc-page[data-kind='markdown'] .compmd {
   font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;

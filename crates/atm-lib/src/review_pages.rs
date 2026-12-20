@@ -23,12 +23,15 @@ fn me(project: &Project) -> Actor {
 }
 
 mod list;
+mod ownership;
 mod page;
 mod patches;
 mod view;
 mod waiting;
 
 pub use list::*;
+pub(crate) use ownership::commit_owners;
+pub use ownership::{ReviewLines, review_lines};
 pub use page::*;
 pub use patches::*;
 #[cfg(test)]

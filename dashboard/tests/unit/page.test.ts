@@ -5,30 +5,54 @@ import {
   chainsOf,
   driftedOf,
   elsewhereOf,
+  fileTotals,
+  filesRoundTrees,
   fileTree,
   filesIn,
   filterChains,
   groupReviews,
+  hasOthers,
   hashOf,
+  inReview,
   isOpen,
   isResolved,
   lineCounts,
   mergeProjectReviews,
+  noteFirstLine,
   openedTo,
   optimistic,
+  otherLines,
   reviewChains,
+  reviewChangeOf,
   reviewTitle,
+  roundNote,
+  scopedFiles,
   shownRows,
+  threadGist,
   treeFolders,
   treeOrder,
+  threadsWidth,
+  THREADS_WIDTH,
   treeWidth,
+  turnOf,
   viewedKey,
   waitedFor,
+  withChange,
   withResolved,
   type ChainFilter,
+  type ReviewChange,
 } from '../../src/lib/reviews/page';
 import type { ChangeResult } from '../../src/lib/api/review-changes';
-import type { PlacedChain, ReviewEntry, ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
+import type {
+  Chain,
+  PlacedChain,
+  ReviewEntry,
+  ReviewHeader,
+  ReviewPageData,
+  ReviewStatus,
+  Round,
+  ViewFile,
+} from '../../src/lib/reviews/types';
 
 // ATM-610: the unfiltered reviews list in groups, what waits for you first
 describe('the reviews list in groups', () => {
@@ -181,6 +205,130 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
     ...more,
   }) as PlacedChain;
 
+// ATM-1129: the files and lines the review's tasks wrote, as atm says, against the range's others
+describe('the review’s own files and lines', () => {
+  const ours = { in_review: true, added: [2, 4], deleted: [2] };
+  const theirs = { in_review: false, added: [], deleted: [] };
+  const files = [
+    file('a.rs', '', { review_lines: ours }),
+    file('b.rs', '', { review_lines: theirs }),
+    file('c.bin', '', { binary: true }),
+  ];
+
+  it('a file is the review’s when atm says so, or doesn’t say', () => {
+    expect(files.map(inReview)).toEqual([true, false, true]);
+  });
+
+  it('This review shows its files, Everything in the range all of them, in their order', () => {
+    expect(scopedFiles(files, 'review').map((f) => f.path)).toEqual(['a.rs', 'c.bin']);
+    expect(scopedFiles(files, 'range').map((f) => f.path)).toEqual(['a.rs', 'b.rs', 'c.bin']);
+  });
+
+  it('the scope tells files apart only when the range holds another task’s file', () => {
+    expect(hasOthers(files)).toBe(true);
+    expect(hasOthers([files[0], files[2]])).toBe(false);
+    expect(hasOthers([])).toBe(false);
+  });
+
+  it('another task’s lines are the changed ones not the review’s, by their number on their side', () => {
+    const line = (kind: string, old: number | null, nu: number | null) => ({ kind, old, new: nu });
+    const lines = [
+      line('context', 1, 1),
+      line('removed', 2, null), // the review's deletion
+      line('added', null, 2), // the review's line
+      line('added', null, 3), // another task's
+      line('changed', 3, 4), // the review's by its new number
+      line('changed', 4, 5), // neither: another task's
+      line('removed', 5, null), // another task's deletion
+      line('pad', null, null),
+    ];
+    expect([...otherLines(lines, ours)]).toEqual([3, 5, 6]);
+    // Not known: none told apart
+    expect(otherLines(lines, undefined).size).toBe(0);
+  });
+});
+
+// ATM-1105: a files round's tree holds only its files, so its side reads a document's others from the working copy
+describe('the sides that are a files round’s tree', () => {
+  const files = (number: number, ...paths: string[]): Round => ({
+    number,
+    kind: { kind: 'files' },
+    files: paths.map((path) => ({ path, binary: false })),
+    by: 'Ana',
+    at: '2026-12-18T10:00:00Z',
+  });
+  const range = (number: number): Round => ({
+    ...files(number, 'src/a.ts'),
+    kind: { kind: 'range', base: 'b0', head: `h${number}` },
+  });
+  const trees = (rounds: Round[], round: number, against: number | null, viewFiles: ViewFile[]) =>
+    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles } }));
+
+  it('round N a files round: its side, with its files', () => {
+    expect(trees([files(1, 'r.md', 'p.comp.md')], 1, null, [file('r.md', '', { before: null, after: 't1' })])).toEqual({
+      t1: ['r.md', 'p.comp.md'],
+    });
+  });
+
+  it('since a files round M: its side too, each with its own files; a range round’s side never', () => {
+    const view = [file('r.md', '', { before: 't1', after: 't2' })];
+    expect(trees([files(1, 'r.md'), files(2, 'r.md', 'x.md')], 2, 1, view)).toEqual({
+      t1: ['r.md'],
+      t2: ['r.md', 'x.md'],
+    });
+    expect(trees([files(1, 'r.md'), range(2)], 2, 1, view)).toEqual({ t1: ['r.md'] });
+    expect(trees([range(1), files(2, 'r.md')], 2, 1, view)).toEqual({ t2: ['r.md'] });
+    expect(trees([range(1), range(2)], 2, 1, view)).toEqual({});
+  });
+
+  it('from the base, or a side a file doesn’t have, or a round not among the rounds (a live review now): none', () => {
+    expect(
+      trees([files(1, 'r.md'), files(2, 'r.md')], 2, null, [file('r.md', '', { before: 'empty', after: 't2' })]),
+    ).toEqual({
+      t2: ['r.md'],
+    });
+    expect(trees([files(1, 'r.md')], 1, null, [file('r.md', '', { before: null, after: null })])).toEqual({});
+    expect(trees([files(1, 'r.md')], 2, null, [file('r.md')])).toEqual({});
+  });
+});
+
+// ATM-1115: each round's own note, under the description and beside the round shown
+describe('the rounds’ notes', () => {
+  const round = (number: number, note?: string | null): Round => ({
+    number,
+    kind: { kind: 'range', base: 'b0', head: `h${number}` },
+    files: [],
+    by: 'claude:1',
+    at: `2026-12-1${number}T10:00:00Z`,
+    note,
+  });
+
+  it('a round’s note, without its trailing blank lines; none for a round without one, an empty one, or no such round', () => {
+    const rounds = [round(1, 'Why.\n\n'), round(2), round(3, null), round(4, ' \n\n')];
+    expect(roundNote({ rounds }, 1)).toEqual({ round: 1, note: 'Why.', by: 'claude:1', at: '2026-12-11T10:00:00Z' });
+    for (const n of [2, 3, 4, 9]) expect(roundNote({ rounds }, n)).toBeNull();
+  });
+
+  it('a folded note shows its first line that says something, without its Markdown marks', () => {
+    for (const [note, first] of [
+      ['Fixed c1.\nAnd more.', 'Fixed c1.'],
+      ['\n\n## What changed\n\nText', 'What changed'],
+      ['- the parser\n- the lexer', 'the parser'],
+      ['> quoted', 'quoted'],
+      ['* starred', 'starred'],
+      ['---\n\nAfter a rule', 'After a rule'],
+      ['See [the plan](docs/plan.md) and ![a shot](s.png).', 'See the plan and a shot.'],
+      ['**Bold**, *italic*, __strong__, _em_ and `code`', 'Bold, italic, strong, em and code'],
+      ['snake_case_name and 2 * 3 * 4', 'snake_case_name and 2 * 3 * 4'],
+      ['1. First step', 'First step'],
+      ['***\nAfter stars', 'After stars'],
+      ['  \n', ''],
+    ]) {
+      expect(noteFirstLine(note), note).toBe(first);
+    }
+  });
+});
+
 describe('the file tree', () => {
   it('is empty with no files, and a file at the root has no folder', () => {
     expect(fileTree([])).toEqual([]);
@@ -328,6 +476,22 @@ describe('a file’s line counts', () => {
   });
 });
 
+describe('a round’s line counts together', () => {
+  const patch = (added: number, removed: number) =>
+    `@@ -1 +1 @@\n${'-gone\n'.repeat(removed)}${'+new\n'.repeat(added)}`;
+  it.each([
+    { name: 'no files', files: [], totals: { added: 0, removed: 0 } },
+    { name: 'one file', files: [{ patch: patch(2, 1) }], totals: { added: 2, removed: 1 } },
+    {
+      name: 'several, a binary one among them',
+      files: [{ patch: patch(2, 1) }, { patch: 'Binary files a/i.png and b/i.png differ\n' }, { patch: patch(0, 3) }],
+      totals: { added: 2, removed: 4 },
+    },
+  ])('sums $name', ({ files, totals }) => {
+    expect(fileTotals(files)).toEqual(totals);
+  });
+});
+
 describe('a file’s chains', () => {
   const chains = [
     chain('t1', 'a.md', [3, 4]),
@@ -351,6 +515,22 @@ describe('a file’s chains', () => {
   it('follow a file that moved: its chains under its old path are its own', () => {
     const moved = file('new.md', '', { old_path: 'old.md', status: 'renamed' });
     expect(chainsOf(chains, moved).map((c) => [c.id, c.anchor.path])).toEqual([['t6', 'new.md']]);
+  });
+
+  // ATM-1130: atm's `path`, the file a rename in an earlier round moved a chain's line to
+  it('follow a line a rename moved in an earlier round: on the file atm found it in, not its anchor’s', () => {
+    const followed = [chain('m1', 'old.md', [5, 5], { path: 'new.md' })];
+    expect(chainsOf(followed, file('new.md')).map((c) => [c.id, c.anchor.path, c.anchor.lines])).toEqual([
+      ['m1', 'new.md', [5, 5]],
+    ]);
+    expect(chainsOf(followed, file('old.md'))).toEqual([]);
+  });
+
+  // ATM-1130: outdated (atm names the commit) or lost, a drifted chain has no place in the round shown
+  it('a drifted one with no place isn’t a whole file’s: only listed as drifted', () => {
+    const outdated = [chain('o1', 'a.md', null, { drifted: { round: 1, lines: [2, 2] }, outdated_by: 'abc' })];
+    expect(chainsOf(outdated, file('a.md'))).toEqual([]);
+    expect(driftedOf(outdated, file('a.md')).map((c) => c.id)).toEqual(['o1']);
   });
 
   it('none for a file no chain is on', () => {
@@ -402,6 +582,67 @@ describe('a viewed tick’s key', () => {
       expect(hashOf(text)).toBe(hashOf(text));
     }
     expect(hashOf('a')).not.toBe(hashOf('b'));
+  });
+});
+
+// ATM-1137: a thread collapsed in the sidebar still says who began it, what it says, how many replied, and whether it
+// waits on you
+describe('a thread’s gist', () => {
+  type Said = { id: string; author: string; at: string; resolved?: boolean | null; draft?: boolean; replies?: Said[] };
+  const said = (c: Said): Chain['comments'][number] => ({
+    id: c.id,
+    author: c.author,
+    at: c.at,
+    body: `**${c.id}** said\n\nmore`,
+    resolved: c.resolved ?? null,
+    draft: c.draft,
+    replies: (c.replies ?? []).map(said),
+  });
+  const thread = (...comments: Said[]) => chain('t', 'a.rs', null, { comments: comments.map(said) });
+  const at = (minute: number) => `2026-12-20T10:${String(minute).padStart(2, '0')}:00Z`;
+
+  it('who began it, when, its first line without Markdown, and its replies, replies to replies too', () => {
+    const t = thread(
+      { id: 'c1', author: 'ana', at: at(1), resolved: false, replies: [{ id: 'c2', author: 'me', at: at(2) }] },
+      { id: 'c3', author: 'bo', at: at(3), replies: [{ id: 'c4', author: 'ana', at: at(4) }] },
+    );
+    expect(threadGist(t, 'me')).toEqual({
+      author: 'ana',
+      at: at(1),
+      firstLine: 'c1 said',
+      replies: 3,
+      waitsOnYou: true,
+    });
+    expect(threadGist(thread(), 'me')).toBeNull();
+  });
+
+  it('waits on you while open with someone else’s comment the latest, never your draft’s', () => {
+    for (const [name, comments, waits] of [
+      ['open, theirs last', [{ id: 'c1', author: 'ana', at: at(1), resolved: false }], true],
+      [
+        'open, yours last',
+        [{ id: 'c1', author: 'ana', at: at(1), resolved: false, replies: [{ id: 'c2', author: 'me', at: at(2) }] }],
+        false,
+      ],
+      ['open, yours alone', [{ id: 'c1', author: 'me', at: at(1), resolved: false }], false],
+      [
+        'open, your draft last',
+        [
+          {
+            id: 'c1',
+            author: 'ana',
+            at: at(1),
+            resolved: false,
+            replies: [{ id: 'd1', author: 'me', at: at(2), draft: true }],
+          },
+        ],
+        true,
+      ],
+      ['resolved', [{ id: 'c1', author: 'ana', at: at(1), resolved: true }], false],
+      ['a poke', [{ id: 'c1', author: 'ana', at: at(1), resolved: null }], false],
+    ] as [string, Said[], boolean][]) {
+      expect(threadGist(thread(...comments), 'me')?.waitsOnYou, name).toBe(waits);
+    }
   });
 });
 
@@ -521,6 +762,84 @@ describe('a resolve shown at once', () => {
   });
 });
 
+// ATM-982: a reply, a resolve or an edit shown from atm's answer, without reading the review again
+describe('a change applied from atm’s answer', () => {
+  const comment = (id: string, body: string, resolved: boolean | null = false) => ({
+    id,
+    author: 'a',
+    at: '',
+    body,
+    resolved,
+    replies: [],
+  });
+  const header = (updated: string) => ({ id: 'r1', reference: 'CR-1', updated }) as ReviewHeader;
+  const can = (ok: boolean) => ({ approve: { ok } }) as ReviewPageData['can'];
+  const shown = {
+    review: header('then'),
+    needs_you: true,
+    can: can(false),
+    view: { round: 2, against: null, files: [] },
+    chains: [
+      chain('t1', 'a.rs', [3, 4], { comments: [comment('c1', 'Why?')] }),
+      chain('t2', null, null, { comments: [comment('c2', 'Fine.')] }),
+    ],
+  } as unknown as ReviewPageData;
+  const change = (chained: Chain | null): ReviewChange => ({
+    review: header('now'),
+    chain: chained,
+    needs_you: false,
+    can: can(true),
+  });
+  const replied: Chain = {
+    id: 't1',
+    anchor: chain('t1', 'a.rs', null).anchor,
+    comments: [{ ...comment('c1', 'Why?', true), replies: [comment('c3', 'Because.', null)] }],
+  };
+
+  it('the chain’s comments replace its own, its place in the view kept, and the header and permissions are atm’s', () => {
+    const next = withChange(shown, change(replied));
+    expect(next?.chains[0]).toEqual({ ...shown.chains[0], comments: replied.comments });
+    expect(next?.chains[0].placed).toEqual([3, 4]);
+    expect(next?.chains[1]).toBe(shown.chains[1]);
+    expect([next?.review.updated, next?.needs_you, next?.can.approve.ok]).toEqual(['now', false, true]);
+    expect(next?.view).toBe(shown.view);
+    expect(shown.chains[0].comments).toEqual([comment('c1', 'Why?')]);
+  });
+
+  it('a new chain on the round shown is placed as atm places it: at its lines, or nowhere for the review’s', () => {
+    const onLines = {
+      ...replied,
+      id: 't9',
+      anchor: { ...replied.anchor, round: 2, lines: [7, 8] as [number, number] },
+    };
+    const next = withChange(shown, change(onLines));
+    expect(next?.chains.map((c) => c.id)).toEqual(['t1', 't2', 't9']);
+    expect(next?.chains[2]).toMatchObject({ placed: [7, 8], drifted: null, in_view: true });
+    const whole = { ...onLines, anchor: { ...onLines.anchor, path: null, lines: null } };
+    expect(withChange(shown, change(whole))?.chains[2]).toMatchObject({ placed: null, drifted: null, in_view: true });
+  });
+
+  it('a new chain on another round, or on a live review’s working copy, is null: the page is read for its place', () => {
+    const elsewhere = { ...replied, id: 't9', anchor: { ...replied.anchor, round: 1 } };
+    expect(withChange(shown, change(elsewhere))).toBeNull();
+    const onNow = { ...shown, view: { ...shown.view, now: true } };
+    expect(withChange(onNow, change({ ...elsewhere, anchor: { ...elsewhere.anchor, round: 2 } }))).toBeNull();
+  });
+
+  it('a change to the whole review keeps the chains, its header and permissions applied', () => {
+    const next = withChange(shown, change(null));
+    expect(next?.chains).toBe(shown.chains);
+    expect(next?.can.approve.ok).toBe(true);
+  });
+
+  it('the change is read from an answer that has one, never from one without (an older atm) or malformed', () => {
+    const made = change(replied);
+    expect(reviewChangeOf({ review: 'CR-1', comment: 'c3', change: made })).toBe(made);
+    for (const body of [{ review: 'CR-1' }, { change: null }, { change: 'x' }, { change: { review: header('x') } }])
+      expect(reviewChangeOf(body)).toBeNull();
+  });
+});
+
 describe('a review’s page title', () => {
   it('the project’s short name, the reference and the title; each left out when there is none', () => {
     expect(reviewTitle('ATM', 'CR-7', 'Trim the names')).toBe('ATM CR-7: Trim the names');
@@ -546,5 +865,57 @@ describe('the file tree’s width', () => {
   it('a page too narrow for half still leaves the tree its least', () => {
     expect(treeWidth(250, 200)).toBe(TREE_WIDTH.least);
     expect(treeWidth(250, 0)).toBe(TREE_WIDTH.least);
+  });
+});
+
+// CR-487 c6: the threads sidebar is resized as the tree is
+describe('the threads’ width', () => {
+  it('kept between its least and half the page, whole pixels; anything not a number is the default', () => {
+    expect(threadsWidth(400, 1200)).toBe(400);
+    expect(threadsWidth(400.4, 1200)).toBe(400);
+    expect(threadsWidth(100, 1200)).toBe(THREADS_WIDTH.least);
+    expect(threadsWidth(900, 1200)).toBe(600);
+    expect(threadsWidth(Number.NaN, 1200)).toBe(THREADS_WIDTH.default);
+    expect(threadsWidth(400, 300)).toBe(THREADS_WIDTH.least);
+  });
+});
+
+// ATM-1136, docs/review-page-design.md §1: whose turn it is, in words
+describe('whose turn it is', () => {
+  const turn = (status: ReviewStatus, more: Partial<ReviewHeader> = {}, needsYou = false) =>
+    turnOf({
+      review: {
+        id: 'r1',
+        reference: 'CR-7',
+        number: 7,
+        title: 'T',
+        status,
+        tasks: [],
+        author: 'claude:a',
+        reviewers: ['Ana', 'Bo'],
+        created: '2026-11-17T10:00:00Z',
+        updated: '2026-11-17T10:00:00Z',
+        ...more,
+      },
+      needs_you: needsYou,
+    });
+
+  it('the reader’s, when atm says it needs them', () => {
+    expect(turn('waiting', {}, true)).toBe('Waiting on you');
+    expect(turn('changes_requested', {}, true)).toBe('Waiting on you');
+  });
+
+  it('its reviewers while it waits; anyone’s when none is named', () => {
+    expect(turn('waiting')).toBe('Waiting on Ana, Bo');
+    expect(turn('waiting', { reviewers: [] })).toBe('Waiting on a reviewer');
+  });
+
+  it('its author once changes were asked for; with none yet, so said', () => {
+    expect(turn('changes_requested')).toBe('Waiting on claude:a');
+    expect(turn('changes_requested', { author: null })).toBe('Waiting on its author');
+  });
+
+  it.each(['approved', 'closed', 'live', 'draft'] as const)('%s: where it stands, whoever it would need', (status) => {
+    expect(turn(status, {}, true)).not.toMatch(/^Waiting on/);
   });
 });

@@ -14,7 +14,7 @@ import {
   type Item,
   type OverviewTab,
 } from './address';
-import { ITEM_ICONS, tabEntry, VIEWS, type ViewId } from './tabs';
+import { ITEM_ICONS, itemOfView, tabEntry, VIEWS, type ViewId } from './tabs';
 
 /** The sidebar's items, as the sidebar and the tabs' titles name them (docs/sidebar-overhaul-design.md §1) */
 export const ITEM_NAMES: Record<Item, string> = {
@@ -63,9 +63,14 @@ export interface TabTitle {
  * (`ATM - CR-134`, `ATM - sidebar-overhaul-design.md`), keeping the item's icon; `/new` is *New Tab*, and
  * `/workspaces` *Workspaces* (ATM-844), `/settings` *Settings* and `/help` *Help* (ATM-964), none of a project or of
  * All. The landing page (`/`) is All's Overview.
- * `project` names a project by its ID.
+ * `project` names a project by its ID. `first` is the tab a project's address naming none opens on (the first its view
+ * shows, `firstProjectTab`): the title names its item, as the page shows it (ATM-1122); without it, the Overview.
  */
-export function tabTitle(address: string, project: (id: string) => ProjectNaming | undefined): TabTitle {
+export function tabTitle(
+  address: string,
+  project: (id: string) => ProjectNaming | undefined,
+  first?: ViewId,
+): TabTitle {
   if (namesNewTab(address)) return { title: 'New Tab', icon: 'plus' };
   if (namesWorkspaces(address)) return { title: 'Workspaces', icon: 'layout-grid' };
   // Settings and Help (ATM-964), pages of their own, of no project
@@ -74,7 +79,8 @@ export function tabTitle(address: string, project: (id: string) => ProjectNaming
   const params = addressParams(address);
   const id = params.get('project');
   const scope = scopeName(id, id === null ? undefined : project(id));
-  const item = itemOf(address) ?? 'overview';
+  const opensOnFirst = id !== null && first !== undefined && !params.has('view');
+  const item = opensOnFirst ? itemOfView(first) : (itemOf(address) ?? 'overview');
   const icon = ITEM_ICONS[item];
   const doc = params.get('doc');
 

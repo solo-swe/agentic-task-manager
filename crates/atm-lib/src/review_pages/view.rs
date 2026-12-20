@@ -7,6 +7,7 @@ use super::{
     RoundKind, file_patches, reviews, rounds, with_links,
 };
 use atm_common::review::{ChainId, Comment};
+use atm_review::code_review::{self, CommitId};
 
 use crate::reviews::{Actor, CommentId};
 
@@ -34,6 +35,9 @@ pub struct ViewFile {
     pub before: Option<String>,
     /// Where its right side is read from; none for a file deleted.
     pub after: Option<String>,
+    /// Its lines the review's tasks wrote (ATM-1129); none when that isn't known, so all of it is the review's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_lines: Option<super::ReviewLines>,
 }
 
 /// One view of a review: round `round`'s whole change, or what changed since round `against`.
@@ -55,7 +59,7 @@ pub struct CommentOrigin {
 }
 
 /// Where a comment shows in a view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ViewPlacement {
     /// Its lines in the round shown; none for the review's or a whole file's, or one drifted that can't be placed.
     pub placed: Option<(u32, u32)>,
@@ -64,6 +68,13 @@ pub struct ViewPlacement {
     /// Whether the view holds the increment of the round it was made on (ATM-725): one on another round is listed as
     /// such, not placed.
     pub in_view: bool,
+    /// The file its line is in in the round shown, when a rename since moved it from its anchor's (ATM-1130).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The commit that changed or deleted its line, when that is why it is drifted (ATM-1130: outdated); a drifted
+    /// one without it is lost (its commit gone from the round's history, a rewrite) or placed by its text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outdated_by: Option<String>,
 }
 
 /// A comment as the page shows it, and whether the reader may change its text (ATM-723).
@@ -83,7 +94,7 @@ pub struct ShownComment {
 
 impl ShownComment {
     /// `comment` and its replies, each saying whether `me` may change its text.
-    fn of(review: &Review, comment: &Comment, me: &Actor) -> Self {
+    pub(super) fn of(comment: &Comment, me: &Actor) -> Self {
         Self {
             id: comment.id.clone(),
             author: comment.author.clone(),
@@ -94,9 +105,9 @@ impl ShownComment {
             replies: comment
                 .replies
                 .iter()
-                .map(|reply| Self::of(review, reply, me))
+                .map(|reply| Self::of(reply, me))
                 .collect(),
-            editable: atm_review::rules::may_edit(review, comment, me).is_ok(),
+            editable: atm_review::rules::may_edit(comment, me).is_ok(),
         }
     }
 }
@@ -192,6 +203,7 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
         } else {
             Some(after.clone())
         },
+        review_lines: None,
     };
     // A submodule moved from one commit to another: its entry, then the files its own repository changed between
     // them, named as the project has them, their sides the submodule's commits (ATM-599, Hakan on CR-4); none when it
@@ -258,7 +270,7 @@ fn shown_chain<S: RoundDiffs + ?Sized>(
         comments: chain
             .comments
             .iter()
-            .map(|c| ShownComment::of(review, c, me))
+            .map(|c| ShownComment::of(c, me))
             .collect(),
         placement: placement(vcs, store, review, &chain.anchor, view),
     }
@@ -273,7 +285,17 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
     (shown, against): (u32, Option<u32>),
 ) -> ViewPlacement {
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-    let in_view = rounds::in_view(since, shown, anchor.round);
+    // Every chain of a review with rounds was made on one (atm-review's rules); one written by hand as a live review's
+    // is read as made on the round shown
+    let made_on = anchor.round.unwrap_or(shown);
+    let anchor = &Anchor {
+        round: Some(made_on),
+        ..anchor.clone()
+    };
+    let in_view = rounds::in_view(since, shown, made_on);
+    if let Some(found) = by_origin(vcs, review, anchor, (shown, made_on)) {
+        return of_origin(anchor, made_on, found, in_view);
+    }
     let (placed, drifted) = match rounds::place(vcs, store, review, anchor, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
         Ok(rounds::Placement::At(lines)) => (Some(lines), None),
@@ -292,7 +314,7 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
         Err(_) => (
             None,
             Some(CommentOrigin {
-                round: anchor.round,
+                round: made_on,
                 lines: anchor.lines,
             }),
         ),
@@ -301,6 +323,68 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
         placed,
         drifted,
         in_view,
+        path: None,
+        outdated_by: None,
+    }
+}
+
+/// Where a comment with a blame origin is in round `shown` (ATM-1130, [`code_review::place`]): its line followed from
+/// the commit that last changed it to the round's end commit. None to place it as before, by its round, lines and
+/// quote: no origin (an older comment), one on a round's old side, a round shown before the one it was made on or not
+/// ending at a commit (a live review's working copy), or version control failing.
+fn by_origin(
+    vcs: &atm_vcs::Vcs,
+    review: &Review,
+    anchor: &Anchor,
+    (shown, made_on): (u32, u32),
+) -> Option<code_review::Placement> {
+    let origin = anchor.origin.as_ref()?;
+    if anchor.side != reviews::Side::New || shown < made_on {
+        return None;
+    }
+    let round = round_of(review, shown).ok()?;
+    let head = CommitId::new(atm_common::ObjectId::parse(round.kind.end_commit()?).ok()?);
+    let repo = rounds::repository(vcs, round).ok()?;
+    let line = atm_vcs::LineOrigin {
+        commit: origin.commit.clone(),
+        path: origin.path.clone(),
+        line: atm_vcs::LineNumber(origin.line.get()),
+    };
+    code_review::place(&line, &head, &*repo).ok()
+}
+
+/// [`by_origin`]'s placement in the view: on its line (its span kept), or drifted to where it was made, naming the
+/// commit that changed its line when that is why.
+fn of_origin(
+    anchor: &Anchor,
+    made_on: u32,
+    found: code_review::Placement,
+    in_view: bool,
+) -> ViewPlacement {
+    let made = Some(CommentOrigin {
+        round: made_on,
+        lines: anchor.lines,
+    });
+    let (placed, drifted, path, outdated_by) = match found {
+        code_review::Placement::On { path, line } => {
+            let span = anchor.lines.map_or(0, |(first, last)| last - first);
+            let moved = anchor.path.as_deref() != Some(path.as_str());
+            (
+                Some((line.0, line.0 + span)),
+                None,
+                moved.then(|| path.to_string()),
+                None,
+            )
+        }
+        code_review::Placement::Outdated { by } => (None, made, None, Some(by.to_string())),
+        code_review::Placement::Lost => (None, made, None, None),
+    };
+    ViewPlacement {
+        placed,
+        drifted,
+        in_view,
+        path,
+        outdated_by,
     }
 }
 
@@ -314,12 +398,18 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
     drafts: &[Draft],
     me: &Actor,
 ) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
+    // Each round's tree rebuilt once for the view and every chain and draft placed in it (ATM-1134)
+    let diffs = &rounds::RoundTrees::new(diffs);
+    let viewing = atm_common::timings::phase("review page: the round's diff");
     let view = view(vcs, diffs, review, shown, against)?;
+    drop(viewing);
+    let placing = atm_common::timings::phase("review page: each chain placed");
     let chains = review
         .chains
         .iter()
         .map(|c| shown_chain(vcs, diffs, review, c, (shown, against), me))
         .collect();
+    drop(placing);
     let newest = review.rounds.last().map_or(shown, |r| r.number);
     let drafts = drafts
         .iter()
@@ -334,11 +424,12 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
                     round,
                 } => {
                     let anchor = Anchor {
-                        round: round.unwrap_or(newest),
+                        round: Some(round.unwrap_or(newest)),
                         path: path.clone(),
                         side: *side,
                         lines: *lines,
                         quote: quote.clone(),
+                        origin: None,
                     };
                     Some(placement(vcs, diffs, review, &anchor, (shown, against)))
                 }

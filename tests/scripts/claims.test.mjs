@@ -62,25 +62,30 @@ describe('claims', () => {
     }
   });
 
-  test("another agent can't finish, release, fail or heartbeat a claimed task", () => {
-    const root = repo();
-    try {
-      runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('alice'));
-      for (const [cmd, args] of [
-        ['done', ['task', 'state', 'T-001', 'done']],
-        ['release', ['task', 'state', 'T-001', 'todo']],
-        ['fail', ['task', 'state', 'T-001', 'todo', '--reason', 'broken']],
-        ['heartbeat', ['claim', 'heartbeat', 'T-001']],
-      ]) {
+  // ATM-1161: a claim informs, never refuses; only its heartbeat is the holder's own
+  test("another agent's status change takes a claimed task over; only the holder renews its claim", () => {
+    for (const [cmd, args, status] of [
+      ['heartbeat', ['claim', 'heartbeat', 'T-001'], null],
+      ['done', ['task', 'state', 'T-001', 'done'], 'done'],
+      ['release', ['task', 'state', 'T-001', 'todo'], 'todo'],
+      ['fail', ['task', 'state', 'T-001', 'todo', '--reason', 'broken'], 'todo'],
+    ]) {
+      const root = repo();
+      try {
+        runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('alice'));
         const r = runAtm(args, root, as('bob', 1));
-        assert.equal(r.code, 4, `${cmd}: ${r.stderr}`);
-        assert.match(r.stderr, new RegExp(`can't ${cmd} T-001: it is claimed by alice until ${at(30)}`));
+        if (status === null) {
+          assert.equal(r.code, 4, r.stderr);
+          assert.match(r.stderr, new RegExp(`can't heartbeat T-001: it is claimed by alice until ${at(30)}`));
+          continue;
+        }
+        assert.equal(r.code, 0, `${cmd}: ${r.stderr}`);
+        const task = statusOf(root, 'T-001');
+        assert.equal(task.status, status, cmd);
+        assert.match(JSON.stringify(task.notes), /Taken over from alice/, cmd);
+      } finally {
+        removeDir(root);
       }
-      assert.equal(statusOf(root, 'T-001').status, 'in_progress');
-      // --agent on the command line identifies the holder too
-      assert.equal(runAtm(['task', 'state', 'T-001', 'todo', '--agent', 'alice'], root, as('bob', 2)).code, 0);
-    } finally {
-      removeDir(root);
     }
   });
 
@@ -212,17 +217,24 @@ describe('claims', () => {
       runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('alice'));
       // The second worktree has its own tasks.json (T-001 still todo there) but sees alice's claim
       assert.equal(statusOf(wt, 'T-001').status, 'todo');
-      const r = runAtm(['task', 'state', 'T-001', 'in_progress'], wt, as('bob', 1));
-      assert.equal(r.code, 4);
-      assert.match(r.stderr, /claimed by alice/);
       assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], wt, as('bob', 1)).code, 0);
-      const live = JSON.parse(runAtm(['claim', 'list', '--json'], root, as('carol', 2)).stdout);
+      const live = () => JSON.parse(runAtm(['claim', 'list', '--json'], root, as('carol', 2)).stdout);
       assert.deepEqual(
-        live.map((c) => [c.task, c.agent, c.branch, c.worktree]),
+        live().map((c) => [c.task, c.agent, c.branch, c.worktree]),
         [
           ['T-001', 'alice', 'main', root],
           ['T-002', 'bob', 'agent-2', shown(wt)],
         ],
+      );
+      // Starting it there takes it over (ATM-1161): the shared claim moves to bob's worktree, the takeover noted
+      const r = runAtm(['task', 'state', 'T-001', 'in_progress'], wt, as('bob', 3));
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(JSON.stringify(statusOf(wt, 'T-001').notes), /Taken over from alice/);
+      assert.deepEqual(
+        live()
+          .filter((c) => c.task === 'T-001')
+          .map((c) => [c.agent, c.branch]),
+        [['bob', 'agent-2']],
       );
     } finally {
       removeDir(root);
@@ -253,11 +265,11 @@ describe('claims', () => {
       assert.equal(linked.claim.agent, 'claude:abcdef12@wt2');
       assert.equal(linked.started_by, 'claude:abcdef12@wt2');
 
-      // Neither can finish or release the other's task
-      const steal = runAtm(['task', 'state', 'T-001', 'done'], wt, session(1));
+      // Each is another to the other: neither renews the other's claim (a status change would take it over, ATM-1161)
+      const steal = runAtm(['claim', 'heartbeat', 'T-001'], wt, session(1));
       assert.equal(steal.code, 4);
       assert.match(steal.stderr, /claimed by claude:abcdef12 until/);
-      assert.equal(runAtm(['task', 'state', 'T-002', 'todo'], root, session(1)).code, 4);
+      assert.equal(runAtm(['claim', 'heartbeat', 'T-002'], root, session(1)).code, 4);
 
       // The hook in the linked worktree renews only that worktree's claim
       assert.equal(hook(wt, 12).status, 0);
@@ -535,7 +547,10 @@ describe('claims', () => {
       const store = JSON.parse(fs.readFileSync(path.join(root, '.agentic-task-manager/claims-store.json'), 'utf8'));
       assert.equal(store.claims['T-002'].agent, 'alice');
       assert.equal(store.claims['T-002'].branch, null);
-      assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], root, as('bob')).code, 4, 'claimed by alice');
+      // Taken over there too (ATM-1161): the claim in the task folder moves to bob
+      assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], root, as('bob')).code, 0, 'taken over');
+      const after = JSON.parse(fs.readFileSync(path.join(root, '.agentic-task-manager/claims-store.json'), 'utf8'));
+      assert.equal(after.claims['T-002'].agent, 'bob');
     } finally {
       removeDir(root);
     }

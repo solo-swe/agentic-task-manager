@@ -1,0 +1,15 @@
+{
+  "number": 4,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/rules-audit.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-20T11:01:20Z"
+}

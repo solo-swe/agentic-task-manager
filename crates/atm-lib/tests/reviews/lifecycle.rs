@@ -148,17 +148,17 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
     assert_eq!(t["status"], "in_review");
 }
 
-/// ATM-712: a live review's approval reaches its task in two moves, into review then approved, both tried first
+/// ATM-712: a review's approval reaches a task not in review in two moves, into review then approved, both tried first
 #[test]
-fn a_live_approval_that_cant_reach_its_task_writes_nothing() {
+fn an_approval_that_cant_reach_its_task_writes_nothing() {
     let dir = dir();
     let tasks = serde_json::json!([
         { "id": "T-1", "name": "One", "type": "feature", "status": "blocked" },
     ]);
     let project = project_of(&dir.0, "claude:1", &tasks, &serde_json::json!({}));
-    let note = "approved in the live review CR-1".try_into().unwrap();
-    let moves = atm_lib::lifecycle::live_approval(&note);
-    assert!(atm_lib::lifecycle::check_live_approval(&project, &tid("T-1"), &moves).is_err());
+    let note = "approved in CR-1".try_into().unwrap();
+    let moves = atm_lib::lifecycle::standing_approval(&note);
+    assert!(atm_lib::lifecycle::check_standing_approval(&project, &tid("T-1"), &moves).is_err());
     assert_eq!(task(&project, "T-1")["status"], "blocked");
 }
 
@@ -192,6 +192,7 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
             tasks: vec![(tid("T-1"), Command::Approve)],
             named: vec![tid("T-1")],
             take_back: vec![],
+            reopened: vec![],
         }
     );
     // Nothing written: the review waits, the task is still in review, waiting
@@ -226,16 +227,31 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .to_string()
             .contains("author adds its rounds")
     );
-    // A draft of the reader's counts as open; so does a comment
-    let drafts = ["d1".to_string()];
-    let with_draft = can(&hakan, &header.reference, &"Hakan".into(), &drafts).unwrap();
+    // Reopening is for an ended review (ATM-1111)
     assert!(
-        with_draft["approve"]
+        answers["reopen"]
             .as_ref()
             .unwrap_err()
             .to_string()
-            .contains("comments are open: d1")
+            .contains("can't be reopened")
     );
+    // A draft sent with the decision counts as open: approving says so, the others don't mind (ATM-1135)
+    let drafted = can(
+        &hakan,
+        &header.reference,
+        &"Hakan".into(),
+        &["d1 (your draft)".to_string()],
+    )
+    .unwrap();
+    assert!(
+        drafted["approve"]
+            .as_ref()
+            .unwrap_err()
+            .to_string()
+            .contains("comments are open: d1 (your draft)")
+    );
+    assert!(drafted["request_changes"].is_ok());
+    // An open comment stands in the way of an approval (ATM-1135), not of sending it back
     atm_lib::review_requests::add_comment(
         &hakan,
         &header.reference,
@@ -255,9 +271,18 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .as_ref()
             .unwrap_err()
             .to_string()
-            .contains("comments are open: c1")
+            .contains("comments are open")
     );
     assert!(with_comment["request_changes"].is_ok());
+    // An agent never reopens without a round
+    let agent = can(&project, &header.reference, &"claude:1".into(), &[]).unwrap();
+    assert!(
+        agent["reopen"]
+            .as_ref()
+            .unwrap_err()
+            .to_string()
+            .contains("reopened by a person")
+    );
 }
 
 #[test]

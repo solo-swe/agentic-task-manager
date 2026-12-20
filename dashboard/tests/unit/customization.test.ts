@@ -24,7 +24,10 @@ import {
   availableView,
   FEATURES,
   featureOn,
+  firstProjectTab,
+  newProjectReview,
   resetView,
+  shownProjectTabs,
   switchOn,
   tabFeature,
   withDefaultTabsAndPills,
@@ -100,10 +103,33 @@ describe('the features', () => {
         'progress',
       ],
     });
-    expect(onNames(read)).toEqual(['inbox']);
+    // Reviews, not named, was always on before its switch (ATM-1119)
+    expect(onNames(read)).toEqual(['reviews', 'inbox']);
     expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
     expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(FEATURES);
     expect(onNames(readCustomization({}))).toEqual([]);
+    expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual([]);
+  });
+
+  // ATM-1119: the review mode new projects start with
+  it('new projects’ review mode: read by name, else none; the chosen one only while Review is on', () => {
+    // Not chosen: async, as new projects were before; a new user's Review is off, so none
+    expect(defaultCustomization().new_project_review).toBe('async');
+    expect(newProjectReview(defaultCustomization())).toBe('none');
+    for (const mode of ['none', 'async', 'blocker', 'batch'] as const)
+      expect(readCustomization({ new_project_review: mode }).new_project_review).toBe(mode);
+    expect(readCustomization({ new_project_review: 'weekly' }).new_project_review).toBe('async');
+    expect(newProjectReview(readCustomization({ features: [] }))).toBe('async');
+    const chosen = { ...everything(), new_project_review: 'blocker' as const };
+    expect(newProjectReview(chosen)).toBe('blocker');
+    expect(newProjectReview(withFeature(chosen, 'reviews', false))).toBe('none');
+    // Show everything and Back to the defaults keep it, as they keep the features
+    expect(resetView(chosen, defaultCustomization()).new_project_review).toBe('blocker');
+  });
+
+  it('Live reviews is under Review: shown only with both on', () => {
+    expect(featureOn(only('live_reviews'), 'live_reviews')).toBe(false);
+    expect(featureOn(only('live_reviews', 'reviews'), 'live_reviews')).toBe(true);
   });
 
   it('a feature shows with its switch on and its group’s; what is always on has none', () => {
@@ -386,6 +412,35 @@ describe('a view’s changes', () => {
     expect(tabs(move(v, 'a', -1))).toEqual(['a', 'b', 'c']);
     expect(tabs(move(v, 'c', 5))).toEqual(['a', 'b', 'c']);
     expect(tabs(move(v, 'x' as never, 1))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('firstProjectTab: the first tab the project view shows, a feature turned off left out (ATM-1122)', () => {
+    const c = readCustomization({
+      project_view: [
+        { tab: 'inbox', shown: false },
+        { tab: 'timeline', shown: true },
+        { tab: 'list', shown: true },
+      ],
+    });
+    expect(firstProjectTab(c)).toBe('timeline');
+    expect(firstProjectTab(everything())).toBe(PROJECT_TABS[0]);
+    // The Timeline's feature off: the next one shown
+    expect(firstProjectTab(withFeature(c, tabFeature('project', 'timeline')!, false))).toBe('list');
+  });
+
+  it('shownProjectTabs: the tabs the project view shows, a feature turned off left out (ATM-1074)', () => {
+    const c = readCustomization({
+      project_view: [
+        { tab: 'inbox', shown: false },
+        { tab: 'timeline', shown: true },
+        { tab: 'list', shown: true },
+      ],
+    });
+    expect(shownProjectTabs(c)).toContain('timeline');
+    expect(shownProjectTabs(c)).toContain('list');
+    expect(shownProjectTabs(c)).not.toContain('inbox');
+    expect(shownProjectTabs(withFeature(c, tabFeature('project', 'timeline')!, false))).not.toContain('timeline');
+    expect(shownProjectTabs(everything())).toEqual([...PROJECT_TABS]);
   });
 
   it('shownOr: the tab when shown, else the first shown', () => {

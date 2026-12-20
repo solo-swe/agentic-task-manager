@@ -351,3 +351,103 @@
   {#if empty}<p class="agents-empty tl-empty" id="timeline-empty">Nothing happened in this window.</p>{/if}
   <div class="agents-hint">{@render hint()}</div>
 </div>
+
+<style>
+  /* ATM-1144: from app.css. A Timeline (ATM-817, docs/timeline-design.md §3): a lane per kind under one axis, the now
+     line across them and the future dimmed. The lanes, their labels and their events are the pages' (TimelinePage,
+     AllTimelinePage), drawn in this frame; what both draw stays in app.css. */
+  .tl-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .tl-lanes {
+    position: relative;
+    display: grid;
+    grid-template-columns: 96px 1fr;
+    column-gap: var(--space-6);
+    cursor: grab;
+    border-radius: var(--radius-md);
+    touch-action: pan-y;
+  }
+  .tl-lanes:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+  .tl-lanes.panning {
+    cursor: grabbing;
+    user-select: none;
+  }
+  /* A lane's events on a strip as wide as atm's answer (--cover hours), moved and sized against the window (CR-222) */
+  .tl-strip {
+    --cover: 1;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    will-change: transform;
+  }
+  /* From now on, past the strip's end too (the lane cuts it) */
+  .tl-future {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--n) / var(--cover) * 100%);
+    right: -200vw;
+    background: color-mix(in srgb, var(--bg) 55%, transparent);
+    pointer-events: none;
+    z-index: 3;
+  }
+  .tl-now {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--n) / var(--cover) * 100%);
+    border-left: 2px solid var(--accent);
+    pointer-events: none;
+    z-index: 4;
+  }
+  .tl-axis {
+    position: relative;
+    height: 22px;
+  }
+  /* The line under the pointer, across the lanes, its time on the axis (CR-222) */
+  .tl-pointer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px dashed var(--text-muted);
+    pointer-events: none;
+    z-index: 6;
+  }
+  .tl-pointer-time {
+    position: absolute;
+    bottom: 2px;
+    transform: translateX(-50%);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: var(--text-2xs);
+    white-space: nowrap;
+  }
+  .tl-now-label {
+    position: absolute;
+    top: 2px;
+    transform: translateX(-50%);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--bg);
+    font-size: var(--text-2xs);
+    font-weight: 600;
+  }
+  .tl-axis .agents-tick {
+    bottom: auto;
+    top: 4px;
+  }
+  .tl-empty {
+    margin: 0;
+  }
+</style>

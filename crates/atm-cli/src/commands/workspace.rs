@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use atm_common::workspace_ids::WorkspaceId;
 use atm_common::workspace_record::Registration;
-use atm_common::{Error, MachineId, ProjectEntry, Result, WorkspaceLook};
+use atm_common::{
+    Error, MachineId, ProjectEntry, ProjectId, RemoteEntryKey, Result, WorkspaceLook,
+};
 use atm_lib::Workspaces;
 use atm_lib::machines::{ChosenProject, RemoteChoice, by_id_or_name};
 use atm_lib::workspaces::{RemoteListEntry, Workspace, remote_entries, workspace_id};
@@ -88,12 +90,25 @@ pub enum WorkspaceCommand {
         #[arg(long, requires = "machine", value_name = "W")]
         server_workspace: Option<String>,
     },
-    /// Remove a project from a workspace: `remove-project [WORKSPACE] PROJECT`.
+    /// Remove a project from a workspace: `remove-project [WORKSPACE] PROJECT`; or another machine's,
+    /// `remove-project --machine MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]`.
     RemoveProject {
-        /// The workspace, then the project; or the project alone, in `default`
-        first: String,
-        /// The project's ID or path, after a workspace
+        /// The workspace, then the project; or the project alone, in `default`. With --machine, the project's ID or
+        /// name there (unless --all)
+        #[arg(required_unless_present = "machine")]
+        first: Option<String>,
+        /// The project's ID or path, after a workspace; with --machine, the workspace
         second: Option<String>,
+        /// A machine of `atm machine list`, by its ID or its name: its project the workspace lists, rather than one
+        /// here. Nothing on the machine changes, and it stays listed
+        #[arg(long)]
+        machine: Option<String>,
+        /// With --machine: the entry for all of its workspace's projects
+        #[arg(long, requires = "machine")]
+        all: bool,
+        /// With --machine: its workspace the entry is of (default: whichever lists it, when only one does)
+        #[arg(long, requires = "machine", value_name = "W")]
+        server_workspace: Option<String>,
     },
     /// Remove a workspace's projects whose folder is gone.
     Prune {
@@ -243,7 +258,8 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             all,
             server_workspace,
         } => {
-            let (remote, id) = remote_arguments(machine, first, second, all, server_workspace)?;
+            let (remote, id) =
+                remote_arguments("add-project", machine, first, second, all, server_workspace)?;
             add_remote_project(folder.runtime()?, &workspaces, id.as_deref(), &remote, ctx)
         }
         WorkspaceCommand::AddProject {
@@ -257,14 +273,38 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             ctx,
             cwd,
         ),
-        WorkspaceCommand::RemoveProject { first, second } => {
-            let (id, target) = match second {
-                Some(project) => (Some(first), project),
-                None => (None, first),
-            };
+        WorkspaceCommand::RemoveProject {
+            first,
+            second,
+            machine: Some(machine),
+            all,
+            server_workspace,
+        } => {
+            let (remote, id) = remote_arguments(
+                "remove-project",
+                machine,
+                first,
+                second,
+                all,
+                server_workspace,
+            )?;
+            remove_remote_project(folder.runtime()?, &workspaces, id.as_deref(), &remote, ctx)
+        }
+        WorkspaceCommand::RemoveProject { first, second, .. } => {
+            let (id, target) = local_removal(first, second);
             remove_project(&workspaces, id.as_deref(), &target, ctx, cwd)
         }
         WorkspaceCommand::Prune { workspace: id } => prune(&workspaces, id.as_deref(), ctx),
+    }
+}
+
+/// `remove-project [WORKSPACE] PROJECT`'s words: the workspace, when two were given, and the project. clap requires the
+/// first word without --machine.
+fn local_removal(first: Option<String>, second: Option<String>) -> (Option<String>, String) {
+    let first = first.unwrap_or_default();
+    match second {
+        Some(project) => (Some(first), project),
+        None => (None, first),
     }
 }
 
@@ -356,35 +396,35 @@ fn add_project(
     Ok(())
 }
 
-/// `add-project --machine`'s arguments, its two words read as `(PROJECT | --all) [WORKSPACE]`: what to add, and the
-/// workspace here.
+/// The arguments of `command --machine` (`add-project` or `remove-project`), its two words read as
+/// `(PROJECT | --all) [WORKSPACE]`: which of the machine's projects, and the workspace here.
 ///
 /// # Errors
 /// `Invalid` for a project with `--all`, or none without it.
 fn remote_arguments(
+    command: &str,
     machine: String,
     first: Option<String>,
     second: Option<String>,
     all: bool,
     server_workspace: Option<String>,
-) -> Result<(RemoteAddition, Option<String>)> {
+) -> Result<(RemoteProjectArguments, Option<String>)> {
     let (project, id) = if all {
         if second.is_some() {
-            return Err(Error::Invalid(
-                "--all takes no project: `add-project --machine M --all [WORKSPACE]`".into(),
-            ));
+            return Err(Error::Invalid(format!(
+                "--all takes no project: `{command} --machine M --all [WORKSPACE]`"
+            )));
         }
         (None, first)
     } else {
         let project = first.ok_or_else(|| {
-            Error::Invalid(
-                "name the machine's project, or --all: `add-project --machine M (PROJECT | --all) [WORKSPACE]`"
-                    .into(),
-            )
+            Error::Invalid(format!(
+                "name the machine's project, or --all: `{command} --machine M (PROJECT | --all) [WORKSPACE]`"
+            ))
         })?;
         (Some(project), second)
     };
-    let remote = RemoteAddition {
+    let remote = RemoteProjectArguments {
         machine,
         project,
         server_workspace,
@@ -392,9 +432,9 @@ fn remote_arguments(
     Ok((remote, id))
 }
 
-/// What `add-project --machine` was given: the machine, its project (none for all of its workspace's) and that
-/// workspace.
-struct RemoteAddition {
+/// What `add-project --machine` or `remove-project --machine` was given: the machine, its project (none for all of
+/// its workspace's) and that workspace.
+struct RemoteProjectArguments {
     machine: String,
     project: Option<String>,
     server_workspace: Option<String>,
@@ -407,7 +447,7 @@ fn add_remote_project(
     runtime: &atm_lib::AtmRuntime,
     workspaces: &Workspaces,
     id: Option<&str>,
-    remote: &RemoteAddition,
+    remote: &RemoteProjectArguments,
     ctx: Context,
 ) -> Result<()> {
     let found = workspace(workspaces, id)?;
@@ -463,6 +503,154 @@ fn add_remote_project(
         println!("Added to {}: {what}.", found.id());
     }
     Ok(())
+}
+
+/// `atm workspace remove-project --machine MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]` (ATM-1107):
+/// the reverse of `add-project --machine`. The entry is found among those the workspace lists of the machine (of its
+/// workspace `W`, or of any of them), so no connection is needed ([`entry_to_remove`]). Nothing on the machine
+/// changes, and the machine stays listed.
+///
+/// # Errors
+/// `NotFound` for a workspace or a machine that isn't there, or an entry the workspace doesn't list; `Invalid` for
+/// several it lists; the store.
+fn remove_remote_project(
+    runtime: &atm_lib::AtmRuntime,
+    workspaces: &Workspaces,
+    id: Option<&str>,
+    remote: &RemoteProjectArguments,
+    ctx: Context,
+) -> Result<()> {
+    let found = workspace(workspaces, id)?;
+    let machines = runtime.machines();
+    let machine = machines.named(&remote.machine)?;
+    let given = remote
+        .server_workspace
+        .as_deref()
+        .map(WorkspaceId::parse)
+        .transpose()?;
+    let called = machines.get(&machine)?.name().to_string();
+    let listed: Vec<RemoteListEntry> = remote_entries(&found.machine_groups(), &machines.list())
+        .into_iter()
+        .filter(|e| e.machine == machine && given.as_ref().is_none_or(|w| e.workspace == *w))
+        .collect();
+    let Some(entry) = entry_to_remove(&listed, remote.project.as_deref())? else {
+        let of = given
+            .as_ref()
+            .map_or_else(String::new, |w| format!(" of {w}"));
+        let what = match (remote.project.as_deref(), &given) {
+            (Some(p), _) => format!("{p}{of} on {called}"),
+            (None, Some(w)) => format!("all projects of {w} on {called}"),
+            (None, None) => format!("all of a workspace's projects on {called}"),
+        };
+        return Err(Error::NotFound(format!(
+            "{} doesn't list {what} (see `atm workspace projects {}`)",
+            found.id(),
+            found.id()
+        )));
+    };
+    let theirs = entry.workspace.clone();
+    let project = entry.id.clone();
+    let what = project.as_ref().map_or_else(
+        || format!("all projects of {theirs} on {called}"),
+        |p| format!("{p} of {theirs} on {called}"),
+    );
+    if dry(
+        ctx,
+        &format!("remove {what} from the workspace {}", found.id()),
+    ) {
+        return Ok(());
+    }
+    let key = project
+        .as_ref()
+        .map_or(RemoteEntryKey::All, RemoteEntryKey::Project);
+    machines.remove_from_workspace(found.id(), &machine, &theirs, key)?;
+    if ctx.json {
+        print_json(&RemoteProjectRemoval {
+            workspace: found.id(),
+            machine: &machine,
+            server_workspace: &theirs,
+            project: project.as_ref(),
+        });
+    } else {
+        println!(
+            "Removed from {}: {what}. Nothing on {called} changed.",
+            found.id()
+        );
+    }
+    Ok(())
+}
+
+/// The entry `remove-project --machine` takes off, among the machine's entries `listed` (those of the server workspace
+/// it was given, or of all of them): the project `named`, by its ID there or else its name (any case), as
+/// `add-project --machine` takes it (ATM-1056), or all of a workspace's (none named). None when none is listed.
+///
+/// # Errors
+/// `Invalid` when several are: the project in more than one of the machine's workspaces, a name two of its projects
+/// have, or all of several workspaces'; the refusal lists them, to name one by its ID or `--server-workspace`.
+fn entry_to_remove<'a>(
+    listed: &'a [RemoteListEntry],
+    named: Option<&str>,
+) -> Result<Option<&'a RemoteListEntry>> {
+    let found: Vec<&RemoteListEntry> = match named {
+        None => listed.iter().filter(|e| e.all).collect(),
+        Some(named) => {
+            let projects = || listed.iter().filter(|e| !e.all);
+            let by_id: Vec<_> = projects()
+                .filter(|e| e.id.as_ref().is_some_and(|id| id.as_str() == named))
+                .collect();
+            if by_id.is_empty() {
+                let wanted = named.to_lowercase();
+                projects()
+                    .filter(|e| e.name.as_ref().is_some_and(|n| n.to_lowercase() == wanted))
+                    .collect()
+            } else {
+                by_id
+            }
+        }
+    };
+    match found.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(*one)),
+        several => {
+            let each: Vec<String> = several
+                .iter()
+                .map(|e| {
+                    e.id.as_ref().map_or_else(
+                        || format!("all projects of {}", e.workspace),
+                        |id| format!("{id} of {}", e.workspace),
+                    )
+                })
+                .collect();
+            let what = named.map_or_else(
+                || "all of a workspace's projects".to_string(),
+                str::to_string,
+            );
+            // What tells them apart: their IDs, their workspaces there, either, or only both
+            let differ = |key: &dyn Fn(&RemoteListEntry) -> String| {
+                let keys: std::collections::BTreeSet<String> =
+                    several.iter().map(|e| key(e)).collect();
+                keys.len() == several.len()
+            };
+            let ids = named.is_some()
+                && differ(&|e| e.id.as_ref().map_or_else(String::new, ToString::to_string));
+            let workspaces = differ(&|e| e.workspace.to_string());
+            let how = match (ids, workspaces) {
+                (true, true) => {
+                    "name one by its ID, or its workspace there with --server-workspace"
+                }
+                (true, false) => "name one by its ID",
+                (false, true) => "name its workspace there with --server-workspace",
+                (false, false) => {
+                    "name one by its ID, and its workspace there with --server-workspace"
+                }
+            };
+            Err(Error::Invalid(format!(
+                "the workspace lists {} entries for {what}: {}; {how}",
+                several.len(),
+                each.join(", ")
+            )))
+        }
+    }
 }
 
 /// `atm workspace remove-project [WORKSPACE] PROJECT`.
@@ -637,6 +825,16 @@ struct RemoteProjectAddition<'a> {
     workspace: &'a WorkspaceId,
     machine: &'a MachineId,
     added: usize,
+}
+
+/// `atm workspace remove-project --machine --json` (ATM-1107): the entry removed, its project's ID on the machine, or
+/// none for all of its workspace's.
+#[derive(Serialize)]
+struct RemoteProjectRemoval<'a> {
+    workspace: &'a WorkspaceId,
+    machine: &'a MachineId,
+    server_workspace: &'a WorkspaceId,
+    project: Option<&'a ProjectId>,
 }
 
 /// `atm workspace create --json`: the workspace, and whether it was made (false: it was there).

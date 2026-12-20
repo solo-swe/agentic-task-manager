@@ -4,6 +4,7 @@
   import { formatAgoOrDate } from '../format';
   import { readStored, writeStored } from '../prefs';
   import Icon from '../ui/Icon.svelte';
+  import { listeningNotice } from './listening';
   import { groupReviews, waitedFor } from './page';
   import { offerReviewSearch } from './search.svelte';
   import {
@@ -45,8 +46,8 @@
     onquery: (query: Query) => void;
     /** `entry`: the row's, for a list of several projects' reviews (ATM-575), where a reference names one in each */
     onopen: (reference: string, newTab: boolean, entry?: ReviewEntry) => void;
-    /** A live review opened (ATM-576): why it was refused, or null once it is open */
-    onlive?: (live: { title: string; base: string; task: string }) => Promise<string | null>;
+    /** A live view of the working copy opened (ATM-576, ATM-628): saved as a review only by its first comment */
+    onlive?: () => void;
     /** A row's review poked (ATM-611): a nudge its agent answers; why it wasn't, if it wasn't */
     onpoke?: (entry: ReviewEntry) => Promise<string | null>;
     /** A row's tasks (ATM-593): each key that names a task a link (`taskHref` its address, `taskLinks.open` what a
@@ -64,22 +65,6 @@
     e.preventDefault();
     e.stopPropagation();
     taskLinks.open(key, e.metaKey || e.ctrlKey || e.button === 1);
-  }
-
-  // New live review: a title, the task it is about, the commit it is against (HEAD when none)
-  let starting = $state(false);
-  let live = $state({ title: 'Live review', base: '', task: '' });
-  let refused = $state<string | null>(null);
-  let opening = $state(false);
-  async function startLive() {
-    if (!onlive || !live.title.trim()) return;
-    opening = true;
-    refused = await onlive({ title: live.title.trim(), base: live.base.trim(), task: live.task.trim() });
-    opening = false;
-    if (!refused) {
-      starting = false;
-      live = { title: 'Live review', base: '', task: '' };
-    }
   }
 
   // Open first, every review not decided yet (ATM-613), then each status to narrow it further
@@ -160,47 +145,11 @@
         <button
           class="review-new-live"
           id="review-new-live"
-          aria-expanded={starting}
-          title="Review a change while it is being made: the working copy, followed as it changes"
-          onclick={() => (starting = !starting)}><Icon name="eye" size={15} /> New live review</button
+          title="Review a change while it is being made: the working copy, followed as it changes, saved by your first comment"
+          onclick={onlive}><Icon name="eye" size={15} /> New live review</button
         >
       {/if}
     </div>{/if}
-  {#if starting}
-    <form
-      class="review-live-form"
-      aria-label="New live review"
-      onsubmit={(e) => {
-        e.preventDefault();
-        void startLive();
-      }}
-    >
-      <label
-        ><span>Title</span><input id="review-live-title" bind:value={live.title} required aria-label="Title" /></label
-      >
-      <label
-        ><span>Task</span><input
-          id="review-live-task"
-          bind:value={live.task}
-          placeholder="ATM-12 (optional)"
-          aria-label="Task"
-        /></label
-      >
-      <label
-        ><span>Against</span><input
-          id="review-live-base"
-          bind:value={live.base}
-          placeholder="HEAD"
-          aria-label="Against the commit"
-        /></label
-      >
-      <div class="review-live-actions">
-        <button type="button" class="review-clear" onclick={() => (starting = false)}>Cancel</button>
-        <button type="submit" class="review-next" disabled={opening || !live.title.trim()}>Start</button>
-      </div>
-      {#if refused}<p class="review-problem" role="alert">{refused}</p>{/if}
-    </form>
-  {/if}
   <div class="review-filters" role="group" aria-label="Filters">
     {#each STATUSES as status (status)}
       <button
@@ -282,6 +231,7 @@
 
 {#snippet row(entry: ReviewEntry, waited: boolean)}
   {@const r = entry.review}
+  {@const notice = listeningNotice(entry.listener, r.reference)}
   <li class="review-row" class:needs-you={entry.needs_you || entry.waiting === 'answered'} data-review={r.reference}>
     <a class="review-link" href={href(r.reference, entry)} onclick={(e) => open(e, entry)}>
       <span class="review-ref">{r.reference}</span>
@@ -293,6 +243,7 @@
         class="review-needs answered"
         title="Someone wrote in it after you last did">New reply</span
       >{/if}
+    {#if notice?.kind === 'unheard'}<span class="review-unheard" title={notice.title}>No one listening</span>{/if}
     {#if waited && entry.waiting_since}<span class="review-waited" title="Waiting since {entry.waiting_since}"
         >Waited {waitedFor(entry.waiting_since, Date.now())}</span
       >{/if}
@@ -392,38 +343,6 @@
   }
   .review-new-live:hover {
     background: var(--surface2);
-  }
-  .review-live-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-5);
-    padding: var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-  .review-live-form label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-  }
-  .review-live-form input {
-    height: 28px;
-    padding: 0 var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
-    font-size: var(--text-sm);
-  }
-  .review-live-actions {
-    display: flex;
-    gap: var(--space-3);
-    margin-left: auto;
   }
   .review-chip:hover,
   .review-clear:hover {
@@ -612,6 +531,12 @@
   }
   .review-waited {
     color: var(--purple);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+  /* No one listening (ATM-1157): nothing acts on it until an agent takes it over */
+  .review-unheard {
+    color: var(--orange);
     font-size: var(--text-xs);
     font-weight: 600;
   }

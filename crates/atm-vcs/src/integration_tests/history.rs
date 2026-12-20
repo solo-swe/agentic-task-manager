@@ -27,6 +27,108 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
     assert!(!vcs.in_history(&r("no-such-commit")));
 }
 
+/// ADR-018 §4.1: whether a commit descends from another, as git says, and the fake repository saying the same of the
+/// same history (a, b on it, c on it; x on a side branch from a): every pair, and a commit neither has
+#[test]
+fn a_commit_descends_from_another_as_git_says_and_the_fake_says_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let mut real = std::collections::HashMap::new();
+    for name in ["a", "b", "c"] {
+        write(&vcs, &format!("{name}.txt"), name);
+        real.insert(name, commit_all(&vcs, name));
+        fake.commit_on_head(
+            name,
+            name,
+            &[(&format!("{name}.txt"), Some(name.as_bytes()))],
+        );
+    }
+    git(
+        &dir.0,
+        &["checkout", "-q", "-b", "side", real["a"].as_str()],
+    );
+    write(&vcs, "x.txt", "x");
+    real.insert("x", commit_all(&vcs, "x"));
+    fake.commit("x", &[("x.txt", b"x")]);
+    fake.commits
+        .get_mut(&crate::fake::id("x"))
+        .expect("x")
+        .parent = Some(crate::fake::id("a"));
+    let fake = fake.handle();
+    for ancestor in ["a", "b", "c", "x"] {
+        for descendant in ["a", "b", "c", "x"] {
+            let by_git = vcs
+                .is_ancestor(&Rev::of(&real[ancestor]), &Rev::of(&real[descendant]))
+                .unwrap();
+            let by_fake = fake.is_ancestor(&r(ancestor), &r(descendant)).unwrap();
+            assert_eq!(by_fake, by_git, "{ancestor} in {descendant}'s history");
+        }
+    }
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    assert!(vcs.is_ancestor(&r(gone), &Rev::of(&real["c"])).is_err());
+    assert!(fake.is_ancestor(&r(gone), &r("c")).is_err());
+}
+
+/// ADR-018 §4.2: a commit's submodules as git lists them, and the fake repository listing the same for the same
+/// history: one added, a deep one added, a file edited, one moved, one removed
+#[test]
+fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let mut real = std::collections::HashMap::new();
+    let s1 = crate::fake::id("s1");
+    let s2 = crate::fake::id("s2");
+    let v1 = crate::fake::id("v1");
+    let link = |path: &str, to: &ObjectId| {
+        git(
+            &dir.0,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{to},{path}"),
+            ],
+        );
+    };
+    // The index committed as it is: `add -A` would drop the links, whose folders aren't on the disk
+    let commit_index = |message: &str| {
+        git(&dir.0, &["commit", "-q", "-m", message]);
+        object(&git(&dir.0, &["rev-parse", "HEAD"]))
+    };
+    write(&vcs, "a.txt", "a");
+    git(&dir.0, &["add", "a.txt"]);
+    real.insert("base", commit_index("base"));
+    fake.commit_on_head("base", "base", &[("a.txt", Some(b"a"))]);
+    link("lib", &s1);
+    real.insert("add", commit_index("add"));
+    fake.point_submodule("add", "lib", Some(s1.clone()));
+    link("vendor/deep/x", &v1);
+    real.insert("deep", commit_index("deep"));
+    fake.point_submodule("deep", "vendor/deep/x", Some(v1));
+    write(&vcs, "a.txt", "b");
+    git(&dir.0, &["add", "a.txt"]);
+    real.insert("edit", commit_index("edit"));
+    fake.commit_on_head("edit", "edit", &[("a.txt", Some(b"b"))]);
+    link("lib", &s2);
+    real.insert("move", commit_index("move"));
+    fake.point_submodule("move", "lib", Some(s2));
+    git(&dir.0, &["rm", "-q", "--cached", "vendor/deep/x"]);
+    real.insert("remove", commit_index("remove"));
+    fake.point_submodule("remove", "vendor/deep/x", None);
+    let fake = fake.handle();
+    for name in ["base", "add", "deep", "edit", "move", "remove"] {
+        let by_git = vcs.submodules_at(&Rev::of(&real[name])).unwrap();
+        let by_fake = fake.submodules_at(&r(name)).unwrap();
+        assert_eq!(by_fake, by_git, "{name}");
+    }
+    assert_eq!(vcs.submodules_at(&Rev::of(&real["deep"])).unwrap().len(), 2);
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    assert!(vcs.submodules_at(&r(gone)).is_err());
+    assert!(fake.submodules_at(&r(gone)).is_err());
+}
+
 /// ATM-786: a range's commits, oldest first, each with its whole message; none for an empty range; a revision that
 /// isn't a commit is an error
 #[test]

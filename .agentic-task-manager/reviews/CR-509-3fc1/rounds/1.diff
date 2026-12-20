@@ -1,0 +1,1295 @@
+diff --git a/crates/atm-lib/src/agent_hooks/answer/tests.rs b/crates/atm-lib/src/agent_hooks/answer/tests.rs
+index 7337f364..2fb35b13 100644
+--- a/crates/atm-lib/src/agent_hooks/answer/tests.rs
++++ b/crates/atm-lib/src/agent_hooks/answer/tests.rs
+@@ -4,7 +4,7 @@
+ use serde_json::json;
+ 
+ use super::{HookAnswer, hook_answer};
+-use crate::review_listen::{CommentKind, HeardComment, HeardDecision, ReviewEvent};
++use crate::review_listen::{Arrival, CommentKind, HeardComment, HeardDecision, ReviewEvent};
+ use crate::reviews::Status;
+ use atm_common::Instant;
+ 
+@@ -27,6 +27,7 @@ fn comment(body: &str) -> HeardComment {
+         path: None,
+         lines: None,
+         body: body.into(),
++        arrival: Arrival::Here,
+     }
+ }
+ 
+@@ -37,6 +38,7 @@ fn decided(review: &str, task: Option<&str>, decision: Status) -> ReviewEvent {
+         decision,
+         at: at("2026-12-01T11:00:00Z"),
+         title: "Look".into(),
++        arrival: Arrival::Here,
+     })
+ }
+ 
+diff --git a/crates/atm-lib/src/review_listen.rs b/crates/atm-lib/src/review_listen.rs
+index e3e276a6..934bd287 100644
+--- a/crates/atm-lib/src/review_listen.rs
++++ b/crates/atm-lib/src/review_listen.rs
+@@ -33,6 +33,7 @@ mod event;
+ mod inbox;
+ mod lease;
+ mod listener;
++mod upstream;
+ mod wait;
+ mod watch;
+ mod work;
+diff --git a/crates/atm-lib/src/review_listen/event.rs b/crates/atm-lib/src/review_listen/event.rs
+index 3d28d798..25a4555a 100644
+--- a/crates/atm-lib/src/review_listen/event.rs
++++ b/crates/atm-lib/src/review_listen/event.rs
+@@ -27,6 +27,37 @@ impl CommentKind {
+     }
+ }
+ 
++/// Where a watch heard something (ATM-1159): in this clone's review folders, or on the shared branch, fetched but
++/// not pulled yet. Served as `"upstream": true` for the latter, and not at all for the former.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
++pub enum Arrival {
++    #[default]
++    Here,
++    /// On the shared branch: pull before acting on it.
++    Upstream,
++}
++
++impl Arrival {
++    #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
++    fn is_here(&self) -> bool {
++        *self == Self::Here
++    }
++
++    /// ` (upstream: pull first)`, or nothing.
++    fn note(self) -> &'static str {
++        match self {
++            Self::Here => "",
++            Self::Upstream => " (upstream: pull first)",
++        }
++    }
++}
++
++impl Serialize for Arrival {
++    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
++        serializer.serialize_bool(*self == Self::Upstream)
++    }
++}
++
+ /// A comment heard, served in this order.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct HeardComment {
+@@ -44,6 +75,8 @@ pub struct HeardComment {
+     pub path: Option<String>,
+     pub lines: Option<(u32, u32)>,
+     pub body: String,
++    #[serde(rename = "upstream", skip_serializing_if = "Arrival::is_here")]
++    pub arrival: Arrival,
+ }
+ 
+ impl HeardComment {
+@@ -70,6 +103,7 @@ impl HeardComment {
+             path: chain.anchor.path.clone(),
+             lines: chain.anchor.lines,
+             body: comment.body.clone(),
++            arrival: Arrival::Here,
+         }
+     }
+ 
+@@ -95,13 +129,14 @@ impl HeardComment {
+     #[must_use]
+     pub fn line(&self) -> String {
+         format!(
+-            "{} {}{}{}, {}: {}",
++            "{} {}{}{}, {}: {}{}",
+             self.review,
+             self.comment,
+             self.task_part(),
+             self.place(),
+             self.author,
+-            self.body.replace('\n', " ")
++            self.body.replace('\n', " "),
++            self.arrival.note()
+         )
+     }
+ }
+@@ -115,6 +150,8 @@ pub struct HeardDecision {
+     pub decision: Status,
+     pub at: Instant,
+     pub title: String,
++    #[serde(rename = "upstream", skip_serializing_if = "Arrival::is_here")]
++    pub arrival: Arrival,
+ }
+ 
+ impl HeardDecision {
+@@ -125,6 +162,7 @@ impl HeardDecision {
+             decision: review.status,
+             at: review.updated,
+             title: review.title.clone(),
++            arrival: Arrival::Here,
+         }
+     }
+ 
+@@ -168,6 +206,22 @@ pub enum ReviewEvent {
+ }
+ 
+ impl ReviewEvent {
++    /// The same comment or decision, heard on the shared branch (ATM-1159); none for a takeover, which a watch tells
++    /// only once it is pulled.
++    pub(super) fn upstream(self) -> Option<Self> {
++        match self {
++            Self::Comment(c) => Some(Self::Comment(HeardComment {
++                arrival: Arrival::Upstream,
++                ..c
++            })),
++            Self::Decision(d) => Some(Self::Decision(HeardDecision {
++                arrival: Arrival::Upstream,
++                ..d
++            })),
++            Self::Takeover(_) => None,
++        }
++    }
++
+     /// In a few words, for the line every command says while some are unread: `CR-34 approved`, `CR-35 comment by
+     /// Hakan`.
+     #[must_use]
+@@ -185,13 +239,14 @@ impl ReviewEvent {
+         match self {
+             Self::Comment(c) => c.line(),
+             Self::Decision(d) => format!(
+-                "{}{}: {}",
++                "{}{}: {}{}",
+                 d.review,
+                 d.task
+                     .as_ref()
+                     .map(|t| format!(" ({t})"))
+                     .unwrap_or_default(),
+-                d.said()
++                d.said(),
++                d.arrival.note()
+             ),
+             Self::Takeover(t) => format!(
+                 "{}{}: taken over by {}",
+diff --git a/crates/atm-lib/src/review_listen/tests.rs b/crates/atm-lib/src/review_listen/tests.rs
+index fa018917..9b79a94a 100644
+--- a/crates/atm-lib/src/review_listen/tests.rs
++++ b/crates/atm-lib/src/review_listen/tests.rs
+@@ -112,4 +112,5 @@ mod inbox;
+ mod lease;
+ mod listener;
+ mod listening;
++mod upstream;
+ mod work;
+diff --git a/crates/atm-lib/src/review_listen/tests/upstream.rs b/crates/atm-lib/src/review_listen/tests/upstream.rs
+new file mode 100644
+index 00000000..bf0ac381
+--- /dev/null
++++ b/crates/atm-lib/src/review_listen/tests/upstream.rs
+@@ -0,0 +1,282 @@
++//! A watch looking upstream (ATM-1159): when a fetch is due, a fetch in the background telling the watch when it
++//! ends, the open reviews whose files the fetched shared branch changed (each once per tip, none when this clone has
++//! it all), and what of them the agent is told, marked upstream, a decision once.
++
++use std::collections::{HashMap, HashSet};
++use std::sync::mpsc::channel;
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++
++use atm_common::{BranchName, ObjectId};
++use atm_review::files::{comments_md, review_md};
++use atm_review::folder::{COMMENTS_FILE, REVIEW_FILE, REVIEWS_DIR, folder_name_of};
++use atm_review::memory::MemoryStore as Reviews;
++use atm_vcs::fake::FakeRepository;
++use atm_vcs::{Rev, Vcs};
++use serde_json::json;
++
++use super::super::upstream::{FETCH_EVERY, SharedBranch, fetch_due};
++use super::super::watch::upstream_look;
++use super::super::{Arrival, ReviewEvent};
++use super::{at, by_hakan, review};
++use crate::reviews::test_support::{
++    AGENT, in_progress, new_review, project_keeping, project_on_keeping, tasks,
++};
++use crate::reviews::{Actor, Review, ReviewHeader, ReviewStore, Status, create};
++
++const BRANCH: &str = "team/s1";
++
++/// No review read from the shared branch
++const NONE: [Review; 0] = [];
++
++fn branch() -> BranchName {
++    BranchName::parse(BRANCH).unwrap()
++}
++
++/// The file `name` of `header`'s review folder, from the repository's root
++fn file(header: &ReviewHeader, name: &str) -> String {
++    format!(
++        ".agentic-task-manager/{REVIEWS_DIR}/{}/{name}",
++        folder_name_of(header)
++    )
++}
++
++/// `review`'s files: its header and summary, and its comments
++fn files_of(review: &Review) -> [(String, Vec<u8>); 2] {
++    let comments = comments_md::CommentsFile {
++        chains: review.chains.clone(),
++        unread: Vec::new(),
++    };
++    [
++        (
++            file(&review.header, REVIEW_FILE),
++            review_md::write(&review.header, &review.summary)
++                .unwrap()
++                .into_bytes(),
++        ),
++        (
++            file(&review.header, COMMENTS_FILE),
++            comments_md::write(&comments).into_bytes(),
++        ),
++    ]
++}
++
++/// A clone at `ours` (its reviews as `here` has them), whose origin's shared branch is one commit on, `theirs`, where
++/// the reviews are as `there` has them. HEAD stays at `ours`.
++fn clone_behind(here: &[&Review], there: &[&Review]) -> (FakeRepository, ObjectId, ObjectId) {
++    let mut repo = FakeRepository::default();
++    repo.remote = Some("git@example.com:team/repo.git".into());
++    let written = |reviews: &[&Review]| -> Vec<(String, Vec<u8>)> {
++        reviews.iter().flat_map(|r| files_of(r)).collect()
++    };
++    let as_changes = |files: &[(String, Vec<u8>)]| -> Vec<(String, Option<Vec<u8>>)> {
++        files
++            .iter()
++            .map(|(p, d)| (p.clone(), Some(d.clone())))
++            .collect()
++    };
++    let commit = |repo: &mut FakeRepository, name: &str, files: &[(String, Option<Vec<u8>>)]| {
++        let refs: Vec<(&str, Option<&[u8]>)> = files
++            .iter()
++            .map(|(p, d)| (p.as_str(), d.as_deref()))
++            .collect();
++        repo.commit_on_head(name, name, &refs)
++    };
++    let ours = commit(&mut repo, "ours", &as_changes(&written(here)));
++    let theirs = commit(&mut repo, "theirs", &as_changes(&written(there)));
++    repo.origin_branches.insert(BRANCH.into(), theirs.clone());
++    repo.head = Some(ours.clone());
++    (repo, ours, theirs)
++}
++
++/// Hakan's words on the whole review, open, as `comments.md` keeps a chain's first comment
++fn hakan_says(body: &str) -> Vec<crate::reviews::Chain> {
++    let mut words = by_hakan(None, body);
++    words.comments[0].resolved = Some(false);
++    vec![words]
++}
++
++/// CR-1 as this clone has it, waiting; as the shared branch has it, approved with Hakan's words; CR-2 the same on both
++fn reviews_both_ways() -> (Review, Review, Review) {
++    let mut waiting = review(Status::Waiting, &["T-1"]);
++    waiting.header.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0001".into());
++    let mut approved = waiting.clone();
++    approved.header.status = Status::Approved;
++    approved.header.updated = at("2026-05-01T09:00:00Z");
++    approved.chains = hakan_says("Good.");
++    let mut other = review(Status::Waiting, &["T-2"]);
++    other.header.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0002".into());
++    other.header.number = 2;
++    other.header.reference = atm_review::model::ReviewRef("CR-2".into());
++    (waiting, approved, other)
++}
++
++#[test]
++fn a_fetch_is_due_at_once_then_every_five_minutes() {
++    let start = at("2026-05-01T08:00:00Z");
++    let later = |seconds: u64| start + Duration::from_secs(seconds);
++    assert!(fetch_due(None, start), "the first at once");
++    assert!(!fetch_due(Some(start), start));
++    assert!(!fetch_due(Some(start), later(FETCH_EVERY.as_secs() - 1)));
++    assert!(fetch_due(Some(start), later(FETCH_EVERY.as_secs())));
++    assert!(fetch_due(Some(later(60)), start), "the clock went back");
++}
++
++#[test]
++fn the_reviews_the_fetched_branch_changed_are_read_as_it_has_them_once_per_tip() {
++    let (waiting, approved, other) = reviews_both_ways();
++    let (repo, _, theirs) = clone_behind(&[&waiting, &other], &[&approved, &other]);
++    let vcs: Vcs = repo.handle();
++    let mut shared = SharedBranch::on(vcs.clone(), branch());
++    let open = [waiting.clone(), other.clone()];
++    assert_eq!(shared.changed(&open), NONE, "nothing fetched yet");
++    vcs.fetch_branch(&branch()).unwrap();
++    assert_eq!(vcs.resolve(&Rev::remote_branch(&branch())), Some(theirs));
++    let read = shared.changed(&open);
++    assert_eq!(read.len(), 1, "CR-2 is the same there");
++    assert_eq!(read[0].header.reference, waiting.header.reference);
++    assert_eq!(read[0].header.status, Status::Approved);
++    assert_eq!(read[0].chains, approved.chains);
++    assert_eq!(shared.changed(&open), NONE, "read once per tip");
++    // An ended review isn't read: nothing a watch tells comes of it
++    let mut closed = waiting.clone();
++    closed.header.status = Status::Closed;
++    let mut again = SharedBranch::on(vcs, branch());
++    assert_eq!(again.changed(&[closed]), NONE);
++}
++
++#[test]
++fn a_clone_that_has_the_branch_all_reads_nothing_and_one_without_origin_fetches_nothing() {
++    let (waiting, approved, _) = reviews_both_ways();
++    let (mut repo, _, theirs) = clone_behind(&[&waiting], &[&approved]);
++    repo.head = Some(theirs);
++    let vcs = repo.handle();
++    vcs.fetch_branch(&branch()).unwrap();
++    let mut shared = SharedBranch::on(vcs, branch());
++    assert_eq!(
++        shared.changed(std::slice::from_ref(&waiting)),
++        NONE,
++        "pulled already"
++    );
++    let lonely = FakeRepository::default().handle();
++    assert!(lonely.fetch_branch(&branch()).is_err());
++    let unknown = clone_behind(&[&waiting], &[&approved]).0.handle();
++    assert!(
++        unknown
++            .fetch_branch(&BranchName::parse("other").unwrap())
++            .is_err()
++    );
++}
++
++#[test]
++fn a_due_fetch_runs_in_the_background_and_tells_the_watch_when_it_ends_whatever_came_of_it() {
++    let (waiting, approved, _) = reviews_both_ways();
++    let (repo, _, _) = clone_behind(&[&waiting], &[&approved]);
++    let mut shared = SharedBranch::on(repo.handle(), branch());
++    let (told, heard) = channel();
++    let now = at("2026-05-01T08:00:00Z");
++    shared.fetch_when_due(now, &told);
++    heard.recv_timeout(Duration::from_secs(10)).unwrap();
++    assert_eq!(
++        shared.changed(std::slice::from_ref(&waiting)).len(),
++        1,
++        "fetched"
++    );
++    // Not due again yet: no fetch, nothing told
++    shared.fetch_when_due(now, &told);
++    assert!(heard.recv_timeout(Duration::from_millis(100)).is_err());
++    // A fetch that fails tells it too
++    let mut failing = SharedBranch::on(FakeRepository::default().handle(), branch());
++    failing.fetch_when_due(now, &told);
++    heard.recv_timeout(Duration::from_secs(10)).unwrap();
++}
++
++#[test]
++fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_decision_once() {
++    let list = tasks(&[in_progress("T-1")]);
++    let reviews: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(Reviews::new()));
++    // The agent's review of its task, waiting here
++    let mut first = project_keeping(&list, AGENT, Arc::clone(&reviews));
++    create(
++        &mut first,
++        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
++    )
++    .unwrap();
++    let local = reviews
++        .lock()
++        .unwrap()
++        .get_review(&atm_review::model::ReviewRef("CR-1".into()))
++        .unwrap();
++    // Sent back on the shared branch, with Hakan's words (an approval's words are passed over, here as upstream)
++    let mut there = local.clone();
++    there.header.status = Status::ChangesRequested;
++    there.header.updated = at("2026-05-01T09:00:00Z");
++    there.chains = hakan_says("Not yet.");
++    let (repo, _, _) = clone_behind(&[&local], &[&there]);
++    let vcs = repo.handle();
++    vcs.fetch_branch(&branch()).unwrap();
++    let project = project_on_keeping(&list, AGENT, vcs.clone(), Arc::clone(&reviews));
++    let no_review: [ReviewEvent; 0] = [];
++    let store = crate::reviews::store(&project).unwrap();
++    assert!(
++        SharedBranch::of(&project).is_none(),
++        "a project whose workflow doesn't share its branch looks at this clone only"
++    );
++    let me = Actor::from(AGENT);
++    let (mut seen, mut statuses) = (HashSet::new(), HashMap::new());
++    let mut shared = SharedBranch::on(vcs, branch());
++    let heard = upstream_look(
++        &project,
++        None,
++        &me,
++        &*store,
++        &mut shared,
++        &mut seen,
++        &mut statuses,
++    )
++    .unwrap();
++    assert_eq!(heard.len(), 2, "{heard:?}");
++    let ReviewEvent::Comment(words) = &heard[0] else {
++        panic!("words first: {heard:?}")
++    };
++    assert_eq!(words.body, "Not yet.");
++    assert_eq!(words.arrival, Arrival::Upstream);
++    assert!(
++        words.line().ends_with("Not yet. (upstream: pull first)"),
++        "{}",
++        words.line()
++    );
++    assert_eq!(
++        serde_json::to_value(words).unwrap()["upstream"],
++        json!(true)
++    );
++    let decision = serde_json::to_value(&heard[1]).unwrap();
++    assert_eq!(decision["decision"], json!("changes_requested"));
++    assert_eq!(decision["upstream"], json!(true));
++    assert!(
++        heard[1]
++            .line()
++            .ends_with("changes requested (upstream: pull first)")
++    );
++    // Read once per tip; and once the tip moves on, the same decision isn't told again (its words are seen already)
++    let none = upstream_look(
++        &project,
++        None,
++        &me,
++        &*store,
++        &mut shared,
++        &mut seen,
++        &mut statuses,
++    )
++    .unwrap();
++    assert_eq!(none, no_review);
++    assert!(!shared.tells(&heard[1]), "a decision once");
++    assert!(shared.tells(&heard[0]), "anything else as heard");
++    // Told here, a decision isn't marked
++    let here = serde_json::to_value(ReviewEvent::Decision(super::super::HeardDecision::of(
++        &there.header,
++        None,
++    )))
++    .unwrap();
++    assert!(here.get("upstream").is_none());
++}
+diff --git a/crates/atm-lib/src/review_listen/upstream.rs b/crates/atm-lib/src/review_listen/upstream.rs
+new file mode 100644
+index 00000000..5d79c6bd
+--- /dev/null
++++ b/crates/atm-lib/src/review_listen/upstream.rs
+@@ -0,0 +1,151 @@
++//! A watch looking upstream (ATM-1159, docs/review-ownership-design.md §2.5): in a shared project the shared branch
++//! is the only way between clones, so a running watch fetches it every five minutes, in the background, and reads the
++//! open reviews' files as the fetched branch has them. A decision or comment pushed from another clone reaches this
++//! one's watch before anyone pulls; nothing is merged, and the working files stay as they are.
++
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::mpsc::Sender;
++
++use atm_common::{BranchName, Instant, ObjectId, TASK_DIR};
++use atm_review::files::{comments_md, review_md};
++use atm_review::folder::{COMMENTS_FILE, REVIEW_FILE, REVIEWS_DIR, folder_name_of};
++use atm_vcs::{Rev, Vcs};
++
++use super::{Arc, Duration, HashSet, Project, Review, ReviewEvent, ReviewHeader};
++
++/// How often a watch fetches the shared branch.
++pub(super) const FETCH_EVERY: Duration = Duration::from_secs(300);
++
++/// The shared branch a watch looks at, and how far it has looked.
++pub(super) struct SharedBranch {
++    vcs: Vcs,
++    branch: BranchName,
++    /// When its last fetch started; none before the first
++    fetched_at: Option<Instant>,
++    /// Set while a fetch runs in the background, so no second one starts beside it
++    fetching: Arc<AtomicBool>,
++    /// The fetched tip last read; none before the first look
++    read_tip: Option<ObjectId>,
++    /// The decisions told from it, by review and time: this clone's own look sets a review's status back until it is
++    /// pulled, so one would be told again at the next tip
++    told: HashSet<String>,
++}
++
++impl SharedBranch {
++    /// The branch checked out, when the project's workflow shares it (`meta.workflow.shared`) and it is in git; none
++    /// otherwise, when a watch looks only at this clone.
++    pub(super) fn of(project: &Project) -> Option<Self> {
++        let workflow = crate::settings::get_workflow(project).ok().flatten()?;
++        if workflow.shared() != Some(true) {
++            return None;
++        }
++        Some(Self::on(
++            project.vcs().filter(|v| v.in_repository())?,
++            project.store().branch()?,
++        ))
++    }
++
++    /// `branch` of `vcs`'s origin, not fetched yet.
++    pub(super) fn on(vcs: Vcs, branch: BranchName) -> Self {
++        Self {
++            vcs,
++            branch,
++            fetched_at: None,
++            fetching: Arc::new(AtomicBool::new(false)),
++            read_tip: None,
++            told: HashSet::new(),
++        }
++    }
++
++    /// Whether `event`, heard from it, is told: a decision once per watch, anything else each time it is heard.
++    pub(super) fn tells(&mut self, event: &ReviewEvent) -> bool {
++        match event {
++            ReviewEvent::Decision(d) => self.told.insert(format!("{} {}", d.review, d.at)),
++            _ => true,
++        }
++    }
++
++    /// A fetch started in the background when one is due (the first at once, then every [`FETCH_EVERY`]) and none is
++    /// running: no command waits on the network. `done` is told when it ends, whatever came of it: a failed fetch is
++    /// only tried again at the next.
++    pub(super) fn fetch_when_due(&mut self, now: Instant, done: &Sender<()>) {
++        if !fetch_due(self.fetched_at, now) || self.fetching.swap(true, Ordering::SeqCst) {
++            return;
++        }
++        self.fetched_at = Some(now);
++        let (vcs, branch, fetching, done) = (
++            self.vcs.clone(),
++            self.branch.clone(),
++            Arc::clone(&self.fetching),
++            done.clone(),
++        );
++        std::thread::spawn(move || {
++            let _ = vcs.fetch_branch(&branch);
++            fetching.store(false, Ordering::SeqCst);
++            let _ = done.send(());
++        });
++    }
++
++    /// The reviews of `open` (this clone's, not ended) whose files the fetched branch changed since this clone last
++    /// merged it, each as the branch has it (its rounds this clone's): none when the fetched tip is the one read last,
++    /// when there is none, or when this clone has it all.
++    pub(super) fn changed(&mut self, open: &[Review]) -> Vec<Review> {
++        let Some(tip) = self.vcs.resolve(&Rev::remote_branch(&self.branch)) else {
++            return Vec::new();
++        };
++        if self.read_tip.as_ref() == Some(&tip) {
++            return Vec::new();
++        }
++        self.read_tip = Some(tip.clone());
++        let Some(base) = self.vcs.merge_base(&Rev::head(), &Rev::of(&tip)) else {
++            return Vec::new();
++        };
++        if base == tip {
++            return Vec::new();
++        }
++        open.iter()
++            .filter(|r| !r.header.status.ended())
++            .filter_map(|r| self.as_on(r, &base, &tip))
++            .collect()
++    }
++
++    /// `review` as the commit `tip` has it, when its files there differ from `base`'s.
++    fn as_on(&self, review: &Review, base: &ObjectId, tip: &ObjectId) -> Option<Review> {
++        let header_file = path_of(&review.header, REVIEW_FILE);
++        let comments_file = path_of(&review.header, COMMENTS_FILE);
++        let blob =
++            |at: &ObjectId, path: &str| self.vcs.blob_in(&Rev::of(at), path).map(|(_, id)| id);
++        let moved = [&header_file, &comments_file]
++            .into_iter()
++            .any(|path| blob(tip, path) != blob(base, path));
++        if !moved {
++            return None;
++        }
++        let text = |path: &str| {
++            let bytes = self.vcs.blob_bytes(&Rev::of(&blob(tip, path)?)).ok()?;
++            Some(String::from_utf8_lossy(&bytes).into_owned())
++        };
++        let (header, summary) = review_md::read(&text(&header_file)?).ok()?;
++        let comments = comments_md::read(&text(&comments_file).unwrap_or_default());
++        Some(Review {
++            header,
++            summary,
++            chains: comments.chains,
++            rounds: review.rounds.clone(),
++        })
++    }
++}
++
++/// Whether a fetch is due at `now`, the last having started at `last`: the first at once, then once
++/// [`FETCH_EVERY`] has gone by (or the clock went back).
++pub(super) fn fetch_due(last: Option<Instant>, now: Instant) -> bool {
++    last.is_none_or(|at| {
++        now.duration_since(at)
++            .is_none_or(|gone| gone >= FETCH_EVERY)
++    })
++}
++
++/// The file `name` of the folder of the review `header` is of, from the repository's root.
++fn path_of(header: &ReviewHeader, name: &str) -> String {
++    format!("{TASK_DIR}/{REVIEWS_DIR}/{}/{name}", folder_name_of(header))
++}
+diff --git a/crates/atm-lib/src/review_listen/watch.rs b/crates/atm-lib/src/review_listen/watch.rs
+index 286c7965..f4e781e4 100644
+--- a/crates/atm-lib/src/review_listen/watch.rs
++++ b/crates/atm-lib/src/review_listen/watch.rs
+@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
+ use atm_common::WakeUp;
+ use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
+ 
++use super::upstream::SharedBranch;
+ use super::{
+     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
+     Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent,
+@@ -125,10 +126,15 @@ pub fn watch(
+     let processes = project.processes();
+     let started_by = processes.shell();
+     let mut count = 0;
++    // In a shared project, the shared branch too (ATM-1159): fetched in the background, its fetch waking the watch
++    let mut shared = SharedBranch::of(project);
+     // The first look is at once: what came while no watch ran
+     let mut first = true;
+     loop {
+         lease.renew();
++        if let Some(shared) = shared.as_mut() {
++            shared.fetch_when_due(clock.now(), &sources.sent);
++        }
+         if !first {
+             if left.is_zero() {
+                 return Ok(count);
+@@ -150,7 +156,7 @@ pub fn watch(
+         }
+         first = false;
+         while sources.told.try_recv().is_ok() {}
+-        let news = look(
++        let mut news = look(
+             project,
+             root.as_deref(),
+             me,
+@@ -159,6 +165,17 @@ pub fn watch(
+             &mut seen,
+             &mut statuses,
+         )?;
++        if let Some(shared) = shared.as_mut() {
++            news.extend(upstream_look(
++                project,
++                root.as_deref(),
++                me,
++                &store,
++                shared,
++                &mut seen,
++                &mut statuses,
++            )?);
++        }
+         // A live review opened or ended meanwhile: the working copy watched as long as one is open
+         sources.follow_working_copy(project, &store);
+         let told_now = news.len();
+@@ -211,8 +228,23 @@ pub(super) fn look(
+         .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
+         .collect();
+     drop(reading);
++    Ok(judge(project, root, me, store, &reviews, seen, statuses))
++}
++
++/// What of `reviews` (this clone's, or as the shared branch has them) the agent hasn't been told: each person's
++/// comment about its work, in the order they were written, then each decision on its work, then each review taken
++/// from it. `seen` and `statuses` move past what it tells and what it passes over for good.
++fn judge(
++    project: &Project,
++    root: Option<&Path>,
++    me: &Actor,
++    store: &dyn ReviewStore,
++    reviews: &[Review],
++    seen: &mut HashSet<String>,
++    statuses: &mut HashMap<String, Status>,
++) -> Vec<ReviewEvent> {
+     if reviews.is_empty() {
+-        return Ok(Vec::new());
++        return Vec::new();
+     }
+     // The tasks as they are now: the agent may have taken another meanwhile
+     let opening = atm_common::timings::phase("review look: open the project again");
+@@ -230,7 +262,7 @@ pub(super) fn look(
+     let _judging = atm_common::timings::phase("review look: judge the comments");
+     // Told in the order they were written, oldest first, whichever review they are in
+     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
+-    for review in &reviews {
++    for review in reviews {
+         let mut review = review.clone();
+         keyed_now(now, store, &mut review.header);
+         for chain in &review.chains {
+@@ -271,7 +303,7 @@ pub(super) fn look(
+         .into_iter()
+         .map(|(_, _, heard)| ReviewEvent::Comment(heard))
+         .collect();
+-    for review in &reviews {
++    for review in reviews {
+         let mut header = review.header.clone();
+         keyed_now(now, store, &mut header);
+         let status = header.status;
+@@ -293,7 +325,7 @@ pub(super) fn look(
+         }
+     }
+     // Taken from the agent (ATM-1156): told once, whatever its work, so it stops answering the review
+-    for review in &reviews {
++    for review in reviews {
+         let Some(take) = review
+             .header
+             .worker
+@@ -309,5 +341,28 @@ pub(super) fn look(
+             )));
+         }
+     }
+-    Ok(told)
++    told
++}
++
++/// What the shared branch says that this clone's reviews don't yet (ATM-1159): its changes to this clone's open
++/// reviews, judged as [`judge`] does, each marked upstream, a decision once per watch ([`SharedBranch::tells`]).
++pub(super) fn upstream_look(
++    project: &Project,
++    root: Option<&Path>,
++    me: &Actor,
++    store: &dyn ReviewStore,
++    shared: &mut SharedBranch,
++    seen: &mut HashSet<String>,
++    statuses: &mut HashMap<String, Status>,
++) -> Result<Vec<ReviewEvent>> {
++    let open: Vec<Review> = all_reviews(store)?
++        .into_iter()
++        .filter(|r| !r.header.status.ended())
++        .collect();
++    let there = shared.changed(&open);
++    Ok(judge(project, root, me, store, &there, seen, statuses)
++        .into_iter()
++        .filter_map(ReviewEvent::upstream)
++        .filter(|event| shared.tells(event))
++        .collect())
+ }
+diff --git a/crates/atm-lib/src/review_pages/page.rs b/crates/atm-lib/src/review_pages/page.rs
+index b6d8814c..daad37ba 100644
+--- a/crates/atm-lib/src/review_pages/page.rs
++++ b/crates/atm-lib/src/review_pages/page.rs
+@@ -103,11 +103,40 @@ pub struct ReviewPage {
+     pub you: Actor,
+     /// Who answers it and whether they listen, as this machine knows (ATM-1157); none for a live or ended review.
+     pub listener: Option<crate::review_listen::ReviewListener>,
++    /// How a decision made here reaches the other clones (ATM-1159).
++    pub delivery: DecisionDelivery,
+     /// What the reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2), by action: the
+     /// machine's answer, so the page shows a button for what the server allows and never repeats the rules.
+     pub can: BTreeMap<&'static str, ActionPermission>,
+ }
+ 
++/// How a decision made on a review page reaches the project's other clones (ATM-1159, design §2.5).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum DecisionDelivery {
++    /// Where everyone reads it: no clone of a shared branch waits on it.
++    Here,
++    /// On a shared branch: it goes out with the reader's next pull and push.
++    NextPush,
++}
++
++impl DecisionDelivery {
++    /// The project's: [`DecisionDelivery::NextPush`] when its workflow shares its branch (`meta.workflow.shared`) and
++    /// its reviews are in git.
++    #[must_use]
++    pub fn of(project: &Project) -> Self {
++        let shared = crate::settings::get_workflow(project)
++            .ok()
++            .flatten()
++            .is_some_and(|w| w.shared() == Some(true));
++        if shared && project.vcs().is_some_and(|v| v.in_repository()) {
++            Self::NextPush
++        } else {
++            Self::Here
++        }
++    }
++}
++
+ /// What `me` may do on the review, by action, with `drafts`, the reader's own: those sent with a decision count as
+ /// open, as `submit_decision` counts them (ATM-1135).
+ ///
+@@ -352,6 +381,7 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
+     Ok(ReviewPage {
+         needs_you: false,
+         listener: None,
++        delivery: DecisionDelivery::of(project),
+         review: review.header,
+         summary: review.summary,
+         branch: project.store().branch(),
+@@ -445,6 +475,7 @@ pub fn review_page(
+     Ok(ReviewPage {
+         needs_you: needs(&review.header, &me),
+         listener: crate::review_listen::open_listener(project, &review.header),
++        delivery: DecisionDelivery::of(project),
+         review: review.header,
+         summary: review.summary,
+         branch,
+diff --git a/crates/atm-lib/src/review_pages/tests/page.rs b/crates/atm-lib/src/review_pages/tests/page.rs
+index eab00a73..0012b0cd 100644
+--- a/crates/atm-lib/src/review_pages/tests/page.rs
++++ b/crates/atm-lib/src/review_pages/tests/page.rs
+@@ -153,11 +153,29 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
+             "needs_you",
+             "you",
+             "listener",
++            "delivery",
+             "can"
+         ]
+     );
+     // Its author never ran atm here: whether it listens isn't known here (ATM-1157)
+     assert_eq!(page["listener"]["kind"], json!("elsewhere"));
++    // Not a shared branch: a decision is where everyone reads it (ATM-1159)
++    assert_eq!(page["delivery"], json!("here"));
++    // On a shared branch, it goes out with the reader's next pull and push
++    let mut shared = opened();
++    let change = crate::settings::WorkflowChange {
++        shared: Some(true),
++        ..Default::default()
++    };
++    crate::settings::set_workflow(&mut shared, Some("direct"), &change).unwrap();
++    let page_shared = review_page(&shared, &cr1(), None, None).unwrap();
++    assert_eq!(page_shared["delivery"], json!("next_push"));
++    let outside = project(&tasks(&[in_progress("T-1")]), HAKAN);
++    assert_eq!(
++        super::super::DecisionDelivery::of(&outside),
++        super::super::DecisionDelivery::Here,
++        "outside git"
++    );
+     assert_eq!(keys(&page["view"]), ["round", "against", "files", "now"]);
+     assert_eq!(
+         keys(&page["view"]["files"][0]),
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index c7f6bdde..bd724e87 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -39,8 +39,10 @@ use crate::store::{
+ pub const REVIEWS_DIR: &str = "reviews";
+ /// The folder of the history rewrites atm recorded, in the task folder: `<old head>-<new head>.json` each (ADR-018 §7).
+ pub const REWRITES_DIR: &str = "rewrites";
+-const REVIEW_FILE: &str = "review.md";
+-const COMMENTS_FILE: &str = "comments.md";
++/// A review folder's header and summary.
++pub const REVIEW_FILE: &str = "review.md";
++/// A review folder's comments.
++pub const COMMENTS_FILE: &str = "comments.md";
+ const ROUNDS_DIR: &str = "rounds";
+ const COUNTER_FILE: &str = "counter.json";
+ 
+@@ -134,6 +136,12 @@ fn folder_name(number: u32, id: &ReviewId) -> String {
+     format!("CR-{number}-{}", id_tag(&id.0))
+ }
+ 
++/// The name of the folder the review `header` is of, in [`REVIEWS_DIR`] (ATM-1159: read from a commit, not the disk).
++#[must_use]
++pub fn folder_name_of(header: &ReviewHeader) -> String {
++    folder_name(header.number, &header.id)
++}
++
+ /// The last four hex digits of an ID, lowercase: the end of its review's folder name.
+ fn id_tag(id: &str) -> String {
+     let hex: String = id
+diff --git a/crates/atm-vcs/src/fake.rs b/crates/atm-vcs/src/fake.rs
+index 9103763f..04960b76 100644
+--- a/crates/atm-vcs/src/fake.rs
++++ b/crates/atm-vcs/src/fake.rs
+@@ -94,6 +94,8 @@ pub struct FakeRepository {
+     pub shown_folder: Option<String>,
+     /// The `origin` remote's address
+     pub remote: Option<String>,
++    /// The origin's branches, each its tip, as a fetch finds them (one of the repository's commits)
++    pub origin_branches: HashMap<String, ObjectId>,
+     /// The person the working copy commits as
+     pub user: Option<atm_common::Person>,
+     /// A hook refusing every commit, with what it says
+diff --git a/crates/atm-vcs/src/fake/version_control.rs b/crates/atm-vcs/src/fake/version_control.rs
+index 7b4691a6..01a4bccd 100644
+--- a/crates/atm-vcs/src/fake/version_control.rs
++++ b/crates/atm-vcs/src/fake/version_control.rs
+@@ -417,6 +417,24 @@ impl VersionControl for FakeGit {
+     fn remote_url(&self) -> Option<String> {
+         self.repo().remote.clone()
+     }
++    /// The origin's branch as [`FakeRepository::origin_branches`] has it, now its remote-tracking branch; no origin,
++    /// or no such branch there, fails as git's fetch does
++    fn fetch_branch(&self, branch: &atm_common::BranchName) -> Result<()> {
++        let mut repo = self.repo();
++        if repo.remote.is_none() {
++            return Err(Error::failed(
++                "fatal: 'origin' does not appear to be a git repository",
++            ));
++        }
++        let tip = repo
++            .origin_branches
++            .get(branch.as_str())
++            .cloned()
++            .ok_or_else(|| Error::failed(format!("fatal: couldn't find remote ref {branch}")))?;
++        repo.names
++            .insert(Rev::remote_branch(branch).as_str().to_owned(), tip);
++        Ok(())
++    }
+     fn default_base(&self) -> atm_common::BranchName {
+         atm_common::BranchName::main()
+     }
+diff --git a/crates/atm-vcs/src/handle.rs b/crates/atm-vcs/src/handle.rs
+index dacb0659..8975d687 100644
+--- a/crates/atm-vcs/src/handle.rs
++++ b/crates/atm-vcs/src/handle.rs
+@@ -47,6 +47,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
+     ) -> Result<Vec<ProjectPath>>;
+     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId>;
+     fn remote_url(&self) -> Option<String>;
++    fn fetch_branch(&self, branch: &BranchName) -> Result<()>;
+     fn default_base(&self) -> atm_common::BranchName;
+     fn user(&self) -> Option<atm_common::Person>;
+     // History and objects
+@@ -217,6 +218,9 @@ impl VersionControl for GitVcs {
+     fn remote_url(&self) -> Option<String> {
+         GitVcs::remote_url(self)
+     }
++    fn fetch_branch(&self, branch: &BranchName) -> Result<()> {
++        GitVcs::fetch_branch(self, branch)
++    }
+     fn default_base(&self) -> atm_common::BranchName {
+         GitVcs::default_base(self)
+     }
+diff --git a/crates/atm-vcs/src/remote.rs b/crates/atm-vcs/src/remote.rs
+index feebcd80..dd65f7be 100644
+--- a/crates/atm-vcs/src/remote.rs
++++ b/crates/atm-vcs/src/remote.rs
+@@ -30,6 +30,36 @@ impl GitVcs {
+             .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+     }
+ 
++    /// Fetch the origin's `branch` into its remote-tracking branch ([`crate::Rev::remote_branch`]), and nothing else:
++    /// no tags, no merge, the working copy untouched (ATM-1159: a watch looking upstream). git never asks for a
++    /// password here: a remote that wants one fails the fetch.
++    ///
++    /// # Errors
++    /// A branch atm's rule refuses, git missing, or git's own failure (no origin, no network, refused).
++    pub fn fetch_branch(&self, branch: &BranchName) -> atm_common::Result<()> {
++        if !atm_common::ids::valid_branch(branch.as_str()) {
++            return Err(atm_common::Error::Invalid(format!(
++                "{branch}: not a branch atm fetches"
++            )));
++        }
++        let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
++        let args = ["fetch", "--quiet", "--no-tags", "origin", &refspec];
++        let answer = self
++            .git
++            .run(
++                &args,
++                &self.root,
++                &[("GIT_TERMINAL_PROMPT", std::path::Path::new("0"))],
++                None,
++            )
++            .ok_or_else(|| atm_common::Error::failed("git isn't available"))?;
++        if answer.success() {
++            Ok(())
++        } else {
++            Err(crate::git::failure(&args, &answer))
++        }
++    }
++
+     /// The origin remote's address, as git has it.
+     #[must_use]
+     pub fn remote_url(&self) -> Option<String> {
+diff --git a/crates/atm-vcs/src/remote/tests.rs b/crates/atm-vcs/src/remote/tests.rs
+index 37384c6d..7fc46546 100644
+--- a/crates/atm-vcs/src/remote/tests.rs
++++ b/crates/atm-vcs/src/remote/tests.rs
+@@ -72,6 +72,35 @@ fn the_origins_address_is_gits() {
+     assert_eq!(vcs(&Arc::new(ScriptedGit::new())).remote_url(), None);
+ }
+ 
++/// A fetch of one branch into its remote-tracking branch: git's failure is the error; a branch atm's rule refuses is
++/// never asked
++#[test]
++fn a_branch_is_fetched_alone_into_its_remote_tracking_branch() {
++    let start = ["fetch", "--quiet", "--no-tags", "origin"];
++    let shared = "+refs/heads/team/s1:refs/remotes/origin/team/s1";
++    let gone = "+refs/heads/gone:refs/remotes/origin/gone";
++    let git = Arc::new(
++        ScriptedGit::new()
++            .answers(&[&start[..], &[shared]].concat(), "")
++            .fails(
++                &[&start[..], &[gone]].concat(),
++                128,
++                "fatal: couldn't find remote ref gone",
++            ),
++    );
++    let vcs = vcs(&git);
++    let branch = |name| atm_common::BranchName::parse(name).unwrap();
++    vcs.fetch_branch(&branch("team/s1")).unwrap();
++    let refused = vcs.fetch_branch(&branch("gone")).unwrap_err().to_string();
++    assert!(
++        refused.contains("couldn't find remote ref gone"),
++        "{refused}"
++    );
++    let asked = git.asked_args().len();
++    assert!(vcs.fetch_branch(&branch("a#b")).is_err());
++    assert_eq!(git.asked_args().len(), asked);
++}
++
+ /// The working copy's user: its name with its email, the name alone, none without a name (or an empty one); none
+ /// outside a repository, whatever git's own settings say
+ #[test]
+diff --git a/crates/atm-vcs/src/rev.rs b/crates/atm-vcs/src/rev.rs
+index ae92915d..f23dcb7c 100644
+--- a/crates/atm-vcs/src/rev.rs
++++ b/crates/atm-vcs/src/rev.rs
+@@ -60,6 +60,12 @@ impl Rev {
+         Self(format!("refs/heads/{name}"))
+     }
+ 
++    /// The origin's branch `name` as last fetched (`refs/remotes/origin/<name>`), never a local branch or tag.
++    #[must_use]
++    pub fn remote_branch(name: &atm_common::BranchName) -> Self {
++        Self(format!("refs/remotes/origin/{name}"))
++    }
++
+     /// The revision as git reads it.
+     #[must_use]
+     pub fn as_str(&self) -> &str {
+diff --git a/dashboard/src/lib/reviews/ReviewHeader.svelte b/dashboard/src/lib/reviews/ReviewHeader.svelte
+index 9a1ae9be..c6587f1a 100644
+--- a/dashboard/src/lib/reviews/ReviewHeader.svelte
++++ b/dashboard/src/lib/reviews/ReviewHeader.svelte
+@@ -426,6 +426,14 @@
+         <Icon name="pencil" size={13} />
+         {pendingLabel}
+       </p>{/if}
++    {#if page.delivery === 'next_push'}<p
++        class="review-pending-note"
++        id="review-delivery-note"
++        title="Several people work on this branch: the others see your decision once it is pushed"
++      >
++        <Icon name="git-branch" size={13} />
++        Pushed with your next pull and push
++      </p>{/if}
+     <textarea
+       id="review-summary-body"
+       bind:value={summary}
+diff --git a/dashboard/src/lib/reviews/types.ts b/dashboard/src/lib/reviews/types.ts
+index d0e2f307..7f4b3e4c 100644
+--- a/dashboard/src/lib/reviews/types.ts
++++ b/dashboard/src/lib/reviews/types.ts
+@@ -237,6 +237,9 @@ export interface ReviewPageData {
+   /** Who answers it, and whether they listen (ATM-1157); none for a live or ended review. Optional, for an older
+    * atm's pages */
+   listener?: ReviewListener | null;
++  /** How a decision made here reaches the other clones (ATM-1159): `next_push` on a shared branch, where it goes out
++   * with the reader's next pull and push. Optional, for an older atm's pages */
++  delivery?: 'here' | 'next_push';
+   /** What this reader may do, and why not (ATM-633, docs/task-review-state-machine.md §5.2): the server's state
+    * machine answering for each action, so the page shows a button for what it allows and never repeats the rules
+    * (ATM-723: the page has no rule of its own) */
+diff --git a/dashboard/tests/unit/ReviewHeader.component.test.ts b/dashboard/tests/unit/ReviewHeader.component.test.ts
+index c8c48672..23a3d67b 100644
+--- a/dashboard/tests/unit/ReviewHeader.component.test.ts
++++ b/dashboard/tests/unit/ReviewHeader.component.test.ts
+@@ -106,6 +106,21 @@ describe('ReviewHeader: the decisions', () => {
+     expect(onsubmit.mock.calls).toEqual([['request_changes', 'Rename it.']]);
+   });
+ 
++  // ATM-1159: on a shared branch, the decision's form says it goes out with the next pull and push; elsewhere nothing
++  it('says a decision goes out with the next pull and push on a shared branch', async () => {
++    const shared = blocked();
++    shared.delivery = 'next_push';
++    show(shared);
++    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++    expect(document.getElementById('review-delivery-note')).toHaveTextContent('Pushed with your next pull and push');
++  });
++
++  it('says nothing of pushing where everyone reads the decision', async () => {
++    show(blocked());
++    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
++    expect(document.getElementById('review-delivery-note')).toBeNull();
++  });
++
+   // §4: Request changes beside Approve, Close review and Skip task under More, each only as atm allows it
+   it('Request changes, Approve, then More, in that order; More only with a decision under it', async () => {
+     const { unmount } = show(pageData({ can: { ...REVIEWER, skip: { ok: true } } }), {
+diff --git a/docs/agent/shared.md b/docs/agent/shared.md
+index e3cf52ea..e14da0d8 100644
+--- a/docs/agent/shared.md
++++ b/docs/agent/shared.md
+@@ -15,14 +15,21 @@ branch, around each task:
+    progress by …"). Leave it to them: take the next task.
+ 3. **Do the task** as usual: commit its work with `atm vcs commit`.
+ 4. **After done** (or in review, or blocked), **push its status with the work:** `atm task state <id> done` writes
+-   `tasks.json` after your commit, so commit it once more, `git commit -m 'chore: <id> done' --
+-   .agentic-task-manager/tasks.json`, then pull and push, so the others' tasks waiting on it become ready.
++   `tasks.json` after your commit, so commit it once more, with the review folders (a review opened, a reply, a
++   decision made here): `git add .agentic-task-manager/reviews`, then `git commit -m 'chore: <id> done' --
++   .agentic-task-manager/tasks.json .agentic-task-manager/reviews`, then pull and push, so the others' tasks waiting
++   on it become ready and their reviews reach them.
+ 
+ What else changes:
+ 
+ - **Who did it:** a start and a done record the person, their version-control user's name and email
+   (`started_by_person`, `completed_by_person`), beside your agent session. `atm task details` shows the name.
+ - **Questions on the user** (`blocked --on user`) are for any of the people: whoever answers first answers.
++- **A decision from another clone** (ATM-1159): your running `atm review watch` fetches the shared branch every five
++  minutes, in the background (no merge, your files untouched), and reads the open reviews there. A comment or decision
++  found there ends it with its line marked `"upstream": true` (in words, `(upstream: pull first)`): it isn't in your
++  clone yet, so `git pull --no-rebase` before acting on it, then start the watch again. A decision made on the
++  dashboard here goes out the same way, with your next pull and push.
+ - **Reviews of a range** include the others' commits on a shared branch: open one only over a range your task's
+   commits alone make, or review a document with `--file`. `batch` and `none` work as usual.
+ - **Archive** only when the user asks: one person archives, at the end of the sprint.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index b278673b..d377af4c 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -2230,6 +2230,18 @@ rounds. New command: `atm review adopt CR-7 | --orphaned`, reading no path or UR
+   control; Approve stays). The stderr line names others' reviews to any agent, once per review, saying to adopt one
+   only if its task is the agent's to take; it runs nothing. Tests: `review_listen/tests/listener.rs`,
+   `listening.test.ts`, the list's and header's component tests, `review-page.spec.ts`.
++- **A watch looking upstream (ATM-1159):** in a shared project (`meta.workflow.shared`), `atm review watch` runs
++  `git fetch --quiet --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>` every five minutes, in a
++  background thread, for the branch checked out only (atm's branch rule checked first), with `GIT_TERMINAL_PROMPT=0`
++  so git never asks for a password. It is the origin the clone already has and pulls from: no URL is taken from a file
++  or a review, nothing is merged, no working file changes, and a failed fetch is only tried again later. It then reads
++  the open reviews' `review.md` and `comments.md` as the fetched commit has them (`git cat-file` of their blobs, through
++  the same readers as the review folders), so what another clone pushed is data as their review files are: a comment
++  or decision is told, marked `"upstream": true`, never acted on by atm. The review page gains `delivery` (`here` or
++  `next_push`), which only changes a line of text in the decision form. The loop skill commits
++  `.agentic-task-manager/reviews` with `tasks.json` on a shared branch (no other path) and says to pull before acting
++  on an upstream line. Tests: atm-vcs `remote/tests.rs`, `review_listen/tests/upstream.rs`, the page tests,
++  `ReviewHeader.component.test.ts`, `tests/scripts/reviews/upstream.test.mjs`.
+ 
+ **Release 0.51.0 (the sprint Fast Releases, released by ATM-1103).** The sprint's changes record their invariants in
+ the tables and entries above as they landed. Together:
+diff --git a/skills/atm-loop-tasks/SKILL.md b/skills/atm-loop-tasks/SKILL.md
+index 0d1fcabe..2d9fe6d4 100644
+--- a/skills/atm-loop-tasks/SKILL.md
++++ b/skills/atm-loop-tasks/SKILL.md
+@@ -258,9 +258,12 @@ while true:
+        (The status change goes in with the next commit, like the commit's SHA.)
+ 
+     7. BETWEEN TASKS:
+-        - On a shared branch: commit the status the task ended in
+-          (`git commit -m 'chore: $TASK_ID done' -- .agentic-task-manager/tasks.json`, or `in review`, `blocked`),
+-          then `git pull --no-rebase` and `git push`, so the others' tasks waiting on it become ready
++        - On a shared branch: commit the status the task ended in with the review folders (a review opened, a
++          reply, a person's decision made here: `git add .agentic-task-manager/reviews`, then
++          `git commit -m 'chore: $TASK_ID done' -- .agentic-task-manager/tasks.json .agentic-task-manager/reviews`,
++          or `in review`, `blocked`), then `git pull --no-rebase` and `git push`, so the others' tasks waiting on it
++          become ready and their reviews reach them. A watch line marked `"upstream": true` came from another clone
++          and isn't here yet: `git pull --no-rebase` before acting on it
+         - Whenever the watch ends (in a task too, not only here) and whenever atm says you have unread review events
+           (`atm review inbox` shows them), answer each comment where it was made
+           (`atm review reply CR-7 c9 --body '…'`; a fix is committed on its task, or on its own when `task` is
+diff --git a/tests/scripts/reviews/upstream.test.mjs b/tests/scripts/reviews/upstream.test.mjs
+new file mode 100644
+index 00000000..5a6a0e02
+--- /dev/null
++++ b/tests/scripts/reviews/upstream.test.mjs
+@@ -0,0 +1,106 @@
++// A decision reaching the first clone (ATM-1159, docs/review-ownership-design.md §2.5): on a shared branch, Ana's
++// agent opens a review and pushes it; Bob, on another clone, asks for changes and pushes that. Ana's running watch
++// fetches the shared branch and ends with Bob's words and decision, marked upstream, before anyone pulls; her working
++// files stay as they were.
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import fs from 'node:fs';
++import path from 'node:path';
++import { test } from 'node:test';
++import { git, makeProject, removeDir, runAtm, tempDir } from '../helpers.mjs';
++
++const TASKS = '.agentic-task-manager/tasks.json';
++const REVIEWS = '.agentic-task-manager/reviews';
++const BRANCH = 'team/sprint-1';
++const BASE = {
++  meta: { project: 'Shared', workflow: { type: 'direct', shared: true }, review: 'blocker' },
++  tasks: [
++    {
++      id: 'T-1',
++      name: 'Task T-1',
++      type: 'feature',
++      description: 'Do T-1.',
++      status: 'todo',
++      dependencies: [],
++      created_at: '2026-04-01T00:00:00Z',
++      updated_at: '2026-04-01T00:00:00Z',
++    },
++  ],
++};
++
++/** A bare repository holding the shared branch, and two clones of it */
++function team() {
++  const seed = makeProject({ files: { [TASKS]: BASE }, commit: true });
++  assert.equal(runAtm(['db', 'init'], seed).code, 0);
++  git(['add', '-A'], seed);
++  git(['commit', '-q', '-m', 'atm init'], seed);
++  git(['switch', '-q', '-c', BRANCH], seed);
++  const origin = tempDir('atm-origin-');
++  git(['init', '-q', '--bare', origin], seed);
++  git(['push', '-q', origin, BRANCH], seed);
++  const clone = (name, email) => {
++    const root = tempDir('atm-clone-');
++    git(['clone', '-q', '--branch', BRANCH, origin, root], seed);
++    git(['config', 'user.name', name], root);
++    git(['config', 'user.email', email], root);
++    git(['config', 'commit.gpgsign', 'false'], root);
++    assert.equal(runAtm(['db', 'init'], root).code, 0);
++    return root;
++  };
++  return { seed, origin, ana: clone('Ana Lima', 'ana@example.com'), bob: clone('Bob Reis', 'bob@example.com') };
++}
++
++const ANA = { ATM_AGENT: 'claude:aaaaaaaa' };
++const BOB = { ATM_AGENT: 'Bob Reis' };
++
++function ok(args, root, env) {
++  const run = runAtm(args, root, env);
++  assert.equal(run.code, 0, `atm ${args.join(' ')}: ${run.stderr}`);
++  return run;
++}
++
++const push = (root) => assert.equal(spawnSync('git', ['push', '-q'], { cwd: root, encoding: 'utf8' }).status, 0);
++
++test('a decision pushed from another clone ends the watch, marked upstream, before anyone pulls', () => {
++  const t = team();
++  const { ana, bob } = t;
++  try {
++    // Ana's agent does T-1 and opens its review, pushed with the task's status
++    ok(['task', 'state', 'T-1', 'in_progress'], ana, ANA);
++    fs.writeFileSync(path.join(ana, 'one.txt'), 'one\n');
++    ok(['vcs', 'commit', 'T-1', '--file', 'one.txt'], ana, ANA);
++    ok(['review', 'create', '--task', 'T-1', '--title', 'One', '--range', 'HEAD~1..HEAD'], ana, ANA);
++    git(['add', REVIEWS], ana);
++    git(['commit', '-q', '-m', 'chore: CR-1 opened', '--', REVIEWS, TASKS], ana);
++    push(ana);
++    // Nothing upstream yet: the watch ends with nothing to tell
++    assert.equal(runAtm(['review', 'watch', '--once', '--timeout', '3s'], ana, ANA).code, 3);
++    // Bob pulls, asks for changes, and pushes his decision with the review folder
++    git(['pull', '-q', '--no-rebase', '--no-edit'], bob);
++    ok(['review', 'submit', 'CR-1', '--request-changes', '--body', 'Not yet.'], bob, BOB);
++    git(['add', REVIEWS], bob);
++    git(['commit', '-q', '-m', 'chore: CR-1 changes requested', '--', REVIEWS, TASKS], bob);
++    push(bob);
++    // Ana's watch fetches the shared branch and tells it, marked: pull before acting
++    const heard = ok(['review', 'watch', '--once', '--json', '--timeout', '30s'], ana, ANA);
++    const lines = heard.stdout.trim().split('\n').map((line) => JSON.parse(line));
++    assert.deepEqual(
++      lines.map((l) => [l.review, l.body ?? l.decision, l.upstream]),
++      [
++        ['CR-1', 'Not yet.', true],
++        ['CR-1', 'changes_requested', true],
++      ],
++      heard.stdout,
++    );
++    // Fetched, never merged: her review is as it was until she pulls
++    const shown = ok(['review', 'show', 'CR-1', '--json'], ana, ANA);
++    assert.equal(JSON.parse(shown.stdout).header.status, 'waiting', shown.stdout);
++    git(['pull', '-q', '--no-rebase', '--no-edit'], ana);
++    const pulled = ok(['review', 'show', 'CR-1', '--json'], ana, ANA);
++    assert.equal(JSON.parse(pulled.stdout).header.status, 'changes_requested');
++    // Told once: after the pull, the watch has nothing new
++    assert.equal(runAtm(['review', 'watch', '--once', '--timeout', '3s'], ana, ANA).code, 3);
++  } finally {
++    for (const dir of [t.seed, t.origin, ana, bob]) removeDir(dir);
++  }
++});

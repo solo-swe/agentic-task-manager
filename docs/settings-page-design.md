@@ -542,3 +542,19 @@ Documents' choices are.
   project's group, or between groups when its section has none; the hidden sidebar's rail keeps each header's line,
   its logo alone.
 - **Remote projects** are always grouped under their machine (ATM-1092): nothing to set.
+
+## 8. Review, a switch (ATM-1119)
+
+Basic code reviews are no longer always on: **Review** is the Code reviews group's switch, and Live reviews sits under
+it.
+
+- **Off** hides the Review lane while no task is in review, and the review links on the cards, in the task list, on
+  the Omniboard and in a task's details. A task in review keeps its lane and still says *In review*: off hides the
+  feature, never a task.
+- **A new user's** Review is off. Someone who kept their features before there was a switch has it on, so nothing
+  they had goes away.
+- **The review mode for new projects**, under the switch: none, async, blocker or batch, each with a line on what it
+  means. A project created from the dashboard, the app or `atm db init` starts with it as its `meta.review`, unless
+  its meta file gives one. While Review is off the mode is none, and the choice is kept for when it is on again.
+  Until one is chosen it is async, as new projects were before.
+- **Only new projects:** a project you already have keeps its own mode, which an agent changes for you.

@@ -26,8 +26,8 @@ pub struct StoreStamp {
     pub copies: Vec<CopyStamp>,
     /// The inbox (ATM-761): a summary counts its open items
     pub inbox: Option<Revision>,
-    /// How large the working tasks are, in bytes as stored: what is too large to serve is refused unread
-    pub size: u64,
+    /// How large the working tasks are as stored: what is too large to serve is refused unread
+    pub size: atm_common::ByteCount,
 }
 
 impl StoreStamp {

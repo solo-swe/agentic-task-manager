@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 mod edits;
 mod requests;
 
-pub use requests::{CommentFilter, NewReview, NewRound, ReviewFilter};
+pub use requests::{CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter};
 
 /// A review's identity: a UUID, which merges and references use underneath (§3.3). Stores give it; it never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -160,12 +160,55 @@ pub struct ReviewHeader {
     /// Whose change it is: who asked for it, or, for a live review a person opened on an agent's working copy, the
     /// agent at work there; none until it is known (a task linked, or the first round of the change, names it).
     pub author: Option<Actor>,
+    /// Who answers it now (ATM-1155, docs/review-ownership-design.md §2.1): the last take, by whoever took its task
+    /// or adopted it (ATM-1156), so a review outlives the session that opened it. None until someone takes it: its
+    /// author answers it then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<Takeover>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
+    /// The commit its work starts from (ADR-018 §7), where its first commit round starts; none for a review whose
+    /// first round is of another kind, each of which records its own start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<crate::ObjectId>,
     /// When it was opened.
     pub created: Instant,
     /// When it last changed.
     pub updated: Instant,
+}
+
+/// A review taken over (ATM-1156): who took it, from whom (who answered it then: its worker or its author; none when
+/// no one did), and when. A review keeps its last; each take is also a note on its tasks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Takeover {
+    pub by: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Actor>,
+    pub at: Instant,
+}
+
+impl ReviewHeader {
+    /// Its worker: who took it last (ATM-1155); none before anyone did.
+    #[must_use]
+    pub fn worker(&self) -> Option<&Actor> {
+        self.worker.as_ref().map(|t| &t.by)
+    }
+
+    /// Who answers the review now: its worker, else its author (ATM-1155): who adds its rounds and hears its comments.
+    #[must_use]
+    pub fn answerer(&self) -> Option<&Actor> {
+        self.worker().or(self.author.as_ref())
+    }
+
+    /// The take of the review by `by` at `at`, from whoever answers it now.
+    #[must_use]
+    pub fn taken_by(&self, by: &Actor, at: Instant) -> Takeover {
+        Takeover {
+            by: by.clone(),
+            from: self.answerer().cloned(),
+            at,
+        }
+    }
 }
 
 /// A whole review: its header, the author's summary, its chains of comments and its rounds.
@@ -212,9 +255,29 @@ pub enum RoundKind {
     },
     /// Files as they are, reviewed whole (a plan, a design), as if added.
     Files,
+    /// One commit, its diff never stored but derived (ADR-018 §4.1, ATM-1071): from where the round before ended, or
+    /// from the review's baseline for round 1, to `commit`.
+    Commit {
+        /// The head of the work when the round was made.
+        commit: String,
+        /// The version of how atm computes its diff (ADR-018 §3's recipe version): a diff computed another way is a
+        /// new version, so a round made before it is shown as it was.
+        version: std::num::NonZeroU32,
+    },
 }
 
 impl RoundKind {
+    /// The commit it ends at: a range's or own commits' head, a commit round's commit; none for the working tree or
+    /// files, which end at no commit.
+    #[must_use]
+    pub fn end_commit(&self) -> Option<&str> {
+        match self {
+            Self::Range { head, .. } | Self::Commits { head, .. } => Some(head),
+            Self::Commit { commit, .. } => Some(commit),
+            Self::Working { .. } | Self::Files => None,
+        }
+    }
+
     /// Whether the commits it names are full object IDs, as atm records them: `rounds/N.json` is committed and merged,
     /// so anyone who can push writes it, and these reach git (ATM-659).
     ///
@@ -234,6 +297,7 @@ impl RoundKind {
             }
             Self::Working { base } => vec![("base", base)],
             Self::Files => Vec::new(),
+            Self::Commit { commit, .. } => vec![("commit", commit)],
         };
         for (what, id) in commits {
             if !crate::ids::is_object_id(id) {
@@ -285,12 +349,18 @@ pub struct Round {
     /// (ATM-583); its files are named as the project has them (`lib/b.txt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submodule: Option<String>,
-    /// Its files.
+    /// Its files. A commit round's aren't stored (ADR-018 §7: its file holds its commit, nothing about its diff): read
+    /// from its folder it has none, until they are derived from its commits (atm-review's `with_commit_files`).
+    #[serde(default)]
     pub files: Vec<FileChange>,
     /// Who made it.
     pub by: Actor,
     /// When.
     pub at: Instant,
+    /// Its author's note on it, in Markdown (ATM-1115): what this round changed and what to look at, kept with the
+    /// round rather than rewritten into the review's one summary. The first round's is the summary it was opened with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// A round's diff, as git prints it (§3.3).
@@ -311,10 +381,14 @@ pub enum Side {
 
 /// What a chain is about (§3.6): a round, a file and its lines on one side, and the text quoted; or the review as a
 /// whole (no file).
+///
+/// In a live review, which has no rounds (ADR-018 §4.7, ATM-1123), a chain on lines is where its first line is: a line
+/// committed already by its `origin`; one not committed yet by its path, first line and the quote's first line (the
+/// line's text), until the commit that takes it in gives it an origin.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Anchor {
-    /// The round it was made on.
-    pub round: u32,
+    /// The round it was made on; none in a live review, which has none.
+    pub round: Option<u32>,
     /// The file, none for a chain about the whole review.
     pub path: Option<String>,
     /// Which text of the diff the lines are in: the old or the new.
@@ -323,6 +397,51 @@ pub struct Anchor {
     pub lines: Option<(u32, u32)>,
     /// The text it was made on: the lines, or the selection in the rendered view.
     pub quote: Option<String>,
+    /// Its first line's blame origin (ADR-018 §4.4, ATM-1130): where the commit that last changed the line put it.
+    /// What finds the chain again in any later round. None for a chain about a whole file or the review, one made
+    /// before 0.52.0 (placed by its round, lines and quote, as it always was), and a live review's line not committed
+    /// yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<BlameOrigin>,
+}
+
+/// A line where a commit put it: the commit, the file's path there and the line's number in it. A fact of one commit,
+/// the same whichever round, review or branch shows the line.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BlameOrigin {
+    pub commit: crate::ObjectId,
+    pub path: crate::ProjectPath,
+    pub line: std::num::NonZeroU32,
+}
+
+/// [`BlameOrigin`] as JSON has it: its parts as text and a number.
+#[derive(Serialize, Deserialize)]
+struct BlameOriginJson {
+    commit: String,
+    path: String,
+    line: std::num::NonZeroU32,
+}
+
+impl Serialize for BlameOrigin {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        BlameOriginJson {
+            commit: self.commit.to_string(),
+            path: self.path.as_str().to_owned(),
+            line: self.line,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for BlameOrigin {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let json = BlameOriginJson::deserialize(deserializer)?;
+        Ok(Self {
+            commit: crate::ObjectId::parse(&json.commit).map_err(serde::de::Error::custom)?,
+            path: crate::ProjectPath::parse(&json.path).map_err(serde::de::Error::custom)?,
+            line: json.line,
+        })
+    }
 }
 
 /// A chain's ID in its review: `t4`.
@@ -380,7 +499,65 @@ pub struct Chain {
     pub comments: Vec<Comment>,
 }
 
+/// A review's version (ATM-1147): what it holds, hashed, so every process reading the same review gets the same one, a
+/// restart included, and any change to it (its header, summary, chains or rounds) moves it. Compared for equality only:
+/// it says whether a review changed, not which of two is newer. Written as 16 hexadecimal digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ReviewVersion(u64);
+
+impl ReviewVersion {
+    /// The version of what `bytes` hold: FNV-1a, 64 bits, the same in every build.
+    #[must_use]
+    pub fn of_bytes(bytes: &[u8]) -> Self {
+        const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+        const PRIME: u64 = 0x0000_0100_0000_01b3;
+        Self(bytes.iter().fold(OFFSET, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
+        }))
+    }
+
+    /// Read one written as [`std::fmt::Display`] writes it; none for anything else.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        // Hexadecimal digits only: `from_str_radix` would take a leading `+` too
+        (text.len() == 16 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u64::from_str_radix(text, 16).ok())
+            .flatten()
+            .map(Self)
+    }
+}
+
+impl std::fmt::Display for ReviewVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:016x}", self.0)
+    }
+}
+
+impl Serialize for ReviewVersion {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
 impl Review {
+    /// Its version: what it holds now, hashed ([`ReviewVersion`]).
+    #[must_use]
+    pub fn version(&self) -> ReviewVersion {
+        // A review is plain data: it always serializes
+        ReviewVersion::of_bytes(&serde_json::to_vec(self).unwrap_or_default())
+    }
+
+    /// The chain holding comment `id` (a top-level comment or a reply), if there is one.
+    #[must_use]
+    pub fn chain_of(&self, id: &CommentId) -> Option<&Chain> {
+        self.chains.iter().find(|chain| {
+            chain
+                .comments
+                .iter()
+                .any(|top| top.all().any(|c| &c.id == id))
+        })
+    }
+
     /// Every comment in the review, replies included.
     pub fn comments(&self) -> impl Iterator<Item = &Comment> {
         self.chains
@@ -540,6 +717,31 @@ mod tests {
         );
     }
 
+    /// Where a round ends in commits: a range's or own commits' head, a commit round's commit; a working copy or files
+    /// none
+    #[test]
+    fn a_round_ends_at_its_head_or_its_commit_or_at_no_commit() {
+        let kinds = [
+            RoundKind::Range {
+                base: "a".into(),
+                head: "b".into(),
+            },
+            RoundKind::Commits {
+                base: "a".into(),
+                head: "c".into(),
+                commits: Vec::new(),
+            },
+            RoundKind::Commit {
+                commit: "d".into(),
+                version: std::num::NonZeroU32::MIN,
+            },
+            RoundKind::Working { base: "a".into() },
+            RoundKind::Files,
+        ];
+        let ends: Vec<Option<&str>> = kinds.iter().map(RoundKind::end_commit).collect();
+        assert_eq!(ends, [Some("b"), Some("c"), Some("d"), None, None]);
+    }
+
     /// ATM-659: a round's commits reach git, and `rounds/N.json` is anyone's to write: full object IDs only
     #[test]
     fn a_rounds_commits_are_full_object_ids_or_it_is_refused() {
@@ -557,6 +759,14 @@ mod tests {
             },
             RoundKind::Working { base: sha.into() },
             RoundKind::Files,
+            RoundKind::Commit {
+                commit: sha.into(),
+                version: std::num::NonZeroU32::MIN,
+            },
+            RoundKind::Commit {
+                commit: sha256.clone(),
+                version: std::num::NonZeroU32::MIN,
+            },
         ] {
             assert!(good.check().is_ok(), "{good:?}");
         }
@@ -603,6 +813,13 @@ mod tests {
                 },
                 "base",
             ),
+            (
+                RoundKind::Commit {
+                    commit: "main".into(),
+                    version: std::num::NonZeroU32::MIN,
+                },
+                "commit \"main\"",
+            ),
         ] {
             let refused = bad.check();
             assert!(
@@ -635,6 +852,13 @@ mod tests {
                 serde_json::json!({"kind": "working", "base": "a"}),
             ),
             (RoundKind::Files, serde_json::json!({"kind": "files"})),
+            (
+                RoundKind::Commit {
+                    commit: "c".into(),
+                    version: std::num::NonZeroU32::MIN,
+                },
+                serde_json::json!({"kind": "commit", "commit": "c", "version": 1}),
+            ),
         ] {
             assert_eq!(serde_json::to_value(&kind).unwrap(), written);
             assert_eq!(serde_json::from_value::<RoundKind>(written).unwrap(), kind);
@@ -678,7 +902,9 @@ mod tests {
                 status: Status::Waiting,
                 tasks: Vec::new(),
                 author: None,
+                worker: None,
                 reviewers: Vec::new(),
+                baseline: None,
                 created: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),
                 updated: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),
             },
@@ -743,5 +969,76 @@ mod tests {
     #[test]
     fn the_open_comments_are_the_top_level_ones_not_resolved_in_every_chain() {
         assert_eq!(ids(review().open_comments()), ["c1", "c5"]);
+    }
+
+    /// ATM-1147: the chain a comment is in, at any depth
+    #[test]
+    fn a_comments_chain_is_found_at_any_depth() {
+        let review = review();
+        for (id, chain) in [
+            ("c1", Some("t1")),
+            ("c3", Some("t1")),
+            ("c4", Some("t1")),
+            ("c5", Some("t2")),
+            ("c9", None),
+        ] {
+            let found = review.chain_of(&CommentId(id.into()));
+            assert_eq!(found.map(|c| c.id.0.as_str()), chain, "{id}");
+        }
+    }
+
+    /// ATM-1147: FNV-1a's published values, so a version is the same in every build and process
+    #[test]
+    fn a_version_is_fnv_1a_of_the_bytes_written_as_16_hex_digits() {
+        for (bytes, written) in [
+            (&b""[..], "cbf29ce484222325"),
+            (&b"a"[..], "af63dc4c8601ec8c"),
+            (&b"foobar"[..], "85944171f73967e8"),
+        ] {
+            let version = ReviewVersion::of_bytes(bytes);
+            assert_eq!(version.to_string(), written);
+            assert_eq!(ReviewVersion::parse(written), Some(version));
+            assert_eq!(
+                serde_json::to_value(version).unwrap(),
+                serde_json::json!(written)
+            );
+        }
+        // Leading zeros are written
+        assert_eq!(ReviewVersion(0xab).to_string(), "00000000000000ab");
+        for bad in [
+            "",
+            "cbf29ce48422232",
+            "cbf29ce4842223250",
+            "cbf29ce48422232g",
+            "+bf29ce484222325",
+        ] {
+            assert_eq!(ReviewVersion::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    /// ATM-1147: a review's version is the same for the same review and moves with any part of it
+    #[test]
+    fn a_reviews_version_moves_with_any_change_to_it() {
+        let first = review();
+        assert_eq!(first.version(), review().version());
+        let mut status = review();
+        status.header.status = Status::Approved;
+        let mut summary = review();
+        summary.summary = "Changed.".into();
+        let mut reply = review();
+        reply.chains[1].comments[0]
+            .replies
+            .push(comment("c6", None, vec![]));
+        let mut resolved = review();
+        resolved.chains[1].comments[0].resolved = Some(true);
+        let versions: Vec<ReviewVersion> = [&first, &status, &summary, &reply, &resolved]
+            .iter()
+            .map(|r| r.version())
+            .collect();
+        for (i, a) in versions.iter().enumerate() {
+            for b in &versions[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
     }
 }

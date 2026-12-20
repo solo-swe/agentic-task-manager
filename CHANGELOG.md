@@ -4,6 +4,114 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.52.0] - 2026-12-20
+
+The sprint _Code Reviews That Work_ (`docs/code-reviews-analysis.md`, ADR-018): review rounds that record how to
+compute their diff, comments that follow their line through every round, rebase and squash, the review page
+redesigned and fast, review rules that just work, reviews that follow their task's worker across sessions, machines
+and people; `atm status`; the sidebar's tabs; the item store's groundwork for sidedb (ADR-017).
+
+### Added
+
+- **Comments follow their line** (ATM-1130, ADR-018): a comment is anchored to its line's blame origin and found again
+  in every round; when its line is gone it is kept with its snippet. `atm review comments` says where each thread
+  stands (on its line, moved, outdated).
+- **Rewritten history is followed** (ATM-1131): amends, rebases and squashes are recorded as rewrites
+  (`.agentic-task-manager/rewrites/`), through git's `post-rewrite` hook, which `atm db init` and
+  `atm vcs hooks install rewrite` install; `atm vcs rewritten amend|rebase` records one. Rounds and comments follow
+  them.
+- **Line annotations** (ATM-1133): what is behind a line (the tasks that wrote it, their reviews and comments), on the
+  review page with Annotations on, from `atm code annotate <path>` and the annotations route.
+- **Each line is owned by the task that wrote it** (ATM-1129): a review's changes are attributed to their tasks, and a
+  round shows whose lines it holds.
+- **A live review is the working tree against a baseline commit** (ATM-1123): no rounds, no approval; closed when done.
+  Its baseline is picked on its page or with `atm review live CR-7 --baseline <rev>`.
+- **Taking a review over** (ATM-1155, ATM-1156): a review answers to its task's worker. Taking a task takes its open
+  reviews; `atm review adopt CR-7` takes one and `atm review adopt --orphaned` every open review no one listens to
+  whose task no other agent holds. The one it was taken from is told, and `atm review show` names who answers it.
+- **No one listening** (ATM-1157): an open review whose agent isn't watching is said in `atm status`,
+  `atm project status`, `atm loop next --json` (`watch.orphaned`), the dashboard's reviews list and page, and once on
+  stderr to any agent.
+- **Decisions across clones of a shared branch** (ATM-1159): in a shared project a running `atm review watch` fetches
+  the branch every five minutes and tells the comments and decisions pushed from another clone, marked
+  `"upstream": true`. On a shared branch the decision form says it is pushed with the next pull and push.
+- **`atm status`** (ATM-1145): the active sprint, its progress, and what is in progress, in review and blocked, each fact
+  labeled.
+- **The `atm-resume` skill** (ATM-976): picks a project up where an earlier session left it (its tasks, its reviews no
+  one listens to). The docs and rules lead with the skills, and the skills' descriptions name the situations they are
+  for.
+- **The review page's keys** (ATM-1142): `?` lists them.
+- **Close a waiting review from its page** (ATM-747), as atm lets its author or a reviewer.
+- **A round's own note** (ATM-1115), shown under the review's description.
+- **Settings ▸ Features ▸ Review** (ATM-1119): Review can be turned off, with the review mode new projects start with.
+- **Settings ▸ Sidebar** (ATM-1110, ATM-1151, ATM-1152, ATM-1153): minimal or card tabs, separate grouping for pinned
+  and open tabs, a pin button on each tab on hover, and frozen tabs behind a setting, off by default.
+- **Remove a remote project from a workspace** (ATM-1107), in the app and with `atm workspace remove-project --machine`.
+- **Zoom in the diff and document viewers** (ATM-978): the page when rendered, the text when raw.
+
+### Changed
+
+- **A review round stores how to compute its diff, never the diff** (ATM-1071): its commits and recipe, the commit kept
+  under `refs/atm/rounds/<CR>/<N>`; `atm review round --file` is gone.
+- **Review rules that just work** (ATM-1111): a comment lands on whatever file the page shows, an ended review still
+  takes comments, replies, resolves and pokes, an approved or closed review can be reopened, and a task in review can be
+  skipped or blocked from its review.
+- **An approval counts until a new commit on the task** (ATM-1112), and done is taken straight from approved.
+- **Approving needs every comment resolved again** (ATM-1135).
+- **The review page, redesigned** (ATM-913, ATM-1146, ATM-1136 to ATM-1141): the header on one line, the threads
+  sidebar with each thread's mark in the document, the document bar, both sidebars close, one toast for every update,
+  a fixed page size with zoom, scrolling when the window is narrower (ATM-983).
+- **A review's page loads in a fraction of a second** however many rounds it has (ATM-1134, ATM-1147: the review
+  store's change feed, a version per review, queries; ATM-1113: a review found by its folder).
+- **Comment, Resolve and Approve answer at once** (ATM-982).
+- **A person finishes a blocked task in one step** (ATM-1150): done or skipped; an agent waits for the answer.
+- **A claim informs, it never refuses** (ATM-1161, ADR-017 §4): a status change on a task another agent claims goes
+  through and takes it over, with a "Taken over from …" note; the agent it was taken from is told at its next command
+  (exit code 4). A lease that ran out never refuses its own agent: the command takes the task back and goes on. Opening
+  a review of a claimed task takes it over too; `atm sprint close`, `delete` and `move` take tasks in progress, their
+  claims kept. `atm loop next` still skips claimed tasks, and only a claim's own agent renews it.
+- **The rules audit** (ATM-1020, `docs/rules-audit.md`): every rule atm enforces, who it binds and why, with what was
+  decided and not built; **atm enforces its workflow on facts** (ATM-977, `docs/agent-enforcement-design.md`), a design.
+- **Task branches** (ATM-1132): a project may choose a branch per task beside the shared branch (the default); refused
+  where the store keeps the tasks with the work, saying why.
+- **Tabs** (ATM-1074, ATM-1117, ATM-1118, ATM-1122): each project remembers its own tab, closing a tab returns to the one
+  you were on, opening something already open focuses its tab.
+- **Project colors** (ATM-1075) are distinct in every theme.
+- **The Store trait without its file methods** (ATM-1077, ATM-1078): atm-lib no longer reaches the JSON store's
+  internals (ADR-017, atm on sidedb, ATM-1076; the spikes of ATM-1108, ATM-1125 and ATM-1126).
+- **The dashboard's code** (ATM-745, ATM-1143, ATM-1144): the review page and its state split by concern, the saved view
+  and loader out of the state class, components' styles in their components.
+
+### Fixed
+
+- A draft comment survives every update to the review page (ATM-980), and every draft on what the page shows is sent:
+  one atm refuses never strands the rest (ATM-1127).
+- A file round's rendered documents load the images and files they refer to (ATM-1105).
+- The workspace icon picker scrolls only vertically (ATM-1109).
+- The sidebar's project group labels are no longer clipped when the open tabs fill it (ATM-1148).
+- The flaky e2e tests, root-caused (ATM-1124): each Playwright run starts the e2e server on the checkout's port and
+  never reuses another run's.
+- A thread's line link in the threads sidebar scrolls the document to its lines, each click.
+- The Docker scripts (`build:atm-linux`, `test:e2e:visual`, `test:e2e:visual:update`) give what their root container
+  wrote in the checkout back to the user, however the run ended (`dashboard/build/in-container.sh`, ATM-1162): on Linux
+  it was root's, and the next local build and Playwright run failed on it.
+
+### Security
+
+- **The rewrite hook only records, and is atm's own text** (I41, ATM-1131): a fixed `post-rewrite` that keeps a hook
+  that was there before; `atm vcs rewritten` reads only lines of two full object IDs and writes one file.
+- **What is behind a line** (ATM-1133): three read-only entry points (`atm code annotate`, the annotations route and the
+  review page's).
+- **A round's commit is kept under a ref atm names** (ATM-1071): `update-ref --no-deref` with an empty old value, so it
+  never moves an existing ref.
+- **Taking a review over** (ATM-1155, ATM-1156) grants only answering; deciding stays the reviewers' (I23).
+- **No one listening** (ATM-1157) is read from this machine's watch leases, never from the review files.
+- **A watch looking upstream** (ATM-1159): a `git fetch` of the checked-out branch from the clone's own origin, with
+  `GIT_TERMINAL_PROMPT=0`, nothing merged; what another clone pushed is data.
+- **New routes** (I11): a live review's baseline (`PUT …/reviews/<CR>/baseline`), skipping a review's tasks, reopening.
+- **The agent sandbox was not run for this release** (Hakan's decision, 2026-12-20), though skills and `docs/agent/`
+  changed; `docs/security-architecture.md` §3 has the written review.
+
 ## [0.51.0] - 2026-12-17
 
 The sprint _Fast Releases_: CI compiles once per platform and the release builds in parallel (ADR-016,

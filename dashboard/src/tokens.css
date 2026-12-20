@@ -20,6 +20,17 @@
   --pink: #f778ba;
   --orange: #d18616;
   --cyan: #39d2c0;
+  /* The projects' colors (ATM-1075), apart from the status colors: in the workspace colors' order (green, blue,
+     purple, orange, pink, cyan, yellow, red), every two at least 15 apart and each readable as a label, in every
+     theme and mode (tests/checks/project-palette.test.ts, docs/theme-validation.md) */
+  --project-1: #3fb87c;
+  --project-2: #35b6fe;
+  --project-3: #b07be6;
+  --project-4: #a1790c;
+  --project-5: #ffadda;
+  --project-6: #5df3e0;
+  --project-7: #e3ad4b;
+  --project-8: #e96878;
   color-scheme: dark;
   /* Text and marks on an accent-colored background (active filter buttons) */
   --on-accent: #000;

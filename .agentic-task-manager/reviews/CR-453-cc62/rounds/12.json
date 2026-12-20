@@ -1,0 +1,21 @@
+{
+  "number": 12,
+  "kind": {
+    "kind": "commits",
+    "base": "96ca8bc06b0d0da3266d546179613a6958dfc532",
+    "head": "9be8fa62c3c34caded755ae284833f1c02faee08",
+    "commits": [
+      "cef3055055a832ea78f3104e91cb63bf4a3ca5ab",
+      "9be8fa62c3c34caded755ae284833f1c02faee08"
+    ]
+  },
+  "files": [
+    {
+      "path": "docs/adr/ADR-018-reviews-redesign.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-19T00:32:03Z"
+}

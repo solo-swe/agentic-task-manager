@@ -15,14 +15,21 @@ branch, around each task:
    progress by …"). Leave it to them: take the next task.
 3. **Do the task** as usual: commit its work with `atm vcs commit`.
 4. **After done** (or in review, or blocked), **push its status with the work:** `atm task state <id> done` writes
-   `tasks.json` after your commit, so commit it once more, `git commit -m 'chore: <id> done' --
-   .agentic-task-manager/tasks.json`, then pull and push, so the others' tasks waiting on it become ready.
+   `tasks.json` after your commit, so commit it once more, with the review folders (a review opened, a reply, a
+   decision made here): `git add .agentic-task-manager/reviews`, then `git commit -m 'chore: <id> done' --
+   .agentic-task-manager/tasks.json .agentic-task-manager/reviews`, then pull and push, so the others' tasks waiting
+   on it become ready and their reviews reach them.
 
 What else changes:
 
 - **Who did it:** a start and a done record the person, their version-control user's name and email
   (`started_by_person`, `completed_by_person`), beside your agent session. `atm task details` shows the name.
 - **Questions on the user** (`blocked --on user`) are for any of the people: whoever answers first answers.
+- **A decision from another clone** (ATM-1159): your running `atm review watch` fetches the shared branch every five
+  minutes, in the background (no merge, your files untouched), and reads the open reviews there. A comment or decision
+  found there ends it with its line marked `"upstream": true` (in words, `(upstream: pull first)`): it isn't in your
+  clone yet, so `git pull --no-rebase` before acting on it, then start the watch again. A decision made on the
+  dashboard here goes out the same way, with your next pull and push.
 - **Reviews of a range** include the others' commits on a shared branch: open one only over a range your task's
   commits alone make, or review a document with `--file`. `batch` and `none` work as usual.
 - **Archive** only when the user asks: one person archives, at the end of the sprint.

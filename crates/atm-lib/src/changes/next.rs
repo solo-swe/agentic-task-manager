@@ -46,7 +46,7 @@ pub fn next_task_for(
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
-    project.change(|work: &mut ChangeData| {
+    let next = project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
         let in_archive = |id: &TaskId| Ok(last_archived(&archive, id));
@@ -112,7 +112,12 @@ pub fn next_task_for(
             reason,
             expired,
         })
-    })
+    })?;
+    // Taking it takes its open reviews (ATM-1155), as a start does
+    if let Some(task) = next.claim.as_ref().and_then(Claim::task) {
+        crate::reviews::take_reviews(project, task)?;
+    }
+    Ok(next)
 }
 
 #[cfg(test)]

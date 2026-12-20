@@ -6,6 +6,7 @@
 pub mod access_record;
 pub mod actor;
 pub mod archive;
+pub mod byte_count;
 pub mod clock;
 pub mod component;
 pub mod components;
@@ -29,6 +30,7 @@ pub mod kind_counts;
 pub mod machine;
 pub mod pathtext;
 pub mod person;
+pub mod phases;
 pub mod processes;
 pub mod project_address;
 pub mod project_config;
@@ -68,6 +70,7 @@ pub mod workspace_record;
 
 pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
+pub use byte_count::ByteCount;
 pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
 pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};
@@ -101,7 +104,7 @@ pub use project_entry::ProjectEntry;
 pub use project_info::ProjectInfo;
 pub use project_record::ProjectRecord;
 pub use release::{PullRequestRef, Release, ReleaseState};
-pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKind};
+pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKey, RemoteEntryKind};
 pub use server_record::{ServerIdentity, ServerRecord};
 pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp, Revision};
@@ -109,7 +112,7 @@ pub use task::{
     BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
     Task, TaskResolution,
 };
-pub use vocabulary::{Kind, MalformedSetting, SettingsPlace, Vocabulary};
+pub use vocabulary::{Kind, MalformedSetting, Progress, SettingsPlace, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
 pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 

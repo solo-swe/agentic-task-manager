@@ -1,0 +1,79 @@
+diff --git a/docs/agent/claims.md b/docs/agent/claims.md
+index f12512de..c7d68549 100644
+--- a/docs/agent/claims.md
++++ b/docs/agent/claims.md
+@@ -9,6 +9,9 @@
+ - **Long commands** (a full test suite, a build, waiting on CI) run no atm command for a while: start them after
+   `atm claim hold <id>`, in the same shell (`atm claim hold <id> && <command>`). It runs nothing: a watcher renews the
+   claim while that shell lives (four hours at most).
++- **Taking a task takes its open reviews** (ATM-1156): its start makes you the worker of each review of it still open,
++  so you answer them from then on, and the agent you took it from is told. `atm review show CR-7` names who answers
++  one; `atm docs reviews` has the rest.
+ - **If a lease runs out,** the task goes back to `todo` for others, with a note, its commit kept. The next command you
+   run on it says so (exit code 4) and how to go on: `atm task state <id> in_progress`, then your command again.
+ - **Who you are:** atm takes the actor from `--agent`, else `ATM_AGENT`, else the agent session, else git's user name.
+diff --git a/docs/agent/reviews.md b/docs/agent/reviews.md
+index 6ccc2006..87838615 100644
+--- a/docs/agent/reviews.md
++++ b/docs/agent/reviews.md
+@@ -120,8 +120,10 @@
+   (`2 open reviews have no one listening: CR-415, CR-413`), `atm loop next --json`'s `watch.orphaned` (those you may
+   take: their tasks held by no other agent), the dashboard, and a line on stderr to **any** agent, once per review:
+   `CR-415 has no one listening: atm review adopt CR-415 if its task is yours to take`. If its task is yours to take
+-  (in your selection, or you were asked to), adopt it, then answer what your watch tells you. Known on this machine
+-  only: an agent atm has never seen here (on another clone) isn't said to be away.
++  (in your selection, or you were asked to), adopt it, start your watch if it doesn't run, and answer what it tells
++  you: a reply to each comment and, for changes asked, a fix and `atm review round CR-415`. A review answers to its
++  task's worker: what it asks is yours to answer, whoever opened it. Known on this machine only: an agent atm has
++  never seen here (on another clone) isn't said to be away.
+ - **A poke** (`kind: "poke"` on the watch's line; every other comment is `kind: "comment"`): a person nudging you
+   about the review as a whole, with a message or none. Answer it by looking at where the review stands, and replying to
+   the poke (`atm review reply CR-7 <its comment> --body '…'`) with what you did or what you are waiting for: the open
+diff --git a/skills/atm-do-task/SKILL.md b/skills/atm-do-task/SKILL.md
+index b81d3dd3..7a72f1f0 100644
+--- a/skills/atm-do-task/SKILL.md
++++ b/skills/atm-do-task/SKILL.md
+@@ -98,6 +98,11 @@ task it is about (or `null`), and each decision on such a review (a line with `d
+ review's outcome. An atm line on stderr saying you aren't watching your reviews means start it now; one saying you
+ have **unread** review events means something was told that you didn't read: run `atm review inbox` and answer them.
+ 
++**A review no one listens to** (`watch.orphaned` in `atm loop next --json`, or atm's stderr line "CR-7 has no one
++listening"): if it is of the task you were asked to do, adopt it (`atm review adopt CR-7`: you become its worker) and
++answer what your watch tells you of it, as Step 7b says. Starting the task does this for you; leave the reviews of
++other tasks to whoever takes them.
++
+ If it exits with code 3, no task is available; its `"reason"` says why (the sprint is finished, the rest is waiting,
+ or no sprint is active). Run `atm project status` and report clearly:
+ > **No tasks available.** (the reason)
+diff --git a/skills/atm-loop-tasks/SKILL.md b/skills/atm-loop-tasks/SKILL.md
+index 2d9fe6d4..452923a1 100644
+--- a/skills/atm-loop-tasks/SKILL.md
++++ b/skills/atm-loop-tasks/SKILL.md
+@@ -157,6 +157,11 @@ Every `atm loop next --json` says whether it runs (`watch.running`); when it is
+ task. An atm line on stderr saying you aren't watching your reviews means the same, and one saying you have **unread**
+ review events means a watch told something you didn't read: run `atm review inbox` and answer them.
+ 
++**Reviews no one listens to.** `atm loop next --json` lists in `watch.orphaned` the open reviews whose agent isn't
++watching and whose tasks no other agent holds (atm also names them on stderr, "CR-7 has no one listening"). Before
++taking new work, adopt each one of a task in your selection (`atm review adopt CR-7`; it makes you the review's
++worker), then answer what your watch tells you of it, as step 7 says. Leave the others: they aren't yours to take.
++
+ ```
+ completed_count = 0
+ 
+diff --git a/skills/atm-resume/SKILL.md b/skills/atm-resume/SKILL.md
+index 1ea81060..3322060f 100644
+--- a/skills/atm-resume/SKILL.md
++++ b/skills/atm-resume/SKILL.md
+@@ -68,6 +68,11 @@ The earlier session's tasks are the ones in progress, in review or handed back t
+ - **In review, changes asked for or approved:** `atm loop next` hands these back first, to whoever takes them; take
+   them before new work, through `/atm-do-task` or `/atm-loop-tasks`.
+ - **Blocked on the user:** say what each one asks; the user answers it.
++- **A review still waiting, no one listening:** a task in review needs no start, so its open review stays the earlier
++  session's. `atm status` lists the open reviews no one listens to (`atm loop next --json`'s `watch.orphaned`, those
++  whose tasks no other agent holds). Adopt the ones of tasks you were asked to pick up: `atm review adopt CR-7`, or
++  `atm review adopt --orphaned` for all of them when you pick up the whole earlier session. Start your watch: it
++  tells first what the earlier session never read. Answer it as `/atm-do-task` Step 7b says.
+ 
+ Never take a task only to show it as yours: take a task to do it.
+ 

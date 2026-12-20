@@ -9,6 +9,8 @@
   import { remoteHome } from '../api/remote';
   import { openWindow } from '../api/shell';
   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
   import { pageActions } from '../menu-actions';
   import { namesWorkspaces } from '../address';
@@ -51,8 +53,8 @@
     // A page of the Workspaces screen: its one tab, as the ⋯ menu's Workspaces… opens it (ATM-964)
     go: (address) => openPage(address, namesWorkspaces),
     changed: async () => {
-      await dashboard.reloadWorkspaces();
-      void dashboard.reload();
+      await dashboard.loader.reloadWorkspaces();
+      void dashboard.loader.reload();
     },
     refused: (message) => (dashboard.workspaceNotice = message),
     remote: (id) => {
@@ -67,13 +69,18 @@
     tabs: () => appTabs.tabs,
     go: (address) => navigate(address),
     openTab: (address, background) => tabs.open(address, background),
+    duplicateTab: (address) => tabs.duplicate(address),
     closeTab: (id) => tabs.close(id),
     openWindow,
     // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
-    // Freeze and Unfreeze (ATM-890)
-    freezeTab: (id: string, frozen: boolean) => tabs.freeze(id, frozen),
+    // Freeze and Unfreeze (ATM-890), with Settings ▸ Features ▸ Frozen tabs on (ATM-1153): read when the menu opens
+    get freezeTab() {
+      return featureOn(customization.value, 'frozen_tabs')
+        ? (id: string, frozen: boolean) => tabs.freeze(id, frozen)
+        : undefined;
+    },
     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
     // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
     workspaceItems: (id) =>
@@ -83,7 +90,7 @@
         move: (on, order) =>
           void editWorkspace(on, { order }).then(async (result) => {
             dashboard.workspaceNotice = result.ok ? null : result.message;
-            await dashboard.reloadWorkspaces();
+            await dashboard.loader.reloadWorkspaces();
           }),
       }),
     copy: pageActions.copy,
@@ -132,7 +139,7 @@
         </DropdownMenu.SubTrigger>
         <DropdownMenu.SubContent sideOffset={4}>
           {#snippet child({ props: sub, wrapperProps })}
-            <div {...wrapperProps}>
+            <div {...wrapperProps} class="app-context-layer">
               <div {...sub} class="app-context-menu" data-menu={item.id}>{@render list(item.items ?? [])}</div>
             </div>
           {/snippet}
@@ -152,7 +159,7 @@
   <DropdownMenu.Portal>
     <DropdownMenu.Content customAnchor={anchor} side="bottom" align="start" preventScroll={false} aria-label="Menu">
       {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps}>
+        <div {...wrapperProps} class="app-context-layer">
           <div {...props} class="app-context-menu" id="app-context-menu">
             {@render list(items)}
           </div>
@@ -173,9 +180,12 @@
     flex-direction: column;
     min-width: 200px;
     padding: var(--space-2);
-    /* Above every layer, the details panel's (100) and the sheets' (110) too: it opens over whatever was right-clicked
-       (Bits UI gives its wrapper this z-index) */
-    z-index: 200;
+  }
+  /* Above every layer, the sidebar's (30), the details panel's (100) and the sheets' (110) too: it opens over whatever
+     was right-clicked. On the wrapper Bits UI positions, whose inline z-index it leaves at auto (ATM-1107: the menu was
+     under the sidebar it opened from), so only !important outranks it */
+  .app-context-layer {
+    z-index: 200 !important;
   }
   .app-context-item {
     border-radius: var(--radius-sm);

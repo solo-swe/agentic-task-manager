@@ -242,7 +242,23 @@
     }
   },
   {
-    "name": "review refuses a task that isn't in progress",
+    "name": "review refuses an agent's task that isn't in progress",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-1", "status": "todo" }]
+        }
+      }
+    },
+    "args": ["task", "state", "T-1", "in_review"],
+    "env": { "ATM_AGENT": "claude:1" },
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": ["T-1 is reviewed through a code review"]
+    }
+  },
+  {
+    "name": "a person puts a task in to do in review (ATM-1112: an approval that still counts, its claim given back)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -253,8 +269,24 @@
     "args": ["task", "state", "T-1", "in_review"],
     "env": { "ATM_AGENT": "alice" },
     "expect": {
+      "exit": 0,
+      "stdoutIncludes": ["T-1: todo -> in_review"]
+    }
+  },
+  {
+    "name": "review refuses a task that is done",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-1", "status": "done" }]
+        }
+      }
+    },
+    "args": ["task", "state", "T-1", "in_review"],
+    "env": { "ATM_AGENT": "alice" },
+    "expect": {
       "exit": 1,
-      "stderrIncludes": ["can't review T-1: it is todo, not in_progress"]
+      "stderrIncludes": ["can't review T-1: it is done, not todo or in_progress or in_review"]
     }
   },
   {

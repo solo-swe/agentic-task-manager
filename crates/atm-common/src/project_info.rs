@@ -21,7 +21,7 @@ pub use entries::{
     Tombstone,
 };
 pub use workflow::{
-    BASE_BRANCH_RULE, DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow,
+    BASE_BRANCH_RULE, Branches, DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow,
     WorkflowType, base_refusal,
 };
 

@@ -230,3 +230,205 @@
     </div>
   {/if}
 </section>
+
+<style>
+  /* ATM-1144: from app.css. The last two weeks on an Overview (ATM-819, ATM-828): a header with the sums and a link to
+     the Timeline, the sprints as thin bars and the releases as markers, then the tasks started and done per day as
+     paired columns on a baseline, with a tick a day and the Mondays dated. The bar label, the diamond and the columns'
+     colors are the Timeline's (app.css). */
+  /* A project's is a .project-card (app.css: its height and gap); app.css had a min-height and a gap here too, which
+     the card's later rules always overrode, so the card keeps those */
+  .tl-recent-card {
+    margin-bottom: var(--space-6);
+  }
+  /* All projects' (ATM-829, AllTimelineStrip's cardClass): a card of its own above the projects' cards, as a
+     project's Overview draws its */
+  .tl-all-recent-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-7) var(--space-8);
+    background: var(--surface);
+  }
+  .tl-recent-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+  }
+  .tl-recent-head .project-card-title {
+    margin: 0;
+  }
+  .tl-recent-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .tl-key {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-sm);
+  }
+  .tl-key-done {
+    margin-left: var(--space-3);
+  }
+  .tl-key-started,
+  .tl-recent .tl-count-started {
+    background: color-mix(in srgb, var(--accent) 70%, var(--surface));
+  }
+  .tl-key-done,
+  .tl-recent .tl-count-done {
+    background: var(--green);
+  }
+  .tl-recent-open {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+    color: var(--accent);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .tl-recent-open:hover {
+    text-decoration: underline;
+  }
+  .tl-recent-open:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  .tl-recent {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .tl-recent-sprints,
+  .tl-recent-chart,
+  .tl-recent-axis {
+    position: relative;
+    width: 100%;
+  }
+  .tl-recent-sprints {
+    height: 18px;
+  }
+  .tl-recent-sprint {
+    position: absolute;
+    top: 0;
+    height: 18px;
+    overflow: hidden;
+    /* All projects' in their project's color (ATM-829); a project's own in the accent */
+    border-left: 3px solid var(--project-color, var(--accent));
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--project-color, var(--accent)) 14%, transparent);
+    color: var(--text);
+  }
+  .tl-recent-sprint .tl-bar-label {
+    line-height: 18px;
+    font-weight: 500;
+  }
+  .tl-recent-release {
+    position: absolute;
+    top: 4px;
+    transform: translateX(-50%);
+    z-index: 1;
+  }
+  .tl-recent-release .tl-diamond {
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--surface);
+    background: var(--project-color, var(--purple));
+  }
+  .tl-recent-chart {
+    height: 56px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tl-recent-tick {
+    position: absolute;
+    bottom: -4px;
+    height: 3px;
+    border-left: 1px solid var(--border);
+  }
+  .tl-recent-tick.week {
+    top: 0;
+    bottom: -5px;
+    height: auto;
+    border-left: 1px dashed color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  .tl-recent-count {
+    position: absolute;
+    bottom: 0;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: var(--space-1);
+  }
+  .tl-recent-count .tl-count-started,
+  .tl-recent-count .tl-count-done {
+    display: block;
+    width: 30%;
+    max-width: 7px;
+    min-height: 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+  .tl-recent-count:hover .tl-count-started,
+  .tl-recent-count:hover .tl-count-done {
+    filter: brightness(1.15);
+  }
+  .tl-recent-axis {
+    height: 14px;
+    color: var(--text-muted);
+    font-size: var(--text-2xs);
+    font-variant-numeric: tabular-nums;
+  }
+  .tl-recent-date {
+    position: absolute;
+    top: 0;
+    padding-left: var(--space-1);
+    white-space: nowrap;
+  }
+  .tl-recent-now {
+    right: 0;
+    padding-left: 0;
+  }
+  /* All's rows labeled (ATM-829): each project's key in a column at the left, the strip's lines all after it, so the
+     days line up under the sprints */
+  .tl-recent.labeled {
+    --tl-label-width: 48px;
+  }
+  .tl-recent.labeled > * {
+    width: auto;
+    margin-left: var(--tl-label-width);
+  }
+  .tl-recent-row-label {
+    position: absolute;
+    left: calc(-1 * var(--tl-label-width));
+    width: calc(var(--tl-label-width) - var(--space-3));
+    overflow: hidden;
+    color: var(--project-color, var(--text-muted));
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* What the columns are: under the axis */
+  .tl-recent-legend {
+    display: flex;
+    gap: var(--space-6);
+    color: var(--text-muted);
+    font-size: var(--text-2xs);
+  }
+  .tl-recent-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

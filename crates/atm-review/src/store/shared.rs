@@ -6,11 +6,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
-use super::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+use super::{
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, RoundRevision,
+};
 use crate::folder::UnreadableFolder;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, Status, Takeover,
 };
 
 /// The shared store, locked for one call; a lock a panic left behind is still the store's.
@@ -37,23 +40,53 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.create_review(new)
             }
-            fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<()> {
+            fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+                let $this = self;
+                $get_mut.create_live_review(new)
+            }
+            fn set_status(
+                &mut self,
+                id: &ReviewId,
+                status: Status,
+                by: &Actor,
+            ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_status(id, status, by)
             }
-            fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str) -> Result<()> {
+            fn edit_summary(
+                &mut self,
+                id: &ReviewId,
+                title: &str,
+                summary: &str,
+            ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.edit_summary(id, title, summary)
             }
-            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
+            fn set_tasks(
+                &mut self,
+                id: &ReviewId,
+                tasks: Vec<TaskHandle>,
+            ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_tasks(id, tasks)
             }
-            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<()> {
+            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_author(id, author)
             }
-            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
+            fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
+                let $this = self;
+                $get_mut.take_over(id, takeover)
+            }
+            fn set_baseline(
+                &mut self,
+                id: &ReviewId,
+                baseline: &atm_common::ObjectId,
+            ) -> Result<HeaderRevision> {
+                let $this = self;
+                $get_mut.set_baseline(id, baseline)
+            }
+            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
                 let $this = self;
                 $get_mut.add_round(id, round)
             }
@@ -75,7 +108,7 @@ macro_rules! held_store {
                 anchor: Anchor,
                 body: &str,
                 by: &Actor,
-            ) -> Result<CommentId> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.add_comment(id, anchor, body, by)
             }
@@ -85,7 +118,7 @@ macro_rules! held_store {
                 anchor: Anchor,
                 body: &str,
                 by: &Actor,
-            ) -> Result<CommentId> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.add_poke(id, anchor, body, by)
             }
@@ -95,7 +128,7 @@ macro_rules! held_store {
                 to: &CommentId,
                 body: &str,
                 by: &Actor,
-            ) -> Result<CommentId> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.reply(id, to, body, by)
             }
@@ -104,7 +137,7 @@ macro_rules! held_store {
                 id: &ReviewId,
                 comment: &CommentId,
                 body: &str,
-            ) -> Result<()> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.edit_comment(id, comment, body)
             }
@@ -113,9 +146,29 @@ macro_rules! held_store {
                 id: &ReviewId,
                 top_level: &CommentId,
                 resolved: bool,
-            ) -> Result<()> {
+            ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.resolve(id, top_level, resolved)
+            }
+            fn set_origin(
+                &mut self,
+                id: &ReviewId,
+                chain: &atm_common::review::ChainId,
+                origin: atm_common::review::BlameOrigin,
+            ) -> Result<ChainRevision> {
+                let $this = self;
+                $get_mut.set_origin(id, chain, origin)
+            }
+            fn record_rewrite(
+                &mut self,
+                rewrite: &crate::code_review::Rewrite,
+            ) -> Result<super::RewriteRecording> {
+                let $this = self;
+                $get_mut.record_rewrite(rewrite)
+            }
+            fn rewrites(&self) -> Result<Vec<crate::code_review::Rewrite>> {
+                let $this = self;
+                $get.rewrites()
             }
             fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
                 let $this = self;

@@ -5,6 +5,7 @@
 // or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
 // hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
 import type { OverviewTab } from './address';
+import { REVIEW_MODES, type ReviewMode } from './review';
 import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
 
 export interface ViewTab<T extends string = string> {
@@ -43,14 +44,15 @@ export type ProjectView = ViewTab<ViewId>[];
 export type AllProjectsView = ViewTab<OverviewTab>[];
 
 /** The features a user turns on or off (docs/settings-page-design.md §3.4, ATM-964), in Settings' order, as atm has
- * them (atm-common's `FEATURES`): what the dashboard shows, never what atm does. `analysis` is its group's own switch.
- * What is always on (a project's Kanban, All Projects' Overview, the basic code reviews: the Review lane and a task's
- * review links) has none, and neither has a tab that is only a tab (Task List, Omniboard, Dependencies, …): Settings
- * ▸ Tabs shows or hides it */
+ * them (atm-common's `FEATURES`): what the dashboard shows, never what atm does. `reviews` (the Review lane and a
+ * task's review links, ATM-1119) and `analysis` are their groups' own switches. What is always on (a project's Kanban,
+ * All Projects' Overview) has none, and neither has a tab that is only a tab (Task List, Omniboard, Dependencies, …):
+ * Settings ▸ Tabs shows or hides it */
 export const FEATURES = [
   'sprints',
   'releases',
   'components',
+  'reviews',
   'live_reviews',
   'inbox',
   'timeline',
@@ -59,6 +61,7 @@ export const FEATURES = [
   'forecasts',
   'activity',
   'workspaces',
+  'frozen_tabs',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -69,6 +72,7 @@ export interface FeatureSwitch {
 
 /** The group switch a feature is under: shown only when both are on */
 export const FEATURE_GROUP: Partial<Record<Feature, Feature>> = {
+  live_reviews: 'reviews',
   progress: 'analysis',
   forecasts: 'analysis',
   activity: 'analysis',
@@ -115,7 +119,20 @@ export interface Customization {
   pills: PillStyle;
   /** The features' switches: every feature, on or not, in Settings' order */
   features: FeatureSwitch[];
+  /** The review mode chosen for the projects the user creates (ATM-1119), kept whether or not Review is on:
+   * `newProjectReview` is the one a new project starts with */
+  new_project_review: ReviewMode;
 }
+
+/** The review mode a project the user creates starts with (ATM-1119): the one chosen while Review is on, none while
+ * it is off, as atm decides it */
+export function newProjectReview(c: Customization): ReviewMode {
+  return switchOn(c, 'reviews') ? c.new_project_review : 'none';
+}
+
+/** New projects' review mode before the user chooses one, as atm has it (atm-common's `UNCHOSEN_REVIEW`): async, a
+ * project's own when it names none (ATM-1097), so Review on gives what new projects had before there was a choice */
+const UNCHOSEN_REVIEW: ReviewMode = 'async';
 
 /** The page a view is of: a project's (every project's), or All Projects' */
 export type Page = 'project' | 'all';
@@ -140,6 +157,7 @@ export function defaultCustomization(): Customization {
     card_chips: chipsOf(CARD_CHIPS, ['priority']),
     pills: 'basic',
     features: featuresAll(false),
+    new_project_review: UNCHOSEN_REVIEW,
   };
 }
 
@@ -153,13 +171,14 @@ export function everything(): Customization {
     card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
     pills: 'advanced',
     features: featuresAll(true),
+    new_project_review: UNCHOSEN_REVIEW,
   };
 }
 
 /** View's Show everything and Back to the defaults (docs/settings-page-design.md §3.3): `to`'s views, chips and pills,
- * `c`'s features, which these never turn on or off */
+ * `c`'s features and new projects' review mode, which these never change */
 export function resetView(c: Customization, to: Customization): Customization {
-  return { ...to, features: c.features };
+  return { ...to, features: c.features, new_project_review: c.new_project_review };
 }
 
 /** Settings ▸ Header and tabs' Show all (ATM-964): every tab of both views shown, in their default order; the rest of
@@ -295,15 +314,19 @@ function chipsFrom(entries: unknown): CardChip[] | null {
   return chips;
 }
 
-/** The switches `entries` (a record's) give: every feature in order, each as the first entry naming it says, off when
- * none does; null when `entries` isn't a list */
+/** The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
+ * record kept before then, which doesn't name them, has them on, as atm reads it */
+const SWITCHED_LATER: readonly Feature[] = ['reviews'];
+
+/** The switches `entries` (a record's) give: every feature in order, each as the first entry naming it says; off when
+ * none does, unless it was always on before it had a switch; null when `entries` isn't a list */
 function featuresFrom(entries: unknown): FeatureSwitch[] | null {
   if (!Array.isArray(entries)) return null;
   const named = (feature: Feature) =>
     entries.find(
       (e): e is { feature: string; on: boolean } => isObject(e) && e.feature === feature && typeof e.on === 'boolean',
     );
-  return FEATURES.map((feature) => ({ feature, on: named(feature)?.on ?? false }));
+  return FEATURES.map((feature) => ({ feature, on: named(feature)?.on ?? SWITCHED_LATER.includes(feature) }));
 }
 
 /** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults'. Features not
@@ -319,6 +342,9 @@ export function readCustomization(value: unknown): Customization {
     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
     card_chips: chipsFrom(record.card_chips) ?? defaults.card_chips,
     pills: PILL_STYLES.includes(record.pills as PillStyle) ? (record.pills as PillStyle) : defaults.pills,
+    new_project_review: REVIEW_MODES.includes(record.new_project_review as ReviewMode)
+      ? (record.new_project_review as ReviewMode)
+      : defaults.new_project_review,
   };
 }
 
@@ -402,6 +428,17 @@ export function addTab(c: Customization, page: Page, tab: string): Customization
 export function shownOr<T extends string>(view: readonly ViewTab<T>[], tab: T | null): T {
   const shown = shownTabs(view);
   return tab !== null && shown.includes(tab) ? tab : (shown[0] ?? view[0].tab);
+}
+
+/** The tab a project's address that names none opens on: the first its view shows (ATM-1122: the page shows it, and
+ * its tab's title names it, whatever was shown before) */
+export function firstProjectTab(c: Customization): (typeof c.project_view)[number]['tab'] {
+  return shownOr(availableView(c, 'project', c.project_view), null);
+}
+
+/** The tabs a project's page shows, as the user's view has them (a project's remembered tab is one of them: ATM-1074) */
+export function shownProjectTabs(c: Customization): (typeof c.project_view)[number]['tab'][] {
+  return shownTabs(availableView(c, 'project', c.project_view));
 }
 
 /** A page's row of tabs (§2.3): those its view shows, then `current` when the view hides it (a link to it), marked

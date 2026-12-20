@@ -57,6 +57,7 @@ impl Review {
             files: round.files.clone(),
             by: round.by.clone(),
             at,
+            note: round.note.clone(),
         });
         number
     }
@@ -159,6 +160,25 @@ impl Review {
         Ok(())
     }
 
+    /// Chain `chain` anchored to `origin`, the blame origin of its first line (ATM-1130: a live comment whose line a
+    /// commit took in); its first comment's ID, the chain's name in comments.md.
+    ///
+    /// # Errors
+    /// `NotFound` without such a chain.
+    pub fn set_origin(&mut self, chain: &ChainId, origin: super::BlameOrigin) -> Result<CommentId> {
+        let found = self
+            .chains
+            .iter_mut()
+            .find(|c| &c.id == chain)
+            .ok_or_else(|| Error::NotFound(format!("no comment chain {}", chain.0)))?;
+        found.anchor.origin = Some(origin);
+        found
+            .comments
+            .first()
+            .map(|c| c.id.clone())
+            .ok_or_else(|| Error::NotFound(format!("comment chain {} has no comments", chain.0)))
+    }
+
     /// Its chains, as a filter keeps them.
     #[must_use]
     pub fn chains_by(&self, filter: &CommentFilter) -> Vec<Chain> {
@@ -208,7 +228,9 @@ mod tests {
                 status: Status::Waiting,
                 tasks: Vec::new(),
                 author: None,
+                worker: None,
                 reviewers: Vec::new(),
+                baseline: None,
                 created: AT,
                 updated: AT,
             },
@@ -255,11 +277,40 @@ mod tests {
         assert_eq!(review.next_chain_id(), ChainId("t10".into()));
     }
 
+    /// ATM-1130: a chain anchored to its line's blame origin, named by its first comment; one not there, or with no
+    /// comment, refused
+    #[test]
+    fn a_chains_origin_is_set_and_one_not_there_is_refused() {
+        let origin = super::super::BlameOrigin {
+            commit: crate::ObjectId::parse(&"a".repeat(40)).unwrap(),
+            path: crate::ProjectPath::parse("a.rs").unwrap(),
+            line: std::num::NonZeroU32::MIN,
+        };
+        let mut review = empty();
+        review.push_chain(Anchor::default(), "One.", &hakan(), AT);
+        assert_eq!(
+            review
+                .set_origin(&ChainId("t1".into()), origin.clone())
+                .unwrap(),
+            id("c1")
+        );
+        assert_eq!(review.chains[0].anchor.origin, Some(origin.clone()));
+        let missing = review
+            .set_origin(&ChainId("t9".into()), origin.clone())
+            .unwrap_err();
+        assert_eq!(missing.to_string(), "no comment chain t9");
+        review.chains[0].comments.clear();
+        let bare = review
+            .set_origin(&ChainId("t1".into()), origin)
+            .unwrap_err();
+        assert_eq!(bare.to_string(), "comment chain t1 has no comments");
+    }
+
     #[test]
     fn a_new_chain_is_one_open_top_level_comment_its_text_trimmed_at_the_end() {
         let mut review = empty();
         let anchor = Anchor {
-            round: 2,
+            round: Some(2),
             path: Some("a.rs".into()),
             lines: Some((3, 4)),
             ..Anchor::default()
@@ -378,6 +429,7 @@ mod tests {
             files: Vec::new(),
             patch: Patch::default(),
             by: hakan(),
+            note: None,
         };
         assert_eq!(review.push_round(&round, AT), 1);
         assert_eq!(review.push_round(&round, AT), 2);

@@ -77,9 +77,8 @@ fn holder_then(
         .filter(|r| r.submodule.is_none())
     {
         let recorded = match &round.kind {
-            RoundKind::Range { head, .. } | RoundKind::Commits { head, .. } => Some(head),
-            RoundKind::Working { base } => Some(base),
-            RoundKind::Files => None,
+            RoundKind::Working { base } => Some(base.as_str()),
+            other => other.end_commit(),
         };
         commits.extend(recorded.and_then(|sha| atm_vcs::Rev::object_id(sha).ok()));
     }

@@ -1,0 +1,322 @@
+diff --git a/crates/atm-common/src/customization.rs b/crates/atm-common/src/customization.rs
+index 83325a11..82111045 100644
+--- a/crates/atm-common/src/customization.rs
++++ b/crates/atm-common/src/customization.rs
+@@ -116,8 +116,9 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
+ /// `live_reviews` and the features after `analysis`; the dashboard shows a feature when it and its group's switch are
+ /// on. What is always on (a project's Kanban, All Projects' Overview) has no switch, and neither does a tab that is
+ /// only a tab (Task List, Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature
+-/// no longer here reads without it ([`features_from`]).
+-pub const FEATURES: [&str; 12] = [
++/// no longer here reads without it ([`features_from`]). `frozen_tabs` (ATM-1153): the app's frozen tabs, off unless
++/// turned on.
++pub const FEATURES: [&str; 13] = [
+     "sprints",
+     "releases",
+     "components",
+@@ -130,6 +131,7 @@ pub const FEATURES: [&str; 12] = [
+     "forecasts",
+     "activity",
+     "workspaces",
++    "frozen_tabs",
+ ];
+ 
+ /// A feature, and whether its switch is on.
+diff --git a/dashboard/src/lib/customization.ts b/dashboard/src/lib/customization.ts
+index 7d2297bf..902cd2ad 100644
+--- a/dashboard/src/lib/customization.ts
++++ b/dashboard/src/lib/customization.ts
+@@ -61,6 +61,7 @@ export const FEATURES = [
+   'forecasts',
+   'activity',
+   'workspaces',
++  'frozen_tabs',
+ ] as const;
+ export type Feature = (typeof FEATURES)[number];
+ 
+diff --git a/dashboard/src/lib/settings-sections.ts b/dashboard/src/lib/settings-sections.ts
+index 0b39cf27..b9fa4015 100644
+--- a/dashboard/src/lib/settings-sections.ts
++++ b/dashboard/src/lib/settings-sections.ts
+@@ -296,6 +296,22 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
+       },
+     ],
+   },
++  {
++    id: 'app-tabs',
++    title: 'Tabs',
++    icon: 'panel-left',
++    note: 'How the atm app’s tabs behave.',
++    switch: null,
++    rows: [
++      {
++        feature: 'frozen_tabs',
++        label: 'Frozen tabs',
++        detail:
++          'Freeze a tab to keep it as it is: a link followed in it opens in a new tab. A snowflake on each tab and Freeze in its menu.',
++        icon: 'snowflake',
++      },
++    ],
++  },
+ ];
+ 
+ /** A Features row's icon: the icon of the tab it shows (a project's, else All Projects'), the same as in the tab bars;
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index e9b3f513..604f3458 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -128,6 +128,8 @@
+   const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
+   /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
+   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
++  // Settings ▸ Features ▸ Frozen tabs (ATM-1153): off, no snowflake, and a tab frozen before shows as live
++  const frozenOn = $derived(featureOn(customization.value, 'frozen_tabs'));
+   const currentWorkspace = $derived(
+     dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
+   );
+@@ -521,19 +523,22 @@
+             tabs.place(tab.id, !tab.pinned);
+           }}><Icon name={tab.pinned ? 'pin-off' : 'pin'} size={13} /></button
+         >
+-        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
+-        <button
+-          class="app-sidebar-tab-freeze"
+-          class:on={!!tab.frozen}
+-          aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
+-          aria-pressed={!!tab.frozen}
+-          title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
+-          tabindex="-1"
+-          onclick={(e) => {
+-            e.stopPropagation();
+-            tabs.freeze(tab.id, !tab.frozen);
+-          }}><Icon name="snowflake" size={13} /></button
+-        >
++        <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen; with Frozen tabs on
++             only (ATM-1153) -->
++        {#if frozenOn}
++          <button
++            class="app-sidebar-tab-freeze"
++            class:on={!!tab.frozen}
++            aria-label={tab.frozen ? `Unfreeze ${shown.title}` : `Freeze ${shown.title}`}
++            aria-pressed={!!tab.frozen}
++            title={tab.frozen ? 'Frozen: links open in new tabs. Click to unfreeze' : 'Freeze: open links in new tabs'}
++            tabindex="-1"
++            onclick={(e) => {
++              e.stopPropagation();
++              tabs.freeze(tab.id, !tab.frozen);
++            }}><Icon name="snowflake" size={13} /></button
++          >
++        {/if}
+         <button
+           class="app-sidebar-tab-close"
+           aria-label="Close {shown.title}"
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index f1c6b298..6ce02485 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -9,6 +9,8 @@
+   import { remoteHome } from '../api/remote';
+   import { openWindow } from '../api/shell';
+   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
++  import { featureOn } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
+   import { pageActions } from '../menu-actions';
+   import { namesWorkspaces } from '../address';
+@@ -73,8 +75,12 @@
+     // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
+     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807)
+     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
+-    // Freeze and Unfreeze (ATM-890)
+-    freezeTab: (id: string, frozen: boolean) => tabs.freeze(id, frozen),
++    // Freeze and Unfreeze (ATM-890), with Settings ▸ Features ▸ Frozen tabs on (ATM-1153): read when the menu opens
++    get freezeTab() {
++      return featureOn(customization.value, 'frozen_tabs')
++        ? (id: string, frozen: boolean) => tabs.freeze(id, frozen)
++        : undefined;
++    },
+     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
+     // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
+     workspaceItems: (id) =>
+diff --git a/dashboard/src/routes/+layout.svelte b/dashboard/src/routes/+layout.svelte
+index 61476019..3261b737 100644
+--- a/dashboard/src/routes/+layout.svelte
++++ b/dashboard/src/routes/+layout.svelte
+@@ -93,13 +93,15 @@
+   // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
+   if (inApp)
+     useElsewhere((address, from) => {
+-      // A Projects row (ATM-904) keeps its project's tabs: a step out of them opens a new tab
++      // A Projects row (ATM-904) keeps its project's tabs: a step out of them opens a new tab. Its own rule, not a
++      // frozen tab's: Frozen tabs off (ATM-1153) changes nothing here
+       if (appTabs.current?.home !== undefined) {
+         if (!leavesRow(from, address)) return false;
+         tabs.open(address);
+         return true;
+       }
+-      // Only the page decides (lib/frozen.ts, CR-269)
++      // Only the page decides (lib/frozen.ts, CR-269); with Frozen tabs off (ATM-1153), every tab is live
++      if (!featureOn(customization.value, 'frozen_tabs')) return false;
+       if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
+       tabs.open(address);
+       return true;
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index df023273..58eba143 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1,7 +1,18 @@
+ // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
+ // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
+ import { fileURLToPath } from 'node:url';
+-import { addressOf, atmSummaryOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
++import {
++  addressOf,
++  ALL_FEATURES,
++  atmSummaryOf,
++  EVERYTHING,
++  expect,
++  loadFixture,
++  openSettings,
++  openView,
++  projectDocument,
++  test,
++} from './helpers';
+ import { PREFS_KEY } from '../../src/lib/prefs';
+ 
+ test.describe('the dashboard in the atm app', () => {
+@@ -504,6 +515,65 @@ test.describe('the dashboard in the atm app', () => {
+     await expect.poll(() => addressOf(page)).toBe(overview);
+   });
+ 
++  // ATM-1153: Frozen tabs off (Settings ▸ Features): an open tab is live, even one frozen before: no snowflake, no
++  // Freeze, its links in place. The Projects rows keep their project's tabs as before: not a frozen tab's rule
++  test('Frozen tabs off: no snowflake or Freeze, a tab frozen before follows its links in place; a project row still keeps its tabs @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    const data = loadFixture('standard');
++    Object.assign(
++      data.tasks.find((t) => t.id === 'T-004')!,
++      {
++        status: 'in_review',
++        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
++      },
++    );
++    tasksServer.use(data);
++    const id = tasksServer.projectId;
++    const board = `/projects/${id}/kanban`;
++    tasksServer.restoredTabs = { addresses: [board], active: 0 };
++    // The board tab was frozen before Frozen tabs was off (beside what asApp keeps there)
++    await page.addInitScript(
++      ([key, address]) => {
++        const kept = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
++        localStorage.setItem(key, JSON.stringify({ ...kept, frozenTabs: [address] }));
++      },
++      [PREFS_KEY, board],
++    );
++    await tasksServer.customize({ ...EVERYTHING, features: ALL_FEATURES.filter((f) => f.feature !== 'frozen_tabs') });
++    await page.goto('/');
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    const open = page.locator('#app-sidebar-open [role="tab"]');
++    await expect(open).toHaveCount(1);
++    const row = page.locator('#app-sidebar-open .app-sidebar-tab').first();
++    await row.hover();
++    await expect(row.locator('.app-sidebar-tab-pin')).toBeVisible();
++    await expect(row.locator('.app-sidebar-tab-freeze')).toHaveCount(0);
++    await open.nth(0).click({ button: 'right' });
++    const menu = page.locator('#app-context-menu');
++    await expect(menu.locator('[data-item="pin"]')).toBeVisible();
++    await expect(menu.locator('[data-item="freeze"], [data-item="unfreeze"]')).toHaveCount(0);
++    await page.keyboard.press('Escape');
++    // The open tab, frozen before: a card's review link goes in the same tab
++    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
++    await expect.poll(() => addressOf(page)).toMatch(/\/reviews\/CR-2/);
++    await expect(open).toHaveCount(1);
++    // The project's row: its own pages in place, a task's page in a new tab, the row staying at its board
++    const projectRow = page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${id}"]`);
++    await projectRow.locator('[role="tab"]').click();
++    await page.locator('#tab-list').click();
++    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/list`));
++    await page.locator('#tab-kanban').click();
++    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
++    await expect(open).toHaveCount(1);
++    await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
++    await expect.poll(() => addressOf(page)).toMatch(/\/tasks\/T-001/);
++    await expect(open).toHaveCount(2);
++    await expect(projectRow).toHaveAttribute('data-address', new RegExp(`^${board}`));
++  });
++
+   // ATM-894: the filters and the search are the tab's, in its address: two tabs of one project never share them
+   test('tab-focused, two tabs of one project keep their own filters and search; the Progress popup’s link carries its filter @webkit', async ({
+     page,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index dc251c2b..325e50ef 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -125,6 +125,7 @@ const FEATURES = [
+   'forecasts',
+   'activity',
+   'workspaces',
++  'frozen_tabs',
+ ];
+ 
+ /** Every feature on, as atm keeps them; a customization kept without any reads as this */
+diff --git a/dashboard/tests/unit/FeaturesSection.component.test.ts b/dashboard/tests/unit/FeaturesSection.component.test.ts
+index 4e15295f..61614751 100644
+--- a/dashboard/tests/unit/FeaturesSection.component.test.ts
++++ b/dashboard/tests/unit/FeaturesSection.component.test.ts
+@@ -46,7 +46,7 @@ describe('FeaturesSection', () => {
+     const { container } = render(FeaturesSection);
+     expect(container.querySelector('#features-always')).toHaveTextContent('Kanban');
+     const groups = [...container.querySelectorAll('.feature-group-title')].map((h) => h.textContent);
+-    expect(groups).toEqual(['Tasks', 'Code reviews', 'Inbox', 'Timeline', 'Analysis', 'Projects']);
++    expect(groups).toEqual(['Tasks', 'Code reviews', 'Inbox', 'Timeline', 'Analysis', 'Projects', 'Tabs']);
+     const boxes = [...container.querySelectorAll<HTMLInputElement>('input[role=switch]')];
+     expect(boxes.every((b) => !b.checked)).toBe(true);
+     // Tasks has no group switch: what it has always on is its own; Code reviews has Review's (ATM-1119)
+@@ -57,6 +57,17 @@ describe('FeaturesSection', () => {
+     expect(box(container, 'live_reviews').closest('label')).toHaveTextContent('before it is committed');
+   });
+ 
++  it('Frozen tabs, off for a new user, under Tabs; turned on, kept (ATM-1153)', async () => {
++    const { container } = render(FeaturesSection);
++    expect(box(container, 'frozen_tabs').closest('#features-app-tabs')).not.toBeNull();
++    expect(box(container, 'frozen_tabs').closest('label')).toHaveTextContent('opens in a new tab');
++    expect(box(container, 'frozen_tabs').checked).toBe(false);
++    await fireEvent.click(box(container, 'frozen_tabs'));
++    await settle();
++    expect(featureOn(customization.value, 'frozen_tabs')).toBe(true);
++    expect(switchOn(api.saved.at(-1) as Customization, 'frozen_tabs')).toBe(true);
++  });
++
+   // ATM-1119: the review mode new projects start with, under Review's switch
+   describe('the review mode for new projects', () => {
+     const radio = (container: HTMLElement, mode: string) =>
+diff --git a/dashboard/tests/unit/Sidebar.component.test.ts b/dashboard/tests/unit/Sidebar.component.test.ts
+index 5cc6be6d..edddadd0 100644
+--- a/dashboard/tests/unit/Sidebar.component.test.ts
++++ b/dashboard/tests/unit/Sidebar.component.test.ts
+@@ -148,6 +148,22 @@ describe('the tab-focused sidebar (ATM-807)', () => {
+     expect(rows(container, 'open')).toContain('ALP - Inbox');
+   });
+ 
++  it('Frozen tabs off (a new user’s, ATM-1153): no snowflake, even on a tab frozen before; on, the snowflake freezes', async () => {
++    appTabs.freeze(appTabs.tabs.find((t) => t.address === '/projects/a/inbox')!.id, true);
++    customization.value = defaultCustomization();
++    const { container } = render(Sidebar);
++    expect(container.querySelector('.app-sidebar-tab-freeze')).toBeNull();
++    customization.value = withFeature(defaultCustomization(), 'frozen_tabs', true);
++    flushSync();
++    // The tab frozen before is still frozen: turned back on, it shows so
++    const snowflake = (address: string) =>
++      row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-freeze')!;
++    expect(snowflake('/projects/a/inbox')).toHaveClass('on');
++    await fireEvent.click(snowflake('/projects/b/kanban'));
++    expect(appTabs.tabs.find((t) => t.address === '/projects/b/kanban')!.frozen).toBe(true);
++    customization.value = defaultCustomization();
++  });
++
+   it('pinned tabs are a section of their own, first; dragged rows move within a section and between them', async () => {
+     appTabs.place(appTabs.tabs[3].id, true);
+     const { container } = render(Sidebar);

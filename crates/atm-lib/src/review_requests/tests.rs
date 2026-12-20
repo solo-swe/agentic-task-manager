@@ -1,9 +1,9 @@
-//! What a page asks of reviews, before any review is read or written: the change a new review is of (a range, files,
-//! the working copy, a live review's), and each request's own checks. The reviews' rules are `reviews`' tests.
+//! What a page asks of reviews, before any review is read or written: the change a new review is of (a range, the
+//! working copy, a live review's), and each request's own checks. The reviews' rules are `reviews`' tests.
 
 use std::sync::Arc;
 
-use atm_common::Error;
+use atm_common::{Error, ObjectId};
 use atm_vcs::{Diff, MockVersionControl, Rev, Vcs};
 use serde_json::Map;
 
@@ -37,20 +37,6 @@ fn repository() -> MockVersionControl {
         .returning(move |base, head, _| Ok(diff(&format!("range {base}..{head}"))));
     git.expect_diff_working()
         .returning(move |base, _| Ok(diff(&format!("working {base}"))));
-    git.expect_diff_files().returning(move |paths| {
-        let paths: Vec<&str> = paths.iter().map(atm_common::ProjectPath::as_str).collect();
-        Ok(diff(&format!("files {}", paths.join(","))))
-    });
-    git.expect_paths().returning(|files, _| {
-        if files.iter().any(|f| f.starts_with("../")) {
-            Err(Error::Invalid("../x is outside the repository".into()))
-        } else {
-            files
-                .iter()
-                .map(|f| atm_common::ProjectPath::parse(f.trim_start_matches("./")))
-                .collect()
-        }
-    });
     git
 }
 
@@ -71,7 +57,7 @@ fn by() -> Actor {
 }
 
 fn round_of(change: &ChangeToReview) -> atm_common::Result<(RoundKind, String)> {
-    first_round(&project(), change, &by()).map(|r| (r.kind, r.patch.0))
+    first_round(&project(), change, &by()).map(|(r, _)| (r.kind, r.patch.0))
 }
 
 #[test]
@@ -80,14 +66,17 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
         range: Some(r.into()),
         ..ChangeToReview::default()
     };
-    let kind = RoundKind::Range {
-        base: BASE.into(),
-        head: HEAD.into(),
+    // A commit round at its head, its base where the review's work starts; no diff stored (ADR-018 §7)
+    let kind = RoundKind::Commit {
+        commit: HEAD.into(),
+        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
     };
     assert_eq!(
         round_of(&range("main..feature")).unwrap(),
-        (kind.clone(), format!("range {BASE}..{HEAD}"))
+        (kind.clone(), String::new())
     );
+    let (_, baseline) = first_round(&project(), &range("main..feature"), &by()).unwrap();
+    assert_eq!(baseline.as_ref().map(ObjectId::as_str), Some(BASE));
     assert_eq!(round_of(&range("main..")).unwrap().0, kind);
     assert_eq!(
         round_of(&range("main")).unwrap_err().to_string(),
@@ -96,22 +85,6 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
     assert_eq!(
         round_of(&range("nope..HEAD")).unwrap_err().to_string(),
         "nope isn't a commit here"
-    );
-}
-
-#[test]
-fn files_are_reviewed_whole_from_the_projects_root_never_outside_it() {
-    let files = |list: &[&str]| ChangeToReview {
-        files: list.iter().map(|f| (*f).to_owned()).collect(),
-        ..ChangeToReview::default()
-    };
-    assert_eq!(
-        round_of(&files(&["./docs/plan.md", "a.rs"])).unwrap(),
-        (RoundKind::Files, "files docs/plan.md,a.rs".into())
-    );
-    assert_eq!(
-        round_of(&files(&["../x"])).unwrap_err().to_string(),
-        "../x is outside the repository"
     );
 }
 
@@ -136,16 +109,16 @@ fn the_uncommitted_changes_are_reviewed_against_their_base_else_head() {
 }
 
 #[test]
-fn a_range_comes_before_files_and_files_before_the_working_copy() {
-    let all = ChangeToReview {
+fn a_range_comes_before_the_working_copy() {
+    let both = ChangeToReview {
         range: Some("main..HEAD".into()),
         uncommitted: true,
         base: None,
-        files: vec!["a.rs".into()],
     };
-    assert!(matches!(round_of(&all).unwrap().0, RoundKind::Range { .. }));
-    let files_and_working = ChangeToReview { range: None, ..all };
-    assert_eq!(round_of(&files_and_working).unwrap().0, RoundKind::Files);
+    assert!(matches!(
+        round_of(&both).unwrap().0,
+        RoundKind::Commit { .. }
+    ));
 }
 
 #[test]
@@ -154,7 +127,7 @@ fn nothing_to_review_or_no_repository_is_refused() {
         round_of(&ChangeToReview::default())
             .unwrap_err()
             .to_string(),
-        "say what to review: a range, the uncommitted changes, or files"
+        "say what to review: a range or the uncommitted changes"
     );
     let mut outside = MockVersionControl::new();
     outside.expect_in_repository().return_const(false);
@@ -246,6 +219,7 @@ fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
             status,
             reason: "why".into(),
             reject_tasks: false,
+            skip_tasks: false,
         };
         assert_eq!(
             close_review(&mut project(), &ReviewRef("CR-1".into()), &closing)
@@ -259,12 +233,26 @@ fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
         status: Status::Closed,
         reason: " ".into(),
         reject_tasks: true,
+        skip_tasks: false,
     };
     assert_eq!(
         close_review(&mut project(), &ReviewRef("CR-1".into()), &closing)
             .unwrap_err()
             .to_string(),
         "the reason is empty"
+    );
+    // ATM-1111: rejected or skipped, never both
+    let both = ReviewClosing {
+        status: Status::Closed,
+        reason: "why".into(),
+        reject_tasks: true,
+        skip_tasks: true,
+    };
+    assert_eq!(
+        close_review(&mut project(), &ReviewRef("CR-1".into()), &both)
+            .unwrap_err()
+            .to_string(),
+        "a review's tasks are rejected or skipped, not both"
     );
 }
 

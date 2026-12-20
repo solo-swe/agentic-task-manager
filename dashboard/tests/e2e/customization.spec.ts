@@ -5,6 +5,7 @@ import {
   EVERYTHING,
   expect,
   leaveSettings,
+  loadFixture,
   openCustomization,
   openDashboard,
   openSettings,
@@ -158,6 +159,8 @@ test.describe('customization', () => {
       project_view: EVERYTHING.project_view,
       all_projects_view: EVERYTHING.all_projects_view,
       features: ALL_FEATURES,
+      // Not chosen: async, as new projects were before (ATM-1119)
+      new_project_review: 'async',
     };
     await expect.poll(() => tasksServer.customization).toEqual(everyTab);
     await leaveSettings(page);
@@ -166,7 +169,13 @@ test.describe('customization', () => {
     await openCustomization(page);
     await page.locator('#customize-defaults').click();
     await page.locator('#customize-confirm-yes').click();
-    await expect.poll(() => tasksServer.customization).toEqual({ ...DEFAULTS, features: ALL_FEATURES });
+    await expect
+      .poll(() => tasksServer.customization)
+      .toEqual({
+        ...DEFAULTS,
+        features: ALL_FEATURES,
+        new_project_review: 'async',
+      });
   });
 
   // ATM-964, docs/settings-page-design.md §3.4
@@ -202,6 +211,60 @@ test.describe('customization', () => {
     await expect.poll(on).toEqual([]);
     await leaveSettings(page);
     await expect(page.locator('#graph-section [role=tablist]')).toHaveCount(0);
+  });
+
+  // ATM-1119: Review is a switch: off hides the review lane and the review links, never a task; on brings them back.
+  // Under it, the review mode new projects start with
+  test('Settings ▸ Features: Review off hides the empty In Review lane and a card’s review link; on again, both back; a mode chosen is kept', async ({
+    page,
+    tasksServer,
+  }) => {
+    const reviewsOn = () =>
+      (tasksServer.customization as { features: { feature: string; on: boolean }[] }).features.find(
+        (f) => f.feature === 'reviews',
+      )?.on;
+    await tasksServer.customize({ ...EVERYTHING, features: ALL_FEATURES });
+    await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+    const lane = page.locator('#kanban .kanban-column[data-status="in_review"]');
+    await expect(lane).toBeVisible();
+    // Off: the empty lane goes
+    await openSettings(page);
+    await page.locator('#settings-item-features').click();
+    await expect(page.locator('#new-project-review-blocker')).toBeEnabled();
+    await page.locator('label:has(#new-project-review-blocker)').click();
+    await expect
+      .poll(() => (tasksServer.customization as { new_project_review?: string }).new_project_review)
+      .toBe('blocker');
+    await flip(page, 'feature-reviews');
+    await expect.poll(reviewsOn).toBe(false);
+    // Off, the choice shows none, disabled, and is kept for when it is on again
+    await expect(page.locator('#new-project-review-blocker')).toBeDisabled();
+    await expect(page.locator('#new-project-review-none')).toBeChecked();
+    await leaveSettings(page);
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    await expect(lane).toHaveCount(0);
+    // A task in review keeps its lane, without its review link
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'u2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer.use(data);
+    await page.reload();
+    const card = lane.locator('.kanban-card[data-id="T-004"]');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.card-review')).toHaveCount(0);
+    // On again: the link is back, and the mode chosen before
+    await openSettings(page);
+    await page.locator('#settings-item-features').click();
+    await flip(page, 'feature-reviews');
+    await expect.poll(reviewsOn).toBe(true);
+    await expect(page.locator('#new-project-review-blocker')).toBeChecked();
+    await leaveSettings(page);
+    await expect(card.locator('.card-review .review-link')).toHaveAttribute('data-review', 'CR-2');
   });
 
   // An "Off in Features" link scrolls Features to the switch, which can leave it just past where the title bar

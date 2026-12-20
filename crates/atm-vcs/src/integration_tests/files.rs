@@ -99,11 +99,24 @@ fn the_working_state_changes_with_the_work_only() {
     git(&dir.0, &["commit", "-q", "-m", "first"]);
     let clean = vcs.working_state().unwrap();
     assert_eq!(vcs.working_state().unwrap(), clean, "nothing changed");
+    let uncommitted = || -> Vec<String> {
+        vcs.uncommitted_files()
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(uncommitted(), Vec::<String>::new());
     write(&vcs, "build.log", "ignored");
     write(&vcs, ".agentic-task-manager/tasks.json", "{}");
     assert_eq!(
         vcs.working_state().unwrap(),
         clean,
+        "an ignored file, or atm's folder"
+    );
+    assert_eq!(
+        uncommitted(),
+        Vec::<String>::new(),
         "an ignored file, or atm's folder"
     );
     write(&vcs, "a.txt", "two\n");
@@ -116,6 +129,11 @@ fn the_working_state_changes_with_the_work_only() {
     assert!(
         vcs.working_state().unwrap().contains("new.txt"),
         "a new file"
+    );
+    assert_eq!(
+        uncommitted(),
+        ["a.txt", "new.txt"],
+        "an edited file and a new one"
     );
     assert_eq!(
         on_system_git(&dir.0.join("not-a-repo")).working_state(),

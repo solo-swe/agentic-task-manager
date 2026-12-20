@@ -28,6 +28,7 @@ pub(super) fn new_review(title: &str) -> NewReview {
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(agent()),
         reviewers: vec![hakan()],
+        baseline: None,
         status: Status::Waiting,
         first: NewRound {
             kind: RoundKind::Range {
@@ -43,6 +44,7 @@ pub(super) fn new_review(title: &str) -> NewReview {
             }],
             patch: Patch("diff --git a/x b/x\n+one\n".into()),
             by: agent(),
+            note: None,
         },
     }
 }
@@ -56,20 +58,23 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
     assert_eq!(header.reference, ReviewRef::numbered(1));
     let cr = header.reference.clone();
     let anchor = Anchor {
-        round: 1,
+        round: Some(1),
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
         quote: Some("let shell = 0;".into()),
         ..Anchor::default()
     };
-    let question = reviews.comment(&cr, anchor, "Why?", &hakan()).unwrap();
+    let question = reviews
+        .comment(&cr, anchor, "Why?", &hakan())
+        .unwrap()
+        .comment;
     reviews.reply(&cr, &question, "Because.", &agent()).unwrap();
     reviews
         .submit(&cr, Verdict::RequestChanges, None, None, &hakan())
         .unwrap();
     let mut second = new_review("").first;
     second.patch = Patch("diff --git a/x b/x\n+two\n".into());
-    assert_eq!(reviews.add_round(&cr, second).unwrap(), 2);
+    assert_eq!(reviews.add_round(&cr, second).unwrap().round.number, 2);
 
     let folder = task_dir.join("reviews").join(folder_name(1, &header.id));
     for file in [
@@ -134,6 +139,54 @@ fn a_round_whose_diff_cant_be_written_is_no_round() {
     assert!(!rounds.join("2.json").exists(), "no round without its diff");
     let again = FileStore::open(&task_dir).unwrap();
     assert_eq!(again.get_review(&header.reference).unwrap().rounds.len(), 1);
+}
+
+/// ADR-018 §4.1 (ATM-1071): a commit round is its JSON alone, no diff written; read back as written, and its stored
+/// diff none
+#[test]
+fn a_commit_round_is_kept_with_no_diff() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let mut store = file_store(&task_dir);
+    let mut reviews = Reviews::new(&mut store);
+    let header = reviews.create(new_review("Rounds")).unwrap();
+    let mut commit = new_review("").first;
+    commit.kind = RoundKind::Commit {
+        commit: "c3".repeat(20),
+        version: std::num::NonZeroU32::MIN,
+    };
+    assert_eq!(
+        reviews
+            .add_round(&header.reference, commit.clone())
+            .unwrap()
+            .round
+            .number,
+        2
+    );
+    let rounds = task_dir
+        .join("reviews")
+        .join(folder_name(1, &header.id))
+        .join("rounds");
+    assert!(rounds.join("2.json").is_file());
+    assert!(!rounds.join("2.diff").exists(), "no diff stored");
+    // Nor the files it changed: derived from its commits when read (ADR-018 §7)
+    assert_eq!(commit.files.len(), 1, "a round with files given");
+    let stored = std::fs::read_to_string(rounds.join("2.json")).unwrap();
+    assert!(!stored.contains("\"files\""), "{stored}");
+    let again = FileStore::open(&task_dir).unwrap();
+    let review = again.get_review(&header.reference).unwrap();
+    assert_eq!(review.rounds[1].kind, commit.kind);
+    assert_eq!(review.rounds[1].files, Vec::new());
+    assert_eq!(
+        review.rounds[0].files,
+        new_review("").first.files,
+        "another kind's kept"
+    );
+    assert!(matches!(
+        again.round_diff(&header.id, 2),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    assert_eq!(again.problems().unwrap(), Vec::<String>::new());
 }
 
 #[test]
@@ -212,7 +265,9 @@ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHead
         status: Status::Waiting,
         tasks: Vec::new(),
         author: Some(agent()),
+        worker: None,
         reviewers: Vec::new(),
+        baseline: None,
         created: atm_common::Instant::parse(created).unwrap(),
         updated: atm_common::Instant::parse(created).unwrap(),
     };
@@ -269,6 +324,80 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
     // The next number is past them all
     let mut store = store;
     assert_eq!(store.create_review(new_review("next")).unwrap().number, 9);
+}
+
+// ATM-1113: a review is found from the folders its reference or ID names, with the reference a full read gives it
+#[test]
+fn a_review_is_found_by_its_reference_or_its_id_with_the_reference_its_number_gives() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let later = plant(&task_dir, 8, "Mine", "2026-11-17T05:00:00Z");
+    plant(&task_dir, 8, "Theirs", "2026-11-17T04:00:00Z");
+    let alone = plant(&task_dir, 7, "Alone", "2026-11-17T03:00:00Z");
+    let store = file_store(&task_dir);
+    let by_id = store.get_review(&ReviewRef(later.id.0.clone())).unwrap();
+    assert_eq!(by_id.header.reference.0, "CR-8.2");
+    assert_eq!(by_id.header.title, "Mine");
+    assert_eq!(
+        store.get_review(&ReviewRef::numbered(7)).unwrap().header.id,
+        alone.id
+    );
+    let missing = store.get_review(&ReviewRef::numbered(9)).unwrap_err();
+    assert!(
+        matches!(missing, atm_common::Error::NotFound(_)),
+        "{missing}"
+    );
+    // Neither a number nor an ID's tag: looked for in every folder, and none is it
+    let neither = store.get_review(&ReviewRef("CR-x".into())).unwrap_err();
+    assert!(
+        matches!(neither, atm_common::Error::NotFound(_)),
+        "{neither}"
+    );
+}
+
+#[test]
+fn a_review_beside_an_unreadable_folder_is_found_and_the_unreadable_one_says_why() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    plant(&task_dir, 1, "Fine", "2026-11-17T03:00:00Z");
+    std::fs::create_dir_all(task_dir.join("reviews/CR-2-abcd")).unwrap();
+    std::fs::write(task_dir.join("reviews/CR-2-abcd/review.md"), "not a header").unwrap();
+    let store = file_store(&task_dir);
+    assert_eq!(
+        store
+            .get_review(&ReviewRef::numbered(1))
+            .unwrap()
+            .header
+            .title,
+        "Fine"
+    );
+    let why = store
+        .get_review(&ReviewRef::numbered(2))
+        .unwrap_err()
+        .to_string();
+    assert!(why.starts_with("CR-2 can't be read: "), "{why}");
+}
+
+#[test]
+fn a_review_in_a_folder_of_another_number_is_still_found() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let header = plant(&task_dir, 6, "Moved", "2026-11-17T03:00:00Z");
+    let reviews = task_dir.join("reviews");
+    std::fs::rename(
+        reviews.join(folder_name(6, &header.id)),
+        reviews.join(folder_name(5, &header.id)),
+    )
+    .unwrap();
+    let store = file_store(&task_dir);
+    assert_eq!(
+        store
+            .get_review(&ReviewRef::numbered(6))
+            .unwrap()
+            .header
+            .title,
+        "Moved"
+    );
 }
 
 #[test]
@@ -343,7 +472,8 @@ fn a_poke_is_kept_on_the_review() {
     let header = store.create_review(new_review("Poked")).unwrap();
     let poke = store
         .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
-        .unwrap();
+        .unwrap()
+        .comment;
     let comment = store.get_comment(&header.id, &poke).unwrap();
     assert_eq!(comment.body, "Any news?");
 }
@@ -401,6 +531,34 @@ fn a_store_shows_its_folder() {
     );
 }
 
+/// A rewrite is a file of `rewrites/`, named by its heads; one that isn't a rewrite (malformed, a commit ID that isn't
+/// a full one, a symlink, another kind of file) is left out, the rest still read
+#[test]
+fn rewrites_are_files_beside_the_reviews_and_what_isnt_one_is_left_out() {
+    use crate::code_review::Rewrite;
+    let (dir, mut store) = fresh();
+    let rewrites = dir.path().join(".agentic-task-manager").join("rewrites");
+    let kept: Rewrite = serde_json::from_str(&format!(
+        r#"{{"source":"hook","edit":"amend","pairs":[{{"old":"{}","new":"{}","line_moves":{{}}}}]}}"#,
+        "a".repeat(40),
+        "b".repeat(40)
+    ))
+    .unwrap();
+    store.record_rewrite(&kept).unwrap();
+    let name = format!("{}-{}.json", "a".repeat(40), "b".repeat(40));
+    assert!(rewrites.join(&name).is_file());
+    std::fs::write(rewrites.join("broken.json"), "{").unwrap();
+    std::fs::write(
+        rewrites.join("short.json"),
+        r#"{"source":"hook","edit":"amend","pairs":[{"old":"abc","new":null,"line_moves":{}}]}"#,
+    )
+    .unwrap();
+    std::fs::write(rewrites.join("notes.txt"), "not a rewrite").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(rewrites.join(&name), rewrites.join("linked.json")).unwrap();
+    assert_eq!(store.rewrites().unwrap(), [kept]);
+}
+
 /// Every store's promises (`store_contract`), kept by the folder's
 mod contract {
     use super::fresh;
@@ -415,6 +573,12 @@ mod contract {
     fn a_new_review_is_kept_numbered_with_its_first_round() {
         let (_dir, mut store) = fresh();
         contract::a_new_review_is_kept_numbered_with_its_first_round(&mut store);
+    }
+
+    #[test]
+    fn a_new_live_review_is_kept_with_its_baseline_and_no_round() {
+        let (_dir, mut store) = fresh();
+        contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut store);
     }
 
     #[test]
@@ -436,9 +600,21 @@ mod contract {
     }
 
     #[test]
+    fn writes_answer_with_what_they_changed_and_the_version() {
+        let (_dir, mut store) = fresh();
+        contract::writes_answer_with_what_they_changed_and_the_version(&mut store);
+    }
+
+    #[test]
     fn every_method_on_a_review_it_hasnt_is_not_found() {
         let (_dir, mut store) = fresh();
         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut store);
+    }
+
+    #[test]
+    fn rewrites_are_recorded_once_by_name_and_listed_by_it() {
+        let (_dir, mut store) = fresh();
+        contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut store);
     }
 }
 

@@ -229,8 +229,14 @@ pub fn commit_task(
             picked.push(file);
         }
     }
-    let sha = CommitSha::of(&vcs.commit(&picked, &text)?);
+    let made = vcs.commit(&picked, &text)?;
+    let sha = CommitSha::of(&made);
     let task = record_on_task(project, task_id, &sha)?;
+    // Live comments on lines the commit took in are anchored to them there (ATM-1130). The commit is made: a review
+    // that can't be read or blamed leaves its comments placed as before, never fails it
+    if let Ok(mut reviews) = crate::reviews::store(project) {
+        let _ = crate::reviews::reanchor_live(&mut *reviews, &made, &**vcs);
+    }
     Ok(TaskCommit {
         task: task.id().unwrap_or(task_id).clone(),
         commit: sha,

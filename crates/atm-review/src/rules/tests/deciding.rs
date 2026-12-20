@@ -59,7 +59,7 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
         record.body
     );
 
-    // It lifts who may decide, nothing else: an approval still needs every comment resolved
+    // It lifts who may decide, nothing else: an approval still needs every comment resolved (ATM-1135)
     let mut other = new_review(Status::Waiting);
     other.author = Some(hakan());
     other.reviewers.clear();
@@ -110,10 +110,12 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
             "Find the parent instead?",
             &hakan(),
         )
-        .unwrap();
+        .unwrap()
+        .comment;
     let answer = reviews
         .reply(&cr(1), &question, "Done in round 2.", &agent())
-        .unwrap();
+        .unwrap()
+        .comment;
 
     // The agent can't resolve the reviewer's question, nor decide its own review
     assert!(reviews.resolve(&cr(1), &question, true, &agent()).is_err());
@@ -133,16 +135,22 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         )
         .unwrap();
     assert_eq!(status(reviews.store(), 1), Status::ChangesRequested);
-    assert_eq!(reviews.add_round(&cr(1), round(&agent())).unwrap(), 2);
+    let second = reviews.add_round(&cr(1), round(&agent())).unwrap();
+    assert_eq!(second.round.number, 2);
     assert_eq!(status(reviews.store(), 1), Status::Waiting);
+    // The round's answer has the review's version once its status moved too
+    assert_eq!(
+        second.version,
+        reviews.store().get_review(&cr(1)).unwrap().version()
+    );
 
-    // Approving names what is still open: the question and the request's own words
+    // Approving names what is still open: the question and the request's own words (ATM-1135)
     let refused = reviews
         .submit(&cr(1), Verdict::Approve, None, None, &hakan())
         .unwrap_err()
         .to_string();
     assert!(
-        refused.contains("c1") && refused.contains("c3"),
+        refused.contains("comments are open") && refused.contains("c1") && refused.contains("c3"),
         "{refused}"
     );
     // A reply has no box of its own: its top-level comment is resolved
@@ -155,6 +163,12 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         "{reply}"
     );
     reviews.resolve(&cr(1), &question, true, &hakan()).unwrap();
+    // The request's own words still open: still refused, naming only them
+    let still = reviews
+        .submit(&cr(1), Verdict::Approve, None, None, &hakan())
+        .unwrap_err()
+        .to_string();
+    assert!(still.contains("c3") && !still.contains("c1"), "{still}");
     let request = reviews
         .store()
         .get_review(&cr(1))
@@ -168,15 +182,9 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
     reviews
         .submit(&cr(1), Verdict::Approve, Some("Good."), None, &hakan())
         .unwrap();
-    assert_eq!(status(reviews.store(), 1), Status::Approved);
-
-    // An approved review takes no more comments or rounds
-    assert!(
-        reviews
-            .comment(&cr(1), on("x", 1), "late", &hakan())
-            .is_err()
-    );
-    assert!(reviews.add_round(&cr(1), round(&agent())).is_err());
+    let review = reviews.store().get_review(&cr(1)).unwrap();
+    assert_eq!(review.header.status, Status::Approved);
+    assert_eq!(review.open_comments().count(), 0);
 }
 
 #[test]
@@ -194,7 +202,7 @@ fn whose_change_it_is_and_who_decides_when_no_author_is_known() {
 }
 
 /// ATM-612: a decision checked before a reviewer's drafts are sent with it, refusing what `submit` would, with the
-/// drafts counted as open, and writing nothing.
+/// drafts counted as open (ATM-1135), and writing nothing.
 #[test]
 fn a_decision_is_checked_with_drafts_counted_and_nothing_written() {
     let drafts = ["d1".to_string(), "d2".to_string()];
@@ -296,7 +304,7 @@ fn a_submits_words_are_about_the_last_round_and_blank_words_are_none() {
         )
         .unwrap();
     let review = reviews.store().get_review(&cr(1)).unwrap();
-    assert_eq!(review.chains[0].anchor.round, 2);
+    assert_eq!(review.chains[0].anchor.round, Some(2));
     assert_eq!(review.chains[0].comments[0].resolved, Some(false));
 }
 
@@ -322,11 +330,12 @@ fn who_isnt_a_decider_is_refused_every_verdict_without_an_override() {
 
 /// Each status and decision: allowed or refused, the status it leaves, and whether the reviewer's words are kept
 #[test]
-fn an_approval_is_for_an_open_live_or_sent_back_review_and_a_send_back_for_an_open_one() {
+fn an_approval_is_for_an_open_or_sent_back_review_and_a_send_back_for_an_open_one() {
     for (status, verdict, after) in [
         (Status::Draft, Verdict::Approve, None),
         (Status::Waiting, Verdict::Approve, Some(Status::Approved)),
-        (Status::Live, Verdict::Approve, Some(Status::Approved)),
+        // A live review is commented on and closed, never approved (ATM-1123)
+        (Status::Live, Verdict::Approve, None),
         // Sent back, then approved after all (ATM-609)
         (
             Status::ChangesRequested,

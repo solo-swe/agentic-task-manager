@@ -186,7 +186,7 @@ fn with_planned<T>(
     // The migration works on the stored document: the record's own, its working tasks included
     let mut document = json!(store.record()?);
     let mut archive: Vec<Value> = archived.iter().map(|t| json!(t)).collect();
-    atm_db::jsongit::migrate::phases_to_sprints(&mut document, &mut archive, vocab, project.now());
+    atm_common::phases::phases_to_sprints(&mut document, &mut archive, vocab, project.now());
     let migrated: ProjectRecord = serde_json::from_value(document).unwrap_or_default();
     let (planned, _, _) = Vocabulary::tolerant(migrated.info());
     let working: Vec<Task> = migrated.tasks().to_vec();

@@ -3,7 +3,7 @@
 
 use atm_common::{Error, Result};
 
-use super::{Verdict, decides, is_author, not_now, refused};
+use super::{Verdict, answers, decides, is_author, not_now, refused};
 use crate::model::{Actor, Review, ReviewHeader, Status};
 
 /// What happens to a review, the events whose rules are the review's own (ATM-633, docs/task-review-state-machine.md
@@ -12,10 +12,8 @@ use crate::model::{Actor, Review, ReviewHeader, Status};
 pub enum ReviewEvent<'a> {
     /// A draft goes to its reviewers.
     AskForReview,
-    /// The author's next round.
+    /// The author's next round: on an ended review, it reopens it (ATM-1111).
     Round,
-    /// A live review's checkpoint (§3.5).
-    Checkpoint,
     /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
     /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-612).
     Submit {
@@ -25,10 +23,15 @@ pub enum ReviewEvent<'a> {
     },
     /// Ended without approval.
     Close,
+    /// An approved or closed review waiting on its reviewers again, with no round (ATM-1111): who may is atm-lib's (a
+    /// person).
+    Reopen,
     /// The tasks it names changed.
     SetTasks,
     /// Its summary changed.
     EditSummary,
+    /// A live review's working copy compared with another commit (ATM-1123).
+    SetBaseline,
 }
 
 /// What an event does to a review, once its rules let it: its next status (none: it stays), the author it takes (a
@@ -66,8 +69,10 @@ pub fn review_next<'a>(
         status: Some(status),
         ..Transition::default()
     };
+    // Who answers the review (ATM-1155): its worker once its task was taken, else its author
+    let whose = whose(header);
     let author_or_decider = |what: String| -> Result<()> {
-        if is_author(header, by) || decides(header, by) {
+        if answers(header, by) || decides(header, by) {
             Ok(())
         } else {
             Err(refused(what))
@@ -78,27 +83,15 @@ pub fn review_next<'a>(
             if status != Status::Draft {
                 return Err(not_now(review, "be asked for again"));
             }
-            if !is_author(header, by) {
+            if !answers(header, by) {
                 return Err(refused(format!(
-                    "only {}'s author asks for its review",
+                    "only {}'s {whose} asks for its review",
                     header.reference
                 )));
             }
             Ok(to(Status::Waiting))
         }
-        ReviewEvent::Round => {
-            ended("get another round")?;
-            round_next(review, by)
-        }
-        ReviewEvent::Checkpoint => {
-            if status != Status::Live {
-                return Err(not_now(
-                    review,
-                    "take a checkpoint (only a live review does)",
-                ));
-            }
-            Ok(stays)
-        }
+        ReviewEvent::Round => round_next(review, by),
         ReviewEvent::Submit {
             verdict,
             overriding,
@@ -107,10 +100,19 @@ pub fn review_next<'a>(
             ended("be submitted on")?;
             submit_next(review, verdict, overriding, also_open, by)
         }
+        ReviewEvent::Reopen => {
+            if !status.ended() {
+                return Err(not_now(
+                    review,
+                    "be reopened (only an approved or closed review is)",
+                ));
+            }
+            Ok(to(Status::Waiting))
+        }
         ReviewEvent::Close => {
             ended("be closed")?;
             author_or_decider(format!(
-                "{} is closed by its author or a reviewer",
+                "{} is closed by its {whose} or a reviewer",
                 header.reference
             ))?;
             Ok(to(Status::Closed))
@@ -118,33 +120,65 @@ pub fn review_next<'a>(
         ReviewEvent::SetTasks => {
             ended("change its tasks")?;
             author_or_decider(format!(
-                "{}'s tasks are changed by its author or a reviewer",
+                "{}'s tasks are changed by its {whose} or a reviewer",
                 header.reference
             ))?;
             Ok(stays)
         }
         ReviewEvent::EditSummary => {
             ended("change its summary")?;
-            if !is_author(header, by) {
+            if !answers(header, by) {
                 return Err(refused(format!(
-                    "{}'s summary is its author's to change",
+                    "{}'s summary is its {whose}'s to change",
                     header.reference
                 )));
             }
             Ok(stays)
         }
+        ReviewEvent::SetBaseline => {
+            if status != Status::Live {
+                return Err(not_now(
+                    review,
+                    "change its baseline (only a live review has one)",
+                ));
+            }
+            author_or_decider(format!(
+                "{}'s baseline is changed by its {whose} or a reviewer",
+                header.reference
+            ))?;
+            Ok(stays)
+        }
     }
 }
 
-/// A round on a review that isn't ended: its author's (one not known yet takes the round's maker, unless a reviewer);
-/// a review sent back or live is waiting on its reviewers again.
+/// Who answers `header`'s review, as its refusals name them: its worker once its task was taken (ATM-1155), else its
+/// author.
+fn whose(header: &ReviewHeader) -> &'static str {
+    if header.worker.is_some() {
+        "worker"
+    } else {
+        "author"
+    }
+}
+
+/// A round: its worker's, else its author's (ATM-1155; one not known yet takes the round's maker, unless a reviewer),
+/// so a review outlives the session that opened it; a review sent back or ended
+/// (approved or closed: reopened, ATM-1111) is waiting on its reviewers again. A live review has none: it is the working
+/// copy as it is, commented on and closed (ATM-1123).
 pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'a>> {
     let header = &review.header;
-    let author = match &header.author {
-        Some(author) if author != by => {
+    if header.status == Status::Live {
+        return Err(not_now(
+            review,
+            "have a round (a live review is the working copy as it is, commented on and closed)",
+        ));
+    }
+    let author = match header.answerer() {
+        Some(answerer) if answerer != by => {
             return Err(refused(format!(
-                "only {}'s author adds its rounds",
-                header.reference
+                "only {}'s {} adds its rounds",
+                header.reference,
+                whose(header)
             )));
         }
         None if header.reviewers.contains(by) => {
@@ -156,8 +190,11 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
         None => Some(by.clone()),
         Some(_) => None,
     };
-    let next =
-        matches!(header.status, Status::ChangesRequested | Status::Live).then_some(Status::Waiting);
+    let next = matches!(
+        header.status,
+        Status::ChangesRequested | Status::Approved | Status::Closed
+    )
+    .then_some(Status::Waiting);
     Ok(Transition {
         status: next,
         author,
@@ -166,7 +203,8 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
 }
 
 /// A submission on a review that isn't ended: who decides (or a person's override, with why), then what the verdict
-/// leads to.
+/// leads to. An approval needs every top-level comment resolved, `also_open` counted as open (ATM-1135): an override
+/// lifts who may decide, never that.
 pub(super) fn submit_next<'a>(
     review: &Review,
     verdict: Verdict,
@@ -200,6 +238,13 @@ pub(super) fn submit_next<'a>(
     let next = match verdict {
         // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves
         Verdict::Approve => {
+            // A live review has no task for an approval to reach: it is commented on and closed (ATM-1123)
+            if status == Status::Live {
+                return Err(not_now(
+                    review,
+                    "be approved (a live review is commented on and closed, never approved)",
+                ));
+            }
             if !status.in_play() {
                 return Err(not_now(review, "be approved"));
             }

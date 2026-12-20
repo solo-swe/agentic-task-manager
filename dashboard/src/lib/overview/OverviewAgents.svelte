@@ -25,3 +25,10 @@
     />
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. Fills the page's width, like the board */
+  .overview-agents {
+    min-width: 0;
+  }
+</style>

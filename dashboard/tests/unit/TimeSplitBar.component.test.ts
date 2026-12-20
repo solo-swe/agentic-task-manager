@@ -21,7 +21,9 @@ describe('TimeSplitBar (T-245)', () => {
   it('one bar split three ways, the durations under it, and the agent time', () => {
     const { container } = render(TimeSplitBar, { use: use({}) });
     const segments = [...container.querySelectorAll('.status-bar span')] as HTMLElement[];
-    expect(segments.map((s) => [s.className, s.style.flexGrow])).toEqual([
+    // Each segment's part, by its class (the element also carries the component's style scope)
+    const part = (s: HTMLElement) => [...s.classList].find((c) => c.startsWith('time-split-'));
+    expect(segments.map((s) => [part(s), s.style.flexGrow])).toEqual([
       ['time-split-working', `${14 * H}`],
       ['time-split-waiting', `${6 * H}`],
       ['time-split-idle', `${31 * H}`],

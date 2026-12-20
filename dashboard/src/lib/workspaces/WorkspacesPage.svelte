@@ -57,7 +57,7 @@
     if (!order) return;
     const result = await editWorkspace(id, { order });
     problem = result.ok ? null : result.message;
-    await dashboard.reloadWorkspaces();
+    await dashboard.loader.reloadWorkspaces();
   }
 
   // Dragging: the one picked up, and the one it is over

@@ -5,6 +5,8 @@ import {
   groupedTitle,
   knownProjectName,
   knownTabLayout,
+  knownTabLayouts,
+  knownTabSize,
   rowLabel,
   tabGroups,
   tabNaming,
@@ -30,6 +32,29 @@ describe('what is kept (ATM-1091)', () => {
     [undefined, 'titled'],
   ] as const)('a tab layout %j reads as %s', (value, layout) => {
     expect(knownTabLayout(value)).toBe(layout);
+  });
+
+  it.each([
+    ['nothing stored: titled, both', undefined, undefined, { pinned: 'titled', open: 'titled' }],
+    ['the one layout of before: both', {}, 'grouped', { pinned: 'grouped', open: 'grouped' }],
+    ['each its own', { pinned: 'grouped', open: 'titled' }, 'titled', { pinned: 'grouped', open: 'titled' }],
+    ['one set: the other the one of before', { open: 'titled' }, 'grouped', { pinned: 'grouped', open: 'titled' }],
+    ['an unknown one: the one of before', { pinned: 'stacked' }, 'grouped', { pinned: 'grouped', open: 'grouped' }],
+    ['not an object: the one of before', 'grouped', 'titled', { pinned: 'titled', open: 'titled' }],
+    ['null: the one of before', null, 'grouped', { pinned: 'grouped', open: 'grouped' }],
+  ] as const)('sections’ layouts, %s (ATM-1151)', (_case, stored, shared, layouts) => {
+    expect(knownTabLayouts(stored, shared)).toEqual(layouts);
+  });
+
+  it.each([
+    ['minimal', 'minimal'],
+    ['card', 'card'],
+    ['Card', 'minimal'],
+    ['large', 'minimal'],
+    [2, 'minimal'],
+    [undefined, 'minimal'],
+  ] as const)('a tab size %j reads as %s (ATM-1110)', (value, size) => {
+    expect(knownTabSize(value)).toBe(size);
   });
 });
 

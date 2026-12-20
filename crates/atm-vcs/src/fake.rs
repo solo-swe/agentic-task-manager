@@ -5,7 +5,10 @@
 //! from the files ([`patch`]), a patch applied to a tree is refused where it doesn't fit, a commit made through it
 //! moves its `HEAD`. Every handle shares the trees and commits made through any of them.
 
+mod blame;
+mod changes;
 pub mod patch;
+mod range_comparison;
 mod version_control;
 
 use std::collections::{BTreeMap, HashMap};
@@ -44,12 +47,16 @@ pub struct WorkingCopyFile {
     pub not_regular: bool,
 }
 
-/// A commit the repository holds: its files, its message and the commit before it.
+/// A commit the repository holds: its files, its submodules' pointers, its message and the commit before it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RepositoryCommit {
     pub files: Files,
+    /// Its tree's submodule entries: each folder and the commit it points to
+    pub submodules: BTreeMap<String, ObjectId>,
     pub message: String,
     pub parent: Option<ObjectId>,
+    /// A merge's second parent: the tip of the branch merged in
+    pub merged: Option<ObjectId>,
 }
 
 /// An entry of the handles' log of commits: a commit one made, its ID, the files it named and its message.
@@ -72,6 +79,8 @@ pub struct FakeRepository {
     pub not_a_repository: bool,
     /// What `HEAD` is: a commit's ID, or one the repository holds no commit of (its history then empty)
     pub head: Option<ObjectId>,
+    /// The branch checked out, among `names`: a commit made through a handle moves it with `HEAD`; none, detached
+    pub checked_out: Option<String>,
     pub working: HashMap<String, WorkingCopyFile>,
     /// Commits by ID
     pub commits: HashMap<ObjectId, RepositoryCommit>,
@@ -85,6 +94,8 @@ pub struct FakeRepository {
     pub shown_folder: Option<String>,
     /// The `origin` remote's address
     pub remote: Option<String>,
+    /// The origin's branches, each its tip, as a fetch finds them (one of the repository's commits)
+    pub origin_branches: HashMap<String, ObjectId>,
     /// The person the working copy commits as
     pub user: Option<atm_common::Person>,
     /// A hook refusing every commit, with what it says
@@ -94,6 +105,10 @@ pub struct FakeRepository {
     /// The working copy's files that are there, with their size and time, but whose bytes can't be read (no
     /// permission)
     pub unreadable: Vec<String>,
+    /// The commits kept under atm's names
+    pub keeps: HashMap<crate::KeepName, ObjectId>,
+    /// The folder of the clone's own data (a test's own folder); none: the clone has none to give
+    pub data_folder: Option<std::path::PathBuf>,
     log: Arc<Mutex<HandleLog>>,
 }
 
@@ -133,7 +148,7 @@ impl FakeRepository {
             RepositoryCommit {
                 files: as_files(files),
                 message: name.to_owned(),
-                parent: None,
+                ..RepositoryCommit::default()
             },
         );
         self.names.insert(name.to_owned(), id(name));
@@ -160,12 +175,29 @@ impl FakeRepository {
             sha.clone(),
             RepositoryCommit {
                 files: tree,
+                submodules: self.head_submodules(),
                 message: message.to_owned(),
                 parent,
+                merged: None,
             },
         );
         self.names.insert(name.to_owned(), sha.clone());
         self.head = Some(sha.clone());
+        sha
+    }
+
+    /// A commit named `name` on `HEAD`, which moves to it, pointing the submodule at `folder` to `to` (none: the
+    /// submodule removed), its files and other submodules as `HEAD`'s. Its ID.
+    pub fn point_submodule(&mut self, name: &str, folder: &str, to: Option<ObjectId>) -> ObjectId {
+        let mut pointers = self.head_submodules();
+        match to {
+            Some(commit) => pointers.insert(folder.to_owned(), commit),
+            None => pointers.remove(folder),
+        };
+        let sha = self.commit_on_head(name, name, &[]);
+        if let Some(commit) = self.commits.get_mut(&sha) {
+            commit.submodules = pointers;
+        }
         sha
     }
 
@@ -199,16 +231,28 @@ impl FakeRepository {
             .unwrap_or_default()
     }
 
+    /// `HEAD`'s submodule pointers: none without its commit.
+    fn head_submodules(&self) -> BTreeMap<String, ObjectId> {
+        self.head_commit()
+            .map(|sha| self.commits[sha].submodules.clone())
+            .unwrap_or_default()
+    }
+
     /// The commits `sha` has in its history, itself first.
     fn ancestors(&self, sha: &ObjectId) -> Vec<ObjectId> {
         let mut out: Vec<ObjectId> = Vec::new();
-        let mut at = Some(sha.clone());
-        while let Some(sha) = at.take() {
-            let Some(commit) = self.commits.get(&sha).filter(|_| !out.contains(&sha)) else {
-                break;
-            };
-            at.clone_from(&commit.parent);
-            out.push(sha);
+        // A merge's other side is walked once its first parents' line is
+        let mut sides = vec![sha.clone()];
+        while let Some(side) = sides.pop() {
+            let mut at = Some(side);
+            while let Some(sha) = at.take() {
+                let Some(commit) = self.commits.get(&sha).filter(|_| !out.contains(&sha)) else {
+                    break;
+                };
+                at.clone_from(&commit.parent);
+                sides.extend(commit.merged.clone());
+                out.push(sha);
+            }
         }
         out
     }

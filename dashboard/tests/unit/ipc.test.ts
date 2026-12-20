@@ -81,11 +81,16 @@ describe('the IPC transport (T-457)', () => {
     });
     expect(callFor('/api/v2/workspaces/w/projects/p1/reviews/CR-7?round=3&against=1')).toEqual({
       command: 'project_review',
-      args: { ...at('w'), review: 'CR-7', round: 3, against: 1 },
+      args: { ...at('w'), review: 'CR-7', round: 3, against: 1, base: undefined },
     });
     expect(callFor('/api/v1/projects/p1/reviews/CR%208.2')).toEqual({
       command: 'project_review',
-      args: { ...at('default'), review: 'CR 8.2', round: undefined, against: undefined },
+      args: { ...at('default'), review: 'CR 8.2', round: undefined, against: undefined, base: undefined },
+    });
+    // An unsaved live view, against its base (ATM-628)
+    expect(callFor('/api/v1/projects/p1/reviews/live?base=main')).toEqual({
+      command: 'project_review',
+      args: { ...at('default'), review: 'live', round: undefined, against: undefined, base: 'main' },
     });
     // A round that isn't a number goes to the command as it is, which refuses it as the route does
     expect(callFor('/api/v1/projects/p1/reviews/CR-7?round=x')!.args.round).toBeNaN();
@@ -359,5 +364,17 @@ describe('the IPC transport (T-457)', () => {
       args: { workspace: 'default', from: undefined, to: '2026-11-30' },
     });
     expect(callFor('/api/v2/workspaces/w/timeline/x')).toBeNull();
+  });
+
+  // ATM-1133: what is behind a file's lines, in full or at a glance
+  it('maps the annotations to their command, with the path, the commit and the lines', () => {
+    expect(callFor('/api/v2/workspaces/w/projects/p1/annotations?path=a%2Fb.md&at=abc&lines=3-4')).toEqual({
+      command: 'project_annotations',
+      args: { workspace: 'w', project: 'p1', path: 'a/b.md', at: 'abc', lines: '3-4' },
+    });
+    expect(callFor('/api/v2/workspaces/w/projects/p1/annotations?path=a.md')).toEqual({
+      command: 'project_annotations',
+      args: { workspace: 'w', project: 'p1', path: 'a.md', at: undefined, lines: undefined },
+    });
   });
 });

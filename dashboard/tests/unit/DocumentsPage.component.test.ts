@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { DocumentEntry, DocumentsListing } from '../../src/lib/api/documents';
 import DocumentsPage from '../../src/lib/documents-page/DocumentsPage.svelte';
 import { getPref, setPref } from '../../src/lib/prefs';
@@ -80,6 +80,9 @@ describe('DocumentsPage', () => {
   });
 
   it('the tree: folders closed by default, then the root’s files; a submodule marked, one not checked out says so', async () => {
+    // Now is days after the listing's changes: their age reads as days, not as a date, whenever the test runs
+    vi.useFakeTimers({ now: new Date('2026-11-25T10:00:00Z'), toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
     const { container } = render(DocumentsPage);
     await waitFor(() => expect(container.querySelector('#documents-list')).not.toBeNull());
     expect(api.loadDocuments).toHaveBeenCalledWith('fixture', '', undefined, undefined);
