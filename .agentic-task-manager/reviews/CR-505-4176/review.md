@@ -2,12 +2,12 @@
 id = "01a292a6-9049-73b8-b771-e3382c244176"
 number = 505
 title = "A review answers to its tasks worker"
-status = "open"
+status = "approved"
 tasks = ["ATM-1155"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:51:59Z
-updated = 2026-12-20T08:51:59Z
+updated = 2026-12-20T08:59:06Z
 +++
 
 Build step 1 of [the review ownership design](docs/review-ownership-design.md) (§2.1): a review answers to its task's **worker**, so it outlives the session that opened it.
