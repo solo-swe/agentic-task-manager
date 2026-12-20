@@ -1,6 +1,6 @@
 {
   "meta": {
-    "archived_at": "2026-12-19T02:54:47Z",
+    "archived_at": "2026-12-20T06:56:21Z",
     "format": 2
   },
   "tasks": [
@@ -53840,6 +53840,255 @@
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/73"
       },
       "merged_at": "2026-12-04T10:05:59Z"
+    },
+    {
+      "id": "01a243ce-6167-75c5-9799-c1df8a6c6909",
+      "name": "Upgrade CompMD to its newest release (0.16.0)",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "deps"
+      ],
+      "description": "atm is on CompMD 0.14.0; take its newest release, as atm always does for CompMD (no waiting period).\n\n## Change\n- `@compmd/processor`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to the newest (0.16.0 now), and the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them (they are released together).\n- The bundled packs in `dashboard/compmd.config.json` (`@comp-markdown/mermaid`, `wireframe`, `card`, `columns`) to their newest.\n- Read each release's notes from the published packages (the READMEs in `node_modules`, the crates), never the local CompMD checkout, and fix what 0.15.0 and 0.16.0 change: the sandbox protocol's versions 5 and 6, the basics (`foldable`, `steps`, `tabs`, `tab`, on by default), the license change to Apache 2.0 (`cargo deny`, the About dialog's notices if they list it).\n- `atm docs compmd` (CompMD's guide for agents) refreshed from the new release, where atm ships a copy.\n\n## Tests\nThe unit tests, the e2e suite and `pnpm run size`; the screenshots that change looked at (regenerated in the release task). `cargo test`, `clippy`, `deny`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json",
+        "pnpm-lock.yaml",
+        "dashboard/compmd.config.json",
+        "Cargo.toml",
+        "Cargo.lock"
+      ],
+      "created_at": "2026-12-05T01:25:28Z",
+      "updated_at": "2026-12-05T07:18:57Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-05T01:25:28Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 896,
+      "components": [
+        "dashboard"
+      ],
+      "started_at": "2026-12-05T06:48:04Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "ccfb98b51baee9abec8d74262b07625cbdf7a6ca",
+      "code_reviews": [
+        {
+          "id": "01a24493-64d5-7067-8617-1b4886118ef4",
+          "ref": "CR-275"
+        },
+        {
+          "id": "01a244f8-9111-768c-8235-0234a133f0a9",
+          "ref": "CR-276"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-05T05:00:40Z",
+          "kind": "review",
+          "text": "CR-275: CompMD 0.16.0: the basics (tabs) on, the packs at their newest",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-05T06:47:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-275 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-05T06:51:10Z",
+          "kind": "review",
+          "text": "CR-276: CompMD’s sandbox is the boundary: atm’s filters over it removed (tabs draw)",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-05T07:18:51Z",
+          "kind": "note",
+          "text": "Approved: in CR-276 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-05T07:18:57Z",
+          "kind": "outcome",
+          "text": "CompMD 0.16.0 and its packs at their newest (CR-275); atm’s filters over CompMD removed, so tabs and a document’s own components draw, links and raw HTML are CompMD’s, and images from the web load through its image gate (CR-276). Relative images: ATM-898, blocked on CompMD’s per-view resolver.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-05T05:00:40Z",
+          "to": "2026-12-05T06:47:44Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-05T06:51:10Z",
+          "to": "2026-12-05T07:18:51Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-12-05T06:51:10Z",
+      "completed_at": "2026-12-05T07:18:57Z",
+      "completed_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "01a243ce-6167-75c5-9799-c1e05efbe36d",
+      "name": "A document renders whatever it imports: CompMD's basics, any pack, from the registry when atm doesn't bundle it",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "documents",
+        "compmd"
+      ],
+      "description": "A CompMD document that uses tabs (a cblo site's pages) shows no tabs in atm, and a document importing a pack atm doesn't bundle shows fallbacks. atm limits CompMD where CompMD doesn't: a document should render whatever it imports, with nothing to do on atm's side.\n\n## Change\n- **The basics** (`foldable`, `steps`, `tabs`, `tab`): on, CompMD's default since 0.15.0 (`basics` left at `true`).\n- **`imports: \"any\"`** in `dashboard/compmd.config.json` (atm has `listed`).\n- **Packs from the registry:** `registries` (`\"*\": \"https://registry.npmjs.org/\"`) with `fetch: \"host\"`, and `@compmd/registry`'s `resolvePacks` before a text is processed, in the document viewer and for task text; `maxPackSize` at CompMD's default.\n- **The registry proxy** at `compmd/registry/`, so npm never learns about readers: served by `atm serve` (atm-api, with `compmd-host` if it offers it, otherwise `registryProxy`'s behavior) and by the app (`tauri-plugin-compmd`, or the app's own handler).\n- `@comp-markdown/mermaid` and `wireframe` stay bundled and ambient: designs use them without importing.\n- `docs/compmd-viewer-design.md` says so.\n\n## Security\nA new entry point (a route that fetches from npm on a document's behalf): `docs/security-architecture.md` (I11, I13 and the threat model), the proxy's limits (the registries named, the size cap, packs in the strict sandbox).\n\n## Tests\nA document with tabs renders tabs (the cblo case); a document importing a pack atm doesn't install renders it through the proxy (a fake registry in the tests); offline or refused, its fallback text shows; the proxy's own unit tests (atm-api) and the app's.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [
+        "01a243ce-6167-75c5-9799-c1df8a6c6909"
+      ],
+      "files": [
+        "dashboard/compmd.config.json",
+        "dashboard/package.json",
+        "dashboard/src/lib/compmd.ts",
+        "crates/atm-api/src/assets.rs",
+        "docs/compmd-viewer-design.md",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-05T01:25:28Z",
+      "updated_at": "2026-12-05T07:47:28Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-05T01:25:28Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 897,
+      "from": [
+        "IN-30"
+      ],
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "started_at": "2026-12-05T07:18:59Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "ebe5cd685a3c6e191fcc1cf6bb34e5f8e853b2d6",
+      "code_reviews": [
+        {
+          "id": "01a2452b-931b-7686-aca7-2c8b78a465a7",
+          "ref": "CR-277"
+        }
+      ],
+      "review_requested_at": "2026-12-05T07:46:53Z",
+      "notes": [
+        {
+          "at": "2026-12-05T07:46:53Z",
+          "kind": "review",
+          "text": "CR-277: Documents import any pack: from the registry through atm’s proxy when atm doesn’t bundle it",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-05T07:47:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-277 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-05T07:47:28Z",
+          "kind": "outcome",
+          "text": "Documents import any pack: CompMD’s defaults (imports any, npm through the host), atm serve’s registry proxy (compmd-host’s Proxy), the page resolving a document’s packs before processing (CR-277). Not built: ADR-010’s off switch and disk cache.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-05T07:46:53Z",
+          "to": "2026-12-05T07:47:22Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-05T07:47:28Z",
+      "completed_by": "claude:c8e6a7cf"
+    },
+    {
+      "id": "01a24562-cb03-7742-8af6-da02d52e5453",
+      "name": "Bring the source in line with the naming and type modeling rules",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "naming"
+      ],
+      "description": "Scan the whole source for code that breaks the rules in [AGENTS.md](AGENTS.md#naming-and-types) (Naming and types; how each language applies them: [Rust guide](docs/guides/rust.md#naming-and-types), [Svelte guide](docs/guides/svelte.md#naming-and-types), [Tauri guide](docs/guides/tauri.md)), and fix it.\n\n## Where\n- the Rust crates (`crates/`) and the app (`app/src-tauri/`), tests included;\n- the dashboard's TypeScript and Svelte (`dashboard/src/`, `dashboard/build/`, `dashboard/compmd/`, `dashboard/tests/`);\n- the JavaScript test suites (`tests/scripts/`).\n\n## What to look for\n- **Types named after what happened to the data** (past participles or verbs: `Seen`, `Parsed`, `Resolved`, `Loaded`, ...): rename them to a concrete noun for what the data is.\n- **Newtypes or wrapper types around a boolean or a status flag**: replace them with `Result`, `Option` (`T | null` in TypeScript) or an enum or union naming the outcomes.\n- **Past participles outside typestate markers.**\n- **Doc comments that restate the name** (`/// Represents …`, `/** The X. */` on `X`): rewrite them to say the invariant, lifecycle or non-obvious behavior, or remove them where the name says it all (a public Rust item keeps a doc comment, as the Rust guide asks).\n\n## Limits\n- Names fixed by an outside contract stay: the JSON Schemas' and the REST API's field names, serialized enum values, CLI flags and output, CompMD's and Tauri's own types. Rename the Rust or TypeScript type, never what goes over the wire or on disk.\n- Types generated from the schemas (`.generated/`) follow from their schema titles; flag a schema title that breaks the rule in the review rather than change the schema here.\n- A behavior change is out of scope: renames and comment fixes only, plus the wrapper-to-enum changes.\n\n## Checks\n`cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all`, `pnpm run check`, the unit tests and the functional e2e suite once. The review summary lists each rename (old → new) and each wrapper replaced.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "done",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-05T08:47:12Z",
+      "updated_at": "2026-12-05T09:19:22Z",
+      "created_by": "claude:c8e6a7cf",
+      "updated_by": "claude:c8e6a7cf",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-05T08:47:12Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 899,
+      "started_at": "2026-12-05T08:47:14Z",
+      "started_by": "claude:c8e6a7cf",
+      "commit": "749160afc1184947a0643f72972ea0d30053a0e4",
+      "code_reviews": [
+        {
+          "id": "01a24576-9c10-75df-baa2-e4f4d565d284",
+          "ref": "CR-278"
+        }
+      ],
+      "review_requested_at": "2026-12-05T09:08:50Z",
+      "notes": [
+        {
+          "at": "2026-12-05T09:08:50Z",
+          "kind": "review",
+          "text": "CR-278: Types named for what their data is: the naming rules applied across the Rust crates, the app and the dashboard",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-05T09:19:15Z",
+          "kind": "note",
+          "text": "Approved: in CR-278 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-05T09:19:22Z",
+          "kind": "outcome",
+          "text": "About 90 types renamed to nouns across the Rust crates, the app and the dashboard; seven name-restating field comments rewritten; no wire or disk names changed. CR-278 approved.",
+          "by": "claude:c8e6a7cf"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-05T09:08:50Z",
+          "to": "2026-12-05T09:19:15Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-05T09:19:22Z",
+      "completed_by": "claude:c8e6a7cf"
     }
   ]
 }
