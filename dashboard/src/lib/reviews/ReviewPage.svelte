@@ -31,7 +31,6 @@
     fileTotals,
     hasOthers,
     isOpen,
-    isResolved,
     roundNote,
     scopedFiles,
     treeOrder,
@@ -717,7 +716,6 @@
   const chainCounts = $derived({
     all: allChains.length,
     open: allChains.filter(isOpen).length,
-    resolved: allChains.filter((c) => isResolved(c)).length,
   });
   /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
   function showWhere(chain: PlacedChain) {
@@ -814,12 +812,11 @@
       {/if}
     </span>
   {/snippet}
-  <!-- The diffs' header's left: the files' toggle once they are closed, and the threads' counts (CR-487 c3) -->
+  <!-- The diffs' header's left: the files' toggle once they are closed. The threads' counts are the Conversation
+       heading's (CR-487 c27), and the Threads toggle's while the threads are closed -->
   {#snippet diffsHead()}
     <div class="review-diffs-head">
       {#if !filesOpen}{@render filesToggle()}{/if}
-      <span class="review-bar-counts" id="review-counts">{chainCounts.open} open · {chainCounts.resolved} resolved</span
-      >
     </div>
   {/snippet}
 

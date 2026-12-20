@@ -224,7 +224,8 @@ describe('ReviewPage: the top bar', () => {
     expect(screen.getByRole('alert').textContent).toBe("the review's author can't decide it");
   });
 
-  it('one page, no tabs: the files, the diffs and the threads at once; the counts on the row below the title', () => {
+  // CR-487 c27: the counts are the Conversation heading's filter's, never repeated on the diffs' header
+  it('one page, no tabs: the files, the diffs and the threads at once; the counts on the threads’ filter', () => {
     const { container } = show(
       data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', {}, true)] }),
     );
@@ -232,7 +233,9 @@ describe('ReviewPage: the top bar', () => {
     expect(container.querySelector('.review-files')).not.toBeNull();
     expect(container.querySelectorAll('.review-file-card')).toHaveLength(3);
     expect(container.querySelector('#review-threads .review-conversation')).not.toBeNull();
-    expect(container.querySelector('#review-counts')?.textContent).toBe('2 open · 1 resolved');
+    expect(container.querySelector('#review-counts')).toBeNull();
+    const counted = (id: string) => container.querySelector(`#review-threads [data-filter="${id}"] .review-count`);
+    expect([counted('open')?.textContent, counted('resolved')?.textContent]).toEqual(['2', '1']);
     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
   });
 
@@ -257,12 +260,11 @@ describe('ReviewPage: the top bar', () => {
     expect(container.querySelector('.review-pane')).not.toHaveAttribute('hidden');
     expect(files().closest('.review-files-head')).not.toBeNull();
     expect(container.querySelector('.review-files')).not.toBeNull();
-    // The header is one row: the round and the tasks in it before the poke (c24), the counts on the diffs' header
+    // The header is one row: the round and the tasks in it before the poke (c24)
     const row = container.querySelector('.review-title-row') as HTMLElement;
     expect(row.querySelector('.review-bar #review-round')).not.toBeNull();
     expect(row.querySelector('.review-bar .review-title-task')).not.toBeNull();
     expect(row.querySelector('#review-turn + .review-bar')).not.toBeNull();
-    expect(container.querySelector('.review-tools .review-diffs-head #review-counts')).not.toBeNull();
   });
 });
 
@@ -836,8 +838,6 @@ describe('ReviewPage: the threads’ comments', () => {
     expect(listed()).toEqual(['t1', 't2', 't3']);
     expect(container.querySelectorAll('[data-chain="t4"]')).toHaveLength(1);
     expect(inConversation()).toEqual(['t4']);
-    // The header counts every chain, the review's own too
-    expect(container.querySelector('#review-counts')?.textContent).toBe('3 open · 1 resolved');
     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
     expect([listed(), inConversation()]).toEqual([['t1', 't3'], ['t4']]);
     await fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
@@ -883,14 +883,13 @@ describe('ReviewPage: the threads’ comments', () => {
 });
 
 describe('ReviewPage: the counts (ATM-614)', () => {
-  it('the threads’ total, named with the open ones for screen readers; the open and resolved on the header’s row', async () => {
-    const { rerender, container } = show(
+  it('the threads’ total, named with the open ones for screen readers, following the review', async () => {
+    const { rerender } = show(
       data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', {}, true)] }),
     );
     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/^\s*Threads\s*3$/);
     await rerender({ page: data({ chains: [chain('t3', 'src/b.rs', {}, true)] }) });
     expect(screen.getByRole('button', { name: 'Threads: 1, 0 open' })).toHaveTextContent(/^\s*Threads\s*1$/);
-    expect(container.querySelector('#review-counts')?.textContent).toBe('0 open · 1 resolved');
   });
 });
 

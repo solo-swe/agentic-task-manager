@@ -1696,7 +1696,9 @@ test.describe('a review’s page', () => {
       'href',
       /task=T-001/,
     );
-    await expect(page.locator('#review-counts')).toHaveText(/\d+ open · \d+ resolved/);
+    // The counts are the threads' filter's alone (CR-487 c27)
+    await expect(page.locator('#review-counts')).toHaveCount(0);
+    await expect(page.locator('#review-threads [data-filter="open"] .review-count')).toHaveText(/^\d+$/);
     const threads = page.locator('#review-threads');
     await expect(threads.locator('.review-summary')).toContainText('Trims the names.');
     await expect(threads.locator('#review-facts')).toContainText('dev/1');
@@ -4400,7 +4402,7 @@ test.describe('the diff viewer on a review’s page', () => {
     const approve = page.locator('#review-approve');
     await expect(approve).toBeEnabled();
     // None open (ATM-614)
-    await expect(page.locator('#review-counts')).toHaveText(/^0 open · /);
+    await expect(page.locator('#review-threads [data-filter="open"] .review-count')).toHaveText('0');
     await approve.click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
