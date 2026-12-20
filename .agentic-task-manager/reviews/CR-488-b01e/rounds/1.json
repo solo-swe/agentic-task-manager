@@ -1,0 +1,317 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "d29710cf4a09bc4493977f873f6fc7da10834575",
+    "head": "4d88dbfa0a2cfacc0b1d2a0fec27e0cf70a4330e"
+  },
+  "files": [
+    {
+      "path": "crates/atm-cli/src/commands/db.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/db/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/vcs.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/vcs/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/hooks.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/hooks/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/maintenance.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/jsongit/maintenance/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-db/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/check.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/maintenance.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_pages.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_pages/ownership.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/review_pages/ownership/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/commands.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/origins.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/origins/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/rewritten.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/rewritten/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/settings/init.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/code_review.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/code_review/attribution.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/code_review/rewrite.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/code_review/rewrite/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/folder.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/folder/tests/folders.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/memory.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/store.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/store/repository.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/store/repository/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/store/shared.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/store/shared/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/store_contract.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/prefs.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/ChainFilterToggle.svelte",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/ReviewComments.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/ReviewOverview.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/ReviewPage.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/reviews/page.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/reviews.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ChainFilterToggle.component.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ReviewComments.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ReviewOverview.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/ReviewPage.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/page.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/conversation-filter-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/conversation-filter-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/more-menu-dark.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/more-menu-light.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/page-dark.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/page-light.png",
+      "status": "modified",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/splitter-hover-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/splitter-hover-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/splitters-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1136/splitters-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "tests/scripts/dry-run.test.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/reviews/rewrites.test.mjs",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-20T01:49:14Z"
+}

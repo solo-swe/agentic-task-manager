@@ -5,7 +5,7 @@
     Done: **About** is now a button. Folded, the box is one line: the description's first line, as plain text, cut with an ellipsis. The round's note and the facts line are hidden then. The choice is remembered for every review, as a dashboard preference.
 
 ## (the review) · round 1 · t2
-- [ ] **Hakan Serce** · 2026-12-20T01:12:47Z · c2
+- [x] **Hakan Serce** · 2026-12-20T01:12:47Z · c2
   Also the comments I enter for the task appears in both comments and right above it under About
   - **claude:04883633** · 2026-12-20T01:29:29Z · c8
     Fixed: the Comments list now shows only comments on files. Comments on the review as a whole stay in the Conversation under About, once. The list's All / Open / Resolved counts count what it lists. The header's "x open · y resolved" still counts everything.
@@ -33,7 +33,7 @@
       good
 
 ## (the review) · round 1 · t4
-- [ ] **Hakan Serce** · 2026-12-20T01:21:46Z · c6
+- [x] **Hakan Serce** · 2026-12-20T01:21:46Z · c6
   also make the right slider panel separator movable with mouse similar to the left one
   - **claude:04883633** · 2026-12-20T01:29:29Z · c9
     Done in 5e168d1: the threads panel has a separator on its left edge, like the files tree's. Drag it, or use the arrow keys on it. The width is kept with the page layout. The panel is at least 260 px wide, and the diff always keeps its room.
@@ -51,3 +51,9 @@
     Done in 0d3f989. The All | Open | Resolved toggle now sits on the Conversation heading's line, and it is the only one: it filters the threads panel as a whole, both the conversation and the comments on the files. Its counts cover every thread. Each list says when nothing matches, for example "Nothing open on the review as a whole." and "Nothing resolved on the files yet." I also made the toggle a little more compact so it fits beside the heading at the panel's default width. In the narrowest panel it wraps under the heading.
 
     Screenshots: docs/test-reports/ATM-1136/conversation-filter-light.png and conversation-filter-dark.png.
+    - **Hakan Serce** · 2026-12-20T01:45:08Z · c14
+      this is good, but can we make it a sticky header of the comments section, so it stays on top when I scroll in the comments list?
+
+## (the review) · round 4 · t6
+- [ ] **Hakan Serce** · 2026-12-20T01:49:21Z · c15
+  Also, rounds as a single combo box doesn't scale well, we can use something similar to crit, where the range shows on a single line with "<roundN>..<roundM>" or just "roundN" (latter is a shorthand for <roundN>..<baseline>)  <roundX> shows a subtle buttons(not combo) and clicking shows a nice custom popup to choose.

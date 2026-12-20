@@ -22696,13 +22696,13 @@
       "description": "Task 4 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: owners and anchors survive a rebase, an amend or a squash.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the hook or any command: `Rewrite`, `CommitPair`, `RewriteSource`, `rewrite_map` and `apply`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository` holding the history before and after the rewrite, `MockVersionControl` for exact calls and failures, owners, anchors and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The `Rewrite` (§4.6): old and new ranges, its source (hook or comparison), commit pairs with their line moves; `apply()` moves `CommitOwners` and anchors together. Stored in `.agentic-task-manager/rewrites/`, committed and pushed.\n- `rewrite_map`: the range comparison, then the task key and patch identity, else lost. Run at `atm review round` and whenever a round's commit is no longer reachable (\"Without the hook\", steps 1 to 6).\n- The git `post-rewrite` hook calling `atm vcs rewritten <amend|rebase>`. **`atm db init` installs it** in every clone, where the clone reads hooks (`core.hooksPath`), keeping and calling an existing hook first. A committed hooks folder (this repository's `.githooks/`) gets it written there and atm says so, never committing it. **`atm doctor` warns** when it is missing or doesn't call atm, naming `atm db init` as the fix.\n\n## Security\nA hook that runs on a git event: `docs/security-architecture.md` is updated in the same change, and the agent sandbox runs before the release (it changes what agents' clones do).\n\n## Tests beyond the model\n- The CLI suite: `atm db init` installing the hook (none before, an existing one kept, `core.hooksPath` set); `atm doctor` with and without it; a rebase between rounds.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T01:30:12Z",
+      "updated_at": "2026-12-20T01:49:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22722,7 +22722,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "4f1df4ab20727d2e3c126399ca4045104d191628"
+      "commit": "4d88dbfa0a2cfacc0b1d2a0fec27e0cf70a4330e",
+      "code_reviews": [
+        {
+          "id": "01a29123-890b-7555-9f06-d20b11d3b01e",
+          "ref": "CR-488"
+        }
+      ],
+      "review_requested_at": "2026-12-20T01:49:14Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T01:49:14Z",
+          "kind": "review",
+          "text": "CR-488: Rewritten history: comments follow amends, rebases and squashes",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b0878b866e5",
