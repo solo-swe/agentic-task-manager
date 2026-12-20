@@ -1,5 +1,10 @@
 # Commands: atm's commands, by what you are doing
 
+**Start with the skills.** Each workflow below is a skill's: the skill says which task to take, how to commit, when a
+review is needed and how to answer one, and runs these commands for you. Running them by hand skips that. A new
+session, or one taking over from another: the `atm-resume` skill. The commands below are what each skill runs, for
+when you need one on its own.
+
 Every command takes `--json` and `--dry-run` (`-n`), anywhere on the line; `atm help` lists them all and
 `atm <command> --help` describes one. Exit codes: 0 ok, 1 an error (the message says what: no such task, a refusal),
 2 a usage error (a value atm doesn't know, a note too long), 3 nothing to do (`loop next`) or a wait whose time was up
@@ -14,6 +19,9 @@ ATM-541"), and its old key keeps finding it once no task holds that number. (A `
 it, is still taken and ignored.)
 
 ## Reading
+
+Where the project stands, at the start of a session: the `atm-resume` skill (it also takes over the earlier session's
+work and starts your review watch). These are the commands it reads with:
 
 - `atm status`: where the project stands, short: the active sprint (its goal, due date and how far it is), the
   project's progress, and the tasks in progress (who has each), in review (its review, whom it waits on) and blocked
@@ -34,6 +42,9 @@ it, is still taken and ignored.)
 
 ## Working on a task
 
+One task: the `atm-do-task` skill; the sprint, task after task: the `atm-loop-tasks` skill. These are the commands they
+run:
+
 - `atm loop next --claim`: the next task, started and claimed in one step (`atm docs claims`)
 - `atm task state <id> <state>`: every change of status (`atm docs states`)
 - `atm task note <id> '<text>'`: a note on a task
@@ -49,10 +60,16 @@ it, is still taken and ignored.)
 
 ## Pushing
 
+The `atm-push` skill: it pushes as the project's workflow says, opens or updates the pull request and watches CI. It
+records what it pushed with:
+
 - `atm vcs pr <id>… --number N --url U`: record the pull request that contains the tasks
 - `atm vcs pushed --pr N [--at TIME]`: record that it merged (a direct push has nothing to record)
 
 ## Defining work
+
+New tasks: the `atm-create-tasks` skill; sprints: the `atm-plan-sprint` and `atm-close-sprint` skills, all with the
+user. These are the commands they run:
 
 - `atm task add` (`--json-file F` for many) and `atm task edit <id>`: a task's definition (never its status)
 - `atm task delete <id>… [--force]`: tasks removed for good (one made by mistake, a duplicate, one moved to another

@@ -3,7 +3,9 @@ name: atm-do-task
 description: >
   Execute a single task from tasks.json. Updates status to in_progress, does
   the work, runs verification, then marks done. Use when the user says
-  "do task T-xxx", "work on task", "implement task", "pick a task", or "next task".
+  "do task T-xxx", "work on task", "implement task", "pick a task", or "next task". Also use before you run
+  `atm task state` or `atm loop next` yourself, when a review of your task is decided or a comment on it arrives,
+  and when a task you worked on comes back from review.
 ---
 
 # Do a Single Task

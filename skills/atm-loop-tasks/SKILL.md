@@ -6,7 +6,8 @@ description: >
   default, or a chosen sprint, tasks, the backlog or everything; supports flags for
   auto-commit, push strategies, a type filter, and pause-between-tasks mode.
   Use when the user says "loop tasks", "do all tasks", "run the loop",
-  "Ralph Wiggum it", or "automate the tasks".
+  "Ralph Wiggum it", or "automate the tasks". Also use when you are asked to keep working through the sprint, or
+  to go on until nothing is left.
 ---
 
 # Loop Tasks — Ralph Wiggum Mode 🫠

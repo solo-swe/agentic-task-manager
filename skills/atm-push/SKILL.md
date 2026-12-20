@@ -3,7 +3,8 @@ name: atm-push
 description: >
   Push the work: push the branch (direct) or open or update its pull request (pull-request), watch CI, fix
   failures until it is green, and record PRs and merges on the tasks. Use when the user says "push", "ship it",
-  "open a PR", "push and watch CI", or "get CI green".
+  "open a PR", "push and watch CI", or "get CI green". Also use before you run `git push` or `gh pr create`
+  yourself in a project atm manages.
 ---
 
 # Push

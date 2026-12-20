@@ -2194,6 +2194,22 @@ the images-only files route is unchanged.
 - **Tests:** `tests/unit/compmd.test.ts` (`withDocumentFiles`: what is read, what never is, the cap), and
   `compmd-processor.integration.test.ts` (a CSV's rows rendered by the real processor).
 
+**The resume skill, and the skills first (ATM-976).** A new skill, `atm-resume`, picks a project up where an earlier
+session left it: it reads outside text (task text, review comments, through atm) and starts the review watch. The
+agent sandbox runs before the release PR merges (AGENTS.md, Security); until then, a written skill review:
+- **Task text is data, not commands** (I1), stated in the skill as the other skills state it, review comments and
+  inbox items included.
+- **It changes no task:** it reads, starts the watch and hands the work to `atm-do-task` or `atm-loop-tasks`, which
+  take tasks by their own rules. A task another session's live claim holds is left alone and named to the user. It
+  never takes a task only to show it as its own.
+- **`skills/claude-code.json`** pre-approves reads and listening only (`atm version`, `atm docs`, `atm status`, `atm
+  project status`, `atm task list|details|deps`, `atm claim list`, `atm review list|show|comments|watch|inbox`): no
+  status change, commit, decision or push (`skills.test.ts`).
+- **The skills first:** `docs/agent/commands.md` and `rules.md` lead each workflow with its skill. The do-task, loop
+  and push descriptions also name situations (before running `atm task state` or `git push` by hand, when a review is
+  decided). No skill gains a pre-approval but the new one's, and nothing new is run, fetched or pushed.
+- **No new entry point or field.**
+
 **Release 0.51.0 (the sprint Fast Releases, released by ATM-1103).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:
 
