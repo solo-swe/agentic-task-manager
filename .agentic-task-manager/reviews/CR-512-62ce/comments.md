@@ -24,3 +24,5 @@
   isn't this already built???
   - **claude:04883633** · 2026-12-20T11:01:19Z · c6
     Only partly. Built: ATM-900 (a claim overtaken by another working copy's start is dropped, and a person may finish that task) and ATM-1112 (an approved task is done from where it is, the CMD-639 case). Not built: a person acting on a task another agent still claims, with its lease running. `check_holder` in `crates/atm-lib/src/leases.rs` refuses anyone but the claim's agent, a person too (exit code 4), and the test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` checks exactly that. So a person waits out the lease (two hours, or as long as an `atm claim hold` shell lives) when a session crashes. Round 4 says this under C1; question 3 stays: build that small change now, or wait for ADR-017's build?
+    - **Hakan Serce** · 2026-12-20T11:05:40Z · c7
+      I remember a task where we made sure that the claim is not a state machine blocker, but rather an information on which agent is working on a task. Can you double check.

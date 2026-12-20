@@ -2,12 +2,12 @@
 id = "01a29315-70e6-7013-94d6-17acbaccbc5c"
 number = 513
 title = "Design: atm enforces its workflow on facts, for agents"
-status = "open"
+status = "approved"
 tasks = ["ATM-977"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T10:53:05Z
-updated = 2026-12-20T11:04:19Z
+updated = 2026-12-20T11:05:54Z
 +++
 
 The design for atm enforcing its workflow on facts, for agents, from ATM-IN-48 and the rules audit (CR-512).

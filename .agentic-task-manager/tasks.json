@@ -10605,7 +10605,7 @@
       "description": "Skills and docs are advice, and an agent can skip advice (ATM-IN-48). The usual answer for agents is a deterministic layer: the agent proposes an action, and a runtime that holds the workflow's state allows or refuses it. It judges facts, not what the agent says about itself. atm already does this in places: it refuses `in_review` without a code review. A marker a skill sets was considered and left out: the agent asserts it itself, so it enforces nothing.\n\n## The design covers\n- The CMD incidents, each traced to the rule that would have caught it.\n- New rules on facts atm can check, for example:\n  - claiming a task, as an agent, needs its review watch running (atm knows it from the watch's lease);\n  - `done` needs a commit since the task started, or a note saying why there is none.\n- Refusals that name the skill and the step to take.\n- Harness rules that `atm agents install` writes: deny rules or PreToolUse hooks against reading or editing `.agentic-task-manager/*.json` directly, for each harness that supports them.\n- An MCP server as an option: typed arguments instead of shell lines, and one process per session, against its context cost and a fourth front end to maintain.\n- How the rules fit people's commands (a person isn't held to an agent's rules) and the user-defined workflows ATM-974 leaves room for.\n- The build tasks it splits into.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a269aa-e40e-7798-a17f-b083e78a5d19"
       ],
@@ -10614,7 +10614,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-20T11:04:17Z",
+      "updated_at": "2026-12-20T11:06:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -10643,15 +10643,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T10:53:05Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T10:53:05Z",
           "kind": "review",
           "text": "CR-513: Design: atm enforces its workflow on facts, for agents",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T11:05:54Z",
+          "kind": "note",
+          "text": "Approved: in CR-513 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T11:06:13Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-513 (docs/agent-enforcement-design.md): agent rules F1 to F5 on facts, rule levels in meta.enforce, harness rules H1 and H2, no MCP for now. Build tasks (its §8) to be added once Hakan confirms them.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T10:53:05Z",
+          "to": "2026-12-20T11:05:54Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T11:06:13Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269ba-02f4-72c9-82a5-6417934f15ce",
