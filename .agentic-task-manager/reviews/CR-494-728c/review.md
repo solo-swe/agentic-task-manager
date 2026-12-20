@@ -7,7 +7,7 @@ tasks = ["ATM-1140"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T06:52:17Z
-updated = 2026-12-20T06:52:17Z
+updated = 2026-12-20T06:55:05Z
 +++
 
 Others' updates to an open review are held behind one toast (docs/review-page-design.md §7): nothing on the page moves until you press Show.

@@ -1,0 +1,257 @@
+diff --git a/dashboard/src/lib/reviews/ReviewKeys.svelte b/dashboard/src/lib/reviews/ReviewKeys.svelte
+new file mode 100644
+index 00000000..2fadb38e
+--- /dev/null
++++ b/dashboard/src/lib/reviews/ReviewKeys.svelte
+@@ -0,0 +1,55 @@
++<script lang="ts">
++  import Dialog from '../ui/Dialog.svelte';
++  import { pageKeys } from './keys';
++
++  // The review page's keys, listed (ATM-1142, docs/review-page-design.md §11): `?` opens it; none is taken while typing
++  // in a box
++  let { open, mac, onclose }: { open: boolean; mac: boolean; onclose: () => void } = $props();
++
++  const rows = $derived(pageKeys(mac));
++</script>
++
++<Dialog id="review-keys" title="Keys" {open} {onclose}>
++  <table class="review-keys">
++    <tbody>
++      {#each rows as row (row.does)}
++        <tr>
++          <td class="review-keys-keys">
++            {#each row.keys as key, i (key)}{#if i > 0}&nbsp;{/if}<kbd>{key}</kbd>{/each}
++          </td>
++          <td>{row.does}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p class="review-keys-note">A key is never taken while you type in a box.</p>
++</Dialog>
++
++<style>
++  .review-keys {
++    width: 100%;
++    border-collapse: collapse;
++    font-size: var(--text-sm);
++  }
++  .review-keys td {
++    padding: var(--space-3) var(--space-4);
++    border-bottom: 1px solid var(--border);
++  }
++  .review-keys-keys {
++    white-space: nowrap;
++    width: 1%;
++  }
++  .review-keys kbd {
++    display: inline-block;
++    padding: 0 var(--space-2);
++    border: 1px solid var(--border);
++    border-radius: var(--radius-sm);
++    background: var(--surface2);
++    font-family: inherit;
++  }
++  .review-keys-note {
++    margin-top: var(--space-6);
++    color: var(--text-muted);
++    font-size: var(--text-sm);
++  }
++</style>
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 4423aac9..70bcc4a0 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -45,6 +45,7 @@
+   } from './page';
+   import { foldsFor } from './thread-folds.svelte';
+   import type { UpdatesNotice } from './updates';
++  import ReviewKeys from './ReviewKeys.svelte';
+   import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
+ 
+   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
+@@ -714,7 +715,11 @@
+       const top = files.find((f) => f.path === (atFile ?? files[0]?.path));
+       if (top) toggleViewed(top);
+     },
++    keys: () => (keysOpen = true),
+   };
++  // `?`: the page's keys listed (ATM-1142), ⌘ on a Mac and Ctrl elsewhere
++  let keysOpen = $state(false);
++  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.userAgent ?? '');
+ 
+   // The splitter: dragged, or moved with the arrow keys
+   let split = $state<HTMLElement>();
+@@ -1128,6 +1133,8 @@
+       </ReviewOverview>
+     </aside>
+   </div>
++  <ReviewKeys open={keysOpen} {mac} onclose={() => (keysOpen = false)} />
++
+   <!-- Others' updates held (ATM-1140, §7): one toast over the page, bottom right, until the reader answers it -->
+   {#if updates && !updates.closed}
+     <div class="review-toast" role="status" aria-live="polite">
+diff --git a/dashboard/src/lib/reviews/keys.ts b/dashboard/src/lib/reviews/keys.ts
+index e78b26c3..8a467c9d 100644
+--- a/dashboard/src/lib/reviews/keys.ts
++++ b/dashboard/src/lib/reviews/keys.ts
+@@ -2,9 +2,16 @@
+ // next and previous comment, ] / [ the next and previous file, v the file at the top viewed; and ⌘F (Ctrl+F) its own
+ // find (ATM-794). Which key does what is here; what each does is the page's.
+ 
+-/** What a key on the Diffs tab does */
++/** What a key on the Diffs tab does; `keys`, the list of them (ATM-1142) */
+ export type DiffKey =
+-  'next-change' | 'previous-change' | 'next-comment' | 'previous-comment' | 'next-file' | 'previous-file' | 'viewed';
++  | 'next-change'
++  | 'previous-change'
++  | 'next-comment'
++  | 'previous-comment'
++  | 'next-file'
++  | 'previous-file'
++  | 'viewed'
++  | 'keys';
+ 
+ const DIFF_KEYS: Record<string, DiffKey> = {
+   n: 'next-change',
+@@ -14,8 +21,32 @@ const DIFF_KEYS: Record<string, DiffKey> = {
+   ']': 'next-file',
+   '[': 'previous-file',
+   v: 'viewed',
++  '?': 'keys',
+ };
+ 
++/** One row of the page's keys as `?` lists them (§11): the keys, as written for this machine, and what they do */
++export interface KeyRow {
++  keys: readonly string[];
++  does: string;
++}
++
++/** The page's keys (§11), ⌘ written as Ctrl where the machine isn't a Mac */
++export function pageKeys(mac: boolean): readonly KeyRow[] {
++  const cmd = mac ? '⌘' : 'Ctrl+';
++  const alt = mac ? '⌥' : 'Alt+';
++  return [
++    { keys: ['n', 'p'], does: 'The next and previous change' },
++    { keys: ['c', 'Shift+C'], does: 'The next and previous thread' },
++    { keys: [']', '['], does: 'The next and previous file' },
++    { keys: ['v'], does: 'The file at the top viewed' },
++    { keys: [`${cmd}F`], does: 'Find in the review' },
++    { keys: [`${cmd}B`], does: 'The files sidebar, open or closed' },
++    { keys: [`${cmd}${alt}B`], does: 'The threads sidebar, open or closed' },
++    { keys: [`${cmd}+`, `${cmd}−`, `${cmd}0`], does: 'Zoom in, out, and back to 100%' },
++    { keys: ['?'], does: 'This list' },
++  ];
++}
++
+ /** The key pressed on the Diffs tab, if it is one of the page's: never with ⌘, Ctrl or Alt, nor typed in a field */
+ export function diffKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'target'>): DiffKey | null {
+   if (e.metaKey || e.ctrlKey || e.altKey) return null;
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 5428febe..075fe49b 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -1771,6 +1771,27 @@ test.describe('a review’s page', () => {
+     await expect(page.locator('.review-tools #review-threads-toggle')).toBeVisible();
+   });
+ 
++  // ATM-1142: ? lists the page's keys; typed in a box it is the box's, as every key is
++  test('? lists the page’s keys, Escape closes it; typed in a comment box, ? and n are text', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openReviews(page, tasksServer, 'CR-2');
++    await expect(card(page, 'src/a.rs')).toBeVisible();
++    const list = page.locator('#review-keys-panel');
++    await page.keyboard.press('Shift+Slash');
++    await expect(list).toBeVisible();
++    await expect(list.locator('tr')).toHaveCount(9);
++    await expect(list.getByRole('row', { name: /The threads sidebar/ })).toContainText('Ctrl+Alt+B');
++    await page.keyboard.press('Escape');
++    await expect(list).toBeHidden();
++    await page.getByRole('button', { name: 'Comment on the review' }).click();
++    const box = page.locator('#review-comment-body');
++    await box.pressSequentially('?n');
++    await expect(box).toHaveValue('?n');
++    await expect(list).toBeHidden();
++  });
++
+   test('Diffs: the files as a tree beside their cards, each diff’s sides read at their revisions', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index 4d87f623..c9539f83 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -251,9 +251,9 @@ describe('ReviewPage: the top bar', () => {
+     expect(toast).toHaveTextContent('2 new replies · round 4');
+     expect(first.container.querySelector('[data-updates]')).toBeNull();
+     expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
+-    await fireEvent.click(screen.getByRole('button', { name: 'Show' }));
++    await fireEvent.click(within(toast).getByRole('button', { name: 'Show' }));
+     expect(onshowupdates).toHaveBeenCalledOnce();
+-    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
++    await fireEvent.click(within(toast).getByRole('button', { name: 'Close' }));
+     expect(ontoast).toHaveBeenLastCalledWith(false);
+     first.unmount();
+     const closed = show(data(), { updates: { ...updates, closed: true }, onshowupdates, ontoast });
+@@ -268,6 +268,23 @@ describe('ReviewPage: the top bar', () => {
+     expect(screen.queryByRole('button', { name: /Round \d new/ })).toBeNull();
+   });
+ 
++  // ATM-1142: ? lists the page's keys; typed in a box, it is the box's
++  it('? opens the list of keys, Escape or Close closes it; a ? typed in a box is only text', async () => {
++    const { container } = show();
++    const list = () => document.querySelector('#review-keys-overlay.open');
++    const box = document.createElement('textarea');
++    container.append(box);
++    await fireEvent.keyDown(box, { key: '?' });
++    expect(list()).toBeNull();
++    await fireEvent.keyDown(window, { key: '?' });
++    expect(list()).not.toBeNull();
++    const rows = [...document.querySelectorAll('#review-keys-panel tr')].map((r) => r.textContent ?? '');
++    expect(rows).toHaveLength(9);
++    expect(rows[0]).toContain('The next and previous change');
++    await fireEvent.click(within(document.querySelector('#review-keys-panel')!).getByRole('button', { name: 'Close' }));
++    expect(list()).toBeNull();
++  });
++
+   // ATM-1139: ⌘B the files, ⌘⌥B the threads; what is closed is kept for the review, not for another
+   it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
+     const first = show();
+diff --git a/dashboard/tests/unit/review-keys.test.ts b/dashboard/tests/unit/review-keys.test.ts
+index 68c541c6..55716f04 100644
+--- a/dashboard/tests/unit/review-keys.test.ts
++++ b/dashboard/tests/unit/review-keys.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { diffKey, isFindKey, sidebarKey } from '../../src/lib/reviews/keys';
++import { diffKey, isFindKey, pageKeys, sidebarKey } from '../../src/lib/reviews/keys';
+ 
+ // A review page's keys on its Diffs tab (lib/reviews/keys.ts): which key does what, and when a key is the page's at all
+ 
+@@ -26,6 +26,7 @@ describe('a key on the Diffs tab', () => {
+     [']', 'next-file'],
+     ['[', 'previous-file'],
+     ['v', 'viewed'],
++    ['?', 'keys'],
+   ] as const)('%s is %s', (key, action) => {
+     expect(diffKey(press(key))).toBe(action);
+   });
+@@ -50,6 +51,15 @@ describe('a key on the Diffs tab', () => {
+   });
+ });
+ 
++describe('the keys as ? lists them (ATM-1142)', () => {
++  it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, ? too', () => {
++    const keysOf = (mac: boolean) => pageKeys(mac).flatMap((row) => row.keys);
++    expect(keysOf(true)).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌘⌥B', '⌘+', '⌘−', '⌘0', '?']);
++    expect(keysOf(false)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
++    expect(keysOf(false).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
++  });
++});
++
+ describe('the sidebars’ keys (ATM-1139)', () => {
+   const sidebar = (code: string, more: Partial<Parameters<typeof sidebarKey>[0]> = {}) =>
+     sidebarKey({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });

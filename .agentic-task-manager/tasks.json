@@ -23593,7 +23593,7 @@
       "description": "[The review page design](docs/review-page-design.md) §11: `?` opens a list of the page's keys (the table there); a key is never taken while typing in a box.\n\n## Tests\nComponent test; e2e for `?` and for a key typed in a box; a test report with a screenshot.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e9933631f80"
       ],
@@ -23601,7 +23601,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:52:29Z",
+      "updated_at": "2026-12-20T06:55:24Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23620,7 +23620,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "eeca53df8fb9a69350e93f00173405028ee330c0",
+      "code_reviews": [
+        {
+          "id": "01a2923b-d48f-7067-ae5f-9d9c9c19893a",
+          "ref": "CR-495"
+        }
+      ],
+      "review_requested_at": "2026-12-20T06:55:24Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T06:55:24Z",
+          "kind": "review",
+          "text": "CR-495: Review page: ? lists the keys",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d39-3a5d-7105-8e39-c02fa54551ea",
