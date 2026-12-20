@@ -2,12 +2,12 @@
 id = "01a292aa-bfd0-750b-b503-17b91978b08e"
 number = 506
 title = "Agents find the skills: atm-resume, docs that lead with skills, situation triggers"
-status = "open"
+status = "approved"
 tasks = ["ATM-976"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:56:33Z
-updated = 2026-12-20T08:56:33Z
+updated = 2026-12-20T08:58:19Z
 +++
 
 An agent took over a project and ran atm by hand without noticing the skills (ATM-IN-48). This makes the skills the obvious path.
