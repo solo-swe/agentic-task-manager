@@ -157,6 +157,11 @@ Every `atm loop next --json` says whether it runs (`watch.running`); when it is 
 task. An atm line on stderr saying you aren't watching your reviews means the same, and one saying you have **unread**
 review events means a watch told something you didn't read: run `atm review inbox` and answer them.
 
+**Reviews no one listens to.** `atm loop next --json` lists in `watch.orphaned` the open reviews whose agent isn't
+watching and whose tasks no other agent holds (atm also names them on stderr, "CR-7 has no one listening"). Before
+taking new work, adopt each one of a task in your selection (`atm review adopt CR-7`; it makes you the review's
+worker), then answer what your watch tells you of it, as step 7 says. Leave the others: they aren't yours to take.
+
 ```
 completed_count = 0
 

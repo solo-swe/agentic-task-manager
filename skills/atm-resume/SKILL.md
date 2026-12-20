@@ -68,6 +68,11 @@ The earlier session's tasks are the ones in progress, in review or handed back t
 - **In review, changes asked for or approved:** `atm loop next` hands these back first, to whoever takes them; take
   them before new work, through `/atm-do-task` or `/atm-loop-tasks`.
 - **Blocked on the user:** say what each one asks; the user answers it.
+- **A review still waiting, no one listening:** a task in review needs no start, so its open review stays the earlier
+  session's. `atm status` lists the open reviews no one listens to (`atm loop next --json`'s `watch.orphaned`, those
+  whose tasks no other agent holds). Adopt the ones of tasks you were asked to pick up: `atm review adopt CR-7`, or
+  `atm review adopt --orphaned` for all of them when you pick up the whole earlier session. Start your watch: it
+  tells first what the earlier session never read. Answer it as `/atm-do-task` Step 7b says.
 
 Never take a task only to show it as yours: take a task to do it.
 

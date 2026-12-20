@@ -98,6 +98,11 @@ task it is about (or `null`), and each decision on such a review (a line with `d
 review's outcome. An atm line on stderr saying you aren't watching your reviews means start it now; one saying you
 have **unread** review events means something was told that you didn't read: run `atm review inbox` and answer them.
 
+**A review no one listens to** (`watch.orphaned` in `atm loop next --json`, or atm's stderr line "CR-7 has no one
+listening"): if it is of the task you were asked to do, adopt it (`atm review adopt CR-7`: you become its worker) and
+answer what your watch tells you of it, as Step 7b says. Starting the task does this for you; leave the reviews of
+other tasks to whoever takes them.
+
 If it exits with code 3, no task is available; its `"reason"` says why (the sprint is finished, the rest is waiting,
 or no sprint is active). Run `atm project status` and report clearly:
 > **No tasks available.** (the reason)

@@ -120,8 +120,10 @@
   (`2 open reviews have no one listening: CR-415, CR-413`), `atm loop next --json`'s `watch.orphaned` (those you may
   take: their tasks held by no other agent), the dashboard, and a line on stderr to **any** agent, once per review:
   `CR-415 has no one listening: atm review adopt CR-415 if its task is yours to take`. If its task is yours to take
-  (in your selection, or you were asked to), adopt it, then answer what your watch tells you. Known on this machine
-  only: an agent atm has never seen here (on another clone) isn't said to be away.
+  (in your selection, or you were asked to), adopt it, start your watch if it doesn't run, and answer what it tells
+  you: a reply to each comment and, for changes asked, a fix and `atm review round CR-415`. A review answers to its
+  task's worker: what it asks is yours to answer, whoever opened it. Known on this machine only: an agent atm has
+  never seen here (on another clone) isn't said to be away.
 - **A poke** (`kind: "poke"` on the watch's line; every other comment is `kind: "comment"`): a person nudging you
   about the review as a whole, with a message or none. Answer it by looking at where the review stands, and replying to
   the poke (`atm review reply CR-7 <its comment> --body '…'`) with what you did or what you are waiting for: the open
