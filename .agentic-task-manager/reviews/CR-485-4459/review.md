@@ -2,12 +2,12 @@
 id = "01a290ac-f0d3-752d-948b-3cbab5854459"
 number = 485
 title = "Comments anchored to their line's blame origin, followed through every round"
-status = "open"
+status = "approved"
 tasks = ["ATM-1130"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T23:39:42Z
-updated = 2026-12-19T23:39:42Z
+updated = 2026-12-20T00:45:58Z
 +++
 
 ADR-018 §11 task 3: a comment is anchored to its line's blame origin and found again in every later round; outdated (naming the commit that changed its line) or lost when it isn't, its snippet kept.

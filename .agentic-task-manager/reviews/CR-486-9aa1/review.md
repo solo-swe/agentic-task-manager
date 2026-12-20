@@ -2,12 +2,12 @@
 id = "01a290bf-b281-7136-a518-56b0fa239aa1"
 number = 486
 title = "Each line of a review owned by the task that wrote it"
-status = "open"
+status = "approved"
 tasks = ["ATM-1129"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T00:00:11Z
-updated = 2026-12-20T00:00:11Z
+updated = 2026-12-20T00:48:53Z
 +++
 
 Each line a review's range changes is the task's whose commit wrote it (ADR-018 §4.3). The commit counts when a task records it, or when its subject's scope names a task key (`feat(ATM-1): …`). The review's own lines are its tasks'.
