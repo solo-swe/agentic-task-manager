@@ -10,6 +10,7 @@ mod commit;
 mod files;
 mod history;
 mod keep;
+mod merge;
 mod range_comparison;
 mod remote;
 

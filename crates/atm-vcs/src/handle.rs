@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
+use atm_common::{BranchName, FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
-    KeepName, LineOrigin, LineRange, LineStep, Listing, Rev, ReverseBlameLine,
+    KeepName, LineOrigin, LineRange, LineStep, Listing, MergeTrial, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -81,6 +81,17 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>>;
     fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId>;
     fn kept(&self, name: &KeepName) -> Option<ObjectId>;
+    // Branches and merging them
+    fn switch_branch<'a>(&self, branch: &BranchName, from: Option<&'a BranchName>) -> Result<()>;
+    fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId>;
+    fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial>;
+    fn land_merge(
+        &self,
+        into: &BranchName,
+        from: &BranchName,
+        tree: &ObjectId,
+        message: &str,
+    ) -> Result<ObjectId>;
     // Diffs and trees
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>>;
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
@@ -282,6 +293,24 @@ impl VersionControl for GitVcs {
     }
     fn kept(&self, name: &KeepName) -> Option<ObjectId> {
         GitVcs::kept(self, name)
+    }
+    fn switch_branch(&self, branch: &BranchName, from: Option<&BranchName>) -> Result<()> {
+        GitVcs::switch_branch(self, branch, from)
+    }
+    fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId> {
+        GitVcs::merge_base(self, one, other)
+    }
+    fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial> {
+        GitVcs::merge_trial(self, into, from)
+    }
+    fn land_merge(
+        &self,
+        into: &BranchName,
+        from: &BranchName,
+        tree: &ObjectId,
+        message: &str,
+    ) -> Result<ObjectId> {
+        GitVcs::land_merge(self, into, from, tree, message)
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         GitVcs::file_changes(self, from, to, options)

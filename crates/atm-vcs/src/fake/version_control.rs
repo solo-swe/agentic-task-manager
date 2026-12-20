@@ -5,15 +5,15 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
+use atm_common::{BranchName, Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
 use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
-    LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine,
-    Vcs, VersionControl, WHOLE_TREE,
+    LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, MergeTrial, Rev,
+    ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -39,6 +39,10 @@ impl FakeRepository {
     /// The commit `rev` names: `HEAD`, a name, a commit's ID or an unambiguous start of one (four characters at
     /// least).
     fn resolve_commit(&self, rev: &str) -> Option<ObjectId> {
+        // A branch by its full ref is its name
+        if let Some(branch) = rev.strip_prefix("refs/heads/") {
+            return self.names.get(branch).cloned();
+        }
         if rev == "HEAD" && !self.names.contains_key(rev)
             || self.head.as_ref().is_some_and(|head| head == rev)
         {
@@ -396,9 +400,13 @@ impl VersionControl for FakeGit {
                 submodules,
                 message: message.to_owned(),
                 parent,
+                merged: None,
             },
         );
         repo.head = Some(sha.clone());
+        if let Some(branch) = repo.checked_out.clone() {
+            repo.names.insert(branch, sha.clone());
+        }
         repo.log().commits.push(CommitLogEntry {
             sha: sha.clone(),
             files: files.to_vec(),
@@ -630,6 +638,168 @@ impl VersionControl for FakeGit {
     }
     fn kept(&self, name: &KeepName) -> Option<ObjectId> {
         self.repo().keeps.get(name).cloned()
+    }
+    /// As git's `switch`: `HEAD` moves to the branch (made from `from` first), the files it doesn't change on the way
+    /// follow it, and a change not committed is carried along, or refused where the branches' versions differ.
+    fn switch_branch(&self, branch: &BranchName, from: Option<&BranchName>) -> Result<()> {
+        let mut repo = self.repo();
+        let exists = repo.names.contains_key(branch.as_str());
+        let target = match from {
+            Some(_) if exists => {
+                return Err(Error::failed(format!(
+                    "git switch failed: fatal: a branch named '{branch}' already exists"
+                )));
+            }
+            Some(start) => repo.names.get(start.as_str()).cloned(),
+            None => repo.names.get(branch.as_str()).cloned(),
+        };
+        let target = target.ok_or_else(|| {
+            let name = from.unwrap_or(branch);
+            Error::failed(format!(
+                "git switch failed: fatal: invalid reference: {name}"
+            ))
+        })?;
+        let (old, new) = (
+            repo.head_files(),
+            repo.files_of(target.as_str()).unwrap_or_default(),
+        );
+        let changed: Vec<String> = repo
+            .working
+            .iter()
+            .filter(|(path, file)| file.tracked && old.get(*path) != Some(&file.data))
+            .map(|(path, _)| path.clone())
+            .collect();
+        if let Some(path) = changed.iter().find(|path| old.get(*path) != new.get(*path)) {
+            return Err(Error::failed(format!(
+                "git switch failed: error: Your local changes to the following files would be overwritten by \
+                 checkout:\n\t{path}"
+            )));
+        }
+        for path in old.keys().chain(new.keys()) {
+            if changed.contains(path) {
+                continue;
+            }
+            match new.get(path) {
+                Some(data) => {
+                    let file = repo.file(path);
+                    file.data.clone_from(data);
+                    file.tracked = true;
+                }
+                None => {
+                    repo.working.remove(path);
+                }
+            }
+        }
+        if from.is_some() {
+            repo.names.insert(branch.to_string(), target.clone());
+        }
+        repo.head = Some(target);
+        repo.checked_out = Some(branch.to_string());
+        Ok(())
+    }
+    /// As git's `merge-base`: the first of `one`'s history that `other`'s holds.
+    fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId> {
+        let repo = self.repo();
+        let (one, other) = (
+            repo.resolve_commit(one.as_str())?,
+            repo.resolve_commit(other.as_str())?,
+        );
+        let theirs = repo.ancestors(&other);
+        repo.ancestors(&one)
+            .into_iter()
+            .find(|sha| theirs.contains(sha))
+    }
+    /// As git's `merge-tree`: each file as the side that changed it from the merge base has it; a file both changed,
+    /// differently, conflicts. A clean merge's tree is kept for [`VersionControl::land_merge`].
+    fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial> {
+        let (ours, theirs) = (Rev::branch(into), Rev::branch(from));
+        let tip = |branch: &BranchName, rev: &Rev| {
+            self.resolve(rev)
+                .ok_or_else(|| Error::NotFound(format!("{branch} isn't a branch here")))
+        };
+        let (our_tip, their_tip) = (tip(into, &ours)?, tip(from, &theirs)?);
+        if self.is_ancestor(&theirs, &ours)? {
+            return Ok(MergeTrial::Contained);
+        }
+        let base = self.merge_base(&ours, &theirs);
+        let repo = self.repo();
+        let files = |sha: Option<&ObjectId>| {
+            sha.and_then(|sha| repo.files_of(sha.as_str()))
+                .unwrap_or_default()
+        };
+        let (base, mine, other) = (
+            files(base.as_ref()),
+            files(Some(&our_tip)),
+            files(Some(&their_tip)),
+        );
+        let mut merged = Files::new();
+        let mut conflicted: Vec<ProjectPath> = Vec::new();
+        let mut paths: Vec<&String> = mine.keys().chain(other.keys()).collect();
+        paths.sort();
+        paths.dedup();
+        for path in paths {
+            let (was, mine, other) = (base.get(path), mine.get(path), other.get(path));
+            let kept = if mine == other || other == was {
+                mine
+            } else if mine == was {
+                other
+            } else {
+                conflicted.push(ProjectPath::parse(path)?);
+                continue;
+            };
+            if let Some(data) = kept {
+                merged.insert(path.clone(), data.clone());
+            }
+        }
+        if !conflicted.is_empty() {
+            return Ok(MergeTrial::Conflicted { paths: conflicted });
+        }
+        let tree = id(&format!("merge {our_tip} {their_tip}"));
+        repo.log().trees.insert(tree.clone(), merged);
+        Ok(MergeTrial::Clean { tree })
+    }
+    /// As git's `commit-tree` and `update-ref`: a commit of `tree` on both tips, `into` moved to it.
+    fn land_merge(
+        &self,
+        into: &BranchName,
+        from: &BranchName,
+        tree: &ObjectId,
+        message: &str,
+    ) -> Result<ObjectId> {
+        let mut repo = self.repo();
+        let tip = |branch: &BranchName| {
+            repo.names
+                .get(branch.as_str())
+                .cloned()
+                .ok_or_else(|| Error::NotFound(format!("{branch} isn't a branch here")))
+        };
+        let (ours, theirs) = (tip(into)?, tip(from)?);
+        let files = repo.files_of(tree.as_str()).ok_or_else(|| {
+            Error::failed(format!(
+                "git commit-tree failed: fatal: {tree} is not a valid tree"
+            ))
+        })?;
+        let sha = id(&format!("merge commit {ours} {theirs} {message}"));
+        let submodules = repo
+            .commits
+            .get(&ours)
+            .map(|commit| commit.submodules.clone())
+            .unwrap_or_default();
+        repo.commits.insert(
+            sha.clone(),
+            RepositoryCommit {
+                files,
+                submodules,
+                message: message.to_owned(),
+                parent: Some(ours),
+                merged: Some(theirs),
+            },
+        );
+        repo.names.insert(into.to_string(), sha.clone());
+        if repo.checked_out.as_deref() == Some(into.as_str()) {
+            repo.head = Some(sha.clone());
+        }
+        Ok(sha)
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();

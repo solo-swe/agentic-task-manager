@@ -4,7 +4,7 @@
 use atm_common::{ObjectId, ProjectPath, TASK_DIR};
 
 use super::{CommitLogEntry, FakeRepository, id, tree_id};
-use crate::Rev;
+use crate::{MergeTrial, Rev};
 
 fn rev(text: &str) -> Rev {
     Rev::new(text).unwrap()
@@ -512,6 +512,135 @@ fn the_clones_data_folder_is_the_one_given_and_none_outside_a_repository() {
     assert_eq!(repo.handle().data_folder(), Some(folder));
     repo.not_a_repository = true;
     assert_eq!(repo.handle().data_folder(), None);
+}
+
+fn branch(name: &str) -> atm_common::BranchName {
+    atm_common::BranchName::parse(name).unwrap()
+}
+
+/// `main` and `atm/ATM-12` made from `base` (a.md, b.md and c.md), `main` checked out; `main` changes `shared` to
+/// `a.md`, the task's branch `task` to `b.md`, and `c.md` each to its own text when `conflicting`.
+fn forked(conflicting: bool) -> FakeRepository {
+    let mut repo = FakeRepository::with_files(&[("a.md", "a\n"), ("b.md", "b\n"), ("c.md", "c\n")]);
+    repo.commit_on_head(
+        "base",
+        "base",
+        &[
+            ("a.md", Some(b"a\n")),
+            ("b.md", Some(b"b\n")),
+            ("c.md", Some(b"c\n")),
+        ],
+    );
+    let mut on_main: Vec<(&str, Option<&[u8]>)> = vec![("a.md", Some(b"shared\n"))];
+    let mut on_task: Vec<(&str, Option<&[u8]>)> = vec![("b.md", Some(b"task\n"))];
+    if conflicting {
+        on_main.push(("c.md", Some(b"main's\n")));
+        on_task.push(("c.md", Some(b"task's\n")));
+    }
+    let task = {
+        repo.commit_on_head("task", "task", &on_task);
+        id("task")
+    };
+    repo.head = Some(id("base"));
+    let shared = repo.commit_on_head("shared", "shared", &on_main);
+    repo.names.insert("main".to_owned(), shared.clone());
+    repo.names.insert("atm/ATM-12".to_owned(), task);
+    repo.checked_out = Some("main".to_owned());
+    for (path, data) in &repo.commits[&shared].files.clone() {
+        repo.file(path).data.clone_from(data);
+    }
+    repo
+}
+
+/// As git's, which `integration_tests::merge` checks: made from a branch's tip, switched to by name, the files
+/// following it and changes not committed carried along unless in the way
+#[test]
+fn a_switch_moves_head_to_the_branch_made_or_named_and_its_files_follow() {
+    let mut repo = forked(false);
+    repo.file("notes.md").data = b"not committed\n".to_vec();
+    let fake = repo.handle();
+    let new = branch("atm/ATM-7");
+    fake.switch_branch(&new, Some(&branch("main"))).unwrap();
+    assert_eq!(fake.head(), Some(id("shared")));
+    assert_eq!(fake.resolve(&Rev::branch(&new)), Some(id("shared")));
+    assert!(fake.switch_branch(&new, Some(&branch("main"))).is_err());
+    assert!(fake.switch_branch(&branch("atm/ATM-99"), None).is_err());
+    // To the task's branch: its b.md comes, the note stays
+    fake.switch_branch(&branch("atm/ATM-12"), None).unwrap();
+    assert_eq!(fake.head(), Some(id("task")));
+    assert_eq!(fake.read_file(&path("b.md")).unwrap(), b"task\n");
+    assert_eq!(fake.read_file(&path("a.md")).unwrap(), b"a\n");
+    assert_eq!(
+        fake.read_file(&path("notes.md")).unwrap(),
+        b"not committed\n"
+    );
+    // A commit there moves the branch checked out
+    let sha = fake.commit(&[path("notes.md")], "notes").unwrap();
+    assert_eq!(fake.resolve(&Rev::branch(&branch("atm/ATM-12"))), Some(sha));
+    // A change in the way is refused, nothing switched
+    let mut repo = forked(false);
+    repo.file("b.md").data = b"mine\n".to_vec();
+    let fake = repo.handle();
+    assert!(fake.switch_branch(&branch("atm/ATM-12"), None).is_err());
+    assert_eq!(fake.head(), Some(id("shared")));
+}
+
+/// As git's, which `integration_tests::merge` checks: contained, clean (and landed on the shared branch with both
+/// tips as parents), or conflicted in each file both changed
+#[test]
+fn a_trial_merge_is_contained_clean_or_conflicted_and_a_clean_one_lands_on_both_tips() {
+    let (main, task) = (branch("main"), branch("atm/ATM-12"));
+    let fake = forked(false).handle();
+    assert_eq!(
+        fake.merge_base(&Rev::branch(&main), &Rev::branch(&task)),
+        Some(id("base"))
+    );
+    let MergeTrial::Clean { tree } = fake.merge_trial(&main, &task).unwrap() else {
+        panic!("not clean");
+    };
+    let merge = fake
+        .land_merge(&main, &task, &tree, "Merge atm/ATM-12")
+        .unwrap();
+    assert_eq!(fake.resolve(&Rev::branch(&main)), Some(merge.clone()));
+    assert_eq!(fake.head(), Some(merge.clone()));
+    assert!(
+        fake.is_ancestor(&Rev::of(&id("task")), &Rev::of(&merge))
+            .unwrap()
+    );
+    assert!(
+        fake.is_ancestor(&Rev::of(&id("shared")), &Rev::of(&merge))
+            .unwrap()
+    );
+    assert_eq!(fake.file_in(&Rev::of(&merge), "a.md").unwrap(), "shared\n");
+    assert_eq!(fake.file_in(&Rev::of(&merge), "b.md").unwrap(), "task\n");
+    assert_eq!(fake.message(&Rev::of(&merge)).unwrap(), "Merge atm/ATM-12");
+    assert_eq!(
+        fake.merge_trial(&main, &task).unwrap(),
+        MergeTrial::Contained
+    );
+    // Both changed c.md
+    let fake = forked(true).handle();
+    assert_eq!(
+        fake.merge_trial(&main, &task).unwrap(),
+        MergeTrial::Conflicted {
+            paths: vec![path("c.md")]
+        }
+    );
+    // A branch not there
+    let gone = branch("atm/ATM-99");
+    assert!(matches!(
+        fake.merge_trial(&main, &gone),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    assert!(matches!(
+        fake.land_merge(&main, &gone, &tree, "m"),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    assert!(fake.land_merge(&main, &task, &id("no tree"), "m").is_err());
+    assert_eq!(
+        fake.merge_base(&Rev::branch(&main), &Rev::branch(&gone)),
+        None
+    );
 }
 
 /// As git's, which `integration_tests::keep` checks: kept once for good, a commit it hasn't refused

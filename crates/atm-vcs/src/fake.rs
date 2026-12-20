@@ -55,6 +55,8 @@ pub struct RepositoryCommit {
     pub submodules: BTreeMap<String, ObjectId>,
     pub message: String,
     pub parent: Option<ObjectId>,
+    /// A merge's second parent: the tip of the branch merged in
+    pub merged: Option<ObjectId>,
 }
 
 /// An entry of the handles' log of commits: a commit one made, its ID, the files it named and its message.
@@ -77,6 +79,8 @@ pub struct FakeRepository {
     pub not_a_repository: bool,
     /// What `HEAD` is: a commit's ID, or one the repository holds no commit of (its history then empty)
     pub head: Option<ObjectId>,
+    /// The branch checked out, among `names`: a commit made through a handle moves it with `HEAD`; none, detached
+    pub checked_out: Option<String>,
     pub working: HashMap<String, WorkingCopyFile>,
     /// Commits by ID
     pub commits: HashMap<ObjectId, RepositoryCommit>,
@@ -172,6 +176,7 @@ impl FakeRepository {
                 submodules: self.head_submodules(),
                 message: message.to_owned(),
                 parent,
+                merged: None,
             },
         );
         self.names.insert(name.to_owned(), sha.clone());
@@ -234,13 +239,18 @@ impl FakeRepository {
     /// The commits `sha` has in its history, itself first.
     fn ancestors(&self, sha: &ObjectId) -> Vec<ObjectId> {
         let mut out: Vec<ObjectId> = Vec::new();
-        let mut at = Some(sha.clone());
-        while let Some(sha) = at.take() {
-            let Some(commit) = self.commits.get(&sha).filter(|_| !out.contains(&sha)) else {
-                break;
-            };
-            at.clone_from(&commit.parent);
-            out.push(sha);
+        // A merge's other side is walked once its first parents' line is
+        let mut sides = vec![sha.clone()];
+        while let Some(side) = sides.pop() {
+            let mut at = Some(side);
+            while let Some(sha) = at.take() {
+                let Some(commit) = self.commits.get(&sha).filter(|_| !out.contains(&sha)) else {
+                    break;
+                };
+                at.clone_from(&commit.parent);
+                sides.extend(commit.merged.clone());
+                out.push(sha);
+            }
         }
         out
     }
