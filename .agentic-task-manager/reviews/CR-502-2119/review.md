@@ -2,12 +2,12 @@
 id = "01a2928d-6da1-7256-a999-fe11d3572119"
 number = 502
 title = "A pin button on each sidebar tab, shown on hover"
-status = "open"
+status = "approved"
 tasks = ["ATM-1152"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:24:31Z
-updated = 2026-12-20T08:24:31Z
+updated = 2026-12-20T08:26:29Z
 +++
 
 Every Pinned and Open tab in the sidebar now has a pin button. Like the snowflake and ×, it shows on hover or while the row has focus. Clicking it does what the menu's **Pin** / **Unpin** does (`tabs.place`). An open tab shows a pin icon and gets pinned; a pinned tab shows a crossed-out pin (Lucide's `pin-off`) and gets unpinned. Its tooltip says "Pin" or "Unpin", and its accessible name is "Pin <title>" or "Unpin <title>". Clicking it never changes which tab is shown.

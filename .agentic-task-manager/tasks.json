@@ -24297,16 +24297,16 @@
       "description": "The sidebar's tab layout (`sidebarTabLayout` in `dashboard/src/lib/prefs.ts`: `titled`, each tab named with its project, or `grouped`, under a header per project; ATM-1091) is one setting for both the **Pinned** and the **Open** tabs. Split it in two, so a user can, say, group pinned tabs by project and leave open tabs ungrouped.\n\n## Change\n- Two preferences, one per section. The current value carries over to both, so nobody's layout changes on update.\n- The settings that offer the layout today offer it per section.\n- `shell/Sidebar.svelte` lays out each section by its own setting.\n\n## Tests\nUnit tests for the preferences (the old value read into both), a component test for each combination, and the sidebar specs in e2e.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/prefs.ts",
         "dashboard/src/lib/shell/Sidebar.svelte"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:26:23Z",
+      "updated_at": "2026-12-20T08:26:36Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -24335,7 +24335,6 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:19:26Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T08:19:26Z",
@@ -24348,9 +24347,27 @@
           "kind": "note",
           "text": "Approved: in CR-501 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T08:26:36Z",
+          "kind": "outcome",
+          "text": "Settings ▸ Sidebar lays out Pinned and Open tabs each by its own choice, the old single setting carried over to both (CR-501 approved).",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-20T08:26:23Z"
+      "reviews": [
+        {
+          "from": "2026-12-20T08:19:26Z",
+          "to": "2026-12-20T08:26:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T08:26:36Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29284-c566-775c-95bd-22ebda83e408",
@@ -24370,9 +24387,9 @@
         "dashboard/src/lib/tab-actions.ts"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:24:31Z",
+      "updated_at": "2026-12-20T08:26:29Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -24401,15 +24418,22 @@
         }
       ],
       "review_requested_at": "2026-12-20T08:24:31Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T08:24:31Z",
           "kind": "review",
           "text": "CR-502: A pin button on each sidebar tab, shown on hover",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T08:26:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-502 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-20T08:26:29Z"
     },
     {
       "id": "01a29284-c566-775c-95bd-22ec5b05bfb1",
