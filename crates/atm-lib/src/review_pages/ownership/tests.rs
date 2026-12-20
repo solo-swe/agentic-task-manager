@@ -162,6 +162,39 @@ fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
     }
 }
 
+/// ATM-1131: the recorded rewrites move the tasks' commits, a rewrite of a rewritten commit too, whichever is listed
+/// first; a commit no rewrite maps keeps its task, and one never recorded gets none
+#[test]
+fn the_commit_owners_follow_the_recorded_rewrites() {
+    use atm_review::code_review::{CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
+    let project = project();
+    let rewrite = |old: &str, new: &str| Rewrite {
+        source: RewriteSource::Hook {
+            edit: HistoryEdit::Rebase,
+        },
+        pairs: vec![CommitPair {
+            old: CommitId::new(id(old)),
+            new: Some(CommitId::new(id(new))),
+            line_moves: LineMoves::default(),
+        }],
+    };
+    {
+        let store = project.review_store();
+        let mut store = store.lock().unwrap();
+        // c3 rebased as y, then y amended as z; c2 (no task recorded it) rebased as w
+        store.record_rewrite(&rewrite("y", "z")).unwrap();
+        store.record_rewrite(&rewrite("c3", "y")).unwrap();
+        store.record_rewrite(&rewrite("c2", "w")).unwrap();
+    }
+    let owners = commit_owners(&project);
+    let task = |name: &str| owners.recorded(&CommitId::new(id(name))).cloned();
+    let atm_1 = Some(TaskKey::parse("ATM-1").unwrap());
+    assert_eq!(
+        [task("c3"), task("y"), task("z"), task("w")],
+        [atm_1.clone(), atm_1.clone(), atm_1, None]
+    );
+}
+
 /// Since an earlier round: from that round's end; a commit round's whole change from the review's baseline
 #[test]
 fn a_view_since_a_round_or_of_commit_rounds_runs_between_their_commits() {

@@ -97,6 +97,57 @@ pub fn reanchor_live(
     Ok(anchored)
 }
 
+/// What recording a rewrite did: recorded it or found it recorded, and how many chains it moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct RewriteApplication {
+    pub recording: atm_review::RewriteRecording,
+    pub moved: usize,
+}
+
+/// Record history rewrite `rewrite` beside the reviews and apply it (ADR-018 §4.6): each chain whose blame origin is on
+/// an old commit it maps, on a line it didn't change, is anchored to that line in the new commit. One recorded already
+/// (by the hook, or another clone) stands, and nothing moves again.
+///
+/// # Errors
+/// The reviews can't be read or written.
+pub fn record_rewrite(
+    store: &mut dyn super::ReviewStore,
+    rewrite: &code_review::Rewrite,
+) -> Result<RewriteApplication> {
+    let recording = store.record_rewrite(rewrite)?;
+    if recording == atm_review::RewriteRecording::AlreadyRecorded {
+        return Ok(RewriteApplication {
+            recording,
+            moved: 0,
+        });
+    }
+    let mut moved = 0;
+    for review in store.reviews()? {
+        for chain in &review.chains {
+            let Some(origin) = &chain.anchor.origin else {
+                continue;
+            };
+            let at = atm_vcs::LineOrigin {
+                commit: origin.commit.clone(),
+                path: origin.path.clone(),
+                line: LineNumber(origin.line.get()),
+            };
+            if let Some(to) = rewrite.moved(&at)
+                && let Some(line) = NonZeroU32::new(to.line.0)
+            {
+                let origin = BlameOrigin {
+                    commit: to.commit,
+                    path: to.path,
+                    line,
+                };
+                store.set_origin(&review.header.id, &chain.id, origin)?;
+                moved += 1;
+            }
+        }
+    }
+    Ok(RewriteApplication { recording, moved })
+}
+
 /// The origin `commit` gives a comment on the working copy's lines (`anchor`, with none yet, on the new side of a
 /// working round): the line of its file that `commit` put in and that holds its quote's first line, nearest to its
 /// first line; none for any other anchor, or when the commit took no such line in.

@@ -1,12 +1,15 @@
 //! What every [`ReviewStore`] promises (docs/code-review-design.md §3.10), whatever holds the reviews: each store's
 //! tests run these on a fresh store of theirs, so the memory store tests stand in for the folder's faithfully.
 
-use atm_common::Error;
+use atm_common::{Error, ObjectId};
 
+use crate::code_review::{CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
 use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
 };
-use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion};
+use crate::store::{
+    CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion, RewriteRecording,
+};
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")
@@ -497,4 +500,43 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
     // The review it has is untouched
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
     assert_eq!((review.rounds.len(), review.chains.len()), (1, 0));
+}
+
+/// A rewrite of `old` into `new`, as the hook reports it: one pair, its lines unmoved.
+fn rewrite(old: char, new: char) -> Rewrite {
+    let commit = |c: char| CommitId::new(ObjectId::parse(&c.to_string().repeat(40)).unwrap());
+    Rewrite {
+        source: RewriteSource::Hook {
+            edit: HistoryEdit::Rebase,
+        },
+        pairs: vec![CommitPair {
+            old: commit(old),
+            new: Some(commit(new)),
+            line_moves: LineMoves::default(),
+        }],
+    }
+}
+
+pub(crate) fn rewrites_are_recorded_once_by_name_and_listed_by_it(store: &mut dyn ReviewStore) {
+    assert_eq!(store.rewrites().unwrap(), Vec::new());
+    let (later, earlier) = (rewrite('b', 'c'), rewrite('a', 'b'));
+    assert_eq!(
+        store.record_rewrite(&later).unwrap(),
+        RewriteRecording::Recorded
+    );
+    assert_eq!(
+        store.record_rewrite(&earlier).unwrap(),
+        RewriteRecording::Recorded
+    );
+    assert_eq!(store.rewrites().unwrap(), [earlier.clone(), later.clone()]);
+    // One of a name already recorded (a comparison after the hook) is kept as the first was
+    let mut again = earlier.clone();
+    again.source = RewriteSource::Hook {
+        edit: HistoryEdit::Amend,
+    };
+    assert_eq!(
+        store.record_rewrite(&again).unwrap(),
+        RewriteRecording::AlreadyRecorded
+    );
+    assert_eq!(store.rewrites().unwrap(), [earlier, later]);
 }

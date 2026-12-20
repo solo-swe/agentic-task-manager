@@ -125,6 +125,15 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     ) -> Result<ChainRevision> {
         self.store.set_origin(id, chain, origin)
     }
+    fn record_rewrite(
+        &mut self,
+        rewrite: &crate::code_review::Rewrite,
+    ) -> Result<super::RewriteRecording> {
+        self.store.record_rewrite(rewrite)
+    }
+    fn rewrites(&self) -> Result<Vec<crate::code_review::Rewrite>> {
+        self.store.rewrites()
+    }
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         self.store.subscribe(on_change)
     }

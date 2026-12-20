@@ -6,6 +6,7 @@ use atm_common::review::{BlameOrigin, ChainId};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
+use crate::code_review::Rewrite;
 use crate::folder::UnreadableFolder;
 
 use crate::model::{
@@ -86,6 +87,15 @@ impl ChainRevision {
             version: review.version(),
         })
     }
+}
+
+/// What recording a rewrite did: recorded it, or found one of its name already there, which stands (ADR-018 §4.6:
+/// recorded once; the hook's, the first, is kept over a comparison's after it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RewriteRecording {
+    Recorded,
+    AlreadyRecorded,
 }
 
 /// What holds a project's reviews: the folder under the task folder (ATM-563), or the memory, or (later) another
@@ -231,6 +241,19 @@ pub trait ReviewStore {
         chain: &ChainId,
         origin: BlameOrigin,
     ) -> Result<ChainRevision>;
+
+    /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is
+    /// kept as it is.
+    ///
+    /// # Errors
+    /// It can't be written.
+    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording>;
+
+    /// The history rewrites recorded, by name; one that can't be read (malformed, a symlink) is left out.
+    ///
+    /// # Errors
+    /// They can't be listed.
+    fn rewrites(&self) -> Result<Vec<Rewrite>>;
 
     /// Be told when any review changes, until the [`Subscription`] is dropped (push or poll: the store's business).
     ///

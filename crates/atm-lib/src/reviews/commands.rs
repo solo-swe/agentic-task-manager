@@ -121,6 +121,20 @@ fn round_added(
         None => (round, None),
     };
     round.note = note;
+    // History rewritten since the round before (a rebase, an amend): recorded first, its chains moved to the new
+    // commits (ADR-018 §4.6, C10, ATM-1131)
+    if let (Some(vcs), Some(head)) = (
+        project.vcs(),
+        round
+            .kind
+            .end_commit()
+            .and_then(|c| ObjectId::parse(c).ok()),
+    ) {
+        let owners = crate::review_pages::commit_owners(project);
+        if let Some(rewrite) = super::rewrite_before_round(&before, &head, &*vcs, &owners)? {
+            super::record_rewrite(&mut reviews, &rewrite)?;
+        }
+    }
     let number = Reviews::new(&mut reviews)
         .add_round(reference, round)?
         .round

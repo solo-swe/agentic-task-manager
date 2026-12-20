@@ -35,4 +35,4 @@ pub use model::{
 pub use rules::Reviews;
 #[cfg(feature = "mock")]
 pub use store::MockReviewStore;
-pub use store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+pub use store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore, RewriteRecording};

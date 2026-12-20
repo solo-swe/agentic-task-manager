@@ -23,6 +23,7 @@ use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, PathText, Result, TaskHandle};
 
+use crate::code_review::Rewrite;
 use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
 use crate::model::{
@@ -31,11 +32,13 @@ use crate::model::{
 };
 use crate::store::{
     ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RoundRevision,
+    RewriteRecording, RoundRevision,
 };
 
 /// The folder of reviews in the task folder.
 pub const REVIEWS_DIR: &str = "reviews";
+/// The folder of the history rewrites atm recorded, in the task folder: `<old head>-<new head>.json` each (ADR-018 §7).
+pub const REWRITES_DIR: &str = "rewrites";
 const REVIEW_FILE: &str = "review.md";
 const COMMENTS_FILE: &str = "comments.md";
 const ROUNDS_DIR: &str = "rounds";
@@ -254,6 +257,14 @@ impl FileStore {
             Error::failed("this review store was opened to read: it stamps no change")
         })?;
         Ok(clock.now())
+    }
+
+    /// The folder of the recorded rewrites, beside the reviews' in the task folder.
+    fn rewrites_dir(&self) -> PathBuf {
+        self.reviews_dir
+            .parent()
+            .unwrap_or(&self.reviews_dir)
+            .join(REWRITES_DIR)
     }
 
     /// The project's folder: the task folder's.
@@ -858,6 +869,38 @@ impl ReviewStore for FileStore {
         origin: atm_common::review::BlameOrigin,
     ) -> Result<ChainRevision> {
         self.change_chain(id, |review| review.set_origin(chain, origin))
+    }
+
+    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {
+        let dir = self.rewrites_dir();
+        let path = dir.join(format!("{}.json", rewrite.id().as_str()));
+        if is_symlink(&path) || path.exists() {
+            return Ok(RewriteRecording::AlreadyRecorded);
+        }
+        std::fs::create_dir_all(&dir).map_err(io(&dir))?;
+        let json =
+            serde_json::to_string_pretty(rewrite).map_err(|e| Error::failed(e.to_string()))? + "\n";
+        write_text_atomic(&path, &json).map_err(io(&path))?;
+        Ok(RewriteRecording::Recorded)
+    }
+
+    fn rewrites(&self) -> Result<Vec<Rewrite>> {
+        let dir = self.rewrites_dir();
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(io(&dir)(e)),
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        paths.sort();
+        Ok(paths
+            .iter()
+            .filter_map(|path| read_file(path).ok().flatten())
+            .filter_map(|text| serde_json::from_str(&text).ok())
+            .collect())
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {

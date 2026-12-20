@@ -143,6 +143,17 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.set_origin(id, chain, origin)
             }
+            fn record_rewrite(
+                &mut self,
+                rewrite: &crate::code_review::Rewrite,
+            ) -> Result<super::RewriteRecording> {
+                let $this = self;
+                $get_mut.record_rewrite(rewrite)
+            }
+            fn rewrites(&self) -> Result<Vec<crate::code_review::Rewrite>> {
+                let $this = self;
+                $get.rewrites()
+            }
             fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
                 let $this = self;
                 $get.subscribe(on_change)

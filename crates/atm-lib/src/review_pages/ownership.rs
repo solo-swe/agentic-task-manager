@@ -73,8 +73,30 @@ fn key_of(task: &atm_common::Task) -> Option<TaskKey> {
         .or_else(|| TaskKey::parse(task.id()?.as_str()).ok())
 }
 
+/// The commit each of the project's tasks, archived ones too, recorded as its own, moved through the history rewrites
+/// recorded (ADR-018 §4.6): a rebased commit's task is its new commit's too, through a rewrite of a rewrite as well.
+pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
+    let mut owners = recorded_owners(project);
+    let rewrites = project
+        .review_store()
+        .lock()
+        .map(|store| store.rewrites().unwrap_or_default())
+        .unwrap_or_default();
+    // Applied until nothing moves: a rewrite of a commit another one made is applied once the first is, in any order
+    for _ in 0..=rewrites.len() {
+        let before = owners.clone();
+        for rewrite in &rewrites {
+            rewrite.apply_to_owners(&mut owners);
+        }
+        if owners == before {
+            break;
+        }
+    }
+    owners
+}
+
 /// The commit each of the project's tasks, archived ones too, recorded as its own.
-fn commit_owners(project: &Project) -> CommitOwners {
+fn recorded_owners(project: &Project) -> CommitOwners {
     let store = project.store();
     let mut owners = CommitOwners::default();
     let tasks = store.list_tasks().unwrap_or_default();

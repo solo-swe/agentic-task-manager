@@ -67,6 +67,7 @@ fn a_boxed_store_keeps_the_contract() {
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut boxed());
     contract::writes_answer_with_what_they_changed_and_the_version(&mut boxed());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut boxed());
+    contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut boxed());
 }
 
 #[test]
@@ -78,6 +79,7 @@ fn a_shared_store_keeps_the_contract() {
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut shared());
     contract::writes_answer_with_what_they_changed_and_the_version(&mut shared());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut shared());
+    contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut shared());
 }
 
 #[test]

@@ -451,3 +451,96 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     // Anchored once: a later commit leaves it
     assert_eq!(reanchor_live(&mut store, &id("c2"), &*vcs).unwrap(), 0);
 }
+
+/// ATM-1131: a rewrite recorded moves each chain on a commit it maps to that line in the new commit; a chain on a
+/// commit it maps to nothing, or on one it didn't rewrite, keeps its origin (`Lost`, or as it was); recorded again,
+/// nothing moves twice
+#[test]
+fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
+    use atm_review::ReviewStore;
+    use atm_review::code_review::{
+        CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource,
+    };
+    use atm_review::store::{NewReview, NewRound};
+    let mut store = crate::ReviewMemoryStore::default();
+    let by = Actor::named("Hakan");
+    let reviewed = store
+        .create_review(NewReview {
+            title: "t".into(),
+            summary: String::new(),
+            tasks: Vec::new(),
+            author: Some(by.clone()),
+            reviewers: Vec::new(),
+            baseline: Some(id("base")),
+            status: Status::Waiting,
+            first: NewRound {
+                kind: RoundKind::Commit {
+                    commit: sha("c1"),
+                    version: NonZeroU32::MIN,
+                },
+                submodule: None,
+                files: Vec::new(),
+                patch: atm_common::review::Patch(String::new()),
+                by: by.clone(),
+                note: None,
+            },
+        })
+        .unwrap()
+        .id;
+    let on = |commit: &str, line: u32| Anchor {
+        origin: Some(BlameOrigin {
+            commit: id(commit),
+            path: ProjectPath::parse("a.md").unwrap(),
+            line: NonZeroU32::new(line).unwrap(),
+        }),
+        ..anchor(1, Side::New, Some("a.md"), Some((line, line)))
+    };
+    for (anchor, body) in [
+        (on("c1", 2), "Moved"),
+        (on("base", 1), "Kept"),
+        (anchor(1, Side::New, None, None), "On the review"),
+    ] {
+        store.add_comment(&reviewed, anchor, body, &by).unwrap();
+    }
+    // c1 rebased as c2, base dropped
+    let rewrite = Rewrite {
+        source: RewriteSource::Hook {
+            edit: HistoryEdit::Rebase,
+        },
+        pairs: vec![
+            CommitPair {
+                old: CommitId::new(id("c1")),
+                new: Some(CommitId::new(id("c2"))),
+                line_moves: LineMoves::default(),
+            },
+            CommitPair {
+                old: CommitId::new(id("base")),
+                new: None,
+                line_moves: LineMoves::default(),
+            },
+        ],
+    };
+    assert_eq!(
+        record_rewrite(&mut store, &rewrite).unwrap(),
+        RewriteApplication {
+            recording: atm_review::RewriteRecording::Recorded,
+            moved: 1
+        }
+    );
+    let origins = || -> Vec<String> {
+        store.reviews().unwrap()[0]
+            .chains
+            .iter()
+            .map(|c| row(c.anchor.origin.clone()))
+            .collect()
+    };
+    assert_eq!(origins(), ["c2:a.md:2", "base:a.md:1", "-"]);
+    assert_eq!(store.rewrites().unwrap(), std::slice::from_ref(&rewrite));
+    assert_eq!(
+        record_rewrite(&mut store, &rewrite).unwrap(),
+        RewriteApplication {
+            recording: atm_review::RewriteRecording::AlreadyRecorded,
+            moved: 0
+        }
+    );
+}

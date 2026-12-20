@@ -530,6 +530,34 @@ fn a_store_shows_its_folder() {
     );
 }
 
+/// A rewrite is a file of `rewrites/`, named by its heads; one that isn't a rewrite (malformed, a commit ID that isn't
+/// a full one, a symlink, another kind of file) is left out, the rest still read
+#[test]
+fn rewrites_are_files_beside_the_reviews_and_what_isnt_one_is_left_out() {
+    use crate::code_review::Rewrite;
+    let (dir, mut store) = fresh();
+    let rewrites = dir.path().join(".agentic-task-manager").join("rewrites");
+    let kept: Rewrite = serde_json::from_str(&format!(
+        r#"{{"source":"hook","edit":"amend","pairs":[{{"old":"{}","new":"{}","line_moves":{{}}}}]}}"#,
+        "a".repeat(40),
+        "b".repeat(40)
+    ))
+    .unwrap();
+    store.record_rewrite(&kept).unwrap();
+    let name = format!("{}-{}.json", "a".repeat(40), "b".repeat(40));
+    assert!(rewrites.join(&name).is_file());
+    std::fs::write(rewrites.join("broken.json"), "{").unwrap();
+    std::fs::write(
+        rewrites.join("short.json"),
+        r#"{"source":"hook","edit":"amend","pairs":[{"old":"abc","new":null,"line_moves":{}}]}"#,
+    )
+    .unwrap();
+    std::fs::write(rewrites.join("notes.txt"), "not a rewrite").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(rewrites.join(&name), rewrites.join("linked.json")).unwrap();
+    assert_eq!(store.rewrites().unwrap(), [kept]);
+}
+
 /// Every store's promises (`store_contract`), kept by the folder's
 mod contract {
     use super::fresh;
@@ -574,6 +602,12 @@ mod contract {
     fn every_method_on_a_review_it_hasnt_is_not_found() {
         let (_dir, mut store) = fresh();
         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut store);
+    }
+
+    #[test]
+    fn rewrites_are_recorded_once_by_name_and_listed_by_it() {
+        let (_dir, mut store) = fresh();
+        contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut store);
     }
 }
 

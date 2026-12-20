@@ -6,6 +6,7 @@ use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
     repository_paths, set_repository,
 };
+use atm_lib::reviews::{HistoryEdit, RewriteRecording, record_hook_rewrite};
 use clap::Subcommand;
 use serde::Serialize;
 
@@ -61,6 +62,13 @@ pub enum VcsCommand {
         /// Who you are
         #[arg(long)]
         agent: Option<String>,
+    },
+    /// Record a history rewrite the VCS's rewrite hook reports (git's post-rewrite: its old and new commit pairs on
+    /// standard input), so review comments on the old commits follow them. Run by the hook `atm db init` installs.
+    Rewritten {
+        /// What rewrote history: amend or rebase
+        #[arg(value_parser = ["amend", "rebase"])]
+        edit: String,
     },
     /// Print or set the repository's web address.
     Repository {
@@ -266,6 +274,38 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                     pending.release,
                     joined(&pending.waiting, ", ")
                 );
+            }
+        }
+        VcsCommand::Rewritten { edit } => {
+            if ctx.dry_run {
+                dry_run(folder, &[format!("atm vcs rewritten {edit}")]);
+                return Ok(());
+            }
+            let edit = if edit == "amend" {
+                HistoryEdit::Amend
+            } else {
+                HistoryEdit::Rebase
+            };
+            let input = folder.input().to_owned();
+            let recorded = record_hook_rewrite(folder.project()?, edit, &input)?;
+            if ctx.json {
+                print_json(&recorded);
+                return Ok(());
+            }
+            match recorded {
+                None => say!(folder, "Nothing rewritten: the hook named no commit."),
+                Some(r) if r.applied.recording == RewriteRecording::AlreadyRecorded => {
+                    say!(folder, "Rewrite {} already recorded.", r.rewrite.as_str());
+                }
+                Some(r) => say!(
+                    folder,
+                    "Recorded rewrite {}: {} commit{}, {} comment{} moved.",
+                    r.rewrite.as_str(),
+                    r.pairs,
+                    if r.pairs == 1 { "" } else { "s" },
+                    r.applied.moved,
+                    if r.applied.moved == 1 { "" } else { "s" }
+                ),
             }
         }
         VcsCommand::Repository { url, old, agent } => {

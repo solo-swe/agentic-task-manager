@@ -8,13 +8,14 @@ use std::sync::{Arc, Mutex};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Clock, Error, FixedClock, Instant, Result, TaskHandle};
 
+use crate::code_review::Rewrite;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
     Round, Status,
 };
 use crate::store::{
     ChainRevision, CommentFilter, HeaderRevision, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RoundRevision,
+    RewriteRecording, RoundRevision,
 };
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
@@ -24,6 +25,8 @@ type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 pub struct MemoryStore {
     reviews: Vec<Review>,
     patches: HashMap<(ReviewId, u32), Patch>,
+    /// The history rewrites recorded, by name
+    rewrites: Vec<Rewrite>,
     listeners: Listeners,
     next_listener: AtomicU64,
     clock: Arc<dyn Clock>,
@@ -36,6 +39,7 @@ impl Default for MemoryStore {
         Self {
             reviews: Vec::new(),
             patches: HashMap::new(),
+            rewrites: Vec::new(),
             listeners: Listeners::default(),
             next_listener: AtomicU64::new(0),
             clock: Arc::new(FixedClock::at(Instant::EPOCH)),
@@ -305,6 +309,21 @@ impl ReviewStore for MemoryStore {
         self.edit_chain(id, |review| review.set_origin(chain, origin))
     }
 
+    fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {
+        let id = rewrite.id();
+        if self.rewrites.iter().any(|r| r.id() == id) {
+            return Ok(RewriteRecording::AlreadyRecorded);
+        }
+        self.rewrites.push(rewrite.clone());
+        self.rewrites.sort_by_key(Rewrite::id);
+        self.changes += 1;
+        Ok(RewriteRecording::Recorded)
+    }
+
+    fn rewrites(&self) -> Result<Vec<Rewrite>> {
+        Ok(self.rewrites.clone())
+    }
+
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         let id = self.next_listener.fetch_add(1, Ordering::Relaxed);
         self.listeners
@@ -362,6 +381,11 @@ mod tests {
     #[test]
     fn every_method_on_a_review_it_hasnt_is_not_found() {
         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut MemoryStore::new());
+    }
+
+    #[test]
+    fn rewrites_are_recorded_once_by_name_and_listed_by_it() {
+        contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut MemoryStore::new());
     }
 
     /// A write that fails tells no one; every subscription is told of one that succeeds, each until it is dropped.

@@ -156,3 +156,26 @@ fn writes_reach_the_store() {
     );
     let _watching = reviews.subscribe(std::sync::Arc::new(|| {})).unwrap();
 }
+
+/// A rewrite recorded through it is the store's
+#[test]
+fn rewrites_reach_the_store() {
+    use crate::code_review::{
+        CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource,
+    };
+    let dir = TestDir::new();
+    let (held, _) = store(&dir);
+    let mut reviews = RepositoryReviews::new(held, vcs());
+    let rewrite = Rewrite {
+        source: RewriteSource::Hook {
+            edit: HistoryEdit::Amend,
+        },
+        pairs: vec![CommitPair {
+            old: CommitId::new(id("b")),
+            new: Some(CommitId::new(id("c"))),
+            line_moves: LineMoves::default(),
+        }],
+    };
+    reviews.record_rewrite(&rewrite).unwrap();
+    assert_eq!(reviews.rewrites().unwrap(), [rewrite]);
+}

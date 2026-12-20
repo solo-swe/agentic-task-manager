@@ -59,8 +59,12 @@ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
 pub use linking::{task_handle, task_handles};
 pub use live::*;
 pub use naming::*;
-pub use origins::{blame_origin, reanchor_live};
+pub use origins::{RewriteApplication, blame_origin, reanchor_live, record_rewrite};
+mod rewritten;
+pub use atm_review::RewriteRecording;
+pub use atm_review::code_review::HistoryEdit;
 pub use repo::*;
+pub use rewritten::{HookRewrite, hook_pairs, record_hook_rewrite, rewrite_before_round};
 
 #[cfg(test)]
 pub(crate) mod test_support;

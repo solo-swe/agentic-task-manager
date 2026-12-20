@@ -30,6 +30,7 @@ mod view;
 mod waiting;
 
 pub use list::*;
+pub(crate) use ownership::commit_owners;
 pub use ownership::{ReviewLines, review_lines};
 pub use page::*;
 pub use patches::*;
