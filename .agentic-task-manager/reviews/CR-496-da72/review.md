@@ -2,12 +2,12 @@
 id = "01a29251-75ea-7015-a5db-c1dde52dda72"
 number = 496
 title = "A draft comment survives every update to the review page"
-status = "open"
+status = "approved"
 tasks = ["ATM-980"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T07:19:01Z
-updated = 2026-12-20T07:19:01Z
+updated = 2026-12-20T07:25:03Z
 +++
 
 A comment being typed now stays where it is when the page is rebuilt under it.
