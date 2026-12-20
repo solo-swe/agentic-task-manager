@@ -2,12 +2,12 @@
 id = "01a292be-d287-7228-8eb5-b1e1825db940"
 number = 507
 title = "atm review adopt: taking a task takes its review"
-status = "open"
+status = "approved"
 tasks = ["ATM-1156"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T09:18:28Z
-updated = 2026-12-20T09:18:28Z
+updated = 2026-12-20T09:21:32Z
 +++
 
 `atm review adopt CR-7` makes whoever runs it the review's worker; `--orphaned` takes every open review no one listens to whose tasks no one else holds. Taking a task (start, `loop next --claim`) takes its open reviews the same way (ATM-1155's take, now one function).

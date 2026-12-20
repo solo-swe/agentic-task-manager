@@ -24764,7 +24764,7 @@
       "description": "Build step 2 of [the review ownership design](docs/review-ownership-design.md#22-taking-a-task-takes-its-review) (§2.2, ATM-IN-49).\n\n## Change\n- `atm review adopt CR-7` makes whoever runs it the review's worker. `--orphaned` adopts every open review in the project that no one listens to and whose tasks the agent may take.\n- It informs and never refuses (Q2): adopting from a worker that still listens is allowed, says whose it was, and that worker is told at its next command.\n- Recorded in the review's history (\"taken over by X from Y\") and in its tasks' notes.\n- The read position carries over: the adopter's watch starts that review from the old worker's cursor, so its first run tells it what came since the old worker last read.\n- Starting or taking over a task adopts its open reviews in the same write. A person may adopt too.\n- `atm review show` lists the worker and the history of takes.\n\n## Tests\nUnit: adopt, `--orphaned`, adopting from a listening worker (told), the cursor carried over, a start adopting. The CLI suite: a new session adopts a review and its watch reports what came before.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a2929b-1925-767a-af63-1b3e290b0bae"
       ],
@@ -24777,7 +24777,7 @@
         "tests/scripts/scenarios/"
       ],
       "created_at": "2026-12-20T08:39:27Z",
-      "updated_at": "2026-12-20T09:18:29Z",
+      "updated_at": "2026-12-20T09:22:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24805,15 +24805,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T09:18:29Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T09:18:29Z",
           "kind": "review",
           "text": "CR-507: atm review adopt: taking a task takes its review",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T09:21:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-507 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T09:22:05Z",
+          "kind": "outcome",
+          "text": "CR-507 approved. atm review adopt CR-7 and --orphaned, the take recorded on the review and in task notes, the read position carried over, the old worker told by a watch event, review show naming the worker.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T09:18:29Z",
+          "to": "2026-12-20T09:21:32Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T09:22:05Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2929b-1925-767a-af63-1b40cc78546b",
@@ -24826,7 +24850,7 @@
       "description": "Build step 3 of [the review ownership design](docs/review-ownership-design.md#24-someone-is-listening-or-everyone-knows-no-one-is) (§2.4, §3).\n\n## Change\n- An open review is **listened to** while its worker's watch lease holds.\n- `atm status` and `atm project status`: \"2 open reviews have no one listening: CR-415, CR-413\".\n- The stderr nudge names unlistened reviews to **any** agent in the project (Q4), once per review per session, with the adopt command.\n- `atm loop next --json`'s `watch` gains `orphaned`.\n- The dashboard: on the review page beside Approve, \"No one is listening: nothing will act on this until an agent takes it over\", and a mark in the review list. On `json-git` a worker on another clone shows as \"not known here\". Approving stays possible.\n\n## Tests\nUnit tests for the signal (lease holds, none, the worker gone, another clone's), the nudge's once-per-session rule, the status line, and component tests for the page and the list; e2e for the review page's notice.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2929b-1925-767a-af63-1b3e290b0bae"
       ],
@@ -24839,7 +24863,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-20T08:39:27Z",
-      "updated_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T09:18:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24852,7 +24876,13 @@
       "related": [
         "01a269aa-e40e-7798-a17f-b083e78a5d19"
       ],
-      "number": 1157
+      "number": 1157,
+      "started_at": "2026-12-20T09:18:47Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2929b-1925-767a-af63-1b4194b42dab",
