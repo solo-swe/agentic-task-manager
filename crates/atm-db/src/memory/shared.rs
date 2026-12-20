@@ -92,6 +92,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.working_copy()
     }
 
+    fn task_branches(&self) -> crate::TaskBranchSupport {
+        self.snapshot.task_branches()
+    }
+
     fn record(&self) -> Result<&ProjectRecord> {
         self.snapshot.record()
     }

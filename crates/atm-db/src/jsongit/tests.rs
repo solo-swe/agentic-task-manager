@@ -29,6 +29,15 @@ fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
 }
 
 #[test]
+fn its_tasks_are_worked_on_the_shared_branch_only_saying_why() {
+    let (_dir, store) = project_with(r#"{"tasks": []}"#);
+    let crate::TaskBranchSupport::SharedOnly(why) = store.task_branches() else {
+        panic!("a branch per task refused (ATM-1132)");
+    };
+    assert!(why.contains("committed with the work"), "{why}");
+}
+
+#[test]
 fn the_store_reads_tasks_and_the_archive_on_first_use() {
     let (dir, store) = project_with(r#"{"tasks": [{"id": "T-2"}]}"#);
     let folder = dir.path().join(TASK_DIR);

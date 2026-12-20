@@ -368,6 +368,15 @@ impl Store for JsonGitStore {
         checked_out_branch(&self.paths.root)
     }
 
+    // Its statuses are files committed with the work: a branch per task would give each task branch statuses of its
+    // own, and a claim switching branches would meet a task file that differs (ATM-1132, Hakan: jsongit's limit)
+    fn task_branches(&self) -> crate::TaskBranchSupport {
+        crate::TaskBranchSupport::SharedOnly(
+            "this project's tasks are kept in .agentic-task-manager/ and committed with the work, so every branch would \
+             carry statuses of its own: its tasks are worked on one shared branch",
+        )
+    }
+
     fn stamp(&self) -> StoreStamp {
         let relative = self.relative_tasks();
         let revision = |file: &std::path::Path| FileStamp::of(file).map(Revision::of_file);

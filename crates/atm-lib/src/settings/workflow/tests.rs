@@ -3,7 +3,7 @@
 use atm_common::project_info::{Branches, WorkflowType};
 use serde_json::json;
 
-use super::super::test_support::{meta, project_with};
+use super::super::test_support::{meta, project_with, shared_only};
 use super::{WorkflowChange, get_workflow, set_workflow};
 
 #[test]
@@ -58,6 +58,34 @@ fn what_is_given_is_set_and_the_rest_kept() {
     };
     set_workflow(&mut p, Some("pull-request"), &based).unwrap();
     assert_eq!(meta(&p)["workflow"]["base"], "dev");
+}
+
+#[test]
+fn a_branch_per_task_is_refused_where_the_store_keeps_the_shared_branch_only_and_nothing_written() {
+    let before = json!({"workflow": {"type": "direct"}});
+    let mut p = shared_only(&before);
+    let task = WorkflowChange {
+        branches: Some(Branches::Task),
+        verify: Some(false),
+        ..WorkflowChange::default()
+    };
+    let refused = set_workflow(&mut p, Some("direct"), &task).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "--branches task can't be set: its tasks are kept with the work"
+    );
+    assert_eq!(meta(&p)["workflow"], before["workflow"], "nothing written");
+    // The shared branch, and the rest, are set as ever
+    let shared = WorkflowChange {
+        branches: Some(Branches::Shared),
+        verify: Some(false),
+        ..WorkflowChange::default()
+    };
+    set_workflow(&mut p, Some("direct"), &shared).unwrap();
+    assert_eq!(
+        meta(&p)["workflow"],
+        json!({"type": "direct", "verify": false, "branches": "shared"})
+    );
 }
 
 #[test]

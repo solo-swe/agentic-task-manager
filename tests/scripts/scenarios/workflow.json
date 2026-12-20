@@ -57,26 +57,20 @@
     }
   },
   {
-    "name": "workflow set --branches task: a branch per task (ADR-018 §5.1), written and described",
+    "name": "workflow set --branches task is refused where the tasks are kept with the work (ATM-1132), nothing written",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": { "meta": { "workflow": { "type": "direct" } }, "tasks": [] }
       }
     },
-    "args": ["project", "workflow", "set", "direct", "--branches", "task", "--json"],
+    "args": ["project", "workflow", "set", "direct", "--branches", "task"],
     "expect": {
-      "json": {
-        "verify": true,
-        "max_rounds": 3,
-        "commit_template": "feat({id}): {name}",
-        "type": "direct",
-        "branches": "task"
-      },
+      "exit": 2,
+      "stderrIncludes": [
+        "--branches task can't be set: this project's tasks are kept in .agentic-task-manager/ and committed with the work"
+      ],
       "files": {
-        ".agentic-task-manager/tasks.json": {
-          "meta": { "workflow": { "type": "direct", "branches": "task" } },
-          "tasks": []
-        }
+        ".agentic-task-manager/tasks.json": { "meta": { "workflow": { "type": "direct" } }, "tasks": [] }
       }
     }
   },

@@ -10620,7 +10620,7 @@
       "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review reloading. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n[The analysis](docs/code-reviews-analysis.md) §3.3 and §3.10 found the causes. Narrowed on 2026-12-19 (Hakan) to the page's part:\n- **Where a draft is kept and placed is ATM-1130's:** a draft is a comment in the review in the `Draft` state ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §3), placed by its line's blame origin (§4.4) as every comment is, so a new round moves it with its line. The drafts kept beside the review go there.\n- **Here:** a draft is resumed after every re-creation of its box, not once per file (`resumed === path`), and is never addressed by `picked = { block, from, to }`, indices into the diff's current blocks.\n- **Others' updates are held** behind the toast (ATM-1140), so a draft is never touched by them; Show merges them by ID and leaves the draft, its text and caret alone.\n- Built after ATM-745's review-page split, on ATM-1114's suite, whose typing-while-updating cases it makes pass.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page and ATM-1114's Playwright cases.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03",
         "01a2874d-99ae-7091-aebf-8b093fa4eba3",
@@ -10629,7 +10629,7 @@
       ],
       "files": [],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-20T07:19:01Z",
+      "updated_at": "2026-12-20T07:25:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -10657,15 +10657,39 @@
         }
       ],
       "review_requested_at": "2026-12-20T07:19:01Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T07:19:01Z",
           "kind": "review",
           "text": "CR-496: A draft comment survives every update to the review page",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:25:03Z",
+          "kind": "note",
+          "text": "Approved: in CR-496 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T07:25:18Z",
+          "kind": "outcome",
+          "text": "A comment being typed keeps its lines and text when the page is rebuilt under it (CR-496, approved).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-20T07:19:01Z",
+          "to": "2026-12-20T07:25:03Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T07:25:18Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269c5-6c8d-76d9-bdb1-227d3fe946cc",
@@ -22611,13 +22635,13 @@
       "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([the review page design](docs/review-page-design.md) §10).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b05185fb828"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T06:08:15Z",
+      "updated_at": "2026-12-20T07:23:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22637,12 +22661,22 @@
           "from": "2026-12-20T04:09:41Z",
           "to": "2026-12-20T05:51:06Z",
           "on": "user"
+        },
+        {
+          "from": "2026-12-20T06:08:15Z",
+          "to": "2026-12-20T07:22:42Z",
+          "on": "user"
         }
       ],
       "attempts": [
         {
           "from": "2026-12-20T04:01:20Z",
           "to": "2026-12-20T04:09:41Z",
+          "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-20T05:56:51Z",
+          "to": "2026-12-20T06:08:15Z",
           "by": "claude:04883633"
         }
       ],
@@ -22658,19 +22692,20 @@
           "kind": "note",
           "text": "Done: the rules with no I/O (eb08fa0: claim switch and its refusal, approval merge), git and fake ops (da39646: switch, merge base, trial merge, landing with no worktree). Left: claim wiring, round range from the merge base, merge on approval and the conflict round, task details showing the branch, the Workflow setting in Project settings, skills and docs, ADR-014 warning withdrawn, security doc, CLI suite, sandbox.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:22:42Z",
+          "kind": "answer",
+          "text": "Task branches and tasks.json: each task branch has its own atm files (its commits carry its statuses), and a claim writes tasks.json, so switching between task branches meets an uncommitted tasks.json that differs, and git refuses. Proposal: atm carries its folder across a switch itself: sets it aside, switches, then merges the carried state into the new branch with its merge driver. Or commit it on the branch left first, or keep statuses on the shared branch only? → Hakan (2026-12-20): none of these. No task branches when the jsongit store is used: that is a limitation of jsongit.",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-20T05:56:51Z",
+      "started_at": "2026-12-20T07:23:48Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Task branches and tasks.json: each task branch has its own atm files (its commits carry its statuses), and a claim writes tasks.json, so switching between task branches meets an uncommitted tasks.json that differs, and git refuses. Proposal: atm carries its folder across a switch itself: sets it aside, switches, then merges the carried state into the new branch with its merge driver. Or commit it on the branch left first, or keep statuses on the shared branch only?"
-      ],
-      "blocked_at": "2026-12-20T06:08:15Z"
+      }
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b09def6e29a",
@@ -23362,7 +23397,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:56:09Z",
+      "updated_at": "2026-12-20T07:22:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23378,7 +23413,29 @@
         "01a269ba-02f4-72c9-82a5-6417934f15ce"
       ],
       "number": 1141,
-      "started_at": "2026-12-20T06:55:32Z",
+      "blocks": [
+        {
+          "from": "2026-12-20T06:56:09Z",
+          "to": "2026-12-20T07:22:41Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-20T06:55:32Z",
+          "to": "2026-12-20T06:56:09Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-20T07:22:41Z",
+          "kind": "answer",
+          "text": "Nothing left to build: the fixed sheet (viewer, and the rendered view in Split and Unified) and zoom (review bar with −, level, +, Cmd+ Cmd− Cmd0, a level per view kept, and the viewer its own) are on the current page, tested in reviews.spec 2433 and 2517, documents.spec 178, 1443 and 1524. Mark it done as built by ATM-983 and ATM-978, or is there something on the page you want changed? → Hakan (2026-12-20): mark it done, as built by ATM-983 and ATM-978.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-20T07:22:44Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
@@ -23386,9 +23443,9 @@
       },
       "waiting_on": "user",
       "questions": [
-        "Nothing left to build: the fixed sheet (viewer, and the rendered view in Split and Unified) and zoom (review bar with −, level, +, Cmd+ Cmd− Cmd0, a level per view kept, and the viewer its own) are on the current page, tested in reviews.spec 2433 and 2517, documents.spec 178, 1443 and 1524. Mark it done as built by ATM-983 and ATM-978, or is there something on the page you want changed?"
+        "Nothing to review (built by ATM-983 and ATM-978), and atm lets only a person mark an async task done without a review. Mark it done yourself: atm task state ATM-1141 done"
       ],
-      "blocked_at": "2026-12-20T06:56:09Z"
+      "blocked_at": "2026-12-20T07:22:52Z"
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9c355d3cc3",

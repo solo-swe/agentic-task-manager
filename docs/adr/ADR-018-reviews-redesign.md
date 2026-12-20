@@ -955,6 +955,13 @@ The project sets it beside its workflow: `meta.workflow.branches`, either `share
 Any review mode works with either (§11, question 1). Everything in §3 and §4 is the same under both. Only where commits
 land differs.
 
+**A branch per task needs a task store that keeps its tasks outside the working copy** (ATM-1132, Hakan, 2026-12-20).
+The store says which it can keep (`Store::task_branches`). The JSON store (`.agentic-task-manager/`, committed with
+the work) keeps the shared branch only: each task branch would carry statuses of its own, and a claim switching between
+them would meet a task file that differs. So `atm project workflow set --branches task` refuses it there, naming why,
+and writes nothing. A store kept outside the working copy (sidedb) keeps both. The claim, round and merge wiring waits
+for such a store.
+
 ### 5.2 With a branch per task
 
 - `atm loop next --claim` creates or switches to `atm/<KEY>`, made from the shared branch, in the agent's worktree.

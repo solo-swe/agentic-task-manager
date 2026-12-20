@@ -111,6 +111,12 @@ pub trait Store {
         None
     }
 
+    /// Whether the project's tasks can be worked on branches of their own (ADR-018 §5.1), or on the shared branch only:
+    /// the store's to say, as only it knows where its data lives.
+    fn task_branches(&self) -> TaskBranchSupport {
+        TaskBranchSupport::Supported
+    }
+
     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
     /// store without files has none.
     fn stamp(&self) -> StoreStamp;
@@ -154,6 +160,14 @@ pub struct Problems {
 pub struct StoredSize {
     pub working: atm_common::ByteCount,
     pub archive: atm_common::ByteCount,
+}
+
+/// [`Store::task_branches`]: whether a store can keep tasks worked on branches of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskBranchSupport {
+    Supported,
+    /// The shared branch only, and why, in words for the person who asked for task branches.
+    SharedOnly(&'static str),
 }
 
 /// The task data as stored ([`Store::raw`]).

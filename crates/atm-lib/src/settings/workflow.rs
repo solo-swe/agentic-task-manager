@@ -4,6 +4,7 @@
 
 use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{BranchName, Error, Result};
+use atm_db::TaskBranchSupport;
 use atm_db::working::ChangeData;
 
 use crate::project::Project;
@@ -74,6 +75,14 @@ pub fn set_workflow(
             })
         })
         .transpose()?;
+    // A branch per task only where the store can keep it (ATM-1132)
+    if change.branches == Some(Branches::Task)
+        && let TaskBranchSupport::SharedOnly(why) = project.store().task_branches()
+    {
+        return Err(Error::Invalid(format!(
+            "--branches task can't be set: {why}"
+        )));
+    }
     project.change(|work: &mut ChangeData| {
         let mut workflow = work.record.own_workflow().cloned().unwrap_or_default();
         workflow.set_kind(kind);

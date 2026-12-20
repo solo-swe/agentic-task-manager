@@ -73,7 +73,7 @@ pub struct WorkflowArgs {
     #[arg(long)]
     pub(super) shared: Option<String>,
     /// Where tasks' commits land: shared (one branch, the default) or task (a branch per task, atm/<KEY>, merged on
-    /// approval)
+    /// approval; refused where the tasks are kept with the work, in .agentic-task-manager/)
     #[arg(long)]
     pub(super) branches: Option<String>,
 }
