@@ -777,23 +777,24 @@ describe('ReviewPage: Diffs', () => {
     localStorage.removeItem('atm-review-layout');
     const { container, unmount } = await diffs(data({}, { files: [file('src/a.rs')] }));
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
-    const wrap = () => screen.getByRole('button', { name: 'Wrap' });
+    const wrap = async () => {
+      await layout();
+      return document.getElementById('review-wrap') as HTMLElement;
+    };
     await pickLayout('Unified');
-    expect(wrap()).toBeEnabled();
-    expect(wrap()).toHaveAttribute('aria-pressed', 'false');
-    await fireEvent.click(wrap());
-    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
+    expect(await wrap()).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(await wrap());
+    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(container.querySelector('.diff-code.wrap')).not.toBeNull());
     // Split: still wrapped, both sides
     await pickLayout('Split');
-    expect(wrap()).toBeEnabled();
-    expect(wrap()).toHaveAttribute('aria-pressed', 'true');
+    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(container.querySelectorAll('.diff-old .diff-code.wrap').length).toBeGreaterThan(0));
     expect(container.querySelectorAll('.diff-new .diff-code.wrap').length).toBeGreaterThan(0);
     await pickLayout('Unified');
     unmount();
     await diffs(data({}, { files: [file('src/a.rs')] }));
-    expect(screen.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await wrap()).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('button', { name: /^Layout: Unified/ })).toBeInTheDocument();
   });
 

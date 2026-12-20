@@ -8,9 +8,9 @@ import { reactive } from './runes.svelte';
 // The toolbar's Layout combo (lib/reviews/LayoutMenu.svelte, ATM-1138): its button names the layout; the menu picks
 // one, and turns Annotations on and off where the page has them
 
-function show(annotatable: boolean, mode: DiffMode = 'split') {
+function show(annotatable: boolean, mode: DiffMode = 'split', colorable = true) {
   // State, as the page's bound values are: what the menu writes is read back
-  const props = reactive({ mode, annotating: false, annotatable });
+  const props = reactive({ mode, wrap: false, color: false, annotating: false, colorable, annotatable });
   const result = render(LayoutMenu, { props });
   return { ...result, props };
 }
@@ -54,5 +54,29 @@ describe('LayoutMenu', () => {
     await open();
     expect(document.querySelector('#review-layout-menu [data-layout]')).not.toBeNull();
     expect(document.getElementById('review-annotate')).toBeNull();
+  });
+
+  it('Wrap long lines turns on and off; which lines are colored is a choice of two, offered only with others’ lines', async () => {
+    const { props, unmount } = show(true);
+    await open();
+    const wrap = () => document.getElementById('review-wrap') as HTMLElement;
+    const coloring = (value: string) =>
+      document.querySelector(`#review-layout-menu [data-coloring="${value}"]`) as HTMLElement;
+    expect(wrap()).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(wrap());
+    flushSync();
+    expect(props.wrap).toBe(true);
+    expect([coloring('review'), coloring('all')].map((c) => c.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+    await fireEvent.click(coloring('review'));
+    flushSync();
+    expect(props.color).toBe(true);
+    await fireEvent.click(coloring('all'));
+    flushSync();
+    expect(props.color).toBe(false);
+    unmount();
+    show(true, 'split', false);
+    await open();
+    expect(wrap()).not.toBeNull();
+    expect(document.querySelector('#review-layout-menu [data-coloring]')).toBeNull();
   });
 });

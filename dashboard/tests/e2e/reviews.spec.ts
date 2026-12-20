@@ -219,6 +219,18 @@ async function pickLayout(page: Page, name: 'Split' | 'Unified' | 'Final') {
   await inLayoutMenu(page, (menu) => menu.locator(`[data-layout="${name.toLowerCase()}"]`).click());
   await expect(page.locator('#review-layout')).toContainText(name);
 }
+/** Wrap long lines set on or off in the Layout combo, whichever it was */
+async function setWrap(page: Page, on: boolean) {
+  await inLayoutMenu(page, async (menu) => {
+    const item = menu.locator('#review-wrap');
+    if ((await item.getAttribute('aria-checked')) !== String(on)) await item.click();
+    await expect(item).toHaveAttribute('aria-checked', String(on));
+  });
+}
+/** Whether Wrap long lines is on, read in the Layout combo */
+async function expectWrap(page: Page, on: boolean) {
+  await inLayoutMenu(page, (menu) => expect(menu.locator('#review-wrap')).toHaveAttribute('aria-checked', String(on)));
+}
 /** CR-2's page, its first file's lines drawn */
 async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
   await openReviews(page, tasksServer, `CR-2${rest}`);
@@ -946,11 +958,9 @@ test.describe('a review’s page', () => {
         reviewPage({ view: { round: 3, against: null, files: [file('src/long.rs', patch, 'added', null)] } }),
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      const wrap = page.getByRole('button', { name: 'Wrap' });
       // Unified, wrapped
       await pickLayout(page, 'Unified');
-      await wrap.click();
-      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+      await setWrap(page, true);
       const diff = diffOf(page, 'src/long.rs');
       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
       await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
@@ -972,7 +982,7 @@ test.describe('a review’s page', () => {
       expect(sideways).toBe(false);
       // Kept for the next page
       await page.reload();
-      await expect(page.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
+      await expectWrap(page, true);
     },
   );
 
@@ -1000,10 +1010,7 @@ test.describe('a review’s page', () => {
       );
       await page.goto(reviewPath(tasksServer, '/CR-2'));
       await pickLayout(page, 'Split');
-      const wrap = page.getByRole('button', { name: 'Wrap' });
-      await expect(wrap).toBeEnabled();
-      await wrap.click();
-      await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+      await setWrap(page, true);
       const diff = diffOf(page, 'src/long.rs');
       await expect(diff.locator('.diff-old .diff-code.wrap [data-compmd="ready"]').first()).toBeAttached();
       await expect(diff.locator('.diff-new .diff-code.wrap [data-compmd="ready"]').first()).toBeAttached();
@@ -1070,7 +1077,7 @@ test.describe('a review’s page', () => {
       };
       await tiled();
       // Unwrapped again: one line height each, the two sides level as before
-      await wrap.click();
+      await setWrap(page, false);
       await expect
         .poll(async () => {
           const t = await sides();
@@ -1158,8 +1165,7 @@ test.describe('a review’s page', () => {
       await level('split');
       await pickLayout(page, 'Unified');
       const plain = await level('unified');
-      const wrap = page.getByRole('button', { name: 'Wrap' });
-      await wrap.click();
+      await setWrap(page, true);
       await expect(diff.locator('.diff-code.wrap')).toBeVisible();
       await expect.poll(async () => (await offsets()).length).toBe(plain.length);
       const wrapped = await level('unified, wrapped'); // Wrap moves no number against its text (it was 4 px: 1.5 above it, then 2.5 below)
@@ -1521,8 +1527,7 @@ test.describe('a review’s page', () => {
         );
         await page.goto(reviewPath(tasksServer, '/CR-2'));
         await pickLayout(page, 'Unified');
-        const wrap = page.getByRole('button', { name: 'Wrap' });
-        if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
+        await setWrap(page, wrapped);
         const diff = diffOf(page, 'docs/a.md');
         await expect(diff.locator('[data-compmd="ready"]').first()).toBeAttached();
         // Hakan: no line drawn between two lines. Its 40 added lines are tinted by one box, from the first line's top to
@@ -2039,15 +2044,21 @@ test.describe('a review’s page', () => {
     // Off by default; on, a.rs's line 31, another task's, is gray, its line 3 the review's; README.md, whose lines
     // atm didn't attribute, has none apart
     const a = diffOf(page, 'src/a.rs');
-    const color = page.locator('#review-color');
-    await expect(color).toHaveAttribute('aria-pressed', 'false');
+    // In the Layout combo (ATM-1138): this review's lines colored, or all
+    const color = (coloring: 'review' | 'all') =>
+      inLayoutMenu(page, async (menu) => {
+        const other = menu.locator(`[data-coloring="${coloring === 'review' ? 'all' : 'review'}"]`);
+        await expect(other).toHaveAttribute('aria-checked', 'true');
+        await menu.locator(`[data-coloring="${coloring}"]`).click();
+        await expect(menu.locator(`[data-coloring="${coloring}"]`)).toHaveAttribute('aria-checked', 'true');
+      });
     await expect(page.locator('.diff-line.other')).toHaveCount(0);
-    await color.click();
+    await color('review');
     await expect(a.locator('.diff-line.other')).toHaveCount(1);
     await expect(a.locator('.diff-line.other .diff-number')).toHaveText('31');
     await expect(a.locator('.diff-tint.other')).toHaveCount(1);
     await expect(diffOf(page, 'README.md').locator('.diff-line.other')).toHaveCount(0);
-    await color.click();
+    await color('all');
     await expect(page.locator('.diff-line.other')).toHaveCount(0);
   });
 
@@ -2902,9 +2913,8 @@ test.describe('the diff viewer on a review’s page', () => {
           for (let i = 1; i < rows.length; i++) off = Math.max(off, Math.abs(rows[i].top - rows[i - 1].bottom));
           return { off, tints: d.querySelectorAll('.diff-tint').length, tall: rows[2]?.height ?? 0 };
         });
-      const wrap = page.getByRole('button', { name: 'Wrap' });
       for (const wrapped of [true, false]) {
-        if (wrapped !== ((await wrap.getAttribute('aria-pressed')) === 'true')) await wrap.click();
+        await setWrap(page, wrapped);
         // Wrapped: once the rows are placed from the text (a paragraph's line is then more than one line tall)
         await expect
           .poll(async () => {
@@ -4915,7 +4925,7 @@ test.describe('performance', { tag: '@timed' }, () => {
     await drawn();
     const split = await sweep('old');
     await pickLayout(page, 'Unified');
-    await page.getByRole('button', { name: 'Wrap' }).click();
+    await setWrap(page, true);
     await expect(diffOf(page, path).locator('.diff-code.wrap').first()).toBeVisible();
     await drawn();
     const wrapped = await sweep('unified');

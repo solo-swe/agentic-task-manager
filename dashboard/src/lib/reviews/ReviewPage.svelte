@@ -954,29 +954,9 @@
           >
         </div>
         <span class="review-tool-divider" aria-hidden="true"></span>
-        <!-- Split, Unified or Final (ATM-731: the file after the change, nothing marked), in one combo (ATM-1138) -->
-        <LayoutMenu bind:mode bind:annotating annotatable={!!annotations} />
-        <div class="review-segmented" role="group" aria-label="Lines">
-          <span class="review-wrap-hint">
-            <button
-              id="review-wrap"
-              aria-pressed={wrap}
-              aria-label="Wrap"
-              title="Wrap long lines"
-              onclick={() => (wrap = !wrap)}><Icon name="wrap-text" size={15} /></button
-            >
-          </span>
-          {#if owned}
-            <!-- This review's lines and the range's others colored apart (ATM-1129), off by default -->
-            <button
-              id="review-color"
-              aria-pressed={color}
-              aria-label="Color this review's lines"
-              title="Color this review's lines: other tasks' changes in gray"
-              onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
-            >
-          {/if}
-        </div>
+        <!-- Split, Unified or Final (ATM-731: the file after the change, nothing marked), Wrap, Annotations and which
+             lines are colored (ATM-1129, all by default), in one combo (ATM-1138) -->
+        <LayoutMenu bind:mode bind:wrap bind:color bind:annotating colorable={owned} annotatable={!!annotations} />
         {#if hasMarkdown}
           <div class="review-segmented" role="group" aria-label="View">
             <button
