@@ -10474,7 +10474,7 @@
       "description": "An agent took over a project and used the atm CLI by hand, never noticing the skills (ATM-IN-48). It skipped the review watch and set tasks in progress without doing them. Make the skills the obvious path.\n\n## Change\n- **An `atm-resume` skill** for \"where are we\", \"take over\", \"continue\" and \"status\". It shows the project's status, takes over the earlier session's work and reviews (as ATM-974 decides), and starts the review watch.\n- **Docs lead with skills.** `atm docs commands` begins each workflow with its skill (\"working on a task: the atm-do-task skill; these are the commands it runs\"). The AGENTS.md text atm suggests names the skills too.\n- **Situation triggers.** Skill descriptions also trigger on situations, not only user phrases: \"before running `atm task state` yourself\", \"when a review of your task is decided\".\n\n## Security\nSkills and `docs/agent/` change, so the agent sandbox runs before the release PR merges.\n\n## Tests\nThe skills checks (`dashboard/tests/checks/`) cover the new skill and its pre-approved commands in `skills/claude-code.json`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a269aa-e40e-7798-a17f-b083e78a5d19"
       ],
@@ -10484,7 +10484,7 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-20T08:52:10Z",
+      "updated_at": "2026-12-20T08:56:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 976,
@@ -10503,7 +10503,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "3de9ec99d5cbef608d684e8d85fc3b8c4731f7dc",
+      "code_reviews": [
+        {
+          "id": "01a292aa-bfd0-750b-b503-17b91978b08e",
+          "ref": "CR-506"
+        }
+      ],
+      "review_requested_at": "2026-12-20T08:56:33Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T08:56:33Z",
+          "kind": "review",
+          "text": "CR-506: Agents find the skills: atm-resume, docs that lead with skills, situation triggers",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a269b6-b341-738b-8151-98b6847a5b89",
@@ -24790,7 +24807,7 @@
         "skills/atm-do-task/SKILL.md"
       ],
       "created_at": "2026-12-20T08:39:27Z",
-      "updated_at": "2026-12-20T08:39:27Z",
+      "updated_at": "2026-12-20T08:56:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24803,7 +24820,15 @@
       "related": [
         "01a269aa-e40e-7798-a17f-b083e78a5d19"
       ],
-      "number": 1158
+      "number": 1158,
+      "notes": [
+        {
+          "at": "2026-12-20T08:56:23Z",
+          "kind": "note",
+          "text": "From ATM-976: skills/atm-resume/SKILL.md Step 3 takes over through a task start only. Once atm review adopt exists (ATM-1156) and watch.orphaned (ATM-1157), add the adopt step there too (adopt the orphaned reviews of tasks you may take).",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2929b-1925-767a-af63-1b423e4b8d17",
