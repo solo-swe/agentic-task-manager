@@ -7,7 +7,7 @@ tasks = ["ATM-1145"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:10:47Z
-updated = 2026-12-20T08:10:47Z
+updated = 2026-12-20T08:21:55Z
 +++
 
 A top-level `atm status`: the short view, read first. `atm project status` stays the long report; both are built on `status_report`.
