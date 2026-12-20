@@ -54,3 +54,18 @@
 
 - [x] **Hakan Serce** · 2026-12-20T10:32:16Z · c10
   good
+
+## docs/agent-reviewers-design.md:102-103 · round 3 · t6
+> - **Q4.** Should a loop review others' tasks (`--review`), or only a session the user starts? *Proposed: both: the
+>   skill first, the loop flag after.*
+
+- [ ] **Hakan Serce** · 2026-12-20T10:36:20Z · c14
+  clarify this one, are you saying the (developer) loop should do reviews for others? Or are you saying when I tell an agent to watch for CRs and review, they should review only assigned to me or others?
+  - **claude:04883633** · 2026-12-20T10:36:53Z · c15
+    Q4 was the first one: should the developer loop (`/atm-loop-tasks`) also review other agents' tasks between its own, with a `--review` flag, or should reviewing only be a reviewer agent you start on purpose. Round 6 rewrites Q4 to say that.
+
+    On your second question, which reviews a reviewer agent takes, round 6 adds **Which reviews** to §4. Proposed:
+    - It takes every open review it may answer, not only those assigned to you. It skips those it worked on or opened, and those where agents are `off`.
+    - Named reviewers stay as today. On a review that names only you, it may comment but never decide. It decides only a review that names it, or one that names no reviewer.
+
+    Does that match what you want, or should a review that names you be left alone by agents entirely?
