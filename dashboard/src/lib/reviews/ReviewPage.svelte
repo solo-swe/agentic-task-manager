@@ -1280,21 +1280,34 @@
   .review-threads-splitter[hidden] {
     display: none;
   }
-  /* Its line on the side of the diffs, as the tree's splitter has it on the tree's */
-  .review-threads-splitter {
-    border-left: 0;
-    border-right: 1px solid var(--border);
-  }
+  /* Both splitters alike (CR-487 c10): one hairline in the middle of the strip, the panes' backgrounds either side of
+     it, widening to an accent bar where the pointer or the keyboard is on it, or while it is dragged */
   .review-splitter {
+    position: relative;
     cursor: col-resize;
-    border-left: 1px solid var(--border);
-    background: transparent;
+    background: var(--bg);
     touch-action: none;
-    transition: background 0.12s ease;
   }
-  .review-splitter:hover,
+  .review-splitter::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+    background: var(--border);
+    transition:
+      width 0.12s ease,
+      background 0.12s ease;
+  }
+  .review-splitter:hover::before,
+  .review-splitter:focus-visible::before,
+  .review-splitter:active::before {
+    width: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+  }
   .review-splitter:focus-visible {
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
     outline: none;
   }
   /* A live review's pane keeps the place read itself (ATM-687, keepReading): the browser's scroll anchoring off */
