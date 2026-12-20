@@ -7,7 +7,7 @@ tasks = ["ATM-1138"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T06:19:40Z
-updated = 2026-12-20T06:25:21Z
+updated = 2026-12-20T06:29:22Z
 +++
 
 The review page's document bar, as docs/review-page-design.md §3 draws it.

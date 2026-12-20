@@ -5,3 +5,5 @@
     Maybe just the Layout combo is an improvement, that's is.
     - **Hakan Serce** · 2026-12-20T06:25:21Z · c3
       Put annotations in the combo as well. Everything else back please
+      - **claude:04883633** · 2026-12-20T06:29:21Z · c4
+        Done in round 2: the toolbar is as it was (icon buttons, the progress meter, the Files toggle where it was), except Split, Unified and Final, now one Layout combo, with Annotations in it where the page offers them. Wrap and Color are their icon buttons again. The earlier screenshots are removed.
