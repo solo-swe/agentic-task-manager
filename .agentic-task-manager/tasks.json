@@ -23338,7 +23338,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T06:29:16Z",
+      "updated_at": "2026-12-20T06:34:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23358,7 +23358,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "1ecfecd72bccf9804691405ab5cb8ff78cc9ad8a",
+      "commit": "71a97b3a9b272f638491e5043a93b292267723f1",
       "code_reviews": [
         {
           "id": "01a2921b-1f22-76ff-888e-729f316033fb",
