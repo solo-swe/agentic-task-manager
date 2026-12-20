@@ -10309,13 +10309,13 @@
       "description": "Getting a reviewed task to done keeps getting stuck: the user has worked around it several times, setting work that was already approved to to do, in review and approved again. This task designs the two cases still open, after a deep look at their causes, before anything is built.\n\nNarrowed on 2026-12-19 (Hakan): an approval staying valid (the old case 3) was built as ATM-1112; overrides are ATM-1116; who is on a task (owner, worker and heartbeat, no lock: the old case 5) is decided in [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4, for every store; and with drafts kept in the review ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §3), a review is one item whatever keeps it.\n\n## The cases to design\n1. **A review outlives its agent's session** (ATM-IN-49).\n   - Authorship ends with the session: CR-415 and CR-413 belonged to `claude:b9a31f8c`, so the next session's watch ignored them. Taking the task over left its review naming the old author too.\n   - No one is told a review is orphaned, although atm knows from the watch's lease whether anyone is listening.\n   - The watch reminder fires only for one's own reviews, so it never fired.\n   - Ideas from the item: `atm review adopt` (and `--orphaned`), recorded in the review's history, carrying over the read position. Starting a task adopts its open review. Status, the stderr nudge and the dashboard say which open reviews have no one listening.\n   - The review's worker follows the task's (ADR-017 §4): a handover of the task hands over its review, with no detour.\n2. **Several people, on both stores.** A task goes into review on one machine; another person reviews it.\n   - **On review folders** (`json-git`): it is pushed, pulled, reviewed and pushed back. Whose decision is it, how does it reach the first machine's agent, and what happens to its worker and watch across clones? It builds on ATM-900's shared branch.\n   - **On sidedb**: reviews sync within a minute with no push (ADR-017 §6). What the first machine's agent is told, and when.\n\n## The design covers\n- Where each case gets stuck today, traced through the code and the skills, with the CMD incidents as examples.\n- One model of who owns a review, who may decide it, and when a decision counts for its task: across sessions, clones and people, under I23 (only a person decides). It uses ADR-017 §4's owner and worker, never a lock.\n- What each front end shows (CLI, status, dashboard), and what the skills and `docs/agent/` say.\n- The build tasks it splits into, in order.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/review-ownership-design.md"
       ],
       "created_at": "2026-12-12T09:52:16Z",
-      "updated_at": "2026-12-19T08:29:29Z",
+      "updated_at": "2026-12-20T08:34:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -10343,7 +10343,13 @@
           "text": "After the analysis (ATM-1106, CR-440): case 3 is built ahead as ATM-1112 (any commit on the task makes an approval stale). Overrides are ATM-1116, a design of their own outside this chain. The build adds the \"no one listening\" signal and the worker that never locks (docs/code-reviews-analysis.md §3.5).",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-20T08:34:13Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269b6-b341-738b-8151-98b49d70c682",
