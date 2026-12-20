@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../ui/Icon.svelte';
   import {
@@ -32,7 +32,10 @@
     onscope,
     onshow,
     onviewed,
+    toggle,
   }: {
+    /** The page's toggle that hides the files (CR-487 c3), at the right of the header */
+    toggle?: Snippet;
     /** Which files are listed (ATM-1129): the review's own, or every file of its range */
     scope?: FileScope;
     /** Whether the range holds a file another task changed: the toggle between the two shows only then */
@@ -141,6 +144,7 @@
         >
       </span>
     {/if}
+    {#if toggle}<span class="review-files-toggle-place">{@render toggle()}</span>{/if}
   </div>
   {#if others && onscope}
     <!-- This review's files, or the range's every file, other tasks' too (ATM-1129) -->
@@ -229,6 +233,7 @@
     position: sticky;
     top: 0;
     display: flex;
+    align-items: center;
     justify-content: space-between;
     padding: var(--space-5) var(--space-6);
     border-bottom: 1px solid var(--border);
@@ -240,6 +245,12 @@
     text-transform: uppercase;
   }
   .review-files-total {
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .review-files-toggle-place {
+    display: inline-flex;
+    margin: calc(-1 * var(--space-2)) 0;
     letter-spacing: 0;
     text-transform: none;
   }

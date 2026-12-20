@@ -29,7 +29,10 @@
     onskip,
     appTab,
     titleHost,
+    info,
   }: {
+    /** What is shown and its tasks (CR-487 c24): in the title row after where the review stands, before the poke */
+    info?: Snippet;
     page: ReviewPageData;
     /** The project's short name (its key), for a review of no task */
     project?: string | null;
@@ -220,6 +223,7 @@
         title="The working copy as it is being made, against its baseline; a comment follows its line"
         >Following the working copy</span
       >{/if}
+    {@render info?.()}
     {#if pokeable}
       <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
       <div class="review-submit-anchor">
@@ -228,10 +232,11 @@
             {#snippet child({ props })}
               <button
                 {...props}
-                class="review-button"
+                class="review-button review-poke-button"
                 id="review-poke"
-                title="Remind the agent to look at this review: it answers, saying where the review stands"
-                ><Icon name="bell" size={15} /> Poke the agent</button
+                aria-label="Poke the agent"
+                title="Poke the agent: remind it to look at this review, and it answers, saying where the review stands"
+                ><Icon name="bell" size={15} /></button
               >
             {/snippet}
           </Popover.Trigger>
@@ -558,7 +563,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-5);
-    padding: var(--space-6) var(--space-8) 0;
+    /* The header's one row (CR-487 c3: its second row went to the panels and the diffs' header) */
+    padding: var(--space-5) var(--space-8);
   }
   /* In the app's title bar (ATM-830): on its 40px line, the title cut short with … before the actions give way */
   :global(#app-titlebar-page) .review-title-row {
@@ -699,12 +705,18 @@
     position: relative;
     margin-left: auto;
   }
+  /* The poke, at the right before the decisions: its icon, its words in the tooltip (CR-487 c24) */
+  .review-title-row .review-poke-button {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
   /* In the app's title bar (ATM-830): the decisions whole at the row's right end, Poke just left of Approve (only the
      first takes the room before them) */
   :global(#app-titlebar-page) .review-submit-anchor {
     flex: none;
   }
-  :global(#app-titlebar-page) .review-submit-anchor + .review-submit-anchor {
+  /* Poke just left of the decisions, both at the row's right end: only the first takes the room before them */
+  .review-submit-anchor + .review-submit-anchor {
     margin-left: 0;
   }
   /* Request changes, Approve and More, side by side */

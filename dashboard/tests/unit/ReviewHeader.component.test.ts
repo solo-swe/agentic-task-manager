@@ -161,7 +161,11 @@ describe('ReviewHeader: Poke and Reopen', () => {
   it('a poke is sent with its message; refused, its box stays with the text and why', async () => {
     const onpoke = vi.fn().mockResolvedValueOnce('atm serve isn’t answering').mockResolvedValueOnce(null);
     show(pageData(), { onpoke });
-    await fireEvent.click(screen.getByRole('button', { name: 'Poke the agent' }));
+    // CR-487 c24: its icon alone, its words in the tooltip
+    const button = screen.getByRole('button', { name: 'Poke the agent' });
+    expect(button.textContent?.trim()).toBe('');
+    expect(button.title).toMatch(/^Poke the agent:/);
+    await fireEvent.click(button);
     await fireEvent.input(screen.getByLabelText('Poke message'), { target: { value: ' Still there? ' } });
     await fireEvent.submit(screen.getByRole('form', { name: 'Poke' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('atm serve isn’t answering');

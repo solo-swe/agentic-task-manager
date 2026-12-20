@@ -19,7 +19,7 @@
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
   import BaselinePicker from './BaselinePicker.svelte';
-  import RoundMenu from './RoundMenu.svelte';
+  import RoundRange from './RoundRange.svelte';
   import { autosaveUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type ReadState } from './unseen';
@@ -52,7 +52,7 @@
   // every chain). Keys: n / p the next and previous change, c / C the next and previous comment, ] / [ the next and
   // previous file, v the file at the top viewed. Everything it does is the page's: the handlers. Which round and file are
   // shown is the address's.
-  // Its parts own their state (ATM-745): the title row and its forms (ReviewHeader), the round menu (RoundMenu), the
+  // Its parts own their state (ATM-745): the title row and its forms (ReviewHeader), the rounds shown (RoundRange), the
   // review's facts and conversation (ReviewOverview), the file tree and its folds (ReviewTree), the chains
   // (ReviewComments), which key does what (keys.ts); the page keeps the diffs' list and its place.
   let {
@@ -748,24 +748,49 @@
       {onskip}
       {appTab}
       {titleHost}
+      info={shownInfo}
     />
-    <!-- The header's second row (§3): the files toggle, what is shown, the tasks, the counts, the threads toggle; the same
-         controls on every review, so the header never changes height -->
-    <div class="review-top-row review-bar">
-      <button
-        class="review-toggle"
-        id="review-files-toggle"
-        aria-pressed={filesOpen}
-        title={filesOpen ? 'Hide the files' : 'Show the files'}
-        onclick={() => (filesOpen = !filesOpen)}><Icon name="folder" size={15} /> Files</button
-      >
+  </header>
+
+  <!-- The header's second row gone (CR-487 c3, c22): each sidebar's toggle is in its own header while it is open, and at
+       the diffs' header's edge while it is closed; what is shown, the tasks and the counts are on the diffs' header -->
+  {#snippet filesToggle()}
+    <button
+      class="review-toggle review-files-toggle"
+      class:review-slide={filesOpen}
+      id="review-files-toggle"
+      aria-pressed={filesOpen}
+      aria-label={filesOpen ? 'Hide the files' : 'Files'}
+      title={filesOpen ? 'Hide the files' : 'Show the files'}
+      onclick={() => (filesOpen = !filesOpen)}
+      ><Icon name="panel-left" size={15} />{#if !filesOpen}&nbsp;Files{/if}</button
+    >
+  {/snippet}
+  {#snippet threadsToggle()}
+    <button
+      class="review-toggle review-threads-toggle"
+      class:review-slide={threadsOpen}
+      id="review-threads-toggle"
+      aria-pressed={threadsOpen}
+      aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
+      title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
+      onclick={() => (threadsOpen = !threadsOpen)}
+      ><Icon name="panel-right" size={15} /> Threads<span class="review-count">{chainCounts.all}</span
+      >{#if freshComments}<span class="review-new" data-new="comments" title="Came while you had the review open"
+          >{freshComments} new</span
+        >{/if}</button
+    >
+  {/snippet}
+  <!-- What is shown and its tasks, in the title row before the poke (CR-487 c24) -->
+  {#snippet shownInfo()}
+    <span class="review-bar">
       <span class="review-round-anchor">
         {#if page.view.now}
           <!-- A live review has no rounds: its one view is the working copy against its baseline (ATM-1123). One opened
                before, with rounds, keeps its round menu -->
           <BaselinePicker baseline={review.baseline} onbaseline={page.can.baseline?.ok ? onbaseline : undefined} />
         {:else}
-          <RoundMenu {page} {onround} />
+          <RoundRange {page} {onround} />
         {/if}
         <!-- A new round is offered by the button over the menu, taking no room: the bar never moves under the reader
              (ATM-866) -->
@@ -787,22 +812,16 @@
               >{:else}{task}{/if}{/each}</span
         >
       {/if}
+    </span>
+  {/snippet}
+  <!-- The diffs' header's left: the files' toggle once they are closed, and the threads' counts (CR-487 c3) -->
+  {#snippet diffsHead()}
+    <div class="review-diffs-head">
+      {#if !filesOpen}{@render filesToggle()}{/if}
       <span class="review-bar-counts" id="review-counts">{chainCounts.open} open · {chainCounts.resolved} resolved</span
       >
-      <button
-        class="review-toggle review-threads-toggle"
-        id="review-threads-toggle"
-        aria-pressed={threadsOpen}
-        aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
-        title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
-        onclick={() => (threadsOpen = !threadsOpen)}
-        ><Icon name="message-square" size={15} /> Threads<span class="review-count">{chainCounts.all}</span
-        >{#if freshComments}<span class="review-new" data-new="comments" title="Came while you had the review open"
-            >{freshComments} new</span
-          >{/if}</button
-      >
     </div>
-  </header>
+  {/snippet}
 
   {#if problem}<p class="review-problem" role="alert">{problem}</p>{/if}
 
@@ -827,6 +846,7 @@
         onscope={(s) => (scope = s)}
         onshow={(path) => void showFile(path)}
         onviewed={toggleViewed}
+        toggle={filesOpen ? filesToggle : undefined}
       />
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a splitter is
            dragged, and moved with the arrow keys) -->
@@ -844,6 +864,7 @@
     </div>
     <div class="review-middle">
       <div class="review-tools">
+        {@render diffsHead()}
         <span class="review-progress" title="{viewedCount} of {files.length} files viewed">
           <span class="review-meter"
             ><span style:width="{files.length ? (viewedCount / files.length) * 100 : 0}%"></span></span
@@ -975,6 +996,7 @@
             onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
           >
         </div>
+        {#if !threadsOpen}{@render threadsToggle()}{/if}
       </div>
       <div
         class="review-diffs"
@@ -1047,6 +1069,9 @@
       onkeydown={nudgeThreads}
     ></div>
     <aside class="review-threads" id="review-threads" aria-label="Threads" hidden={!threadsOpen}>
+      <div class="review-threads-head">
+        {#if threadsOpen}{@render threadsToggle()}{/if}
+      </div>
       <ReviewOverview
         {page}
         chains={allChains}
@@ -1090,20 +1115,40 @@
     border-bottom: 1px solid var(--border);
     background: var(--bg);
   }
-  .review-top-row {
-    display: flex;
+  /* What is shown and its tasks, in the title row before the poke (CR-487 c24): one line */
+  .review-bar {
+    display: inline-flex;
+    flex: none;
     align-items: center;
     gap: var(--space-5);
-    padding: var(--space-6) var(--space-8) 0;
-  }
-  /* One line, never wrapping: what doesn't fit is cut short, the header keeps its height */
-  .review-bar {
-    flex-wrap: nowrap;
-    padding-top: var(--space-4);
-    padding-bottom: var(--space-4);
+    color: var(--text-muted);
     font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+  /* The diffs' header's left (CR-487 c3): the files' toggle once closed, the counts; the document's tools on the right */
+  .review-diffs-head {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--space-5);
+    min-width: 0;
+    margin-right: auto;
     color: var(--text-muted);
     white-space: nowrap;
+  }
+  /* A sidebar's toggle in its own header, while it is open: a slide toggle, its icon only */
+  .review-toggle.review-slide {
+    padding: var(--space-1) var(--space-2);
+    border-color: transparent;
+    background: none;
+  }
+  .review-toggle.review-slide:hover {
+    background: var(--surface2);
+  }
+  .review-threads-head {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--space-3) var(--space-6) 0;
   }
   .review-toggle {
     position: relative;
@@ -1125,9 +1170,6 @@
   .review-toggle[aria-pressed='true'] {
     background: var(--surface2);
     color: var(--text);
-  }
-  .review-threads-toggle {
-    margin-left: auto;
   }
   .review-round-anchor {
     position: relative;

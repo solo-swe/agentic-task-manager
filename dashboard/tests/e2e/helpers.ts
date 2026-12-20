@@ -531,6 +531,19 @@ export function loadFixture(name: string): TasksData {
 const toBody = (data: string | TasksData) => JSON.stringify(typeof data === 'string' ? loadFixture(data) : data);
 
 /**
+ * A review's page as atm serves it for the view asked (`?round=&against=`): the round and the round against are the
+ * ones asked, as atm's are, when no page of that round was set (CR-487 c15: the range shows what was asked). A live
+ * review's view (`now`) and a page without a view are served as they are
+ */
+function echoedView(page: unknown, url: URL): unknown {
+  const round = Number(url.searchParams.get('round'));
+  const view = (page as { view?: { now?: unknown } } | undefined)?.view;
+  if (!page || !view || view.now || !Number.isInteger(round) || round < 1) return page;
+  const against = Number(url.searchParams.get('against'));
+  return { ...page, view: { ...view, round, against: Number.isInteger(against) && against > 0 ? against : null } };
+}
+
+/**
  * Plays atm serve for the dashboard: api/projects lists one project by default (its id is the served data's meta.id,
  * else FIXTURE_PROJECT), more with addProject(), and each project's tasks.json, claims.json, tasks-archive.json and
  * worktrees.json (the last three a 404 by default) are served under p/<id>/.
@@ -1216,9 +1229,9 @@ export class TasksServer {
           body: JSON.stringify({ error: refused.error }),
         });
       const round = url.searchParams.get('round');
+      const ofRound = round ? this.reviewPages.get(`${decodeURIComponent(review)}?round=${round}`) : undefined;
       const found = review
-        ? ((round && this.reviewPages.get(`${decodeURIComponent(review)}?round=${round}`)) ??
-          this.reviewPages.get(decodeURIComponent(review)))
+        ? (ofRound ?? echoedView(this.reviewPages.get(decodeURIComponent(review)), url))
         : this.reviewList;
       return found
         ? route.fulfill({

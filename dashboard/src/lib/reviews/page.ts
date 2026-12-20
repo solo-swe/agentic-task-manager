@@ -254,40 +254,6 @@ export interface RoundNote {
   at: string;
 }
 
-/** What a view shows (ATM-1136): rounds `from` to `to` together, each round what it changed since the round before.
- * The view's `against` is the round before `from` (none: from the review's baseline) */
-export interface RoundSpan {
-  from: number;
-  to: number;
-}
-
-/** The span a view shows */
-export const spanOf = (view: { round: number; against: number | null }): RoundSpan => ({
-  from: (view.against ?? 0) + 1,
-  to: view.round,
-});
-
-/** The view that shows a span: its last round, against the round before its first */
-export const viewOf = (span: RoundSpan): { round: number; against: number | null } => ({
-  round: span.to,
-  against: span.from > 1 ? span.from - 1 : null,
-});
-
-/** A span's name in the round menu, of a review whose last round is `latest` */
-export function spanLabel(span: RoundSpan, latest: number): string {
-  if (span.from === span.to) return `Round ${span.to} of ${latest}`;
-  if (span.from === 1 && span.to === latest) return 'The whole review';
-  return `Rounds ${span.from} to ${span.to}`;
-}
-
-/** What the round menu offers, of a review whose last round is `latest`: each round alone, newest first, then each span
- * up to the last round, shortest first, the whole review last */
-export function offeredSpans(latest: number): RoundSpan[] {
-  const alone = Array.from({ length: latest }, (_, i) => ({ from: latest - i, to: latest - i }));
-  const upToLatest = Array.from({ length: Math.max(0, latest - 1) }, (_, i) => ({ from: latest - 1 - i, to: latest }));
-  return [...alone, ...upToLatest];
-}
-
 /** Whose turn it is on a review, in words (ATM-1136): a sign of where it stands, never a gate (docs/review-page-design.md
  * §1). Ended, its end; else the reader when atm says it needs them, its author once changes were asked for, its
  * reviewers while it waits */

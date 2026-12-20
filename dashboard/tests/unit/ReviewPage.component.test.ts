@@ -236,20 +236,33 @@ describe('ReviewPage: the top bar', () => {
     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
   });
 
-  it('the files and the threads close and open again by their toggles, the tree as it was', async () => {
+  // CR-487 c3, c22: each toggle in its own panel's header while it is open, at the diffs' header's edge once closed
+  it('the files and the threads close by the toggles in their headers, and open again from the diffs’ header', async () => {
     const { container } = show();
-    const files = screen.getByRole('button', { name: /Files/ });
-    const threads = screen.getByRole('button', { name: /Threads/ });
-    expect([files, threads].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
-    await fireEvent.click(files);
-    await fireEvent.click(threads);
-    expect([files, threads].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+    const files = () => container.querySelector('#review-files-toggle') as HTMLButtonElement;
+    const threads = () => container.querySelector('#review-threads-toggle') as HTMLButtonElement;
+    expect(files().closest('.review-files-head')).not.toBeNull();
+    expect(threads().closest('.review-threads-head')).not.toBeNull();
+    expect([files(), threads()].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
+    await fireEvent.click(files());
+    await fireEvent.click(threads());
+    expect([files(), threads()].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+    expect(files().closest('.review-tools')).not.toBeNull();
+    expect(threads().closest('.review-tools')).not.toBeNull();
+    expect(container.querySelectorAll('#review-files-toggle, #review-threads-toggle')).toHaveLength(2);
     expect(container.querySelector('.review-pane')).toHaveAttribute('hidden');
     expect(container.querySelector('#review-threads')).toHaveAttribute('hidden');
     expect(container.querySelector('.review-split')).toHaveClass('no-files', 'no-threads');
-    await fireEvent.click(files);
+    await fireEvent.click(files());
     expect(container.querySelector('.review-pane')).not.toHaveAttribute('hidden');
+    expect(files().closest('.review-files-head')).not.toBeNull();
     expect(container.querySelector('.review-files')).not.toBeNull();
+    // The header is one row: the round and the tasks in it before the poke (c24), the counts on the diffs' header
+    const row = container.querySelector('.review-title-row') as HTMLElement;
+    expect(row.querySelector('.review-bar #review-round')).not.toBeNull();
+    expect(row.querySelector('.review-bar .review-title-task')).not.toBeNull();
+    expect(row.querySelector('#review-turn + .review-bar')).not.toBeNull();
+    expect(container.querySelector('.review-tools .review-diffs-head #review-counts')).not.toBeNull();
   });
 });
 
@@ -303,19 +316,19 @@ describe('ReviewPage: Diffs', () => {
   // One page (ATM-1136): the diffs are there as it opens
   const diffs = async (page = data(), more: Record<string, unknown> = {}) => show(page, more);
 
-  // ATM-1136: one menu for what is shown: one round, rounds together up to the last, or the whole review
+  // CR-487 c15: the rounds shown, a range: its end (the round shown) and its start (what it is against)
   const roundMenu = () => document.getElementById('review-round') as HTMLButtonElement;
-  const spans = () =>
-    [...document.querySelectorAll<HTMLElement>('#review-round-menu [data-span]')].map((item) => [
-      item.dataset.span,
-      [...item.querySelectorAll('.review-menu-text > span')].map((s) => s.textContent?.trim()).join(' · '),
+  const startButton = () => document.getElementById('review-against') as HTMLButtonElement;
+  /** A list's items: the round (0: the baseline), its name and note, whether checked, whether disabled */
+  const items = (menu: string) =>
+    [...document.querySelectorAll<HTMLElement>(`#${menu} [data-round]`)].map((item) => [
+      item.dataset.round,
+      [...item.querySelectorAll('.review-menu-text > span:not(.review-range-by)')]
+        .map((s) => s.textContent?.trim())
+        .join(' · '),
       item.getAttribute('aria-checked'),
+      item.hasAttribute('data-disabled'),
     ]);
-  const pick = async (span: string) => {
-    await fireEvent.click(roundMenu());
-    await settled();
-    await fireEvent.click(document.querySelector(`#review-round-menu [data-span="${span}"]`) as HTMLElement);
-  };
 
   // ATM-1133: Annotations, off by default, kept with the layout; a commit round's files read at the round's commit
   it('Annotations: offered with a host, off by default; on, a line under the pointer is asked of at its round’s commit', async () => {
@@ -345,39 +358,56 @@ describe('ReviewPage: Diffs', () => {
     expect(trees.container.querySelector('.diff-code.annotating')).toBeNull();
   });
 
-  it('the round menu: each round alone with its note, rounds up to the last, the whole review; the one shown checked', async () => {
+  // CR-487 c15: the range on one line, each end a button opening the rounds, each with its note, who and when
+  it('the range: the round shown against the baseline; each end lists the rounds, an end that can’t be disabled', async () => {
     const page = data();
     page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 2 ? '## Fixed c1\n\nAnd the lexer.' : null }));
     const { onround } = await diffs(page);
-    expect(roundMenu().textContent?.trim()).toBe('The whole review');
+    expect(roundMenu().textContent?.trim()).toBe('Round 3');
+    expect(startButton().textContent?.trim()).toBe('baseline');
     await fireEvent.click(roundMenu());
     await settled();
-    expect(spans()).toEqual([
-      ['3-3', 'Round 3', 'false'],
-      ['2-2', 'Round 2 · Fixed c1', 'false'],
-      ['1-1', 'Round 1', 'false'],
-      ['2-3', 'Rounds 2 to 3', 'false'],
-      ['1-3', 'The whole review', 'true'],
+    expect(items('review-round-menu')).toEqual([
+      ['3', 'Round 3', 'true', false],
+      ['2', 'Round 2 · Fixed c1', 'false', false],
+      ['1', 'Round 1', 'false', false],
     ]);
-    await fireEvent.click(document.querySelector('#review-round-menu [data-span="2-2"]') as HTMLElement);
-    await pick('2-3');
-    await pick('1-1');
+    expect(document.querySelector('#review-round-menu [data-round="2"] .review-range-by')?.textContent).toContain(
+      'claude:a',
+    );
+    await fireEvent.click(document.querySelector('#review-round-menu [data-round="2"]') as HTMLElement);
+    // The start: the rounds before the end, the baseline last; the end and later disabled
+    await fireEvent.click(startButton());
+    await settled();
+    expect(items('review-against-menu')).toEqual([
+      ['3', 'Round 3', 'false', true],
+      ['2', 'Round 2 · Fixed c1', 'false', false],
+      ['1', 'Round 1', 'false', false],
+      ['0', 'Baseline · Where the review started', 'true', false],
+    ]);
+    await fireEvent.click(document.querySelector('#review-against-menu [data-round="1"]') as HTMLElement);
     expect(onround.mock.calls).toEqual([
-      [2, 1],
+      [2, null],
       [3, 1],
-      [1, null],
     ]);
   });
 
-  it('a view the address asked for that the menu doesn’t offer is named and offered; one round is “Round N of M”', async () => {
-    const { unmount } = await diffs(data({}, { round: 2, against: null }));
-    expect(roundMenu().textContent?.trim()).toBe('Rounds 1 to 2');
+  it('a round against an earlier one: both ends named; a new end at or before the start goes back to the baseline', async () => {
+    const { onround } = await diffs(data({}, { round: 3, against: 2 }));
+    expect(roundMenu().textContent?.trim()).toBe('Round 3');
+    expect(startButton().textContent?.trim()).toBe('Round 2');
     await fireEvent.click(roundMenu());
     await settled();
-    expect(spans().at(-1)).toEqual(['1-2', 'Rounds 1 to 2', 'true']);
-    unmount();
-    await diffs(data({}, { round: 2, against: 1 }));
-    expect(roundMenu().textContent?.trim()).toBe('Round 2 of 3');
+    // Rounds 1 and 2 can't be the end against round 2
+    expect(items('review-round-menu').map(([n, , , disabled]) => [n, disabled])).toEqual([
+      ['3', false],
+      ['2', true],
+      ['1', true],
+    ]);
+    await fireEvent.click(startButton());
+    await settled();
+    await fireEvent.click(document.querySelector('#review-against-menu [data-round="0"]') as HTMLElement);
+    expect(onround).toHaveBeenLastCalledWith(3, null);
   });
 
   // ATM-1115: the round shown's own note, folded, in the threads' About; none for a round without one

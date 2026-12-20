@@ -19,7 +19,6 @@ import {
   lineCounts,
   mergeProjectReviews,
   noteFirstLine,
-  offeredSpans,
   openedTo,
   optimistic,
   otherLines,
@@ -29,15 +28,12 @@ import {
   roundNote,
   scopedFiles,
   shownRows,
-  spanLabel,
-  spanOf,
   treeFolders,
   treeOrder,
   threadsWidth,
   THREADS_WIDTH,
   treeWidth,
   turnOf,
-  viewOf,
   viewedKey,
   waitedFor,
   withChange,
@@ -819,45 +815,6 @@ describe('the threads’ width', () => {
     expect(threadsWidth(900, 1200)).toBe(600);
     expect(threadsWidth(Number.NaN, 1200)).toBe(THREADS_WIDTH.default);
     expect(threadsWidth(400, 300)).toBe(THREADS_WIDTH.least);
-  });
-});
-
-// ATM-1136: the round menu's spans, and the views they are
-describe('the round menu’s spans', () => {
-  it.each([
-    ['the whole review', { round: 3, against: null }, { from: 1, to: 3 }],
-    ['one round', { round: 2, against: 1 }, { from: 2, to: 2 }],
-    ['the first round', { round: 1, against: null }, { from: 1, to: 1 }],
-    ['rounds up to the last', { round: 3, against: 1 }, { from: 2, to: 3 }],
-  ])('%s: a view and its span, each the other’s', (_, view, span) => {
-    expect(spanOf(view)).toEqual(span);
-    expect(viewOf(span)).toEqual(view);
-  });
-
-  it.each([
-    [{ from: 2, to: 2 }, 'Round 2 of 3'],
-    [{ from: 1, to: 1 }, 'Round 1 of 3'],
-    [{ from: 1, to: 3 }, 'The whole review'],
-    [{ from: 2, to: 3 }, 'Rounds 2 to 3'],
-    [{ from: 1, to: 2 }, 'Rounds 1 to 2'],
-  ])('%o is named %s', (span, name) => {
-    expect(spanLabel(span, 3)).toBe(name);
-  });
-
-  it('one round: the whole review is round 1 of 1', () => {
-    expect(spanLabel({ from: 1, to: 1 }, 1)).toBe('Round 1 of 1');
-  });
-
-  it('offers each round alone, newest first, then the spans up to the last, the whole review last', () => {
-    expect(offeredSpans(3)).toEqual([
-      { from: 3, to: 3 },
-      { from: 2, to: 2 },
-      { from: 1, to: 1 },
-      { from: 2, to: 3 },
-      { from: 1, to: 3 },
-    ]);
-    expect(offeredSpans(1)).toEqual([{ from: 1, to: 1 }]);
-    expect(offeredSpans(0)).toEqual([]);
   });
 });
 

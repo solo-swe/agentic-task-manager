@@ -195,11 +195,16 @@ function shown(page: Page): string {
 
 const card = (page: Page, path: string) => page.locator(`.review-file-card[data-file="${path}"]`);
 const diffOf = (page: Page, path: string) => page.locator(`.diff-view[data-path="${path}"]`);
-/** Rounds `span` (`from-to`, or `now`) picked in the round menu (ATM-1136) */
-async function pickRounds(page: Page, span: string) {
+/** Round `round` shown against round `against` (0: the baseline), picked at the range's two ends (CR-487 c15) */
+async function pickRounds(page: Page, round: number, against: number) {
   await page.locator('#review-round').click();
-  await page.locator(`#review-round-menu [data-span="${span}"]`).click();
+  await page.locator(`#review-round-menu [data-round="${round}"]`).click();
   await expect(page.locator('#review-round-menu')).toHaveCount(0);
+  await expect(page.locator('#review-round')).toHaveText(`Round ${round}`);
+  await page.locator('#review-against').click();
+  await page.locator(`#review-against-menu [data-round="${against}"]`).click();
+  await expect(page.locator('#review-against-menu')).toHaveCount(0);
+  await expect(page.locator('#review-against')).toHaveText(against ? `Round ${against}` : 'baseline');
 }
 /** CR-2's page, its first file's lines drawn */
 async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
@@ -882,7 +887,7 @@ test.describe('a review’s page', () => {
       // Round 3 shown alone, so its note is the one in the threads
       await page.goto(reviewPath(tasksServer, '/CR-2?round=3&against=2'));
       await page.locator('#review-round').click();
-      await expect(page.locator('#review-round-menu [data-span] .review-menu-note')).toHaveText([
+      await expect(page.locator('#review-round-menu [data-round] .review-menu-note')).toHaveText([
         'Answered c2: see the plan.',
         'Fixed c1',
         'Trims the names.',
@@ -1712,13 +1717,19 @@ test.describe('a review’s page', () => {
     await openReviews(page, tasksServer, 'CR-2');
     const middle = page.locator('.review-middle');
     const wide = (await middle.boundingBox())!.width;
+    // CR-487 c3: each toggle in its own panel's header while it is open, at the diffs' header's edge once closed
+    await expect(page.locator('.review-files-head #review-files-toggle')).toBeVisible();
+    await expect(page.locator('.review-threads-head #review-threads-toggle')).toBeVisible();
     await page.locator('#review-files-toggle').click();
     await page.locator('#review-threads-toggle').click();
     await expect(page.locator('.review-files')).toBeHidden();
     await expect(page.locator('#review-threads')).toBeHidden();
+    await expect(page.locator('.review-tools #review-files-toggle')).toBeVisible();
+    await expect(page.locator('.review-tools #review-threads-toggle')).toBeVisible();
     await expect.poll(async () => (await middle.boundingBox())!.width).toBeGreaterThan(wide + 300);
     await page.locator('#review-threads-toggle').click();
     await expect(page.locator('#review-threads')).toBeVisible();
+    await expect(page.locator('.review-threads-head #review-threads-toggle')).toBeVisible();
   });
 
   test('Diffs: the files as a tree beside their cards, each diff’s sides read at their revisions', async ({
@@ -1887,32 +1898,39 @@ test.describe('a review’s page', () => {
     // The address's file opens the page at it
     await page.reload();
     await expect(page.locator('.review-file.current .review-file-name')).toHaveAttribute('data-file', 'README.md');
-    await pickRounds(page, '2-3');
+    await pickRounds(page, 3, 1);
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=3&against=1');
     expect(shown(page)).toBe(reviewPath(tasksServer, '/CR-2/diffs?round=3&against=1&file=README.md'));
-    await pickRounds(page, '2-2');
+    await pickRounds(page, 2, 1);
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=2&against=1');
   });
 
-  // ATM-725, ATM-1136: one menu for what is shown: each round alone, the rounds up to the last, the whole review
-  test('the round menu: each round alone, rounds 2 to 3, the whole review; each asked of the server', async ({
+  // ATM-725, CR-487 c15: the rounds shown, a range on one line on the diffs' header, each end its own list
+  test('the range: each end lists the rounds, an end that can’t be disabled; each view asked of the server', async ({
     page,
     tasksServer,
   }) => {
     await openDiffs(page, tasksServer);
-    await expect(page.locator('#review-round')).toHaveText('The whole review');
-    await page.locator('#review-round').click();
-    await expect(page.locator('#review-round-menu [data-span]')).toHaveCount(5);
+    // In the title row, before the poke (CR-487 c24)
+    const bar = page.locator('.review-title-row .review-bar');
+    await expect(bar.locator('#review-round')).toHaveText('Round 3');
+    await expect(bar.locator('#review-against')).toHaveText('baseline');
+    await page.locator('#review-against').click();
     expect(
-      await page.locator('#review-round-menu [data-span]').evaluateAll((items) => items.map((i) => i.dataset.span)),
-    ).toEqual(['3-3', '2-2', '1-1', '2-3', '1-3']);
-    await expect(page.locator('#review-round-menu [data-span="1-3"]')).toHaveAttribute('aria-checked', 'true');
-    await page.locator('#review-round-menu [data-span="3-3"]').click();
+      await page.locator('#review-against-menu [data-round]').evaluateAll((items) => items.map((i) => i.dataset.round)),
+    ).toEqual(['3', '2', '1', '0']);
+    await expect(page.locator('#review-against-menu [data-round="3"]')).toHaveAttribute('data-disabled', '');
+    await expect(page.locator('#review-against-menu [data-round="0"]')).toHaveAttribute('aria-checked', 'true');
+    await page.locator('#review-against-menu [data-round="2"]').click();
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=3&against=2');
-    // The whole review again: the one the page opened on, asked for then
-    await pickRounds(page, '1-3');
-    await expect(page.locator('#review-round')).toHaveText('The whole review');
-    await pickRounds(page, '1-1');
+    await expect(page.locator('#review-against')).toHaveText('Round 2');
+    // Against round 2, rounds 1 and 2 can't be the end
+    await page.locator('#review-round').click();
+    await expect(page.locator('#review-round-menu [data-round="2"]')).toHaveAttribute('data-disabled', '');
+    await page.keyboard.press('Escape');
+    // Back to the baseline: the view the page opened on
+    await pickRounds(page, 3, 0);
+    await pickRounds(page, 1, 0);
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
 
@@ -2732,7 +2750,7 @@ test.describe('the diff viewer on a review’s page', () => {
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
       // Still round 3, as it was: the comment, the place, the page not drawn again
-      await expect(page.locator('#review-round')).toHaveText('Rounds 1 to 3');
+      await expect(page.locator('#review-round')).toHaveText('Round 3');
       await expect(box).toHaveValue('Half a comment');
       await expect(box).toBeFocused();
       expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
@@ -4306,7 +4324,8 @@ test.describe('the diff viewer on a review’s page', () => {
         const s = getComputedStyle(e);
         return { radius: s.borderRadius, padding: s.padding, font: s.fontSize, row: s.display.endsWith('flex') };
       });
-    const titleRow = await look(page.locator('#review-poke'));
+    // A text button of the title row (the poke is its icon alone, CR-487 c24)
+    const titleRow = await look(page.locator('#review-request-changes'));
     expect(titleRow.radius).not.toBe('0px');
     await page.getByRole('button', { name: /^(Submit review|Other decisions)/ }).click();
     const submit = page.locator('.review-submit.floating[aria-label="Submit"]');
