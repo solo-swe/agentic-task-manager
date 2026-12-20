@@ -23256,9 +23256,9 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-20T07:12:47Z",
+      "updated_at": "2026-12-20T07:16:07Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -23285,15 +23285,22 @@
         }
       ],
       "review_requested_at": "2026-12-20T06:52:17Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-20T06:52:17Z",
           "kind": "review",
           "text": "CR-494: Review page: the toast for every update",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T07:16:07Z",
+          "kind": "note",
+          "text": "Approved: in CR-494 (round 3)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-20T07:16:07Z"
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e9b40b8dd5f",
