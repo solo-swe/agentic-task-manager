@@ -15,8 +15,12 @@ it, is still taken and ignored.)
 
 ## Reading
 
-- `atm project status`: the overview (the active sprint, what is in progress, in review or blocked, what's next);
-  `--all` adds the counts by sprint, type and label
+- `atm status`: where the project stands, short: the active sprint (its goal, due date and how far it is), the
+  project's progress, and the tasks in progress (who has each), in review (its review, whom it waits on) and blocked
+  (on whom, its first question). Read it first
+- `atm project status`: the long report: also what waits on dependencies, what's next, the counts and the files'
+  sizes; scoped by `--sprint`, `--backlog`, `--release` or `--component`; `--all` adds the counts by sprint, type and
+  label
 - `atm task details <id>…`: tasks in full, with their notes
 - `atm task deps <id>`: what a task waits for, and what waits for it
 - `atm task list [--status S] [--sprint NAME | --backlog] [--type T] [--priority P] [--label L] [--ready]

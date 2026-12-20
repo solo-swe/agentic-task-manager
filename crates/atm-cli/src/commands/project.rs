@@ -476,7 +476,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
     }
 }
 
+mod glance;
 mod settings;
+pub use glance::glance;
 /// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
 #[derive(Serialize)]
 struct KeyShown<'a, K, F> {

@@ -102,6 +102,9 @@ enum Command {
     /// The project's inbox: what a person notes for later, triaged into tasks (IN-1, IN-2, …)
     #[command(subcommand)]
     Inbox(InboxCommand),
+    /// Where the project stands, at a glance: the active sprint, the progress, and what is in progress, in review and
+    /// blocked (`atm project status` is the long report)
+    Status,
     /// Project-level config
     #[command(subcommand)]
     Project(ProjectCommand),
@@ -454,6 +457,7 @@ fn dispatch(
 ) -> Result<u8, Error> {
     match command {
         Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
+        Command::Status => commands::project::glance(ctx, folder).map(|()| 0),
         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
         Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),

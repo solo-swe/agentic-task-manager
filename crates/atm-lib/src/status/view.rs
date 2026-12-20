@@ -98,6 +98,9 @@ pub struct TaskInReview {
     #[serde(flatten)]
     pub elsewhere: Option<OtherCopy>,
     pub since: Option<Instant>,
+    /// Its latest code review (ATM-1145), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<atm_common::review::ReviewRef>,
 }
 
 /// A task's size, as one line of JSON.

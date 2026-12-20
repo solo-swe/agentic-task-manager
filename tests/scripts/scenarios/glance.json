@@ -1,0 +1,61 @@
+[
+  {
+    "name": "atm status: the active sprint, its progress, and what is in progress, in review and blocked (ATM-1145)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "G",
+            "sprints": [{ "id": "S", "state": "active", "goal": "ship it", "due": "2026-02-01" }]
+          },
+          "tasks": [
+            { "id": "T-1", "name": "Shipped", "type": "feature", "status": "done", "sprint": "S" },
+            {
+              "id": "T-2",
+              "name": "Working",
+              "type": "feature",
+              "status": "in_progress",
+              "sprint": "S",
+              "started_by": "ana"
+            },
+            {
+              "id": "T-3",
+              "name": "Stuck",
+              "type": "feature",
+              "status": "blocked",
+              "sprint": "S",
+              "waiting_on": "user",
+              "questions": ["Which one?"]
+            },
+            { "id": "T-4", "name": "Later", "type": "feature", "status": "todo" }
+          ]
+        }
+      }
+    },
+    "args": ["status"],
+    "expect": {
+      "stdout": "S · due 2026-02-01 · 1 of 3 done\n  ship it\n  to do 0 · in progress 1 · in review 0 · blocked 1\nProject: 1 of 4 done\n\nIn progress\n  T-2  Working  ana\n\nIn review\n  none\n\nBlocked\n  T-3  Stuck  on user: Which one?\n"
+    }
+  },
+  {
+    "name": "atm status --json: no sprint, nothing going on",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "project": "G" },
+          "tasks": [{ "id": "T-1", "name": "One", "type": "feature", "status": "todo" }]
+        }
+      }
+    },
+    "args": ["status", "--json"],
+    "expect": {
+      "json": {
+        "sprint": null,
+        "project": { "done": 0, "tasks": 1, "skipped": 0 },
+        "in_progress": [],
+        "in_review": [],
+        "blocked": []
+      }
+    }
+  }
+]

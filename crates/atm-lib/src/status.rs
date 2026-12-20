@@ -14,7 +14,9 @@ use crate::project::Project;
 use crate::query::{Filters, Scope};
 use crate::summary::NamedTask;
 
+mod glance;
 mod view;
+pub use glance::{BlockWait, Glance, Progress, ReviewWait, SprintGlance, glance};
 pub use view::{
     BlockedTask, DependentTask, OtherCopy, ProjectStatus, SprintStatus, Suggestion, Tally,
     TaskInReview, TaskSize, WorkInProgress,
@@ -168,6 +170,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             name: name_of(t),
             elsewhere: None,
             since: t.review_requested_at(),
+            review: t
+                .code_reviews()
+                .filter_map(|link| link.reference().cloned())
+                .last(),
         })
         .collect();
 
@@ -203,6 +209,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
                 name,
                 elsewhere,
                 since: r.at(),
+                review: None,
             });
         } else {
             blocked.push(BlockedTask {
