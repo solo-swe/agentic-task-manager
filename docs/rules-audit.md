@@ -42,7 +42,7 @@ until that is built, they are the edge cases this task was opened for.
 
 | # | Rule | For | Reason | Class | Recommendation |
 |---|---|---|---|---|---|
-| C1 | Every status command on a task another agent claims is refused until its lease runs out (two hours, or as long as an `atm claim hold` shell lives) | **everyone, people too** | two agents never work one task | **(b)** | ADR-017 §4: taking it over is one step, recorded. A person has no way today to move a task a crashed session claimed: no `atm claim` command releases another's claim. Not built yet: `check_holder` (`leases.rs`) refuses anyone but the claim's agent, a person too, as the test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` checks. What is built: a claim another working copy's start overtook (ATM-900), which a person may finish, and an approved task done from where it is (ATM-1112, the CMD-639 case). |
+| C1 | Every status command on a task another agent claims is refused until its lease runs out (two hours, or as long as an `atm claim hold` shell lives) | **everyone, people too** | two agents never work one task | **(b)** | ADR-017 §4: taking it over is one step, recorded. A person has no way today to move a task a crashed session claimed: no `atm claim` command releases another's claim. Not built yet: `check_holder` (`leases.rs`) refuses anyone but the claim's agent, a person too, as the test `a_task_another_agent_holds_is_refused_to_every_command_that_changes_it` checks. What is built: a claim another working copy's start overtook (ATM-900), which a person may finish, and an approved task done from where it is (ATM-1112, the CMD-639 case). What is decided: the claim as information, never a lock, in the analysis (`code-reviews-analysis.md` §3.5) and ADR-017 §4. What is planned: ATM-1079 splits claims into the worker and heartbeat with no behavior change, leaving the lock's semantics to "ATM-974's own build tasks"; those (ATM-1155 to ATM-1159) built the review's worker, not this. **No task changes the refusal.** |
 | C2 | Your own lease run out: refused with exit code 4, start it again and repeat | agent | the task went back to to do | **(b)** | ADR-017 §4: an idle worker is shown as idle, nothing refuses. |
 | C3 | Opening a review of a task another agent claims | agent | it opens its own review | (b) | ADR-017 §4. |
 | C4 | `atm vcs commit --dir` over a file another agent's claimed task lists | agent | another agent's unfinished work | (a) | Keep, read from the worker once ADR-017 is built. |
@@ -53,7 +53,7 @@ until that is built, they are the edge cases this task was opened for.
 
 | # | Rule | For | Reason | Class | Recommendation |
 |---|---|---|---|---|---|
-| R1 | A review is decided by its reviewers; with none named, by anyone but its author and its worker | everyone | no one decides work they answer for (I23, ATM-1155) | (a) | Keep. A person may override it, saying why, recorded in the review (ATM-1116, **settled**). |
+| R1 | A review is decided by its reviewers; with none named, by anyone but its author and its worker | everyone | no one decides work they answer for (I23, ATM-1155) | (a) | Keep. A person may override it, saying why, recorded in the review (`atm review submit --override`, built; ATM-1116 designs overrides for every rule). |
 | R2 | Approving needs every top-level comment resolved, a reviewer's drafts counted | everyone | nothing asked for is left open | (a) | Keep: put back by ATM-1135 (**settled**). An override never lifts it. |
 | R3 | Changes are requested only on a review waiting (not one sent back already) | everyone | further words are a comment | (a) | Keep: a comment does the same. |
 | R4 | A round is its worker's, else its author's; never a reviewer's | everyone | the round answers the comments | (a) | **Settled** (ATM-1155, ATM-1156): whoever takes the task takes its reviews, and `atm review adopt` takes one without its task. This was "only a review's first author can add a round". |
@@ -121,8 +121,10 @@ an agent ran it (as `--override` does). Rules that need a person are kept that w
 
 1. **T1:** answered (CR-512 c1): refused for everyone; a dependency that is wrong is removed instead.
 2. **R20:** answered (CR-512 c3): no, a reviewer agent doesn't poke; only a person does.
-3. **C1, C5, C6:** wait for ADR-017's build, or build the small interim now: a person's status command on a task
-   another agent claims goes through, dropping that claim with a note naming them?
+3. **C1, C2, C3, C5, C6:** the claim as information is decided (ADR-017 §4) but no task builds it: ATM-1079 only
+   splits the record. Add one now, on today's claims (any store): taking a task someone else works on takes it over in
+   one step, recorded, the old agent told at its next command; a lease run out never refuses; a sprint closes or moves
+   with work in progress?
 
 ## 8. Build tasks, in order
 
@@ -131,6 +133,6 @@ Proposed, not created; each once Hakan confirms it.
 1. **A person's `done` of a task in review approves its review and finishes the task, in one step** (T4).
 2. **A task someone works on can move sprints** (C6), and **a person closes a sprint with tasks in progress**, carried
    with their workers (C5).
-3. **A person's command on a task another agent claims takes it over** (C1; the interim before ADR-017, if question 3
-   says build it now).
+3. **The claim informs, never refuses** (C1, C2, C3; ADR-017 §4 on today's claims, if question 3 says so): taking a
+   task someone works on takes it over, recorded; before ATM-1079, or with it.
 4. ATM-977 takes §6.
