@@ -1344,6 +1344,21 @@ test.describe('the dashboard in the atm app', () => {
       await expect(pinned).toHaveCount(0);
       await expect(names('open')).toHaveText(['Minimal Project - Tasks', 'Standard Project - Tasks']);
 
+      // The pin on a row, shown on hover (ATM-1152): pins it, then unpins it; the tab shown stays
+      const pinOf = (section: 'pinned' | 'open', at: number) =>
+        page.locator(`#app-sidebar-${section} .app-sidebar-tab`).nth(at).locator('.app-sidebar-tab-pin');
+      await expect(pinOf('open', 0)).toBeHidden();
+      await open.nth(0).hover();
+      await expect(pinOf('open', 0)).toBeVisible();
+      await pinOf('open', 0).click();
+      await expect(names('pinned')).toHaveText(['Minimal Project - Tasks']);
+      await expect(page.locator('#dashboard-title')).toHaveText('Standard Project - Tasks');
+      await pinned.first().hover();
+      await expect(pinOf('pinned', 0)).toHaveAttribute('aria-label', 'Unpin Minimal Project - Tasks');
+      await pinOf('pinned', 0).click();
+      await expect(pinned).toHaveCount(0);
+      await expect(names('open')).toHaveText(['Minimal Project - Tasks', 'Standard Project - Tasks']);
+
       // × on a row closes its tab; the one shown stays
       await open.nth(0).hover();
       await page.locator('#app-sidebar-open .app-sidebar-tab').nth(0).locator('.app-sidebar-tab-close').click();

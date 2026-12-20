@@ -510,6 +510,17 @@
             >{card.title}{#if card.status}<span class="visually-hidden">, {card.status.label}</span>{/if}</span
           >
         {/if}
+        <!-- Pin or unpin it (ATM-1152), as its menu's Pin and Unpin do. Shown on hover, as the snowflake -->
+        <button
+          class="app-sidebar-tab-pin"
+          aria-label={tab.pinned ? `Unpin ${shown.title}` : `Pin ${shown.title}`}
+          title={tab.pinned ? 'Unpin' : 'Pin'}
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            tabs.place(tab.id, !tab.pinned);
+          }}><Icon name={tab.pinned ? 'pin-off' : 'pin'} size={13} /></button
+        >
         <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
         <button
           class="app-sidebar-tab-freeze"
@@ -836,7 +847,7 @@
     grid-column: 1;
     grid-row: 1;
   }
-  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-close) {
+  .app-sidebar.collapsed :is(.app-sidebar-name, .app-sidebar-tab-freeze, .app-sidebar-tab-pin, .app-sidebar-tab-close) {
     grid-column: 2;
     grid-row: 1;
     overflow: hidden;
@@ -1032,8 +1043,8 @@
   .app-sidebar-tab {
     cursor: default;
     user-select: none;
-    /* The icon, the name, the badge, the snowflake (ATM-890), × */
-    grid-template-columns: auto 1fr auto auto auto;
+    /* The icon, the name, the badge, the pin (ATM-1152), the snowflake (ATM-890), × */
+    grid-template-columns: auto 1fr auto auto auto auto;
   }
   /* The tab's button covers the row; what is drawn over it lets clicks through to it, but ×, which is its own */
   .app-sidebar-tab-select {
@@ -1048,11 +1059,13 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .app-sidebar-tab > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze) {
+  .app-sidebar-tab
+    > :not(.app-sidebar-tab-select, .app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin) {
     pointer-events: none;
   }
   .app-sidebar-tab-close,
-  .app-sidebar-tab-freeze {
+  .app-sidebar-tab-freeze,
+  .app-sidebar-tab-pin {
     position: relative;
   }
   .app-sidebar-tab:hover {
@@ -1150,22 +1163,26 @@
   }
   /* × on hover (and on the row shown, which is where the keyboard is) */
   .app-sidebar-tab-close,
-  .app-sidebar-tab-freeze {
+  .app-sidebar-tab-freeze,
+  .app-sidebar-tab-pin {
     align-items: center;
     background: none;
     border: none;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     display: inline-flex;
-    grid-column: 5;
+    grid-column: 6;
     padding: var(--space-1);
     visibility: hidden;
   }
-  .app-sidebar-tab-freeze {
+  .app-sidebar-tab-pin {
     grid-column: 4;
   }
-  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
-  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze),
+  .app-sidebar-tab-freeze {
+    grid-column: 5;
+  }
+  .app-sidebar-tab:hover :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin),
+  .app-sidebar-tab:focus-within :is(.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin),
   .app-sidebar-tab-freeze.on {
     visibility: visible;
   }
@@ -1173,7 +1190,8 @@
     color: var(--accent);
   }
   .app-sidebar-tab-close:hover,
-  .app-sidebar-tab-freeze:hover {
+  .app-sidebar-tab-freeze:hover,
+  .app-sidebar-tab-pin:hover {
     background: var(--surface2);
     color: var(--text);
   }

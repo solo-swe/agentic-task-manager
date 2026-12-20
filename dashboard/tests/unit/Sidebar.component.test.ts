@@ -132,6 +132,22 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/reviews');
   });
 
+  it('a tab’s pin button pins it, and on a pinned tab unpins it, as its menu does; the tab shown stays (ATM-1152)', async () => {
+    const { container } = render(Sidebar);
+    const pin = (address: string) => row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-pin')!;
+    expect(pin('/projects/a/inbox')).toHaveAttribute('aria-label', 'Pin ALP - Inbox');
+    expect(pin('/projects/a/inbox')).toHaveAttribute('title', 'Pin');
+    await fireEvent.click(pin('/projects/a/inbox'));
+    expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
+    expect(pin('/projects/a/inbox')).toHaveAttribute('aria-label', 'Unpin ALP - Inbox');
+    expect(pin('/projects/a/inbox')).toHaveAttribute('title', 'Unpin');
+    // The click is the button's, not the tab's: the tab shown stays
+    expect(appTabs.current?.address).toBe('/projects/a/kanban');
+    await fireEvent.click(pin('/projects/a/inbox'));
+    expect(rows(container, 'pinned')).toEqual([]);
+    expect(rows(container, 'open')).toContain('ALP - Inbox');
+  });
+
   it('pinned tabs are a section of their own, first; dragged rows move within a section and between them', async () => {
     appTabs.place(appTabs.tabs[3].id, true);
     const { container } = render(Sidebar);
@@ -438,7 +454,9 @@ describe('the Projects section (ATM-904)', () => {
     expect(rowOf(container, 'a').querySelector('.project-logo')).not.toBeNull();
     expect(rowOf(container, '*').querySelector('.project-logo')).toBeNull();
     // Always there: no ×, no snowflake; not among Pinned or Open
-    expect(rowOf(container, 'a').querySelector('.app-sidebar-tab-close, .app-sidebar-tab-freeze')).toBeNull();
+    expect(
+      rowOf(container, 'a').querySelector('.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin'),
+    ).toBeNull();
     expect(rows(container, 'open')).toEqual(['ALP - Inbox']);
   });
 
