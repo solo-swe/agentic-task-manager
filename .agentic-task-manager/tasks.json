@@ -24984,7 +24984,7 @@
       "description": "Build step 5 of [the review ownership design](docs/review-ownership-design.md#25-a-decision-reaching-the-first-machine) (§2.5, Q3), for the `json-git` store in a shared project (`meta.workflow.shared`).\n\n## Change\n- A decision made on the dashboard says it goes out with the next pull and push, and the loop commits and pushes the review folder with `tasks.json` (ADR-014 step 4).\n- A running watch fetches the shared branch every five minutes (no merge, no change to the working files), reads the review folders it changed, and ends with a decision or comment found there, marked `\"upstream\": true`. Fetching is in the background: no command waits on it, and a failed fetch is only retried later.\n\n## Tests\nUnit tests for reading upstream review changes from a fake version control; the CLI suite: two clones on a shared branch, a decision on one reaching the other's watch.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a2929b-1925-767a-af63-1b3fd58460af"
       ],
@@ -24995,7 +24995,7 @@
         "tests/scripts/"
       ],
       "created_at": "2026-12-20T08:39:27Z",
-      "updated_at": "2026-12-20T09:34:16Z",
+      "updated_at": "2026-12-20T09:54:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25014,7 +25014,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "c571250c376a8ca492732a0a4f954317446297a1",
+      "code_reviews": [
+        {
+          "id": "01a292df-def6-7222-9d36-134dfe223fc1",
+          "ref": "CR-509"
+        }
+      ],
+      "review_requested_at": "2026-12-20T09:54:34Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T09:54:34Z",
+          "kind": "review",
+          "text": "CR-509: Review decisions across clones on the shared branch",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
