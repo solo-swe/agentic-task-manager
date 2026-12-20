@@ -148,6 +148,8 @@ pub struct ProjectSetup {
     pub gitattributes_added: bool,
     /// Where the task folder's README stood before it was written (ATM-972); none without task data.
     pub readme: Option<atm_db::readme::ReadmeState>,
+    /// The rewrite hook as it found it (installed unless current; ADR-018 §4.6); none outside git.
+    pub rewrite_hook: Option<crate::maintenance::RewriteHook>,
 }
 
 /// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
@@ -279,6 +281,7 @@ pub fn set_up_project(
         driver_registered: setup.driver_registered,
         gitattributes_added: setup.gitattributes_added,
         readme: setup.readme,
+        rewrite_hook: setup.rewrite_hook,
     })
 }
 

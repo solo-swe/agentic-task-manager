@@ -9,8 +9,9 @@ use atm_vcs::VersionControl;
 
 use super::Review;
 
-/// The rewrite between `review`'s last round and a new round ending at `new_head`, when there is one: none when either
-/// round ends at no commit, the review has no baseline, the last round's commit is an ancestor of the new one (no
+/// The rewrite between `review`'s last round and a new round ending at `new_head` in the project's repository (`vcs`),
+/// when there is one: none when either round ends at no commit, the last round's commits are a submodule's (its own
+/// history, not the project's), the review has no baseline, the last round's commit is an ancestor of the new one (no
 /// rewrite: the branch went on), or it is the same commit.
 ///
 /// # Errors
@@ -23,6 +24,7 @@ pub fn rewrite_before_round(
 ) -> Result<Option<Rewrite>> {
     let last = review.rounds.iter().max_by_key(|r| r.number);
     let Some(old_head) = last
+        .filter(|r| r.submodule.is_none())
         .and_then(|r| r.kind.end_commit())
         .and_then(|c| ObjectId::parse(c).ok())
     else {

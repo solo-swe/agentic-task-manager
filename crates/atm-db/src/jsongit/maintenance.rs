@@ -8,6 +8,7 @@ use std::sync::Arc;
 use atm_common::{Clock, PathText, Processes, Result};
 use serde::Serialize;
 
+use super::hooks::RewriteHook;
 use super::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
 use super::setup::MergeDriverSetup;
 use crate::WorkspaceStore;
@@ -32,7 +33,7 @@ impl std::fmt::Debug for StoreMaintenance {
 }
 
 /// What `atm db init` set up in the store's working copy (or, planned, would set up). `--json` prints it as it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StoreSetup {
     /// Whether the project is in a git repository.
     pub git: bool,
@@ -42,15 +43,23 @@ pub struct StoreSetup {
     pub gitattributes_added: bool,
     /// Where the task folder's README stood before (written unless current, ATM-972); none without task data.
     pub readme: Option<ReadmeState>,
+    /// The rewrite hook (ADR-018 §4.6) as init found it (installed unless current, or another hook already kept);
+    /// none outside git.
+    pub rewrite_hook: Option<RewriteHook>,
 }
 
 impl StoreSetup {
-    fn of(setup: MergeDriverSetup, readme: Option<ReadmeState>) -> Self {
+    fn of(
+        setup: MergeDriverSetup,
+        readme: Option<ReadmeState>,
+        rewrite_hook: Option<RewriteHook>,
+    ) -> Self {
         Self {
             git: setup.git,
             driver_registered: setup.register,
             gitattributes_added: setup.add_gitattributes,
             readme,
+            rewrite_hook,
         }
     }
 }
@@ -192,7 +201,24 @@ impl StoreMaintenance {
         } else {
             None
         };
-        Ok(StoreSetup::of(driver, readme))
+        let hook = super::hooks::install_rewrite_hook(&paths)?;
+        Ok(StoreSetup::of(driver, readme, hook))
+    }
+
+    /// `atm vcs hooks install rewrite`: the rewrite hook alone, installed again. What it found; none outside git.
+    ///
+    /// # Errors
+    /// The task folder's checks, a hook that can't be written.
+    pub fn install_rewrite_hook(&self) -> Result<Option<RewriteHook>> {
+        super::hooks::install_rewrite_hook(&self.paths()?)
+    }
+
+    /// The rewrite hook as it is now (`atm doctor`); none outside git.
+    ///
+    /// # Errors
+    /// The task folder's checks.
+    pub fn rewrite_hook(&self) -> Result<Option<RewriteHook>> {
+        Ok(super::hooks::rewrite_hook(&self.paths()?))
     }
 
     /// What [`StoreMaintenance::set_up`] would do now, changing nothing (`atm db init --dry-run`).
@@ -208,6 +234,7 @@ impl StoreMaintenance {
         Ok(StoreSetup::of(
             super::setup::merge_driver_setup(&paths),
             readme,
+            super::hooks::rewrite_hook(&paths),
         ))
     }
 

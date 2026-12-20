@@ -141,6 +141,10 @@ fn no_rewrite_where_history_went_on_or_nothing_says_where_it_starts() {
         "n1"
     ));
     assert!(none(review(Some("base"), Vec::new()), "n1"));
+    // The last round's commits are a submodule's: its own history, never asked of the project's repository
+    let mut in_submodule = commit_round(1, "o1");
+    in_submodule.submodule = Some("lib".into());
+    assert!(none(review(Some("base"), vec![in_submodule]), "n1"));
     // The last round is the newest by number, whatever the order kept
     assert!(none(
         review(

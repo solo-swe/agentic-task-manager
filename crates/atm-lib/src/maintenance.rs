@@ -6,8 +6,8 @@ use std::path::Path;
 
 pub use atm_db::readme::ReadmeState;
 pub use atm_db::{
-    KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
-    TaskPaths,
+    HookState, KeysMigration, LegacyTaskFile, Migration, RenumberedTask, RewriteHook,
+    StoreMaintenance, StoreSetup, TaskPaths,
 };
 use atm_fs::git::Git;
 

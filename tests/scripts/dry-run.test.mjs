@@ -91,7 +91,8 @@ const CASES = [
     '[dry-run] would give this project a meta.id in tasks.json\n' +
       '[dry-run] would write .agentic-task-manager/README.md\n' +
       '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
-      '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n',
+      '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n' +
+      '[dry-run] would install the rewrite hook (git post-rewrite)\n',
   ],
   // workspace
   [['workspace', 'create', 'work'], '[dry-run] would make the workspace work\n'],
@@ -202,6 +203,7 @@ describe('atm db init --dry-run on a fresh clone', () => {
       dry.stdout,
       '[dry-run] would write .agentic-task-manager/README.md\n' +
         '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+        '[dry-run] would install the rewrite hook (git post-rewrite)\n' +
         "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes\n",
     );
     assert.deepEqual(snapshot(root), before);
@@ -218,7 +220,7 @@ describe('atm db init --dry-run on a fresh clone', () => {
       again.stdout,
       '[dry-run] nothing to do\n' +
         "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, the merge " +
-        'driver in git config, .gitattributes\n',
+        'driver in git config, .gitattributes, the rewrite hook\n',
     );
   });
 });

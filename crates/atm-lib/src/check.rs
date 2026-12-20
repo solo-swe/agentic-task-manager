@@ -238,6 +238,12 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));
+    // The rewrite hook review comments follow amends and rebases by (ADR-018 §4.6), in git
+    if let Some(maintenance) = project.store_maintenance()
+        && let Ok(Some(hook)) = maintenance.rewrite_hook()
+    {
+        warnings.extend(atm_db::rewrite_hook_warning(&hook));
+    }
     match project.store().inbox(false) {
         Ok(inbox) => {
             required::check_inbox(&inbox, &mut found);

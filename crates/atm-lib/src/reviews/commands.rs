@@ -122,13 +122,14 @@ fn round_added(
     };
     round.note = note;
     // History rewritten since the round before (a rebase, an amend): recorded first, its chains moved to the new
-    // commits (ADR-018 §4.6, C10, ATM-1131)
-    if let (Some(vcs), Some(head)) = (
+    // commits (ADR-018 §4.6, C10, ATM-1131). The project's history only: a submodule's round is in its own repository
+    if let (Some(vcs), Some(head), None) = (
         project.vcs(),
         round
             .kind
             .end_commit()
             .and_then(|c| ObjectId::parse(c).ok()),
+        &round.submodule,
     ) {
         let owners = crate::review_pages::commit_owners(project);
         if let Some(rewrite) = super::rewrite_before_round(&before, &head, &*vcs, &owners)? {

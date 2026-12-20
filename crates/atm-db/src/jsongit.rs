@@ -3,6 +3,7 @@
 
 pub mod claims;
 pub mod files;
+pub mod hooks;
 pub mod inbox_merge;
 // atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;

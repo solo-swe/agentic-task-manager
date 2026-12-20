@@ -6,7 +6,7 @@ use std::path::Path;
 use atm_common::{Error, Result, SprintId, TaskId};
 use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
-use atm_lib::maintenance::ReadmeState;
+use atm_lib::maintenance::{HookState, ReadmeState};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
 use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
 use clap::Subcommand;
@@ -239,6 +239,7 @@ struct InitAnswer<'a, K, P, R> {
     driver_registered: bool,
     gitattributes_added: bool,
     readme: Option<ReadmeState>,
+    rewrite_hook: &'a Option<atm_lib::maintenance::RewriteHook>,
 }
 
 /// `atm db init --dry-run --json`: what the real run would do, decided as it decides (ATM-971), and the `meta.id`
@@ -364,6 +365,7 @@ fn init(
             driver_registered: setup.driver_registered,
             gitattributes_added: setup.gitattributes_added,
             readme: setup.readme,
+            rewrite_hook: &setup.rewrite_hook,
         });
         return Ok(());
     }
@@ -428,6 +430,12 @@ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
             "; .gitattributes already set."
         }
     ));
+    lines.extend(
+        setup
+            .rewrite_hook
+            .as_ref()
+            .and_then(super::vcs::rewrite_hook_line),
+    );
     lines
 }
 
@@ -472,6 +480,16 @@ fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
             steps.push("add .agentic-task-manager/.gitattributes (staged)".to_owned());
         } else {
             in_place.push(".gitattributes".to_owned());
+        }
+        match store.rewrite_hook.as_ref().map(|h| h.state) {
+            Some(HookState::Missing) => steps.push("install the rewrite hook (git post-rewrite)".to_owned()),
+            Some(HookState::Other) => steps.push(
+                "install the rewrite hook (git post-rewrite), keeping the hook there as post-rewrite.before-atm"
+                    .to_owned(),
+            ),
+            Some(HookState::Outdated) => steps.push("bring the rewrite hook up to date".to_owned()),
+            Some(HookState::Current) => in_place.push("the rewrite hook".to_owned()),
+            Some(HookState::OtherWithPrevious) | None => {}
         }
     }
     let mut lines: Vec<String> = steps
