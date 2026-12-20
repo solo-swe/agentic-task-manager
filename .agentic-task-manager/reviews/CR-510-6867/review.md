@@ -2,12 +2,12 @@
 id = "01a292e1-fc58-753f-b0a6-de88753e6867"
 number = 510
 title = "Docs and skills: reviews follow the task worker"
-status = "open"
+status = "approved"
 tasks = ["ATM-1158"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T09:56:53Z
-updated = 2026-12-20T09:56:53Z
+updated = 2026-12-20T09:59:35Z
 +++
 
 Step 4 of the review ownership design (§4): what the docs and skills tell agents now that reviews follow the task's worker.
