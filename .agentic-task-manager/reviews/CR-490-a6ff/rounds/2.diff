@@ -1,0 +1,112 @@
+diff --git a/crates/atm-lib/src/reviews/annotations.rs b/crates/atm-lib/src/reviews/annotations.rs
+index f3f109c5..01bc2c52 100644
+--- a/crates/atm-lib/src/reviews/annotations.rs
++++ b/crates/atm-lib/src/reviews/annotations.rs
+@@ -193,7 +193,7 @@ impl CodeIndexes {
+         let chains = kept.iter().flat_map(anchored_chains);
+         Ok(Self {
+             owners: crate::review_pages::commit_owners(project),
+-            reviews: ReviewIndex::build(&rounds, vcs, &store.rewrites()?)?,
++            reviews: ReviewIndex::build(&rounds, vcs, &store.rewrites()?),
+             chains: ChainIndex::build(chains),
+             kept,
+         })
+diff --git a/crates/atm-review/src/code_review/annotation.rs b/crates/atm-review/src/code_review/annotation.rs
+index 5c53c583..66e79dc9 100644
+--- a/crates/atm-review/src/code_review/annotation.rs
++++ b/crates/atm-review/src/code_review/annotation.rs
+@@ -48,23 +48,23 @@ pub struct ReviewIndex {
+ 
+ impl ReviewIndex {
+     /// The index of `rounds`, each commit under its own ID and what each of `rewrites`, in the order they were
+-    /// recorded, made of it.
+-    ///
+-    /// # Errors
+-    /// Version control's, when it can't list a round's commits.
+-    pub fn build(
+-        rounds: &[RoundSpan],
+-        vcs: &dyn VersionControl,
+-        rewrites: &[Rewrite],
+-    ) -> Result<Self> {
++    /// recorded, made of it. A round whose range version control can't list (its commits gone from the repository: a
++    /// history rewritten with no record of it, or a clone that never had them, CR-490 c1) holds none of the commits
++    /// the lines can have, and is left out: one old review never hides every other's.
++    #[must_use]
++    pub fn build(rounds: &[RoundSpan], vcs: &dyn VersionControl, rewrites: &[Rewrite]) -> Self {
+         let mut rounds_of = HashMap::<CommitId, Vec<RoundRef>>::new();
+         for span in rounds {
+             let commits = match &span.commits {
+-                RoundCommits::Range { start, end } => vcs
+-                    .commits_between(&start.rev(), &end.rev())?
+-                    .into_iter()
+-                    .map(|(commit, _)| CommitId::new(commit))
+-                    .collect(),
++                RoundCommits::Range { start, end } => {
++                    let Ok(listed) = vcs.commits_between(&start.rev(), &end.rev()) else {
++                        continue;
++                    };
++                    listed
++                        .into_iter()
++                        .map(|(commit, _)| CommitId::new(commit))
++                        .collect()
++                }
+                 RoundCommits::Listed(commits) => commits.clone(),
+             };
+             for commit in commits {
+@@ -76,7 +76,7 @@ impl ReviewIndex {
+                 }
+             }
+         }
+-        Ok(Self { rounds_of })
++        Self { rounds_of }
+     }
+ 
+     /// The rounds that hold `commit`, in the order they were given.
+diff --git a/crates/atm-review/src/code_review/annotation/tests.rs b/crates/atm-review/src/code_review/annotation/tests.rs
+index 1353cfc8..1babc43c 100644
+--- a/crates/atm-review/src/code_review/annotation/tests.rs
++++ b/crates/atm-review/src/code_review/annotation/tests.rs
+@@ -237,7 +237,7 @@ struct Project {
+ impl Project {
+     fn new() -> Self {
+         let vcs = history().handle();
+-        let reviews = ReviewIndex::build(&rounds(), &*vcs, &[rebase()]).unwrap();
++        let reviews = ReviewIndex::build(&rounds(), &*vcs, &[rebase()]);
+         Self {
+             vcs,
+             owners: CommitOwners::default(),
+@@ -294,18 +294,29 @@ fn the_review_index_lists_each_commits_rounds_a_rebased_commits_under_its_new_id
+         ..rebase()
+     };
+     let vcs = history().handle();
+-    let chained = ReviewIndex::build(&rounds()[4..5], &*vcs, &[rebase(), again, dropped]).unwrap();
++    let chained = ReviewIndex::build(&rounds()[4..5], &*vcs, &[rebase(), again, dropped]);
+     assert_eq!(rounds_row(chained.rounds_of(&commit("mv"))), "CR-4.1");
+ }
+ 
+ #[test]
+-fn a_review_index_whose_rounds_version_control_cant_list_is_refused() {
++fn a_round_version_control_cant_list_is_left_out_and_the_others_indexed() {
++    // CR-490 c1: a round of commits gone from the repository hid every other round's
++    let gone = RoundSpan {
++        round: round("CR-9", 1),
++        commits: RoundCommits::Range {
++            start: commit("gone"),
++            end: commit("t2"),
++        },
++    };
++    let vcs = history().handle();
++    let index = ReviewIndex::build(&[gone, rounds()[0].clone()], &*vcs, &[]);
++    assert_eq!(rounds_row(index.rounds_of(&commit("t1"))), "CR-1.1");
++    assert_eq!(rounds_row(index.rounds_of(&commit("t2"))), "");
++    // Nothing listable at all: an empty index
+     let mut repo = history();
+     repo.unlisted_history = true;
+-    let refused = ReviewIndex::build(&rounds(), &*repo.handle(), &[]).unwrap_err();
+-    assert!(refused.to_string().contains("git log failed"), "{refused}");
+     assert_eq!(
+-        ReviewIndex::build(&[], &*repo.handle(), &[]).unwrap(),
++        ReviewIndex::build(&rounds()[..5], &*repo.handle(), &[]),
+         ReviewIndex::default()
+     );
+ }

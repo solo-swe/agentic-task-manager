@@ -7,7 +7,7 @@ tasks = ["ATM-1133"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T03:46:54Z
-updated = 2026-12-20T03:46:54Z
+updated = 2026-12-20T04:19:57Z
 +++
 
 What is behind a line (ADR-018 §4.8): the tasks that wrote it, the review rounds it went through, the comments on it.

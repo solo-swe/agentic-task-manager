@@ -1,0 +1,31 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "b8c1529071aee5c716d694c3442141262b2ae135",
+    "head": "1feab520085ccdf2371ac4773d5926c8c7f050cd",
+    "commits": [
+      "5b5059bfd6d91133903f11e79d6b1e78370179f9",
+      "1feab520085ccdf2371ac4773d5926c8c7f050cd"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-lib/src/reviews/annotations.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/code_review/annotation.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/code_review/annotation/tests.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-20T04:19:57Z"
+}

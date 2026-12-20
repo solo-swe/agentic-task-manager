@@ -17,7 +17,7 @@
     Fixed: the Comments list now shows only comments on files. Comments on the review as a whole stay in the Conversation under About, once. The list's All / Open / Resolved counts count what it lists. The header's "x open · y resolved" still counts everything.
 
 ## (the review) · round 1 · t3
-- [ ] **Hakan Serce** · 2026-12-20T01:18:01Z · c3
+- [x] **Hakan Serce** · 2026-12-20T01:18:01Z · c3
   Also it seems like we can get rid of one line of space above the main content by doing the following:
   1. Files (toggle button) can turn into a slide/toggle icon right behind on the Files section toolbar.
   2. Similarly Threads can just move under and become the slider toggle button in the header of Right Side panel (Conversation/About/Comments).
