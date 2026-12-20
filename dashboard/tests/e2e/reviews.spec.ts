@@ -206,13 +206,15 @@ async function pickRounds(page: Page, round: number, against: number) {
   await expect(page.locator('#review-against-menu')).toHaveCount(0);
   await expect(page.locator('#review-against')).toHaveText(against ? `Round ${against}` : 'baseline');
 }
-/** Others' updates held behind the toast (ATM-1140): Show puts them on the page. Pressed from the keyboard, so the
+/** Others' updates held (ATM-1140): the icon beside the poke puts them on the page. Pressed from the keyboard, so the
  * mouse stays where the reader left it (over a line, its hover button stays) */
 async function showUpdates(page: Page) {
-  const show = page.getByRole('status').getByRole('button', { name: 'Show' });
+  const show = page.locator('#review-updates');
   await show.press('Enter');
   await expect(show).toHaveCount(0);
 }
+/** What the held updates' icon says came (its toast goes after a few seconds; the icon stays) */
+const heldSay = (page: Page) => page.locator('#review-updates');
 /** The toolbar's Layout combo (ATM-1138): open, `pick` done in it, closed again */
 async function inLayoutMenu(page: Page, pick: (menu: Locator) => Promise<void>) {
   await page.locator('#review-layout').click();
@@ -2739,7 +2741,7 @@ test.describe('the diff viewer on a review’s page', () => {
       );
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       // Held behind the toast (ATM-1140) until the reader's Show, which keeps the place and both boxes
-      await expect(page.getByRole('status')).toContainText('1 new reply');
+      await expect(heldSay(page)).toHaveAccessibleName(/1 new reply/);
       await expect(thread).not.toContainText('It closes the plan.');
       await showUpdates(page);
       // Show took the focus; the reader goes back to their comment, its cursor where they left it
@@ -3739,7 +3741,7 @@ test.describe('the diff viewer on a review’s page', () => {
       ],
     });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(page.getByRole('status')).toContainText('1 comment');
+    await expect(heldSay(page)).toHaveAccessibleName(/1 comment/);
     await expect(form).toBeVisible();
     await expect(page.locator('#review-summary-body')).toHaveValue('Two notes.');
     await page.locator('[data-decision="comment"]').click();
@@ -4666,7 +4668,7 @@ test.describe('a live review (ATM-576)', () => {
           tasksServer.setReview('CR-5', livePage(...files('n', which)));
           const arrived = await frames;
           // Held behind the toast (ATM-1140); the reader's Show puts it on the page, and still nothing moves
-          await expect(page.getByRole('status')).toContainText('1 file changed');
+          await expect(heldSay(page)).toHaveAccessibleName(/1 file changed/);
           const shown = sample(1500);
           await showUpdates(page);
           const all = [...arrived, ...(await shown)];

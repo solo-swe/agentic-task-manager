@@ -30,9 +30,12 @@
     appTab,
     titleHost,
     info,
+    updates,
   }: {
     /** What is shown and its tasks (CR-487 c24): in the title row after where the review stands, before the poke */
     info?: Snippet;
+    /** Others' updates held (ATM-1140, CR-494 c3): just before the poke */
+    updates?: Snippet;
     page: ReviewPageData;
     /** The project's short name (its key), for a review of no task */
     project?: string | null;
@@ -224,6 +227,7 @@
         >Following the working copy</span
       >{/if}
     {@render info?.()}
+    {@render updates?.()}
     {#if pokeable}
       <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
       <div class="review-submit-anchor">

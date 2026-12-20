@@ -105,22 +105,33 @@ test.describe('the toast (§3.10)', () => {
     await expect(toast(page)).toHaveCount(0);
   });
 
-  test('closing it keeps a mark on the header until the updates are shown', async ({ page, tasksServer }) => {
+  // CR-494 c3: the toast goes by itself after five seconds, or when clicked; the icon beside the poke keeps the updates,
+  // counted, until it is pressed
+  test('the toast goes after five seconds or when clicked; the icon beside the poke keeps them until shown', async ({
+    page,
+    tasksServer,
+  }) => {
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
     await expect(diffOf(page, 'src/app.rs')).toBeVisible();
     fake.reply('t1', 'c21', 'Because it sums.');
     await fake.deliver();
     await expect(toast(page)).toBeVisible();
-    await toast(page).getByRole('button', { name: 'Close' }).click();
+    const icon = page.locator('.review-title-row #review-updates');
+    await expect(icon).toHaveText('1');
+    await page.clock.runFor(5_500);
     await expect(toast(page)).toHaveCount(0);
-    const mark = page.locator('.review-top [data-updates]');
-    await expect(mark).toHaveText('1');
-    // The mark opens the toast again; Show takes both away
-    await mark.click();
-    await toast(page).getByRole('button', { name: 'Show' }).click();
+    await expect(icon).toHaveText('1');
+    // More comes: the toast again, and a click on its words sends it away
+    fake.reply('t1', 'c22', 'And starts empty.');
+    await fake.deliver();
+    await expect(toast(page)).toContainText('2 new replies');
+    await toast(page).getByRole('button', { name: '2 new replies' }).click();
     await expect(toast(page)).toHaveCount(0);
-    await expect(mark).toHaveCount(0);
+    // The icon shows them
+    await icon.click();
+    await expect(icon).toHaveCount(0);
+    await expect(page.locator('#review-threads [data-comment="c22"]')).toBeAttached();
   });
 });
 

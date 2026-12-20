@@ -278,11 +278,11 @@ What else a line can show, in the popups and the coloring:
 As the analysis decided (§3.10): **a review you are looking at changes only by your hand.**
 
 - **Your own actions** show at once, and so do your own comments and replies however they arrive.
-- **Others' updates are held** behind a **toast**, at the page's bottom right, over the page, one at a time: *2 new
-  replies · 1 comment · 1 file changed · round 4 · Show*. It counts new threads, replies, comments resolved, edited or
-  gone, a live review's files changed, came or went (by their change, not the revision they are read at: a new tree of
-  the same text is no update), and a new round. It stays until answered. Closed, its count stays on the title row,
-  beside the round menu, and opens it again.
+- **Others' updates are held** behind an **icon beside the poke** (CR-494 c3: the bottom right was crowded), counting
+  them; it shakes as more come, and pressing it shows them. Under it a **toast** of its own shade says what came (*2 new
+  replies · 1 comment · 1 file changed · round 4 · Show*) and goes after five seconds, or when clicked. It counts new
+  threads, replies, comments resolved, edited or gone, a live review's files changed, came or went (by their change,
+  not the revision they are read at: a new tree of the same text is no update), and a new round.
 - **A new round** never switches the view. *Round 4 new* is offered over the round menu, and the round shown stays. A
   page whose address names no round shows the latest once the reader presses Show.
 - **A decision by someone else** (approved, changes requested, closed) moves nothing, so it shows at once (ATM-1140):

@@ -44,7 +44,8 @@
     type FileScope,
   } from './page';
   import { foldsFor } from './thread-folds.svelte';
-  import type { UpdatesNotice } from './updates';
+  import { TOAST_MS, type UpdatesNotice } from './updates';
+  import { fly } from 'svelte/transition';
   import ReviewKeys from './ReviewKeys.svelte';
   import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
 
@@ -271,6 +272,13 @@
   const unseen = $derived(unseenOf(seen, page.chains, rounds, page.you));
   /** A round new since the page opened, or one held behind the toast (ATM-1140): offered, never switched to */
   const newRound = $derived(unseen.round ?? updates?.round ?? null);
+  // The toast goes by itself after a few seconds (CR-494 c3); more coming shows it again, from the tab
+  $effect(() => {
+    if (!updates || updates.closed) return;
+    void updates.total;
+    const timer = setTimeout(() => ontoast?.(false), TOAST_MS);
+    return () => clearTimeout(timer);
+  });
   setUnseenMarks({
     isNew: (id) => unseen.comments.has(id),
     seen: (id) => {
@@ -814,6 +822,7 @@
       {appTab}
       {titleHost}
       info={shownInfo}
+      updates={heldUpdates}
     />
   </header>
 
@@ -866,14 +875,6 @@
             onclick={() => onround(newRound, null)}>Round {newRound} new</button
           >{/if}
       </span>
-      <!-- Updates held, the toast closed (ATM-1140): their count, which opens the toast again -->
-      {#if updates?.closed}<button
-          class="review-new review-updates-mark"
-          data-updates
-          title="{updates.words}: show the toast again"
-          aria-label="{updates.total} updates held: {updates.words}"
-          onclick={() => ontoast?.(true)}>{updates.total}</button
-        >{/if}
       {#if review.tasks.length}
         <span class="review-bar-tasks"
           >{#each review.tasks as task, i (task)}{#if i > 0},&nbsp;{/if}{#if taskHref}<a
@@ -1135,19 +1136,33 @@
   </div>
   <ReviewKeys open={keysOpen} {mac} onclose={() => (keysOpen = false)} />
 
-  <!-- Others' updates held (ATM-1140, §7): one toast over the page, bottom right, until the reader answers it -->
-  {#if updates && !updates.closed}
-    <div class="review-toast" role="status" aria-live="polite">
-      <span class="review-toast-words">{updates.words}</span>
-      <button class="review-button primary" onclick={() => onshowupdates?.()}>Show</button>
-      <button
-        class="review-icon-button"
-        aria-label="Close"
-        title="Close: keep them for later"
-        onclick={() => ontoast?.(false)}><Icon name="x" size={14} /></button
-      >
-    </div>
-  {/if}
+  <!-- Others' updates held (ATM-1140, §7; CR-494 c3): an icon beside the poke, counting them, that shakes as more come
+       and shows them when pressed; under it a toast says what came, for a few seconds or until clicked -->
+  {#snippet heldUpdates()}
+    {#if updates}
+      <span class="review-updates-anchor">
+        {#key updates.total}
+          <button
+            class="review-button review-updates"
+            id="review-updates"
+            data-updates={updates.total}
+            aria-label="Show {updates.total} {updates.total === 1 ? 'update' : 'updates'}: {updates.words}"
+            title="Show what came: {updates.words}"
+            onclick={() => onshowupdates?.()}
+            ><Icon name="message-square" size={15} /><span class="review-updates-count">{updates.total}</span></button
+          >
+        {/key}
+        {#if !updates.closed}
+          <div class="review-toast" role="status" aria-live="polite" transition:fly={{ y: -8, duration: 180 }}>
+            <button class="review-toast-words" title="Dismiss: the icon keeps them" onclick={() => ontoast?.(false)}
+              >{updates.words}</button
+            >
+            <button class="review-button primary" onclick={() => onshowupdates?.()}>Show</button>
+          </div>
+        {/if}
+      </span>
+    {/if}
+  {/snippet}
 </article>
 
 <style>
@@ -1382,8 +1397,9 @@
   .review-problem {
     position: fixed;
     left: var(--space-8);
-    bottom: var(--space-8);
-    z-index: 30;
+    bottom: calc(var(--space-10) + var(--space-8));
+    /* Over the footer (sticky, 40) */
+    z-index: 50;
     max-width: min(560px, calc(100vw - 2 * var(--space-8)));
     margin: 0;
     padding: var(--space-4) var(--space-6);
@@ -1393,24 +1409,67 @@
     color: var(--red);
     box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 30%, transparent);
   }
+  /* Others' updates held (ATM-1140, CR-494 c3): the icon beside the poke, its count, a shake as more come */
+  .review-updates-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+  .review-updates {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    animation: review-updates-shake 0.6s ease-in-out 2;
+  }
+  .review-updates-count {
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+  @keyframes review-updates-shake {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    20%,
+    60% {
+      transform: rotate(-10deg);
+    }
+    40%,
+    80% {
+      transform: rotate(10deg);
+    }
+  }
+  /* What came, in words, under the icon: a notice of its own shade, over the page, until it goes or is clicked */
   .review-toast {
-    position: fixed;
-    right: var(--space-8);
-    bottom: var(--space-8);
-    z-index: 30;
+    position: absolute;
+    top: calc(100% + var(--space-3));
+    right: 0;
+    z-index: 60;
     display: flex;
     align-items: center;
     gap: var(--space-4);
+    white-space: nowrap;
     padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
     border-radius: var(--radius-md);
-    background: var(--surface);
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
     color: var(--text);
     font-size: var(--text-sm);
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 30%, transparent);
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--overlay) 40%, transparent);
   }
-  .review-updates-mark {
-    min-width: 1.6em;
+  .review-toast-words {
+    border: none;
+    background: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .review-updates {
+      animation: none;
+    }
   }
   /* The three panes, right under the header (§1): the tree and its splitter, the diffs, the threads; a pane closed takes
      no room */

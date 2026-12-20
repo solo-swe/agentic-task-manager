@@ -240,32 +240,45 @@ describe('ReviewPage: the top bar', () => {
     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
   });
 
-  // ATM-1140: others' updates held behind one toast; closed, their count on the title row, which opens it again; a held
-  // round offered, never switched to
-  it('updates held: one toast with Show and Close; closed, a count that opens it again; a held round offered', async () => {
-    const onshowupdates = vi.fn();
-    const ontoast = vi.fn();
-    const updates = { words: '2 new replies · round 4', total: 3, closed: false, round: 4 };
-    const first = show(data(), { updates, onshowupdates, ontoast });
-    const toast = screen.getByRole('status');
-    expect(toast).toHaveTextContent('2 new replies · round 4');
-    expect(first.container.querySelector('[data-updates]')).toBeNull();
-    expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
-    await fireEvent.click(within(toast).getByRole('button', { name: 'Show' }));
-    expect(onshowupdates).toHaveBeenCalledOnce();
-    await fireEvent.click(within(toast).getByRole('button', { name: 'Close' }));
-    expect(ontoast).toHaveBeenLastCalledWith(false);
-    first.unmount();
-    const closed = show(data(), { updates: { ...updates, closed: true }, onshowupdates, ontoast });
-    expect(screen.queryByRole('status')).toBeNull();
-    const mark = closed.container.querySelector('[data-updates]') as HTMLButtonElement;
-    expect(mark).toHaveTextContent('3');
-    await fireEvent.click(mark);
-    expect(ontoast).toHaveBeenLastCalledWith(true);
-    closed.unmount();
-    show(data());
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Round \d new/ })).toBeNull();
+  // ATM-1140, CR-494 c3: others' updates held: an icon beside the poke counts them and shows them; under it a toast says
+  // what came, gone after a few seconds or when clicked; a held round offered, never switched to
+  it('updates held: the icon beside the poke counts and shows them; the toast goes after 5 s or when clicked', async () => {
+    vi.useFakeTimers();
+    try {
+      const onshowupdates = vi.fn();
+      const ontoast = vi.fn();
+      const updates = { words: '2 new replies · round 4', total: 3, closed: false, round: 4 };
+      const first = show(data(), { updates, onshowupdates, ontoast });
+      const icon = first.container.querySelector('#review-updates') as HTMLButtonElement;
+      expect(icon).toHaveTextContent('3');
+      expect(icon).toHaveAccessibleName('Show 3 updates: 2 new replies · round 4');
+      expect(icon.closest('.review-title-row')).not.toBeNull();
+      const toast = screen.getByRole('status');
+      expect(toast).toHaveTextContent('2 new replies · round 4');
+      expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
+      await fireEvent.click(within(toast).getByRole('button', { name: 'Show' }));
+      await fireEvent.click(icon);
+      expect(onshowupdates).toHaveBeenCalledTimes(2);
+      await fireEvent.click(within(toast).getByRole('button', { name: '2 new replies · round 4' }));
+      expect(ontoast).toHaveBeenLastCalledWith(false);
+      ontoast.mockClear();
+      vi.advanceTimersByTime(4900);
+      expect(ontoast).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      expect(ontoast).toHaveBeenLastCalledWith(false);
+      first.unmount();
+      // Gone by itself: the icon stays, with its count
+      const closed = show(data(), { updates: { ...updates, closed: true }, onshowupdates, ontoast });
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(closed.container.querySelector('#review-updates')).toHaveTextContent('3');
+      closed.unmount();
+      const none = show(data());
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(none.container.querySelector('#review-updates')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Round \d new/ })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // ATM-1142: ? lists the page's keys; typed in a box, it is the box's

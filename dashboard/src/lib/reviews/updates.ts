@@ -100,6 +100,9 @@ export function holdRead(shown: ReviewPageData, read: ReviewPageData): HeldRead 
   return { shown: withHeaderOf(shown, read), held: read, counts };
 }
 
+/** How long the toast saying what came stays, unless clicked first (CR-494 c3) */
+export const TOAST_MS = 5000;
+
 /** What the page is told of what is held: the toast's words, the header mark's count, and whether the toast was
  * closed (the mark alone shown) */
 export interface UpdatesNotice {
