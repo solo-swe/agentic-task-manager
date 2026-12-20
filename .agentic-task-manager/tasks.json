@@ -24332,14 +24332,14 @@
       "description": "Each tab in the sidebar shows a pin button when hovered (and on keyboard focus), as the frozen toggle shows today. Clicking it does what the tab menu's **Pin** / **Unpin** item does (`lib/tab-actions.ts`, `lib/context-menus.ts`): an open tab is pinned, a pinned one unpinned. Its icon and tooltip say which.\n\n## Change\n- The button in `shell/Sidebar.svelte`, beside the frozen toggle, calling the same action as the menu item.\n- An accessible name (\"Pin tab\" / \"Unpin tab\"), reachable by keyboard.\n\n## Tests\nA component test (hover shows it, a click pins and unpins), and an e2e spec in the sidebar's specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/Sidebar.svelte",
         "dashboard/src/lib/tab-actions.ts"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:19:36Z",
+      "updated_at": "2026-12-20T08:24:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24361,7 +24361,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "52fd8a83c367a41325877329f38e5e9b2321ee10",
+      "code_reviews": [
+        {
+          "id": "01a2928d-6da1-7256-a999-fe11d3572119",
+          "ref": "CR-502"
+        }
+      ],
+      "review_requested_at": "2026-12-20T08:24:31Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T08:24:31Z",
+          "kind": "review",
+          "text": "CR-502: A pin button on each sidebar tab, shown on hover",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a29284-c566-775c-95bd-22ec5b05bfb1",
