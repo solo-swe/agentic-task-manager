@@ -33,6 +33,8 @@
     roundNote,
     scopedFiles,
     treeOrder,
+    threadsWidth,
+    THREADS_WIDTH,
     treeWidth,
     TREE_WIDTH,
     type ChainFilter,
@@ -201,13 +203,15 @@
   let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
   let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
   let width = $state(typeof stored.tree === 'number' ? stored.tree : TREE_WIDTH.default);
+  /** The threads sidebar's width (CR-487 c6) */
+  let sideWidth = $state(typeof stored.threads === 'number' ? stored.threads : THREADS_WIDTH.default);
   /** Long lines wrap (ATM-588), in Split too, its two sides kept level (ATM-616) */
   let wrap = $state(stored.wrap === true);
   /** The files listed (ATM-1129): this review's, the default, or everything in the range */
   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
   /** This review's lines colored apart from the range's others (ATM-1129), off by default */
   let color = $state(stored.color === true);
-  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, wrap, scope, color }));
+  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, threads: sideWidth, wrap, scope, color }));
   // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it.
   // Of the scope the files sidebar's toggle says (ATM-1129): this review's own files, or every file of its range
   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
@@ -656,6 +660,25 @@
     e.preventDefault();
     width = treeWidth(width + by, pageWidth());
   }
+  // The threads' splitter (CR-487 c6): the same, measured from the page's right edge
+  function dragThreads(e: PointerEvent) {
+    const bar = e.currentTarget as HTMLElement;
+    bar.setPointerCapture(e.pointerId);
+    const right = split?.getBoundingClientRect().right ?? window.innerWidth;
+    const move = (m: PointerEvent) => (sideWidth = threadsWidth(right - m.clientX, pageWidth()));
+    const up = () => {
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', up);
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+  }
+  function nudgeThreads(e: KeyboardEvent) {
+    const by = { ArrowLeft: 16, ArrowRight: -16 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    sideWidth = threadsWidth(sideWidth + by, pageWidth());
+  }
 
   // Whether the comment box on the review is open (open again with what was being typed when the page was last left,
   // ATM-883), and which chains the threads list
@@ -666,11 +689,10 @@
     open: allChains.filter(isOpen).length,
     resolved: allChains.filter((c) => isResolved(c)).length,
   });
-  /** A chain's link in the threads: its file's diff, at it, or the conversation on the review for the review's own */
+  /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
   function showWhere(chain: PlacedChain) {
     threadsOpen = true;
     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
-    else document.getElementById('review-conversation')?.scrollIntoView({ block: 'start' });
   }
   /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
   const freshComments = $derived(unseen.general + unseen.onFiles);
@@ -754,6 +776,7 @@
     class:no-threads={!threadsOpen}
     bind:this={split}
     style:--tree="{width}px"
+    style:--threads="{sideWidth}px"
   >
     <div class="review-pane" hidden={!filesOpen}>
       <ReviewTree
@@ -961,6 +984,21 @@
     </div>
     <!-- The threads (§5, rebuilt by ATM-1137): the review's facts, description and the shown round's note, read once;
          the conversation on the review; then every chain -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a splitter is
+         dragged, and moved with the arrow keys) -->
+    <div
+      class="review-splitter review-threads-splitter"
+      id="review-threads-splitter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the threads"
+      aria-valuenow={sideWidth}
+      aria-valuemin={THREADS_WIDTH.least}
+      tabindex="0"
+      hidden={!threadsOpen}
+      onpointerdown={dragThreads}
+      onkeydown={nudgeThreads}
+    ></div>
     <aside class="review-threads" id="review-threads" aria-label="Threads" hidden={!threadsOpen}>
       <ReviewOverview
         {page}
@@ -979,7 +1017,7 @@
         {onreply}
         {onresolve}
       />
-      <ReviewComments chains={allChains} counts={chainCounts} bind:filter onwhere={showWhere} {onreply} {onresolve} />
+      <ReviewComments chains={allChains} bind:filter onwhere={showWhere} {onreply} {onresolve} />
     </aside>
   </div>
 </article>
@@ -1209,10 +1247,10 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: var(--tree) 5px minmax(0, 1fr) var(--threads, 340px);
+    grid-template-columns: var(--tree) 5px minmax(0, 1fr) 5px var(--threads, 340px);
   }
   .review-split.no-files {
-    grid-template-columns: minmax(0, 1fr) var(--threads, 340px);
+    grid-template-columns: minmax(0, 1fr) 5px var(--threads, 340px);
   }
   .review-split.no-threads {
     grid-template-columns: var(--tree) 5px minmax(0, 1fr);
@@ -1236,11 +1274,16 @@
   .review-threads {
     min-height: 0;
     overflow: auto;
-    border-left: 1px solid var(--border);
     background: var(--bg);
   }
-  .review-threads[hidden] {
+  .review-threads[hidden],
+  .review-threads-splitter[hidden] {
     display: none;
+  }
+  /* Its line on the side of the diffs, as the tree's splitter has it on the tree's */
+  .review-threads-splitter {
+    border-left: 0;
+    border-right: 1px solid var(--border);
   }
   .review-splitter {
     cursor: col-resize;

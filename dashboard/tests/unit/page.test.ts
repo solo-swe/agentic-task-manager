@@ -33,6 +33,8 @@ import {
   spanOf,
   treeFolders,
   treeOrder,
+  threadsWidth,
+  THREADS_WIDTH,
   treeWidth,
   turnOf,
   viewOf,
@@ -805,6 +807,18 @@ describe('the file tree’s width', () => {
   it('a page too narrow for half still leaves the tree its least', () => {
     expect(treeWidth(250, 200)).toBe(TREE_WIDTH.least);
     expect(treeWidth(250, 0)).toBe(TREE_WIDTH.least);
+  });
+});
+
+// CR-487 c6: the threads sidebar is resized as the tree is
+describe('the threads’ width', () => {
+  it('kept between its least and half the page, whole pixels; anything not a number is the default', () => {
+    expect(threadsWidth(400, 1200)).toBe(400);
+    expect(threadsWidth(400.4, 1200)).toBe(400);
+    expect(threadsWidth(100, 1200)).toBe(THREADS_WIDTH.least);
+    expect(threadsWidth(900, 1200)).toBe(600);
+    expect(threadsWidth(Number.NaN, 1200)).toBe(THREADS_WIDTH.default);
+    expect(threadsWidth(400, 300)).toBe(THREADS_WIDTH.least);
   });
 });
 

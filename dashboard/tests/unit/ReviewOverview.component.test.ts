@@ -32,6 +32,7 @@ function show(page: ReviewPageData = pageData(), more: Record<string, unknown> =
 const facts = () => document.getElementById('review-facts')?.textContent?.replace(/\s+/g, ' ').trim();
 
 beforeEach(() => {
+  localStorage.clear();
   forgetAllUnsent();
   openUnsent('r1');
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -82,6 +83,30 @@ describe('ReviewOverview: About', () => {
   it('no description: says so', () => {
     show(pageData({ summary: '  ' }));
     expect(screen.getByText('No description.')).toBeTruthy();
+  });
+
+  // CR-487 c1: About folded to one line, the description's first, and kept so on the next review the reader opens
+  it('folded: one line, the description’s first, no note or facts; opened again, all of it; remembered', async () => {
+    const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
+    const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
+    const toggle = screen.getByRole('button', { name: /About/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('review-about-line')?.textContent).toBe('Parse it');
+    expect(document.getElementById('review-round-note')).toBeNull();
+    expect(document.getElementById('review-facts')).not.toBeVisible();
+    expect(screen.queryByText(/The parser/)).toBeNull();
+    unmount();
+    // Another review: still folded; no description says so on its line
+    show(pageData({ summary: '' }));
+    const again = screen.getByRole('button', { name: /About/ });
+    expect(again).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('review-about-line')?.textContent).toBe('No description.');
+    await fireEvent.click(again);
+    expect(document.getElementById('review-about-line')).toBeNull();
+    expect(document.getElementById('review-facts')).toBeVisible();
+    expect(localStorage.getItem('atm-dashboard')).toContain('"reviewAboutFolded":false');
   });
 });
 

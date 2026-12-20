@@ -80,6 +80,8 @@ export interface Prefs {
   rowsUpgraded: string[];
   /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
   projectTabs: Record<string, string>;
+  /** A review page's About box shows one line only, the description's first (CR-487 c1) */
+  reviewAboutFolded: boolean;
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */

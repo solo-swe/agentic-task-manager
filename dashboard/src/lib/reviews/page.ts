@@ -457,6 +457,14 @@ export function treeWidth(width: number, page: number): number {
   return Math.round(Math.min(most, Math.max(TREE_WIDTH.least, Number.isFinite(width) ? width : TREE_WIDTH.default)));
 }
 
+/** The threads sidebar's width (CR-487 c6), kept between its least and at most half the page, as the tree's */
+export const THREADS_WIDTH = { least: 260, default: 340 } as const;
+export function threadsWidth(width: number, page: number): number {
+  const most = Math.max(THREADS_WIDTH.least, Math.floor(page / 2));
+  const asked = Number.isFinite(width) ? width : THREADS_WIDTH.default;
+  return Math.round(Math.min(most, Math.max(THREADS_WIDTH.least, asked)));
+}
+
 /** A short hash of a text (FNV-1a), for a key that changes with a file's change */
 export function hashOf(text: string): string {
   let hash = 0x811c9dc5;

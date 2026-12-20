@@ -7,7 +7,8 @@
   import ComposerActions from './ComposerActions.svelte';
   import type { DraftActions } from './drafts';
   import { focusOnShow } from './focus';
-  import { reviewChains, type FileTotals, type RoundNote } from './page';
+  import { getPref, setPref } from '../prefs';
+  import { noteFirstLine, reviewChains, type FileTotals, type RoundNote } from './page';
   import RoundNoteCard from './RoundNoteCard.svelte';
   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
@@ -67,6 +68,13 @@
 
   const review = $derived(page.review);
   const onTheReview = $derived(reviewChains(chains));
+  // The About box folded to the description's first line (CR-487 c1), as the reader last left it on any review
+  let aboutFolded = $state(getPref('reviewAboutFolded', false));
+  const oneLine = $derived(noteFirstLine(page.summary));
+  function toggleAbout() {
+    aboutFolded = !aboutFolded;
+    setPref('reviewAboutFolded', aboutFolded);
+  }
   /** The shown round's note, unless it is the description itself (round 1's, unchanged) */
   const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
 
@@ -98,12 +106,23 @@
 </script>
 
 <div class="review-overview">
-  <section class="review-card review-summary" id="review-about" aria-label="Description">
-    <h2 class="review-card-title">About</h2>
-    {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
-        No description.
-      </p>{/if}
-    {#if roundNoteShown}
+  <section class="review-card review-summary" class:folded={aboutFolded} id="review-about" aria-label="Description">
+    <h2 class="review-card-title">
+      <button
+        class="review-about-toggle"
+        id="review-about-toggle"
+        aria-expanded={!aboutFolded}
+        title={aboutFolded ? 'Show the whole description' : 'Fold the description to one line'}
+        onclick={toggleAbout}><Icon name={aboutFolded ? 'chevron-right' : 'chevron-down'} size={12} /> About</button
+      >
+      {#if aboutFolded}<span class="review-about-line" id="review-about-line">{oneLine || 'No description.'}</span>{/if}
+    </h2>
+    {#if !aboutFolded}
+      {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
+          No description.
+        </p>{/if}
+    {/if}
+    {#if roundNoteShown && !aboutFolded}
       <!-- The round shown's own note, folded (ATM-1115): what this round changed -->
       <RoundNoteCard
         id="review-round-note"
@@ -115,7 +134,7 @@
       />
     {/if}
     <!-- The facts, one line, read once (§3) -->
-    <p class="review-facts" id="review-facts">
+    <p class="review-facts" id="review-facts" hidden={aboutFolded}>
       <span>{review.author ?? 'nobody yet'}</span> ·
       <span>decided by {review.reviewers.length ? review.reviewers.join(', ') : 'anyone but its author'}</span>
       {#if page.branch}· <span class="review-branch">{page.branch}</span>{/if}
@@ -203,6 +222,44 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--text-muted);
+  }
+  .review-summary .review-card-title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .review-summary.folded {
+    padding-block: var(--space-4);
+  }
+  .review-about-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  .review-about-toggle:hover {
+    color: var(--text);
+  }
+  /* The description's first line, as it is written: not the title's capitals */
+  .review-about-line {
+    overflow: hidden;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 400;
+    letter-spacing: normal;
+    text-overflow: ellipsis;
+    text-transform: none;
+    white-space: nowrap;
   }
   .review-summary :global(.compmd) {
     line-height: 1.6;

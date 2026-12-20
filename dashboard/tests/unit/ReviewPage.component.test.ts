@@ -699,20 +699,38 @@ describe('ReviewPage: Diffs', () => {
     expect(bar).toHaveAttribute('aria-valuenow', '176');
     unmount();
     await diffs();
-    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '176');
+    expect(screen.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', '176');
+  });
+
+  // CR-487 c6: the threads' splitter, as the tree's, its arrows the other way round (it is on the page's right)
+  it('the threads’ splitter moves with the arrow keys, kept between its least and half the page, and kept', async () => {
+    const { unmount } = await diffs();
+    const bar = screen.getByRole('separator', { name: 'Resize the threads' });
+    expect(bar).toHaveAttribute('aria-valuenow', '340');
+    await fireEvent.keyDown(bar, { key: 'ArrowLeft' });
+    expect(bar).toHaveAttribute('aria-valuenow', '356');
+    for (let i = 0; i < 20; i++) await fireEvent.keyDown(bar, { key: 'ArrowRight' });
+    expect(bar).toHaveAttribute('aria-valuenow', '260');
+    await fireEvent.keyDown(bar, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(bar, { key: 'Enter' });
+    expect(bar).toHaveAttribute('aria-valuenow', '276');
+    unmount();
+    await diffs();
+    expect(screen.getByRole('separator', { name: 'Resize the threads' })).toHaveAttribute('aria-valuenow', '276');
   });
 });
 
 describe('ReviewPage: the threads’ comments', () => {
   const chains = [
     chain('t1', 'src/a.rs'),
-    chain('t2', null, {}, true),
+    chain('t2', 'src/c.rs', {}, true),
     chain('t3', 'src/b.rs', { drifted: { round: 1, lines: [4, 5] }, placed: null }, false),
+    chain('t4', null),
   ];
-  /** The threads' list of every chain */
+  /** The threads' list of the chains on files */
   const list = (container: HTMLElement) => container.querySelector('#review-comments') as HTMLElement;
 
-  it('every chain, open or resolved, each counted; an empty filter says so', async () => {
+  it('every chain on a file, open or resolved, each counted; the review’s own in the conversation only', async () => {
     const { container } = show(data({ chains }));
     const listed = () =>
       [...container.querySelectorAll('.review-comments .chain')].map((c) => c.getAttribute('data-chain'));
@@ -720,6 +738,10 @@ describe('ReviewPage: the threads’ comments', () => {
       [...container.querySelectorAll('.review-filter button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
     ).toEqual(['All 3', 'Open 2', 'Resolved 1']);
     expect(listed()).toEqual(['t1', 't2', 't3']);
+    expect(container.querySelectorAll('[data-chain="t4"]')).toHaveLength(1);
+    expect(container.querySelector('#review-conversation [data-chain="t4"]')).toBeTruthy();
+    // The header counts every chain, the review's own too
+    expect(container.querySelector('#review-counts')?.textContent).toBe('3 open · 1 resolved');
     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
     expect(listed()).toEqual(['t1', 't3']);
     await fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
@@ -733,22 +755,18 @@ describe('ReviewPage: the threads’ comments', () => {
 
   it('nothing yet, nothing open, nothing resolved', async () => {
     const { unmount } = show(data({ chains: [] }));
-    expect(screen.getByText('No comments yet.')).toBeTruthy();
+    expect(screen.getByText('No comments on the files yet.')).toBeTruthy();
     unmount();
-    const { container } = show(data({ chains: [chain('t2', null, {}, true)] }));
+    const { container } = show(data({ chains: [chain('t2', 'src/a.rs', {}, true)] }));
     await fireEvent.click(within(list(container)).getByRole('button', { name: /^Open/ }));
     expect(screen.getByText('Nothing open.')).toBeTruthy();
   });
 
-  it('a chain’s place goes to it: its file in the diffs, the review’s to the conversation on it', async () => {
+  it('a chain’s place goes to it: its file in the diffs', async () => {
     const { container, onfile } = show(data({ chains }));
     await fireEvent.click(within(list(container)).getByRole('button', { name: 'src/a.rs · Line 2' }));
     // The file and the chain's first comment, for the address (ATM-697: the comment in view)
     await vi.waitFor(() => expect(onfile).toHaveBeenCalledWith('src/a.rs', 'c-t1'));
-    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
-    scrolled.mockClear();
-    await fireEvent.click(within(list(container)).getByRole('button', { name: 'The review' }));
-    expect(scrolled.mock.contexts).toContain(document.getElementById('review-conversation'));
   });
 
   it('resolving, reopening and replying are the page’s', async () => {

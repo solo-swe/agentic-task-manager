@@ -538,7 +538,7 @@ test.describe('the reviews tab', () => {
         await page.locator('#detail-review .review-link').first().click();
         await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
         // The last comment is there as written, before its turn
-        const last = page.locator('#review-comments .chain-comment[data-comment="c189"]');
+        const last = page.locator('#review-conversation .chain-comment[data-comment="c189"]');
         await expect(last).toContainText('## Point 179');
         // Each drawn in its turn
         await expect(last.locator('.compmd')).toHaveAttribute('data-compmd', 'ready', { timeout: 30_000 });
@@ -1996,19 +1996,21 @@ test.describe('a review’s page', () => {
     expect(tasksServer.documentRequests.length).toBe(reads);
   });
 
-  test('the threads’ comments: every chain, all, open or resolved; a chain’s place goes to its file', async ({
+  test('the threads’ comments: every chain on a file, all, open or resolved; a chain’s place goes to its file', async ({
     page,
     tasksServer,
   }) => {
     await openReviews(page, tasksServer, 'CR-2');
     const list = page.locator('#review-comments');
     const listed = list.locator('.chain');
-    await expect(listed).toHaveCount(3);
+    // t3, on the review as a whole, is the conversation's only (CR-487 c2)
+    await expect(listed).toHaveCount(2);
+    await expect(page.locator('#review-conversation [data-chain="t3"]')).toHaveCount(1);
     await list.getByRole('button', { name: /^Open/ }).click();
     await expect(listed).toHaveCount(2);
     await list.getByRole('button', { name: /^Resolved/ }).click();
-    await expect(listed).toHaveCount(1);
-    await expect(listed.first()).toHaveAttribute('data-chain', 't3');
+    await expect(listed).toHaveCount(0);
+    await expect(list).toContainText('Nothing resolved yet.');
     await list.getByRole('button', { name: /^All/ }).click();
     await list.getByRole('button', { name: 'src/a.rs · Line 3', exact: true }).click();
     await expect(card(page, 'src/a.rs')).toBeInViewport();

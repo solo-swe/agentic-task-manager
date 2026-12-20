@@ -1,31 +1,35 @@
 <script lang="ts">
   import ChainBox from './ChainBox.svelte';
-  import { filterChains, type ChainFilter } from './page';
+  import { filterChains, isOpen, isResolved, type ChainFilter } from './page';
   import type { PlacedChain } from './types';
 
-  // A review page's every chain (ATM-745, from ReviewPage; in its threads since ATM-1136): the review's own and the
-  // files', all of them, the open ones or the resolved ones, each where it was made (a drifted one at its own lines),
-  // with a link there
+  // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
+  // open ones or the resolved ones, each where it was made (a drifted one at its own lines), with a link there. The
+  // review's own are the conversation's, above it (CR-487 c2: never listed twice)
   let {
     chains,
-    counts,
     filter = $bindable('all'),
     onwhere,
     onreply,
     onresolve,
   }: {
-    /** The review's chains, the reader's drafts among them */
+    /** The review's chains, the reader's drafts among them: those on its files are listed */
     chains: PlacedChain[];
-    counts: Record<ChainFilter, number>;
     /** Which are listed: the page's */
     filter?: ChainFilter;
-    /** A chain's link to where it was made: its file's diff, or the conversation for the review's own */
+    /** A chain's link to where it was made: its file's diff */
     onwhere: (chain: PlacedChain) => void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
   } = $props();
 
-  const listed = $derived(filterChains(chains, filter));
+  const onFiles = $derived(chains.filter((c) => !!c.anchor.path));
+  const counts = $derived<Record<ChainFilter, number>>({
+    all: onFiles.length,
+    open: onFiles.filter(isOpen).length,
+    resolved: onFiles.filter((c) => isResolved(c)).length,
+  });
+  const listed = $derived(filterChains(onFiles, filter));
   /** A chain as the tab shows it: where it was made (a drifted one at its own lines) */
   const asMade = (c: PlacedChain) => ({
     ...c,
@@ -44,7 +48,11 @@
   </div>
   {#if !listed.length}
     <p class="review-empty">
-      {filter === 'all' ? 'No comments yet.' : filter === 'open' ? 'Nothing open.' : 'Nothing resolved yet.'}
+      {filter === 'all'
+        ? 'No comments on the files yet.'
+        : filter === 'open'
+          ? 'Nothing open.'
+          : 'Nothing resolved yet.'}
     </p>
   {/if}
   {#each listed as chain (chain.id)}
