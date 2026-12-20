@@ -2984,7 +2984,7 @@
       "description": "Hakan, 2026-11-19: a live review (ATM-576, following a working copy as it is made) offers **Approve** right away, which means nothing: there is nothing yet to approve, and no task an approval would reach.\n\n## Settled on CR-453 (d30 to d45, 2026-12-19)\n[The live reviews design](docs/live-reviews-design.md), rewritten from Hakan's comments, answers most of this task's questions:\n- A live review is the **current working tree** against a **baseline commit** the reviewer can change. No rounds.\n- It has **no task and no approval**: its decisions are Comment and Close, and it ends by being closed. Tying it to a task and approving it with one go.\n- Comments are anchored as every review's are ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7): a committed line by its blame origin, an uncommitted one `Live`, moved onto the commit at `atm vcs commit` (ATM-1130).\n- Changes to the working tree are held behind the toast, nothing moving while the reader reads (ATM-981).\n\n## What is left here\n1. **Not a review until commented on** (Hakan's first proposal): opening a live view saves nothing (no CR number, no folder); the first comment saves it. Settle with Hakan where an unsaved live view lives (an address of its own?) and where it is opened from.\n2. What the review watch tells the agent at each step (ATM-624): an unsaved view, the first comment saving it, a close.\n\nThe design itself (the baseline, Comment and Close, no approval) is built by ATM-1123, which this task follows.\n\n## Tests\nUnit and route tests for an unsaved view and the first comment saving it; e2e for opening a live view, commenting, and closing it.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
         "01a28be3-9d01-7582-b632-5b0604af3ee5",
@@ -2998,7 +2998,7 @@
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-11-18T21:17:14Z",
-      "updated_at": "2026-12-20T03:55:37Z",
+      "updated_at": "2026-12-20T05:51:06Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -3024,17 +3024,28 @@
       "with": "user",
       "number": 628,
       "sprint": "Code Reviews That Work",
-      "started_at": "2026-12-20T03:55:29Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Where does an unsaved live view live, and where is it opened from? My proposal: an address of its own, /projects/<id>/reviews/live?base=<commit> (HEAD by default), opened at once by the list’s New live review button, no form first. It shows the review page with Comment, Close and the baseline picker, and no CR number. The first comment saves it as CR-N, titled Live review (renamable), and the address becomes CR-N’s. The watch is silent until then. This, or another place?"
+      "blocks": [
+        {
+          "from": "2026-12-20T03:55:37Z",
+          "to": "2026-12-20T05:51:06Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-20T03:55:37Z"
+      "attempts": [
+        {
+          "from": "2026-12-20T03:55:29Z",
+          "to": "2026-12-20T03:55:37Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-20T05:51:06Z",
+          "kind": "answer",
+          "text": "Where does an unsaved live view live, and where is it opened from? My proposal: an address of its own, /projects/<id>/reviews/live?base=<commit> (HEAD by default), opened at once by the list’s New live review button, no form first. It shows the review page with Comment, Close and the baseline picker, and no CR number. The first comment saves it as CR-N, titled Live review (renamable), and the address becomes CR-N’s. The watch is silent until then. This, or another place? → Hakan (2026-12-20): its own address, /reviews/live?base=<commit>, opened at once by New live review. Nothing stored until the first comment, which saves it as CR-N. The watch stays quiet until then.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a944947d1493",
@@ -22826,13 +22837,13 @@
       "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([the review page design](docs/review-page-design.md) §10).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b05185fb828"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T04:09:41Z",
+      "updated_at": "2026-12-20T05:51:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22846,19 +22857,29 @@
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
       ],
       "number": 1132,
-      "started_at": "2026-12-20T04:01:20Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "4d522d360c92daa77d8a566a82b2e54bb853125a",
-      "waiting_on": "user",
-      "questions": [
-        "Merge on approval (ADR-018 §5.2): approval comes from the dashboard, where the shared branch is usually checked out in your worktree. Proposal: atm merges with no worktree (git merge-tree, git 2.38+) and moves the shared branch only if no worktree has it checked out. If one does, the agent merges it with atm vcs merge in that worktree when the approved task comes back. A conflict goes back to the agent as a round. OK, or merge in your worktree?",
-        "The setting is committed (4d522d3). Should a worktree with uncommitted changes refuse the switch to atm/KEY at claim time (my proposal), or carry the changes over?"
+      "blocks": [
+        {
+          "from": "2026-12-20T04:09:41Z",
+          "to": "2026-12-20T05:51:06Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-20T04:09:41Z"
+      "attempts": [
+        {
+          "from": "2026-12-20T04:01:20Z",
+          "to": "2026-12-20T04:09:41Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-20T05:51:06Z",
+          "kind": "answer",
+          "text": "Merge on approval (ADR-018 §5.2): approval comes from the dashboard, where the shared branch is usually checked out in your worktree. Proposal: atm merges with no worktree (git merge-tree, git 2.38+) and moves the shared branch only if no worktree has it checked out. If one does, the agent merges it with atm vcs merge in that worktree when the approved task comes back. A conflict goes back to the agent as a round. OK, or merge in your worktree? → Hakan (2026-12-20): merge with no worktree (git merge-tree, git 2.38+), moving the shared branch only if no worktree has it checked out. Otherwise the agent merges it in that worktree when the approved task comes back.; The setting is committed (4d522d3). Should a worktree with uncommitted changes refuse the switch to atm/KEY at claim time (my proposal), or carry the changes over? → Hakan (2026-12-20): refuse. A worktree with uncommitted changes refuses the switch to atm/KEY at claim time, saying what is uncommitted.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b09def6e29a",
