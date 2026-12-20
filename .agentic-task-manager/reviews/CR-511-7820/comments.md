@@ -10,7 +10,7 @@
 > A sprint level (Hakan's question on levels) is left out of the first build. A sprint holds tasks of every kind, and a
 > component says what kind of work a task is. It can be added the way the review mode would get one.
 
-- [ ] **Hakan Serce** · 2026-12-20T10:23:41Z · c3
+- [x] **Hakan Serce** · 2026-12-20T10:23:41Z · c3
   how is this different from me saying "watch the CRs and review" to an agent?
   - **claude:04883633** · 2026-12-20T10:28:25Z · c7
     For you, no different: "watch the CRs and review" is how you would start one, and it should just work. Today it doesn't, for three reasons:
@@ -27,6 +27,10 @@
         - **No:** the same takes the project's setting, which stays until you change it back and also covers the backlog and later sprints, or a setting on each task, one by one.
 
         So it only helps for "this sprint is low-risk, let agents approve it". A component already says that about a kind of work, such as docs or tests. Round 4 spells this out in §3. I still propose leaving it out until such a sprint comes up: it is cheap to add later (a field on the sprint and one more step in task, component, sprint, project).
+        - **Hakan Serce** · 2026-12-20T10:34:38Z · c12
+          leave it out
+          - **claude:04883633** · 2026-12-20T10:34:53Z · c13
+            Recorded as decided in §3 and Q3 (round 5): no sprint level.
 
 ## docs/agent-reviewers-design.md:84-85 · round 1 · t3
 > - **Q1.** Are the four levels in §3 right, or are `comment` and `request_changes` enough for now (no agent
@@ -48,5 +52,5 @@
 > - **Q1.** Are the four levels in §3 right, or are `comment` and `request_changes` enough for now (no agent
 >   approvals)? *Proposed: build all four; `approve` with `person: required` is the useful step.*
 
-- [ ] **Hakan Serce** · 2026-12-20T10:32:16Z · c10
+- [x] **Hakan Serce** · 2026-12-20T10:32:16Z · c10
   good
