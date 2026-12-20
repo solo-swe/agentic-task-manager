@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1162,
+    "next_number": 1163,
     "review": "async"
   },
   "tasks": [
@@ -25394,6 +25394,44 @@
       "completed_at": "2026-12-20T11:34:02Z",
       "completed_by": "claude:04883633",
       "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a294b7-5380-75bb-a02f-fbd82330f512",
+      "name": "The Docker screenshot scripts give the files they write back to the user",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "e2e"
+      ],
+      "description": "`test:e2e:visual`, `test:e2e:visual:update` and `build:atm-linux` (`dashboard/package.json`) run their container as root on the mounted checkout, so on Linux what they write there is root's: `dashboard/.svelte-kit`, `dashboard/dist` (CompMD's runtime), `dashboard/test-results`, the screenshots they update and `target/linux`. The local build and Playwright then fail with EACCES until a `sudo chown`.\n\n## Change\nEach script passes the user's ids into the container and ends by giving those paths back to them, also when the run fails (a screenshot difference), and keeps the run's exit code. The container still runs as root (it installs pnpm globally, and its `node_modules` volume is root's). On macOS Docker Desktop already maps ownership; the step is harmless there.\n\n## Tests\nA repository check that each Docker script gives its outputs back; run `test:e2e:visual` once and check the owners afterwards.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json"
+      ],
+      "created_at": "2026-12-20T18:29:32Z",
+      "updated_at": "2026-12-20T18:29:36Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T18:29:32Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1162,
+      "components": [
+        "dashboard"
+      ],
+      "started_at": "2026-12-20T18:29:36Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }

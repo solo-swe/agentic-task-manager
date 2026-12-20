@@ -92,6 +92,9 @@ and people; `atm status`; the sidebar's tabs; the item store's groundwork for si
 - The flaky e2e tests, root-caused (ATM-1124): each Playwright run starts the e2e server on the checkout's port and
   never reuses another run's.
 - A thread's line link in the threads sidebar scrolls the document to its lines, each click.
+- The Docker scripts (`build:atm-linux`, `test:e2e:visual`, `test:e2e:visual:update`) give what their root container
+  wrote in the checkout back to the user, however the run ended (`dashboard/build/in-container.sh`, ATM-1162): on Linux
+  it was root's, and the next local build and Playwright run failed on it.
 
 ### Security
 

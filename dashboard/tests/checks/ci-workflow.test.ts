@@ -476,6 +476,35 @@ describe('release workflows (I18, I19; T-452)', () => {
   });
 });
 
+// ATM-1162: the Docker scripts' containers run as root on the mounted checkout, so on Linux what they wrote there was
+// root's, and the user's own builds and Playwright runs failed on it. Each runs its command through
+// build/in-container.sh, which gives it back to the user (HOST_ID) however the command ended
+describe('the Docker scripts give back what they write in the checkout', () => {
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
+  const docker = Object.entries(scripts).filter(([, script]) => script.includes('docker run'));
+
+  it('each runs its command through in-container.sh, given the user’s ids', () => {
+    expect(docker.map(([name]) => name).sort()).toEqual([
+      'build:atm-linux',
+      'test:e2e:visual',
+      'test:e2e:visual:update',
+    ]);
+    for (const [name, script] of docker) {
+      expect(script, name).toContain('-e HOST_ID="$(id -u):$(id -g)"');
+      expect(script, name).toMatch(/@sha256:[0-9a-f]{64} sh (dashboard\/)?build\/in-container\.sh /);
+    }
+  });
+
+  it('in-container.sh gives back whatever the outcome, and keeps the command’s exit code', () => {
+    const sh = read('build/in-container.sh');
+    expect(sh).toMatch(/^"\$@"\ncode=\$\?$/m);
+    expect(sh).toContain('-user 0 -exec chown -h "$HOST_ID" {} +');
+    expect(sh).toContain('find /repo/target/linux');
+    expect(sh.trimEnd().endsWith('exit "$code"')).toBe(true);
+  });
+});
+
 describe('Dependabot (I19, T-275)', () => {
   const config = readFileSync(new URL('../../../.github/dependabot.yml', import.meta.url), 'utf8');
   // Each `- package-ecosystem:` entry, as text
