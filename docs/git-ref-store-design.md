@@ -1,6 +1,15 @@
 # Design: atm on sidedb, for its tasks and reviews (ATM-1061)
 
 - **Status:** draft for review with Hakan, 2026-12-18, round 5.
+  - **Round 6** (2026-12-20, the sprint *atm on sidedb* planned): [ADR-017](adr/ADR-017-atm-on-sidedb.md), accepted,
+    is the decision, and it is up to date with sidedb 0.3. Where this document disagrees with it, the ADR holds. This
+    document's API names are 0.1's: since [0.2](sidedb-0.2-spike.md) a database is a handle opened from
+    `GitRepository`, sync is the replica's `Settings` and `sync(if_due)` (no `sync_through` or `sync_if_due`), a task
+    links to its sprint, which keeps its counts as aggregates, and undo is atm's to build (SDB-IN-3 was declined).
+    [0.3](sidedb-0.3-spike.md) adds `Items::count` and `Items::ids` and makes a call's cost flat. Reviews follow
+    [ADR-018](adr/ADR-018-reviews-redesign.md): a round is a commit and its note. The tasks (ATM-1079 onwards, and
+    ATM-1164 to ATM-1166 split from A3) were rewritten to match; read them and the ADRs, not §5's table, for what to
+    build.
   - **Round 5** (CR-441): sidedb drops `Hook`. Its derive was the schema's expressions already, and its resolve
     becomes a rule in the schema. atm's merge rules follow it (§2.3), and statuses get fixed ids and kinds so one rule
     serves every project (§2.1's *Statuses*, §6 question 11).

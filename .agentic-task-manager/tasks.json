@@ -2300,7 +2300,7 @@
         "id": "atm on sidedb",
         "state": "active",
         "goal": "atm's tasks, reviews and who works on what kept in sidedb, from crates.io: the ADR, the JSON store's leaks closed, both stores on sidedb, background sync, conversion both ways, and the analysis of sidedb as the default",
-        "due": "2026-12-21",
+        "due": "2026-12-27",
         "start": "2026-12-20T20:39:58Z"
       },
       {
@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1164,
+    "next_number": 1167,
     "review": "async"
   },
   "tasks": [
@@ -8512,7 +8512,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T02:53:30Z",
-      "updated_at": "2026-12-17T07:44:05Z",
+      "updated_at": "2026-12-20T20:53:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -8522,10 +8522,10 @@
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
-          "from": "2026-12-17T07:44:05Z"
+          "from": "2026-12-17T07:44:05Z",
+          "to": "2026-12-20T20:53:05Z"
         }
-      ],
-      "sprint": "atm on sidedb"
+      ]
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d0ca0df3e4",
@@ -19398,7 +19398,7 @@
         "storage",
         "multi-user"
       ],
-      "description": "A2c of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013)), as ATM-974's design (case 5) has it. Today `atm_db::claims` is reached through the JSON store's `read_coordination`. Split it:\n- the task's **worker** and **heartbeat**, read through the `Store`;\n- a **local record** of working copies and each session's current task (ADR-013 C2, C3).\n\nOn the JSON store, the worker stays in `tasks.json` and the heartbeat local, as now. No behavior change in this task: the lock's semantics change in ATM-974's own build tasks, not here.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.",
+      "description": "A2c of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4). Today `atm_db::claims` is reached through the JSON store's `read_coordination`. Split it:\n- the task's **worker** and **heartbeat**, read through the `Store`;\n- a **local record** of working copies and each session's current task (ADR-013 C2, C3), kept as warnings naming the other session.\n\nA claim already informs and never refuses (ATM-1161), so this is a pure split: on the JSON store the worker stays in `tasks.json` and the heartbeat local, as now, and the rules read one fact any store gives, \"someone else is working on this task\". `working_copies` and `read_coordination` leave the `Store` trait.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19410,7 +19410,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:15Z",
+      "updated_at": "2026-12-20T20:53:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19466,7 +19466,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). sidedb 0.1.0 is on crates.io and ATM-1108 checked it ([the spike](docs/sidedb-0.1-spike.md)); depend on it by version.\n\n- `store = items` in the project's config, with `store.database` (sidedb's layout: the database `atm`, its ref `refs/sidedb/db/atm`, its local store where sidedb keeps it; [§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013)).\n- **The schema built from atm's JSON Schemas** (`crates/atm-common/schema/`, the one source): the kinds of [§2.1](docs/git-ref-store-design.md#21-the-kinds), the indexed fields (status, sprint, key, type, priority, worker) and the searched ones (names, descriptions, texts, bodies). A data-model change is a lens from the version before, not a rewrite.\n- **Derived data in CEL:** ready, blocked, open comments, and the events counts come from (a sprint's stats from queries or derived events, not an `in` link: §2.1's *Stats*).\n- **Statuses** (§2.1's *Statuses*, round 5): status items with fixed ids, labels and kinds; a task's status holds its id and kind together.\n- **The merge rules as resolve rules in the schema** are ATM-1082's; this task leaves room for them.\n- The `Store` trait mapped onto sidedb's queries and writes; stores opened `with_author` atm's actor.\n- `ProjectRecord` assembled from the index and the documents a rule touches ([§2.3](docs/git-ref-store-design.md#23-what-the-rules-see)).\n- *Where the work is* (commits, branch, PR, merged, release) derived for each task (§2.1).\n- **Search** from sidedb's full-text index (`atm task list --search`, the dashboard's search later in ATM-1087).\n- Unit tests on `Store::in_memory`.\n\n## Done when\nThe CLI suite passes on a project with `store = items`; a task's branch, PR, merge and release come out right before and after its PR merges; ready tasks come from a query; a renamed status label touches no task.\n",
+      "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) decides it, on sidedb 0.3 ([the 0.3 spike](docs/sidedb-0.3-spike.md), [0.2's](docs/sidedb-0.2-spike.md) for the API). The inbox (ATM-1164), where each task's work is (ATM-1165) and search (ATM-1166) are split off.\n\n## The dependency\n`sidedb = \"=0.3.0\"` from crates.io, pinned exactly while it is 0.x, approved by Hakan (2026-12-20). It brings `loro`, `rusqlite` (bundled SQLite), `cel` and `antlr4rust`; ATM-1089 puts them through `cargo deny`.\n\n## Change\n- **The store:** `store = items` in the project's config, with `store.database` (`atm` by default; its ref `refs/sidedb/db/atm`, ADR-017 §2).\n- **Opening, 0.3's API:** `GitRepository::open(&RepositoryOptions)` with the clone and atm's actor as the author (`RepositoryOptions::author`, or `Database::with_author`), then `database(\"atm\")`, or `create(\"atm\", schema)` the first time. A handle is `Send`, not `Sync`: one per project behind a mutex in atm-api, with the feed on a handle of its own (ADR-017 §6).\n- **The schema built from atm's JSON Schemas** (`crates/atm-common/schema/`, the one source), with `SchemaChange::first()`: the kinds of ADR-017 §3, the indexed fields (status, sprint, key, type, priority, worker) and the searched ones. A data-model change is a lens from the version before.\n- **A task links to its sprint** (`in`), and the sprint keeps its counts by status as **aggregates** (`Aggregate::count(\"task\", \"in\").when(…)`), read with the sprint and queryable (ADR-017 §3, the 0.2 spike's *What it changes* 1). Never a count derived over the neighbors. Counts over time come from events counted by group.\n- **Derived data in CEL** (`KindSchema::derived`): ready, blocked, open comments, and the events.\n- **Statuses:** status items with fixed ids, labels and kinds; a task's status holds its id and kind together.\n- **Counts and lists:** `Items::count` for a count, `Items::ids` for a list that loads only what it shows; never loading every match to count it.\n- **The merge's resolve rules** are ATM-1082's; this task leaves room for them.\n- The `Store` trait mapped onto sidedb's queries and writes, `stamp` and `subscribe` on the change feed's cursor.\n- `ProjectRecord` assembled from the index and the documents a rule touches.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe CLI suite passes on a project with `store = items`; ready tasks and a sprint's counts come from sidedb (a query, an aggregate); a renamed status label touches no task.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19477,10 +19477,11 @@
       "files": [
         "crates/atm-db/src/",
         "Cargo.toml",
-        "crates/atm-common/schema/"
+        "crates/atm-common/schema/",
+        "crates/atm-api/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:56Z",
+      "updated_at": "2026-12-20T20:52:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19501,7 +19502,7 @@
         "storage",
         "multi-user"
       ],
-      "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013), [§2.3](docs/git-ref-store-design.md#23-what-the-rules-see)). Smaller than first planned: sidedb owns the schedule.\n\n- **sidedb's schedule, attached:** `sync_through` with `store.sync_interval` as its interval (a minute by default), run by the service's watch and by commands' `sync_if_due` only when no service runs. No scheduler of atm's. A sync blocks, so it runs where no one waits for it; `atm sync` syncs at once, on purpose, one command for both stores.\n- **The merge's rules as resolve rules in the schema** (round 5, sidedb's ADR-005 §5): `Lens::resolve(kind, field, expression)`, written by the sync that finds the clash.\n  - `status`: the further kind along wins (todo, active, review, done), read from the values' kinds; two statuses of one kind, or done against skipped, give null.\n  - `worker`: the earliest `since` wins (the worker is `{who, since}`).\n  - other single-value fields: no rule.\n- **Unsettled clashes become `conflicts` entries:** read as `Update::Clash` from the change feed, wherever atm reads it, keyed by item, field and the commits that wrote each value, so one clash reported twice makes one entry.\n- ADR-009's renumbering of clashing keys after a pull: the task with the higher item ID takes the next free number.\n\n## Done when\n- Two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness.\n- A change made on one machine is seen on the other within the interval, with no command run there.\n- Offline, commands go on, and the change goes out once back online.\n- A clash no rule settles shows once as a conflict on both machines.\n",
+      "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §5 and §6 decide it, on sidedb 0.3's API ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 3). sidedb owns the schedule: no scheduler, transport or policy object of atm's.\n\n- **The schedule is the replica's `Settings`,** set with `Database::update` (a minute by default, soon after a write, backing off while the remote fails), kept per replica, never synced. `store.sync_interval` in the project's config sets it.\n- **The service is the background sync:** `atm service` follows each project's change feed (`changes(since cursor).follow()`), which syncs when one is due.\n- **A command** syncs with `sync(&SyncOptions::new().if_due())` after its write. Since any call can run a due sync (a read too), a command run while the service is up may wait for one (about 0.05 s for a push on Linux), as ADR-017 §6 has it; a handle that never syncs on its own is a proposal to sidedb, not filed (the 0.2 spike's *For sidedb* 3). `atm sync` syncs at once (`sync`), one command for both stores.\n- **The merge's rules as resolve rules in the schema** (`Lens::resolve(kind, field, expression)`, CEL over the concurrent values), written by the sync that finds the clash:\n  - `status`: the further kind along wins (todo, active, review, done), read from the values' kinds; two statuses of one kind, or done against skipped, give null.\n  - `worker`: the earliest `since` wins (the worker is `{who, since}`).\n  - other single-value fields: no rule.\n- **Unsettled clashes become `conflicts` entries:** read as `Update::Clash` from the change feed, wherever atm reads it, keyed by item, field and the revisions that wrote each value, so one clash reported twice makes one entry.\n- **Offline:** writes stay local, and sidedb's sync status says when the last sync worked and what the remote said (ATM-1087 shows it).\n- ADR-009's renumbering of clashing keys after a pull: the task with the higher item ID takes the next free number.\n\n## Done when\n- Two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness.\n- A change made on one machine is seen on the other within the interval, with no command run there.\n- Offline, commands go on, and the change goes out once back online.\n- A clash no rule settles shows once as a conflict on both machines.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19514,7 +19515,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:56Z",
+      "updated_at": "2026-12-20T20:52:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19567,7 +19568,7 @@
         "storage",
         "reviews"
       ],
-      "description": "A6 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). `reviews = items`: comments, decisions and each round's recipe (ATM-1071) kept as items, with no review folder ([§2.1](docs/git-ref-store-design.md#21-the-kinds)). The folders stay as the other choice ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013)).\n\n## Done when\nThe review suites pass on items and on folders, and two machines' comments on one review are both kept.",
+      "description": "A6 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12): `reviews = items`, a review kept as items in the project's database, no review folder ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1). The folders stay as the other choice.\n\nThe data is [ADR-018](docs/adr/ADR-018-reviews-redesign.md)'s (§3, §7), the same as the folders hold, without diffs:\n- **a review:** its task (`about` link), baseline, state and decisions;\n- **a round:** its commit and its author's note, nothing about its diff (where it starts comes from the round before, or the baseline);\n- **a chain:** its anchor (a blame origin, a live position, a file or the review), the round it was made in, its snippet, its resolution, and its comments, **drafts among them** in the `Draft` state (`CodeReview::approval` reads one list);\n- **the Rewrites** atm recorded (ADR-018 §4.6), keyed by their old and new heads, so every clone applies the same pairs.\n\nWhat stays in git: the round keeps (`refs/atm/rounds/<CR>/<N>`) and the diff cache in the clone's git folder. Commit IDs read from items are checked as full object IDs before they reach the VCS, as from review files today.\n\n## Done when\nThe review suites pass on items and on folders; two machines' comments on one review are both kept, and a draft is seen only by its author on both.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19577,10 +19578,11 @@
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
       ],
       "files": [
-        "crates/atm-review/src/"
+        "crates/atm-review/src/",
+        "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:16Z",
+      "updated_at": "2026-12-20T20:53:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19601,7 +19603,7 @@
         "storage",
         "multi-user"
       ],
-      "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013), §6 question 4), on ATM-974's model: the task's owner, worker and heartbeat are its own fields, synced. They inform and never refuse: the loop skips a task with a live worker, and a session or a person takes a task over in one step.\n\nTwo takes made apart are settled by ATM-1082's resolve rule on `worker` (the earliest `since` wins, round 5); the other session sees at its next command that the worker isn't itself.\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n",
+      "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4), on ATM-974's model. On today's store a claim already informs and never refuses, and taking a task takes it over (ATM-1161); this task is the sidedb side.\n\n- The task's **owner**, **worker** (`{who, since}`) and **heartbeat** are its own fields, synced with it.\n- The loop skips a task with a live worker on another machine, after a sync; a session or a person takes it over in one step, recorded in its history, the old worker told at its next command.\n- Two takes made apart are settled by ATM-1082's resolve rule on `worker` (the earliest `since` wins); the other session sees at its next command that the worker isn't itself.\n- A running review watch renews the worker's heartbeat with a listening flag, so another machine sees within a minute whether a review's worker listens (ATM-974's design §2.4, §5 step 6).\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19615,7 +19617,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-20T08:39:42Z",
+      "updated_at": "2026-12-20T20:53:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19643,21 +19645,22 @@
       "labels": [
         "storage"
       ],
-      "description": "A8 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§3.3](docs/git-ref-store-design.md#33-migration)). `atm db convert` moves a project from the JSON store, review folders and live claims (as workers) to items, and back, under the locks. A stale clone meeting a converted project is told what happened and what to run.\n\nStatuses (round 5, §2.1's *Statuses*): today's status ids become the fixed ones, each status an item with its label and kind, and each task's status written with its kind. On a project on items, `atm db init --meta-file` refuses a changed status id (a new label is the rename).\n\n## Done when\nA copy of this repository is converted there and back with nothing lost, in a test.\n",
+      "description": "A8 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1). `atm db convert --to items` moves a project from the JSON store, its inbox, review folders and live claims (as workers) to items, and `--to json-git` back, under the locks. A stale clone meeting a converted project is told what happened and what to run.\n\n## What it carries\n- **Tasks**, the archive's included (they become items like any other), with their sprints and releases; one `Items::import` of JSON lines in one transaction (atm writes the lines itself, as `Change` isn't serializable).\n- **The inbox** and its archive, as `inbox_item`s linked to the tasks they became (ATM-1164).\n- **Reviews:** today's folders as ADR-018's data (ATM-1084): rounds as commit and note, chains with their anchors, drafts as comments, the recorded Rewrites. Old round kinds are read as they are (ADR-018 §9) and kept readable after the move.\n- **Statuses:** today's ids become the fixed ones, each status an item with its label and kind, each task's status written with its kind. On a project on items, `atm db init --meta-file` refuses a changed status id (a new label is the rename).\n- **Live claims** become their tasks' workers.\n\nIt sets `store = items` and `reviews = items`, removes the task, inbox and review files from the tree, commits, and pushes the ref. Going back writes them all again; the ref stays on the remote, so nothing is lost.\n\n## Done when\nA copy of this repository is converted there and back with nothing lost, in a test.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-9460e0c9c2e7",
         "01a27c0e-cab4-7358-9a87-946183121dff",
-        "01a27c0e-cab4-7358-9a87-946292328b61"
+        "01a27c0e-cab4-7358-9a87-946292328b61",
+        "01a29539-bf8e-7151-86b5-079121188332"
       ],
       "files": [
         "crates/atm-lib/src/",
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:56Z",
+      "updated_at": "2026-12-20T20:53:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19677,18 +19680,20 @@
       "labels": [
         "storage"
       ],
-      "description": "A9 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Larger than first planned: the change feed replaces polling.\n\n- The worktree view without per-copy tasks.\n- A sync line from sidedb's `SyncStatus`: when the project last synced, and whether it is offline.\n- Conflicts shown, for a person to resolve.\n- No archive view on a project on items ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)).\n- Where each task's work is (commits, branch, PR, merged, release) on its card and in its details ([§2.1](docs/git-ref-store-design.md#21-the-kinds)).\n- **The change feed** in place of polling and file `ETag`s: the service reads sidedb's feed and pushes what changed, and the page applies it in place (§2.2). On the review page, others' updates are held behind the toast (ATM-981, [the reviews analysis](docs/code-reviews-analysis.md) §3.10).\n- **Search** from sidedb's index.\n\n## Done when\nE2e specs cover each, an update from another process shows without a reload, and the app's view is checked by hand, with screenshots in `docs/test-reports/`.\n",
+      "description": "A9 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §6). The change feed replaces polling.\n\n- The worktree view without per-copy tasks.\n- A sync line from sidedb's sync status: when the project last synced, and whether it is offline.\n- Conflicts shown, for a person to resolve (ATM-1082's `conflicts` entries).\n- No archive view on a project on items.\n- Where each task's work is (commits, branch, PR, merged, release) on its card and in its details, from ATM-1165.\n- **The change feed** in place of polling and file `ETag`s: the service reads sidedb's feed and pushes what changed, and the page applies it in place. On the review page, others' updates are held behind the updates icon, as today.\n- **Counts and long lists:** a filter's \"12 tasks match\" from `Items::count`, and a long list paged through `Items::ids`, loading only what is shown.\n- **Search** from sidedb's index (ATM-1166).\n\n## Done when\nE2e specs cover each, and an update from another process shows without a reload.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a27c0e-cab4-7358-9a87-945f2a6d5530"
+        "01a27c0e-cab4-7358-9a87-945f2a6d5530",
+        "01a29539-bf8e-7151-86b5-07926c26e230",
+        "01a29539-bf8e-7151-86b5-07932f15660f"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:57Z",
+      "updated_at": "2026-12-20T20:53:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19746,7 +19751,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A11 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§3.4](docs/git-ref-store-design.md#34-security)). Larger than first planned: the platforms too.\n\n- `docs/security-architecture.md` gains the data ref and sidedb's local store as entry points, with their invariants and checks (§3.4's additions).\n- `sidedb`, `loro`, `rusqlite` and `cel` pass `cargo deny`.\n- atm's own encoding fixtures check what it reads from the data ref.\n- **The platforms:** the store run on macOS and Windows (the spike ran on Linux and the Windows VM only), and git's cost there measured on a project of this size (the spike's Windows first push of 10,000 took 57 s; SDB-IN-1 and SDB-IN-2 are sidedb's).\n\n## Done when\nThe security checks pass, with the new invariants and their checks; the CLI suite on items passes on the three systems.\n",
+      "description": "A11 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md)'s *For security*, §8).\n\n- `docs/security-architecture.md` gains the data ref and sidedb's local store as entry points, with their invariants and checks: item text is data, never commands; no item text in the commit messages atm writes; a schema a pull brings is data (atm sets its own, sidedb bounds its CEL); commit IDs read from items checked before they reach the VCS.\n- `sidedb` (=0.3.0), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass `cargo deny`.\n- atm's own encoding fixtures check what it reads from the data ref, so a sidedb or Loro upgrade that breaks reading old data fails a test first.\n- **The platforms, at the end:** the CLI suite on items on Linux, macOS and Windows, with git's cost on a project of this size measured on each (the spikes measured Linux and Windows; this is the integrated build's test).\n\n## Done when\nThe security checks pass, with the new invariants and their checks; the CLI suite on items passes on the three systems.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19758,7 +19763,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:57Z",
+      "updated_at": "2026-12-20T20:53:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22308,7 +22313,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.1](docs/git-ref-store-design.md#21-the-kinds)'s *Undo*, §6 question 9).\n\n**Waits for sidedb's undo of one commit** (SDB-IN-3 in sidedb's inbox, `Store::undo(item, commit)`): sidedb's `revert_item` restores a whole item, which would also undo later changes to other fields, a concurrent one from another machine included. Start once sidedb releases it, and depend on that version.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's), from `Store::history`: who changed what, and when, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, through sidedb's undo of that commit: later changes to other fields are kept.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `Store::in_memory` and a CLI scenario.",
+      "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §7 decides it.\n\n**Undo is atm's to build.** sidedb declined an undo of one change (SDB-IN-3), so this no longer waits for sidedb. What sidedb 0.3 gives ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 5): each revision's changed field names (`ItemRevision::changed`), `Items::revert` of a whole item, and `Database::at` / `Database::revert` at a sync's revision.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's): who changed what, and when, from the item's revisions, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, at a sync's granularity: read the item at the revision before (`Database::at`) and write back only the fields that change named, so later changes to other fields, a concurrent one from another machine included, are kept. Say plainly what granularity it offers.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n- `Items::revert` stays for restoring a whole item on purpose, `Database::revert` for a whole project.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `InMemoryRepository` and a CLI scenario.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22322,7 +22327,7 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-18T07:17:39Z",
+      "updated_at": "2026-12-20T20:53:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26052,6 +26057,104 @@
       "components": [
         "dashboard"
       ]
+    },
+    {
+      "id": "01a29539-bf8e-7151-86b5-079121188332",
+      "name": "The inbox on sidedb",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Split from ATM-1081. [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1: **the inbox goes with the task store.** On a project whose `store` is `items`, its items and their threads are `inbox_item`s in the same database, linked to the tasks they became (`became`), and `inbox.json` and `inbox-archive.json` go.\n\n## Change\n- The `inbox_item` kind in the schema built from atm's JSON Schemas: key, text (merged character by character, searched), state, replies (a list).\n- The `InboxStore` trait implemented over sidedb, its rules unchanged and apart from the tasks'.\n- No inbox archive on items: a discarded or injected item stays, lists come from the index.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe inbox's CLI scenarios pass on a project with `store = items`; an item injected into a task links to it; no inbox file is written.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27c0e-cab4-7358-9a87-945e1b6951bb"
+      ],
+      "files": [
+        "crates/atm-db/src/",
+        "crates/atm-lib/src/",
+        "crates/atm-common/schema/"
+      ],
+      "created_at": "2026-12-20T20:51:59Z",
+      "updated_at": "2026-12-20T20:51:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-20T20:51:59Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1164
+    },
+    {
+      "id": "01a29539-bf8e-7151-86b5-07926c26e230",
+      "name": "Where each task's work is: its commits, branch, PR, merge and release",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Split from ATM-1081. [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §2: a task has one status, the same in every worktree and branch, and **where its work is** is derived from version control and shown beside it, never stored and never a second status.\n\nIt doesn't depend on the store, so it is built for every project, the JSON store too, ahead of the rest.\n\n## Change\n- For each task, derived through the `VersionControl` trait: its commits (already recorded on it), the branch they are on, its PR (`/atm-push` records PRs) and whether it is merged into the base branch, and the release that contains it.\n- `atm task details` shows it (\"Done · on `fast-releases`, not in `main` yet\"), and its `--json` and the REST task view carry it, for ATM-1087's card and details.\n- Cached by the commits it reads, so a list of tasks doesn't run git per task on every call.\n\n## Done when\nA task's branch, PR, merge and release come out right before and after its PR merges, in a CLI scenario; unit tests on `MockVersionControl`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-vcs/src/",
+        "crates/atm-cli/src/"
+      ],
+      "created_at": "2026-12-20T20:51:59Z",
+      "updated_at": "2026-12-20T20:51:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-20T20:51:59Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1165
+    },
+    {
+      "id": "01a29539-bf8e-7151-86b5-07932f15660f",
+      "name": "Search from sidedb's index: atm task list --search",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "Split from ATM-1081. On a project on items, search comes from sidedb's full-text index over task names and descriptions, inbox texts and review comments ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md), the design's §2.1).\n\n## Change\n- `atm task list --search <text>` (and `atm inbox list --search`), its matches counted with `Items::count` and listed with `Items::ids`, loading only what is printed.\n- On the JSON store the same option searches names and descriptions in memory, so the command works on both.\n- The dashboard's search uses it in ATM-1087.\n\n## Done when\nCLI scenarios on both stores; a search over 10,000 tasks on items stays within the benchmark's limits (ATM-1090).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27c0e-cab4-7358-9a87-945e1b6951bb",
+        "01a29539-bf8e-7151-86b5-079121188332"
+      ],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-cli/src/",
+        "crates/atm-db/src/"
+      ],
+      "created_at": "2026-12-20T20:51:59Z",
+      "updated_at": "2026-12-20T20:51:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-20T20:51:59Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1166
     }
   ]
 }
