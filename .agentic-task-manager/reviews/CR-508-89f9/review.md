@@ -2,12 +2,12 @@
 id = "01a292cd-2f04-72d8-a3c8-ec0fe9ff89f9"
 number = 508
 title = "Say when no one is listening to an open review"
-status = "open"
+status = "approved"
 tasks = ["ATM-1157"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T09:34:10Z
-updated = 2026-12-20T09:34:10Z
+updated = 2026-12-20T09:50:38Z
 +++
 
 An open review is **listened to** while its worker's (else its author's) watch holds its lease; otherwise everyone is told (docs/review-ownership-design.md §2.4, §3).
