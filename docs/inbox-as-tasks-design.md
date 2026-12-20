@@ -1,6 +1,8 @@
 # Design: the inbox as a collection of the task store (ATM-1167)
 
-- **Status:** draft for review with Hakan, 2026-12-20.
+- **Status:** draft for review with Hakan, 2026-12-20; round 2 (CR-518): notes and a conversation instead of the
+  inbox's questions and answers, `became` read from `from`, the global quick add, other tools (Appendix A), and the
+  decisions taken (§11).
 - **From:** Hakan (2026-12-20): the inbox shouldn't be an entity of its own. It should reuse the task store's model,
   stores and UI, on every store, so that neither [atm on sidedb](git-ref-store-design.md) (ATM-1164) nor any later
   store or view models it twice.
@@ -24,8 +26,7 @@ flowchart TB
     T["collection tasks<br/>ATM-N · To do … Done<br/>claims, loop, sprints, reviews"]
     I["collection inbox<br/>ATM-IN-N · Created, Injected, Discarded<br/>people add and edit; no claims, loop, sprints, reviews"]
   end
-  I -- "became (inject)" --> T
-  T -- "sources (from the inbox)" --> I
+  T -- "from (an item's tasks are read from it)" --> I
   UI["one UI: board, list, cards, details, editing"] --> T & I
   CLI["atm task …, atm inbox … (names for the same commands)"] --> T & I
 ```
@@ -39,8 +40,9 @@ What it gives:
   task editing, built once, edits both.
 - **Everything a task has**, for inbox items too: Markdown with CompMD, references and links, labels, dependencies and
   related tasks, notes, history, search.
-- **What the inbox had and tasks didn't** becomes a task feature any task can use (§4): a thread of comments with
-  questions and answers, `became` (a task resolved into other tasks), and `from_project` (left by another project).
+- **What the inbox had and tasks didn't** becomes a task feature any task can use (§4): a **conversation** of threads,
+  as a code review's, beside the notes, which stay a flat list; `from` for any task (an item's tasks are read from it,
+  no new relation); and `from_project` (left by another project).
 
 ## 2. Collections
 
@@ -72,7 +74,7 @@ inbox item?" asks the policy instead, so no rule names the inbox.
 | Sprints and releases | yes | **no** |
 | Code reviews, review modes | yes | **no** |
 | Dependencies, related, labels, files, references | yes | yes |
-| The thread (§4.1) | yes | yes |
+| Notes and the conversation (§4.1) | yes | yes |
 | Who may add | anyone | **a person**; an agent only into another project's inbox, recorded as `from_project` (ATM-772) |
 | Who may edit | anyone | **a person**, while the item is open |
 | Moves an agent may make | all the rules allow | inject; discard and questions only in a triage session with the user (the skill's rule, as today) |
@@ -96,8 +98,33 @@ inbox item?" asks the policy instead, so no rule names the inbox.
 - **Memory:** the memory store holds both, for the unit tests.
 - **The `Store` trait** is opened per collection (`project.tasks()`, `project.inbox()`), each a `Store` as today.
   `Store::inbox` and `ChangeData::inbox` go: a change to an item is a change to its collection's store. A change that
-  touches both (inject: the item, and the tasks' `sources`) runs on both under one lock (`json-git`: both files in one
+  touches both (inject: the item's status, and the tasks' `from`) runs on both under one lock (`json-git`: both files in one
   change; sidedb: one transaction).
+
+### 2.4 Challenged: how other tools hold incoming work
+
+Appendix A has the survey. Four shapes come out of it, and the collection is one of them:
+
+| Shape | Who does it | For atm |
+|---|---|---|
+| **A. A separate entity** | atm today; GitHub's Discussions beside its issues | What this design removes: two models, two UIs, a conversion between them. |
+| **B. A triage status in the one set** | Linear (*Triage*, a status category of a team), Plane (*Intake*: pending, accepted, declined, duplicate, snoozed) | Simplest model: no collection at all. But an accepted item *becomes the task*, keeping its key, while atm's triage makes several tasks of one item (or merges it into one) and keeps `ATM-IN-N` as its name. And every rule would ask "is it in triage?": the check this design is meant to remove, moved from a type to a status kind. |
+| **C. A type with its own workflow, one numbering** | Jira (a workflow scheme maps a workflow to each work type in a space), GitHub's issue types | Items would be `ATM-N`, mixed into the tasks' numbers, and the claims, loop and sprint rules would still need exceptions per type. |
+| **D. A container with its own key, numbers and workflow** | Jira spaces, Linear teams, Plane projects, Todoist's Inbox (a project like any other) | **This design.** One record and one UI, its own key and numbers, and the differences in one place, the policy. |
+
+What D takes from the others:
+- **From B:** the inbox is out of the tasks' views by default (Linear hides triage issues unless a filter asks for
+  them): the Tasks page shows only `tasks`. A duplicate is a resolution that links to the original (Linear, Plane),
+  as `duplicate_of` already does. Later, if wanted: a triage owner (Linear's rotating responsibility) and snooze
+  (Plane).
+- **From C:** a collection's vocabulary is its own, as a Jira work type's workflow is.
+- **From Jira's split** (*split to* and *split from*, one link read from both ends) and GitHub's sub-issues: an item's
+  tasks are one link, `from`, read from both ends (§4.2).
+- **From Todoist:** a global quick add (§5.1).
+
+The weak point of D, to keep in mind: an item never becomes the task itself, so the item and its task are two
+records. That is today's model, and triage's one-to-many makes it the right one; a move between collections could be
+added later if a single item should become a task as it is.
 
 ## 3. From an inbox item to a task record
 
@@ -105,39 +132,57 @@ inbox item?" asks the policy instead, so no rule names the inbox.
 |---|---|
 | `id` (`IN-12`) and `number` | `number` in the collection; key `ATM-IN-12` |
 | `text` (Markdown, up to 20,000 characters) | `description` (Markdown, CompMD). A task's description has no length limit of that size today: the inbox keeps its own, by policy |
-| (no title; the list shows the text's first line) | `name`, set from the text's first line when the item is added, editable (question 2) |
+| (no title; the list shows the text's first line) | `name`, set from the text's first line when the item is added, editable (decided, §11) |
 | `state` | `status`: `created`, `injected`, `discarded` |
 | `reason` (discarded) | the skip's reason, as a task's (`atm task state … skipped --reason`) |
-| `tasks` (injected) | `became` (§4.2) |
+| `tasks` (injected) | not stored: the tasks whose `from` names the item (§4.2) |
 | `created_by`, `created_at`, `updated_*`, `decided_*` | the task's `created_by`, `created_at`, `updated_*`; decided is `completed_*` or `skipped_at` |
-| `replies` | the thread (§4.1) |
+| `replies` | the conversation (§4.1): each question a thread, its answers replies, each note a note |
 | `from_project` | `from_project` (§4.3) |
 | (none) | labels, dependencies, related, files, history: there for items too |
 
-The task made from an item keeps `sources` (its *From the inbox* link), as today.
+The task made from an item keeps `from` (its *From the inbox* link), as today.
 
 ## 4. What the inbox had, as features of every task
 
-### 4.1 The thread
+### 4.1 Notes and the conversation
 
-Tasks have notes (at most 500 characters, kinds for atm's own records: handoff, outcome, review, rejection, failure,
-answer) and a block's questions. They have no discussion. The inbox's replies become **a task's thread**, for any task:
-- **comments** of three kinds: a note, a question, an answer to a question (`answers`), each with its id, who and when,
-  Markdown up to 20,000 characters, and `from_project` when another project's agent wrote it;
-- **a question is open** until an answer names it; a task with an open question **waits on whoever it asks**: the
-  requester for an item (its `created_by`), a person for a task. Derived, never stored;
-- **who may write** is the policy's: on `inbox` as today (the replies design §3); on `tasks`, people and agents alike;
-- **no edit, no delete:** a wrong comment is corrected by another, as today.
+The inbox's replies invented a question-and-answer protocol of their own (a reply of the kind question, an answer
+naming it). Two plainer things replace them, on every task, as two sections of the task's details:
 
-Notes stay what they are: atm's short records of what happened. A block's questions could later become thread
-questions too; that is not part of this design.
+**Notes: a flat list, as today.** atm's records of what happened (handoff, outcome, review, rejection, failure, answer)
+and anyone's note. No replies, no threads. Their limit goes from 500 characters to **20,000**, Markdown, as a
+description's or a comment's: the 500 kept `tasks.json` small, and with archiving and sidedb that matters less than
+cutting a handoff short. An inbox item's notes (today's replies of the kind note) are notes.
 
-### 4.2 `became`: a task resolved into others
+**The conversation: threads, as a code review's** (ADR-018's chains, without the code anchor):
+- a **thread** is a first comment and its replies, in order; each comment has its id, who and when, Markdown up to
+  20,000 characters, and `from_project` when another project's agent wrote it;
+- a thread is **open until resolved**, as a review's chain is. Whoever started it, or a person, resolves it; an agent
+  never resolves a person's thread (I23's rule, as in reviews);
+- **waiting on:** an open thread whose last comment isn't the requester's (the task's `created_by`) waits on the
+  requester: *Question for you* on an item another project left, *Waiting on you* in that project. Derived, never
+  stored; it replaces `open_questions` and `waiting_on_requester`;
+- **who may write** is the policy's: on `inbox` as today (the replies design §3: the requester, a person here, and an
+  agent only in triage with the user); on `tasks`, people and agents alike;
+- **no edit, no delete,** as today: a wrong comment is corrected by the next.
 
-Injecting an item records the tasks it became. On every task, `became` is a list of task references (another
-project's too, ADR-007) that a task is resolved into: an inbox item injected into tasks, or a task split into smaller
-ones. It is set with the move that finishes it (inject; a split later). The other end keeps `sources`, so the link goes
-both ways, as it does today between items and tasks.
+A block's questions (`atm task state … blocked --question`) stay as they are in this design. They are the next thing
+the conversation could take over: a block's question as a thread, its answer the reply that resolves it. That is a
+follow-up, not part of this work.
+
+### 4.2 An item's tasks: `from`, read from both ends
+
+No new relation. A task already records the inbox items it was made from (`from`, `sources` in the code). It becomes a
+list of task references (`ATM-IN-12`, `ATM-1167`; another project's too, ADR-007), and the other end is read from it:
+an item's tasks are the tasks whose `from` names it, as Jira's *split from* and *split to* are one link read from both
+ends. So:
+- **injecting** writes `from` on the tasks and moves the item to `injected`; the item stores nothing more;
+- **splitting a task** later is the same link: the new tasks' `from` names it;
+- **on `json-git`,** the reverse is read from the loaded collections (atm reads both files anyway); **on sidedb,** `from`
+  is a link, and links are read from both ends.
+
+The task relations stay four, as today: dependencies, related, `duplicate_of`, `from`.
 
 ### 4.3 `from_project`
 
@@ -173,12 +218,13 @@ annotation "Today's quick-add box, adding a card to the first column" target="ad
 - **The Inbox page is the board and the list of the `inbox` collection,** with the views the Tasks page has: the board
   (its columns its statuses; Discarded behind the skipped toggle, as skipped tasks are), the list, the filters and
   search. Today's page and its item list (`InboxPage.svelte`, about 500 lines) go.
-- **The quick-add box stays** above the board, as today: Enter adds an item as a card in Created, and the box keeps the
-  focus. It is the board's own add box, so the Tasks board can have one later if wanted (question 6).
+- **The quick-add box stays** above the inbox's board, as today: Enter adds an item as a card in Created, and the box
+  keeps the focus. The Tasks board doesn't get one (decided, §11); the quick add (§5.1) is the other way in.
 - **Cards and details are the task's,** reading the collection's policy for what to show: no sprint, priority, claim
-  or review badges on an item; its thread's state (*Question for you*, *Waiting on the requester*) and its `became`
-  links instead. The details show the thread under the description, with the reply box (today's `InboxThread.svelte`,
-  moved to the details, for every task).
+  or review badges on an item; its conversation's state (*Question for you*, *Waiting on the requester*) and its tasks
+  (§4.2) instead. The details get two sections under the description, for every task: **Notes**, the flat list, and
+  **Conversation**, its threads with a reply box on each and a box to start one (the review page's chains, reused,
+  without the code; today's `InboxThread.svelte` goes).
 - **The moves are the details' actions,** from the policy: Discard (asking the reason) and Restore for an item, the
   status moves a task has today. Inject stays the triage skill's.
 - **Task editing, built once for both collections:** the details get an Edit mode for the name, the description (a
@@ -186,41 +232,72 @@ annotation "Today's quick-add box, adding a card to the first column" target="ad
   related tasks and files. What may be edited, and by whom, is the policy's: an item's text while it is open, by a
   person. It goes through a new route, `PATCH …/tasks/<key>`, as `atm task edit` does, with the write routes' guards
   (I11: the Host check, the server's `Origin`, the session token, at most 1 MB, `deny_unknown_fields`, as the user).
+  This is atm's first editing of tasks in the dashboard, and the start of editing generally: the same Edit mode is
+  what later tasks build on.
 - **Asked of you** (another project's questions about what this project left there) is a filter of the list, *Waiting
-  on you*, reading the thread across the registered projects as today.
-- **The sidebar's badge** is the collection's open count plus the questions waiting, from the summary as today.
+  on you*, reading the conversations across the registered projects as today.
+- **The sidebar's badge** is the collection's open count plus the threads waiting on you, from the summary as today.
+
+### 5.1 The quick add
+
+A shortcut opens a small dialog to jot an item down from anywhere, as Todoist's global Quick Add does:
+
+```wireframe {alt="The quick add: a project picker set to the last one used, and a text box with the focus"}
+window "Add to the inbox":
+  row justify=between:
+    combo "Project" value="agentic-task-manager" id=project
+    text "Enter adds · Esc closes" muted
+  input placeholder="Jot something down…" id=text
+annotation "The last project used, remembered" target="project" position=right
+annotation "Has the focus: start typing at once" target="text" position=right
+```
+
+- **In the dashboard,** a key (one the keyboard shortcuts don't use yet, chosen in the build task) opens it on any
+  page.
+- **In the app, globally:** a system-wide shortcut opens it over whatever has the focus, with the app in the
+  background. This needs Tauri's global-shortcut plugin, a new dependency for the user to approve when its task
+  starts.
+- **The project** is the last one used, remembered on this machine; the picker lists the registered projects. The
+  text box has the focus, so typing starts at once; Enter adds the item to that project's inbox (its first line its
+  name, §3) and closes the dialog, Shift+Enter is a new line, Esc closes it.
+- It adds through the same route as the inbox's box (a person adding, the policy's rule), so nothing new is allowed.
 
 ## 6. CLI, routes and the app
 
 - **`atm task …` takes the collection** where it matters (`--collection inbox`; `ATM-IN-…` keys name it already).
-- **`atm inbox …` stays, as names for those commands:** `add`, `edit`, `list`, `show`, `discard`, `inject`,
-  `restore`, `reply`. The triage skill, `docs/agent/` and people keep the words they know; each is a line that calls
-  the task command on `inbox`. No rule lives in them.
+- **`atm inbox …` stays, as wrappers of the task commands with `--collection inbox`:** `add`, `edit`, `list`, `show`,
+  `discard`, `inject`, `restore`, `reply`. The triage skill, `docs/agent/` and people keep the words they know; each
+  is a line that calls the task command on `inbox` (`atm inbox list` is `atm task list --collection inbox`). No rule
+  lives in them.
+- **Notes and the conversation:** `atm task note` (as today, its limit raised), `atm task comment <key> [--reply-to
+  <thread>]` and `atm task resolve <key> <thread>`; `atm inbox reply` wraps `atm task comment`.
 - **Routes:** the task routes serve both collections (`…/projects/<id>/tasks?collection=inbox`, an item by its key).
-  The inbox's own routes (`…/inbox`, its decisions and replies) go, as the dashboard is their only client; the thread's
-  route serves every task (`POST …/tasks/<key>/comments`). The app's commands follow the routes (I27).
+  The inbox's own routes (`…/inbox`, its decisions and replies) go, as the dashboard is their only client; the
+  conversation's routes serve every task (`POST …/tasks/<key>/comments`, and its resolve). The app's commands follow
+  the routes (I27).
 - **`atm project status`** keeps its line, *Inbox: 3 open, 1 question waiting on you*, and never lists items under
   *Next*: the loop's selection reads only collections whose policy has the loop.
 
 ## 7. Migration
 
 - **`atm db migrate`** rewrites `inbox.json` and `inbox-archive.json` as task files of the `inbox` collection, item by
-  item as §3 says, numbers and keys kept, replies as the thread, `tasks` as `became`. It is staged, not committed, as
-  its other moves are.
+  item as §3 says, numbers and keys kept; replies as notes and threads (a question a thread, its answers replies, the
+  thread resolved when answered; a note a note); `tasks` as `from` on those tasks. It is staged, not committed, as its
+  other moves are.
 - **An older atm meets the new files:** the files' `version` goes up, so an older atm refuses them with "upgrade atm"
-  rather than misreading them. Machines of one project upgrade together for this step, once.
+  rather than misreading them (decided, §11: refusing is enough). Machines of one project upgrade together, once.
 - **sidedb:** `atm db convert` (ATM-1086) writes both collections; nothing inbox-specific.
 - **What goes:** `atm-common`'s `inbox` module (`InboxItem`, the record and view types, about 870 lines), atm-db's
   inbox merge driver (`inbox_merge.rs`, 420), `Store::inbox` and `ChangeData`'s inbox copies, atm-lib's `inbox.rs` as
-  rules of its own (its rules become the policy and the thread's, about 880 lines), the inbox routes (240), most of
+  rules of its own (its rules become the policy and the conversation's, about 880 lines), the inbox routes (240), most of
   `atm inbox`'s code (710, left as names), and the dashboard's inbox page, thread and API module (about 1,040).
 
 ## 8. What it changes in the plan
 
 - **ATM-1081** (the task store on sidedb): the schema's `task` kind has the indexed `collection` field, and statuses
   are items of their collection.
-- **ATM-1164** (the inbox on sidedb): shrinks to a check that the `inbox` collection works on items (its CLI scenarios
-  on `store = items`), or folds into ATM-1081 (question 7).
+- **ATM-1164** (the inbox on sidedb): rewritten (decided, §11) as a check that the `inbox` collection works on items
+  (its CLI scenarios on `store = items`, the conversation and `from` as links).
 - **ATM-1086** (convert): carries both collections, with nothing inbox-specific.
 - **ATM-1166** (search): searches a collection, so the inbox's search comes with the tasks'.
 - **ADR-017 §1:** "the inbox goes with the task store" holds by construction: it is in the task store.
@@ -232,9 +309,12 @@ ADR-019 records:
   and `inbox`, fixed in code;
 - the inbox is the `inbox` collection: `InboxStore` and the inbox's own types, driver and routes go (it replaces
   ADR-013 §1.1);
-- the thread, `became` and `from_project` are task features;
+- every task has notes (a flat list, up to 20,000 characters) and a conversation (threads, resolved as a review's);
+  the inbox's questions and answers go;
+- `from` is a list of task references read from both ends; an item's tasks are not stored; `from_project` is a task
+  field;
 - one UI for every collection, its policy deciding what shows and who may change what;
-- `atm inbox …` kept as names for the task commands.
+- `atm inbox …` kept as wrappers of the task commands on `inbox`.
 
 ## 10. Build tasks
 
@@ -242,26 +322,80 @@ In order, each green on its own:
 1. **Collections in the model and the JSON store:** `Collection` with its vocabulary, key prefix, counter and policy;
    the `Store` opened per collection; `inbox.json` read as a task file; the rules reading the policy (claims, the loop,
    sprints, reviews, who may add and edit). No behavior change for tasks.
-2. **The thread, `became` and `from_project` on every task:** the fields, their rules (who writes which comment, open
-   questions, waiting on), `atm task comment` (and `atm inbox reply` as its name), `--json`, the route.
-3. **The inbox moved:** `atm db migrate`'s rewrite, `atm inbox …` as names, the task routes serving the collection,
+2. **Notes, the conversation, `from` and `from_project` on every task:** the notes' limit raised; threads with their
+   rules (who writes, who resolves, waiting on); `from` as task references read from both ends; `atm task comment`
+   and `atm task resolve` (and `atm inbox reply` wrapping it), `--json`, the routes.
+3. **The inbox moved:** `atm db migrate`'s rewrite, `atm inbox …` as wrappers, the task routes serving the collection,
    the inbox's own code removed; the triage skill checked (its commands keep their names); the security document;
    the agent sandbox run, as the skill's input changes shape.
 4. **Task editing:** the `PATCH` route with its guards, the app's command, and the details' Edit mode, for both
    collections, by the policy.
 5. **The Inbox page as the collection's board and list:** the quick-add box on the board, the cards and details by the
-   policy, the thread in the details, *Waiting on you*; the old page removed; e2e specs and screenshots.
-6. **ATM-1164 rewritten** to the `inbox` collection on items (or folded into ATM-1081).
+   policy, the Notes and Conversation sections in the details, *Waiting on you*; the old page removed; e2e specs and
+   screenshots.
+6. **The quick add (§5.1):** the dialog and its key in the dashboard, the last project remembered; in the app, the
+   global shortcut (Tauri's global-shortcut plugin, once its dependency is approved).
+7. **ATM-1164 rewritten** to the `inbox` collection on items.
 
-## 11. To settle with Hakan
+## 11. Decisions
 
-1. **The name `collection`.** Alternatives: *board*, *list*, *space*. A concrete noun is needed (AGENTS.md); *board*
-   is a view, *list* is overloaded in atm. Proposed: `collection`.
-2. **An item's name:** set from the text's first line when it is added, editable (proposed), or no name, the card
-   showing the first line as today.
-3. **The thread on every task** (proposed), or on inbox items only.
-4. **`json-git` files:** `inbox.json` keeps its name as a task file (proposed), or a folder per collection.
-5. **Mixed atm versions:** the version bump makes an older atm refuse the new inbox files, so a project's machines
-   upgrade together once (proposed), or a release that reads both shapes first.
-6. **The quick-add box on the Tasks board too,** or the inbox only for now (proposed).
-7. **ATM-1164:** rewritten as the inbox collection on sidedb (proposed), or folded into ATM-1081.
+Settled in CR-518's first round (Hakan, 2026-12-20):
+- **An item's name** is set from its text's first line when it is added, and editable.
+- **`json-git` files:** `inbox.json` and `inbox-archive.json` keep their names, as task files.
+- **Mixed atm versions:** an older atm refusing the new files is enough; no release that reads both shapes.
+- **No quick-add box on the Tasks board;** a quick add by shortcut instead, global in the app (§5.1).
+- **ATM-1164** is rewritten as the inbox collection on sidedb.
+- **Notes stay flat, with a far higher limit; a conversation of threads** replaces the inbox's questions and answers
+  (§4.1).
+- **`atm inbox …`** wraps the task commands with `--collection inbox`.
+
+Proposed in round 2, for Hakan:
+1. **The name: `collection`** (Appendix A.2). Every tool's word for this is taken in atm (*project*) or names
+   something else (Jira's *space*, a container of everything; Linear's *team*, people; *list* and *board*, atm's
+   views). *Collection* is a concrete noun no tool uses for a different idea, and it says what it is: a set of tasks
+   of one kind, with its own rules.
+2. **Waiting on** (§4.1): an open thread whose last comment isn't the requester's waits on the requester.
+3. **The notes' limit: 20,000 characters,** as a description's and a comment's.
+4. **`from` read from both ends** (§4.2) rather than a stored `became`.
+
+## Appendix A: how other tools do it
+
+What each tool offers that this design touches: where work lives, how incoming work arrives and is triaged, how
+items relate, and how people talk about an item. From the tools' public documentation (sources at the end), as of
+2026-12.
+
+### A.1 The tools
+
+| Tool | Where work lives | Incoming work | Relations | Talk on an item |
+|---|---|---|---|---|
+| **Jira** | Spaces (projects until 2025), each with its key and numbers; work types (bug, task, story), a workflow per type through a workflow scheme | No inbox in Jira itself; Jira Service Management's requests and Product Discovery's ideas live in spaces of their own type | Link types, each with two names read from both ends (*blocks* / *is blocked by*; splitting an issue links *split to* / *split from*); sub-tasks | Comments, and since 2025 replies to a comment in Cloud (one level, the community reports); history apart |
+| **GitHub Issues** | Repositories; issue types per organization; Projects as views across them | No inbox; Discussions are a separate entity, converted to an issue when they become work | Sub-issues (several levels), dependencies (*blocked by* / *blocking*), duplicates closed as such | Flat comments on issues; threaded replies only in Discussions |
+| **Linear** | Teams, each with its key, numbers and workflow statuses | **Triage**, a status category of the team: issues from integrations or from people outside the team land there, hidden from views by default, with a rotating owner and rules | Blocked by, blocking, related, duplicate (the duplicate canceled and merged into the original); sub-issues; a mention in text makes a related link | Comments with replies |
+| **Plane** | Projects, each with its key and states | **Intake**: an item is pending until accepted (into a state of the workflow), declined, marked duplicate or snoozed; declined and duplicates stay in Intake for the record | Relations, sub-work items (across projects since 2026) | Comments |
+| **Azure DevOps** | Projects; work item types, each with its own states (the process) | No inbox | Links of named types, parent and child | A **Discussion** section, its comments kept in the History field; edits and deletions audited there |
+| **Todoist** | Projects; **the Inbox is a project**, where a task goes without one | **Global Quick Add:** a system-wide shortcut on the desktop apps opens a box to type a task; `#` picks a project | Sub-tasks | Comments |
+
+### A.2 What it says for this design
+
+- **A container with its own key, numbers and workflow** is what Jira, Linear and Plane all have; the inbox as one of
+  a project's containers is Todoist's model exactly. §2.4 weighs it against Linear's and Plane's triage status.
+- **Relations are links read from both ends** everywhere (Jira's link types say it most plainly). So no stored
+  `became` (§4.2).
+- **Talk is threads; records are a flat list.** Jira added replies, Linear has them, GitHub has them where people
+  discuss (Discussions); Azure DevOps keeps the discussion apart from the record of changes. atm's notes are that
+  record, and the conversation is the discussion (§4.1). No tool has a question and answer protocol of its own:
+  a question is a comment, answered by a reply.
+- **Getting work in fast** is a shortcut and a small box (Todoist's global Quick Add), not a form (§5.1).
+- **Names:** Jira's *space*, Linear's *team*, Plane's and Todoist's *project*, Azure DevOps's *work item type*. atm's
+  *project* is the whole, so the part needs another word: `collection` (§11).
+
+Sources: [Jira workflow schemes](https://support.atlassian.com/jira-cloud-administration/docs/configure-workflow-schemes/),
+[Jira's split issues](https://confluence.atlassian.com/jirasoftwareserver104/creating-issues-and-sub-tasks-1527941215.html),
+[Jira's projects become spaces](https://community.atlassian.com/forums/Jira-articles/Evolving-Jira-terminology-Projects-will-soon-be-Spaces/ba-p/3034977),
+[Jira's comment replies](https://community.atlassian.com/forums/Jira-articles/Reply-to-comments-for-meaningful-conversations-in-Jira/ba-p/2961678),
+[GitHub issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issues),
+[GitHub issue dependencies](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies),
+[Linear triage](https://linear.app/docs/triage), [Linear workflows](https://linear.app/docs/configuring-workflows),
+[Linear issue relations](https://linear.app/docs/issue-relations), [Plane intake](https://docs.plane.so/intake/overview),
+[Azure Boards history and discussion](https://learn.microsoft.com/en-us/azure/devops/boards/queries/history-and-auditing?view=azure-devops),
+[Todoist Quick Add](https://www.todoist.com/help/articles/use-quick-add-in-todoist-va4Lhpzz).

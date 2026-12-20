@@ -26181,9 +26181,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-20T21:03:55Z",
-      "updated_at": "2026-12-20T21:08:37Z",
+      "updated_at": "2026-12-20T22:29:14Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26206,15 +26206,22 @@
         }
       ],
       "review_requested_at": "2026-12-20T21:08:37Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-20T21:08:37Z",
           "kind": "review",
           "text": "CR-518: Design: the inbox as a collection of the task store",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T22:29:14Z",
+          "kind": "rejection",
+          "text": "CR-518 round 1: 13 open comments",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-20T22:29:14Z"
     }
   ]
 }
