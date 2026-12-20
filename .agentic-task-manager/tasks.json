@@ -24463,7 +24463,7 @@
       "description": "Frozen tabs (ATM-890: `lib/frozen.ts`, the frozen toggle on a tab, `frozenTabs` in `lib/prefs.ts`) become a feature the user turns on in Settings, **off by default**.\n\n## Change\n- A preference, off by default, with its switch in Settings.\n- Off: no frozen toggle on tabs, no freeze item in the tab menu, and every tab live. Tabs frozen before are shown live, but `frozenTabs` keeps them, so turning it back on freezes them again.\n- On: as today.\n\n## Tests\nUnit tests for the preference and for `frozen.ts` with it off. Component tests for the toggle and the menu item, on and off. The frozen-tab e2e specs turn the setting on first.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/prefs.ts",
@@ -24472,7 +24472,7 @@
         "dashboard/src/lib/context-menus.ts"
       ],
       "created_at": "2026-12-20T08:15:04Z",
-      "updated_at": "2026-12-20T08:24:35Z",
+      "updated_at": "2026-12-20T08:32:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -24494,7 +24494,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "9b67fe4140eeca5da1fc172fbad1fc325f296ec7",
+      "code_reviews": [
+        {
+          "id": "01a29294-b0ae-76c0-98dc-eca77fe87f68",
+          "ref": "CR-503"
+        }
+      ],
+      "review_requested_at": "2026-12-20T08:32:27Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-20T08:32:27Z",
+          "kind": "review",
+          "text": "CR-503: Frozen tabs behind a setting, off by default",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a29284-c566-775c-95bd-22edd4dbd6cb",
