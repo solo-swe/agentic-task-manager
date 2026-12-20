@@ -88,8 +88,12 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
 - **atm enforces the rule**, not the skill. `atm review submit` from an agent checks `agent_review` and `person`
   before it writes anything, and refuses with the rule's words otherwise. So the skill may pre-approve `atm review
   submit` for agent reviewers once the rule exists: atm's refusal, not the permission prompt, is the guard.
-- **Who reviews:** the project may name agents in the review's reviewers (`--reviewer claude:…`), or leave it to any
-  agent that isn't the worker. A named reviewer list is kept as today: only those named decide.
+- **Which reviews** (CR-511 c14): a reviewer agent, the one you start or a loop with `--review`, takes every open
+  review it may answer, not only those assigned to you. It skips those it worked on or opened, and those where
+  `agent_review` is `off`. Named reviewers are kept as today: only those named decide. So on a review that names only
+  you, an agent may comment (with `comment` or more) but never decide; it decides only one that names it
+  (`--reviewer claude:…`), or one that names no reviewer. To have agents leave a review alone, name only yourself and
+  set its task's `agent_review` to `off`.
 
 ## 5. Risks
 
@@ -111,8 +115,10 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
   later.*
 - **Q3.** Should a sprint-level `agent_review` come now? *Decided (CR-511 c12): no, left out; §3 says what it would
   change.*
-- **Q4.** Should a loop review others' tasks (`--review`), or only a session the user starts? *Proposed: both: the
-  skill first, the loop flag after.*
+- **Q4.** Should the developer loop (`/atm-loop-tasks`, the one doing the sprint's tasks) also review the other
+  agents' tasks between its own, when started with `--review`? Or should reviewing be only a reviewer agent the user
+  starts on purpose (`/atm-review-task`, or "watch the CRs and review")? *Proposed: both, the reviewer first and the
+  loop flag after (CR-511 c10: good). Which reviews either one takes is §4's **Which reviews**.*
 
 ## 7. The build, once approved
 
