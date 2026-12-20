@@ -241,8 +241,8 @@ describe('ReviewPage: the top bar', () => {
   });
 
   // ATM-1140, CR-494 c3: others' updates held: an icon beside the poke counts them and shows them; under it a toast says
-  // what came, gone after a few seconds or when clicked; a held round offered, never switched to
-  it('updates held: the icon beside the poke counts and shows them; the toast goes after 5 s or when clicked', async () => {
+  // what came and shows them too (CR-494 c7), gone after a few seconds; a held round offered, never switched to
+  it('updates held: the icon beside the poke counts and shows them; so does the toast, gone after 5 s', async () => {
     vi.useFakeTimers();
     try {
       const onshowupdates = vi.fn();
@@ -254,14 +254,14 @@ describe('ReviewPage: the top bar', () => {
       expect(icon).toHaveAccessibleName('Show 3 updates: 2 new replies · round 4');
       expect(icon.closest('.review-title-row')).not.toBeNull();
       const toast = screen.getByRole('status');
-      expect(toast).toHaveTextContent('2 new replies · round 4');
+      expect(toast).toHaveTextContent(
+        'There are new comments or updates on this review. Click to show them. 2 new replies · round 4',
+      );
       expect(screen.getByRole('button', { name: /Round 4 new/ })).toBeInTheDocument();
-      await fireEvent.click(within(toast).getByRole('button', { name: 'Show' }));
+      // The toast is one button: pressed, it shows them, as the icon does
+      await fireEvent.click(within(toast).getByRole('button', { name: /Click to show them/ }));
       await fireEvent.click(icon);
       expect(onshowupdates).toHaveBeenCalledTimes(2);
-      await fireEvent.click(within(toast).getByRole('button', { name: '2 new replies · round 4' }));
-      expect(ontoast).toHaveBeenLastCalledWith(false);
-      ontoast.mockClear();
       vi.advanceTimersByTime(4900);
       expect(ontoast).not.toHaveBeenCalled();
       vi.advanceTimersByTime(200);

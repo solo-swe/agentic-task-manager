@@ -73,7 +73,7 @@ test.describe('nothing moves while updates arrive (§3.10)', () => {
 });
 
 /** The toast §3.10 holds others' updates behind */
-const toast = (page: Page) => page.getByRole('status').filter({ hasText: 'Show' });
+const toast = (page: Page) => page.getByRole('status').filter({ hasText: 'Click to show them' });
 
 test.describe('the toast (§3.10)', () => {
   test('counts what came, one toast for all of it', async ({ page, tasksServer }) => {
@@ -90,7 +90,7 @@ test.describe('the toast (§3.10)', () => {
     await expect(toast(page)).toContainText('round 3');
   });
 
-  test('Show applies them, the reader’s line kept', async ({ page, tasksServer }) => {
+  test('a press on the toast applies them, the reader’s line kept', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
     const line = diffOf(page, 'src/app.rs').locator('.diff-new').getByRole('button', { name: 'Line 60', exact: true });
@@ -99,15 +99,15 @@ test.describe('the toast (§3.10)', () => {
     await fake.deliver();
     await expect(toast(page)).toBeVisible();
     const before = (await line.first().boundingBox())!.y;
-    await toast(page).getByRole('button', { name: 'Show' }).click();
+    await toast(page).getByRole('button').click();
     await expect(page.locator('.thread-mark[data-chain="t-c23"]')).toBeAttached();
     expect(Math.abs((await line.first().boundingBox())!.y - before)).toBeLessThan(2);
     await expect(toast(page)).toHaveCount(0);
   });
 
-  // CR-494 c3: the toast goes by itself after five seconds, or when clicked; the icon beside the poke keeps the updates,
-  // counted, until it is pressed
-  test('the toast goes after five seconds or when clicked; the icon beside the poke keeps them until shown', async ({
+  // CR-494 c3, c7: the toast goes by itself after five seconds; the icon beside the poke keeps the updates, counted, until
+  // it or the toast is pressed
+  test('the toast goes after five seconds; the icon beside the poke keeps them until shown', async ({
     page,
     tasksServer,
   }) => {
@@ -122,14 +122,12 @@ test.describe('the toast (§3.10)', () => {
     await page.clock.runFor(5_500);
     await expect(toast(page)).toHaveCount(0);
     await expect(icon).toHaveText('1');
-    // More comes: the toast again, and a click on its words sends it away
+    // More comes: the toast again, counting both; the icon shows them
     fake.reply('t1', 'c22', 'And starts empty.');
     await fake.deliver();
     await expect(toast(page)).toContainText('2 new replies');
-    await toast(page).getByRole('button', { name: '2 new replies' }).click();
-    await expect(toast(page)).toHaveCount(0);
-    // The icon shows them
     await icon.click();
+    await expect(toast(page)).toHaveCount(0);
     await expect(icon).toHaveCount(0);
     await expect(page.locator('#review-threads [data-comment="c22"]')).toBeAttached();
   });

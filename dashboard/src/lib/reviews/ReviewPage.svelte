@@ -1154,10 +1154,13 @@
         {/key}
         {#if !updates.closed}
           <div class="review-toast" role="status" aria-live="polite" transition:fly={{ y: -8, duration: 180 }}>
-            <button class="review-toast-words" title="Dismiss: the icon keeps them" onclick={() => ontoast?.(false)}
-              >{updates.words}</button
-            >
-            <button class="review-button primary" onclick={() => onshowupdates?.()}>Show</button>
+            <!-- One press, anywhere on it, shows them (CR-494 c7) -->
+            <button class="review-toast-button" onclick={() => onshowupdates?.()}>
+              <span class="review-toast-title"
+                >There are new comments or updates on this review. Click to show them.</span
+              >
+              <span class="review-toast-words">{updates.words}</span>
+            </button>
           </div>
         {/if}
       </span>
@@ -1440,31 +1443,43 @@
       transform: rotate(10deg);
     }
   }
-  /* What came, in words, under the icon: a notice of its own shade, over the page, until it goes or is clicked */
+  /* What came, under the icon (CR-494 c7): a solid gray panel with a shadowed border, its text a dark gray (the
+     theme's panel gray and a softened ink: light themes light gray on dark gray, dark themes the reverse), at the page's
+     small size; a press anywhere on it shows what came */
   .review-toast {
     position: absolute;
     top: calc(100% + var(--space-3));
     right: 0;
     z-index: 60;
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    white-space: nowrap;
-    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+    width: max-content;
+    max-width: 340px;
+    border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    color: var(--text);
+    background: var(--surface2);
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--overlay) 45%, transparent);
+  }
+  .review-toast-button {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-5) var(--space-6);
+    border: none;
+    border-radius: inherit;
+    background: none;
+    color: color-mix(in srgb, var(--text) 80%, var(--surface2));
+    font: inherit;
     font-size: var(--text-sm);
-    box-shadow: 0 6px 20px color-mix(in srgb, var(--overlay) 40%, transparent);
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+  }
+  .review-toast-button:hover {
+    background: color-mix(in srgb, var(--text) 6%, transparent);
   }
   .review-toast-words {
-    border: none;
-    background: none;
-    padding: 0;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
   }
   @media (prefers-reduced-motion: reduce) {
     .review-updates {
