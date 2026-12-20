@@ -43,6 +43,7 @@ pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
     })
 }
 
+mod annotations;
 mod approvals;
 mod commands;
 mod doctor;
@@ -52,7 +53,16 @@ mod naming;
 mod origins;
 mod repo;
 
+pub use annotations::{
+    MOST_LINES_ANNOTATED, annotate_lines, annotate_whole_file, line_range, shown_file,
+};
 pub use approvals::*;
+// What an annotation is asked of and answers, for the front ends (ADR-003 §4: they depend on atm-lib alone)
+pub use atm_review::code_review::{
+    ChainRef, CommitId, FileAnnotation, FileVersion, LineAnnotation, LineChain, LineChange,
+    LineSummary, LineVersion, Owner, RoundNumber, RoundRef, ShownFile,
+};
+pub use atm_vcs::{LineNumber, LineOrigin, LineRange};
 pub use commands::*;
 pub use doctor::*;
 pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};

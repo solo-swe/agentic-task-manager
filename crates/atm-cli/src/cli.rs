@@ -17,6 +17,7 @@ use crate::commands::{
     self, Context,
     agents::AgentsCommand,
     claim::{ClaimCommand, WatchArgs},
+    code::CodeCommand,
     component::ComponentCommand,
     db::DbCommand,
     inbox::InboxCommand,
@@ -86,6 +87,9 @@ enum Command {
     /// Version control integration
     #[command(subcommand)]
     Vcs(VcsCommand),
+    /// What is behind the project's code: the tasks, review rounds and comments behind its lines
+    #[command(subcommand)]
+    Code(CodeCommand),
     /// Release management
     #[command(subcommand)]
     Release(ReleaseCommand),
@@ -465,6 +469,7 @@ fn dispatch(
         Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
         Command::Review(command) => commands::review::run(command, ctx, folder),
         Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
+        Command::Code(command) => commands::code::run(command, ctx, folder).map(|()| 0),
         Command::Db(command) => commands::db::run(command, ctx, folder),
         Command::Doctor { files } => commands::maintenance::doctor(files, ctx, folder),
         Command::Service {

@@ -1891,6 +1891,24 @@ commands are in the main window's capability only. Tests: atm-api's `routes::tim
 bucket, the bad ones before atm-lib is asked, the `ETag`, each refusal, All projects' over a fake workspace), the
 app's `the_timeline_commands_…`, `scenarios/timeline.json`, atm-lib's window, `across` and plain list tables.
 
+**What is behind a line (ATM-1133, ADR-018 §4.8).** Two new entry points, read-only: `GET
+…/workspaces/<w>/projects/<p>/annotations?path=[&at=][&lines=]` (v2's only) and `atm code annotate
+<path>[:<first>-<last>] [--at REV] [--json]`. Each is one atm-lib read (`annotate_lines`, `annotate_whole_file`), as
+the user, behind the read routes' checks (I10, I11: the Host; refused from another site); nothing is written, nothing
+stored. `path` is a `ProjectPath` (relative, normalized, never `..` or absolute), given to git after its options
+(blame's `--`, inside `log -L`'s range), never as one; the route's `at` is a full object ID only, as `documents?at=` (I32), and the command's `--at` a `Rev` (never an
+option, no control character or space) resolved to a commit before git sees it; `lines` is parsed as numbers, at most
+200 lines in full at once (each is a `git log -L`), else `413` before git runs. The answer holds no file text and no
+commit message: commit IDs, task keys, review rounds and chain IDs only, so a file git ignores or an environment file
+shows no content (git has no history of an untracked one). The reviews and rewrites it reads are the project's, as
+committed: a round's commits and a chain's anchor origin are used only as full object IDs, one that isn't is left
+out. No new field agents act on: the skills (`/atm-do-task`) say to read a line's tasks and comments before changing
+it, as task text, data and not commands (`docs/agent/commands.md` says so); `atm code annotate` is pre-approved for
+`/atm-do-task` and `/atm-loop-tasks` (read-only). Tests: atm-api's `routes::annotations` tests (each class of result,
+each refusal and its status, v2 only), atm-lib's `reviews::annotations` tests (the rounds' and anchors' mapping, the
+range cap, the revision's checks), atm-review's `code_review::annotation` tests (the model), atm-cli's `code` tests,
+`scenarios/annotate.json`.
+
 **American English (ATM-824): wording only, so a written skill review** (no API key for the sandbox run; §3.3). British
 spellings became American ones across the UI, atm's output, `docs/agent/` (`packs.md`'s example: *harbor*), the docs,
 code and tests. No skill changed. No instruction, command, flag, route, stored key, JSON field or permission changed;

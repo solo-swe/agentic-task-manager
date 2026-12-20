@@ -48,6 +48,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v2/workspaces/<w>/projects/<id>/documents` (no `path`; `?q=`) | as v1's documents listing (§2.6) | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/claims`, `worktrees`, `logo` | as `/p/<id>/claims.json`, `worktrees.json`, `logo` | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/reviews`, `reviews/<CR>` | as the v1 review routes (§2.9) | no |
+| `GET /api/v2/workspaces/<w>/projects/<id>/annotations?path=<p>` | what is behind a file's lines: their tasks, review rounds and comments (§2.6a, ATM-1133); `&at=<commit>`, `&lines=<first>-<last>` | no |
 | `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/reviews/…` | a change to that project's code reviews, from atm's own page (§2.9) | no |
 | `GET /api/v1/customization` | the user's customization: which tabs their pages show (§2.11) | yes, its revision |
 | `PUT /api/v1/customization` | the user's customization replaced, from atm's own page, if still at `If-Match` (§2.11) | yes, its new revision |
@@ -327,6 +328,30 @@ reads the working copy through the version control. `path` is relative to the pr
   folder (`.git`, `.agentic-task-manager`), an environment file (`.env`, `.env.local`; not `.env.example`), a key file
   (`*.pem`, `id_rsa*`, …) or one git ignores `403` (other hidden files, `.github/` or `.gitignore`, are shown: CR-3); a missing file, or one reached through a
   symlink, `404`; over 1 MB (5 MB for an image) `413`. Each with `{"error": …}`.
+
+### 2.6a `annotations`: what is behind a project's lines (ATM-1133)
+
+ADR-018 §4.8, answered by atm-lib's `annotate_lines` and `annotate_whole_file`, as the user, from the project's git
+history, its reviews and the history rewrites recorded beside them; nothing is stored for it. v2 only, read-only.
+
+- `annotations?path=` answers the file at a glance, one blame: `{lines: [{line, origin, owner, reviews, chains}],
+  file_chains}`. `origin` is the line's blame origin (`{commit, path, line}`, `null` for a line of the working copy not
+  committed yet), `owner` the task that wrote it (`{"Task": "ATM-7"}`, `"Baseline"`, or `{"Unknown": <commit>}`, as the review page has it),
+  `reviews` the review rounds that hold its commit (`{review, round}`), `chains` the comment chains on it as it is
+  (`{review, chain}`); `file_chains` those on the whole file.
+- `&lines=<line>` or `&lines=<first>-<last>` answers those lines in full: `{lines: [{line, origin, owner, history,
+  reviews, chains}]}`, `history` every commit that changed the line, newest first (`{commit, owner}`), `reviews` the
+  rounds any of them went through, `chains` those on the line as it is or on an earlier version of it (`version`:
+  `{"kind": "current"}` or `{"kind": "earlier", "changed_by": <commit>}`). Each line is a walk of its history, so at
+  most 200 lines at once: more is `413`.
+- `&at=<commit>`: the file as that commit has it, named by its full object ID only (as `documents?at=`); without it,
+  the working copy's.
+- No file text and no commit message is in the answer: commit IDs, task keys and review and chain references.
+- Refused: a malformed `path` (as §2.6) or `at` (not a full object ID), or `lines` that aren't lines (`0`, backwards,
+  not numbers) `400`; a project outside git `403`; a file or commit git hasn't, or lines past the file's end, `400` or
+  `404` as git answers. Never cached: a comment or a round anywhere changes it.
+
+The CLI's `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` answers the same.
 
 ### 2.7 The dashboard's pages
 

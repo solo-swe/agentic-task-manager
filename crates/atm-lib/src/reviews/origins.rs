@@ -257,7 +257,7 @@ fn live_origin(
 
 /// The commit a round shows a side at: its end for the new side, where it starts for the old; none for a round that
 /// ends at no commit, or a commit atm can't read as one.
-fn shown_at(review: &Review, round: &Round, side: Side) -> Option<ObjectId> {
+pub(super) fn shown_at(review: &Review, round: &Round, side: Side) -> Option<ObjectId> {
     let commit = match (side, &round.kind) {
         (_, RoundKind::Files) | (Side::New, RoundKind::Working { .. }) => None,
         (Side::New, kind) => kind.end_commit().map(str::to_owned),

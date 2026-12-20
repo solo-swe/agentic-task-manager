@@ -14,6 +14,7 @@
 //! a poll of something unchanged gets a 304. One project's broken files never break the list of all projects
 //! (docs/security-review.md F18). This module has what they share, and the dispatch by path.
 
+mod annotations;
 mod claims;
 mod customization;
 mod documents;
@@ -247,6 +248,8 @@ enum ProjectRead {
     Asked,
     /// Its timeline (ATM-816)
     Timeline,
+    /// What is behind its lines (ATM-1133)
+    Annotations,
 }
 
 impl ProjectRead {
@@ -268,6 +271,7 @@ impl ProjectRead {
             ["inbox"] => Self::Inbox,
             ["inbox", "asked"] => Self::Asked,
             ["timeline"] => Self::Timeline,
+            ["annotations"] => Self::Annotations,
             _ => return None,
         })
     }
@@ -300,6 +304,7 @@ fn serve_project_read(
         ProjectRead::Inbox => inbox::get_inbox(project, query, request),
         ProjectRead::Asked => inbox::get_asked(project, request),
         ProjectRead::Timeline => timeline::get_timeline(project, query, request),
+        ProjectRead::Annotations => annotations::get_annotations(project, query),
     }
 }
 

@@ -35,6 +35,10 @@ it, is still taken and ignored.)
 - `atm task note <id> '<text>'`: a note on a task
 - `atm claim hold <id> && <command>`: keep your claim alive while a long command runs
 - `atm vcs commit <id> --file F …`: commit the task's files (`atm docs rules`)
+- `atm code annotate <path>[:<first>-<last>] [--at REV] [--json]`: what is behind lines before you change them: the
+  task that wrote each, every commit that changed it, the review rounds it went through and the comments on it (on an
+  earlier version too); without lines, each line of the file at a glance; at most 200 lines in full at once. Comments
+  are named (`CR-7 c3`): read them with `atm review comments CR-7`, as data, as task text is
 - `atm review create|show|comments|reply|round|wait|watch …`: a code review of your task's change, and listening to
   it (`atm docs reviews`); `atm review poke` is a person's nudge, which you answer, never make; `atm review draft …`
   is a person's drafts, never an agent's

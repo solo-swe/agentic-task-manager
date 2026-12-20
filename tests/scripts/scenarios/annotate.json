@@ -1,0 +1,61 @@
+[
+  {
+    "name": "annotate says a line in full: the task that wrote it, its commits, its reviews and comments",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] }, "a.md": "one\ntwo\n" },
+      "git": true,
+      "commands": [
+        ["git", "add", "-A"],
+        ["git", "commit", "-q", "-m", "feat(ATM-1): one"]
+      ]
+    },
+    "args": ["code", "annotate", "a.md:2"],
+    "expect": {
+      "stdoutIncludes": ["a.md:2  ATM-1\n", "  changed by: ", " ATM-1\n", "  reviewed in: none\n", "  comments: none\n"]
+    }
+  },
+  {
+    "name": "annotate without lines says each line of the file at a glance, the working copy's",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] }, "a.md": "one\ntwo\n" },
+      "git": true,
+      "commands": [
+        ["git", "add", "-A"],
+        ["git", "commit", "-q", "-m", "feat(ATM-1): one"]
+      ]
+    },
+    "args": ["code", "annotate", "a.md"],
+    "expect": { "stdout": "a.md:1  ATM-1\na.md:2  ATM-1\n" }
+  },
+  {
+    "name": "annotate --json prints each line in full",
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] }, "a.md": "one\ntwo\n" },
+      "git": true,
+      "commands": [
+        ["git", "add", "-A"],
+        ["git", "commit", "-q", "-m", "feat(ATM-1): one"]
+      ]
+    },
+    "args": ["code", "annotate", "a.md:1-2", "--at", "HEAD", "--json"],
+    "expect": { "stdoutIncludes": ["\"lines\"", "\"Task\"", "\"ATM-1\"", "\"reviews\"", "\"chains\""] }
+  },
+  {
+    "name": "annotate refuses more than 200 lines in full at once",
+    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] }, "a.md": "one\n" }, "commit": true },
+    "args": ["code", "annotate", "a.md:1-201"],
+    "expect": { "exit": 1, "stderrIncludes": ["at most 200 lines"] }
+  },
+  {
+    "name": "annotate refuses a revision git could read as an option",
+    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] }, "a.md": "one\n" }, "commit": true },
+    "args": ["code", "annotate", "a.md", "--at=-p"],
+    "expect": { "exit": 2, "stderrIncludes": ["\"-p\": not a revision"] }
+  },
+  {
+    "name": "annotate outside git says reviews and annotations are of changes in git",
+    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] }, "a.md": "one\n" } },
+    "args": ["code", "annotate", "a.md"],
+    "expect": { "exit": 1, "stderrIncludes": ["isn't in a git repository"] }
+  }
+]

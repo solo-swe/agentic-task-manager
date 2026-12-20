@@ -283,6 +283,19 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     let expected = answer(reviews::get_drafts(&work, &ReviewRef("CR-1".into())));
     let path = "/api/v2/workspaces/work/projects/p1/reviews/CR-1/drafts";
     assert_same(&served(&projects, path, "", &plain()), &expected, path);
+    // What is behind its lines (ATM-1133): v2's only
+    let expected = answer(annotations::get_annotations(&work, &query("path=a.md")));
+    let path = "/api/v2/workspaces/work/projects/p1/annotations";
+    assert_same(
+        &served(&projects, path, "path=a.md", &plain()),
+        &expected,
+        path,
+    );
+    let v1 = "/api/v1/projects/p1/annotations";
+    assert_eq!(
+        served(&projects, v1, "path=a.md", &plain()).status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 /// The workspaces' reads: v2's in any workspace, v1's `default`'s

@@ -53,7 +53,8 @@ describe('the command tree', () => {
       assert.equal(help.code, 0, help.stderr);
       // The command names, in the order the Commands section lists them
       assert.deepEqual(commandsOf(help.stdout), [
-        ...['task', 'loop', 'claim', 'review', 'vcs', 'release', 'component', 'label', 'inbox', 'project', 'sprint'],
+        ...['task', 'loop', 'claim', 'review', 'vcs', 'code', 'release', 'component', 'label', 'inbox', 'project'],
+        'sprint',
         ...['workspace', 'machine', 'db', 'doctor', 'service', 'completion', 'agents'],
         ...['help', 'docs', 'version'],
       ]);

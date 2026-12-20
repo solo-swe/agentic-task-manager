@@ -22854,7 +22854,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-20T02:39:50Z",
+      "updated_at": "2026-12-20T03:08:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22874,7 +22874,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "980621564a15c17cf8a96853baa8c2a07680a9ee"
     },
     {
       "id": "01a28beb-1272-75ad-9de1-47cfecc49dc1",

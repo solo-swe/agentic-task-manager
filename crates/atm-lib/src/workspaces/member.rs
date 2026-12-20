@@ -187,6 +187,29 @@ impl Member {
         crate::review_pages::list_reviews(&self.project_as_user()?, query)
     }
 
+    /// What is behind each of a file's `lines`, in full (ATM-1133), as the user.
+    ///
+    /// # Errors
+    /// As [`crate::reviews::annotate_lines`].
+    pub fn annotated_lines(
+        &self,
+        shown: &crate::reviews::ShownFile,
+        lines: crate::reviews::LineRange,
+    ) -> Result<Vec<crate::reviews::LineAnnotation>> {
+        crate::reviews::annotate_lines(&self.project_as_user()?, shown, lines)
+    }
+
+    /// What is behind each line of a file at a glance (ATM-1133), as the user.
+    ///
+    /// # Errors
+    /// As [`crate::reviews::annotate_whole_file`].
+    pub fn annotated_file(
+        &self,
+        shown: &crate::reviews::ShownFile,
+    ) -> Result<crate::reviews::FileAnnotation> {
+        crate::reviews::annotate_whole_file(&self.project_as_user()?, shown)
+    }
+
     /// A review's page for one view: round `round` (the latest when none), against round `against` when given.
     ///
     /// # Errors

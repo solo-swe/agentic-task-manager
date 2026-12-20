@@ -113,6 +113,20 @@ pub(crate) fn project_on_in(
         .with_actor(Some(actor.into()))
 }
 
+/// [`project_on`], keeping its reviews in `reviews`
+pub(crate) fn project_on_keeping(
+    tasks: &Value,
+    actor: &str,
+    vcs: Vcs,
+    reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+) -> Project {
+    listing_project(tasks, &json!({}), MemoryRuntime::default().at_iso(NOW))
+        .with_vcs("p1", vcs)
+        .with_reviews("p1", reviews)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
 /// The same project, worked on by `actor` now
 pub(crate) fn as_actor(project: Project, actor: &str) -> Project {
     project.with_actor(Some(actor.into()))
