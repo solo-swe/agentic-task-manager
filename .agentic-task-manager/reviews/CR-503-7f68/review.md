@@ -2,12 +2,12 @@
 id = "01a29294-b0ae-76c0-98dc-eca77fe87f68"
 number = 503
 title = "Frozen tabs behind a setting, off by default"
-status = "open"
+status = "approved"
 tasks = ["ATM-1153"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T08:32:27Z
-updated = 2026-12-20T08:32:27Z
+updated = 2026-12-20T08:33:33Z
 +++
 
 Frozen tabs is now a feature in Settings ▸ Features, under a new **Tabs** group, and it is off by default (`frozen_tabs`, in both `FEATURES` lists, TypeScript and Rust).
