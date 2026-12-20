@@ -2,12 +2,12 @@
 id = "01a2935d-67d3-7764-8a89-439dfd1b296f"
 number = 515
 title = "Release 0.52.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-1160"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T12:11:41Z
-updated = 2026-12-20T18:17:45Z
+updated = 2026-12-20T18:37:57Z
 +++
 
 Release 0.52.0, the sprint Code Reviews That Work.
