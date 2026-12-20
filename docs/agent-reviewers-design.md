@@ -63,8 +63,8 @@ A sprint level (Hakan's question on levels) is left out of the first build. What
   and later sprints too, or each task's own `atm task edit T --agent-review approve`, one by one.
 
 So a sprint level is worth it for "this sprint is low-risk work, let agents approve it" and nothing else. A component
-already says that of a kind of work (docs, tests), and stays right across sprints. *Proposed: leave it out until a
-sprint like that comes up. It is a field on the sprint and one more step in the precedence (task, component, sprint,
+already says that of a kind of work (docs, tests), and stays right across sprints. *Decided (CR-511 c12): left out
+until a sprint like that comes up. It is a field on the sprint and one more step in the precedence (task, component, sprint,
 project).*
 
 ## 4. How it runs
@@ -109,7 +109,8 @@ stop; and nothing but its prompt keeps it from approving. Below: the watch, the 
 - **Q2.** With `person: required`, should the agent's verdict be required **before** the person's (an agent pass
   first), or only optional help? *Decided (CR-511 c6): optional; a project can make it a step with a review mode
   later.*
-- **Q3.** Should a sprint-level `agent_review` come now? *Proposed: no; §3 says what it would change.*
+- **Q3.** Should a sprint-level `agent_review` come now? *Decided (CR-511 c12): no, left out; §3 says what it would
+  change.*
 - **Q4.** Should a loop review others' tasks (`--review`), or only a session the user starts? *Proposed: both: the
   skill first, the loop flag after.*
 
