@@ -22506,14 +22506,14 @@
       "description": "Task 2 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: lines attributed to tasks, by blame.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `attribute()`, `LineOwner`, `Owner`, and the files across renames (`FileVersion`, `RepoPath`, `FileChange`, `FileHistory`, `path_in`, `FileFate`), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, owners in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `attribute()` (ADR-018 §4.3): each line of a round's diff owned by its blame origin's commit, mapped to a task by `CommitOwners`; deleted lines owned by the commit that deleted them (reverse blame); a line's history. Cached by recipe.\n- Unknown lines (C14) carry the commit and its author; a line both tasks changed (C3) belongs to the last.\n- The review page ([the review page design](docs/review-page-design.md) §3): the files sidebar's toggle *This review* / *Everything in the range*, and the optional coloring of this review's lines against the range's others (off by default). No gutter: the page stays simple (CR-453 d47).\n- `atm review show` says which of a round's files and lines are the review's tasks'.\n- Strongly typed (the Rust guide): `CommitId`, `RepoPath`, `LineNumber`, `FileVersion`, no bare strings.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm review show`.\n- e2e (`reviews.spec.ts`): the tree toggle, and the coloring on and off.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
         "01a28d6b-37d1-7101-a6d0-84ee94da145c"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T23:39:58Z",
+      "updated_at": "2026-12-20T00:00:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22533,6 +22533,12 @@
           "kind": "note",
           "text": "Done ahead under ATM-1071 (cac4792): attribute(recipe, vcs, owners) in atm-review’s code_review, with Owner, LineOwner, DeletedLine, FileOwners, PointerOwner and CommitOwners (recorded, else the subject’s scope key). Left for this task: the cache, the lines’ history, wiring CommitOwners to the tasks’ recorded commits, the UI and atm review show.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T00:00:11Z",
+          "kind": "review",
+          "text": "CR-486: Each line of a review owned by the task that wrote it",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-19T23:39:58Z",
@@ -22540,7 +22546,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "d56332e94ae169dbcfb1e45a0dc497eb2d85be35",
+      "code_reviews": [
+        {
+          "id": "01a290bf-b281-7136-a518-56b0fa239aa1",
+          "ref": "CR-486"
+        }
+      ],
+      "review_requested_at": "2026-12-20T00:00:11Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b0604af3ee5",
