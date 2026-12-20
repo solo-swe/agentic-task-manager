@@ -7,7 +7,7 @@ tasks = ["ATM-977"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T10:53:05Z
-updated = 2026-12-20T10:53:05Z
+updated = 2026-12-20T11:04:19Z
 +++
 
 The design for atm enforcing its workflow on facts, for agents, from ATM-IN-48 and the rules audit (CR-512).
