@@ -33,7 +33,7 @@ atm-protocol = { path = "crates/atm-protocol" }
 # crate opening connections needs: atm-lib turns it on (ATM-1052), the server side (atm-api) goes without
 corridor = { version = "1", default-features = false }
 # atm-protocol's bodies in JSON (ATM-1032, approved by Hakan in CR-384). Already in the tree through Tauri
-base64 = "0.22"
+base64 = "0.23"
 # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
 # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is
 # @compmd/sandbox's (dashboard/package.json): they are released together
