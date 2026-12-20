@@ -25689,13 +25689,13 @@
       "description": "`test:e2e:visual`, `test:e2e:visual:update` and `build:atm-linux` (`dashboard/package.json`) run their container as root on the mounted checkout, so on Linux what they write there is root's: `dashboard/.svelte-kit`, `dashboard/dist` (CompMD's runtime), `dashboard/test-results`, the screenshots they update and `target/linux`. The local build and Playwright then fail with EACCES until a `sudo chown`.\n\n## Change\nEach script passes the user's ids into the container and ends by giving those paths back to them, also when the run fails (a screenshot difference), and keeps the run's exit code. The container still runs as root (it installs pnpm globally, and its `node_modules` volume is root's). On macOS Docker Desktop already maps ownership; the step is harmless there.\n\n## Tests\nA repository check that each Docker script gives its outputs back; run `test:e2e:visual` once and check the owners afterwards.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/package.json"
       ],
       "created_at": "2026-12-20T18:29:32Z",
-      "updated_at": "2026-12-20T18:37:26Z",
+      "updated_at": "2026-12-20T18:37:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25723,18 +25723,42 @@
         }
       ],
       "review_requested_at": "2026-12-20T18:33:19Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-20T18:33:19Z",
           "kind": "review",
           "text": "CR-516: Docker scripts give their files back to the user",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T18:37:34Z",
+          "kind": "note",
+          "text": "Approved: in CR-516 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T18:37:51Z",
+          "kind": "outcome",
+          "text": "CR-516 approved. The Docker scripts give what their root container wrote in the checkout back to the user.",
+          "by": "claude:04883633"
         }
       ],
       "pr": {
         "number": 89,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/89"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-20T18:33:19Z",
+          "to": "2026-12-20T18:37:34Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-20T18:37:51Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
       }
     }
   ]

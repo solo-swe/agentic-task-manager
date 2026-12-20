@@ -2,12 +2,12 @@
 id = "01a294ba-cc2e-76bd-af36-16674e64e91f"
 number = 516
 title = "Docker scripts give their files back to the user"
-status = "open"
+status = "approved"
 tasks = ["ATM-1162"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T18:33:19Z
-updated = 2026-12-20T18:33:19Z
+updated = 2026-12-20T18:37:34Z
 +++
 
 The Docker scripts' containers ran as root on the mounted checkout, so on Linux everything they wrote there was root's: `dashboard/dist` (CompMD's runtime), `dashboard/test-results`, updated screenshots, `target/linux`, and a `.pnpm-store` at the repo root. The next local build and Playwright run then failed with EACCES until a `sudo chown`.
