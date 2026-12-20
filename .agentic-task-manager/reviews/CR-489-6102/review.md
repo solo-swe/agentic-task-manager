@@ -2,12 +2,12 @@
 id = "01a29151-92d6-72fc-a89e-2a65a2a56102"
 number = 489
 title = "Live reviews: the working copy against a baseline, with no rounds"
-status = "open"
+status = "approved"
 tasks = ["ATM-1123"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T02:39:32Z
-updated = 2026-12-20T02:39:32Z
+updated = 2026-12-20T02:46:59Z
 +++
 
 A live review is now what ADR-018 §4.7 models: its baseline commit and its chains, with no rounds and no task. Checkpoints and working-copy rounds are gone.

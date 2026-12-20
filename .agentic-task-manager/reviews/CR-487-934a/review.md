@@ -7,7 +7,7 @@ tasks = ["ATM-1136"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T00:58:39Z
-updated = 2026-12-20T01:49:57Z
+updated = 2026-12-20T03:04:08Z
 +++
 
 The review page's header on one page (docs/review-page-design.md §1–§4, §14): no Overview, Diffs or Comments sub-tabs. The files, the diffs and the threads show at once. Test report: `docs/test-reports/ATM-1136/README.md`.

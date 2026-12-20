@@ -2,12 +2,12 @@
 id = "01a29123-890b-7555-9f06-d20b11d3b01e"
 number = 488
 title = "Rewritten history: comments follow amends, rebases and squashes"
-status = "open"
+status = "approved"
 tasks = ["ATM-1131"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-20T01:49:14Z
-updated = 2026-12-20T01:49:14Z
+updated = 2026-12-20T02:47:27Z
 +++
 
 Rewritten history (ADR-018 §4.6, C10): review comments follow an amend, a rebase or a squash.
