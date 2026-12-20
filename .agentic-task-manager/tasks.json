@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1150,
+    "next_number": 1151,
     "review": "async"
   },
   "tasks": [
@@ -24102,6 +24102,43 @@
         "01a28be3-9d01-7582-b632-5b0878b866e5"
       ],
       "number": 1149
+    },
+    {
+      "id": "01a29260-2cc0-704a-9e0a-f50855aa71ae",
+      "name": "A person finishes a blocked task in one step: done or skipped",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "rules"
+      ],
+      "description": "Today `atm task state X done` refuses a blocked task (\"it is blocked, not in_progress or in_review\"), so a person has to answer the block, start the task and only then finish it (ATM-1141, 2026-12-20). A rule with no real reason (ATM-1020).\n\n## Change\n- A person may move a blocked task to `done` (with `--note`) or `skipped` (with `--reason`) in one step. Its open questions are closed with that note or reason, as an answer would close them.\n- Agents are still refused: an agent's way out of a block is the person's answer.\n- The dashboard's status change follows the same rule.\n\n## Tests\nUnit tests in atm-lib for each case (a person: done, skipped; an agent: refused; the questions closed), and a CLI scenario.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-20T07:35:06Z",
+      "updated_at": "2026-12-20T07:35:10Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-20T07:35:06Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a26e7e-42b1-714a-a68b-893918c59d57",
+        "01a2874d-99ae-7091-aebf-8b0600fd9836"
+      ],
+      "number": 1150,
+      "started_at": "2026-12-20T07:35:10Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

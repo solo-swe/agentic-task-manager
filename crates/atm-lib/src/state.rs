@@ -91,7 +91,8 @@ impl Command {
             // (ATM-1112: the claim given back, CMD-639). Block from review too, a person's (ATM-1111): the block is
             // the task's, its review stays as it is
             Command::Review | Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
-            Command::Done => &[Kind::Active, Kind::Review],
+            // Done from blocked too, a person's (ATM-1150): their decision settles the block
+            Command::Done => &[Kind::Active, Kind::Review, Kind::Blocked],
             Command::Fail | Command::Release => &[Kind::Active],
             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
                 &[Kind::Review]
@@ -414,6 +415,13 @@ fn check_guards(
             }
         }
         Command::Done => {
+            // A blocked task waits on someone's answer: a person may decide it done instead (ATM-1150), an agent waits
+            if kind == Kind::Blocked && !by_person {
+                return Err(fail(format!(
+                    "can't done {id}: it is blocked, waiting on an answer (a person may finish it, or answer it with \
+                     atm task state {id} todo --answer …)"
+                )));
+            }
             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
             let mode = vocab.effective_review(task);
             if matches!(mode, ReviewMode::Blocker | ReviewMode::Async)
@@ -631,6 +639,9 @@ fn apply(
             task.start(stamp, agent);
         }
         StatusCommand::Done { commit, .. } => {
+            if old == Kind::Blocked {
+                task.stop_waiting();
+            }
             task.complete(stamp, agent, commit.as_ref());
             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
             let batch = old == Kind::Active

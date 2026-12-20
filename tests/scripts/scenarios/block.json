@@ -299,5 +299,50 @@
         "Next\n  none: 1 todo task(s) waiting on dependencies\n"
       ]
     }
+  },
+  {
+    "name": "a person finishes a blocked task in one step, its block settled (ATM-1150)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [
+            {
+              "id": "T-1",
+              "status": "blocked",
+              "waiting_on": "user",
+              "questions": ["Mark it done?"],
+              "blocked_at": "2026-01-01T00:00:00Z"
+            },
+            { "id": "T-2", "status": "todo", "dependencies": ["T-1"] }
+          ]
+        }
+      }
+    },
+    "args": ["task", "state", "T-1", "done", "--note", "Built by T-0."],
+    "env": { "ATM_AGENT": "Hakan" },
+    "expect": {
+      "stdoutIncludes": ["T-1: blocked -> done\n", "Now ready: T-2"]
+    }
+  },
+  {
+    "name": "an agent can't finish a blocked task: it waits for the answer, nothing written (ATM-1150)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Mark it done?"] }]
+        }
+      }
+    },
+    "args": ["task", "state", "T-1", "done"],
+    "env": { "ATM_AGENT": "claude:1" },
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": ["atm: can't done T-1: it is blocked, waiting on an answer"],
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Mark it done?"] }]
+        }
+      }
+    }
   }
 ]

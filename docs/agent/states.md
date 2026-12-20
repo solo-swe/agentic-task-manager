@@ -35,7 +35,7 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
 |---|---|---|
 | start | todo, review | active |
 | review | todo, active, review | review |
-| done | active, review | done |
+| done | active, review, blocked | done |
 | fail | active | todo |
 | release | active | todo |
 | approve | review | review |
@@ -49,7 +49,8 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
 
 From review, `start` needs changes asked for or an approval (rework), `review` changes asked for (a round), `done` an
 approval, and `skip` or `drop` a rejection. A person blocks or skips a task in review without one; an agent never
-blocks a task in review. `review` from to do is a person's only (an agent starts its task first).
+blocks a task in review. `review` from to do is a person's only (an agent starts its task first). `done` from blocked
+is a person's only, settling the block: an agent waits for the answer (`todo --answer`).
 
 ## Reviews
 A review's decision is the user's: `atm task review approve <id> [--note]`, `request-changes <id> --reason '…'` or
