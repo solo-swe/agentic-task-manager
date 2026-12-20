@@ -13979,13 +13979,13 @@
       "description": "Rules without a real reason make edge cases hard: a session ends, a computer restarts, a task changes hands, and atm refuses what should just work. Analyze them all before changing any.\n\n## The analysis\n- **Every refusal atm makes**, found in the code (task states, reviews, the inbox, version control, the server's routes): what it refuses, for whom (agent or person), and why.\n- **Each rule sorted:** (a) it protects data or security, keep it; (b) it has a reason a cheaper rule would serve, change it; (c) it has no real reason, remove it.\n- **Starting from Hakan's examples still open:**\n  - only a review's first author can add a round: a task handed to another agent, or a new session after a crash, can't go on (with ATM-974's review worker);\n  - what only a user may do could be allowed with the user's consent as proof, where a harness shows it (which harnesses do);\n  - the ATM-1017 case (2026-12-13): blocking a task in review on an outside release took a review decision and two state changes, though nothing about the review had changed;\n  - the stale reviews case (2026-12-15): reviews still waiting though their tasks were decided outside them; a review following its task's decision, or dismissed in one step.\n\n## Settled already (recorded in the audit, not built here)\nNarrowed on 2026-12-19 (Hakan):\n- Built by ATM-1111: comments on an ended review, reopening, skipping from review, and a review following its task. ATM-747 closes a waiting review from its page. ATM-1135 put back that approving needs every comment resolved, drafts counted.\n- Removed by ATM-1130 ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4): the refusal that a file isn't one of the round's files, for comments and drafts alike.\n- ADR-018: a diff lists a submodule's files (§4.2).\n- [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4: claims and their lease give way to owner, worker and heartbeat, which never refuse; the claim rules are recorded as replaced.\n- ATM-1112: an approval counts until a new commit on the task (the CMD-697 case).\n- ATM-1116: overrides.\n\n## Output\n`docs/rules-audit.md`: a table of every rule with its reason, its class and the recommendation, and the build tasks in order. Reviewed with Hakan. ATM-974 (reviews and approvals) and ATM-977 (enforcement on facts) take its findings in their areas.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/rules-audit.md"
       ],
       "created_at": "2026-12-13T08:21:38Z",
-      "updated_at": "2026-12-20T10:46:40Z",
+      "updated_at": "2026-12-20T10:50:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14020,6 +14020,12 @@
           "kind": "note",
           "text": "ADR-018 (CR-453): with comments anchored by blame origin (ATM-1130), the refusal that a file isn’t one of the round’s files goes, for comments and drafts alike (ATM-1127). The audit records it as removed by ATM-1130.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T10:50:43Z",
+          "kind": "review",
+          "text": "CR-512: The rules audit: every refusal, its reason and class",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T10:46:40Z",
@@ -14027,7 +14033,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "1dd4d093d567acef97e2d8a37f3a10460a1a0b05",
+      "code_reviews": [
+        {
+          "id": "01a29313-43f8-7517-b268-0d040a4162ce",
+          "ref": "CR-512"
+        }
+      ],
+      "review_requested_at": "2026-12-20T10:50:43Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26e7e-42b1-714a-a68b-893a9305afd2",
