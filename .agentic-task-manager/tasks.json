@@ -22046,7 +22046,7 @@
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-12-18T10:03:16Z",
-      "updated_at": "2026-12-19T20:49:38Z",
+      "updated_at": "2026-12-20T01:07:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22109,6 +22109,12 @@
           "kind": "answer",
           "text": "CR-473 approved the first increment (no live approval, done looks for none). The rest (the baseline, Live anchors, the page and its toast) builds on ATM-1130 anchors and ATM-1071 commit rounds. May I add ATM-1130 and ATM-1071 as its dependencies, so it waits for them? → Yes: ATM-1130 and ATM-1071 become its dependencies (Hakan, 2026-12-19).",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T01:07:08Z",
+          "kind": "answer",
+          "text": "The design says a new live review has no rounds, but the page, comment anchors and rules all read rounds. May a live review keep one opening round instead: the working tree against its baseline, never checkpointed, read fresh each time, not in the round menu? The reader sees what the design says, only the storage differs. Or build reviews without rounds (much larger)? → No storage shortcut: build it as ADR-018 models it. A LiveReview is its baseline and its chains, with no rounds. Chains are anchored by Line (blame origin) or Live (path, line, text), and reanchor_live (already built in ATM-1130) moves them at atm vcs commit. The old round code is what goes (Hakan, 2026-12-20).",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -22133,12 +22139,22 @@
           "from": "2026-12-19T19:09:59Z",
           "to": "2026-12-19T19:10:05Z",
           "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-20T00:58:54Z",
+          "to": "2026-12-20T01:00:01Z",
+          "by": "claude:04883633"
         }
       ],
       "blocks": [
         {
           "from": "2026-12-19T19:10:05Z",
           "to": "2026-12-19T20:49:29Z",
+          "on": "user"
+        },
+        {
+          "from": "2026-12-20T01:00:01Z",
+          "to": "2026-12-20T01:07:08Z",
           "on": "user"
         }
       ]
@@ -22680,13 +22696,13 @@
       "description": "Task 4 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: owners and anchors survive a rebase, an amend or a squash.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the hook or any command: `Rewrite`, `CommitPair`, `RewriteSource`, `rewrite_map` and `apply`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository` holding the history before and after the rewrite, `MockVersionControl` for exact calls and failures, owners, anchors and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The `Rewrite` (§4.6): old and new ranges, its source (hook or comparison), commit pairs with their line moves; `apply()` moves `CommitOwners` and anchors together. Stored in `.agentic-task-manager/rewrites/`, committed and pushed.\n- `rewrite_map`: the range comparison, then the task key and patch identity, else lost. Run at `atm review round` and whenever a round's commit is no longer reachable (\"Without the hook\", steps 1 to 6).\n- The git `post-rewrite` hook calling `atm vcs rewritten <amend|rebase>`. **`atm db init` installs it** in every clone, where the clone reads hooks (`core.hooksPath`), keeping and calling an existing hook first. A committed hooks folder (this repository's `.githooks/`) gets it written there and atm says so, never committing it. **`atm doctor` warns** when it is missing or doesn't call atm, naming `atm db init` as the fix.\n\n## Security\nA hook that runs on a git event: `docs/security-architecture.md` is updated in the same change, and the agent sandbox runs before the release (it changes what agents' clones do).\n\n## Tests beyond the model\n- The CLI suite: `atm db init` installing the hook (none before, an existing one kept, `core.hooksPath` set); `atm doctor` with and without it; a rebase between rounds.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:36:45Z",
+      "updated_at": "2026-12-20T01:00:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22699,7 +22715,13 @@
       "related": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
       ],
-      "number": 1131
+      "number": 1131,
+      "started_at": "2026-12-20T01:00:01Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b0878b866e5",

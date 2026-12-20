@@ -22,6 +22,12 @@ impl CommitOwners {
         self.0.insert(commit, task);
     }
 
+    /// The task `commit` was recorded as, if any (not its message's key).
+    #[must_use]
+    pub fn recorded(&self, commit: &CommitId) -> Option<&TaskKey> {
+        self.0.get(commit)
+    }
+
     /// The task `commit` is `vcs`'s: the one recorded, else the key its message's subject names as its scope
     /// (`feat(ATM-1071): …`, as every `atm vcs commit` writes); none when neither says.
     #[must_use]

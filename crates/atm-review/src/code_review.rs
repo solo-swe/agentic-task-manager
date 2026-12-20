@@ -35,6 +35,11 @@ mod recipe;
 pub use recipe::{DiffRecipe, RecipeKey, RecipeVersion};
 mod submodules;
 pub use submodules::{PointerChange, SubmodulePointer, SubmodulePointers, SubmoduleState};
+mod rewrite;
+pub use rewrite::{
+    CommitPair, CommitSpan, FileMoves, HistoryEdit, LineMoves, MovedHunk, Rewrite, RewriteId,
+    RewriteSource, RewrittenCommit, rewrite_map,
+};
 
 /// A commit's full ID: what a round is, and where a review starts. A tree's or a blob's ID is an [`ObjectId`] too,
 /// but never one of these.
