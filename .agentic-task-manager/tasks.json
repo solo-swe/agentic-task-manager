@@ -25592,7 +25592,7 @@
       "description": "Ship the sprint *Code Reviews That Work* as 0.52.0, as AGENTS.md's *Versions* and *CI* sections describe. It contains:\n- review rounds that record how to compute their diff, comments anchored to their line's blame origin, followed through rebases and squashes, line annotations (`atm code annotate`), each line owned by the task that wrote it;\n- the review page redesigned and fast: one header, the threads sidebar, the document bar, closing sidebars, the update toast, a fixed page with zoom, `?` for the keys, drafts that survive every update and are all sent, pages that load in a fraction of a second;\n- review rules that just work: an approval counts until a new commit on the task, approving needs every comment resolved, live reviews of the working tree against a baseline, closing a waiting review from its page, Review turned off in Features;\n- reviews that survive sessions, machines and people: a review answers to its task's worker, `atm review adopt`, \"no one listening\" everywhere, decisions reaching other clones of a shared branch;\n- `atm status`, a blocked task finished in one step, the resume skill and skills-first docs;\n- the sidebar and tabs: each project's own tab, closing a tab returns to the previous one, open tabs focused not duplicated, minimal or card tabs, pin buttons, separate grouping for pinned and open tabs, frozen tabs behind a setting, distinct project colors;\n- removing a remote project from a workspace; the store's groundwork for sidedb (ADR-017, the spikes).\n\n## Change\n- **The version:** 0.52.0 in `Cargo.toml` (`[workspace.package]`), and `Cargo.lock` agreeing.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.52.0]` entries, dated the release day. The changelog has every done sprint task, with a Security section from the sprint's entries in `docs/security-architecture.md` (the review worker and adopt, the no-one-listening fields, the watch's background fetch of the shared branch, the rewrite hook `atm db init` installs, `atm code annotate`). WHATS-NEW keeps 3-6 plain-language bullets.\n- **Help:** `docs/help.md` gets what a user needs about what changed for them (the review page's layout and keys, live reviews, no one listening), where it has no topic for it yet.\n- **Screenshots:** regenerate the Linux baselines the sprint changed with `pnpm run test:e2e:visual:update` (Docker), look at them, commit them, and delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.52.0 entry. This release changes `skills/` and `docs/agent/`; Hakan decided not to run the agent sandbox for this release (2026-12-20): record that in the entry.\n- **Verify:** in `dashboard/`, the full `pnpm run test:e2e` and the screenshots; `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and `cargo deny check`; CI green on the branch.\n\n## Push\nPushing this task's commits to the sprint branch is fine. The release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.toml",
@@ -25604,7 +25604,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-20T10:02:13Z",
-      "updated_at": "2026-12-20T20:32:09Z",
+      "updated_at": "2026-12-20T20:32:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -25646,6 +25646,18 @@
           "kind": "review",
           "text": "CR-517: Release 0.52.0: merged, tagged, published",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-20T20:32:19Z",
+          "kind": "note",
+          "text": "Approved: in CR-517 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T20:32:29Z",
+          "kind": "outcome",
+          "text": "Released 0.52.0: PR 89 merged, v0.52.0 tagged and published. CR-517 approved.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-20T18:38:10Z",
@@ -25674,11 +25686,21 @@
           "from": "2026-12-20T12:11:41Z",
           "to": "2026-12-20T18:37:57Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-12-20T20:32:09Z",
+          "to": "2026-12-20T20:32:19Z",
+          "outcome": "approved"
         }
       ],
       "merged_at": "2026-12-20T18:49:02Z",
       "review_requested_at": "2026-12-20T20:32:09Z",
-      "review_state": "waiting"
+      "completed_at": "2026-12-20T20:32:29Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29328-ba40-7268-ab1b-87dfa0bd0822",
