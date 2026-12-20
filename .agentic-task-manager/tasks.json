@@ -26181,9 +26181,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-20T21:03:55Z",
-      "updated_at": "2026-12-20T22:29:14Z",
+      "updated_at": "2026-12-20T23:31:53Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26198,15 +26198,14 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "59fa642cce2eedc8aa50caaac4894971aa73d5a4",
+      "commit": "90b4e11752223c40383de6d2d57b2fb4adae578e",
       "code_reviews": [
         {
           "id": "01a29548-f90d-744d-82b0-a48ce45f996d",
           "ref": "CR-518"
         }
       ],
-      "review_requested_at": "2026-12-20T21:08:37Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-20T23:31:53Z",
       "notes": [
         {
           "at": "2026-12-20T21:08:37Z",
@@ -26219,9 +26218,22 @@
           "kind": "rejection",
           "text": "CR-518 round 1: 13 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-20T23:31:53Z",
+          "kind": "review",
+          "text": "CR-518: round 2",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-20T22:29:14Z"
+      "reviews": [
+        {
+          "from": "2026-12-20T21:08:37Z",
+          "to": "2026-12-20T22:29:14Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     }
   ]
 }

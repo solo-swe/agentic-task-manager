@@ -1,0 +1,11 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commit",
+    "commit": "90b4e11752223c40383de6d2d57b2fb4adae578e",
+    "version": 1
+  },
+  "note": "Round 2 answers the first round's comments.\n\n- §4.1: notes stay a flat list (limit 500 → 20,000), and a Conversation of threads, resolved as a review's chains, replaces the inbox's questions and answers. \"Waiting on\" is derived from open threads.\n- §4.2: no `became`: an item's tasks are read from the tasks' `from`, one link read from both ends.\n- §2.4 and Appendix A: Jira, GitHub Issues, Linear, Plane, Azure DevOps and Todoist compared. Collections are kept against Linear's and Plane's triage status, with what was taken from each.\n- §5.1: the quick add, a shortcut in the dashboard and a global one in the app, with a project picker that remembers the last project (Tauri's global-shortcut plugin needs your approval when its task starts).\n- §6: `atm inbox …` as wrappers of the task commands with `--collection inbox`, plus `atm task comment` and `atm task resolve`.\n- §10: a seventh build task for the quick add.\n- §11: your decisions recorded. Four proposals remain: the name `collection` (recommended from the survey), the waiting-on rule, the notes' limit of 20,000, and `from` read from both ends.",
+  "by": "claude:04883633",
+  "at": "2026-12-20T23:31:53Z"
+}
