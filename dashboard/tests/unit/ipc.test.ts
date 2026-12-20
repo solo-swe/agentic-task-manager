@@ -360,4 +360,16 @@ describe('the IPC transport (T-457)', () => {
     });
     expect(callFor('/api/v2/workspaces/w/timeline/x')).toBeNull();
   });
+
+  // ATM-1133: what is behind a file's lines, in full or at a glance
+  it('maps the annotations to their command, with the path, the commit and the lines', () => {
+    expect(callFor('/api/v2/workspaces/w/projects/p1/annotations?path=a%2Fb.md&at=abc&lines=3-4')).toEqual({
+      command: 'project_annotations',
+      args: { workspace: 'w', project: 'p1', path: 'a/b.md', at: 'abc', lines: '3-4' },
+    });
+    expect(callFor('/api/v2/workspaces/w/projects/p1/annotations?path=a.md')).toEqual({
+      command: 'project_annotations',
+      args: { workspace: 'w', project: 'p1', path: 'a.md', at: undefined, lines: undefined },
+    });
+  });
 });

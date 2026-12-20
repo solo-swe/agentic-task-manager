@@ -187,27 +187,17 @@ impl Member {
         crate::review_pages::list_reviews(&self.project_as_user()?, query)
     }
 
-    /// What is behind each of a file's `lines`, in full (ATM-1133), as the user.
+    /// What is behind a file's lines (ATM-1133), as the user: `lines` in full, else each at a glance.
     ///
     /// # Errors
-    /// As [`crate::reviews::annotate_lines`].
-    pub fn annotated_lines(
+    /// As [`crate::reviews::annotations`].
+    pub fn annotations(
         &self,
-        shown: &crate::reviews::ShownFile,
-        lines: crate::reviews::LineRange,
-    ) -> Result<Vec<crate::reviews::LineAnnotation>> {
-        crate::reviews::annotate_lines(&self.project_as_user()?, shown, lines)
-    }
-
-    /// What is behind each line of a file at a glance (ATM-1133), as the user.
-    ///
-    /// # Errors
-    /// As [`crate::reviews::annotate_whole_file`].
-    pub fn annotated_file(
-        &self,
-        shown: &crate::reviews::ShownFile,
-    ) -> Result<crate::reviews::FileAnnotation> {
-        crate::reviews::annotate_whole_file(&self.project_as_user()?, shown)
+        path: &str,
+        at: Option<&str>,
+        lines: Option<&str>,
+    ) -> Result<crate::reviews::Annotations> {
+        crate::reviews::annotations(&self.project_as_user()?, path, at, lines)
     }
 
     /// A review's page for one view: round `round` (the latest when none), against round `against` when given.

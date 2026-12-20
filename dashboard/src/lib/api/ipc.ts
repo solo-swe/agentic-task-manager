@@ -120,6 +120,17 @@ function projectCall(workspace: string, project: string, route: string[], query:
         args: { ...at, path: query.get('path') ?? '', at: query.get('at') || undefined },
         image: true,
       };
+    case 'annotations':
+      // What is behind a file's lines (ATM-1133): those named in full, else each at a glance
+      return {
+        command: 'project_annotations',
+        args: {
+          ...at,
+          path: query.get('path') ?? '',
+          at: query.get('at') || undefined,
+          lines: query.get('lines') || undefined,
+        },
+      };
     case 'timeline':
       // Its timeline (ATM-816): a window, and the bucket its zoom needs
       return {

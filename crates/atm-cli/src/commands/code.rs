@@ -4,11 +4,10 @@
 
 use atm_common::Result;
 use atm_lib::reviews::{
-    ChainRef, CommitId, FileAnnotation, LineAnnotation, LineChain, LineRange, LineVersion, Owner,
-    RoundRef, annotate_lines, annotate_whole_file, line_range, shown_file,
+    ChainRef, CommitId, FileAnnotation, LineAnnotation, LineAnnotations, LineChain, LineRange,
+    LineVersion, Owner, RoundRef, annotate_lines, annotate_whole_file, line_range, shown_file,
 };
 use clap::Subcommand;
-use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -60,21 +59,15 @@ fn annotate(
     };
     let annotated = annotate_lines(project, &shown, lines)?;
     if ctx.json {
-        print_json(&LineAnnotations { lines: &annotated });
+        print_json(&annotated);
         return Ok(());
     }
-    for line in &annotated {
-        for text in line_in_full(path, line) {
+    for line in &annotated.lines {
+        for text in line_in_full(path, line, &annotated) {
             say!(project, "{text}");
         }
     }
     Ok(())
-}
-
-/// `atm code annotate <path>:<lines> --json`: each line in full.
-#[derive(Serialize)]
-struct LineAnnotations<'a> {
-    lines: &'a [LineAnnotation],
 }
 
 /// The path and the lines `target` names: lines after its last `:` when what follows is digits and a `-` (so a path
@@ -135,8 +128,26 @@ fn listed(items: &[String]) -> String {
     }
 }
 
-/// A line in full: who wrote it, then its history, its reviews and its comments.
-fn line_in_full(path: &str, line: &LineAnnotation) -> Vec<String> {
+/// `owner`, with its task's name when `named` has one.
+fn named_owner(owner: Option<&Owner>, named: &LineAnnotations) -> String {
+    let text = owner_text(owner);
+    let Some(Owner::Task(key)) = owner else {
+        return text;
+    };
+    match named
+        .tasks
+        .iter()
+        .find(|t| t.key == *key)
+        .and_then(|t| t.name.as_deref())
+    {
+        Some(name) => format!("{text} ({name})"),
+        None => text,
+    }
+}
+
+/// A line in full: who wrote it, then its history, its reviews, and its comments one a line, each with who started
+/// it and its first line (`named`'s).
+fn line_in_full(path: &str, line: &LineAnnotation, named: &LineAnnotations) -> Vec<String> {
     let history: Vec<String> = line
         .history
         .iter()
@@ -148,18 +159,47 @@ fn line_in_full(path: &str, line: &LineAnnotation) -> Vec<String> {
             )
         })
         .collect();
-    let reviews: Vec<String> = line.reviews.iter().map(round_text).collect();
-    let chains: Vec<String> = line.chains.iter().map(line_chain_text).collect();
-    vec![
+    let reviews: Vec<String> = line
+        .reviews
+        .iter()
+        .map(|round| {
+            let title = named.reviews.iter().find(|r| r.review == round.review);
+            match title {
+                Some(review) => format!("{} ({})", round_text(round), review.title),
+                None => round_text(round),
+            }
+        })
+        .collect();
+    let mut text = vec![
         format!(
             "{path}:{}  {}",
             line.line.0,
-            owner_text(line.owner.as_ref())
+            named_owner(line.owner.as_ref(), named)
         ),
         format!("  changed by: {}", listed(&history)),
         format!("  reviewed in: {}", listed(&reviews)),
-        format!("  comments: {}", listed(&chains)),
-    ]
+    ];
+    if line.chains.is_empty() {
+        text.push("  comments: none".to_owned());
+        return text;
+    }
+    text.push("  comments:".to_owned());
+    for chain in &line.chains {
+        let said = named
+            .comments
+            .iter()
+            .find(|c| c.review == chain.chain.review && c.chain == chain.chain.chain);
+        text.push(match said {
+            Some(comment) => format!(
+                "    {}, {}: {}",
+                line_chain_text(chain),
+                comment.author,
+                comment.excerpt
+            ),
+            None => format!("    {}", line_chain_text(chain)),
+        });
+    }
+    text
 }
 
 /// A file at a glance: a line for each of its lines, then the comments on the whole file.

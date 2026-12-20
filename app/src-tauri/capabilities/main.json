@@ -18,6 +18,7 @@
     "allow-logo",
     "allow-project-reviews",
     "allow-project-review",
+    "allow-project-annotations",
     "allow-subscribe-workspace",
     "allow-subscribe-project",
     "allow-subscribe-working-copy",

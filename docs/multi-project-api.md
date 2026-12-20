@@ -340,13 +340,18 @@ history, its reviews and the history rewrites recorded beside them; nothing is s
   `reviews` the review rounds that hold its commit (`{review, round}`), `chains` the comment chains on it as it is
   (`{review, chain}`); `file_chains` those on the whole file.
 - `&lines=<line>` or `&lines=<first>-<last>` answers those lines in full: `{lines: [{line, origin, owner, history,
-  reviews, chains}]}`, `history` every commit that changed the line, newest first (`{commit, owner}`), `reviews` the
-  rounds any of them went through, `chains` those on the line as it is or on an earlier version of it (`version`:
-  `{"kind": "current"}` or `{"kind": "earlier", "changed_by": <commit>}`). Each line is a walk of its history, so at
-  most 200 lines at once: more is `413`.
+  reviews, chains}], tasks, reviews, comments}`, `history` every commit that changed the line, newest first (`{commit,
+  owner}`), `reviews` the rounds any of them went through, `chains` those on the line as it is or on an earlier version
+  of it (`version`: `{"kind": "current"}` or `{"kind": "earlier", "changed_by": <commit>}`). Beside them, what they
+  name, each once, for the page's popups: `tasks` (`{key, name}`, `name` `null` for a task the project hasn't),
+  `reviews` (`{review, title}`) and `comments` (`{review, chain, author, excerpt, resolved}`: who started the chain and
+  the first line of what they wrote, at most 120 characters). Each line is a walk of its history, so at most 200 lines
+  at once: more is `413`.
 - `&at=<commit>`: the file as that commit has it, named by its full object ID only (as `documents?at=`); without it,
   the working copy's.
-- No file text and no commit message is in the answer: commit IDs, task keys and review and chain references.
+- No file text and no commit message is in the answer: commit IDs, task keys and review and chain references, and
+  with `lines` the tasks' names, the reviews' titles and the comments' first lines, as the tasks and review routes
+  already serve them (task text: data, shown as text).
 - Refused: a malformed `path` (as §2.6) or `at` (not a full object ID), or `lines` that aren't lines (`0`, backwards,
   not numbers) `400`; a project outside git `403`; a file or commit git hasn't, or lines past the file's end, `400` or
   `404` as git answers. Never cached: a comment or a round anywhere changes it.

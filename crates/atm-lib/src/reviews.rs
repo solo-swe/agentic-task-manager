@@ -54,7 +54,8 @@ mod origins;
 mod repo;
 
 pub use annotations::{
-    MOST_LINES_ANNOTATED, annotate_lines, annotate_whole_file, line_range, shown_file,
+    Annotations, EXCERPT_CHARS, LineAnnotations, LineComment, LineReview, LineTask,
+    MOST_LINES_ANNOTATED, annotate_lines, annotate_whole_file, annotations, line_range, shown_file,
 };
 pub use approvals::*;
 // What an annotation is asked of and answers, for the front ends (ADR-003 §4: they depend on atm-lib alone)

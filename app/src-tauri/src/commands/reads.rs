@@ -225,6 +225,23 @@ pub fn review_of(
     Ok(json!(member.review(&review_ref(review), round, against)?))
 }
 
+/// `GET …/projects/<p>/annotations?path=&at=&lines=` (ATM-1133): what is behind the file's lines, `lines` in full, else
+/// each at a glance; as the user.
+///
+/// # Errors
+/// No such workspace or project; as [`atm_lib::reviews::annotations`].
+pub fn annotations_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    path: &str,
+    at: Option<&str>,
+    lines: Option<&str>,
+) -> Result<Value, AppError> {
+    let member = workspaces.workspace(w)?.member(p)?;
+    Ok(json!(member.annotations(path, at, lines)?))
+}
+
 /// `GET …/projects/<p>/files?path=` (`&at=`: as a commit or tree has it, a review's image file's side, ATM-689).
 ///
 /// # Errors
@@ -470,6 +487,32 @@ pub async fn project_review(
         &review,
         round,
         against,
+    )
+    .map(Json)
+}
+
+/// What is behind a file's lines (ATM-1133): `lines` (`<line>` or `<first>-<last>`) in full, else each at a glance; as
+/// the commit `at` (a full object ID) has the file, else the working copy.
+///
+/// # Errors
+/// As [`annotations_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_annotations(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    path: String,
+    at: Option<String>,
+    lines: Option<String>,
+) -> Result<Json, AppError> {
+    annotations_of(
+        &state.workspaces,
+        &workspace,
+        &project,
+        &path,
+        at.as_deref(),
+        lines.as_deref(),
     )
     .map(Json)
 }

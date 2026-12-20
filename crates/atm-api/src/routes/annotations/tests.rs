@@ -3,9 +3,9 @@
 //! status and body.
 
 use atm_lib::FakeRepository;
-use atm_lib::reviews::{LineNumber, LineRange};
 use atm_lib::runtime::MemoryRuntime;
 use axum::http::StatusCode;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::super::test_support::{Answer, answer, project, query};
@@ -29,13 +29,6 @@ fn annotations(project: &Member, text: &str) -> Answer {
     answer(get_annotations(project, &query(text)))
 }
 
-fn at(repo: &FakeRepository, name: &str) -> ShownFile {
-    ShownFile::Commit(FileVersion {
-        commit: CommitId::new(repo.names[name].clone()),
-        path: ProjectPath::parse("a.md").unwrap(),
-    })
-}
-
 fn as_json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap()
 }
@@ -48,16 +41,17 @@ fn a_file_or_its_lines_are_answered_as_atm_lib_annotates_them() {
     let c1 = repo.names["c1"].to_string();
     let whole = annotations(&project, &format!("path=a.md&at={c1}"));
     assert_eq!(whole.status, StatusCode::OK);
-    let expected = project.annotated_file(&at(&repo, "c1")).unwrap();
+    let expected = project.annotations("a.md", Some(&c1), None).unwrap();
     assert_eq!(whole.json(), as_json(&expected));
+    assert!(whole.json()["file_chains"].is_array());
     assert_eq!(whole.json()["lines"].as_array().map(Vec::len), Some(2));
     assert_eq!(whole.tag(), "");
 
     let two = annotations(&project, &format!("path=a.md&at={c1}&lines=2"));
     assert_eq!(two.status, StatusCode::OK);
-    let range = LineRange::new(LineNumber(2), LineNumber(2)).unwrap();
-    let lines = project.annotated_lines(&at(&repo, "c1"), range).unwrap();
-    assert_eq!(two.json(), json!({ "lines": as_json(&lines) }));
+    let lines = project.annotations("a.md", Some(&c1), Some("2")).unwrap();
+    assert_eq!(two.json(), as_json(&lines));
+    assert_eq!(two.json()["tasks"][0]["key"], "ATM-1");
     // At an older commit, the file as it had it
     let base = repo.names["base"].to_string();
     let older = annotations(&project, &format!("path=a.md&at={base}&lines=1-2"));
@@ -72,11 +66,10 @@ fn with_no_commit_the_working_copys_file_is_annotated() {
     repo.file("a.md").tracked = true;
     let project = member(&repo);
     let working = annotations(&project, "path=a.md");
-    let shown = ShownFile::Working(ProjectPath::parse("a.md").unwrap());
     assert_eq!(working.status, StatusCode::OK);
     assert_eq!(
         working.json(),
-        as_json(&project.annotated_file(&shown).unwrap())
+        as_json(&project.annotations("a.md", None, None).unwrap())
     );
     assert_eq!(working.json()["lines"][2]["origin"], Value::Null);
 }

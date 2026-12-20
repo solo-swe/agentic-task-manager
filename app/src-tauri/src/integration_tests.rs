@@ -3,9 +3,9 @@
 //! not in `tests/`: the commands' handler macros and the app's context are this crate's.)
 
 use super::commands::{
-    AppError, ReloadAnswer, ReviewFilters, TaskFilters, document_of, documents_of, file_of,
-    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, review_of,
-    reviews_of, search_in, stats_of, workspaces_of,
+    AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, document_of, documents_of,
+    file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of,
+    review_of, reviews_of, search_in, stats_of, workspaces_of,
 };
 use super::*;
 use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
@@ -440,6 +440,17 @@ fn each_command_refuses_what_its_rest_route_refuses() {
         Err(AppError::NotFound(_))
     ));
     assert_eq!(rest(&home, &format!("{p}/reviews/CR-9"), "").0, 404);
+    // ATM-1133: a path outside the project, and lines that aren't any
+    for (path, lines, query) in [
+        ("../a.md", None, "path=..%2Fa.md"),
+        ("a.md", Some("2-1"), "path=a.md&lines=2-1"),
+    ] {
+        assert!(matches!(
+            annotations_of(&workspaces, &work, &app, path, None, lines),
+            Err(AppError::Invalid(_))
+        ));
+        assert_eq!(rest(&home, &format!("{p}/annotations"), query).0, 400);
+    }
     assert!(matches!(
         reviews_of(
             &workspaces,

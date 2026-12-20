@@ -5,12 +5,14 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
 use atm_common::review::{
-    Anchor, BlameOrigin, Chain, ChainId, ReviewHeader, ReviewId, ReviewRef, Round, Status,
+    Anchor, BlameOrigin, Chain, ChainId, Comment, CommentId, ReviewHeader, ReviewId, ReviewRef,
+    Round, Status,
 };
 use atm_common::{Actor, Error, Instant};
 use atm_review::MockReviewStore;
 use atm_review::code_review::{LineVersion, Owner};
 use atm_vcs::fake::{FakeRepository, id};
+use serde_json::json;
 
 use super::*;
 use crate::reviews::test_support::{HAKAN, project, project_on_keeping, tasks};
@@ -241,14 +243,29 @@ fn history() -> FakeRepository {
     repo
 }
 
-/// A project on the fake repository whose reviews are CR-1, of `base..c1`, with a chain on line 2 as `c1` wrote it
-fn reviewed(repo: &FakeRepository) -> Project {
+fn comment(body: &str) -> Comment {
+    Comment {
+        id: CommentId("c1".into()),
+        author: Actor::named("Hakan Serce"),
+        at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
+        body: body.into(),
+        resolved: Some(false),
+        poke: false,
+        replies: Vec::new(),
+    }
+}
+
+/// A project on the fake repository whose task ATM-1 is named "The first" and whose reviews are CR-1 ("t"), of
+/// `base..c1`, with a chain on line 2 as `c1` wrote it, `said` its comment's text
+fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
     let mut on_line = anchor(Some(1), Some("a.md"), Side::New, Some((2, 2)));
     on_line.origin = Some(BlameOrigin {
         commit: id("c1"),
         path: ProjectPath::parse("a.md").unwrap(),
         line: NonZeroU32::new(2).unwrap(),
     });
+    let mut on_it = chain("c1", on_line);
+    on_it.comments = vec![comment(said)];
     let kept = review(
         Some("base"),
         vec![round(
@@ -258,19 +275,24 @@ fn reviewed(repo: &FakeRepository) -> Project {
                 head: sha("c1"),
             },
         )],
-        vec![chain("c1", on_line)],
+        vec![on_it],
     );
     let mut store = MockReviewStore::new();
     store
         .expect_reviews()
         .returning(move || Ok(vec![kept.clone()]));
     store.expect_rewrites().returning(|| Ok(Vec::new()));
+    let task = json!({"id": "ATM-1", "key": "ATM-1", "name": "The first", "type": "feature", "status": "done"});
     project_on_keeping(
-        &tasks(&[]),
+        &tasks(&[task]),
         HAKAN,
         repo.handle(),
         Arc::new(Mutex::new(store)),
     )
+}
+
+fn reviewed(repo: &FakeRepository) -> Project {
+    reviewed_saying(repo, "\n  Is this still needed?  \nMore below.")
 }
 
 fn shown(at: &str) -> ShownFile {
@@ -286,7 +308,7 @@ fn a_line_of_the_project_is_annotated_from_its_reviews() {
     let project = reviewed(&repo);
     let two = LineRange::new(LineNumber(2), LineNumber(2)).unwrap();
     let got = annotate_lines(&project, &shown("c1"), two).unwrap();
-    let line = &got[0];
+    let line = &got.lines[0];
     assert_eq!(
         line.owner,
         Some(Owner::Task(atm_common::TaskKey::parse("ATM-1").unwrap()))
@@ -306,10 +328,116 @@ fn a_line_of_the_project_is_annotated_from_its_reviews() {
     assert_eq!(line.chains.len(), 1);
     assert_eq!(line.chains[0].chain.chain.0, "c1");
     assert_eq!(line.chains[0].version, LineVersion::Current);
+    // What they name, each once: the task by its name, the review by its title, the chain by its first comment's
+    // author and first line of text
+    assert_eq!(
+        got.tasks,
+        [LineTask {
+            key: atm_common::TaskKey::parse("ATM-1").unwrap(),
+            name: Some("The first".into()),
+        }]
+    );
+    assert_eq!(
+        got.reviews,
+        [LineReview {
+            review: ReviewRef("CR-1".into()),
+            title: "t".into(),
+        }]
+    );
+    assert_eq!(
+        got.comments,
+        [LineComment {
+            review: ReviewRef("CR-1".into()),
+            chain: ChainId("c1".into()),
+            author: "Hakan Serce".into(),
+            excerpt: "Is this still needed?".into(),
+            resolved: Some(false),
+        }]
+    );
 
     let file = annotate_whole_file(&project, &shown("c1")).unwrap();
     let chains: Vec<usize> = file.lines.iter().map(|l| l.chains.len()).collect();
     assert_eq!(chains, [0, 1]);
+}
+
+/// A page's ask: lines in full or the file at a glance, at a commit by its full ID or in the working copy; what isn't
+/// a path, a full ID or lines refused before anything is read
+#[test]
+fn a_pages_ask_is_its_lines_in_full_or_its_file_at_a_glance() {
+    let mut repo = history();
+    repo.file("a.md").data = b"1\ntwo\n".to_vec();
+    repo.file("a.md").tracked = true;
+    let project = reviewed(&repo);
+    let c1 = sha("c1");
+    let Annotations::Lines(lines) = annotations(&project, "a.md", Some(&c1), Some("1-2")).unwrap()
+    else {
+        panic!("lines asked for");
+    };
+    assert_eq!(lines.lines.len(), 2);
+    let Annotations::File(file) = annotations(&project, "a.md", Some(&c1), None).unwrap() else {
+        panic!("a file asked for");
+    };
+    assert_eq!(file.lines.len(), 2);
+    assert!(matches!(
+        annotations(&project, "a.md", None, None),
+        Ok(Annotations::File(_))
+    ));
+    for (path, at, lines) in [
+        ("../a.md", None, None),
+        ("a.md", Some("HEAD"), None),
+        ("a.md", Some(c1.as_str()), Some("2-1")),
+    ] {
+        let refused = annotations(&project, path, at, lines).unwrap_err();
+        assert!(
+            matches!(refused, Error::Invalid(_)),
+            "{path} {at:?} {lines:?}: {refused}"
+        );
+    }
+}
+
+/// A comment's first line with text, whole up to the limit, cut with an ellipsis past it; one with no text, empty
+#[test]
+fn a_comment_is_named_by_its_first_line_cut_at_the_limit() {
+    let at_limit = "a".repeat(EXCERPT_CHARS);
+    let past = format!("{} b", "é".repeat(EXCERPT_CHARS));
+    for (body, wanted) in [
+        ("one\ntwo", "one".to_owned()),
+        ("\n\n  spaced  \n", "spaced".to_owned()),
+        ("", String::new()),
+        (at_limit.as_str(), at_limit.clone()),
+        (past.as_str(), format!("{}…", "é".repeat(EXCERPT_CHARS - 1))),
+    ] {
+        assert_eq!(excerpt(body), wanted, "{body:?}");
+        assert!(excerpt(body).chars().count() <= EXCERPT_CHARS);
+    }
+}
+
+/// A task the project hasn't is named by its key alone; a chain with no comment, or in a review the store doesn't list,
+/// isn't named
+#[test]
+fn what_the_project_hasnt_is_left_unnamed() {
+    let repo = history();
+    let project = project_on_keeping(&tasks(&[]), HAKAN, repo.handle(), {
+        let mut store = MockReviewStore::new();
+        store.expect_reviews().returning(|| Ok(Vec::new()));
+        store.expect_rewrites().returning(|| Ok(Vec::new()));
+        Arc::new(Mutex::new(store))
+    });
+    let two = LineRange::new(LineNumber(2), LineNumber(2)).unwrap();
+    let got = annotate_lines(&project, &shown("c1"), two).unwrap();
+    assert_eq!(got.tasks.len(), 1);
+    assert_eq!(got.tasks[0].name, None);
+    assert_eq!((got.reviews.len(), got.comments.len()), (0, 0));
+    // An empty chain on the line: listed on it, its comment unnamed
+    let empty = reviewed_saying(&repo, "");
+    let mut indexes = CodeIndexes::of(&empty, &*repo.handle()).unwrap();
+    indexes.kept[0].chains[0].comments.clear();
+    let line =
+        code_review::annotate(&shown("c1"), two, &indexes.annotator(&*repo.handle())).unwrap();
+    let named = indexes.named(&empty, line);
+    assert_eq!(named.lines[0].chains.len(), 1);
+    assert_eq!(named.comments, Vec::new());
+    assert_eq!(named.reviews.len(), 1);
 }
 
 /// A command's file: its path as the project shows it, at the commit its revision names, else the working copy's

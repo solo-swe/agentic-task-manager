@@ -4,7 +4,8 @@
 use atm_common::{ObjectId, TaskKey};
 use atm_lib::FakeRepository;
 use atm_lib::reviews::{
-    ChainRef, LineChain, LineChange, LineNumber, LineSummary, ReviewRef, RoundNumber,
+    ChainRef, LineChain, LineChange, LineComment, LineNumber, LineReview, LineSummary, LineTask,
+    ReviewRef, RoundNumber,
 };
 use serde_json::json;
 
@@ -121,7 +122,7 @@ fn a_lines_owners_rounds_and_chains_each_read_as_a_person_would() {
     let line = LineAnnotation {
         line: LineNumber(4),
         origin: None,
-        owner: None,
+        owner: Some(task.clone()),
         history: vec![
             LineChange {
                 commit: commit('a'),
@@ -150,15 +151,62 @@ fn a_lines_owners_rounds_and_chains_each_read_as_a_person_would() {
             },
         ],
     };
+    // Named: ATM-7, CR-2 and its chain; not CR-3 nor its chain
+    let named = LineAnnotations {
+        lines: vec![line.clone()],
+        tasks: vec![LineTask {
+            key: TaskKey::parse("ATM-7").unwrap(),
+            name: Some("Seven".into()),
+        }],
+        reviews: vec![LineReview {
+            review: ReviewRef("CR-2".into()),
+            title: "The second".into(),
+        }],
+        comments: vec![LineComment {
+            review: ReviewRef("CR-2".into()),
+            chain: atm_common::review::ChainId("c1".into()),
+            author: "Hakan Serce".into(),
+            excerpt: "Is this needed?".into(),
+            resolved: Some(false),
+        }],
+    };
     assert_eq!(
-        line_in_full("x.rs", &line),
+        line_in_full("x.rs", &line, &named),
         [
-            "x.rs:4  not committed",
+            "x.rs:4  ATM-7 (Seven)",
             "  changed by: aaaaaaa ATM-7, bbbbbbb baseline, ccccccc ccccccc (no task)",
-            "  reviewed in: CR-2 round 1, CR-3 round 2",
-            "  comments: CR-2 c1, CR-3 c4 (on an earlier version, changed by aaaaaaa)",
+            "  reviewed in: CR-2 round 1 (The second), CR-3 round 2",
+            "  comments:",
+            "    CR-2 c1, Hakan Serce: Is this needed?",
+            "    CR-3 c4 (on an earlier version, changed by aaaaaaa)",
         ]
     );
+    // Not committed, nothing on it; a task with no name is its key alone
+    let bare = LineAnnotation {
+        owner: None,
+        history: Vec::new(),
+        reviews: Vec::new(),
+        chains: Vec::new(),
+        ..line
+    };
+    let mut unnamed = named.clone();
+    unnamed.tasks[0].name = None;
+    assert_eq!(
+        line_in_full("x.rs", &bare, &unnamed),
+        [
+            "x.rs:4  not committed",
+            "  changed by: none",
+            "  reviewed in: none",
+            "  comments: none",
+        ]
+    );
+    assert_eq!(named_owner(Some(&task), &unnamed), "ATM-7");
+}
+
+/// A file at a glance: each line's owner, rounds and chains on one line, then the comments on the whole file
+#[test]
+fn a_file_at_a_glance_is_a_line_each_then_its_own_comments() {
+    let task = Owner::Task(TaskKey::parse("ATM-7").unwrap());
     let file = FileAnnotation {
         lines: vec![
             LineSummary {
