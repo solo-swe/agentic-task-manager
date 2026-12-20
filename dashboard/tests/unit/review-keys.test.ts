@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffKey, isFindKey } from '../../src/lib/reviews/keys';
+import { diffKey, isFindKey, sidebarKey } from '../../src/lib/reviews/keys';
 
 // A review page's keys on its Diffs tab (lib/reviews/keys.ts): which key does what, and when a key is the page's at all
 
@@ -47,6 +47,29 @@ describe('a key on the Diffs tab', () => {
 
   it('pressed on the page, outside a field, is the page’s', () => {
     expect(diffKey(press('n', { target: inside(null) as unknown as EventTarget }))).toBe('next-change');
+  });
+});
+
+describe('the sidebars’ keys (ATM-1139)', () => {
+  const sidebar = (code: string, more: Partial<Parameters<typeof sidebarKey>[0]> = {}) =>
+    sidebarKey({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });
+
+  it.each([
+    ['⌘B', { metaKey: true }, 'files'],
+    ['Ctrl+B', { ctrlKey: true }, 'files'],
+    ['⌘⌥B (typing ∫ on a Mac)', { metaKey: true, altKey: true }, 'threads'],
+    ['Ctrl+Alt+B', { ctrlKey: true, altKey: true }, 'threads'],
+  ] as const)('%s is the %s sidebar', (_, more, which) => {
+    expect(sidebar('KeyB', more)).toBe(which);
+  });
+
+  it.each([
+    ['B alone', 'KeyB', {}],
+    ['⌥B alone', 'KeyB', { altKey: true }],
+    ['⌘⇧B', 'KeyB', { metaKey: true, shiftKey: true }],
+    ['⌘N', 'KeyN', { metaKey: true }],
+  ] as const)('%s is neither', (_, code, more) => {
+    expect(sidebar(code, more)).toBeNull();
   });
 });
 

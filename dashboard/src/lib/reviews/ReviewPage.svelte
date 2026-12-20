@@ -10,7 +10,8 @@
   import { fileAnnotators, type LineLinks } from './annotations';
   import { Autosaver, type AutosaveStore } from './autosave';
   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
-  import { diffKey, isFindKey, type DiffKey } from './keys';
+  import { diffKey, isFindKey, sidebarKey, type DiffKey, type Sidebar } from './keys';
+  import { closedSidebars, keepClosedSidebars } from './sidebars';
   import { openTaskLink, setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
   import type { TaskLinks } from '../compmd';
   import ReviewComments from './ReviewComments.svelte';
@@ -280,9 +281,24 @@
   );
   const totals = $derived(fileTotals(files));
 
-  /** The files and the threads shown beside the diffs (§3): their toggles are the header's */
-  let filesOpen = $state(true);
-  let threadsOpen = $state(true);
+  /** The files and the threads shown beside the diffs (§3), each closed by its toggle or its key (ATM-1139), kept per
+   * review for the session */
+  let closed = $state.raw<ReadonlySet<Sidebar>>(closedSidebars(untrack(() => review.id)));
+  let closedFor = untrack(() => review.id);
+  $effect.pre(() => {
+    const id = review.id;
+    if (id === closedFor) return;
+    closedFor = id;
+    closed = closedSidebars(id);
+  });
+  const filesOpen = $derived(!closed.has('files'));
+  const threadsOpen = $derived(!closed.has('threads'));
+  function showSidebar(sidebar: Sidebar, open = closed.has(sidebar)) {
+    const rest = [...closed].filter((s) => s !== sidebar);
+    const next: ReadonlySet<Sidebar> = new Set(open ? rest : [...rest, sidebar]);
+    closed = next;
+    keepClosedSidebars(review.id, next);
+  }
 
   /** A card in the diffs, and how far its top is below the pane's */
   type Place = { path: string; top: number };
@@ -663,6 +679,12 @@
       closeFind();
       return;
     }
+    const sidebar = sidebarKey(e);
+    if (sidebar) {
+      e.preventDefault();
+      showSidebar(sidebar);
+      return;
+    }
     const key = diffKey(e);
     if (!key) return;
     e.preventDefault();
@@ -733,14 +755,14 @@
   });
   /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
   function showWhere(chain: PlacedChain) {
-    threadsOpen = true;
+    showSidebar('threads', true);
     if (chain.anchor.path) void showFile(chain.anchor.path, true, chain.comments[0]?.id ?? null);
   }
   /** Which threads the sidebar shows collapsed (ATM-1137): this review's, kept while the page stays open */
   const threadFolds = $derived(foldsFor(review.reference));
   /** A thread's mark in the document clicked (§5): the sidebar opened, the thread listed, opened and scrolled to */
   async function openThread(chain: Chain, focus = true) {
-    threadsOpen = true;
+    showSidebar('threads', true);
     if (filter === 'open' && !isOpen(chain)) filter = 'all';
     threadFolds.open(chain);
     await tick();
@@ -787,7 +809,7 @@
       aria-pressed={filesOpen}
       aria-label={filesOpen ? 'Hide the files' : 'Files'}
       title={filesOpen ? 'Hide the files' : 'Show the files'}
-      onclick={() => (filesOpen = !filesOpen)}
+      onclick={() => showSidebar('files')}
       ><Icon name="panel-left" size={15} />{#if !filesOpen}&nbsp;Files{/if}</button
     >
   {/snippet}
@@ -799,7 +821,7 @@
       aria-pressed={threadsOpen}
       aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
       title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
-      onclick={() => (threadsOpen = !threadsOpen)}
+      onclick={() => showSidebar('threads')}
       ><Icon name="panel-right" size={15} /> Threads<span class="review-count">{chainCounts.all}</span
       >{#if freshComments}<span class="review-new" data-new="comments" title="Came while you had the review open"
           >{freshComments} new</span

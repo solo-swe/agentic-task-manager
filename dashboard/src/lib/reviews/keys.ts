@@ -25,6 +25,18 @@ export function diffKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | '
   return Object.hasOwn(DIFF_KEYS, e.key) ? DIFF_KEYS[e.key] : null;
 }
 
+/** A panel beside the diffs, each opened and closed by its toggle and its key (ATM-1139) */
+export type Sidebar = 'files' | 'threads';
+
+/** ⌘B (Ctrl+B) the files sidebar, ⌘⌥B (Ctrl+Alt+B) the threads sidebar, opened or closed (§11). By the key's place,
+ * not its character: with ⌥ on a Mac, B types ∫ */
+export function sidebarKey(
+  e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+): Sidebar | null {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyB') return null;
+  return e.altKey ? 'threads' : 'files';
+}
+
 /** ⌘F, or Ctrl+F: the diffs' own find, taken before the browser's and the menu's (ATM-1024) */
 export function isFindKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): boolean {
   return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';

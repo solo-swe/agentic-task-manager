@@ -155,6 +155,7 @@ const card = (container: HTMLElement, path: string) =>
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   loadCompmd.mockRejectedValue(new Error('no CompMD in these tests'));
   Element.prototype.scrollIntoView = vi.fn();
@@ -237,6 +238,27 @@ describe('ReviewPage: the top bar', () => {
     const counted = (id: string) => container.querySelector(`#review-threads [data-filter="${id}"] .review-count`);
     expect([counted('open')?.textContent, counted('resolved')?.textContent]).toEqual(['2', '1']);
     expect(screen.getByRole('button', { name: 'Threads: 3, 2 open' })).toHaveTextContent(/Threads\s*3/);
+  });
+
+  // ATM-1139: ⌘B the files, ⌘⌥B the threads; what is closed is kept for the review, not for another
+  it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
+    const first = show();
+    const shown = (c: HTMLElement) => [
+      !c.querySelector('.review-pane')?.hasAttribute('hidden'),
+      !c.querySelector('#review-threads')?.hasAttribute('hidden'),
+    ];
+    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', metaKey: true });
+    expect(shown(first.container)).toEqual([false, true]);
+    await fireEvent.keyDown(window, { key: '∫', code: 'KeyB', metaKey: true, altKey: true });
+    expect(shown(first.container)).toEqual([false, false]);
+    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
+    expect(shown(first.container)).toEqual([true, false]);
+    first.unmount();
+    expect(shown(show().container)).toEqual([true, false]);
+    document.body.innerHTML = '';
+    const other = data();
+    other.review = { ...other.review, id: 'r-other' };
+    expect(shown(show(other).container)).toEqual([true, true]);
   });
 
   // CR-487 c3, c22: each toggle in its own panel's header while it is open, at the diffs' header's edge once closed

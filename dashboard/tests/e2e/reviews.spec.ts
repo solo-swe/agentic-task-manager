@@ -1761,6 +1761,15 @@ test.describe('a review’s page', () => {
     await page.locator('#review-threads-toggle').click();
     await expect(page.locator('#review-threads')).toBeVisible();
     await expect(page.locator('.review-threads-head #review-threads-toggle')).toBeVisible();
+    // ATM-1139: the keys, Ctrl+B the files, Ctrl+Alt+B the threads; what is closed is kept for the review on a reload
+    await page.keyboard.press('Control+Alt+KeyB');
+    await expect(page.locator('#review-threads')).toBeHidden();
+    await page.keyboard.press('Control+KeyB');
+    await expect(page.locator('.review-files')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.review-files')).toBeVisible();
+    await expect(page.locator('#review-threads')).toBeHidden();
+    await expect(page.locator('.review-tools #review-threads-toggle')).toBeVisible();
   });
 
   test('Diffs: the files as a tree beside their cards, each diff’s sides read at their revisions', async ({
