@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-20T01:12:16Z · c1
+- [x] **Hakan Serce** · 2026-12-20T01:12:16Z · c1
   Can we have an option to collapse the about box into one line?
   - **claude:04883633** · 2026-12-20T01:29:28Z · c7
     Done: **About** is now a button. Folded, the box is one line: the description's first line, as plain text, cut with an ellipsis. The round's note and the facts line are hidden then. The choice is remembered for every review, as a dashboard preference.
@@ -11,7 +11,7 @@
     Fixed: the Comments list now shows only comments on files. Comments on the review as a whole stay in the Conversation under About, once. The list's All / Open / Resolved counts count what it lists. The header's "x open · y resolved" still counts everything.
 
 ## (the review) · round 1 · t3
-- [x] **Hakan Serce** · 2026-12-20T01:18:01Z · c3
+- [ ] **Hakan Serce** · 2026-12-20T01:18:01Z · c3
   Also it seems like we can get rid of one line of space above the main content by doing the following:
   1. Files (toggle button) can turn into a slide/toggle icon right behind on the Files section toolbar.
   2. Similarly Threads can just move under and become the slider toggle button in the header of Right Side panel (Conversation/About/Comments).
@@ -43,3 +43,11 @@
         Fixed in 1643e38. Both splitters are now one component style: a single hairline in the middle of the strip, with the panes' backgrounds on either side. Under the pointer, with keyboard focus or while dragging, it widens to a 3 px accent bar. Before, the left one drew its line on the tree's side and the right one on the threads' side, so they looked different.
 
         Screenshots: docs/test-reports/ATM-1136/splitters-light.png and splitters-dark.png (at rest), and splitter-hover-light.png and splitter-hover-dark.png (the threads splitter under the pointer).
+
+## (the review) · round 3 · t5
+- [ ] **Hakan Serce** · 2026-12-20T01:36:57Z · c12
+  Can we move All|Open|Resolved toggle next to Convesation heading?
+  - **claude:04883633** · 2026-12-20T01:43:09Z · c13
+    Done in 0d3f989. The All | Open | Resolved toggle now sits on the Conversation heading's line, and it is the only one: it filters the threads panel as a whole, both the conversation and the comments on the files. Its counts cover every thread. Each list says when nothing matches, for example "Nothing open on the review as a whole." and "Nothing resolved on the files yet." I also made the toggle a little more compact so it fits beside the heading at the panel's default width. In the narrowest panel it wraps under the heading.
+
+    Screenshots: docs/test-reports/ATM-1136/conversation-filter-light.png and conversation-filter-dark.png.
