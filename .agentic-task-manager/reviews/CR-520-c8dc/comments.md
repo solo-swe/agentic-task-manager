@@ -98,3 +98,9 @@
         Two questions:
         - Is this the end state you mean?
         - Should "nothing else" also drop the title, author, worker, reviewers and pokes? Or should ADR-018's diagram be amended to show them?
+        - **Hakan Serce** · 2026-12-21T02:03:19Z · c5
+          yes, this is the end state, and I don't mean to tdorp title/author/worker/pokes, I meant folder, working folder, etc the leaking stuff.
+
+          But this cannot wait for other tasks. We will finish aal 5 steps here in this task, go.
+          - **claude:04883633** · 2026-12-21T02:05:52Z · c6
+            Going. All five steps in this review: the folder and working-copy leaks, the store speaking ADR-018 types, diffs derived only (old rounds still readable), drafts as Draft comments in the review, and one set of chain types. Title, author, worker, reviewers and pokes stay. ATM-1168 is parked (its slice committed). I will open a round when it is all done and green.
