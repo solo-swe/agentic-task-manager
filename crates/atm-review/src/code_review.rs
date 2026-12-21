@@ -117,6 +117,12 @@ impl RoundNumber {
         NonZeroU32::new(n).map(Self)
     }
 
+    /// Its number.
+    #[must_use]
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+
     /// The round after it.
     ///
     /// # Panics

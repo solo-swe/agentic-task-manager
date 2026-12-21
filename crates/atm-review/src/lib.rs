@@ -21,6 +21,7 @@ pub mod rounds;
 pub mod rules;
 pub mod store;
 pub mod waiting;
+pub mod wire;
 
 #[cfg(test)]
 mod store_contract;
