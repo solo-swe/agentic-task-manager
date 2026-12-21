@@ -12,7 +12,7 @@ use crate::code_review::{
 };
 use crate::model::{FileChange, FileStatus, Review, RoundKind};
 
-/// `review` with each commit round's files: the changes from where the round starts (the round before's end, the
+/// `review` with each commit round's files: the changes from where the round starts (the round before's history point, the
 /// review's baseline for a first round, or with neither its commit's parent: its commit alone) to its commit, atm's
 /// own task folder left out, as a range's round leaves it out. A round this clone can't read (its submodule not here,
 /// a commit it hasn't) keeps the files it has.
@@ -34,7 +34,7 @@ pub fn with_commit_files(vcs: &Vcs, review: &mut Review) {
                 round.files = files;
             }
         }
-        previous_end = round.kind.end_commit().map(str::to_owned);
+        previous_end = round.kind.history_point().map(str::to_owned);
     }
 }
 

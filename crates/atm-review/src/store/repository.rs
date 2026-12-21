@@ -129,8 +129,9 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
         id: &ReviewId,
         top_level: &CommentId,
         resolved: bool,
+        by: &Actor,
     ) -> Result<ChainRevision> {
-        self.store.resolve(id, top_level, resolved)
+        self.store.resolve(id, top_level, resolved, by)
     }
     fn set_origin(
         &mut self,

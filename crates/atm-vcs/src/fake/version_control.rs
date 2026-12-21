@@ -975,6 +975,10 @@ impl VersionControl for FakeGit {
         )
         .patch)
     }
+    /// As [`Self::diff_trees`]: the fake's files are text, every byte in its patch.
+    fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String> {
+        self.diff_trees(from, to, &[])
+    }
     fn empty_tree(&self) -> Result<ObjectId> {
         Ok(empty_tree())
     }

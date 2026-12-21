@@ -21,6 +21,8 @@ const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
 const INSIDE: &str = "3333333333333333333333333333333333333333";
 const LATER: &str = "4444444444444444444444444444444444444444";
+/// The change every first round holds, and the working copy's diff to begin with: `plan.md` added
+const ONE: &str = "diff --git a/plan.md b/plan.md\nnew file mode 100644\n--- /dev/null\n+++ b/plan.md\n@@ -0,0 +1 @@\n+one\n";
 
 /// A repository whose working copy and files diff as `now` holds, and whose `BASE..HEAD` holds `INSIDE` and `HEAD`
 fn repository(now: &Arc<Mutex<String>>) -> Vcs {
@@ -65,7 +67,7 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
 }
 
 /// T-1 in progress, its recorded commit `commit`; CR-1, its review by the agent with a first round of `kind` whose diff
-/// is "one", approved by Hakan; worked on by `actor`. The working copy's diff, to change
+/// is [`ONE`], approved by Hakan; worked on by `actor`. The working copy's diff, to change
 fn approved(kind: RoundKind, commit: Option<&str>, actor: &str) -> (Project, Arc<Mutex<String>>) {
     approved_from(None, kind, commit, actor)
 }
@@ -77,7 +79,7 @@ fn approved_from(
     commit: Option<&str>,
     actor: &str,
 ) -> (Project, Arc<Mutex<String>>) {
-    let now = Arc::new(Mutex::new("one".to_owned()));
+    let now = Arc::new(Mutex::new(ONE.to_owned()));
     let mut t1 = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress", "started_by": AGENT});
     if let Some(sha) = commit {
         t1["commit"] = Value::from(sha);
@@ -86,7 +88,7 @@ fn approved_from(
     let mut opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
     opening.baseline = baseline.map(|b| atm_common::ObjectId::parse(b).unwrap());
     opening.first.kind = kind;
-    opening.first.patch = Patch("one".into());
+    opening.first.patch = Patch(ONE.into());
     opening.first.files = vec![FileChange {
         path: "plan.md".into(),
         status: FileStatus::Added,
@@ -140,28 +142,34 @@ fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() 
     }
 }
 
-/// ATM-1071: a first commit round holds its commit and those from the review's baseline to it; with no baseline (a
-/// file edited by hand) its commit alone; a later one those from where the round before ended
+/// ATM-1071: a first commit round holds its commit and those from the review's baseline to it (a review of a commit
+/// always has one, ADR-018: one with none is refused); a later one those from where the round before ended
 #[test]
 fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     let commit = |commit: &str| RoundKind::Commit {
         commit: commit.into(),
         version: std::num::NonZeroU32::MIN,
     };
-    for (baseline, sha, current) in [
-        (Some(BASE), INSIDE, true),
-        (Some(BASE), HEAD, true),
-        (Some(BASE), LATER, false),
-        (None, HEAD, true),
-        (None, INSIDE, false),
-    ] {
-        let (p, _) = approved_from(baseline, commit(HEAD), Some(sha), AGENT);
+    for (sha, current) in [(INSIDE, true), (HEAD, true), (LATER, false)] {
+        let (p, _) = approved_from(Some(BASE), commit(HEAD), Some(sha), AGENT);
         assert_eq!(
             reference(approval_of(&p, &tid("T-1")).unwrap()),
             Some((current, "CR-1".into())),
-            "{baseline:?} {sha}"
+            "{sha}"
         );
     }
+    let now = Arc::new(Mutex::new(ONE.to_owned()));
+    let mut p = project_on(
+        &tasks(&[json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress"})]),
+        AGENT,
+        repository(&now),
+    );
+    let mut no_baseline = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    no_baseline.first.kind = commit(HEAD);
+    assert!(matches!(
+        create(&mut p, no_baseline),
+        Err(Error::Invalid(_))
+    ));
     // Round 2: from round 1's head, which the mock's range answers for
     let (p, now) = approved(range(), None, AGENT);
     let mut review = crate::reviews::store(&p)
@@ -182,19 +190,18 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     ));
 }
 
+/// A round of own commits (from an atm before ADR-018) is kept as the change they make on its base, as a working
+/// tree's round is: it holds no commit, and its approval, like a working tree's, finishes no task
 #[test]
-fn a_round_of_own_commits_holds_its_commits_and_its_head() {
+fn a_round_of_own_commits_is_a_change_on_its_base_holding_no_commit() {
     let own = RoundKind::Commits {
         base: BASE.into(),
         head: HEAD.into(),
         commits: vec![INSIDE.into()],
     };
-    for (commit, current) in [(INSIDE, true), (HEAD, true), (LATER, false)] {
+    for commit in [INSIDE, HEAD, LATER] {
         let (p, _) = approved(own.clone(), Some(commit), AGENT);
-        assert_eq!(
-            reference(approval_of(&p, &tid("T-1")).unwrap()),
-            Some((current, "CR-1".into()))
-        );
+        assert_eq!(approval_of(&p, &tid("T-1")).unwrap(), None, "{commit}");
     }
 }
 
@@ -216,7 +223,7 @@ fn a_files_review_is_current_while_its_files_are_what_was_approved() {
 /// task, the working copy as approved or not: done finds no approval and changes nothing
 #[test]
 fn an_approval_of_the_working_copy_counts_for_nothing() {
-    for diff in ["one", "two"] {
+    for diff in [ONE, "two"] {
         let (mut p, now) = approved(RoundKind::Working { base: BASE.into() }, None, AGENT);
         *now.lock().unwrap() = diff.into();
         assert_eq!(approval_of(&p, &tid("T-1")).unwrap(), None, "{diff}");

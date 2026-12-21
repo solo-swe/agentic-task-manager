@@ -86,7 +86,8 @@ fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
                 .and_then(|(b, h)| repo.commits_between(&b, &h))
                 .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
     };
-    // Where the next commit round starts: the review's baseline for its first, then where the round before ended
+    // Where the next commit round starts: the review's baseline for its first, then where in history the round before
+    // is (a working tree's round: the commit its change is on)
     let mut before: Option<&str> = review
         .header
         .baseline
@@ -103,7 +104,7 @@ fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
             }
             RoundKind::Working { .. } | RoundKind::Files => false,
         };
-        before = round.kind.end_commit();
+        before = round.kind.history_point();
         held
     })
 }

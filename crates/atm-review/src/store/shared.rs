@@ -149,9 +149,10 @@ macro_rules! held_store {
                 id: &ReviewId,
                 top_level: &CommentId,
                 resolved: bool,
+                by: &Actor,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.resolve(id, top_level, resolved)
+                $get_mut.resolve(id, top_level, resolved, by)
             }
             fn set_origin(
                 &mut self,

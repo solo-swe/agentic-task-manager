@@ -114,6 +114,9 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         leave_out: &[&'a str],
     ) -> Result<Diff>;
     fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String>;
+    /// The change from one tree (or commit) to another, binary files as git's binary patches: what
+    /// [`Self::tree_after`] rebuilds the second from, every byte (an older atm's round, converted with its images).
+    fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String>;
     fn empty_tree(&self) -> Result<ObjectId>;
     fn tree_of(&self, commit: &Rev) -> Result<ObjectId>;
     fn tree_after<'a>(
@@ -358,6 +361,9 @@ impl VersionControl for GitVcs {
     }
     fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String> {
         GitVcs::diff_trees(self, from, to, paths)
+    }
+    fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String> {
+        GitVcs::diff_trees_whole(self, from, to)
     }
     fn empty_tree(&self) -> Result<ObjectId> {
         GitVcs::empty_tree(self)

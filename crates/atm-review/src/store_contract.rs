@@ -60,7 +60,8 @@ fn anchor() -> Anchor {
         round: Some(1),
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
-        quote: Some("let shell = 0;".into()),
+        // The lines' text, as the page quotes it: what the chain is found by
+        quote: Some("let shell = 0;\nlet shell = 1;".into()),
         ..Anchor::default()
     }
 }
@@ -382,7 +383,7 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
     store
         .edit_comment(&id, &answer, "Because, edited.")
         .unwrap();
-    store.resolve(&id, &note, true).unwrap();
+    store.resolve(&id, &note, true, &hakan()).unwrap();
     assert_eq!(
         store.get_comment(&id, &answer).unwrap().body,
         "Because, edited."
@@ -399,7 +400,7 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         ["t1"]
     );
     // Reopened
-    store.resolve(&id, &note, false).unwrap();
+    store.resolve(&id, &note, false, &hakan()).unwrap();
     assert_eq!(store.get_comment(&id, &note).unwrap().resolved, Some(false));
     // What isn't there, or isn't a top-level comment
     let missing = CommentId("c9".into());
@@ -416,7 +417,7 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
-        store.resolve(&id, &answer, true),
+        store.resolve(&id, &answer, true, &hakan()),
         Err(Error::NotFound(_))
     ));
 }
@@ -466,7 +467,7 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         (&edited.comment, Some(&edited.chain)),
         (&replied.comment, now.chain_of(&replied.comment))
     );
-    let resolved = store.resolve(&id, &asked.comment, true).unwrap();
+    let resolved = store.resolve(&id, &asked.comment, true, &hakan()).unwrap();
     let now = seen(store, resolved.version);
     assert_eq!(resolved.chain.comments[0].resolved, Some(true));
     assert_eq!(Some(&resolved.chain), now.chain_of(&asked.comment));
@@ -557,7 +558,10 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
             "edit_comment",
             store.edit_comment(&id, &c1, "x").map(|_| ()),
         ),
-        ("resolve", store.resolve(&id, &c1, true).map(|_| ())),
+        (
+            "resolve",
+            store.resolve(&id, &c1, true, &hakan()).map(|_| ()),
+        ),
         (
             "set_origin",
             store

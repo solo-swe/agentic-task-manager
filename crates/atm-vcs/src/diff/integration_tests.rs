@@ -266,6 +266,31 @@ fn a_rebuilt_tree_takes_its_binary_files_from_the_commit() {
     );
 }
 
+/// CR-520: the whole change from one tree to another, binary files changed, added and gone with their bytes, rebuilds
+/// the second from the first; between the same tree, nothing
+#[test]
+fn a_whole_diff_rebuilds_the_tree_binary_files_and_all() {
+    let (_repo, vcs) = repo();
+    write(&vcs, "a.txt", "one\n");
+    std::fs::write(vcs.root.join("old.png"), [0u8, 1, 2]).unwrap();
+    std::fs::write(vcs.root.join("gone.png"), [0u8, 9]).unwrap();
+    let base = commit(&vcs, "base");
+    write(&vcs, "a.txt", "one\ntwo\n");
+    write(&vcs, "renamed.txt", "moved\nhere\n");
+    std::fs::write(vcs.root.join("old.png"), [0u8, 1, 2, 3]).unwrap();
+    std::fs::write(vcs.root.join("new.png"), [0u8, 4]).unwrap();
+    std::fs::remove_file(vcs.root.join("gone.png")).unwrap();
+    let head = commit(&vcs, "head");
+    let whole = vcs.diff_trees_whole(&base, &head).unwrap();
+    assert!(whole.contains("GIT binary patch"), "{whole}");
+    assert_eq!(
+        vcs.tree_after(Some(&base), &whole, &[]).unwrap(),
+        vcs.tree_of(&head).unwrap(),
+        "the head's tree, binary files and all"
+    );
+    assert_eq!(vcs.diff_trees_whole(&head, &head).unwrap(), "");
+}
+
 #[test]
 fn a_range_that_moves_a_submodule_lists_it_and_rebuilds_its_tree() {
     let (_repo, vcs, _sub, lib) = with_submodule();

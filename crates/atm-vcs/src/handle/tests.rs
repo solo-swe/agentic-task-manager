@@ -97,6 +97,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(handle.diff_files(&files).is_err());
     assert!(handle.diff_between(&rev, &rev, &names, &[]).is_err());
     assert!(handle.diff_trees(&rev, &rev, &names).is_err());
+    assert!(handle.diff_trees_whole(&rev, &rev).is_err());
     assert!(handle.empty_tree().is_err());
     assert!(handle.tree_of(&rev).is_err());
     assert!(handle.tree_after(None, "", &[]).is_err());

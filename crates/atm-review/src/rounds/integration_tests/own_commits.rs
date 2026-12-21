@@ -5,8 +5,11 @@
 use super::super::{
     RangeRound, RoundStart, as_increment, between, file_changes, from_range, round_tree,
 };
+use crate::code_review::Resolution;
+use crate::folder::convert::{LegacyReview, convert};
+use crate::folder::format::ReviewRecord;
 use crate::memory::MemoryStore;
-use crate::model::{Actor, Patch, Review, ReviewRef, RoundKind, Status};
+use crate::model::{Actor, Patch, Review, ReviewRef, Round, RoundKind, Status};
 use crate::rules::Reviews;
 use crate::store::{NewReview, NewRound, ReviewStore};
 use atm_common::TASK_DIR;
@@ -97,7 +100,7 @@ impl Repo {
 
     /// A round of own commits as an older atm recorded it (ATM-786): from commit `base` to `head`, of `own`, whose
     /// patch is `own` applied on the round before's files, here each commit's change from its parent (no other work
-    /// under them), then stored after `edit`
+    /// under them), after `edit`; then the review as `atm db migrate` converts it, which `store` holds from now
     fn add_own(
         &self,
         store: &mut MemoryStore,
@@ -125,9 +128,31 @@ impl Repo {
             note: None,
         };
         edit(&mut round);
-        Reviews::new(store)
-            .add_round(&ReviewRef::numbered(1), round)
-            .unwrap();
+        let mut old = current(store);
+        let number = u32::try_from(old.rounds.len()).unwrap() + 1;
+        let at = old.header.updated;
+        old.rounds.push(Round {
+            number,
+            kind: round.kind,
+            submodule: None,
+            files: round.files,
+            by: round.by.clone(),
+            at,
+            note: None,
+        });
+        let legacy = LegacyReview {
+            diffs: std::collections::BTreeMap::from([(number, round.patch)]),
+            resolutions: std::collections::HashMap::new(),
+            fallback: Resolution { by: round.by, at },
+            review: old,
+        };
+        let converted = convert(&legacy, &*self.vcs).unwrap();
+        *store = MemoryStore::new().holding(ReviewRecord {
+            id: legacy.review.header.id.clone(),
+            number: 1,
+            review: converted,
+            unread: Vec::new(),
+        });
     }
 
     fn short(&self, n: usize) -> String {
@@ -184,12 +209,12 @@ fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_be
             version: super::super::COMMIT_ROUND_FORMAT,
         }
     );
-    // B's commit is in it: its file listed, its line in the view
-    let files: Vec<&str> = review.rounds[1]
-        .files
-        .iter()
-        .map(|f| f.path.as_str())
-        .collect();
+    // B's commit is in it: its file in the view (a commit round's files are derived, never listed), and its line
+    let view_files = between(&repo.vcs, &store, &review, RoundStart::Round(1), 2)
+        .unwrap()
+        .diff
+        .files;
+    let files: Vec<&str> = view_files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["a.rs", "b.rs"]);
     assert_eq!(
         added(&view(&repo, &store, RoundStart::Round(1), 2)),

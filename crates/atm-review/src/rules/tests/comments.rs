@@ -81,13 +81,15 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
     let mut reviews = Reviews::new(&mut store);
     let mut first = round(&agent());
     first.kind = RoundKind::Files;
-    first.files.push(FileChange {
+    let mut files = first.files.clone();
+    files.push(FileChange {
         path: "src/new.rs".into(),
         status: FileStatus::Renamed {
             from: "src/old.rs".into(),
         },
         binary: false,
     });
+    let first = with_files(first, files);
     reviews
         .create(NewReview {
             first,
@@ -156,12 +158,14 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
         .unwrap();
     let mut second = round(&agent());
     second.kind = RoundKind::Files;
-    second.files = vec![changed("b.rs")];
-    reviews.add_round(&cr(1), second).unwrap();
+    reviews
+        .add_round(&cr(1), with_files(second, vec![changed("b.rs")]))
+        .unwrap();
     let mut third = round(&agent());
     third.kind = RoundKind::Files;
-    third.files = vec![changed("c.rs")];
-    reviews.add_round(&cr(1), third).unwrap();
+    reviews
+        .add_round(&cr(1), with_files(third, vec![changed("c.rs")]))
+        .unwrap();
     // Round 2 since the base: a.rs, from round 1, and b.rs, its own
     for path in ["a.rs", "b.rs"] {
         reviews

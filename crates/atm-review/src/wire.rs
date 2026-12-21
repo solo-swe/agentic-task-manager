@@ -100,7 +100,8 @@ pub fn round(round: &Round, submodule: Option<String>) -> WireRound {
 }
 
 /// The files a patch changes, in its order: each `diff --git` section's, added, deleted, renamed or modified, binary
-/// where git wrote no text of it.
+/// where git listed it without its bytes (`Binary files … differ`); one whose bytes it carries (`GIT binary patch`, a
+/// converted round's) is rebuilt from it like any other.
 #[must_use]
 pub fn files_of(patch: &str) -> Vec<FileChange> {
     let mut files: Vec<FileChange> = Vec::new();
@@ -133,7 +134,7 @@ pub fn files_of(patch: &str) -> Vec<FileChange> {
             to.clone_into(&mut file.path);
         } else if let Some(named) = line.strip_prefix("+++ b/") {
             named.clone_into(&mut file.path);
-        } else if line.starts_with("Binary files ") || line == "GIT binary patch" {
+        } else if line.starts_with("Binary files ") {
             file.binary = true;
         }
     }

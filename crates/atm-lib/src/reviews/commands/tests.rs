@@ -332,6 +332,7 @@ fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_reco
         version: atm_review::rounds::COMMIT_ROUND_FORMAT,
     };
     let mut first = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    first.baseline = Some(id("a"));
     first.first.kind = at("b");
     create(&mut p, first).unwrap();
     let first_keep = atm_vcs::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();

@@ -361,7 +361,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
                 review.header.reference
             )));
         }
-        self.store.resolve(&review.header.id, comment, resolved)
+        self.store.resolve(&review.header.id, comment, resolved, by)
     }
 
     /// A reviewer submits: approve (only when every top-level comment is resolved, ATM-1135), request changes, or a
@@ -439,7 +439,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
                 .store
                 .add_comment(&review.header.id, anchor, &record, by)?
                 .comment;
-            self.store.resolve(&review.header.id, &id, true)?;
+            self.store.resolve(&review.header.id, &id, true, by)?;
         }
         if let Some(body) = body.filter(|b| !b.trim().is_empty()) {
             let anchor = on_the_review(review);
@@ -450,7 +450,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             // An approval's words ask for nothing more; a request for changes stays open until the reviewer is
             // satisfied, like any other comment
             if verdict == Verdict::Approve {
-                self.store.resolve(&review.header.id, &id, true)?;
+                self.store.resolve(&review.header.id, &id, true, by)?;
             }
         }
         if let Some(status) = next {
@@ -472,7 +472,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
                 .store
                 .add_comment(&review.header.id, anchor, reason, by)?
                 .comment;
-            self.store.resolve(&review.header.id, &id, true)?;
+            self.store.resolve(&review.header.id, &id, true, by)?;
         }
         self.apply(&review, &next, by)
     }
@@ -497,7 +497,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             .store
             .add_comment(&review.header.id, anchor, &record, by)?
             .comment;
-        self.store.resolve(&review.header.id, &id, true)?;
+        self.store.resolve(&review.header.id, &id, true, by)?;
         self.apply(&review, &next, by)
     }
 

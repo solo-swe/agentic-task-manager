@@ -17,6 +17,7 @@ pub mod folder;
 pub mod memory;
 pub mod merge;
 pub mod open;
+pub mod records;
 pub mod rounds;
 pub mod rules;
 pub mod store;

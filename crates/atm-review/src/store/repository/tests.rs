@@ -131,7 +131,7 @@ fn writes_reach_the_store() {
     reviews
         .edit_comment(&id, &chain.comment, "Why so?")
         .unwrap();
-    reviews.resolve(&id, &chain.comment, true).unwrap();
+    reviews.resolve(&id, &chain.comment, true, &hakan).unwrap();
     reviews.add_poke(&id, anchor, "Any news?", &hakan).unwrap();
     let review = reviews.get_review(&reference).unwrap();
     assert_eq!(

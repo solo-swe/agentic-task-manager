@@ -279,7 +279,8 @@ pub trait ReviewStore {
         body: &str,
     ) -> Result<ChainRevision>;
 
-    /// Set a top-level comment's resolved box; the comment, its chain and the review's version.
+    /// Resolve the chain a top-level comment begins, by `by`, or open it again; the comment, its chain and the review's
+    /// version.
     ///
     /// # Errors
     /// No such review or top-level comment, or it can't be written.
@@ -288,6 +289,7 @@ pub trait ReviewStore {
         id: &ReviewId,
         top_level: &CommentId,
         resolved: bool,
+        by: &Actor,
     ) -> Result<ChainRevision>;
 
     /// Anchor chain `chain` to `origin`, its first line's blame origin (ATM-1130: a live comment whose line a commit

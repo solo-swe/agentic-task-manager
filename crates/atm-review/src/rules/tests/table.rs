@@ -20,8 +20,8 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
     let review = store.get_review(&cr(1)).unwrap();
     assert_eq!(review.rounds.len(), 1);
     assert_eq!(
-        store.round_diff(&review.header.id, 1).unwrap().0,
-        "diff --git a/x b/x\n"
+        store.round_diff(&review.header.id, 1).unwrap(),
+        round(&agent()).patch
     );
 }
 

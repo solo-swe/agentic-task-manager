@@ -204,6 +204,20 @@ fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
 }
 
 #[test]
+fn a_whole_diff_rebuilds_the_second_tree_from_the_first() {
+    let vcs = history().handle();
+    let whole = vcs.diff_trees_whole(&rev("b"), &rev("c")).unwrap();
+    assert_eq!(whole, vcs.diff_trees(&rev("b"), &rev("c"), &[]).unwrap());
+    let rebuilt = vcs.tree_after(Some(&rev("b")), &whole, &[]).unwrap();
+    assert_eq!(
+        vcs.diff_between(&Rev::of(&rebuilt), &rev("c"), &[], &[])
+            .unwrap(),
+        crate::Diff::default()
+    );
+    assert!(vcs.diff_trees_whole(&rev("nope"), &rev("c")).is_err());
+}
+
+#[test]
 fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
     let mut repo = history();
     repo.working = FakeRepository::with_files(&[("a.md", "1\nTWO\n"), ("new.md", "n\n")]).working;

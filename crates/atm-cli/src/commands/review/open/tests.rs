@@ -201,14 +201,14 @@ fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_roun
 /// working copy, named, never files again
 #[test]
 fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
-    use atm_common::review::FileChange;
-    use atm_lib::reviews::{self, Actor, FileStatus, NewReview, NewRound, Patch, ReviewStore};
+    use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, ReviewStore};
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    let file = |path: &str| FileChange {
-        path: path.into(),
-        status: FileStatus::Added,
-        binary: false,
+    // Its files, as their change holds them
+    let added = |path: &str| {
+        format!(
+            "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+x\n"
+        )
     };
     reviews::store(f.project().unwrap())
         .unwrap()
@@ -223,8 +223,8 @@ fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
             first: NewRound {
                 kind: atm_lib::reviews::RoundKind::Files,
                 submodule: None,
-                files: vec![file("docs/plan.md"), file("docs/gone.md")],
-                patch: Patch(String::new()),
+                files: Vec::new(),
+                patch: Patch(added("docs/plan.md") + &added("docs/gone.md")),
                 by: Actor::from(AGENT),
                 note: None,
             },

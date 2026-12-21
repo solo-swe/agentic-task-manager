@@ -1029,6 +1029,7 @@ impl ReviewStore for FileStore {
         id: &ReviewId,
         top_level: &CommentId,
         resolved: bool,
+        _by: &Actor,
     ) -> Result<ChainRevision> {
         self.change_chain(id, |review| {
             review.set_resolved(top_level, resolved)?;

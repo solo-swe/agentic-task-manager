@@ -365,6 +365,16 @@ diff --git a/f.rs b/f.rs
 +b
 diff --git a/logo.png b/logo.png
 Binary files a/logo.png and b/logo.png differ
+diff --git a/shot.png b/shot.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..d00491fd7e5bb6fa28c517a0bb32b8b506539d4d
+GIT binary patch
+literal 2
+JcmZQ#00031
+
+literal 0
+HcmV?d00001
+
 ";
     let file = |path: &str, status: FileStatus, binary: bool| FileChange {
         path: path.into(),
@@ -385,6 +395,8 @@ Binary files a/logo.png and b/logo.png differ
             ),
             file("f.rs", FileStatus::Modified, false),
             file("logo.png", FileStatus::Modified, true),
+            // Its bytes in the patch: rebuilt from it, not left out
+            file("shot.png", FileStatus::Added, false),
         ]
     );
     assert_eq!(files_of(""), []);

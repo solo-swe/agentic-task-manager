@@ -23,20 +23,46 @@ fn changed(path: &str) -> FileChange {
         binary: false,
     }
 }
-fn round(by: &Actor) -> NewRound {
+/// The change of `files`, as git writes it: what a round that stored its change lists its files from.
+fn patch_of(files: &[FileChange]) -> Patch {
+    Patch(
+        files
+            .iter()
+            .map(|f| match &f.status {
+                FileStatus::Renamed { from } => format!(
+                    "diff --git a/{from} b/{0}\nrename from {from}\nrename to {0}\n",
+                    f.path
+                ),
+                _ => format!("diff --git a/{0} b/{0}\n", f.path),
+            })
+            .collect(),
+    )
+}
+/// `round` with its change of `files`.
+fn with_files(round: NewRound, files: Vec<FileChange>) -> NewRound {
     NewRound {
-        kind: RoundKind::Range {
-            base: "a1".into(),
-            head: "b2".into(),
+        patch: patch_of(&files),
+        files,
+        ..round
+    }
+}
+fn round(by: &Actor) -> NewRound {
+    with_files(
+        NewRound {
+            kind: RoundKind::Range {
+                base: "a1".repeat(20),
+                head: "b2".repeat(20),
+            },
+            submodule: None,
+            files: Vec::new(),
+            patch: Patch::default(),
+            by: by.clone(),
+            note: None,
         },
-        submodule: None,
-        files: ["a.rs", "x", "crates/atm-cli/src/process.rs"]
+        ["a.rs", "x", "crates/atm-cli/src/process.rs"]
             .map(changed)
             .to_vec(),
-        patch: Patch("diff --git a/x b/x\n".into()),
-        by: by.clone(),
-        note: None,
-    }
+    )
 }
 fn new_review(status: Status) -> NewReview {
     NewReview {
@@ -63,8 +89,9 @@ fn on(path: &str, round: u32) -> Anchor {
     Anchor {
         round: Some(round),
         path: Some(path.into()),
-        lines: Some((40, 52)),
-        quote: Some("let shell = 0;".into()),
+        lines: Some((40, 41)),
+        // The lines' text, as the page quotes it
+        quote: Some("let shell = 0;\nlet pid = 0;".into()),
         ..Anchor::default()
     }
 }

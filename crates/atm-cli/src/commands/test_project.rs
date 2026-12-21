@@ -275,18 +275,13 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
             baseline: None,
             status: Status::Waiting,
             first: NewRound {
+                // Its commit from its base (ADR-018): the files it changed are derived as it is read
                 kind: RoundKind::Range {
                     base: "a".repeat(40),
                     head: "b".repeat(40),
                 },
                 submodule: None,
-                // The file its range changes, as a round atm makes records it: a comment or draft goes on one
-                // the round shows (ATM-1127)
-                files: vec![atm_common::review::FileChange {
-                    path: "src/a.rs".into(),
-                    status: reviews::FileStatus::Modified,
-                    binary: false,
-                }],
+                files: Vec::new(),
                 patch: reviews::Patch(String::new()),
                 by: Actor::from(AGENT),
                 note: None,

@@ -442,7 +442,7 @@ pub(crate) fn follow_task_decision(
         let comment = reviews
             .add_comment(&review.header.id, anchor, &body, &by)?
             .comment;
-        reviews.resolve(&review.header.id, &comment, true)?;
+        reviews.resolve(&review.header.id, &comment, true, &by)?;
         reviews.set_status(&review.header.id, status, &by)?;
     }
     Ok(())

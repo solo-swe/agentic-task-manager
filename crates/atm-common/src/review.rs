@@ -278,6 +278,16 @@ impl RoundKind {
         }
     }
 
+    /// The commit in history it is at, where a commit round after it starts: the commit it ends at, or the commit the
+    /// working tree's change is on; none for files, which are on no commit (ADR-018's `CodeVersion::history_point`).
+    #[must_use]
+    pub fn history_point(&self) -> Option<&str> {
+        match self {
+            Self::Working { base } => Some(base),
+            _ => self.end_commit(),
+        }
+    }
+
     /// Whether the commits it names are full object IDs, as atm records them: `rounds/N.json` is committed and merged,
     /// so anyone who can push writes it, and these reach git (ATM-659).
     ///
@@ -740,6 +750,9 @@ mod tests {
         ];
         let ends: Vec<Option<&str>> = kinds.iter().map(RoundKind::end_commit).collect();
         assert_eq!(ends, [Some("b"), Some("c"), Some("d"), None, None]);
+        // Where each is in history: the working tree's change is on its base
+        let points: Vec<Option<&str>> = kinds.iter().map(RoundKind::history_point).collect();
+        assert_eq!(points, [Some("b"), Some("c"), Some("d"), Some("a"), None]);
     }
 
     /// ATM-659: a round's commits reach git, and `rounds/N.json` is anyone's to write: full object IDs only

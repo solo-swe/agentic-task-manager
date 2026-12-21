@@ -150,8 +150,9 @@ fn a_search_reads_the_comments_and_a_folder_projects_reviews_from_its_folder() {
     );
 }
 
+/// A round of own commits (from an atm before ADR-018) is kept as the change they make on its base
 #[test]
-fn a_round_of_its_own_commits_says_how_many_and_between_which() {
+fn a_round_of_its_own_commits_reads_as_the_change_on_its_base() {
     let dir = TestDir::new();
     let mut f = two_reviews(&dir);
     let kind = RoundKind::Commits {
@@ -164,7 +165,7 @@ fn a_round_of_its_own_commits_says_how_many_and_between_which() {
     drop(store);
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(
-        shown.contains("2 own commit(s) of aaaaaaa..bbbbbbb"),
+        shown.contains("round 1 · uncommitted, on aaaaaaa · "),
         "{shown}"
     );
 }
@@ -178,8 +179,10 @@ fn a_commit_round_says_its_commit() {
         commit: "c".repeat(40),
         version: std::num::NonZeroU32::MIN,
     };
+    let mut opening = new_review("Commit", kind);
+    opening.baseline = Some(atm_common::ObjectId::parse(&"a".repeat(40)).unwrap());
     let mut store = reviews::store(f.project().unwrap()).unwrap();
-    store.create_review(new_review("Commit", kind)).unwrap();
+    store.create_review(opening).unwrap();
     drop(store);
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(shown.contains("round 1 · at ccccccc · "), "{shown}");

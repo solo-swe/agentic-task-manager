@@ -421,6 +421,20 @@ impl GitVcs {
         self.git_with(&all, &[], None)
     }
 
+    /// The change from one tree (or commit) to another, binary files as git's binary patches (full object IDs, as
+    /// `git apply` needs them): what [`Self::tree_after`] rebuilds the second from, every byte.
+    ///
+    /// # Errors
+    /// Either isn't one, or git fails.
+    pub fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String> {
+        let prefixes = self.prefixes();
+        let mut all: Vec<&str> = DIFF.to_vec();
+        all.extend(["-M", "--binary", "--full-index"]);
+        all.extend(prefixes.iter().map(String::as_str));
+        all.extend([END_OF_OPTIONS, from.as_str(), to.as_str()]);
+        self.git_with(&all, &[], None)
+    }
+
     /// A file's text in a tree (or commit), none when it isn't there (or, in a submodule's, isn't under its folder).
     #[must_use]
     pub fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {

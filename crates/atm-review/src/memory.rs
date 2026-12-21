@@ -8,10 +8,11 @@ use std::sync::{Arc, Mutex};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle};
 
-use crate::code_review::Rewrite;
+use crate::code_review::{CommentKind, Markdown, ReviewTitle, Rewrite};
+use crate::folder::format::ReviewRecord;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status, Takeover,
+    Status, Takeover,
 };
 use crate::store::{
     ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
@@ -20,10 +21,11 @@ use crate::store::{
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 
-/// Reviews in memory, stamped by its clock's time: a fixed one unless given another ([`MemoryStore::with_clock`]: the
-/// test runtime's), never the system's (ATM-987).
+/// Reviews in memory, in ADR-018's model ([`ReviewRecord`]), served in atm's shapes ([`crate::wire`]), stamped by its
+/// clock's time: a fixed one unless given another ([`MemoryStore::with_clock`]: the test runtime's), never the
+/// system's (ATM-987).
 pub struct MemoryStore {
-    reviews: Vec<Review>,
+    reviews: Vec<ReviewRecord>,
     patches: HashMap<(ReviewId, u32), Patch>,
     /// The history rewrites recorded, by name
     rewrites: Vec<Rewrite>,
@@ -75,6 +77,14 @@ impl MemoryStore {
         Self::default()
     }
 
+    /// The same store, holding `record` as a store reads one back: a review an older atm opened, as `atm db migrate`
+    /// converted it.
+    #[must_use]
+    pub fn holding(mut self, record: ReviewRecord) -> Self {
+        self.reviews.push(record);
+        self
+    }
+
     /// The same store, its reviews stamped by `clock`.
     #[must_use]
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
@@ -82,28 +92,37 @@ impl MemoryStore {
         self
     }
 
-    fn by_id(&self, id: &ReviewId) -> Result<&Review> {
+    /// A review as served: in atm's shapes, under its reference (numbers are the store's own, never shared).
+    fn served(record: &ReviewRecord) -> Review {
+        crate::wire::review(record, &ReviewRef::numbered(record.number))
+    }
+
+    fn by_id(&self, id: &ReviewId) -> Result<Review> {
         self.reviews
             .iter()
-            .find(|r| &r.header.id == id)
+            .find(|r| &r.id == id)
+            .map(Self::served)
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))
     }
 
-    /// Apply `edit` to a review, mark it updated and tell the subscriptions. What `edit` gave, and the review as kept.
+    /// Apply `edit` to a review (given the time it is stamped with), mark it updated and tell the subscriptions; a
+    /// refused edit leaves it as it was. What `edit` gave, and the review as kept.
     fn edit<T>(
         &mut self,
         id: &ReviewId,
-        edit: impl FnOnce(&mut Review) -> Result<T>,
+        edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<T>,
     ) -> Result<(T, Review)> {
         let stamp = self.clock.now();
-        let review = self
+        let record = self
             .reviews
             .iter_mut()
-            .find(|r| &r.header.id == id)
+            .find(|r| &r.id == id)
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))?;
-        let out = edit(review)?;
-        review.header.updated = stamp;
-        let kept = review.clone();
+        let mut changed = record.clone();
+        let out = edit(&mut changed, stamp)?;
+        changed.data_mut().updated = stamp;
+        *record = changed;
+        let kept = Self::served(record);
         self.changes += 1;
         tell(&self.listeners);
         Ok((out, kept))
@@ -113,12 +132,9 @@ impl MemoryStore {
     fn edit_header(
         &mut self,
         id: &ReviewId,
-        edit: impl FnOnce(&mut Review),
+        edit: impl FnOnce(&mut ReviewRecord) -> Result<()>,
     ) -> Result<HeaderRevision> {
-        let ((), review) = self.edit(id, |review| {
-            edit(review);
-            Ok(())
-        })?;
+        let ((), review) = self.edit(id, |record, _| edit(record))?;
         Ok(HeaderRevision::of(&review))
     }
 
@@ -127,10 +143,24 @@ impl MemoryStore {
     fn edit_chain(
         &mut self,
         id: &ReviewId,
-        edit: impl FnOnce(&mut Review) -> Result<CommentId>,
+        edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<CommentId>,
     ) -> Result<ChainRevision> {
         let (comment, review) = self.edit(id, edit)?;
         ChainRevision::of(&review, comment)
+    }
+
+    /// The number a new review gets: one past the highest.
+    fn next_number(&self) -> u32 {
+        self.reviews.iter().map(|r| r.number).max().unwrap_or(0) + 1
+    }
+
+    /// Keeps a new review and tells the subscriptions; its header.
+    fn keep(&mut self, record: ReviewRecord) -> ReviewHeader {
+        let header = Self::served(&record).header;
+        self.reviews.push(record);
+        self.changes += 1;
+        tell(&self.listeners);
+        header
     }
 }
 
@@ -139,7 +169,7 @@ impl ReviewStore for MemoryStore {
         let mut headers: Vec<ReviewHeader> = self
             .reviews
             .iter()
-            .map(|r| r.header.clone())
+            .map(|r| Self::served(r).header)
             .filter(|h| filter.statuses.is_empty() || filter.statuses.contains(&h.status))
             .filter(|h| filter.task.as_ref().is_none_or(|t| h.tasks.contains(t)))
             .collect();
@@ -150,90 +180,29 @@ impl ReviewStore for MemoryStore {
     fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
         self.reviews
             .iter()
-            .find(|r| r.header.reference == *reference || r.header.id.0 == reference.0)
-            .cloned()
+            .find(|r| ReviewRef::numbered(r.number) == *reference || r.id.0 == reference.0)
+            .map(Self::served)
             .ok_or_else(|| Error::NotFound(format!("no review {reference}")))
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
-        let number = self
-            .reviews
-            .iter()
-            .map(|r| r.header.number)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        let now = self.clock.now();
-        let header = ReviewHeader {
-            id: ReviewId::new(),
-            reference: ReviewRef::numbered(number),
-            number,
-            title: new.title,
-            status: new.status,
-            tasks: new.tasks,
-            author: new.author,
-            worker: None,
-            reviewers: new.reviewers,
-            baseline: new.baseline,
-            created: now,
-            updated: now,
-        };
-        self.patches.insert((header.id.clone(), 1), new.first.patch);
-        self.reviews.push(Review {
-            header: header.clone(),
-            summary: new.summary,
-            chains: Vec::new(),
-            rounds: vec![Round {
-                number: 1,
-                kind: new.first.kind,
-                submodule: new.first.submodule,
-                files: new.first.files,
-                by: new.first.by,
-                at: now,
-                note: new.first.note,
-            }],
-        });
-        self.changes += 1;
-        tell(&self.listeners);
-        Ok(header)
+        let record =
+            ReviewRecord::opened(&new, ReviewId::new(), self.next_number(), self.clock.now())?;
+        self.patches.insert((record.id.clone(), 1), new.first.patch);
+        Ok(self.keep(record))
     }
 
     fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
-        let number = self
-            .reviews
-            .iter()
-            .map(|r| r.header.number)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        let now = self.clock.now();
-        let header = ReviewHeader {
-            id: ReviewId::new(),
-            reference: ReviewRef::numbered(number),
-            number,
-            title: new.title,
-            status: Status::Live,
-            tasks: Vec::new(),
-            author: new.author,
-            worker: None,
-            reviewers: new.reviewers,
-            baseline: Some(new.baseline),
-            created: now,
-            updated: now,
-        };
-        self.reviews.push(Review {
-            header: header.clone(),
-            summary: String::new(),
-            chains: Vec::new(),
-            rounds: Vec::new(),
-        });
-        self.changes += 1;
-        tell(&self.listeners);
-        Ok(header)
+        let record =
+            ReviewRecord::opened_live(&new, ReviewId::new(), self.next_number(), self.clock.now());
+        Ok(self.keep(record))
     }
 
     fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| review.header.status = status)
+        self.edit_header(id, |record| {
+            record.data_mut().status = status;
+            Ok(())
+        })
     }
 
     fn edit_summary(
@@ -242,39 +211,51 @@ impl ReviewStore for MemoryStore {
         title: &str,
         summary: &str,
     ) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| {
-            title.clone_into(&mut review.header.title);
-            summary.clone_into(&mut review.summary);
+        self.edit_header(id, |record| {
+            let data = record.data_mut();
+            data.title = ReviewTitle::new(title);
+            data.summary = Markdown::new(summary);
+            Ok(())
         })
     }
 
     fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| review.header.tasks = tasks)
+        self.edit_header(id, |record| record.set_covers(tasks))
     }
 
     fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| review.header.author = Some(author.clone()))
+        self.edit_header(id, |record| {
+            record.data_mut().author = Some(author.clone());
+            Ok(())
+        })
     }
 
     fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| review.header.worker = Some(takeover.clone()))
+        self.edit_header(id, |record| {
+            record.data_mut().worker = Some(takeover.clone());
+            Ok(())
+        })
     }
 
     fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {
-        self.edit_header(id, |review| review.header.baseline = Some(baseline.clone()))
+        self.edit_header(id, |record| record.set_baseline(baseline))
     }
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
-        let stamp = self.clock.now();
-        let (number, review) = self.edit(id, |review| Ok(review.push_round(&round, stamp)))?;
+        let (number, review) = self.edit(id, |record, at| record.add_round(&round, at))?;
         self.patches.insert((id.clone(), number), round.patch);
         RoundRevision::of_last(&review)
     }
 
     fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        self.patches
-            .get(&(id.clone(), round))
-            .cloned()
+        // A round that stored its change has it; a commit round's is the one it was given
+        let stored = self
+            .reviews
+            .iter()
+            .find(|r| &r.id == id)
+            .and_then(|r| r.stored_change(round));
+        stored
+            .or_else(|| self.patches.get(&(id.clone(), round)).cloned())
             .ok_or_else(|| Error::NotFound(format!("no round {round}")))
     }
 
@@ -293,8 +274,9 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<ChainRevision> {
-        let stamp = self.clock.now();
-        self.edit_chain(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
+        self.edit_chain(id, |record, at| {
+            record.add_chain(&anchor, CommentKind::Remark, body, (by, at))
+        })
     }
 
     fn add_poke(
@@ -304,8 +286,9 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<ChainRevision> {
-        let stamp = self.clock.now();
-        self.edit_chain(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
+        self.edit_chain(id, |record, at| {
+            record.add_chain(&anchor, CommentKind::Poke, body, (by, at))
+        })
     }
 
     fn reply(
@@ -315,8 +298,7 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<ChainRevision> {
-        let stamp = self.clock.now();
-        self.edit_chain(id, |review| review.push_reply(to, body, by, stamp))
+        self.edit_chain(id, |record, at| record.reply(to, body, (by, at)))
     }
 
     fn edit_comment(
@@ -325,8 +307,8 @@ impl ReviewStore for MemoryStore {
         comment: &CommentId,
         body: &str,
     ) -> Result<ChainRevision> {
-        self.edit_chain(id, |review| {
-            review.set_body(comment, body)?;
+        self.edit_chain(id, |record, _| {
+            record.edit(comment, body)?;
             Ok(comment.clone())
         })
     }
@@ -336,9 +318,10 @@ impl ReviewStore for MemoryStore {
         id: &ReviewId,
         top_level: &CommentId,
         resolved: bool,
+        by: &Actor,
     ) -> Result<ChainRevision> {
-        self.edit_chain(id, |review| {
-            review.set_resolved(top_level, resolved)?;
+        self.edit_chain(id, |record, at| {
+            record.resolve(top_level, resolved, (by, at))?;
             Ok(top_level.clone())
         })
     }
@@ -349,7 +332,7 @@ impl ReviewStore for MemoryStore {
         chain: &atm_common::review::ChainId,
         origin: atm_common::review::BlameOrigin,
     ) -> Result<ChainRevision> {
-        self.edit_chain(id, |review| review.set_origin(chain, origin))
+        self.edit_chain(id, |record, _| record.set_origin(chain, &origin))
     }
 
     fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {

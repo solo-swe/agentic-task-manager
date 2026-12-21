@@ -23,6 +23,14 @@ fn repository() -> MockVersionControl {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
+    // No folder of its own to cache in: a commit round's files are derived each time
+    git.expect_data_folder().return_const(None);
+    git.expect_file_changes()
+        .returning(|_, _, _| Ok(Vec::new()));
+    git.expect_submodules_at().returning(|_| Ok(Vec::new()));
+    // A commit round's commit is kept from the first round on
+    git.expect_keep()
+        .returning(|_, commit| atm_common::ObjectId::parse(commit.as_str()));
     git.expect_resolve()
         .returning(|rev: &Rev| match rev.as_str() {
             "main" => atm_common::ObjectId::parse(BASE).ok(),

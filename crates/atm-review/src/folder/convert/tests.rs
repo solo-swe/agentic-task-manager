@@ -260,8 +260,8 @@ fn working_copy_and_files_rounds_are_their_stored_changes_without_binary_files()
     assert!(review.rounds()[1].version.same_as(&files));
 }
 
-/// Picked commits stored their change from the round before: on the base when that is where the round before ended,
-/// else taken again from the base to the same files
+/// Picked commits stored their change from the round before: taken again, whole, from their base to the same files
+/// (binary files with them: `rounds::integration_tests::own_commits`)
 #[test]
 fn picked_commits_are_a_change_on_their_base_commit() {
     let vcs = vcs();
@@ -292,13 +292,13 @@ fn picked_commits_are_a_change_on_their_base_commit() {
     old.diffs.insert(1, Patch(first.into()));
     old.diffs.insert(2, Patch(second.into()));
     let review = code(convert(&old, &*vcs).unwrap());
+    // Round 1's files are the base's with its change, a change on the base
     let one = &review.rounds()[0].version;
-    assert!(
-        one.same_as(&DiffCodeVersion {
-            base: Some(commit("base")),
-            patch: Patch(first.into()),
-        }),
-        "on where the round before ended: as stored"
+    assert_eq!(one.history_point(), Some(&commit("base")));
+    let files = one.tree(&*vcs).unwrap();
+    assert_eq!(
+        vcs.file_in(&files.rev(), "f.rs").as_deref(),
+        Some("one\nTWO\nthree\n")
     );
     // Round 2's files are round 1's with its change: the same files, now a change on `a`
     let two = &review.rounds()[1].version;

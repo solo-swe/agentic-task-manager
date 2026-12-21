@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use atm_common::review::{
     Anchor as OldAnchor, Chain as OldChain, ChainId, Comment as OldComment, CommentId, Patch,
-    Review, RoundKind, Side, Status,
+    Review, Round as OldRound, RoundKind, Side, Status,
 };
 use atm_common::{Error, ObjectId, ProjectPath, Result};
 use atm_vcs::{LineNumber, LineOrigin, Rev, VersionControl};
@@ -108,7 +108,7 @@ pub fn convert(legacy: &LegacyReview, vcs: &dyn VersionControl) -> Result<Review
             None => code.baseline().boxed(),
             Some(before) => code.round(before)?.version.clone(),
         };
-        let version = version_of(legacy, old.number, &old.kind, &*start, vcs)?;
+        let version = version_of(legacy, old, &*start, vcs)?;
         code.restore_round(Round {
             number,
             version,
@@ -186,15 +186,60 @@ fn submodule_of(review: &Review) -> Result<Option<ProjectPath>> {
         .transpose()
 }
 
-/// Round `number`'s version of the code, its round before's being `start`.
+/// The binary files commit `sha` changes (atm's task folder left out), as it changed its first parent.
+fn binaries_changed(vcs: &dyn VersionControl, sha: &str) -> Result<Vec<String>> {
+    let commit = Rev::new(sha)?;
+    let parent = Rev::new(&format!("{sha}^"))?;
+    Ok(vcs
+        .diff_range(&parent, &commit, &[atm_common::TASK_DIR])?
+        .files
+        .into_iter()
+        .filter(|f| f.binary)
+        .map(|f| f.path)
+        .collect())
+}
+
+/// The files an older atm's round of picked commits (ATM-786) made: the round before's with its change applied, each
+/// binary file as the commit that changed it has it (ATM-1027: a stored change carries none).
+fn picked_files(
+    review: &Review,
+    old: &OldRound,
+    commits: &[String],
+    (start, patch): (&dyn CodeVersion, &Patch),
+    vcs: &dyn VersionControl,
+) -> Result<Rev> {
+    let changed = commits
+        .iter()
+        .map(|sha| Ok((commit_of(review, sha)?, binaries_changed(vcs, sha)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let mut skip: Vec<String> = old
+        .files
+        .iter()
+        .filter(|f| f.binary)
+        .map(|f| f.path.clone())
+        .collect();
+    skip.extend(
+        changed
+            .iter()
+            .flat_map(|(_, binary)| binary.iter().cloned()),
+    );
+    let before = start.tree(vcs)?;
+    let mut made = Rev::of(&vcs.tree_after(Some(&before.rev()), &patch.0, &skip)?);
+    for (commit, binary) in changed.iter().filter(|(_, binary)| !binary.is_empty()) {
+        made = Rev::of(&vcs.tree_with(&made, &commit.rev(), binary)?);
+    }
+    Ok(made)
+}
+
+/// Round `old`'s version of the code, its round before's being `start`.
 fn version_of(
     legacy: &LegacyReview,
-    number: u32,
-    kind: &RoundKind,
+    old: &OldRound,
     start: &dyn CodeVersion,
     vcs: &dyn VersionControl,
 ) -> Result<Box<dyn CodeVersion>> {
     let review = &legacy.review;
+    let (number, kind) = (old.number, &old.kind);
     let stored = || -> Result<Patch> {
         let patch = legacy.diffs.get(&number).ok_or_else(|| {
             refused(
@@ -219,21 +264,14 @@ fn version_of(
             base: None,
             patch: stored()?,
         }),
-        RoundKind::Commits { base, .. } => {
+        // Its change was from the round before: taken again, whole, from the base to the files it made, so its binary
+        // files are in it
+        RoundKind::Commits { base, commits, .. } => {
             let base = commit_of(review, base)?;
-            let patch = stored()?;
-            // Its change is from the round before: on the base when that is where the round before ended, else taken
-            // again from the base to the files it made
-            let patch = if start.commit() == Some(&base) {
-                patch
-            } else {
-                let before = start.tree(vcs)?;
-                let made = vcs.tree_after(Some(&before.rev()), &patch.0, &[])?;
-                Patch(vcs.diff_trees(&base.rev(), &Rev::of(&made), &[])?)
-            };
+            let made = picked_files(review, old, commits, (start, &stored()?), vcs)?;
             Box::new(DiffCodeVersion {
+                patch: Patch(vcs.diff_trees_whole(&base.rev(), &made)?),
                 base: Some(base),
-                patch,
             })
         }
     };
@@ -320,12 +358,12 @@ impl<'a> SideTrees<'a> {
     }
 }
 
-fn path_of(old: &OldAnchor) -> Option<ProjectPath> {
+pub(crate) fn path_of(old: &OldAnchor) -> Option<ProjectPath> {
     old.path.as_deref().and_then(|p| ProjectPath::parse(p).ok())
 }
 
 /// The first line of the text a chain quoted: what a live line is found by.
-fn quoted_line(old: &OldAnchor) -> String {
+pub(crate) fn quoted_line(old: &OldAnchor) -> String {
     old.quote
         .as_deref()
         .and_then(|q| q.lines().next())
@@ -333,7 +371,7 @@ fn quoted_line(old: &OldAnchor) -> String {
         .to_owned()
 }
 
-fn origin_of(old: &OldAnchor) -> Option<LineOrigin> {
+pub(crate) fn origin_of(old: &OldAnchor) -> Option<LineOrigin> {
     old.origin.as_ref().map(|o| LineOrigin {
         commit: o.commit.clone(),
         path: o.path.clone(),
