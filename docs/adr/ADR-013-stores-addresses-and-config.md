@@ -6,7 +6,8 @@
   [ADR-007](ADR-007-task-keys-uuids-and-dependencies-across-projects.md) and
   [ADR-008](ADR-008-other-projects-tasks-referenced-anywhere-loaded-when-needed.md) (a reference to another project's
   task becomes one kind of item address), [ADR-012](ADR-012-atm-changes-for-multi-user-workflows.md) §5.2 and §5.3
-  (claims and the signal become coordination backends; `Sync` stays, per store)
+  (claims and the signal become coordination backends; `Sync` stays, per store; the signal's part is undone by
+  ADR-017 §4 and ATM-1072: it is the `json-git` store's own)
 - **Context:** ATM-918, "the unit tests": atm-api's `Source` traits copy atm-lib's `Workspaces`, `Workspace` and
   `Member` method by method so its routes can take a fake, and the app's commands, which make the same calls, can't be
   unit-tested at all. Looking for the real seam showed that atm has no type for what a project's data is kept in, nor
@@ -157,6 +158,12 @@ Two things are easy to confuse:
 
 The record says whose a task is; a claim says which agent is working on it at this moment. **Claims are for agents;
 people have assignment** (ADR-012 §3.2), in the record. A claim's resources are **tasks** and **working copies**.
+
+> **Replaced** across machines (the table's shared backends and C5) by [ADR-017](ADR-017-atm-on-sidedb.md) §4: a
+> task's owner, worker and heartbeat, which never lock. **The signal ref is no backend** (ATM-1072): it was never exact,
+> and it belongs to one store, `json-git`, whose own sync writes and reads it and gives the rules what it learned as the
+> tasks' workers ([ADR-012](ADR-012-atm-changes-for-multi-user-workflows.md) §5.2's note). The local tier (C1 to C4)
+> stands.
 
 Each backend has a **domain**: the set of contenders among whom it is exact. Claims are exact inside it (a claim is a
 compare-and-set: one of two contenders wins, the other is told who holds it) and only eventual beyond it.

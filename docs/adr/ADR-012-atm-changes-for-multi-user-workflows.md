@@ -3,7 +3,7 @@
 - **Status:** proposed, 2026-12-05; with [ADR-011](ADR-011-supported-multi-user-workflows.md), replaces
   `docs/multi-user-design.md` (ATM-838's first draft). For projects on sidedb, §5.2 and §5.3 are replaced by
   [ADR-017](ADR-017-atm-on-sidedb.md) §6, and §6's classes are carried out by its §5; §5.2's signal ref is the
-  `json-git` store's own detail
+  `json-git` store's own detail (ATM-1072: §5.2's note)
 - **Context:** ATM-838; ADR-011's workflows (W1–W7) and requirements (R1–R9); atm's layers
   ([layered-architecture.md](../layered-architecture.md)): `atm-vcs` (the only crate that runs git), `atm-db` (the
   `Store`, `jsongit` behind it), `atm-lib` (the rules); the merge driver for `tasks.json`; claims in the clone's git
@@ -160,6 +160,20 @@ always shown "as of the last sync".
 
 #### 5.2 Two channels over git
 
+> **The signal is the `json-git` store's own** (ATM-1072, [ADR-017](ADR-017-atm-on-sidedb.md) §4). It exists because
+> that store's record moves slowly: `tasks.json` travels on branches, through PRs. So it is not a coordination backend
+> (ADR-013 §4's table, replaced) and not an API.
+> - **Written and read by the store's own sync** (§5.3): a start, a finish or a hand-back writes it; a pull reads
+>   others'.
+> - **Nothing above the store knows how it was learned.** The rules read one fact any store gives: the task's
+>   **worker**, who is on it now, and its **heartbeat** (ADR-017 §4). `json-git` gives them from the task's own fields
+>   and, for another person's work, from the signal it fetched: an open task in their signal is the task with them as
+>   its worker and the signal's time as its heartbeat. sidedb gives them from the synced task.
+> - **What sidedb projects lose:** nothing. The signal's job, being seen within a minute without a PR, is done by the
+>   data ref.
+>
+> The build task for the signal, when planned, sits in the `json-git` store (atm-db's `jsongit`).
+
 - **The record travels with the work.** Each task's commit carries its `tasks.json` change, so status, assignment and
   notes go through the same branch, PR, review and CI as the code. `atm vcs sync` (new) merges the base branch into
   the current one, with atm's merge driver resolving `tasks.json`. `.gitattributes` marks `tasks.json`
@@ -190,8 +204,9 @@ pub trait Sync {
 }
 ```
 
-`jsongit` implements it with fetch, the merge driver and the signal ref. The merge rules live in `atm-lib`, applied to
-operations, so every backend merges the same way.
+`jsongit` implements it with fetch, the merge driver and the signal ref. The signal never leaves it: its `push` writes
+the person's signal, its `pull` reads the others' into the tasks' workers (§5.2's note). The merge rules live in
+`atm-lib`, applied to operations, so every backend merges the same way.
 
 ```mermaid
 sequenceDiagram

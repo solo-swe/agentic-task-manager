@@ -413,8 +413,9 @@ sidedb's own (its name, one document per item, the index) are settled, in
 6. **The signal ref** (ADR-012 §5.2): settled (Hakan, CR-422): it is the `json-git` store's implementation detail,
    not a coordination backend and not an API. sidedb needs none: its data ref, synced every minute, carries each
    task's worker.
-   What the rules read is one fact any store gives ("someone else is working on this task"). ATM-1072 fixes ADR-012
-   and ADR-013 to say so.
+   What the rules read is one fact any store gives ("someone else is working on this task"): the task's worker and
+   heartbeat (ADR-017 §4), which `json-git` fills from the signals it fetched. ADR-012 §5.2's note and ADR-013 §4's
+   say so (ATM-1072).
 7. **Rounds' diffs:** settled (Hakan, CR-422): not stored at all. A round stores how to compute its diff, and the diff
    is cached locally (§2.1, ATM-1071).
 8. **The default:** settled (Hakan, 2026-12-15): decided once the integration is done, with an analysis (ATM-1073:
