@@ -388,3 +388,15 @@
                           - **Enum or trait** (c11's point): it holds here unchanged. I'll build CodeVersion the way you choose. With no answer, I'll use a trait, as you've written it twice.
 
                           Still open from c9: convert old reviews **once**, rewriting the committed review folders (my recommendation), or convert each time one is read.
+                          - **Hakan Serce** · 2026-12-21T03:10:44Z · c15
+                            good, convert once as part of db migrate
+                            - **claude:04883633** · 2026-12-21T03:11:22Z · c16
+                              Going: convert once in `atm db migrate`, and `CodeVersion` a trait.
+
+                              **A correction to my diagrams (c9, c14).** I drew a line anchor as `Line(FileVersion, LineRange)`. ADR-018's, already in the code, is `Line(LineOrigin)`: the first line's blame origin (commit, path, line), found again in any later commit by following it forward. Blame needs a commit, so here is how old anchors convert, with **no new kind of anchor**:
+                              - **On a commit round** (new side), or **on any round's old side** (always a commit, the base): the converter blames the line and anchors to its origin. This is exactly what a new comment gets.
+                              - **On a diff round's new side** (a line that was in no commit): this is what `Anchor::Live(LivePosition)` already is, "a line not committed, found by its text in the commit that takes it in". So it becomes `Live { path, line, content }`, placed in later rounds as a live comment is.
+
+                              So `FileVersion` keeps `commit` (whole-file anchors are on commits). `VersionRef` from c14 is no longer needed: nothing anchors to a diff round's version. The rest of c14 stands: `Round { number, note, at, version: CodeVersion }`, `CommitCodeVersion`, `DiffCodeVersion`.
+
+                              The order stays as in c9, one commit each, all green. First up: `ReviewData`, `covers` and `references`, and the comment kind (remark or poke) in the model.
