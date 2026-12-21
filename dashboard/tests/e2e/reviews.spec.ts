@@ -1503,6 +1503,87 @@ test.describe('a review’s page', () => {
       if (added) await expect(side.getByRole('heading', { name: /^Section \d+$/ })).toHaveCount(30);
     });
 
+  // ATM-1174 (Hakan): scrolling up through a long rendered document, Unified, the pane jumped back down now and then
+  test(
+    'Rendered, unified: scrolling up through long documents, the pane moves only as scrolled',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      // About 100 wheel steps, each waited out: some 40 s in WebKit
+      test.setTimeout(120_000);
+      const section = (n: number) =>
+        `## Section ${n}\n\n${'A paragraph of the plan, long enough to wrap over a few lines. '.repeat(10)}\n\n- one\n- two\n`;
+      const docOf = (count: number) =>
+        ['# Plan', ...Array.from({ length: count }, (_, n) => section(n + 1))].join('\n') + '\n';
+      const texts = ['docs/a.md', 'docs/b.md', 'docs/c.md', 'docs/d.md'].map((path) => [path, docOf(40)] as const);
+      const patchOf = (path: string, text: string) => {
+        const all = text.trimEnd().split('\n');
+        return (
+          `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${all.length} @@\n` +
+          all.map((l) => `+${l}`).join('\n') +
+          '\n'
+        );
+      };
+      for (const [path, text] of texts)
+        tasksServer.setRevisionDocument('head3', projectDocument(path, text, { kind: 'markdown', line_offset: 1 }));
+      await openReviews(page, tasksServer);
+      tasksServer.setReview(
+        'CR-2',
+        reviewPage({
+          view: {
+            round: 3,
+            against: null,
+            files: texts.map(([path, text]) => file(path, patchOf(path, text), 'added', null)),
+          },
+        }),
+      );
+      await page.goto(reviewPath(tasksServer, '/CR-2'));
+      await pickLayout(page, 'Unified');
+      await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+      const pane = page.locator('.review-diffs');
+      await expect(diffOf(page, 'docs/a.md').locator('[data-compmd="ready"]').first()).toBeAttached();
+      // To the end of the review, as a reader scrolls: each card made as it comes near, given back once far behind
+      const box = await pane.boundingBox();
+      if (!box) throw new Error('no pane');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      /** The pane's place once a wheel's scrolling has ended (WebKit animates it), the page drawn */
+      const settled = () =>
+        pane.evaluate(
+          (p) =>
+            new Promise<number>((done) => {
+              let [was, still, frames] = [p.scrollTop, 0, 0];
+              const look = () => {
+                still = p.scrollTop === was ? still + 1 : 0;
+                was = p.scrollTop;
+                if (still >= 3 || ++frames > 120) done(was);
+                else requestAnimationFrame(look);
+              };
+              requestAnimationFrame(look);
+            }),
+        );
+      for (let i = 0; i < 200; i++) {
+        const [top, max] = await pane.evaluate((p) => [p.scrollTop, p.scrollHeight - p.clientHeight]);
+        if (top >= max - 2) break;
+        await page.mouse.wheel(0, 600);
+        await settled();
+      }
+      // Then up to its top: each step moves the pane up by the step, never down. In WebKit it went to the review's end,
+      // again at every try: docs/c.md, given back below the view, made again as it came near above it, stood a line high
+      // while its CompMD page drew, and WebKit's scroll anchoring threw the pane to the end once it was drawn
+      const STEP = 400;
+      const jumps: string[] = [];
+      let before = await settled();
+      for (let i = 0; i < 200 && before > 0; i++) {
+        await page.mouse.wheel(0, -STEP);
+        const after = await settled();
+        const expected = -Math.min(before, STEP);
+        if (Math.abs(after - before - expected) > 40) jumps.push(`${before} → ${after}`);
+        before = after;
+      }
+      expect(jumps, `steps of ${STEP} px that moved otherwise`).toEqual([]);
+      expect(before).toBe(0);
+    },
+  );
+
   // ATM-625 (Hakan, the app): + on a wrapped long line of a Markdown file sent the pane to near the end of the review
   for (const wrapped of [true, false])
     test(

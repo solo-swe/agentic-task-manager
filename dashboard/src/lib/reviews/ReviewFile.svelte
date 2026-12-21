@@ -1,6 +1,10 @@
 <script lang="ts" module>
   /** How far past the view a card is made ahead of being scrolled to, in pixels */
   export const MARGIN = 800;
+  /** What a card's diff shows until it is drawn: loading (ATM-615), or a CompMD page still drawing (ATM-1174).
+   * Meanwhile the card stands at its estimate (the height it had, once made), and isn't measured; the same selectors
+   * are in `.review-file-body:has(…)` below */
+  const DRAWING = '.diff-loading, [data-compmd="loading"]';
   /** How far past the view a made card keeps its diff before giving it back (ATM-587), in pixels: well past MARGIN, so
    * a card near the edge isn't made and given back as the view moves a little */
   export const FAR = 3200;
@@ -226,7 +230,7 @@
       const writingHere = target.querySelector('textarea, [contenteditable="true"]') !== null;
       if (writingHere || target.contains(document.activeElement)) return;
       // Only a drawn diff's height (ATM-615): one still loading is a line high, and the card stood at that
-      if (body && !body.querySelector('.diff-loading')) measured = body.offsetHeight;
+      if (body && !body.querySelector(DRAWING)) measured = body.offsetHeight;
       near = false;
     };
     const far = new IntersectionObserver(
@@ -444,9 +448,11 @@
   .review-file-later {
     contain: strict;
   }
-  /* A diff still loading stands at its estimate (ATM-615), so the pane doesn't shrink under the reader while it
-     loads */
-  .review-file-body:has(:global(.diff-loading)) {
+  /* A diff not drawn yet stands at its estimate (ATM-615, `DRAWING`), so the pane doesn't shrink under the reader
+     while it loads. ATM-1174: a long document made again as it came near above the view stood a line high while
+     its CompMD page drew, the review 12,000 px shorter for that moment: the pane, pushed to its new end, was thrown to
+     the review's end by WebKit's scroll anchoring once the document was drawn */
+  .review-file-body:has(:global(.diff-loading), :global([data-compmd='loading'])) {
     min-height: var(--card-estimate);
   }
   .review-file-head {
