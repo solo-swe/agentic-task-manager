@@ -19401,7 +19401,7 @@
       "description": "A2c of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4). Today `atm_db::claims` is reached through the JSON store's `read_coordination`. Split it:\n- the task's **worker** and **heartbeat**, read through the `Store`;\n- a **local record** of working copies and each session's current task (ADR-013 C2, C3), kept as warnings naming the other session.\n\nA claim already informs and never refuses (ATM-1161), so this is a pure split: on the JSON store the worker stays in `tasks.json` and the heartbeat local, as now, and the rules read one fact any store gives, \"someone else is working on this task\". `working_copies` and `read_coordination` leave the `Store` trait.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -19410,7 +19410,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-20T20:53:04Z",
+      "updated_at": "2026-12-21T00:38:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19420,7 +19420,19 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1079
+      "number": 1079,
+      "started_at": "2026-12-21T00:36:43Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Split the local record as a 4th project part, LocalRecord (claims.json on json-git, memory in tests): working copies, each session’s task, completions, waits, decisions, hints? The Store gives one fact, worker(task): actor and heartbeat. A change writes both under one lock, store then local, nothing if either fails.",
+        "Or move only the reads now, changes still writing the record through the store as today?"
+      ],
+      "blocked_at": "2026-12-21T00:38:10Z"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945d4470fc5d",
@@ -19434,7 +19446,7 @@
       "description": "A2d of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). `ReviewStore` hands out its review's folder of files. Take the folder out of its API: callers read and write comments, decisions and rounds, never paths, so a review store kept in items can stand in for it.\n\nNo behavior change.\n\n## Done when\nNo caller outside atm-review names a review's folder, every suite is green, and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -19443,7 +19455,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T07:15:57Z",
+      "updated_at": "2026-12-21T00:38:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19456,7 +19468,13 @@
       "number": 1080,
       "related": [
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
-      ]
+      ],
+      "started_at": "2026-12-21T00:38:13Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945e1b6951bb",

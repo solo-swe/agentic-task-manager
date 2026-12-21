@@ -3,8 +3,8 @@
 use atm_common::{TaskHandle, TaskId};
 
 use super::{
-    FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, TASK_DIR,
-    WorkingCopyFolder, list_everywhere, review_keys,
+    Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, WorkingCopyFolder,
+    list_everywhere, review_keys,
 };
 
 /// How the review `header` (in `reviews`, when known) names the task it means by `key`, by its key now
@@ -99,9 +99,9 @@ pub fn list_naming(project: &Project, filter: &ReviewFilter) -> Result<Vec<Revie
                 let copy = f
                     .working_copy
                     .as_ref()
-                    .and_then(|copy| FileStore::open(&copy.join(TASK_DIR)).ok());
+                    .and_then(|copy| atm_review::open::in_working_copy(copy).ok());
                 let reviews: Option<&dyn ReviewStore> = match &f.working_copy {
-                    Some(_) => copy.as_ref().map(|r| r as &dyn ReviewStore),
+                    Some(_) => copy.as_deref(),
                     None => Some(&*own),
                 };
                 names_task(project, reviews, &f.header, key)

@@ -5,9 +5,9 @@
 use atm_common::review::{BlameOrigin, ChainId};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{ObjectId, Result, TaskHandle};
+use atm_vcs::Vcs;
 
 use crate::code_review::Rewrite;
-use crate::folder::UnreadableFolder;
 
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -17,6 +17,18 @@ use crate::model::{
 pub use crate::model::{
     CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewVersion,
 };
+
+/// A review its store holds but can't read (ATM-617): listed as such, never left out without a word.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct UnreadableReview {
+    /// Where the store keeps it, in its own words (the folder store: the folder's name, `CR-13-3b8e`).
+    #[serde(rename = "folder")]
+    pub location: String,
+    /// The review it is, as far as its store can tell (`CR-13`).
+    pub reference: String,
+    /// Why it can't be read.
+    pub problem: String,
+}
 
 /// What a write to a review's header (its status, title and summary, tasks or author) left (ATM-1147): the header as
 /// it is now, and the review's new version, so the caller shows it without reading the review again.
@@ -317,7 +329,7 @@ pub trait ReviewStore {
     ///
     /// # Errors
     /// When the store can't be read.
-    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+    fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         Ok(Vec::new())
     }
 
@@ -341,10 +353,11 @@ pub trait ReviewStore {
         None
     }
 
-    /// The file a review's header is kept in, from [`ReviewStore::working_copy`] (`/` between its parts, as git names
-    /// files); none for a store that keeps them elsewhere.
-    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
-        let _ = header;
+    /// The commit that added the review `header` is of, in `vcs` (the history of [`ReviewStore::working_copy`]): what
+    /// tells which task its keys meant then (ATM-630). None for a store that keeps its reviews outside version
+    /// control, or a review never committed.
+    fn commit_adding(&self, vcs: &Vcs, header: &ReviewHeader) -> Option<ObjectId> {
+        let _ = (vcs, header);
         None
     }
 }

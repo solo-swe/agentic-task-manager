@@ -82,8 +82,8 @@ fn every_read_of_a_review_has_its_commit_rounds_files() {
     assert_eq!(reviews.stamp(), reviews.store.stamp());
     assert_eq!(reviews.working_copy(), reviews.store.working_copy());
     assert_eq!(
-        reviews.file_of(&review.header),
-        reviews.store.file_of(&review.header)
+        reviews.commit_adding(&vcs(), &review.header),
+        reviews.store.commit_adding(&vcs(), &review.header)
     );
     assert_eq!(reviews.problems().unwrap(), Vec::<String>::new());
     assert_eq!(reviews.unreadable().unwrap().len(), 0);

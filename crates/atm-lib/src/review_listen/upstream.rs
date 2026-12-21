@@ -6,12 +6,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use atm_common::{BranchName, Instant, ObjectId, TASK_DIR};
-use atm_review::files::{comments_md, review_md};
-use atm_review::folder::{COMMENTS_FILE, REVIEW_FILE, REVIEWS_DIR, folder_name_of};
+use atm_common::{BranchName, Instant, ObjectId};
+use atm_review::folder::as_committed;
 use atm_vcs::{Rev, Vcs};
 
-use super::{Arc, Duration, HashSet, Project, Review, ReviewEvent, ReviewHeader};
+use super::{Arc, Duration, HashSet, Project, Review, ReviewEvent};
 
 /// How often a watch fetches the shared branch.
 pub(super) const FETCH_EVERY: Duration = Duration::from_secs(300);
@@ -105,34 +104,8 @@ impl SharedBranch {
         }
         open.iter()
             .filter(|r| !r.header.status.ended())
-            .filter_map(|r| self.as_on(r, &base, &tip))
+            .filter_map(|r| as_committed(&self.vcs, r, &base, &tip))
             .collect()
-    }
-
-    /// `review` as the commit `tip` has it, when its files there differ from `base`'s.
-    fn as_on(&self, review: &Review, base: &ObjectId, tip: &ObjectId) -> Option<Review> {
-        let header_file = path_of(&review.header, REVIEW_FILE);
-        let comments_file = path_of(&review.header, COMMENTS_FILE);
-        let blob =
-            |at: &ObjectId, path: &str| self.vcs.blob_in(&Rev::of(at), path).map(|(_, id)| id);
-        let moved = [&header_file, &comments_file]
-            .into_iter()
-            .any(|path| blob(tip, path) != blob(base, path));
-        if !moved {
-            return None;
-        }
-        let text = |path: &str| {
-            let bytes = self.vcs.blob_bytes(&Rev::of(&blob(tip, path)?)).ok()?;
-            Some(String::from_utf8_lossy(&bytes).into_owned())
-        };
-        let (header, summary) = review_md::read(&text(&header_file)?).ok()?;
-        let comments = comments_md::read(&text(&comments_file).unwrap_or_default());
-        Some(Review {
-            header,
-            summary,
-            chains: comments.chains,
-            rounds: review.rounds.clone(),
-        })
     }
 }
 
@@ -143,9 +116,4 @@ pub(super) fn fetch_due(last: Option<Instant>, now: Instant) -> bool {
         now.duration_since(at)
             .is_none_or(|gone| gone >= FETCH_EVERY)
     })
-}
-
-/// The file `name` of the folder of the review `header` is of, from the repository's root.
-fn path_of(header: &ReviewHeader, name: &str) -> String {
-    format!("{TASK_DIR}/{REVIEWS_DIR}/{}/{name}", folder_name_of(header))
 }

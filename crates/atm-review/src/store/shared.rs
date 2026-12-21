@@ -8,9 +8,8 @@ use atm_common::{Result, TaskHandle};
 
 use super::{
     ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RoundRevision,
+    ReviewStore, RoundRevision, UnreadableReview,
 };
-use crate::folder::UnreadableFolder;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
     Round, Status, Takeover,
@@ -182,7 +181,7 @@ macro_rules! held_store {
                 let $this = self;
                 $get.problems()
             }
-            fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+            fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
                 let $this = self;
                 $get.unreadable()
             }
@@ -198,9 +197,13 @@ macro_rules! held_store {
                 let $this = self;
                 $get.working_copy()
             }
-            fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+            fn commit_adding(
+                &self,
+                vcs: &atm_vcs::Vcs,
+                header: &ReviewHeader,
+            ) -> Option<atm_common::ObjectId> {
                 let $this = self;
-                $get.file_of(header)
+                $get.commit_adding(vcs, header)
             }
         }
     };

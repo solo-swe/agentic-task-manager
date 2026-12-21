@@ -501,20 +501,24 @@ fn a_first_round_that_cant_be_read_is_none() {
     assert_eq!(store.first_round(&header), None);
 }
 
-/// The working copy is the folder the task folder is in, and a review's file named from it, as git has it
+/// The working copy is the folder the task folder is in, and the commit that added a review the first in its history
+/// to have the review's header file, named as git names it; none before it is committed
 #[test]
-fn the_working_copy_and_a_reviews_file_are_named_from_the_folders() {
+fn the_working_copy_and_the_commit_adding_a_review_are_found_from_the_folders() {
     let (dir, mut store) = fresh();
     let header = store.create_review(new_review("Named")).unwrap();
     let store: &dyn ReviewStore = &store;
     assert_eq!(store.working_copy(), Some(dir.path().to_path_buf()));
-    assert_eq!(
-        store.file_of(&header),
-        Some(format!(
-            ".agentic-task-manager/reviews/{}/review.md",
-            folder_name(header.number, &header.id)
-        ))
+    let file = format!(
+        ".agentic-task-manager/reviews/{}/review.md",
+        folder_name(header.number, &header.id)
     );
+    let mut repo = atm_vcs::fake::FakeRepository::default();
+    repo.commit_on_head("before", "before", &[("a.rs", Some(b"a\n"))]);
+    assert_eq!(store.commit_adding(&repo.handle(), &header), None);
+    let added = repo.commit_on_head("added", "added", &[(file.as_str(), Some(b"x\n"))]);
+    repo.commit_on_head("after", "after", &[("a.rs", Some(b"b\n"))]);
+    assert_eq!(store.commit_adding(&repo.handle(), &header), Some(added));
 }
 
 #[test]
@@ -681,7 +685,7 @@ fn a_review_atm_cant_read_is_kept_with_its_folder_its_reference_and_why() {
     let unreadable = store.unreadable().unwrap();
     let named: Vec<(&str, &str)> = unreadable
         .iter()
-        .map(|u| (u.folder.as_str(), u.reference.as_str()))
+        .map(|u| (u.location.as_str(), u.reference.as_str()))
         .collect();
     assert_eq!(
         named,

@@ -233,15 +233,16 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
     );
 }
 
-/// A review store whose first round is `round` and whose review.md is at `file`, in no working copy of its own
+/// A review store whose first round is `round` and that says its review was added at the commit `added`, in no
+/// working copy of its own
 fn mock_reviews(
     round: Option<atm_review::Round>,
-    file: Option<&str>,
+    added: Option<&str>,
 ) -> atm_review::MockReviewStore {
     let mut store = atm_review::MockReviewStore::new();
     store.expect_working_copy().return_const(None);
     store.expect_first_round().return_const(round);
-    store.expect_file_of().return_const(file.map(str::to_owned));
+    store.expect_commit_adding().return_const(added.map(object));
     store
 }
 
@@ -257,12 +258,10 @@ fn round(kind: RoundKind, submodule: Option<&str>) -> atm_review::Round {
     }
 }
 
-/// A history where `review.md` was added at [`HEAD`], whose tasks.json gave 12 to `holder`
+/// A history whose tasks.json at [`HEAD`] gave 12 to `holder`
 fn history_adding_review(holder: &str) -> Vcs {
     let then = json!({"meta": {"format": 2, "key": "ATM"}, "tasks": [task(holder, 12, &[])]});
     let mut git = MockVersionControl::new();
-    git.expect_first_commit_adding()
-        .returning(|file| (file == "reviews/CR-1/review.md").then(|| object(HEAD)));
     git.expect_blob_in()
         .returning(|commit, _| (commit.as_str() == HEAD).then(|| (1, object(BLOB))));
     git.expect_blob_bytes()
@@ -273,10 +272,7 @@ fn history_adding_review(holder: &str) -> Vcs {
 #[test]
 fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() {
     let (_, header) = reviews(RoundKind::Files);
-    let store = mock_reviews(
-        Some(round(RoundKind::Files, None)),
-        Some("reviews/CR-1/review.md"),
-    );
+    let store = mock_reviews(Some(round(RoundKind::Files, None)), Some(HEAD));
     let p = keyed_on(history_adding_review(MOVED));
     assert_eq!(
         task_of(
@@ -288,8 +284,8 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() 
         .unwrap(),
         MOVED
     );
-    // Its file never added: the holder now
-    let store = mock_reviews(None, Some("reviews/CR-9/review.md"));
+    // Never committed: the holder now
+    let store = mock_reviews(None, None);
     assert_eq!(
         task_of(
             &p,

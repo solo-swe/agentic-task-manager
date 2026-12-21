@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use atm_common::BranchName;
-use atm_review::folder::UnreadableFolder;
+use atm_review::store::UnreadableReview;
 use serde::Serialize;
 
 use super::{
-    Actor, Deserialize, Error, FileStore, Project, Result, Review, ReviewFilter, ReviewHeader,
-    ReviewStore, Status, TASK_DIR, me, needs, reviews, waiting_for,
+    Actor, Deserialize, Error, Project, Result, Review, ReviewFilter, ReviewHeader, ReviewStore,
+    Status, me, needs, reviews, waiting_for,
 };
 
 /// Which reviews a page lists (`…/reviews?q=&status=&author=&reviewer=&task=&branch=`): each one given must fit.
@@ -100,7 +100,7 @@ impl Wholes {
             return store.get_review(&found.header.reference);
         };
         let copy = self.0.entry(folder.clone()).or_insert_with(|| {
-            FileStore::open(&folder.join(TASK_DIR))
+            atm_review::open::in_working_copy(folder)
                 .and_then(|s| s.reviews())
                 .map(|all| {
                     all.into_iter()
@@ -143,9 +143,9 @@ pub struct ListedReview {
 pub struct ReviewList {
     /// The latest activity first.
     pub reviews: Vec<ListedReview>,
-    /// The reviews' folders atm can't read (ATM-617), whatever the query: such a review has no status or task to
-    /// filter by, and left out it would only be missing.
-    pub unreadable: Vec<UnreadableFolder>,
+    /// The reviews atm can't read (ATM-617), whatever the query: such a review has no status or task to filter by, and
+    /// left out it would only be missing.
+    pub unreadable: Vec<UnreadableReview>,
     /// Who the reader is.
     pub you: Actor,
 }

@@ -54,7 +54,7 @@ pub fn task_of(
 }
 
 /// The task (its ID) that held `key` when the review was made: in `tasks.json` at its first round's commit, then at
-/// the commit that added its `review.md`; none when neither can be read (a commit gone after a squash, a review
+/// the commit that added the review; none when neither can be read (a commit gone after a squash, a review
 /// never committed, no git). Read with the git of the working copy `reviews` keeps them in (another worktree's own
 /// history, for a review found there), else the project's version control.
 fn holder_then(
@@ -82,9 +82,7 @@ fn holder_then(
         };
         commits.extend(recorded.and_then(|sha| atm_vcs::Rev::object_id(sha).ok()));
     }
-    if let Some(review_md) = reviews.file_of(header)
-        && let Some(added) = vcs.first_commit_adding(&review_md)
-    {
+    if let Some(added) = reviews.commit_adding(&vcs, header) {
         commits.push(atm_vcs::Rev::of(&added));
     }
     let tasks = format!("{TASK_DIR}/tasks.json");

@@ -32,7 +32,7 @@ use crate::model::{
 };
 use crate::store::{
     ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RewriteRecording, RoundRevision,
+    ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
 };
 
 /// The folder of reviews in the task folder.
@@ -60,17 +60,6 @@ struct StoredReview {
     folder: PathBuf,
     review: Review,
     comments: CommentsFile,
-}
-
-/// A review's folder atm can't read (ATM-617): listed as such, never left out without a word.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct UnreadableFolder {
-    /// The folder's name (`CR-13-3b8e`).
-    pub folder: String,
-    /// The review it is, by its folder's number (`CR-13`).
-    pub reference: String,
-    /// Why it can't be read.
-    pub problem: String,
 }
 
 /// A project's reviews in its task folder, stamped by its clock's time.
@@ -140,6 +129,52 @@ fn folder_name(number: u32, id: &ReviewId) -> String {
 #[must_use]
 pub fn folder_name_of(header: &ReviewHeader) -> String {
     folder_name(header.number, &header.id)
+}
+
+/// The file of the review `header` is of that keeps its header, from the top of a working copy whose task folder is
+/// `task_dir`.
+fn header_file_in(task_dir: &str, header: &ReviewHeader) -> String {
+    format!(
+        "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
+        folder_name_of(header)
+    )
+}
+
+/// The review `review` is, as the commit `tip` has its files, when they differ there from `base`'s (ATM-1159: a watch
+/// reads a shared branch's fetched tip, nothing merged); its rounds are `review`'s. None when its files are the same,
+/// when `tip` has no header for it, or when that header can't be read.
+#[must_use]
+pub fn as_committed(
+    vcs: &atm_vcs::Vcs,
+    review: &Review,
+    base: &ObjectId,
+    tip: &ObjectId,
+) -> Option<Review> {
+    use atm_vcs::Rev;
+    let header_file = header_file_in(atm_common::TASK_DIR, &review.header);
+    let comments_file = format!(
+        "{}/{COMMENTS_FILE}",
+        header_file.strip_suffix(&format!("/{REVIEW_FILE}"))?
+    );
+    let blob = |at: &ObjectId, path: &str| vcs.blob_in(&Rev::of(at), path).map(|(_, id)| id);
+    let moved = [&header_file, &comments_file]
+        .into_iter()
+        .any(|path| blob(tip, path) != blob(base, path));
+    if !moved {
+        return None;
+    }
+    let text = |path: &str| {
+        let bytes = vcs.blob_bytes(&Rev::of(&blob(tip, path)?)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let (header, summary) = review_md::read(&text(&header_file)?).ok()?;
+    let comments = comments_md::read(&text(&comments_file).unwrap_or_default());
+    Some(Review {
+        header,
+        summary,
+        chains: comments.chains,
+        rounds: review.rounds.clone(),
+    })
 }
 
 /// The last four hex digits of an ID, lowercase: the end of its review's folder name.
@@ -307,6 +342,13 @@ impl FileStore {
             .join(folder_name(header.number, &header.id))
     }
 
+    /// The file the review `header` is of keeps its header in, from its working copy's top (`/` between its parts, as
+    /// git names files).
+    fn header_file(&self, header: &ReviewHeader) -> Option<String> {
+        let task_dir = self.reviews_dir.parent()?.file_name()?.to_string_lossy();
+        Some(header_file_in(&task_dir, header))
+    }
+
     /// The first round of the review `header` is of, as its folder has it; none when it has no readable one (ATM-630:
     /// the commit it was made at says which task its keys meant then).
     #[must_use]
@@ -386,7 +428,7 @@ impl FileStore {
     }
 
     /// Every review, with its reference given, what couldn't be read (a line each), and the reviews that couldn't.
-    fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
+    fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>)> {
         self.read_folders(|_| true)
     }
 
@@ -412,7 +454,7 @@ impl FileStore {
     fn read_folders(
         &self,
         pick: impl Fn(u32) -> bool,
-    ) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
+    ) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>)> {
         let mut held = Vec::new();
         let mut problems = Vec::new();
         let mut unreadable = Vec::new();
@@ -433,8 +475,8 @@ impl FileStore {
                 }
                 Err(e) => {
                     problems.push(format!("{name}: {e}"));
-                    unreadable.push(UnreadableFolder {
-                        folder: name,
+                    unreadable.push(UnreadableReview {
+                        location: name,
                         reference: format!("CR-{number}"),
                         problem: e.to_string(),
                     });
@@ -442,7 +484,7 @@ impl FileStore {
             }
         }
         number_references(&mut held);
-        unreadable.sort_by(|a, b| a.folder.cmp(&b.folder));
+        unreadable.sort_by(|a, b| a.location.cmp(&b.location));
         Ok((held, problems, unreadable))
     }
 
@@ -450,7 +492,7 @@ impl FileStore {
     ///
     /// # Errors
     /// The reviews' folder can't be read.
-    pub fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+    pub fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         Ok(self.read_all()?.2)
     }
 
@@ -530,7 +572,7 @@ impl FileStore {
     /// The review a reference names among `read` (reviews, problems, unreadable folders).
     fn find_in(
         reference: &ReviewRef,
-        (held, _, unreadable): (Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>),
+        (held, _, unreadable): (Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>),
     ) -> Result<StoredReview> {
         if let Some(found) = held.iter().find(|h| {
             h.review.header.reference == *reference || h.review.header.id.0 == reference.0
@@ -713,7 +755,7 @@ impl ReviewStore for FileStore {
         FileStore::problems(self)
     }
 
-    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+    fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         FileStore::unreadable(self)
     }
 
@@ -730,17 +772,8 @@ impl ReviewStore for FileStore {
         Some(self.reviews_dir.parent()?.parent()?.to_path_buf())
     }
 
-    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
-        let task_dir = self
-            .reviews_dir
-            .parent()?
-            .file_name()?
-            .to_string_lossy()
-            .into_owned();
-        Some(format!(
-            "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
-            folder_name(header.number, &header.id)
-        ))
+    fn commit_adding(&self, vcs: &atm_vcs::Vcs, header: &ReviewHeader) -> Option<ObjectId> {
+        vcs.first_commit_adding(&self.header_file(header)?)
     }
 
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {

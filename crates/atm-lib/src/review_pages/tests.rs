@@ -335,7 +335,8 @@ fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
 #[test]
 fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
     use crate::reviews::test_support::new_review;
-    use crate::reviews::{FileStore, ReviewLocation, Reviews};
+    use crate::reviews::{ReviewLocation, Reviews};
+    use atm_review::folder::FileStore;
     let (copy, elsewhere) = (
         atm_common::test_dir::TestDir::new(),
         atm_common::test_dir::TestDir::new(),

@@ -8,9 +8,9 @@ use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::reviews::comments_md::{self, CommentsFile};
 use atm_lib::reviews::{
-    self, Actor, CommentFilter, CommentId, FileStore, NewLiveReview, NewReview, NewRound,
-    ReviewFilter, ReviewHeader, ReviewRef, ReviewStore, Reviews, Round, RoundKind, Side, Status,
-    rounds, vcs as vcs_of,
+    self, Actor, CommentFilter, CommentId, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewHeader, ReviewRef, ReviewStore, Reviews, Round, RoundKind, Side, Status, rounds,
+    vcs as vcs_of,
 };
 use clap::{Args, Subcommand};
 use serde::Serialize;

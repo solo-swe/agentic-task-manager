@@ -30,8 +30,8 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
         .expect_list_reviews()
         .returning(move |_: &ReviewFilter| Ok(listed.clone()));
     reviews.expect_unreadable().returning(|| {
-        Ok(vec![atm_review::folder::UnreadableFolder {
-            folder: "CR-2-ab12".into(),
+        Ok(vec![atm_review::store::UnreadableReview {
+            location: "CR-2-ab12".into(),
             reference: "CR-2".into(),
             problem: "no review.md".into(),
         }])

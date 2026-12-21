@@ -8,9 +8,8 @@ use atm_vcs::Vcs;
 
 use super::{
     ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RoundRevision,
+    ReviewStore, RoundRevision, UnreadableReview,
 };
-use crate::folder::UnreadableFolder;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
     Round, Status, Takeover,
@@ -161,7 +160,7 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn problems(&self) -> Result<Vec<String>> {
         self.store.problems()
     }
-    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+    fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         self.store.unreadable()
     }
     fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
@@ -174,8 +173,8 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn working_copy(&self) -> Option<std::path::PathBuf> {
         self.store.working_copy()
     }
-    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
-        self.store.file_of(header)
+    fn commit_adding(&self, vcs: &Vcs, header: &ReviewHeader) -> Option<atm_common::ObjectId> {
+        self.store.commit_adding(vcs, header)
     }
 }
 

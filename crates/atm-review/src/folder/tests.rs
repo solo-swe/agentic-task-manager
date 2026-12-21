@@ -1,6 +1,7 @@
 //! The folder store's unit tests: how review folders are named, on values, and the store in a test's own task folder
 //! (`folders`). With git and the file system's watcher, it is `integration_tests`.
 
+mod committed;
 mod folders;
 mod places;
 

@@ -3,9 +3,9 @@
 use clap::Subcommand;
 
 use super::{
-    CommentFilter, CommentsFile, Context, FileStore, Result, ReviewFilter, ReviewRef, ReviewStore,
-    RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds, status_of,
-    summary_line, vcs_of,
+    CommentFilter, CommentsFile, Context, Result, ReviewFilter, ReviewRef, ReviewStore, RoundKind,
+    WorkingFolder, comments_md, print_json, reference, reviews, rounds, status_of, summary_line,
+    vcs_of,
 };
 use super::{ListedReview, ReviewDiff};
 
@@ -95,7 +95,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 if !words.is_empty() {
                     // From the working copy it was found in, else the project's own store
                     let in_copy = f.working_copy.as_ref().map(|copy| {
-                        FileStore::open(&copy.join(atm_common::TASK_DIR))
+                        reviews::in_working_copy(copy)
                             .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
                     });
                     let review = match in_copy {
@@ -122,7 +122,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 .map(|u| {
                     format!(
                         "{} ({}): can't be read: {}. A newer atm may have written it.",
-                        u.reference, u.folder, u.problem
+                        u.reference, u.location, u.problem
                     )
                 })
                 .collect();

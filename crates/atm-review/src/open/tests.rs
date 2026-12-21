@@ -78,6 +78,22 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
     );
 }
 
+/// Another working copy's reviews are read as that copy has them; one with none has none
+#[test]
+fn another_working_copys_reviews_are_read_where_it_keeps_them() {
+    let copy = TestDir::new();
+    let clock = Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z"));
+    let written = open(&named("folder", copy.path()), clock, outside_git()).unwrap();
+    let header = written.lock().unwrap().create_review(new_review()).unwrap();
+    let read = in_working_copy(copy.path()).unwrap();
+    assert_eq!(read.get_review(&header.reference).unwrap().header, header);
+    let empty = TestDir::new();
+    assert_eq!(
+        in_working_copy(empty.path()).unwrap().reviews().unwrap(),
+        []
+    );
+}
+
 /// The folder store's own rule (I6): it keeps reviews only in a real folder, so it refuses to be built on a symlink
 #[cfg(unix)]
 #[test]
