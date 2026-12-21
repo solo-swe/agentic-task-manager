@@ -2,13 +2,13 @@
 id = "01a29548-f90d-744d-82b0-a48ce45f996d"
 number = 518
 title = "Design: the inbox as a collection of the task store"
-status = "open"
+status = "approved"
 tasks = ["ATM-1167"]
 author = "claude:04883633"
 reviewers = []
 baseline = "7e94017c0729b78638db70f0427f33ced2717350"
 created = 2026-12-20T21:08:37Z
-updated = 2026-12-20T23:57:00Z
+updated = 2026-12-21T00:28:54Z
 +++
 
 The design for ATM-1167: the inbox as a collection of the task store, in `docs/inbox-as-tasks-design.md`.

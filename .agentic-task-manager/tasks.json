@@ -26103,7 +26103,7 @@
       "description": "Split from ATM-1081. [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §2: a task has one status, the same in every worktree and branch, and **where its work is** is derived from version control and shown beside it, never stored and never a second status.\n\nIt doesn't depend on the store, so it is built for every project, the JSON store too, ahead of the rest.\n\n## Change\n- For each task, derived through the `VersionControl` trait: its commits (already recorded on it), the branch they are on, its PR (`/atm-push` records PRs) and whether it is merged into the base branch, and the release that contains it.\n- `atm task details` shows it (\"Done · on `fast-releases`, not in `main` yet\"), and its `--json` and the REST task view carry it, for ATM-1087's card and details.\n- Cached by the commits it reads, so a list of tasks doesn't run git per task on every call.\n\n## Done when\nA task's branch, PR, merge and release come out right before and after its PR merges, in a CLI scenario; unit tests on `MockVersionControl`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -26111,7 +26111,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-21T00:15:47Z",
+      "updated_at": "2026-12-21T00:31:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26127,7 +26127,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "92ea83acdab52f29bf39a0e7c82ea1da05ee63a0",
+      "code_reviews": [
+        {
+          "id": "01a29602-681a-72cf-98a0-95202a904ddd",
+          "ref": "CR-519"
+        }
+      ],
+      "review_requested_at": "2026-12-21T00:31:09Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-21T00:31:09Z",
+          "kind": "review",
+          "text": "CR-519: Where each task work is: branch, base, PR, release",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a29539-bf8e-7151-86b5-07932f15660f",
