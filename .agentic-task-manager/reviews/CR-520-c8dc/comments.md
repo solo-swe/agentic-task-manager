@@ -285,3 +285,60 @@
                 6. The old types removed.
 
                 Your call before I start: the one-time conversion that rewrites the committed review folders (I recommend it), or a converter that runs every time a review is read. I won't run the migration in this repo myself.
+                - **Hakan Serce** · 2026-12-21T03:04:26Z · c10
+                  Can we turn Round into a trait and have CommitRound and DiffRound as implementations of that, so CodeReview stays clean?
+                  - **claude:04883633** · 2026-12-21T03:04:53Z · c11
+                    Yes. It's cleaner than my diagram. `CodeReview.snapshots` goes, and the old data lives inside its own kind of round:
+
+                    ```mermaid
+                    classDiagram
+                      class Round {
+                        <<interface>>
+                        number() RoundNumber
+                        note() Markdown
+                        at() Instant
+                        version() CodeVersion
+                        file(ProjectPath, FileReader) Option~FileContent~
+                        commit() Option~CommitId~
+                      }
+                      class CommitRound {
+                        number, note, at
+                        commit: CommitId
+                      }
+                      class DiffRound {
+                        number, note, at
+                        base: CommitId
+                        diff: Patch
+                      }
+                      class CodeReview {
+                        reference, data: ReviewData
+                        covers, references
+                        baseline: CommitId
+                        rounds: Vec~Round~
+                        chains: Vec~Chain~
+                      }
+                      Round <|.. CommitRound
+                      Round <|.. DiffRound
+                      CodeReview *-- Round
+                    ```
+
+                    **What each kind does:**
+                    - **`CommitRound`**: reads a file at its commit through VersionControl. `commit()` gives the commit, so attribution and annotate run on it. Every new round is one.
+                    - **`DiffRound`**: an old round that names no commit. It keeps its stored diff and the commit it was taken against, and rebuilds a file as it was (base file plus diff) when asked. `commit()` is `None`, so no attribution.
+                      - This also makes conversion simpler: the old `.diff` file stays as the round's data. Nothing has to be rebuilt and hashed when converting, and the `git log --find-object` upgrade to a commit becomes an option rather than a must.
+                    - **Diffs are still derived one way**: `round.file(path)` against the round before's, whatever kind each is.
+                    - **Anchors** still point at `FileVersion { version: CodeVersion, path }`, where `CodeVersion` is only an identifier: `Commit(id)`, or `Round(n)` for a diff round's files. `CodeReview` asks the round for the content.
+
+                    **One Rust point to decide.** The set is closed: two kinds, and only atm makes rounds. In Rust a closed set is usually an enum of the two structs, with the shared methods on the enum:
+
+                    ```rust
+                    enum Round { Commit(CommitRound), Diff(DiffRound) }
+                    ```
+
+                    - `CodeReview` stays just as clean (`rounds: Vec<Round>`).
+                    - The rounds keep `Clone`, `PartialEq` and serde, and a `match` makes the compiler check that each kind is handled.
+                    - A trait gives `Vec<Box<dyn Round>>`, with cloning, comparing and storing written by hand. It is the better fit only if more kinds are expected; the Rust guide picks traits for open sets.
+
+                    I recommend the enum of `CommitRound` and `DiffRound`, which keeps your split exactly. If you'd rather have the trait, say so and I'll use it.
+                    - **claude:04883633** · 2026-12-21T03:05:04Z · c12
+                      A correction to c11: our Rust guide says nothing about enums versus traits. That reason is general Rust practice (an enum for a closed set, a trait for an open one), not a rule of ours. The recommendation stands on the other reasons: Clone, PartialEq and serde come for free, and the compiler checks each kind is handled.
