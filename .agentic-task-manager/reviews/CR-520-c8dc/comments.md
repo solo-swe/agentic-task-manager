@@ -400,3 +400,14 @@
                               So `FileVersion` keeps `commit` (whole-file anchors are on commits). `VersionRef` from c14 is no longer needed: nothing anchors to a diff round's version. The rest of c14 stands: `Round { number, note, at, version: CodeVersion }`, `CommitCodeVersion`, `DiffCodeVersion`.
 
                               The order stays as in c9, one commit each, all green. First up: `ReviewData`, `covers` and `references`, and the comment kind (remark or poke) in the model.
+                              - **Hakan Serce** · 2026-12-21T03:15:00Z · c17
+                                ok, let's go
+                                - **claude:04883633** · 2026-12-21T03:25:00Z · c18
+                                  Step 1b is in (c04797b): `Round { number, version, note, at }`, `CodeVersion` a trait with `CommitCodeVersion` and `DiffCodeVersion`. A version gives its files as a git object: its commit, or the tree its stored diff makes on its base. Every diff and attribution now runs between those, so a diff round's diff is derived like any other. Nothing is attributed in a diff round, which has no history. Workspace tests and clippy are green.
+
+                                  Two things the old rounds have that the agreed model doesn't. I'm going ahead as below unless you say otherwise:
+
+                                  1. **Who made a round (`by`).** Every old round records it, and the review page's round picker shows it (`RoundRange.svelte`). Since today's REST shapes stay, I'm keeping it on `Round`, beside `number`, `note` and `at`, as one more thing every round has. The alternative is dropping it from the picker.
+                                  2. **A review of a submodule's commits.** `atm review create` run inside a submodule records the submodule's folder on each round, and atm already refuses to compare rounds of two repositories. So it's really a property of the review: its commits are in that submodule's repository. I'm putting it on `CodeReview` as `repository: Option<SubmoduleFolder>` (none: the project's), filled from the old rounds' `submodule` when converting. A review whose old rounds name two repositories would be refused by the converter, and `atm doctor` would name it. There are none in this repository.
+
+                                  Next: the converter in `atm db migrate`.
