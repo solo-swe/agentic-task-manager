@@ -476,6 +476,56 @@ impl VersionControl for FakeGit {
         let (ancestor, descendant) = (held(ancestor)?, held(descendant)?);
         Ok(repo.ancestors(&descendant).contains(&ancestor))
     }
+    /// As git's name-rev runs: of the names holding a commit, the one nearest it (fewest commits in its history,
+    /// then by name); a commit not held is left out.
+    fn commit_places(
+        &self,
+        commits: &[atm_common::CommitSha],
+        base: &BranchName,
+    ) -> Result<std::collections::HashMap<atm_common::CommitSha, crate::CommitPlace>> {
+        let repo = self.repo();
+        let nearest = |names: Vec<(&String, &ObjectId)>, commit: &ObjectId| {
+            names
+                .into_iter()
+                .map(|(name, tip)| (repo.ancestors(tip), name))
+                .filter(|(history, _)| history.contains(commit))
+                .min_by(|(a, an), (b, bn)| a.len().cmp(&b.len()).then(an.cmp(bn)))
+                .map(|(_, name)| name.clone())
+        };
+        let mut out = std::collections::HashMap::new();
+        for given in commits {
+            let Some(commit) = repo
+                .resolve_commit(given.as_str())
+                .filter(|sha| repo.commits.contains_key(sha))
+            else {
+                continue;
+            };
+            let branches = repo
+                .names
+                .iter()
+                .filter(|(name, _)| repo.branches.contains(name))
+                .collect();
+            let tags = repo
+                .names
+                .iter()
+                .filter(|(name, _)| repo.tags.contains(name))
+                .collect();
+            let in_base = [
+                repo.names.get(base.as_str()),
+                repo.origin_branches.get(base.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|tip| repo.ancestors(tip).contains(&commit));
+            let place = crate::CommitPlace {
+                branch: nearest(branches, &commit).and_then(|b| BranchName::parse(&b).ok()),
+                in_base,
+                release: nearest(tags, &commit).and_then(|t| atm_common::TagName::parse(&t).ok()),
+            };
+            out.insert(given.clone(), place);
+        }
+        Ok(out)
+    }
     fn message(&self, sha: &Rev) -> Result<String> {
         let repo = self.repo();
         repo.resolve_commit(sha.as_str())

@@ -40,6 +40,8 @@ pub struct TaskDetails {
     pub related: Vec<String>,
     /// The tasks that duplicate it, named the same way.
     pub duplicated_by: Vec<String>,
+    /// Where its commit is (ATM-1165): none without one, or one this repository doesn't have.
+    pub commit_location: Option<crate::commit_location::CommitLocation>,
 }
 
 /// The tasks that name another, by what they name: each with its place among the tasks and its ID.
@@ -171,6 +173,7 @@ pub fn view_task(
         dependencies,
         related,
         duplicated_by,
+        commit_location: None,
     })
 }
 
@@ -219,6 +222,12 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             view.task = atm_common::keys::with_key(record, &view.task);
         }
         views.push(view);
+    }
+    // Where their commits are, read for all of them at once (ATM-1165)
+    let shown: Vec<&Task> = views.iter().map(|v| &v.task).collect();
+    let mut locations = crate::commit_location::commit_locations(project, &shown);
+    for view in &mut views {
+        view.commit_location = view.task.id().and_then(|id| locations.remove(id));
     }
     Ok(views)
 }

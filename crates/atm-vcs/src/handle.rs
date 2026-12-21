@@ -3,17 +3,18 @@
 //! the rules that read a repository (a review's rounds, a document at a commit, a task's commit) are tested without
 //! one. Each method is [`GitVcs`]'s of the same name.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{BranchName, FileStamp, ObjectId, ProjectPath, Result};
+use atm_common::{BranchName, CommitSha, FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
 use crate::{
-    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
-    KeepName, LineOrigin, LineRange, LineStep, Listing, MergeTrial, Rev, ReverseBlameLine,
+    BlameLine, CommitPairing, CommitPlace, CommitRange, Diff, DiffOptions, FileChange, GitVcs,
+    Gitlink, KeepName, LineOrigin, LineRange, LineStep, Listing, MergeTrial, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -58,6 +59,11 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool>;
     fn message(&self, sha: &Rev) -> Result<String>;
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>>;
+    fn commit_places(
+        &self,
+        commits: &[CommitSha],
+        base: &BranchName,
+    ) -> Result<HashMap<CommitSha, CommitPlace>>;
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId>;
     fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, ObjectId)>;
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>>;
@@ -247,6 +253,13 @@ impl VersionControl for GitVcs {
     }
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
         GitVcs::commits_between(self, base, head)
+    }
+    fn commit_places(
+        &self,
+        commits: &[CommitSha],
+        base: &BranchName,
+    ) -> Result<HashMap<CommitSha, CommitPlace>> {
+        GitVcs::commit_places(self, commits, base)
     }
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId> {
         GitVcs::first_commit_adding(self, relative)

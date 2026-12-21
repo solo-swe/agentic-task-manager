@@ -26103,7 +26103,7 @@
       "description": "Split from ATM-1081. [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §2: a task has one status, the same in every worktree and branch, and **where its work is** is derived from version control and shown beside it, never stored and never a second status.\n\nIt doesn't depend on the store, so it is built for every project, the JSON store too, ahead of the rest.\n\n## Change\n- For each task, derived through the `VersionControl` trait: its commits (already recorded on it), the branch they are on, its PR (`/atm-push` records PRs) and whether it is merged into the base branch, and the release that contains it.\n- `atm task details` shows it (\"Done · on `fast-releases`, not in `main` yet\"), and its `--json` and the REST task view carry it, for ATM-1087's card and details.\n- Cached by the commits it reads, so a list of tasks doesn't run git per task on every call.\n\n## Done when\nA task's branch, PR, merge and release come out right before and after its PR merges, in a CLI scenario; unit tests on `MockVersionControl`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -26111,7 +26111,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-20T20:51:59Z",
+      "updated_at": "2026-12-21T00:15:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26121,7 +26121,13 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1165
+      "number": 1165,
+      "started_at": "2026-12-21T00:15:47Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29539-bf8e-7151-86b5-07932f15660f",
@@ -26181,9 +26187,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-20T21:03:55Z",
-      "updated_at": "2026-12-20T23:56:52Z",
+      "updated_at": "2026-12-21T00:28:54Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26224,6 +26230,12 @@
           "kind": "review",
           "text": "CR-518: round 2",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-21T00:28:54Z",
+          "kind": "note",
+          "text": "Approved: in CR-518 (round 3)",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -26233,7 +26245,8 @@
           "outcome": "changes_requested"
         }
       ],
-      "review_state": "waiting"
+      "review_state": "approved",
+      "reviewed_at": "2026-12-21T00:28:54Z"
     }
   ]
 }

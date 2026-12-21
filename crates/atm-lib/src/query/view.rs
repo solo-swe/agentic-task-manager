@@ -8,6 +8,7 @@ use atm_common::{
 };
 use serde::Serialize;
 
+use crate::commit_location::CommitLocation;
 use crate::foreign::ForeignTasks;
 use crate::waiting::{CodeReviewStatuses, ReviewLink, UserNeed, WaitState};
 use crate::work::Work;
@@ -71,6 +72,9 @@ pub struct DerivedFacts {
     pub effective_release: Option<ReleaseId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<&'static str>,
+    /// Where its commit is (ATM-1165): the branch, the base, the release; none without a commit this clone has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit_location: Option<CommitLocation>,
     /// From the archive.
     pub archived: bool,
     /// The other projects' tasks it names, by reference, as they are there (ADR-007 §7).

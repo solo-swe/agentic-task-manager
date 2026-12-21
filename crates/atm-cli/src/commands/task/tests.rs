@@ -1,3 +1,4 @@
+use atm_lib::commit_location::CommitLocation;
 use atm_lib::tasks::{Dependency, TaskDetails};
 use serde_json::{Value, json};
 
@@ -178,7 +179,58 @@ fn view(task: Value) -> TaskDetails {
         dependencies: Vec::new(),
         related: Vec::new(),
         duplicated_by: Vec::new(),
+        commit_location: None,
     }
+}
+
+fn location(branch: Option<&str>, in_base: bool, release: Option<&str>) -> CommitLocation {
+    CommitLocation {
+        commit: atm_common::CommitSha::parse("abc1234").unwrap(),
+        branch: branch.map(|b| atm_common::BranchName::parse(b).unwrap()),
+        base: atm_common::BranchName::main(),
+        in_base,
+        release: release.map(|r| atm_common::TagName::parse(r).unwrap()),
+    }
+}
+
+/// Where its work is, as a line under its commit (ATM-1165): by branch and base, with its PR and release
+#[test]
+fn a_tasks_work_is_shown_by_branch_base_pull_request_and_release() {
+    let cases = [
+        (
+            json!({"id": "T-1", "commit": "abc1234"}),
+            location(Some("fast"), false, None),
+            "on fast, not in main yet",
+        ),
+        (
+            json!({"id": "T-1", "commit": "abc1234", "pr": {"number": 7}}),
+            location(Some("fast"), false, None),
+            "on fast, not in main yet · PR #7 open",
+        ),
+        (
+            json!({"id": "T-1", "commit": "abc1234", "pr": {"number": 7},
+                   "merged_at": "2026-12-20T10:00:00Z"}),
+            location(None, true, Some("v0.52.0")),
+            "in main · PR #7 merged · released in v0.52.0",
+        ),
+        (
+            json!({"id": "T-1", "commit": "abc1234"}),
+            location(None, false, None),
+            "on no branch, not in main",
+        ),
+    ];
+    for (task, at, line) in cases {
+        let mut shown = view(task);
+        shown.commit_location = Some(at);
+        let text = render(&shown);
+        let work = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("work"))
+            .unwrap_or_else(|| panic!("no work line in {text}"));
+        assert_eq!(work.trim_start().trim_start_matches("work").trim(), line);
+    }
+    // Without a location (no commit, or one this clone hasn't): no line
+    assert!(!render(&view(json!({"id": "T-1", "commit": "abc1234"}))).contains("work"));
 }
 
 fn render(v: &TaskDetails) -> String {

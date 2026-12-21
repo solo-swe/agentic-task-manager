@@ -88,6 +88,21 @@
         "spans": { "type": "array", "items": { "$ref": "#/$defs/WorkSpan" }, "description": "In time order" }
       }
     },
+    "CommitLocation": {
+      "type": "object",
+      "description": "Where a task's commit is (ATM-1165, ADR-017 §2), derived from git and never stored. Absent for a task without a commit, or one this clone doesn't have",
+      "required": ["commit", "base", "in_base"],
+      "properties": {
+        "commit": { "type": "string", "description": "The commit recorded on the task, as recorded" },
+        "branch": { "type": "string", "description": "A local branch that holds it; absent when none does" },
+        "base": { "type": "string", "description": "The project's base branch: its workflow's, else the remote's default" },
+        "in_base": {
+          "type": "boolean",
+          "description": "Whether the base branch holds it, locally or as origin has it: merged"
+        },
+        "release": { "type": "string", "description": "The first tag that holds it: the release it shipped in" }
+      }
+    },
     "WorkSpan": {
       "type": "object",
       "required": ["from", "to"],
@@ -291,6 +306,7 @@
         },
         "work": { "$ref": "#/$defs/TaskWork" },
         "stage": { "type": "string", "description": "A done task's stage: done, in_pr or merged (DM-4.3)" },
+        "commit_location": { "$ref": "#/$defs/CommitLocation" },
         "resolution": {
           "type": "string",
           "description": "How a finished task ended (SR-2.8): its own, else done or wont_do; absent while it isn't finished (ATM-719)"

@@ -10,6 +10,7 @@ pub mod changes;
 pub mod check;
 pub mod claims;
 pub mod code;
+pub mod commit_location;
 pub mod components;
 pub mod config;
 pub mod customization;

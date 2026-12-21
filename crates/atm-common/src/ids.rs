@@ -875,30 +875,13 @@ impl BranchName {
     /// # Errors
     /// `Invalid`: a name git refuses for a branch.
     pub fn parse(name: &str) -> crate::Result<Self> {
-        let refused_byte = |b: u8| {
-            b < 0x20
-                || b == 0x7f
-                || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
-        };
-        // Git's own rule, which tells `a.LOCK` from `a.lock`
-        let parts_fit = name.split('/').all(|part| {
-            !part.is_empty() && !part.starts_with('.') && !part.as_bytes().ends_with(b".lock")
-        });
-        if name.is_empty()
-            || name == "@"
-            || name.starts_with('-')
-            || name.ends_with('.')
-            || name.bytes().any(refused_byte)
-            || name.contains("..")
-            || name.contains("@{")
-            || !parts_fit
-        {
+        if git_ref_name(name) {
+            Ok(Self(name.to_string()))
+        } else {
             Err(crate::Error::Invalid(format!(
                 "{}: not a branch's name",
                 crate::quote::quoted(name)
             )))
-        } else {
-            Ok(Self(name.to_string()))
         }
     }
 
@@ -913,6 +896,46 @@ impl BranchName {
     #[must_use]
     pub fn of_task(key: &TaskKey) -> Self {
         Self(format!("atm/{key}"))
+    }
+}
+
+/// Whether git takes `name` for a branch's or a tag's (`git check-ref-format`, its rules for a ref's short name).
+fn git_ref_name(name: &str) -> bool {
+    let refused_byte = |b: u8| {
+        b < 0x20 || b == 0x7f || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
+    };
+    // Git's own rule, which tells `a.LOCK` from `a.lock`
+    let parts_fit = name.split('/').all(|part| {
+        !part.is_empty() && !part.starts_with('.') && !part.as_bytes().ends_with(b".lock")
+    });
+    !(name.is_empty()
+        || name == "@"
+        || name.starts_with('-')
+        || name.ends_with('.')
+        || name.bytes().any(refused_byte)
+        || name.contains("..")
+        || name.contains("@{")
+        || !parts_fit)
+}
+
+/// A git tag: a release's, the first one holding a task's commit (ATM-1165). Any name git takes as a tag's.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TagName(String);
+
+impl TagName {
+    /// `name` as a tag's.
+    ///
+    /// # Errors
+    /// `Invalid`: a name git refuses for a tag.
+    pub fn parse(name: &str) -> crate::Result<Self> {
+        if git_ref_name(name) {
+            Ok(Self(name.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: not a tag's name",
+                crate::quote::quoted(name)
+            )))
+        }
     }
 }
 
@@ -947,6 +970,7 @@ impl WorktreePath {
 }
 
 text_id!(BranchName);
+text_id!(TagName);
 text_id!(WorktreePath);
 
 /// Whether `text` is a git object's full ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64. Anything shorter could
@@ -1130,6 +1154,18 @@ mod tests {
         let key = TaskKey::parse("ATM-1132").unwrap();
         assert_eq!(BranchName::of_task(&key).as_str(), "atm/ATM-1132");
         assert!(BranchName::parse(BranchName::of_task(&key).as_str()).is_ok());
+    }
+
+    /// A tag's name is held to git's rule, as a branch's is
+    #[test]
+    fn a_tag_is_any_name_git_takes_for_one() {
+        for name in ["v0.52.0", "release/1.0", "1.0-rc.1"] {
+            assert_eq!(TagName::parse(name).unwrap().as_str(), name);
+        }
+        for name in ["", "-v1", "v1^0", "v1~2", "a..b", "a b"] {
+            let error = TagName::parse(name).unwrap_err();
+            assert!(error.to_string().ends_with("not a tag's name"), "{name:?}");
+        }
     }
 
     /// A working copy's folder as atm writes it: any path but an empty one or one a line can't hold

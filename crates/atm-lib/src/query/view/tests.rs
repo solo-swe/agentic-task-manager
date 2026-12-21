@@ -34,6 +34,7 @@ fn least() -> DerivedFacts {
         effective_review: atm_common::ReviewMode::Blocker,
         effective_release: None,
         stage: None,
+        commit_location: None,
         archived: false,
         foreign: ForeignTasks::default(),
         waiting: None,
@@ -72,6 +73,17 @@ fn one_foreign() -> ForeignTasks {
     foreign
 }
 
+/// A commit in the base branch, on no branch of its own
+fn merged_commit() -> crate::commit_location::CommitLocation {
+    crate::commit_location::CommitLocation {
+        commit: atm_common::CommitSha::parse("abc1234").unwrap(),
+        branch: None,
+        base: atm_common::BranchName::main(),
+        in_base: true,
+        release: None,
+    }
+}
+
 #[test]
 fn every_fact_is_served_in_its_order() {
     let (r1, waiting) = (
@@ -105,6 +117,7 @@ fn every_fact_is_served_in_its_order() {
         effective_review: atm_common::ReviewMode::Async,
         effective_release: Some(atm_common::ReleaseId::parse("1.0").unwrap()),
         stage: Some("review"),
+        commit_location: Some(merged_commit()),
         archived: true,
         foreign: one_foreign(),
         waiting: Some(WaitState {
@@ -147,6 +160,7 @@ fn every_fact_is_served_in_its_order() {
             "effective_review",
             "effective_release",
             "stage",
+            "commit_location",
             "archived",
             "foreign",
             "waiting",

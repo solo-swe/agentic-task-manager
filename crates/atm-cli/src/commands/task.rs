@@ -5,6 +5,7 @@ use atm_common::{
     Instant, Kind, Label, PriorityId, PullRequestRef, Result, SprintId, StatusId, Task, TaskId,
     TaskKey, TypeId,
 };
+use atm_lib::commit_location::CommitLocation;
 use atm_lib::query::{Filters, task_dependencies, task_views};
 use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
@@ -363,6 +364,9 @@ struct ShownTask<'a> {
     task: &'a atm_common::Task,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     archived: bool,
+    /// Where its commit is (ATM-1165), derived, never stored
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit_location: Option<&'a CommitLocation>,
 }
 
 fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
@@ -374,6 +378,7 @@ fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<(
             .map(|v| ShownTask {
                 task: &v.task,
                 archived: v.archived,
+                commit_location: v.commit_location.as_ref(),
             })
             .collect();
         print_json(&tasks);
@@ -443,6 +448,9 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     if let Some(commit) = task.commit() {
         fields.push(("commit", vec![commit.to_string()]));
     }
+    if let Some(location) = &view.commit_location {
+        fields.push(("work", vec![work_line(location, task)]));
+    }
     if !fields.is_empty() {
         let mut table = Table::new().indent(2);
         for (title, values) in fields {
@@ -456,6 +464,27 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     }
     lines.extend(description_and_notes(task));
     lines.join("\n")
+}
+
+/// Where its work is, in a line (ATM-1165): on a branch or in the base, its pull request as recorded, its release.
+fn work_line(location: &CommitLocation, task: &atm_common::Task) -> String {
+    let base = &location.base;
+    let mut parts = vec![if location.in_base {
+        format!("in {base}")
+    } else {
+        match &location.branch {
+            Some(branch) => format!("on {branch}, not in {base} yet"),
+            None => format!("on no branch, not in {base}"),
+        }
+    }];
+    if let Some(pr) = task.pull_request() {
+        let state = if task.is_merged() { "merged" } else { "open" };
+        parts.push(format!("PR #{} {state}", pr.number()));
+    }
+    if let Some(release) = &location.release {
+        parts.push(format!("released in {release}"));
+    }
+    parts.join(" · ")
 }
 
 /// The task's first two lines: its ID and name, bold, then its status, sprint, type and priority.

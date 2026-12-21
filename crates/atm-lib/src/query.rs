@@ -337,8 +337,11 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated
     let sprints = crate::sprints::task_sprints(project)?;
     let links = crate::tasks::Backlinks::of(&tasks);
+    let matching = list_matching(project, filters)?;
+    // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
+    let mut locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();
-    for t in list_matching(project, filters)? {
+    for t in matching {
         let kind = t.kind(vocab);
         let problems = t.id().and_then(|id| troubled.get(id.as_str()));
         let waiting_for: Vec<TaskReference> = if kind == Some(Kind::Todo) {
@@ -382,6 +385,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
             effective_review: vocab.effective_review(t),
             effective_release: vocab.effective_release(t).cloned(),
             stage: task_stage(vocab, t),
+            commit_location: t.id().and_then(|id| locations.remove(id)),
             archived: filters.archived,
             // The other projects' tasks it names, so a front end shows them with only this project open
             foreign: foreign_views(t, &mut lookup),

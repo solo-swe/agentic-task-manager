@@ -86,7 +86,7 @@ pub use field_change::FieldChange;
 pub use ids::{
     BranchName, CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId,
     PriorityId, ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId,
-    SprintId, StatusId, TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
+    SprintId, StatusId, TagName, TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
     WorktreePath,
 };
 pub use instant::{Instant, InvalidInstant};

@@ -96,6 +96,10 @@ pub struct FakeRepository {
     pub remote: Option<String>,
     /// The origin's branches, each its tip, as a fetch finds them (one of the repository's commits)
     pub origin_branches: HashMap<String, ObjectId>,
+    /// Which of `names` are local branches, as where a commit is (`commit_places`) reads them
+    pub branches: Vec<String>,
+    /// Which of `names` are tags (a release's)
+    pub tags: Vec<String>,
     /// The person the working copy commits as
     pub user: Option<atm_common::Person>,
     /// A hook refusing every commit, with what it says
