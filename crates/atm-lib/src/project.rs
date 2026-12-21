@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use atm_common::{
-    Actor, Clock, Environment, Error, Instant, Processes, ProjectAddress, ProjectConfig, Result,
+    Actor, Clock, Collection, Environment, Error, Instant, Processes, ProjectAddress,
+    ProjectConfig, Result,
 };
 use atm_db::Store;
 use atm_db::working::ChangeData;
@@ -23,11 +24,17 @@ use atm_vcs::Vcs;
 
 pub use runtime::{ListedWorkspace, ProjectRuntime};
 
+/// Why a copy of the project on another working copy's tasks has no inbox.
+const NO_INBOX: &str = "a copy of the project on another working copy's tasks has no inbox";
+
 /// What a project is made of: built by its scheme (from its configuration by the crates' factories, or given by the
 /// memory scheme) and held whole by the [`Project`].
 pub(crate) struct ProjectParts {
-    /// Where its tasks are kept.
+    /// Where its tasks are kept: its task store opened on the `tasks` collection.
     pub store: Box<dyn Store>,
+    /// Its task store opened on the `inbox` collection (ADR-019): what a person noted for later. None for a copy of
+    /// the project on another working copy's tasks, which are all it is read for.
+    pub inbox: Option<Box<dyn Store>>,
     /// Its version control: none for a project outside one.
     pub vcs: Option<Vcs>,
     /// Where its reviews are kept: shared by everything that reads or writes them.
@@ -81,7 +88,13 @@ impl Project {
         tolerant: bool,
     ) -> Result<Self> {
         let parts = ProjectParts {
-            store: atm_db::open_store(&config, tolerant, runtime.git())?,
+            store: atm_db::open_store(&config, Collection::Tasks, tolerant, runtime.git())?,
+            inbox: Some(atm_db::open_store(
+                &config,
+                Collection::Inbox,
+                tolerant,
+                runtime.git(),
+            )?),
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
                 &config,
@@ -98,6 +111,7 @@ impl Project {
     pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
         let parts = ProjectParts {
             store,
+            inbox: None,
             vcs: None,
             reviews: Arc::clone(&self.parts.reviews),
         };
@@ -192,10 +206,33 @@ impl Project {
             .unwrap_or_else(|| Actor::User("someone".into()))
     }
 
-    /// Its store.
+    /// Its store: its tasks, the `tasks` collection.
     #[must_use]
     pub fn store(&self) -> &dyn Store {
         self.parts.store.as_ref()
+    }
+
+    /// Its task store's `inbox` collection (ADR-019), a store of its own: its vocabulary's policy says what applies to
+    /// it.
+    ///
+    /// # Errors
+    /// `Refused` for a copy of the project on another working copy's tasks, which has none.
+    pub fn inbox(&self) -> Result<&dyn Store> {
+        self.parts
+            .inbox
+            .as_deref()
+            .ok_or_else(|| Error::Refused(NO_INBOX.into()))
+    }
+
+    /// Its `inbox` collection, to change.
+    ///
+    /// # Errors
+    /// As [`Project::inbox`].
+    pub fn inbox_mut(&mut self) -> Result<&mut dyn Store> {
+        match self.parts.inbox.as_mut() {
+            Some(inbox) => Ok(inbox.as_mut()),
+            None => Err(Error::Refused(NO_INBOX.into())),
+        }
     }
 
     /// Its store, to change.

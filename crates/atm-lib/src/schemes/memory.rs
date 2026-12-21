@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use atm_common::project_config::STORE_KEY;
-use atm_common::{Error, ProjectAddress, ProjectConfig, Result};
+use atm_common::{Collection, Error, ProjectAddress, ProjectConfig, Result};
 use atm_db::{MemoryStore, SharedMemoryStore};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
@@ -22,6 +22,8 @@ pub const MEMORY_SCHEME: &str = "memory";
 #[derive(Clone)]
 pub struct MemoryProject {
     tasks: SharedMemoryStore,
+    /// Its `inbox` collection (ADR-019): empty unless it was given one.
+    inbox: SharedMemoryStore,
     /// Its review store: the one it was given, else one of its own, made when it is first opened, stamped by the
     /// clock of the runtime that opened it, and kept for every open after.
     reviews: Arc<OnceLock<Arc<Mutex<dyn ReviewStore + Send>>>>,
@@ -35,6 +37,7 @@ impl MemoryProject {
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
             tasks: SharedMemoryStore::new(tasks),
+            inbox: SharedMemoryStore::new(MemoryStore::empty_collection(Collection::Inbox)),
             reviews: Arc::new(OnceLock::new()),
             vcs: None,
         }
@@ -60,6 +63,7 @@ impl MemoryProject {
     pub fn open(&self, runtime: Arc<dyn ProjectRuntime>, address: ProjectAddress) -> Project {
         let parts = ProjectParts {
             store: self.tasks.open(),
+            inbox: Some(self.inbox.open()),
             vcs: self.vcs.clone(),
             reviews: Arc::clone(self.reviews.get_or_init(|| {
                 Arc::new(Mutex::new(

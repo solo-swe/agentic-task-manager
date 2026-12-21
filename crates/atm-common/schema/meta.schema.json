@@ -16,6 +16,10 @@
       "type": "string",
       "description": "The project's short name, its tasks' key prefix: 3 to 6 ASCII letters and digits (ATM, ADR-007 §2)"
     },
+    "collection": {
+      "enum": ["tasks", "inbox"],
+      "description": "The collection of the task store the file holds (ADR-019): tasks (absent: tasks), or inbox, whose statuses are fixed"
+    },
     "key_history": {
       "type": "array",
       "items": { "type": "string" },

@@ -11,7 +11,7 @@ use atm_common::ids::{
 use atm_common::inbox::Inbox;
 use atm_common::quote::quoted;
 use atm_common::timings::phase;
-use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Collection, Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use super::paths::Paths;
@@ -62,6 +62,9 @@ fn read_task_file(paths: &Paths) -> Result<Value> {
 /// # Errors
 /// When there is no task file.
 pub fn read_task_text(paths: &Paths) -> Result<Option<String>> {
+    if paths.collection != Collection::Tasks && (!paths.tasks.is_file() || in_inbox_shape(paths)) {
+        return Ok(Some(empty_collection(paths)));
+    }
     if !paths.tasks.is_file() {
         return Err(Error::failed(format!(
             "no tasks.json in {}. Run /atm-create-tasks first.",
@@ -71,6 +74,33 @@ pub fn read_task_text(paths: &Paths) -> Result<Option<String>> {
     Ok(std::fs::read(&paths.tasks)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok()))
+}
+
+/// Whether the collection's file is still in the inbox's own shape (ATM-759: `items`, no `tasks` list), which the
+/// inbox's own code reads until `atm db migrate` rewrites it as a task file (ADR-019). Read as an empty collection
+/// meanwhile, and never written over.
+#[must_use]
+pub fn in_inbox_shape(paths: &Paths) -> bool {
+    paths.collection != Collection::Tasks
+        && read_json(&paths.tasks).is_some_and(|d| {
+            d.get("tasks").is_none() && d.get("items").is_some_and(Value::is_array)
+        })
+}
+
+/// The task file of a collection with none yet: no tasks, in the project's format with its key (its task file's
+/// `meta.format` and `meta.key`, as far as it has them).
+fn empty_collection(paths: &Paths) -> String {
+    let mut meta = serde_json::json!({ "collection": paths.collection });
+    let tasks = read_json(&paths.of_collection(Collection::Tasks).tasks);
+    for setting in ["format", "key"] {
+        if let Some(value) = tasks
+            .as_ref()
+            .and_then(|d| d.get("meta")?.get(setting).cloned())
+        {
+            meta[setting] = value;
+        }
+    }
+    serde_json::json!({ "meta": meta, "tasks": [] }).to_string()
 }
 
 /// A file's text parsed as JSON; none for no text or text that isn't JSON.
@@ -88,7 +118,24 @@ pub fn tasks_of_text(text: Option<&str>, paths: &Paths) -> Result<TaskFile> {
     let document = task_document(parsed(text), &file)?;
     drop(reading);
     let _checking = phase("load: check it and make the record");
-    checked_tasks(document, &file)
+    let checked = checked_tasks(document, &file)?;
+    holds_its_collection(&checked.record, paths)?;
+    Ok(checked)
+}
+
+/// A collection's file holds that collection (`meta.collection`): `tasks.json` the tasks, `inbox.json` the inbox, so
+/// one is never read with the other's statuses and policy.
+fn holds_its_collection(record: &ProjectRecord, paths: &Paths) -> Result<()> {
+    let held = record.collection();
+    if held == paths.collection {
+        return Ok(());
+    }
+    Err(Error::failed(format!(
+        "{} holds the collection {} where {} belongs (its meta.collection); run atm doctor",
+        paths.tasks.shown(),
+        quoted(held.name()),
+        quoted(paths.collection.name())
+    )))
 }
 
 /// What was read of the task file `file` (none: not JSON), if it is a task file: an object with a `tasks` list.
@@ -258,7 +305,9 @@ fn checked_document(document: Value, file: &str) -> Result<StoredTaskFile> {
 /// # Errors
 /// When there is no task file, or it isn't one at all.
 pub fn load_tasks_tolerant(paths: &Paths) -> Result<(TaskFile, Problems)> {
-    tolerant_tasks(read_task_file(paths)?, &paths.tasks.shown())
+    let (file, problems) = tolerant_tasks(read_task_file(paths)?, &paths.tasks.shown())?;
+    holds_its_collection(&file.record, paths)?;
+    Ok((file, problems))
 }
 
 /// [`load_tasks_tolerant`]'s reading of the task file `file`'s document, as read.

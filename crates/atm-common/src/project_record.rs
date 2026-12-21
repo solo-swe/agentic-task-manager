@@ -235,6 +235,12 @@ impl ProjectRecord {
     pub fn key(&self) -> Option<&ProjectKey> {
         self.info().key.as_ref()
     }
+
+    /// The collection the record holds (`meta.collection`, ADR-019): `tasks` when it says none.
+    #[must_use]
+    pub fn collection(&self) -> crate::Collection {
+        self.info().collection()
+    }
 }
 
 #[cfg(test)]

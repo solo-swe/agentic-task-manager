@@ -114,6 +114,7 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
         dir: dir.path().join(TASK_DIR),
         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
         git: outside_git(),
+        collection: atm_common::Collection::Tasks,
     };
     let mut store = CoordinationRecord::default();
     store.set_claim(

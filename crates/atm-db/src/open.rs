@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
-use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
+use atm_common::{Collection, ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
 use crate::Store;
 use crate::folder::check_task_folder;
@@ -112,20 +112,25 @@ pub fn folder_config(folder: &Path, git: &Git) -> Result<ProjectConfig> {
     Ok(config.at(&paths.root))
 }
 
-/// The store `config` names, of the project at its root; with `tolerant`, a malformed task file is read as far as it
-/// can be, saying what is wrong instead of refusing it (T-377). Nothing is read until the project's data is asked for.
-/// Its working copy runs `git`.
+/// The store `config` names, of the project at its root, opened on `collection` (ADR-019: each collection a store of
+/// its own); with `tolerant`, a malformed task file is read as far as it can be, saying what is wrong instead of
+/// refusing it (T-377). Nothing is read until the project's data is asked for. Its working copy runs `git`.
 ///
 /// # Errors
 /// A store atm doesn't know; a configuration that says no root; the task folder's checks (run on every open, so a file
 /// linked after the configuration was read is refused too).
-pub fn open_store(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Box<dyn Store>> {
+pub fn open_store(
+    config: &ProjectConfig,
+    collection: Collection,
+    tolerant: bool,
+    git: &Git,
+) -> Result<Box<dyn Store>> {
     match StoreKind::of(config)? {
         StoreKind::JsonGit => {
             let root = config.root().ok_or_else(|| {
                 Error::Invalid("a json-git store's configuration says no root".into())
             })?;
-            let paths = find_paths(&root, git)?;
+            let paths = find_paths(&root, git)?.of_collection(collection);
             check_task_folder(&paths.root, &paths.dir)?;
             Ok(if tolerant {
                 Box::new(JsonGitStore::tolerant(paths))

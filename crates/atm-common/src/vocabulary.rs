@@ -151,6 +151,8 @@ pub struct Vocabulary {
     pub review: ReviewMode,
     /// The components, in order, each with its `paths` filled in.
     pub components: Vec<Component>,
+    /// The collection whose tasks it names (ADR-019): the inbox's statuses are fixed, not meta's.
+    pub collection: crate::Collection,
 }
 
 struct Defaults {
@@ -980,15 +982,22 @@ impl Vocabulary {
 
     /// The vocabularies the settings `info` define, read as `reading` says.
     fn read(info: &ProjectInfo, reading: &mut Reading) -> Result<Vocabulary> {
-        let statuses = statuses(info, reading)?;
-        for kind in [Kind::Todo, Kind::Active, Kind::Done] {
-            if !statuses.iter().any(|s| s.kind == kind) {
-                return Err(fail(format!(
-                    "meta.statuses needs at least one status of the kind {}",
-                    quoted(kind.as_str())
-                )));
+        let collection = info.collection();
+        // A collection whose statuses are fixed (the inbox's) reads none from meta, and needs no active one
+        let statuses = if let Some(fixed) = collection.fixed_statuses() {
+            fixed
+        } else {
+            let statuses = statuses(info, reading)?;
+            for kind in [Kind::Todo, Kind::Active, Kind::Done] {
+                if !statuses.iter().any(|s| s.kind == kind) {
+                    return Err(fail(format!(
+                        "meta.statuses needs at least one status of the kind {}",
+                        quoted(kind.as_str())
+                    )));
+                }
             }
-        }
+            statuses
+        };
         let priorities = plain_terms(
             info,
             VocabList::Priority,
@@ -1054,7 +1063,15 @@ impl Vocabulary {
                 reading,
             )?,
             components: check_components(info, reading)?,
+            collection,
         })
+    }
+
+    /// What applies to the tasks it is the vocabulary of: their collection's policy (ADR-019), which a rule asks
+    /// rather than which collection it is.
+    #[must_use]
+    pub fn policy(&self) -> crate::collection::Policy {
+        self.collection.policy()
     }
 
     /// The kind of a stored status, as [`Vocabulary::kind_of_status`] reads it; any value that isn't a status ID has

@@ -11,7 +11,7 @@ use crate::ids::{ProjectKey, ProjectUid};
 use crate::json_record::{
     Layout, json_record, lenient, lenient_each, lenient_list, lenient_object,
 };
-use crate::{Component, Instant, Release, Sprint};
+use crate::{Collection, Component, Instant, Release, Sprint};
 
 mod entries;
 mod workflow;
@@ -67,6 +67,13 @@ pub struct ProjectInfo {
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) key: Option<ProjectKey>,
+    /// The collection the file holds (ADR-019); none: `tasks`.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) collection: Option<Collection>,
     /// The earlier prefixes, oldest first: text, as a prefix from before task keys (`T`) needn't be a key.
     #[serde(
         default,
@@ -272,6 +279,7 @@ by_name!(
     created,
     format,
     key,
+    collection,
     key_history,
     next_number,
     next_id,
@@ -317,6 +325,28 @@ impl ProjectInfo {
     pub fn workflow(&self) -> crate::Result<Option<Workflow>> {
         crate::vocabulary::check_workflow(self)?;
         Ok(self.workflow.as_ref().map(Workflow::with_defaults))
+    }
+
+    /// The collection the file holds: `tasks` when it says none, or one this atm can't read (ADR-019).
+    #[must_use]
+    pub fn collection(&self) -> Collection {
+        self.collection.unwrap_or_default()
+    }
+
+    /// The same, holding `collection` (`tasks` writes no setting).
+    #[must_use]
+    pub fn of_collection(mut self, collection: Collection) -> Self {
+        if collection == Collection::Tasks {
+            self.remove("collection");
+        } else {
+            put(
+                &mut self.collection,
+                &mut self.layout,
+                "collection",
+                collection,
+            );
+        }
+        self
     }
 
     /// The labels, in the file's order: each entry that is a text or an object (one that is neither is no label).

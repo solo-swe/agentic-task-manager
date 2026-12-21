@@ -53,6 +53,75 @@ fn the_inbox_has_no_claims_sprints_reviews_or_types_and_only_a_person_changes_it
     );
 }
 
+fn info_of(meta: serde_json::Value) -> crate::ProjectInfo {
+    serde_json::from_value(meta).unwrap()
+}
+
+#[test]
+fn a_file_holds_the_collection_its_meta_names_tasks_when_none_or_unreadable() {
+    let cases = [
+        (serde_json::json!({}), Collection::Tasks),
+        (
+            serde_json::json!({"collection": "tasks"}),
+            Collection::Tasks,
+        ),
+        (
+            serde_json::json!({"collection": "inbox"}),
+            Collection::Inbox,
+        ),
+        (
+            serde_json::json!({"collection": "boards"}),
+            Collection::Tasks,
+        ),
+        (serde_json::json!({"collection": 3}), Collection::Tasks),
+    ];
+    for (meta, collection) in cases {
+        assert_eq!(info_of(meta.clone()).collection(), collection, "{meta}");
+    }
+}
+
+#[test]
+fn setting_the_collection_writes_the_inbox_and_leaves_tasks_unsaid() {
+    let inbox = crate::ProjectInfo::default().of_collection(Collection::Inbox);
+    assert_eq!(
+        serde_json::to_value(&inbox).unwrap(),
+        serde_json::json!({"collection": "inbox"})
+    );
+    let tasks = inbox.of_collection(Collection::Tasks);
+    assert_eq!(serde_json::to_value(&tasks).unwrap(), serde_json::json!({}));
+}
+
+#[test]
+fn the_inbox_vocabulary_has_its_fixed_statuses_whatever_meta_says_and_no_active_kind() {
+    let vocabulary = crate::Vocabulary::of_info(&info_of(serde_json::json!({
+        "collection": "inbox",
+        "statuses": [{"id": "todo", "label": "To Do", "kind": "todo"}]
+    })))
+    .unwrap();
+    let ids: Vec<String> = vocabulary
+        .statuses
+        .iter()
+        .map(|s| s.id.to_string())
+        .collect();
+    assert_eq!(ids, ["created", "injected", "discarded"]);
+    assert_eq!(vocabulary.collection, Collection::Inbox);
+    assert_eq!(vocabulary.policy(), Collection::Inbox.policy());
+}
+
+#[test]
+fn the_tasks_vocabulary_is_the_project_s_and_still_needs_its_kinds() {
+    let vocabulary = crate::Vocabulary::default();
+    assert_eq!(vocabulary.collection, Collection::Tasks);
+    assert_eq!(vocabulary.policy(), Collection::Tasks.policy());
+    let refused = crate::Vocabulary::of_info(&info_of(serde_json::json!({
+        "statuses": [{"id": "todo", "label": "To Do", "kind": "todo"}]
+    })));
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "meta.statuses needs at least one status of the kind 'active'"
+    );
+}
+
 #[test]
 fn a_collection_is_named_by_its_name_and_no_other() {
     for collection in Collection::ALL {

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
-use atm_common::{ARCHIVE_FILE, Result, TASK_DIR, TASKS_FILE};
+use atm_common::{ARCHIVE_FILE, Collection, Result, TASK_DIR, TASKS_FILE};
 
 use crate::folder::ProjectFolder;
 use crate::git::Git;
@@ -17,17 +17,37 @@ pub struct Paths {
     pub root: PathBuf,
     /// The task folder, `<root>/.agentic-task-manager`.
     pub dir: PathBuf,
-    /// The task file, `<dir>/tasks.json`.
+    /// The collection's task file: `<dir>/tasks.json`, or `<dir>/inbox.json` for the inbox (ADR-019).
     pub tasks: PathBuf,
     /// The git the working copy runs: the machine's, or a test's script.
     pub git: Git,
+    /// The collection whose files these are.
+    pub collection: Collection,
+}
+
+/// A collection's task file and its archive, in the task folder: the inbox's keep the names they had (ADR-019).
+fn files_of(collection: Collection) -> (&'static str, &'static str) {
+    match collection {
+        Collection::Tasks => (TASKS_FILE, ARCHIVE_FILE),
+        Collection::Inbox => (INBOX_FILE, INBOX_ARCHIVE_FILE),
+    }
 }
 
 impl Paths {
-    /// The archive, `<dir>/tasks-archive.json`.
+    /// The same project's files of `collection`.
+    #[must_use]
+    pub fn of_collection(&self, collection: Collection) -> Self {
+        Self {
+            tasks: self.dir.join(files_of(collection).0),
+            collection,
+            ..self.clone()
+        }
+    }
+
+    /// The collection's archive: `<dir>/tasks-archive.json`, or `<dir>/inbox-archive.json`.
     #[must_use]
     pub fn archive(&self) -> PathBuf {
-        self.dir.join(ARCHIVE_FILE)
+        self.dir.join(files_of(self.collection).1)
     }
 
     /// The inbox, `<dir>/inbox.json` (ATM-759).
@@ -98,6 +118,7 @@ pub fn find_paths(cwd: &Path, git: &Git) -> Result<Paths> {
         dir,
         tasks,
         git: git.clone(),
+        collection: Collection::Tasks,
     })
 }
 

@@ -161,6 +161,24 @@ impl MemoryStore {
         store
     }
 
+    /// A store of `collection` holding no tasks (ADR-019): its vocabulary the collection's.
+    ///
+    /// # Panics
+    /// Never: a collection's own settings always work.
+    #[must_use]
+    pub fn empty_collection(collection: atm_common::Collection) -> Self {
+        let info = ProjectInfo::default().of_collection(collection);
+        Self::new(
+            Vec::new(),
+            Vec::new(),
+            &serde_json::to_value(info)
+                .ok()
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default(),
+        )
+        .expect("a collection's own settings work")
+    }
+
     /// The same store with this inbox and inbox archive (ATM-759).
     #[must_use]
     pub fn with_inbox(mut self, inbox: Inbox, archive: Inbox) -> Self {

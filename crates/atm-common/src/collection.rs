@@ -3,10 +3,14 @@
 //! noted for later. The policy is the one place that says what applies to a collection: a rule asks it, never "is this
 //! the inbox".
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Kind, Result, StatusId};
 
-/// A collection of the task store; a task belongs to one, for good.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// A collection of the task store; a task belongs to one, for good. Stored by its name (a task file's
+/// `meta.collection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Collection {
     /// The project's work: its vocabulary, every feature on.
     #[default]
@@ -93,9 +97,7 @@ impl Collection {
             .into_iter()
             .find(|c| c.name() == name)
             .ok_or_else(|| {
-                crate::Error::Invalid(format!(
-                    "{name:?} isn't a collection (tasks, inbox)"
-                ))
+                crate::Error::Invalid(format!("{name:?} isn't a collection (tasks, inbox)"))
             })
     }
 
@@ -129,6 +131,9 @@ impl Collection {
 
     /// Its statuses when they are fixed, in order, each with its label and kind; none for `tasks`, whose statuses are
     /// the project's vocabulary.
+    ///
+    /// # Panics
+    /// Never: the inbox's statuses are IDs (its tests read them).
     #[must_use]
     pub fn fixed_statuses(self) -> Option<Vec<crate::vocabulary::Status>> {
         match self {

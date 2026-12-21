@@ -229,6 +229,15 @@ impl JsonGitStore {
         let changing = phase("store: the change's rules");
         change(&mut work)?;
         drop(changing);
+        // The inbox's own file, until it is migrated: read as empty, never written over (ADR-019)
+        if (work.record != read || work.changed_archive().is_some())
+            && files::in_inbox_shape(&self.paths)
+        {
+            return Err(Error::failed(format!(
+                "{} is still the inbox's own file: atm db migrate rewrites it as a task file first",
+                self.paths.tasks.shown()
+            )));
+        }
         let archive = work.changed_archive().cloned();
         let first = work.archive_first();
         if first && let Some(archive) = &archive {

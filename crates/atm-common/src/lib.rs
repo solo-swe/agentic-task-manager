@@ -73,6 +73,7 @@ pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
 pub use byte_count::ByteCount;
 pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
+pub use collection::Collection;
 pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};

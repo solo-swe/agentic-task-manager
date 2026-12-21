@@ -3,7 +3,7 @@
 //! built of a configuration.
 
 use atm_common::project_config::{STORE_KEY, VCS_KEY};
-use atm_common::{ConfigValues, Error, ProjectConfig, TASK_DIR};
+use atm_common::{Collection, ConfigValues, Error, ProjectConfig, TASK_DIR};
 
 use super::{
     CONFIG_FILE, StoreKind, config_path, default_config_text, folder_config, open_store,
@@ -35,8 +35,26 @@ fn without_a_config_file_a_project_in_a_folder_is_json_git_at_its_root() {
         config_path(dir.path()),
         dir.path().join(TASK_DIR).join(CONFIG_FILE)
     );
-    assert!(open_store(&config, false, &outside_git()).is_ok());
-    assert!(open_store(&config, true, &outside_git()).is_ok());
+    assert!(open_store(&config, Collection::Tasks, false, &outside_git()).is_ok());
+    assert!(open_store(&config, Collection::Tasks, true, &outside_git()).is_ok());
+}
+
+/// A store opens on a collection (ADR-019): the inbox's is `inbox.json`, empty without one
+#[test]
+fn a_store_opens_on_the_collection_asked_for() {
+    let dir = TestDir::new();
+    std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
+    std::fs::write(
+        dir.path().join(TASK_DIR).join("tasks.json"),
+        r#"{"tasks": [{"id": "T-1"}]}"#,
+    )
+    .unwrap();
+    let config = folder_config(dir.path(), &outside_git()).unwrap();
+    let tasks = open_store(&config, Collection::Tasks, false, &outside_git()).unwrap();
+    assert_eq!(tasks.list_tasks().unwrap().len(), 1);
+    let inbox = open_store(&config, Collection::Inbox, false, &outside_git()).unwrap();
+    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
+    assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
 }
 
 #[test]
@@ -111,16 +129,26 @@ fn a_settings_json_is_no_longer_read() {
 /// no project is configured by the defaults, at the folder, and its store opens, finding no task file when it is read
 #[test]
 fn a_store_is_built_of_its_configuration_or_refused() {
-    let unknown = open_store(&of(&[(STORE_KEY, "cloud")]), false, &outside_git())
-        .err()
-        .unwrap();
+    let unknown = open_store(
+        &of(&[(STORE_KEY, "cloud")]),
+        Collection::Tasks,
+        false,
+        &outside_git(),
+    )
+    .err()
+    .unwrap();
     assert_eq!(
         unknown.to_string(),
         "the store \"cloud\" isn't one atm knows (json-git)"
     );
-    let nowhere = open_store(&ProjectConfig::default(), false, &outside_git())
-        .err()
-        .unwrap();
+    let nowhere = open_store(
+        &ProjectConfig::default(),
+        Collection::Tasks,
+        false,
+        &outside_git(),
+    )
+    .err()
+    .unwrap();
     assert_eq!(
         nowhere.to_string(),
         "a json-git store's configuration says no root"
@@ -128,7 +156,7 @@ fn a_store_is_built_of_its_configuration_or_refused() {
     let dir = TestDir::new();
     let config = folder_config(dir.path(), &outside_git()).unwrap();
     assert_eq!(config, ProjectConfig::default().at(dir.path()));
-    let store = open_store(&config, false, &outside_git()).unwrap();
+    let store = open_store(&config, Collection::Tasks, false, &outside_git()).unwrap();
     assert!(store.record().is_err(), "no task file there");
     assert_eq!(
         StoreKind::ALL.map(StoreKind::name),
