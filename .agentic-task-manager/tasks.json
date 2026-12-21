@@ -26357,7 +26357,7 @@
       "description": "The first build task of [the inbox as a task store](docs/inbox-as-tasks-design.md) (§2, §10.1): a project's task store holds **collections**, two fixed in code, `tasks` and `inbox`. No behavior change for tasks.\n\n## Change\n- **`Collection`** in atm-common: its vocabulary (statuses; `inbox` has `created` todo, `injected` done, `discarded` skipped, fixed, and no types or priorities), its key prefix (`ATM`, `ATM-IN`), its own counter and its **policy** (§2.2: claims and the loop, sprints and releases, reviews, who may add, edit, restore).\n- **The `Store` opened per collection** (`project.tasks()`, `project.inbox()`), each a `Store` as today; a change touching both runs under one lock (`json-git`: both files in one change). The memory store holds both.\n- **`json-git`:** `inbox.json` and `inbox-archive.json` readable as task files of the `inbox` collection (a `meta` of their own and a `tasks` list), merged by the task file's driver. Reading today's inbox shape stays until the migration task.\n- **The rules read the policy, never \"is this the inbox\":** claims and leases, the loop's selection, sprints, the reviews' linking, who may add and edit (`changes.rs`, `leases.rs`, `sprints.rs`, …).\n- **ADR-019**, as §9 lists it, replacing ADR-013 §1.1.\n\n## Tests\nUnit tests of the policy on every rule that reads it (a `tasks` task as today; an `inbox` item refused by the loop, sprints, claims, reviews; an agent refused adding or editing an item), the store per collection on memory and `json-git`, and the existing suites unchanged.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/",
@@ -26366,7 +26366,7 @@
         "docs/adr/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-21T02:25:26Z",
+      "updated_at": "2026-12-21T02:34:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26380,7 +26380,7 @@
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
       ],
       "number": 1168,
-      "commit": "27db048b5d7c3b51fd276f8b53378bfc2d2fe100",
+      "commit": "273d893981af1a7f8558225ee001d0500fd17d0b",
       "attempts": [
         {
           "from": "2026-12-21T00:47:56Z",
@@ -26405,6 +26405,12 @@
           "kind": "handoff",
           "text": "Paused for CR-520 (ATM-1080, all 5 steps). Done (27db048): meta.collection, the inbox vocabulary (fixed statuses), Vocabulary::policy(), Paths::of_collection, json-git on inbox.json (none or the old shape reads empty, never written over), open_store(collection), Project::inbox(). Left: the policy in the rules (claims, loop, sprints, reviews, add and edit), one change on both collections under one lock, the memory store per collection tests.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-21T02:34:41Z",
+          "kind": "review",
+          "text": "CR-522: Collections in the model and the JSON store, the rules reading the policy",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-21T02:25:26Z",
@@ -26412,7 +26418,15 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "code_reviews": [
+        {
+          "id": "01a29673-8117-710f-914d-fda6b3652c3c",
+          "ref": "CR-522"
+        }
+      ],
+      "review_requested_at": "2026-12-21T02:34:41Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01beb77a4cc0",
