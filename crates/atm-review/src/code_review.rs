@@ -11,7 +11,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 
 use atm_common::review::{ChainId, ReviewRef};
-use atm_common::{Actor, Error, Instant, ObjectId, Result, TaskKey};
+use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, Result, TaskKey};
 use atm_vcs::{DiffOptions, KeepName, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
@@ -145,13 +145,14 @@ impl fmt::Display for RoundNumber {
 }
 
 /// One round of a review: its version of the code (the head of the task's work when it was made, for every round atm
-/// makes now) and its author's note (round 1's is the review's description). Nothing about its diff: where it starts
-/// is the round before's version.
+/// makes now), who made it (CR-520 c18: the round picker shows them) and its note (round 1's is the review's
+/// description). Nothing about its diff: where it starts is the round before's version.
 #[derive(Debug, Clone)]
 pub struct Round {
     pub number: RoundNumber,
     pub version: Box<dyn CodeVersion>,
     pub note: Markdown,
+    pub by: Actor,
     pub at: Instant,
 }
 
@@ -161,6 +162,7 @@ impl PartialEq for Round {
         self.number == other.number
             && self.version.same_as(&*other.version)
             && self.note == other.note
+            && self.by == other.by
             && self.at == other.at
     }
 }
@@ -182,7 +184,7 @@ pub fn round_keep(reference: &ReviewRef, n: RoundNumber) -> Result<KeepName> {
 
 /// A code review: what it says about itself, the tasks it decides and those it only mentions, its rounds,
 /// append-only (a round once added never changes), and its chains of comments, drafts among them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CodeReview {
     reference: ReviewRef,
     pub data: ReviewData,
@@ -191,15 +193,35 @@ pub struct CodeReview {
     pub covers: Vec<TaskKey>,
     /// Tasks it mentions, for information only: nothing it decides.
     pub references: Vec<TaskKey>,
-    /// The commit its work starts from, where round 1 starts.
-    baseline: CommitCodeVersion,
+    /// The submodule whose repository its commits are in, by its folder (CR-520 c18: a review opened inside one);
+    /// none for the project's own. One for the whole review: rounds of two repositories don't compare.
+    pub submodule: Option<ProjectPath>,
+    /// Where its work starts, round 1's start: a commit for every review atm opens now; no files, for an old review
+    /// of files reviewed whole.
+    baseline: Box<dyn CodeVersion>,
     rounds: Vec<Round>,
     chains: Vec<Chain>,
 }
 
+// By hand, as `Round`'s: its baseline is a boxed version
+impl PartialEq for CodeReview {
+    fn eq(&self, other: &Self) -> bool {
+        self.reference == other.reference
+            && self.data == other.data
+            && self.covers == other.covers
+            && self.references == other.references
+            && self.submodule == other.submodule
+            && self.baseline.same_as(&*other.baseline)
+            && self.rounds == other.rounds
+            && self.chains == other.chains
+    }
+}
+
+impl Eq for CodeReview {}
+
 impl CodeReview {
-    /// The review `reference`, as `data` says, of the tasks it `covers`, its work starting at `baseline`, mentioning
-    /// no task, with no round and no chain yet.
+    /// The review `reference`, as `data` says, of the tasks it `covers`, its work starting at the commit `baseline`,
+    /// mentioning no task, with no round and no chain yet.
     #[must_use]
     pub fn new(
         reference: ReviewRef,
@@ -207,12 +229,30 @@ impl CodeReview {
         covers: Vec<TaskKey>,
         baseline: CommitId,
     ) -> Self {
+        Self::starting_at(
+            reference,
+            data,
+            covers,
+            Box::new(CommitCodeVersion { commit: baseline }),
+        )
+    }
+
+    /// The review as [`new`](Self::new) opens it, its work starting at `baseline`, any version: what a store reads
+    /// back, an old review of files reviewed whole starting at no files.
+    #[must_use]
+    pub fn starting_at(
+        reference: ReviewRef,
+        data: ReviewData,
+        covers: Vec<TaskKey>,
+        baseline: Box<dyn CodeVersion>,
+    ) -> Self {
         Self {
             reference,
             data,
             covers,
             references: Vec::new(),
-            baseline: CommitCodeVersion { commit: baseline },
+            submodule: None,
+            baseline,
             rounds: Vec::new(),
             chains: Vec::new(),
         }
@@ -286,8 +326,8 @@ impl CodeReview {
     }
 
     #[must_use]
-    pub fn baseline(&self) -> &CommitId {
-        &self.baseline.commit
+    pub fn baseline(&self) -> &dyn CodeVersion {
+        &*self.baseline
     }
 
     /// Its rounds, round 1 first.
@@ -296,7 +336,7 @@ impl CodeReview {
         &self.rounds
     }
 
-    /// Adds the next round, at `commit`, with its author's note, made at `at`, its commit kept under the round's
+    /// Adds the next round, at `commit`, with its note, made by `by` at `at`, its commit kept under the round's
     /// [`keep`](Self::keep_name) so a deleted branch or garbage collection never drops it (C13).
     ///
     /// # Errors
@@ -308,7 +348,7 @@ impl CodeReview {
         &mut self,
         commit: CommitId,
         note: Markdown,
-        at: Instant,
+        (by, at): (Actor, Instant),
         vcs: &dyn VersionControl,
     ) -> Result<&Round> {
         let number = self.next_round();
@@ -319,9 +359,11 @@ impl CodeReview {
                 self.reference
             )));
         }
-        // After a round that named no commit, a round comes after the commit that round's change was taken against
-        let point = start.history_point();
-        if !vcs.is_ancestor(&point.rev(), &commit.rev())? {
+        // After a round that named no commit, a round comes after the commit that round's change was taken against;
+        // after files reviewed whole, which are on no commit, any commit does
+        if let Some(point) = start.history_point()
+            && !vcs.is_ancestor(&point.rev(), &commit.rev())?
+        {
             return Err(Error::Refused(format!(
                 "{}: round {number}'s commit {commit} doesn't come after {point}, where it starts",
                 self.reference
@@ -332,6 +374,7 @@ impl CodeReview {
             number,
             version: Box::new(CommitCodeVersion { commit }),
             note,
+            by,
             at,
         });
         // The round just added, at its number's place
@@ -422,7 +465,7 @@ impl CodeReview {
             .last()
             .ok_or_else(|| Error::NotFound(format!("{} has no round yet", self.reference)))?;
         Ok(DiffRecipe::new(
-            &VersionTree::Commit(self.baseline.commit.clone()),
+            &self.baseline.tree(vcs)?,
             &last.version.tree(vcs)?,
             options,
         ))
@@ -445,7 +488,7 @@ impl CodeReview {
     /// Where round `n` starts, for a round the review has or the next one.
     fn start(&self, n: RoundNumber) -> &dyn CodeVersion {
         match n.previous() {
-            None => &self.baseline,
+            None => &*self.baseline,
             Some(before) => &*self.rounds[before.index()].version,
         }
     }

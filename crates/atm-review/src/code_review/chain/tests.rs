@@ -62,7 +62,7 @@ fn review(chains: Vec<Chain>) -> CodeReview {
         .add_round(
             CommitId::new(id("a")),
             Markdown::new("a"),
-            at(),
+            (Actor::named("claude:7"), at()),
             &*repo.handle(),
         )
         .unwrap();

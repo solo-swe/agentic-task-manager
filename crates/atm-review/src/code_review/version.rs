@@ -1,7 +1,8 @@
 //! A round's version of the code (CR-520 c13): a commit, as every round atm makes now is, or, for a round from before
-//! rounds were commits, the change it stored on the commit it was taken against. The round holds what all rounds have
-//! (its number, note and time); the version is the one thing that differs, so whatever reads a round's files, diffs it
-//! or attributes its lines asks the version.
+//! rounds were commits, the change it stored on the commit it was taken against (or on no files, for files reviewed
+//! whole). The round holds what all rounds have (its number, note, author and time); the version is the one thing that
+//! differs, so whatever reads a round's files, diffs it or attributes its lines asks the version. A review's baseline
+//! is a version too: a commit, or, for an old review of files reviewed whole, no files at all.
 
 use std::any::Any;
 use std::fmt;
@@ -20,9 +21,9 @@ pub trait CodeVersion: fmt::Debug + Send + Sync {
     /// Version control's, when it can't make them (a stored change that doesn't apply to its base).
     fn tree(&self, vcs: &dyn VersionControl) -> Result<VersionTree>;
 
-    /// The commit its history is at: its own, or the one its change was taken against. A later round must come after
-    /// it.
-    fn history_point(&self) -> &CommitId;
+    /// The commit its history is at: its own, or the one its change was taken against, which a later round must come
+    /// after; none for a change on no files, which any commit comes after.
+    fn history_point(&self) -> Option<&CommitId>;
 
     /// Its commit, whose lines can be blamed and attributed: none for a version that named no commit.
     fn commit(&self) -> Option<&CommitId>;
@@ -54,8 +55,8 @@ impl CodeVersion for CommitCodeVersion {
         Ok(VersionTree::Commit(self.commit.clone()))
     }
 
-    fn history_point(&self) -> &CommitId {
-        &self.commit
+    fn history_point(&self) -> Option<&CommitId> {
+        Some(&self.commit)
     }
 
     fn commit(&self) -> Option<&CommitId> {
@@ -75,23 +76,25 @@ impl CodeVersion for CommitCodeVersion {
     }
 }
 
-/// A round from before rounds were commits: the change it stored (working-copy changes, picked commits or a
-/// document), on the commit it was taken against. Its files are that commit's with the change applied; it has no
-/// history of its own, so nothing in it is attributed.
+/// A round from before rounds were commits: the change it stored (working-copy changes, picked commits or documents),
+/// on the commit it was taken against, or on no files for files reviewed whole. Its files are that commit's (or none)
+/// with the change applied; it has no history of its own, so nothing in it is attributed. The empty change on no files
+/// is the baseline of an old review of files reviewed whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffCodeVersion {
-    pub base: CommitId,
+    pub base: Option<CommitId>,
     pub patch: Patch,
 }
 
 impl CodeVersion for DiffCodeVersion {
     fn tree(&self, vcs: &dyn VersionControl) -> Result<VersionTree> {
-        let tree = vcs.tree_after(Some(&self.base.rev()), &self.patch.0, &[])?;
+        let base = self.base.as_ref().map(CommitId::rev);
+        let tree = vcs.tree_after(base.as_ref(), &self.patch.0, &[])?;
         Ok(VersionTree::Tree(tree))
     }
 
-    fn history_point(&self) -> &CommitId {
-        &self.base
+    fn history_point(&self) -> Option<&CommitId> {
+        self.base.as_ref()
     }
 
     fn commit(&self) -> Option<&CommitId> {

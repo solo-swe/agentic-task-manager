@@ -38,6 +38,11 @@ fn at() -> Instant {
     Instant::parse(AT).unwrap()
 }
 
+/// Who made a round, and when
+fn made() -> (Actor, Instant) {
+    (Actor::named("claude:7"), at())
+}
+
 fn review() -> CodeReview {
     CodeReview::new(
         ReviewRef("CR-7".into()),
@@ -53,7 +58,7 @@ fn with_rounds(commits: &[&str]) -> CodeReview {
     let mut review = review();
     for name in commits {
         review
-            .add_round(commit(name), Markdown::new(*name), at(), &*vcs)
+            .add_round(commit(name), Markdown::new(*name), made(), &*vcs)
             .unwrap();
     }
     review
@@ -66,7 +71,8 @@ fn a_review_opens_with_its_task_and_baseline_and_no_round() {
     assert_eq!(review.data, test_support::waiting_data());
     assert_eq!(review.covers, [TaskKey::parse("ATM-1071").unwrap()]);
     assert_eq!(review.references, []);
-    assert_eq!(review.baseline(), &commit("base"));
+    assert_eq!(review.submodule, None, "the project's own commits");
+    assert_eq!(review.baseline().commit(), Some(&commit("base")));
     assert_eq!(review.rounds(), []);
 }
 
@@ -81,7 +87,7 @@ fn the_first_round_starts_at_the_baseline_and_each_next_one_where_the_one_before
             .collect::<Vec<_>>(),
         [(n(1), Some(commit("a"))), (n(2), Some(commit("c")))]
     );
-    assert_eq!(rounds[0].at, at());
+    assert_eq!((rounds[0].by.clone(), rounds[0].at), made());
     assert_eq!(
         review.start_of(n(1)).unwrap().commit(),
         Some(&commit("base"))
@@ -143,7 +149,7 @@ fn a_round_with_nothing_in_it_or_not_after_its_start_is_refused_and_nothing_adde
     for (before, next, refusal) in cases {
         let mut review = with_rounds(before);
         let error = review
-            .add_round(commit(next), Markdown::new("n"), at(), &*vcs)
+            .add_round(commit(next), Markdown::new("n"), made(), &*vcs)
             .unwrap_err();
         assert!(matches!(error, Error::Refused(_)), "{before:?} then {next}");
         assert_eq!(error.to_string(), refusal);
@@ -164,7 +170,7 @@ fn each_rounds_commit_is_kept_under_the_reviews_name_for_the_round() {
     let mut review = review();
     for name in ["a", "c"] {
         review
-            .add_round(commit(name), Markdown::new(name), at(), &*vcs)
+            .add_round(commit(name), Markdown::new(name), made(), &*vcs)
             .unwrap();
     }
     assert_eq!(
@@ -187,7 +193,7 @@ fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
     let vcs = repo.handle();
     let mut held = review();
     let error = held
-        .add_round(commit("a"), Markdown::new("n"), at(), &*vcs)
+        .add_round(commit("a"), Markdown::new("n"), made(), &*vcs)
         .unwrap_err();
     assert!(matches!(error, Error::Conflict(_)), "{error}");
     assert_eq!(held.rounds(), []);
@@ -198,7 +204,12 @@ fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
         commit("base"),
     );
     let error = odd
-        .add_round(commit("a"), Markdown::new("n"), at(), &*history().handle())
+        .add_round(
+            commit("a"),
+            Markdown::new("n"),
+            made(),
+            &*history().handle(),
+        )
         .unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -224,7 +235,7 @@ fn a_commit_version_control_cant_tell_about_is_its_error_and_nothing_added() {
         });
     let mut review = review();
     let error = review
-        .add_round(gone, Markdown::new("n"), at(), &vcs)
+        .add_round(gone, Markdown::new("n"), made(), &vcs)
         .unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -242,7 +253,7 @@ fn a_rounds_note_is_kept_as_written() {
     let mut review = review();
     for (commit_name, note) in [("a", ""), ("b", long.as_str()), ("c", markdown)] {
         let round = review
-            .add_round(commit(commit_name), Markdown::new(note), at(), &*vcs)
+            .add_round(commit(commit_name), Markdown::new(note), made(), &*vcs)
             .unwrap();
         assert_eq!(round.note.as_str(), note);
         assert_eq!(round.note, Markdown::new(note.to_string()));

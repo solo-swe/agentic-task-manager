@@ -3,7 +3,7 @@
 //! its diffs from the versions, attributing only between commits.
 
 use atm_common::review::{Patch, ReviewRef};
-use atm_common::{Instant, TaskKey};
+use atm_common::{Actor, Instant, TaskKey};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{ChangeKind, DiffOptions, MockVersionControl};
 
@@ -42,7 +42,7 @@ fn on(name: &str) -> CommitCodeVersion {
 
 fn stored(base: &str, patch: &str) -> DiffCodeVersion {
     DiffCodeVersion {
-        base: commit(base),
+        base: Some(commit(base)),
         patch: Patch(patch.to_string()),
     }
 }
@@ -56,6 +56,7 @@ fn round(number: u32, version: Box<dyn CodeVersion>) -> Round {
         number: n(number),
         version,
         note: Markdown::new("n"),
+        by: Actor::named("claude:7"),
         at: Instant::parse("2026-12-21T10:00:00Z").unwrap(),
     }
 }
@@ -78,7 +79,7 @@ fn a_commit_is_its_own_files_and_history() {
         VersionTree::Commit(commit("a"))
     );
     assert_eq!(version.commit(), Some(&commit("a")));
-    assert_eq!(version.history_point(), &commit("a"));
+    assert_eq!(version.history_point(), Some(&commit("a")));
 }
 
 /// Its files are its base's with the change applied, made the same every time; it has no commit, and its history is
@@ -100,7 +101,53 @@ fn a_stored_change_is_the_tree_it_makes_on_its_base_with_no_history_of_its_own()
     );
     assert_eq!(vcs.file_in(&tree.rev(), "f.rs").as_deref(), Some("a\n"));
     assert_eq!(version.commit(), None);
-    assert_eq!(version.history_point(), &commit("a"));
+    assert_eq!(version.history_point(), Some(&commit("a")));
+}
+
+/// Files reviewed whole: a change on no files is those files alone, with no history, and a review of them starts at
+/// no files (the empty change), after which any commit may be a round
+#[test]
+fn a_change_on_no_files_is_its_files_alone_and_any_commit_comes_after_it() {
+    let vcs = history().handle();
+    let vcs = &*vcs;
+    let whole = DiffCodeVersion {
+        base: None,
+        patch: Patch(ADDS_NEW.to_string()),
+    };
+    let tree = whole.tree(vcs).unwrap();
+    assert_eq!(
+        vcs.file_in(&tree.rev(), "new.rs").as_deref(),
+        Some("made\n")
+    );
+    assert_eq!(vcs.file_in(&tree.rev(), "f.rs"), None, "nothing else");
+    assert_eq!((whole.commit(), whole.history_point()), (None, None));
+    let nothing = DiffCodeVersion {
+        base: None,
+        patch: Patch::default(),
+    };
+    let mut review = CodeReview::starting_at(
+        ReviewRef("CR-9".into()),
+        test_support::waiting_data(),
+        Vec::new(),
+        Box::new(nothing.clone()),
+    );
+    assert!(review.baseline().same_as(&nothing));
+    review.restore_round(round(1, Box::new(whole))).unwrap();
+    let first = review.recipe(n(1), &DiffOptions::default(), vcs).unwrap();
+    assert_eq!(first.from, nothing.tree(vcs).unwrap(), "from no files");
+    assert_eq!(first.to, tree);
+    review
+        .add_round(
+            commit("base"),
+            Markdown::new("n"),
+            (
+                Actor::named("claude:7"),
+                Instant::parse("2026-12-21T11:00:00Z").unwrap(),
+            ),
+            vcs,
+        )
+        .unwrap();
+    assert_eq!(review.rounds().len(), 2);
 }
 
 /// A change that doesn't apply to its base, or a base version control hasn't: its error
@@ -183,7 +230,10 @@ fn an_old_rounds_diffs_run_through_the_tree_it_made_and_attribute_nothing() {
         .add_round(
             commit("b"),
             Markdown::new("n"),
-            Instant::parse("2026-12-21T11:00:00Z").unwrap(),
+            (
+                Actor::named("claude:7"),
+                Instant::parse("2026-12-21T11:00:00Z").unwrap(),
+            ),
             vcs,
         )
         .unwrap();
