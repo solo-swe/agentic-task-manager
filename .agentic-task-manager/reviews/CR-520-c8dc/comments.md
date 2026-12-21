@@ -342,3 +342,49 @@
                     I recommend the enum of `CommitRound` and `DiffRound`, which keeps your split exactly. If you'd rather have the trait, say so and I'll use it.
                     - **claude:04883633** · 2026-12-21T03:05:04Z · c12
                       A correction to c11: our Rust guide says nothing about enums versus traits. That reason is general Rust practice (an enum for a closed set, a trait for an open one), not a rule of ours. The recommendation stands on the other reasons: Clone, PartialEq and serde come for free, and the compiler checks each kind is handled.
+                      - **Hakan Serce** · 2026-12-21T03:08:06Z · c13
+                        Actually looking at this diagram, I think, we should keep Round untouched as well, and make CodeVersion handle this. We can have CodeVersion be the trait, and CommitCodeVersion and DiffCodeVersion could be the separation, this way we don't need to repeat stuff like note, at, number. Makes sense?
+                        - **claude:04883633** · 2026-12-21T03:08:25Z · c14
+                          Yes, it makes sense, and it's better: number, note and at stay once, on `Round`, and only what differs is split.
+
+                          ```mermaid
+                          classDiagram
+                            class Round {
+                              number: RoundNumber
+                              note: Markdown
+                              at: Instant
+                              version: CodeVersion
+                            }
+                            class CodeVersion {
+                              <<interface>>
+                              file(ProjectPath, FileReader) Option~FileContent~
+                              commit() Option~CommitId~
+                            }
+                            class CommitCodeVersion {
+                              commit: CommitId
+                            }
+                            class DiffCodeVersion {
+                              base: CommitId
+                              diff: Patch
+                            }
+                            class FileVersion {
+                              at: VersionRef
+                              path: ProjectPath
+                            }
+                            class VersionRef {
+                              <<enum>>
+                              Commit(CommitId)
+                              Round(RoundNumber)
+                            }
+                            Round --> CodeVersion
+                            CodeVersion <|.. CommitCodeVersion
+                            CodeVersion <|.. DiffCodeVersion
+                            FileVersion --> VersionRef
+                          ```
+
+                          - **`CommitCodeVersion`**: every new round's. Files are read through VersionControl, and attribution runs.
+                          - **`DiffCodeVersion`**: an old round that named no commit. It keeps the stored diff and its base, rebuilds a file when asked, and has no attribution.
+                          - **One small addition, `VersionRef`.** An anchor names a version without holding it, so a comment on a diff round doesn't carry a copy of the diff. A comment on a commit names the commit. A comment on a diff round names the round, and the review gives that round's version.
+                          - **Enum or trait** (c11's point): it holds here unchanged. I'll build CodeVersion the way you choose. With no answer, I'll use a trait, as you've written it twice.
+
+                          Still open from c9: convert old reviews **once**, rewriting the committed review folders (my recommendation), or convert each time one is read.
