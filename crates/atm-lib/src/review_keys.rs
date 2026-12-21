@@ -8,7 +8,6 @@
 use atm_common::keys::{self, MatchKind};
 use atm_common::{Result, TASK_DIR, Task, TaskHandle, TaskId};
 use atm_review::{ReviewHeader, ReviewStore, RoundKind};
-use atm_vcs::Vcs;
 
 use crate::project::Project;
 
@@ -55,19 +54,14 @@ pub fn task_of(
 
 /// The task (its ID) that held `key` when the review was made: in `tasks.json` at its first round's commit, then at
 /// the commit that added the review; none when neither can be read (a commit gone after a squash, a review
-/// never committed, no git). Read with the git of the working copy `reviews` keeps them in (another worktree's own
-/// history, for a review found there), else the project's version control.
+/// never committed, no git). Read with the project's version control: a worktree's commits are the clone's.
 fn holder_then(
     project: &Project,
     reviews: &dyn ReviewStore,
     header: &ReviewHeader,
     key: &str,
 ) -> Option<TaskId> {
-    // Another worktree's git: run by the integration tests (`review_keys/integration_tests.rs`)
-    let in_copy = reviews
-        .working_copy()
-        .map(|copy| Vcs::git(&copy, project.runtime().git().clone()));
-    let vcs = in_copy.or_else(|| project.vcs())?;
+    let vcs = project.vcs()?;
     let mut commits: Vec<atm_vcs::Rev> = Vec::new();
     // A submodule's round is of the submodule's commits, which have no tasks.json of the project's. A round's commit
     // is what its file says, and anyone who can change the review wrote it: only a full SHA is read, never text git
@@ -82,7 +76,7 @@ fn holder_then(
         };
         commits.extend(recorded.and_then(|sha| atm_vcs::Rev::object_id(sha).ok()));
     }
-    if let Some(added) = reviews.commit_adding(&vcs, header) {
+    if let Some(added) = reviews.added_in(header) {
         commits.push(atm_vcs::Rev::of(&added));
     }
     let tasks = format!("{TASK_DIR}/tasks.json");

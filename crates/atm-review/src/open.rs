@@ -73,14 +73,5 @@ pub fn open(
     }
 }
 
-/// The reviews kept in another working copy of a project, at the top folder `copy`, to read them as that copy has
-/// them (ATM-775: a review found in a worktree is that worktree's); nothing is written through it.
-///
-/// # Errors
-/// What the store refuses of its place (a symlinked task folder or `reviews/`, I6).
-pub fn in_working_copy(copy: &std::path::Path) -> Result<Box<dyn ReviewStore>> {
-    Ok(Box::new(FileStore::open(&copy.join(TASK_DIR))?))
-}
-
 #[cfg(test)]
 mod tests;

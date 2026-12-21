@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use atm_common::{
-    FileStamp, FolderStamp, Instant, Machine, MachineGroup, MachineId, MachineOs, ProjectEntry,
-    ProjectId, ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
+    FileStamp, Instant, Machine, MachineGroup, MachineId, MachineOs, ProjectEntry, ProjectId,
+    ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
 };
 use serde::{Serialize, Serializer};
 
@@ -200,7 +200,7 @@ pub struct SummaryStamp {
     pub day: String,
     /// What is checked out: the branch is on the card
     pub head: Option<Revision>,
-    pub reviews: Option<FolderStamp>,
+    pub reviews: Option<Revision>,
     /// Its open items are counted (ATM-761)
     pub inbox: Option<Revision>,
 }
@@ -212,7 +212,7 @@ fn summary_stamp(stamp: &ProjectStamp, now: Instant) -> SummaryStamp {
         claims: stamp.store.claims.clone(),
         day: now.date(),
         head: stamp.store.head.clone(),
-        reviews: stamp.reviews,
+        reviews: stamp.reviews.clone(),
         inbox: stamp.store.inbox.clone(),
     }
 }

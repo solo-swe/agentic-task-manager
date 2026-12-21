@@ -93,15 +93,8 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     continue;
                 }
                 if !words.is_empty() {
-                    // From the working copy it was found in, else the project's own store
-                    let in_copy = f.working_copy.as_ref().map(|copy| {
-                        reviews::in_working_copy(copy)
-                            .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
-                    });
-                    let review = match in_copy {
-                        Some(Ok(review)) => review,
-                        _ => store.get_review(&f.header.reference)?,
-                    };
+                    // By its ID: another branch's review may have the number one of this branch's has
+                    let review = store.get_review(&ReviewRef(f.header.id.0.clone()))?;
                     let mut text = format!("{} {}", review.header.title, review.summary);
                     for comment in review.comments() {
                         text.push(' ');
@@ -122,7 +115,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 .map(|u| {
                     format!(
                         "{} ({}): can't be read: {}. A newer atm may have written it.",
-                        u.reference, u.location, u.problem
+                        u.reference, u.name, u.problem
                     )
                 })
                 .collect();

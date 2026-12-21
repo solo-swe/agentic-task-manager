@@ -614,7 +614,7 @@ fn an_unsaved_live_view_is_stamped_from_its_base_and_the_working_copy() {
         (
             stamp.review.as_str(),
             stamp.working_copy.as_str(),
-            stamp.reviews,
+            stamp.reviews.clone(),
             stamp.drafts.len()
         ),
         ("live:HEAD", "clean", None, 0)

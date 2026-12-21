@@ -109,7 +109,7 @@ pub use release::{PullRequestRef, Release, ReleaseState};
 pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKey, RemoteEntryKind};
 pub use server_record::{ServerIdentity, ServerRecord};
 pub use sprint::{Sprint, SprintReport, SprintState};
-pub use stamp::{FileStamp, FolderStamp, Revision};
+pub use stamp::{FileStamp, Revision};
 pub use task::{
     BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
     Task, TaskResolution,

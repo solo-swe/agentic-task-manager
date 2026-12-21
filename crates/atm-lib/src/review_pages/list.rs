@@ -1,9 +1,7 @@
 //! The reviews list: which reviews a page's query keeps, the latest activity first (ATM-574).
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use atm_common::BranchName;
+use atm_review::ReviewRef;
 use atm_review::store::UnreadableReview;
 use serde::Serialize;
 
@@ -83,39 +81,6 @@ pub(super) fn mentions(review: &Review, words: &[String]) -> bool {
     words.iter().all(|w| text.contains(w))
 }
 
-/// The working copies' reviews, whole, by ID: each copy's read once, when a review found there is first asked for
-/// (ATM-775). Reading one review from its store reads the whole folder to find it, so a list asking for each in turn
-/// read n² of them.
-#[derive(Default)]
-pub(super) struct Wholes(HashMap<PathBuf, HashMap<String, Review>>);
-
-impl Wholes {
-    /// A review found in one of the working copies, read from that copy (else the project's own store).
-    pub(super) fn of(
-        &mut self,
-        found: &reviews::ReviewLocation,
-        store: &dyn ReviewStore,
-    ) -> Result<Review> {
-        let Some(folder) = &found.working_copy else {
-            return store.get_review(&found.header.reference);
-        };
-        let copy = self.0.entry(folder.clone()).or_insert_with(|| {
-            atm_review::open::in_working_copy(folder)
-                .and_then(|s| s.reviews())
-                .map(|all| {
-                    all.into_iter()
-                        .map(|r| (r.header.id.0.clone(), r))
-                        .collect()
-                })
-                .unwrap_or_default()
-        });
-        match copy.get(&found.header.id.0) {
-            Some(review) => Ok(review.clone()),
-            None => store.get_review(&found.header.reference),
-        }
-    }
-}
-
 /// A review in the reviews list, served in this order.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ListedReview {
@@ -170,17 +135,15 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         statuses,
         task: wanted.flatten(),
     };
-    // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
-    // store's only, on no branch
     let found = reviews::list_naming(project, &filter)?;
-    let mut wholes = Wholes::default();
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
     for found in found {
         if no_task || !fits(&found.header, found.branch.as_ref(), query) {
             continue;
         }
-        let review = wholes.of(&found, &store)?;
+        // By its ID: another branch's review may have the number one of this branch's has
+        let review = store.get_review(&ReviewRef(found.header.id.0.clone()))?;
         if !mentions(&review, &words) {
             continue;
         }

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{FileStore, WorkingCopyFolder, list_everywhere};
+use super::FileStore;
 use crate::model::{Actor, Patch, RoundKind, Status};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
 use atm_common::test_dir::TestDir;
@@ -47,14 +47,6 @@ fn new_review(title: &str) -> NewReview {
     }
 }
 
-/// The working copy at `folder`, on `branch` (as the task store lists git's worktrees)
-fn copy(folder: &Path, branch: &str) -> WorkingCopyFolder {
-    WorkingCopyFolder {
-        folder: folder.to_path_buf(),
-        branch: Some(atm_common::BranchName::parse(branch).unwrap()),
-    }
-}
-
 fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
@@ -81,8 +73,7 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
     assert_eq!(there.create_review(new_review("two")).unwrap().number, 2);
     assert_eq!(here.create_review(new_review("three")).unwrap().number, 3);
 
-    let copies = [copy(&main, "main"), copy(&wt, "agent-2")];
-    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
+    let found = here.listed(&ReviewFilter::default()).unwrap();
     let listed: Vec<(u32, Option<&str>)> = found
         .iter()
         .map(|f| {
@@ -112,23 +103,45 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     git(&["commit", "-q", "-m", "review"], &main);
     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
     // The worktree has the same review, committed
-    let copies = [copy(&main, "main"), copy(&dir.path().join("wt"), "agent-2")];
-    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
+    let found = store.listed(&ReviewFilter::default()).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         found[0].branch.as_ref().map(atm_common::BranchName::as_str),
         Some("main")
     );
     // A filter is the stores'
-    let none = list_everywhere(
-        &copies,
-        &ReviewFilter {
+    let none = store
+        .listed(&ReviewFilter {
             statuses: vec![Status::Closed],
             task: None,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     assert_eq!(none.len(), 0);
+}
+
+#[test]
+fn the_commit_adding_a_review_is_found_in_the_worktree_holding_it() {
+    let dir = TestDir::new();
+    let main = dir.path().join("main");
+    std::fs::create_dir(&main).unwrap();
+    git(&["init", "-q", "-b", "main"], &main);
+    git(&["commit", "-q", "--allow-empty", "-m", "start"], &main);
+    git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
+    let wt = dir.path().join("wt");
+    let store = on_system_git(&main.join(".agentic-task-manager"));
+    let mut there = on_system_git(&wt.join(".agentic-task-manager"));
+    let header = there.create_review(new_review("there")).unwrap();
+    // Not committed yet: none
+    assert_eq!(store.added_in(&header), None);
+    git(&["add", "-A"], &wt);
+    git(&["commit", "-q", "-m", "review"], &wt);
+    let head = atm_fs::git::Git::system()
+        .ask(&["rev-parse", "HEAD"], &wt)
+        .unwrap();
+    assert_eq!(
+        store.added_in(&header).map(|c| c.to_string()),
+        Some(head.trim().to_string())
+    );
 }
 
 #[test]

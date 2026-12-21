@@ -79,11 +79,14 @@ fn every_read_of_a_review_has_its_commit_rounds_files() {
     // What isn't a review whole is the store's, as it is
     let listed = reviews.list_reviews(&ReviewFilter::default()).unwrap();
     assert_eq!(listed, vec![review.header.clone()]);
-    assert_eq!(reviews.stamp(), reviews.store.stamp());
-    assert_eq!(reviews.working_copy(), reviews.store.working_copy());
+    assert_eq!(reviews.revision(), reviews.store.revision());
     assert_eq!(
-        reviews.commit_adding(&vcs(), &review.header),
-        reviews.store.commit_adding(&vcs(), &review.header)
+        reviews.listed(&ReviewFilter::default()).unwrap(),
+        reviews.store.listed(&ReviewFilter::default()).unwrap()
+    );
+    assert_eq!(
+        reviews.added_in(&review.header),
+        reviews.store.added_in(&review.header)
     );
     assert_eq!(reviews.problems().unwrap(), Vec::<String>::new());
     assert_eq!(reviews.unreadable().unwrap().len(), 0);

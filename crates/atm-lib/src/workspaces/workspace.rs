@@ -9,7 +9,7 @@ use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
 use atm_common::{
-    Error, FolderStamp, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+    Error, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
 };
 use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
@@ -47,8 +47,8 @@ pub fn too_large(stamp: &StoreStamp) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectStamp {
     pub store: StoreStamp,
-    /// None without a review folder
-    pub reviews: Option<FolderStamp>,
+    /// None without a review store
+    pub reviews: Option<Revision>,
 }
 
 impl Workspace {

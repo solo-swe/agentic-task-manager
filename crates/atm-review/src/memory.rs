@@ -376,8 +376,8 @@ impl ReviewStore for MemoryStore {
         Ok(Subscription::new(ListenerGuard(self.listeners.clone(), id)))
     }
 
-    fn stamp(&self) -> (u64, u128) {
-        (self.reviews.len() as u64, u128::from(self.changes))
+    fn revision(&self) -> atm_common::Revision {
+        atm_common::Revision::counted(self.changes)
     }
 }
 

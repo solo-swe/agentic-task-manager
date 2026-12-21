@@ -31,8 +31,8 @@ use crate::model::{
     Round, RoundKind, Status, Takeover,
 };
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewEntry,
+    ReviewFilter, ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
 };
 
 /// The folder of reviews in the task folder.
@@ -144,7 +144,7 @@ fn header_file_in(task_dir: &str, header: &ReviewHeader) -> String {
 /// reads a shared branch's fetched tip, nothing merged); its rounds are `review`'s. None when its files are the same,
 /// when `tip` has no header for it, or when that header can't be read.
 #[must_use]
-pub fn as_committed(
+fn as_committed(
     vcs: &atm_vcs::Vcs,
     review: &Review,
     base: &ObjectId,
@@ -349,6 +349,23 @@ impl FileStore {
         Some(header_file_in(&task_dir, header))
     }
 
+    /// The commit that added the review `header` is of, in the history of the worktree holding it: this one's, else
+    /// the first other worktree with its folder. None without the runtime's git, or for a review never committed.
+    fn added_in(&self, header: &ReviewHeader) -> Option<ObjectId> {
+        let git = self.git.clone()?;
+        let others = self.other_copies();
+        let holder = std::iter::once(self)
+            .chain(others.iter().map(|(copy, _)| copy))
+            .find(|copy| copy.folder_of(header).is_dir())?;
+        holder.added_in_history(&atm_vcs::Vcs::git(holder.copy_root()?, git), header)
+    }
+
+    /// The first commit of `vcs`'s history to have the review `header` is of in this store's folder, named as git
+    /// names it.
+    fn added_in_history(&self, vcs: &atm_vcs::Vcs, header: &ReviewHeader) -> Option<ObjectId> {
+        vcs.first_commit_adding(&self.header_file(header)?)
+    }
+
     /// The first round of the review `header` is of, as its folder has it; none when it has no readable one (ATM-630:
     /// the commit it was made at says which task its keys meant then).
     #[must_use]
@@ -476,7 +493,7 @@ impl FileStore {
                 Err(e) => {
                     problems.push(format!("{name}: {e}"));
                     unreadable.push(UnreadableReview {
-                        location: name,
+                        name,
                         reference: format!("CR-{number}"),
                         problem: e.to_string(),
                     });
@@ -484,7 +501,7 @@ impl FileStore {
             }
         }
         number_references(&mut held);
-        unreadable.sort_by(|a, b| a.location.cmp(&b.location));
+        unreadable.sort_by(|a, b| a.name.cmp(&b.name));
         Ok((held, problems, unreadable))
     }
 
@@ -513,11 +530,11 @@ impl FileStore {
         Ok(self.read_all()?.0.into_iter().map(|h| h.review).collect())
     }
 
-    /// What changes when any review does, without reading one (ATM-606, for a summary's cache and its `ETag`): how
-    /// many files the reviews' folders hold, and the latest modification among them in nanoseconds. Every change to a
+    /// What the reviews are at, without reading one (ATM-606, for a summary's cache and its `ETag`): made of how many
+    /// files the reviews' folders hold and the latest modification among them in nanoseconds. Every change to a
     /// review writes one of its files (`review.md`, `comments.md`, a round's), so a change moves one or the other.
     #[must_use]
-    pub fn stamp(&self) -> (u64, u128) {
+    pub fn revision(&self) -> atm_common::Revision {
         let (mut files, mut latest) = (0u64, 0u128);
         let mut look = |dir: &Path| {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -542,7 +559,7 @@ impl FileStore {
                 look(&path.join("rounds"));
             }
         }
-        (files, latest)
+        atm_common::Revision::of_folder(files, latest)
     }
 
     /// The review a reference names, as the folder holds it: read from the folders its key names (ATM-1113), so its
@@ -608,6 +625,43 @@ impl FileStore {
 
     fn by_id(&self, id: &ReviewId) -> Result<StoredReview> {
         self.find(&ReviewRef(id.0.clone()))
+    }
+
+    /// The working copy whose task folder holds these reviews: `<copy>/<task folder>/reviews`.
+    fn copy_root(&self) -> Option<&Path> {
+        self.reviews_dir.parent()?.parent()
+    }
+
+    /// The reviews the clone's other worktrees hold (ATM-775: a review opened in another worktree is that worktree's
+    /// until it is merged), each with the branch checked out there: read only, never written through. Read from the
+    /// git folder ([`atm_fs::git::worktrees`]); a worktree whose reviews can't be opened is passed over.
+    fn other_copies(&self) -> Vec<(Self, Option<atm_common::BranchName>)> {
+        let Some(root) = self.copy_root() else {
+            return Vec::new();
+        };
+        let own = atm_common::pathtext::real(root);
+        atm_fs::git::worktrees(root)
+            .into_iter()
+            .filter(|tree| atm_common::pathtext::real(&tree.folder) != own)
+            .filter_map(|tree| {
+                let mut store = Self::open(&tree.folder.join(atm_common::TASK_DIR)).ok()?;
+                store.git.clone_from(&self.git);
+                Some((store, tree.branch))
+            })
+            .collect()
+    }
+
+    /// The review `reference` names, from these reviews, else from the first other worktree that holds it.
+    fn find_anywhere(&self, reference: &ReviewRef) -> Result<Review> {
+        match self.find(reference) {
+            Err(Error::NotFound(why)) => self
+                .other_copies()
+                .iter()
+                .find_map(|(copy, _)| copy.find(reference).ok())
+                .map(|held| held.review)
+                .ok_or(Error::NotFound(why)),
+            answer => answer.map(|held| held.review),
+        }
     }
 
     /// Write a review's header, summary and comments, each whole.
@@ -763,17 +817,49 @@ impl ReviewStore for FileStore {
         FileStore::first_round(self, header)
     }
 
-    fn stamp(&self) -> (u64, u128) {
-        FileStore::stamp(self)
+    fn revision(&self) -> atm_common::Revision {
+        FileStore::revision(self)
     }
 
-    fn working_copy(&self) -> Option<PathBuf> {
-        // The reviews' folder is `<working copy>/<task folder>/reviews`
-        Some(self.reviews_dir.parent()?.parent()?.to_path_buf())
+    fn added_in(&self, header: &ReviewHeader) -> Option<ObjectId> {
+        FileStore::added_in(self, header)
     }
 
-    fn commit_adding(&self, vcs: &atm_vcs::Vcs, header: &ReviewHeader) -> Option<ObjectId> {
-        vcs.first_commit_adding(&self.header_file(header)?)
+    fn as_committed(
+        &self,
+        vcs: &atm_vcs::Vcs,
+        review: &Review,
+        base: &ObjectId,
+        tip: &ObjectId,
+    ) -> Option<Review> {
+        as_committed(vcs, review, base, tip)
+    }
+
+    // Its own reviews first, on the branch checked out here, then each other worktree's not listed yet, on its branch
+    fn listed(&self, filter: &ReviewFilter) -> Result<Vec<ReviewEntry>> {
+        let here = self.copy_root().and_then(atm_fs::git::checked_out_branch);
+        let mut found: Vec<ReviewEntry> = self
+            .list_reviews(filter)?
+            .into_iter()
+            .map(|header| ReviewEntry {
+                header,
+                branch: here.clone(),
+            })
+            .collect();
+        for (copy, branch) in self.other_copies() {
+            let Ok(headers) = copy.list_reviews(filter) else {
+                continue;
+            };
+            for header in headers {
+                if !found.iter().any(|f| f.header.id == header.id) {
+                    found.push(ReviewEntry {
+                        header,
+                        branch: branch.clone(),
+                    });
+                }
+            }
+        }
+        Ok(found)
     }
 
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
@@ -789,7 +875,7 @@ impl ReviewStore for FileStore {
     }
 
     fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
-        Ok(self.find(reference)?.review)
+        self.find_anywhere(reference)
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
@@ -990,56 +1076,6 @@ impl ReviewStore for FileStore {
         std::fs::create_dir_all(&self.reviews_dir).map_err(io(&self.reviews_dir))?;
         atm_fs::watch::watch_tree(std::slice::from_ref(&self.reviews_dir), on_change)
     }
-}
-
-/// A review found in one of the project's working copies.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewLocation {
-    /// Its header.
-    pub header: ReviewHeader,
-    /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
-    pub branch: Option<atm_common::BranchName>,
-    /// The working copy's folder, whose task folder its files are in; none for a review of the project's own review
-    /// store when the project has no folder (one in memory).
-    pub working_copy: Option<PathBuf>,
-}
-
-/// One of the project's working copies, to list the reviews in: its folder and the branch checked out there (the
-/// project's task store lists them: its main checkout and its git worktrees, §3.10).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkingCopyFolder {
-    pub folder: PathBuf,
-    pub branch: Option<atm_common::BranchName>,
-}
-
-/// The reviews of the project's working copies `copies`, the first the project's own, each with its branch; a review in
-/// several (a branch merged into another) is listed once, from the first copy that has it.
-///
-/// # Errors
-/// The first copy's reviews can't be read; another's that can't are passed over.
-pub fn list_everywhere(
-    copies: &[WorkingCopyFolder],
-    filter: &ReviewFilter,
-) -> Result<Vec<ReviewLocation>> {
-    let mut found: Vec<ReviewLocation> = Vec::new();
-    for (i, copy) in copies.iter().enumerate() {
-        let task_dir = copy.folder.join(atm_common::TASK_DIR);
-        let headers = match FileStore::open(&task_dir).and_then(|s| s.list_reviews(filter)) {
-            Ok(headers) => headers,
-            Err(e) if i == 0 => return Err(e),
-            Err(_) => continue,
-        };
-        for header in headers {
-            if !found.iter().any(|f| f.header.id == header.id) {
-                found.push(ReviewLocation {
-                    header,
-                    branch: copy.branch.clone(),
-                    working_copy: Some(copy.folder.clone()),
-                });
-            }
-        }
-    }
-    Ok(found)
 }
 
 #[cfg(test)]

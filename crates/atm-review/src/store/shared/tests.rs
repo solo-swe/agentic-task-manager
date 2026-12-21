@@ -155,18 +155,19 @@ fn a_reviews_first_round_by_default_and_none_for_a_review_it_hasnt() {
 }
 
 #[test]
-fn a_memory_stores_stamp_moves_with_each_write_and_only_then() {
+fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
+    use atm_common::Revision;
     let mut store = MemoryStore::new();
-    assert_eq!(store.stamp(), (0, 0));
+    assert_eq!(store.revision(), Revision::counted(0));
     let header = create(&mut store, "A");
-    let created = store.stamp();
-    assert_eq!(created, (1, 1));
+    let created = store.revision();
+    assert_eq!(created, Revision::counted(1));
     store.get_review(&header.reference).unwrap();
-    assert_eq!(store.stamp(), created, "a read changes nothing");
+    assert_eq!(store.revision(), created, "a read changes nothing");
     store
         .set_status(&header.id, Status::Closed, &Actor::from("Hakan"))
         .unwrap();
-    assert_eq!(store.stamp(), (1, 2));
+    assert_eq!(store.revision(), Revision::counted(2));
     // A refused write changes nothing either
     assert!(
         store
@@ -177,5 +178,19 @@ fn a_memory_stores_stamp_moves_with_each_write_and_only_then() {
             )
             .is_err()
     );
-    assert_eq!(store.stamp(), (1, 2));
+    assert_eq!(store.revision(), Revision::counted(2));
+    // A store keeping every review in one place lists them on no branch, and knows no commit adding one
+    let listed = store
+        .listed(&crate::store::ReviewFilter::default())
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].branch, None);
+    assert_eq!(store.added_in(&header), None);
+    let review = store.get_review(&header.reference).unwrap();
+    let commit = atm_common::ObjectId::parse(&"a1".repeat(20)).unwrap();
+    let history = atm_vcs::fake::FakeRepository::default().handle();
+    assert_eq!(
+        store.as_committed(&history, &review, &commit, &commit),
+        None
+    );
 }

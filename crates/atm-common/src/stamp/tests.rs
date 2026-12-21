@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::{FileStamp, FolderStamp, Revision};
+use super::{FileStamp, Revision};
 
 #[test]
 fn a_files_stamp_is_its_size_and_time_and_none_without_one() {
@@ -27,11 +27,12 @@ fn a_stamp_is_served_as_a_pair_with_its_time_as_text() {
         json!([12, "1765000000123456789"])
     );
     assert_eq!(
-        json!(FolderStamp {
-            files: 3,
-            latest: modified
-        }),
-        json!([3, "1765000000123456789"])
+        json!(Revision::of_folder(3, modified)),
+        json!("3-1765000000123456789")
+    );
+    assert_ne!(
+        Revision::of_folder(3, modified),
+        Revision::of_folder(4, modified)
     );
     assert_eq!(json!(None::<FileStamp>), json!(null));
 }

@@ -1,10 +1,10 @@
 //! Where the folder store keeps and finds things: the counter in git's common folder of the clone, the reviews listed
-//! over the working copies given (the task store lists them), its folder, a review it can't read named by why, and its
-//! watch. git's answers are given; asking git is atm-fs's (its integration tests).
+//! and read over the clone's worktrees (read from a git folder planted here), its folder, a review it can't read named
+//! by why, and its watch. git's answers are given; asking git is atm-fs's (its integration tests).
 
 use std::path::Path;
 
-use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
+use super::super::FileStore;
 use super::folders::new_review;
 use crate::model::ReviewRef;
 use crate::store::{ReviewFilter, ReviewStore};
@@ -38,51 +38,109 @@ fn in_git_the_counter_is_in_the_clones_common_folder_and_outside_it_in_the_revie
     );
 }
 
-/// The working copy in `dir`, on `branch`
-fn copy(dir: &TestDir, branch: Option<&str>) -> WorkingCopyFolder {
-    WorkingCopyFolder {
-        folder: dir.path().to_path_buf(),
-        branch: branch.map(|b| atm_common::BranchName::parse(b).unwrap()),
+/// A clone whose main worktree is `main`, on `main`'s branch, with each of `linked` a linked worktree (its name, its
+/// folder, its `HEAD`), as git keeps them in its folder.
+fn clone_with(main: &TestDir, linked: &[(&str, &Path, &str)]) {
+    let git = main.path().join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    for (name, folder, head) in linked {
+        let admin = git.join("worktrees").join(name);
+        std::fs::create_dir_all(&admin).unwrap();
+        let dot_git = folder.join(".git");
+        std::fs::write(admin.join("gitdir"), format!("{}\n", dot_git.display())).unwrap();
+        std::fs::write(admin.join("HEAD"), head).unwrap();
     }
 }
 
+/// The titles and branches of what the store lists, in order
+fn listed_of(store: &FileStore) -> Vec<(String, Option<String>)> {
+    store
+        .listed(&ReviewFilter::default())
+        .unwrap()
+        .into_iter()
+        .map(|f| (f.header.title, f.branch.map(|b| b.as_str().to_string())))
+        .collect()
+}
+
 #[test]
-fn another_working_copys_reviews_are_listed_with_its_branch_and_one_that_cant_be_read_passed_over()
-{
-    let (main, other) = (TestDir::new(), TestDir::new());
+fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_read_passed_over() {
+    let (main, other, broken) = (TestDir::new(), TestDir::new(), TestDir::new());
     let mut mine = store_in(&main);
-    mine.create_review(new_review("mine")).unwrap();
+    let shared = mine.create_review(new_review("mine")).unwrap();
     let mut theirs = store_in(&other);
     theirs.create_review(new_review("theirs")).unwrap();
     theirs.create_review(new_review("theirs too")).unwrap();
-    let unreadable = TestDir::new();
-    std::fs::write(unreadable.path().join(".agentic-task-manager"), "a file").unwrap();
-    // The main copy's reviews again (as a branch merged into another has them): listed once, from the first
-    let copies = [
-        copy(&main, Some("main")),
-        copy(&other, None),
-        copy(&unreadable, Some("x")),
-        copy(&main, Some("again")),
-    ];
-    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
-    let listed: Vec<(&str, Option<&Path>, Option<&str>)> = found
-        .iter()
-        .map(|f| {
+    // Their branch has merged mine: listed once, from this worktree
+    let folder = super::super::folder_name(shared.number, &shared.id);
+    let copied = other
+        .path()
+        .join(".agentic-task-manager/reviews")
+        .join(&folder);
+    std::fs::create_dir_all(&copied).unwrap();
+    for file in ["review.md", "comments.md"] {
+        let from = mine.folder_of(&shared).join(file);
+        if from.exists() {
+            std::fs::copy(from, copied.join(file)).unwrap();
+        }
+    }
+    std::fs::write(broken.path().join(".agentic-task-manager"), "a file").unwrap();
+    clone_with(
+        &main,
+        &[
+            ("a", broken.path(), "ref: refs/heads/broken\n"),
             (
-                f.header.title.as_str(),
-                f.working_copy.as_deref(),
-                f.branch.as_ref().map(atm_common::BranchName::as_str),
-            )
-        })
-        .collect();
+                "b",
+                other.path(),
+                "0123456789abcdef0123456789abcdef01234567\n",
+            ),
+        ],
+    );
+    let own = Some("main".to_string());
+    // A detached HEAD's worktree is on its short SHA
+    let detached = Some("0123456".to_string());
     assert_eq!(
-        listed,
+        listed_of(&mine),
         [
-            ("mine", Some(main.path()), Some("main")),
-            // Each copy's newest first; a detached HEAD's copy on no branch
-            ("theirs too", Some(other.path()), None),
-            ("theirs", Some(other.path()), None)
+            ("mine".to_string(), own),
+            ("theirs too".to_string(), detached.clone()),
+            ("theirs".to_string(), detached)
         ]
+    );
+    // Its own reviews alone are what it lists as its own
+    assert_eq!(
+        mine.list_reviews(&ReviewFilter::default()).unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn another_worktrees_review_is_read_from_there_but_this_ones_comes_first() {
+    let (main, other) = (TestDir::new(), TestDir::new());
+    let mut mine = store_in(&main);
+    let here = mine.create_review(new_review("here")).unwrap();
+    let mut theirs = store_in(&other);
+    let there = theirs.create_review(new_review("there")).unwrap();
+    // Before git knows of the other worktree, its review isn't found
+    assert!(mine.get_review(&ReviewRef(there.id.0.clone())).is_err());
+    clone_with(&main, &[("w", other.path(), "ref: refs/heads/w\n")]);
+    assert_eq!(
+        mine.get_review(&ReviewRef(there.id.0.clone()))
+            .unwrap()
+            .header
+            .title,
+        "there"
+    );
+    // Both are CR-1: this worktree's is the one its reference names
+    assert_eq!(
+        mine.get_review(&ReviewRef::numbered(1)).unwrap().header.id,
+        here.id
+    );
+    assert!(
+        mine.get_review(&ReviewRef::numbered(9))
+            .unwrap_err()
+            .to_string()
+            .contains("no review CR-9")
     );
 }
 
@@ -91,9 +149,9 @@ fn the_projects_own_reviews_that_cant_be_read_are_an_error() {
     let dir = TestDir::new();
     std::fs::create_dir_all(dir.path().join(".agentic-task-manager")).unwrap();
     std::fs::write(dir.path().join(".agentic-task-manager/reviews"), "a file").unwrap();
-    assert!(list_everywhere(&[copy(&dir, None)], &ReviewFilter::default()).is_err());
     let store = store_in(&dir);
     assert!(store.list_reviews(&ReviewFilter::default()).is_err());
+    assert!(store.listed(&ReviewFilter::default()).is_err());
 }
 
 #[test]

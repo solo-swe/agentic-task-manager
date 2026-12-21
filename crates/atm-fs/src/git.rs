@@ -147,6 +147,64 @@ pub fn checked_out_branch(worktree: &Path) -> Option<BranchName> {
     head_branch(&dot_git)
 }
 
+/// One of a clone's git worktrees: its folder and the branch checked out there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worktree {
+    pub folder: PathBuf,
+    /// The branch per its `HEAD` (a detached one's short SHA); none when its `HEAD` can't be read.
+    pub branch: Option<BranchName>,
+    /// Whether it is the clone's main worktree.
+    pub main: bool,
+}
+
+/// The git worktrees of the clone whose main worktree is `root`, main first, the linked ones by name. Read from the
+/// git folder, without running git, so a server can ask on every poll. Linked worktrees whose folder is gone are left
+/// out; outside git (or a bare repository) the list is empty.
+#[must_use]
+pub fn worktrees(root: &Path) -> Vec<Worktree> {
+    let git_dir = root.join(".git");
+    if !git_dir.is_dir() {
+        return Vec::new();
+    }
+    let mut found = vec![Worktree {
+        folder: root.to_path_buf(),
+        branch: head_branch(&git_dir),
+        main: true,
+    }];
+    let linked = git_dir.join("worktrees");
+    let mut names: Vec<String> = std::fs::read_dir(&linked)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    for name in names {
+        let admin = linked.join(&name);
+        let Ok(text) = std::fs::read_to_string(admin.join("gitdir")) else {
+            continue;
+        };
+        // The worktree's `.git` file
+        let line = text.split('\n').next().unwrap_or_default().trim();
+        let Some(folder) = Path::new(line)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+        else {
+            continue;
+        };
+        if folder.is_dir() {
+            found.push(Worktree {
+                folder: folder.to_path_buf(),
+                branch: head_branch(&admin),
+                main: false,
+            });
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests;
 

@@ -38,6 +38,9 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
         self.store.list_reviews(filter)
     }
+    fn listed(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewEntry>> {
+        self.store.listed(filter)
+    }
     fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
         Ok(self.derived(self.store.get_review(reference)?))
     }
@@ -167,14 +170,20 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
         let review = self.get_review(&ReviewRef(header.id.0.clone())).ok()?;
         review.rounds.into_iter().find(|r| r.number == 1)
     }
-    fn stamp(&self) -> (u64, u128) {
-        self.store.stamp()
+    fn revision(&self) -> atm_common::Revision {
+        self.store.revision()
     }
-    fn working_copy(&self) -> Option<std::path::PathBuf> {
-        self.store.working_copy()
+    fn added_in(&self, header: &ReviewHeader) -> Option<atm_common::ObjectId> {
+        self.store.added_in(header)
     }
-    fn commit_adding(&self, vcs: &Vcs, header: &ReviewHeader) -> Option<atm_common::ObjectId> {
-        self.store.commit_adding(vcs, header)
+    fn as_committed(
+        &self,
+        vcs: &Vcs,
+        review: &Review,
+        base: &atm_common::ObjectId,
+        tip: &atm_common::ObjectId,
+    ) -> Option<Review> {
+        self.store.as_committed(vcs, review, base, tip)
     }
 }
 

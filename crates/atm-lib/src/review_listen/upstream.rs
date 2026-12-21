@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use atm_common::{BranchName, Instant, ObjectId};
-use atm_review::folder::as_committed;
+use atm_review::ReviewStore;
 use atm_vcs::{Rev, Vcs};
 
 use super::{Arc, Duration, HashSet, Project, Review, ReviewEvent};
@@ -85,10 +85,10 @@ impl SharedBranch {
         });
     }
 
-    /// The reviews of `open` (this clone's, not ended) whose files the fetched branch changed since this clone last
-    /// merged it, each as the branch has it (its rounds this clone's): none when the fetched tip is the one read last,
-    /// when there is none, or when this clone has it all.
-    pub(super) fn changed(&mut self, open: &[Review]) -> Vec<Review> {
+    /// The reviews of `open` (this clone's, not ended, kept by `store`) that the fetched branch changed since this clone
+    /// last merged it, each as the branch has it (the store's `as_committed`: its rounds this clone's): none when the
+    /// fetched tip is the one read last, when there is none, or when this clone has it all.
+    pub(super) fn changed(&mut self, store: &dyn ReviewStore, open: &[Review]) -> Vec<Review> {
         let Some(tip) = self.vcs.resolve(&Rev::remote_branch(&self.branch)) else {
             return Vec::new();
         };
@@ -104,7 +104,7 @@ impl SharedBranch {
         }
         open.iter()
             .filter(|r| !r.header.status.ended())
-            .filter_map(|r| as_committed(&self.vcs, r, &base, &tip))
+            .filter_map(|r| store.as_committed(&self.vcs, r, &base, &tip))
             .collect()
     }
 }

@@ -31,6 +31,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.list_reviews(filter)
             }
+            fn listed(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewEntry>> {
+                let $this = self;
+                $get.listed(filter)
+            }
             fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
                 let $this = self;
                 $get.get_review(reference)
@@ -189,21 +193,23 @@ macro_rules! held_store {
                 let $this = self;
                 $get.first_round(header)
             }
-            fn stamp(&self) -> (u64, u128) {
+            fn revision(&self) -> atm_common::Revision {
                 let $this = self;
-                $get.stamp()
+                $get.revision()
             }
-            fn working_copy(&self) -> Option<std::path::PathBuf> {
+            fn added_in(&self, header: &ReviewHeader) -> Option<atm_common::ObjectId> {
                 let $this = self;
-                $get.working_copy()
+                $get.added_in(header)
             }
-            fn commit_adding(
+            fn as_committed(
                 &self,
                 vcs: &atm_vcs::Vcs,
-                header: &ReviewHeader,
-            ) -> Option<atm_common::ObjectId> {
+                review: &Review,
+                base: &atm_common::ObjectId,
+                tip: &atm_common::ObjectId,
+            ) -> Option<Review> {
                 let $this = self;
-                $get.commit_adding(vcs, header)
+                $get.as_committed(vcs, review, base, tip)
             }
         }
     };

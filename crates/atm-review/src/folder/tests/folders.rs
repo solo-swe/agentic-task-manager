@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::super::{FileStore, WorkingCopyFolder, folder_name, list_everywhere};
+use super::super::{FileStore, folder_name};
 use crate::files::review_md;
 use crate::model::{
     Actor, Anchor, FileChange, FileStatus, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind,
@@ -451,18 +451,18 @@ fn fresh() -> (TestDir, FileStore) {
     (dir, store)
 }
 
-/// The folder's stamp moves with each file a change writes, without reading a review; an empty folder's is nothing
+/// The folder's revision moves with each file a change writes, without reading a review; an empty folder's is nothing
 #[test]
-fn the_stamp_moves_when_a_review_changes() {
+fn the_revision_moves_when_a_review_changes() {
     let (_dir, mut store) = fresh();
-    assert_eq!(store.stamp(), (0, 0));
+    assert_eq!(store.revision(), atm_common::Revision::of_folder(0, 0));
     let header = store.create_review(new_review("Stamped")).unwrap();
-    let created = store.stamp();
-    assert!(created.0 > 0 && created.1 > 0, "{created:?}");
+    let created = store.revision();
+    assert_ne!(created, atm_common::Revision::of_folder(0, 0));
     store
         .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
         .unwrap();
-    assert_ne!(store.stamp(), created);
+    assert_ne!(store.revision(), created);
 }
 
 /// A poke is kept on the review as a comment of its own
@@ -501,24 +501,30 @@ fn a_first_round_that_cant_be_read_is_none() {
     assert_eq!(store.first_round(&header), None);
 }
 
-/// The working copy is the folder the task folder is in, and the commit that added a review the first in its history
-/// to have the review's header file, named as git names it; none before it is committed
+/// The commit that added a review is the first in its history to have the review's header file, named as git names
+/// it; none before it is committed
 #[test]
-fn the_working_copy_and_the_commit_adding_a_review_are_found_from_the_folders() {
-    let (dir, mut store) = fresh();
+fn the_commit_adding_a_review_is_found_by_its_header_file() {
+    let (_dir, mut store) = fresh();
     let header = store.create_review(new_review("Named")).unwrap();
-    let store: &dyn ReviewStore = &store;
-    assert_eq!(store.working_copy(), Some(dir.path().to_path_buf()));
     let file = format!(
         ".agentic-task-manager/reviews/{}/review.md",
         folder_name(header.number, &header.id)
     );
     let mut repo = atm_vcs::fake::FakeRepository::default();
     repo.commit_on_head("before", "before", &[("a.rs", Some(b"a\n"))]);
-    assert_eq!(store.commit_adding(&repo.handle(), &header), None);
+    assert_eq!(store.added_in_history(&repo.handle(), &header), None);
     let added = repo.commit_on_head("added", "added", &[(file.as_str(), Some(b"x\n"))]);
     repo.commit_on_head("after", "after", &[("a.rs", Some(b"b\n"))]);
-    assert_eq!(store.commit_adding(&repo.handle(), &header), Some(added));
+    assert_eq!(store.added_in_history(&repo.handle(), &header), Some(added));
+}
+
+/// Without the runtime's git, no commit is looked for
+#[test]
+fn a_store_without_git_finds_no_commit_adding_a_review() {
+    let (_dir, mut store) = fresh();
+    let header = store.create_review(new_review("Named")).unwrap();
+    assert_eq!(ReviewStore::added_in(&store, &header), None);
 }
 
 #[test]
@@ -685,7 +691,7 @@ fn a_review_atm_cant_read_is_kept_with_its_folder_its_reference_and_why() {
     let unreadable = store.unreadable().unwrap();
     let named: Vec<(&str, &str)> = unreadable
         .iter()
-        .map(|u| (u.location.as_str(), u.reference.as_str()))
+        .map(|u| (u.name.as_str(), u.reference.as_str()))
         .collect();
     assert_eq!(
         named,
@@ -838,19 +844,13 @@ fn outside_git_only_the_folders_own_reviews_are_listed_with_no_branch() {
     let dir = TestDir::new();
     let mut store = file_store(&dir.path().join(".agentic-task-manager"));
     store.create_review(new_review("alone")).unwrap();
-    let only = |dir: &TestDir| {
-        let copy = WorkingCopyFolder {
-            folder: dir.path().to_path_buf(),
-            branch: None,
-        };
-        list_everywhere(&[copy], &ReviewFilter::default()).unwrap()
-    };
-    let found = only(&dir);
+    let found = store.listed(&ReviewFilter::default()).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].branch, None);
-    assert_eq!(found[0].working_copy.as_deref(), Some(dir.path()));
     // No reviews folder yet: nothing, not an error
-    assert_eq!(only(&TestDir::new()).len(), 0);
+    let empty = TestDir::new();
+    let none = FileStore::open(&empty.path().join(".agentic-task-manager")).unwrap();
+    assert_eq!(none.listed(&ReviewFilter::default()).unwrap().len(), 0);
 }
 
 #[cfg(unix)]

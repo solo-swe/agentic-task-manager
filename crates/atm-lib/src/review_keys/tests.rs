@@ -233,16 +233,14 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
     );
 }
 
-/// A review store whose first round is `round` and that says its review was added at the commit `added`, in no
-/// working copy of its own
+/// A review store whose first round is `round` and that says its review was added at the commit `added`
 fn mock_reviews(
     round: Option<atm_review::Round>,
     added: Option<&str>,
 ) -> atm_review::MockReviewStore {
     let mut store = atm_review::MockReviewStore::new();
-    store.expect_working_copy().return_const(None);
     store.expect_first_round().return_const(round);
-    store.expect_commit_adding().return_const(added.map(object));
+    store.expect_added_in().return_const(added.map(object));
     store
 }
 

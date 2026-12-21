@@ -1,6 +1,6 @@
 //! What waits on the user in every project's summary (ATM-606): the store's [`atm_review::ReviewStore::waiting_on`].
 
-use atm_common::FolderStamp;
+use atm_common::Revision;
 
 pub use atm_review::waiting::{WaitReason, WaitingReview, needs, waiting_for};
 
@@ -19,12 +19,8 @@ pub fn waiting_reviews(project: &Project) -> Vec<WaitingReview> {
     store.waiting_on(&me).unwrap_or_default()
 }
 
-/// What changes when any of the project's reviews does ([`FileStore::stamp`]), for a summary's cache: none without a
-/// review folder.
+/// What the project's reviews are at (the store's `revision`), for a summary's cache: none without a review store.
 #[must_use]
-pub fn reviews_stamp(project: &Project) -> Option<FolderStamp> {
-    reviews::store(project).ok().map(|s| {
-        let (files, latest) = s.stamp();
-        FolderStamp { files, latest }
-    })
+pub fn reviews_stamp(project: &Project) -> Option<Revision> {
+    reviews::store(project).ok().map(|s| s.revision())
 }

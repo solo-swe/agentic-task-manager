@@ -77,6 +77,14 @@ fn a_review_whose_files_the_tip_changed_is_read_as_the_tip_has_it_with_its_own_r
     assert_eq!(read.header.status, Status::Approved);
     assert_eq!(read.chains, there.chains);
     assert_eq!(read.rounds, here.rounds, "its rounds are this clone's");
+    // What the folder store answers, as any store is asked
+    let dir = atm_common::test_dir::TestDir::new();
+    let store = crate::test_support::file_store(&dir.path().join(atm_common::TASK_DIR));
+    let asked: &dyn crate::store::ReviewStore = &store;
+    assert_eq!(
+        asked.as_committed(&repo.handle(), &here, &base, &tip),
+        Some(read)
+    );
 }
 
 #[test]

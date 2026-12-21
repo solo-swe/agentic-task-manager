@@ -359,7 +359,7 @@ pub(super) fn upstream_look(
         .into_iter()
         .filter(|r| !r.header.status.ended())
         .collect();
-    let there = shared.changed(&open);
+    let there = shared.changed(store, &open);
     Ok(judge(project, root, me, store, &there, seen, statuses)
         .into_iter()
         .filter_map(ReviewEvent::upstream)

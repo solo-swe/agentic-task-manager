@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::FolderStamp;
+use atm_common::Revision;
 use atm_common::review::{ChainId, CommentId, ReviewVersion};
 use serde::Serialize;
 
@@ -38,7 +38,7 @@ pub struct LivePageStamp {
     pub review: String,
     /// The round the page compares with, none for the round before
     pub against: Option<u32>,
-    pub reviews: Option<FolderStamp>,
+    pub reviews: Option<Revision>,
     /// The working copy's state: `git status`, the changed files' sizes and times
     pub working_copy: String,
     /// Who asks: what they may do and edit is on the page

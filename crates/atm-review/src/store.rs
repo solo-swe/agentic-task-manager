@@ -4,7 +4,7 @@
 
 use atm_common::review::{BlameOrigin, ChainId};
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{ObjectId, Result, TaskHandle};
+use atm_common::{ObjectId, Result, Revision, TaskHandle};
 use atm_vcs::Vcs;
 
 use crate::code_review::Rewrite;
@@ -21,9 +21,10 @@ pub use crate::model::{
 /// A review its store holds but can't read (ATM-617): listed as such, never left out without a word.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UnreadableReview {
-    /// Where the store keeps it, in its own words (the folder store: the folder's name, `CR-13-3b8e`).
+    /// What tells it apart from the others its store can't read, in the store's own words. Served as `folder`, the
+    /// name the dashboard and older readers know.
     #[serde(rename = "folder")]
-    pub location: String,
+    pub name: String,
     /// The review it is, as far as its store can tell (`CR-13`).
     pub reference: String,
     /// Why it can't be read.
@@ -103,6 +104,15 @@ impl ChainRevision {
     }
 }
 
+/// A review as a listing finds it: its header, and the branch whose copy of the reviews holds it, for a store that
+/// keeps them on branches (the folder store: a review opened in another worktree is on that worktree's branch until it
+/// is merged); none for one that keeps every review in one place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewEntry {
+    pub header: ReviewHeader,
+    pub branch: Option<atm_common::BranchName>,
+}
+
 /// What recording a rewrite did: recorded it, or found one of its name already there, which stands (ADR-018 §4.6:
 /// recorded once; the hook's, the first, is kept over a comparison's after it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -121,6 +131,23 @@ pub trait ReviewStore {
     /// # Errors
     /// When the reviews can't be read.
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>>;
+
+    /// Every review `filter` keeps, wherever the store holds it, each with its branch ([`ReviewEntry`]): the reviews
+    /// lists and searches show. [`ReviewStore::list_reviews`] gives those the project's own branch holds; a store
+    /// that keeps every review in one place lists the same, on no branch.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn listed(&self, filter: &ReviewFilter) -> Result<Vec<ReviewEntry>> {
+        Ok(self
+            .list_reviews(filter)?
+            .into_iter()
+            .map(|header| ReviewEntry {
+                header,
+                branch: None,
+            })
+            .collect())
+    }
 
     /// The review a reference names (`CR-7`, `CR-8.1`, or its ID): a keyed lookup, whose cost doesn't grow with the
     /// number of reviews (ATM-1113); every write finds its review this way too.
@@ -324,8 +351,8 @@ pub trait ReviewStore {
         Ok(Vec::new())
     }
 
-    /// The reviews it holds but can't read, by where they are (ATM-617: `atm review list` and the Reviews tab list
-    /// them); none for a store that only keeps what it was given.
+    /// The reviews it holds but can't read, by name (ATM-617: `atm review list` and the Reviews tab list them); none
+    /// for a store that only keeps what it was given.
     ///
     /// # Errors
     /// When the store can't be read.
@@ -343,21 +370,28 @@ pub trait ReviewStore {
             .find(|r| r.number == 1)
     }
 
-    /// What changes when any review does, without reading one (ATM-606, for a summary's cache and its `ETag`): two
-    /// numbers that move with every change.
-    fn stamp(&self) -> (u64, u128);
+    /// What the reviews are at, without reading one (ATM-606, for a summary's cache and its `ETag`): it changes when
+    /// any review does.
+    fn revision(&self) -> Revision;
 
-    /// The working copy whose files it keeps the reviews in (its git has their history); none for a store that keeps
-    /// them elsewhere.
-    fn working_copy(&self) -> Option<std::path::PathBuf> {
+    /// The commit that added the review `header` is of, in the project's history: what tells which task its keys meant
+    /// then (ATM-630). None for a store that keeps its reviews outside version control, or a review never committed.
+    fn added_in(&self, header: &ReviewHeader) -> Option<ObjectId> {
+        let _ = header;
         None
     }
 
-    /// The commit that added the review `header` is of, in `vcs` (the history of [`ReviewStore::working_copy`]): what
-    /// tells which task its keys meant then (ATM-630). None for a store that keeps its reviews outside version
-    /// control, or a review never committed.
-    fn commit_adding(&self, vcs: &Vcs, header: &ReviewHeader) -> Option<ObjectId> {
-        let _ = (vcs, header);
+    /// `review` as the commit `tip` of the project's history `vcs` holds it, when it changed there since `base`
+    /// (ATM-1159: a watch reads a shared branch's fetched tip, nothing merged); its rounds are `review`'s. None when it
+    /// is the same, when `tip` doesn't hold it, or for a store that keeps its reviews outside the project's history.
+    fn as_committed(
+        &self,
+        vcs: &Vcs,
+        review: &Review,
+        base: &ObjectId,
+        tip: &ObjectId,
+    ) -> Option<Review> {
+        let _ = (vcs, review, base, tip);
         None
     }
 }

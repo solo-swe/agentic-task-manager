@@ -330,56 +330,6 @@ fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
     assert!(unlinked.iter().all(|f| f.submodule.is_none()));
 }
 
-/// ATM-775: a review found in a working copy is read whole from that copy's folder (once a copy); one the folder
-/// hasn't is the project's store's, and one neither has is its error
-#[test]
-fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
-    use crate::reviews::test_support::new_review;
-    use crate::reviews::{ReviewLocation, Reviews};
-    use atm_review::folder::FileStore;
-    let (copy, elsewhere) = (
-        atm_common::test_dir::TestDir::new(),
-        atm_common::test_dir::TestDir::new(),
-    );
-    let runtime = crate::runtime::MemoryRuntime::default().runtime();
-    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR))
-        .unwrap()
-        .with_clock(std::sync::Arc::clone(runtime.clock()))
-        .with_git(crate::project::ProjectRuntime::git(&runtime).clone());
-    let header = Reviews::new(&mut files)
-        .create(new_review(&["T-1"], Status::Waiting, None))
-        .unwrap();
-    let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
-        header: header.clone(),
-        branch: None,
-        working_copy: Some(folder.to_path_buf()),
-    };
-    let mut wholes = super::list::Wholes::default();
-    let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
-    assert_eq!(
-        wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
-        header
-    );
-    // The project's own store's (a project with no folder)
-    let own = ReviewLocation {
-        working_copy: None,
-        ..at(copy.path(), &header)
-    };
-    assert_eq!(wholes.of(&own, &files).unwrap().header, header);
-    // Not in its copy's folder: the store's
-    assert_eq!(
-        wholes
-            .of(&at(elsewhere.path(), &header), &files)
-            .unwrap()
-            .header,
-        header
-    );
-    let mut other = header.clone();
-    other.id = ReviewId("other".into());
-    other.reference = crate::reviews::ReviewRef::numbered(9);
-    assert!(wholes.of(&at(elsewhere.path(), &other), &files).is_err());
-}
-
 #[test]
 fn an_empty_or_headless_patch_has_no_files() {
     assert_eq!(file_patches(""), []);
