@@ -165,6 +165,55 @@ const TABLE: [(Command, Kind, Kind); 23] = [
     (Command::Skip, Kind::Blocked, Kind::Skipped),
 ];
 
+/// An item of the inbox (ADR-019) is never started, blocked or reviewed, whoever asks: its collection has no claims and
+/// no code reviews. Skipping it (a discard) is any collection's
+#[test]
+fn a_collection_without_claims_or_reviews_refuses_their_commands() {
+    let record: atm_common::ProjectRecord =
+        serde_json::from_value(json!({"meta": {"collection": "inbox"}, "tasks": []})).unwrap();
+    let inbox = Vocabulary::of_record(&record).unwrap();
+    let on_item = |command: Command| {
+        let mut item = task(json!({"id": "T-1", "status": "created"}));
+        change_status(
+            &mut item,
+            &change_of(command, &full_options()).unwrap(),
+            None,
+            &inbox,
+            &[],
+            None,
+            STAMP,
+            &|_| Ok(None),
+            &|_| None,
+        )
+    };
+    let claims = Error::Refused("the inbox has no claims or the loop".into());
+    let reviews = Error::Refused("the inbox has no code reviews".into());
+    for (command, refusal) in [
+        (Command::Start, &claims),
+        (Command::Block, &claims),
+        (Command::Review, &reviews),
+    ] {
+        assert_eq!(on_item(command).unwrap_err(), *refusal, "{command:?}");
+    }
+    assert_eq!(
+        on_item(Command::Skip).unwrap(),
+        Some(StatusId::parse("created").unwrap())
+    );
+    // What each command needs
+    for command in Command::ALL {
+        let needs = command.feature();
+        match command {
+            Command::Done | Command::Reopen | Command::Skip => assert_eq!(needs, None),
+            Command::Review
+            | Command::Approve
+            | Command::RequestChanges
+            | Command::Reject
+            | Command::Drop => assert_eq!(needs, Some(Feature::Reviews)),
+            _ => assert_eq!(needs, Some(Feature::Claims), "{command:?}"),
+        }
+    }
+}
+
 #[test]
 fn every_kind_and_command_follows_the_table() {
     for command in Command::ALL {

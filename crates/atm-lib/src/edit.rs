@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use atm_common::collection::Feature;
 use atm_common::components::{check_components, suggest_components};
 use atm_common::ids::task_key;
 use atm_common::keys::{key_of, keys_format, next_task_number, resolve};
@@ -160,18 +161,39 @@ fn new_task(
 ) -> Result<Task> {
     // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
     let missing = |what: &str| Error::Invalid(format!("a new task needs a {what}"));
+    // What its collection's policy allows (ADR-019): who adds, and the features a new task may name
+    let collection = vocab.collection;
+    let policy = collection.policy();
+    collection.require_person(policy.add, actor, "add a task")?;
+    if given.sprint.is_some() || given.release.is_some() {
+        collection.require(Feature::Sprints)?;
+    }
+    if given.review.is_some() {
+        collection.require(Feature::Reviews)?;
+    }
+    let typed = policy.has(Feature::TypesAndPriorities);
+    if !typed && (given.task_type.is_some() || given.priority.is_some()) {
+        collection.require(Feature::TypesAndPriorities)?;
+    }
     let name = given
         .name
         .clone()
         .filter(|v| !v.is_empty())
         .ok_or_else(|| missing("name"))?;
-    let task_type = given.task_type.clone().ok_or_else(|| missing("type"))?;
-    check_known("type", &task_type, vocab.types.iter().map(|t| &t.id))?;
+    let task_type = if typed {
+        let task_type = given.task_type.clone().ok_or_else(|| missing("type"))?;
+        check_known("type", &task_type, vocab.types.iter().map(|t| &t.id))?;
+        Some(task_type)
+    } else {
+        None
+    };
     if let Some(priority) = &given.priority {
         check_known("priority", priority, vocab.priorities.iter().map(|p| &p.id))?;
     }
     let mut task = Task::draft(&name);
-    task.set_type(&task_type);
+    if let Some(task_type) = &task_type {
+        task.set_type(task_type);
+    }
     if let Some(priority) = &given.priority {
         task.set_priority(priority);
     }
@@ -596,6 +618,17 @@ fn edit_task(
     stamp: Instant,
 ) -> Result<Vec<&'static str>> {
     let vocab = Vocabulary::of_record(&work.record)?;
+    // The features of its collection's policy the edit names (ADR-019)
+    let collection = vocab.collection;
+    if !matches!(edit.sprint, FieldChange::Keep) || !matches!(edit.release, FieldChange::Keep) {
+        collection.require(Feature::Sprints)?;
+    }
+    if !matches!(edit.review, FieldChange::Keep) {
+        collection.require(Feature::Reviews)?;
+    }
+    if edit.type_.is_some() || edit.priority.is_some() {
+        collection.require(Feature::TypesAndPriorities)?;
+    }
     let mut changed: Vec<&'static str> = Vec::new();
     let mut note = |field: &'static str, did: bool| {
         if did {
@@ -746,6 +779,8 @@ pub fn edit_existing_task(
     let actor = project.actor().cloned();
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
+        let collection = Vocabulary::of_record(&work.record)?.collection;
+        collection.require_person(collection.policy().edit, actor.as_ref(), "edit a task")?;
         let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
         let mut task = work.record.tasks()[at].clone();

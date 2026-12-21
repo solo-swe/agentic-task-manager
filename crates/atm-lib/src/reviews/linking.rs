@@ -172,6 +172,12 @@ pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>
     let now = project.now();
     let claims = crate::query::list_claims(project);
     let vocab: &Vocabulary = project.store().vocabulary()?;
+    // A review names tasks of a collection that has reviews (ADR-019): never an inbox item
+    if !ids.is_empty() {
+        vocab
+            .collection
+            .require(atm_common::collection::Feature::Reviews)?;
+    }
     let mut planned = Vec::with_capacity(ids.len());
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {

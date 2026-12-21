@@ -75,6 +75,19 @@ impl Policy {
     }
 }
 
+impl Feature {
+    /// What it is, in a refusal's words.
+    #[must_use]
+    pub fn shown(self) -> &'static str {
+        match self {
+            Self::Claims => "claims or the loop",
+            Self::Sprints => "sprints or releases",
+            Self::Reviews => "code reviews",
+            Self::TypesAndPriorities => "types or priorities",
+        }
+    }
+}
+
 impl Collection {
     /// Every collection, `tasks` first.
     pub const ALL: [Self; 2] = [Self::Tasks, Self::Inbox];
@@ -118,6 +131,40 @@ impl Collection {
                 restore: WhoMay::PersonOnly,
             },
         }
+    }
+
+    /// Nothing when `feature` applies to it (its policy's); otherwise the refusal every rule gives.
+    ///
+    /// # Errors
+    /// `Refused`, naming the collection and the feature: `the inbox has no sprints or releases`.
+    pub fn require(self, feature: Feature) -> Result<()> {
+        if self.policy().has(feature) {
+            return Ok(());
+        }
+        Err(crate::Error::Refused(format!(
+            "the {} has no {}",
+            self.name(),
+            feature.shown()
+        )))
+    }
+
+    /// Nothing when `who` may do what `allowed` says; otherwise the refusal (`what` the act, as a refusal names it).
+    ///
+    /// # Errors
+    /// `Refused` for an agent where a person only may.
+    pub fn require_person(
+        self,
+        allowed: WhoMay,
+        who: Option<&crate::Actor>,
+        what: &str,
+    ) -> Result<()> {
+        if allowed == WhoMay::PersonOnly && who.is_some_and(crate::Actor::is_agent) {
+            return Err(crate::Error::Refused(format!(
+                "only a person may {what} in the {}",
+                self.name()
+            )));
+        }
+        Ok(())
     }
 
     /// What its keys add after the project's key (`ATM-IN-56`); none for the project's tasks (`ATM-1167`).

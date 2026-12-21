@@ -53,6 +53,50 @@ fn the_inbox_has_no_claims_sprints_reviews_or_types_and_only_a_person_changes_it
     );
 }
 
+/// Each feature the tasks have and the inbox hasn't: the tasks pass, the inbox is refused by name
+#[test]
+fn a_rule_requires_its_feature_of_the_collection() {
+    let features = [
+        (Feature::Claims, "the inbox has no claims or the loop"),
+        (Feature::Sprints, "the inbox has no sprints or releases"),
+        (Feature::Reviews, "the inbox has no code reviews"),
+        (
+            Feature::TypesAndPriorities,
+            "the inbox has no types or priorities",
+        ),
+    ];
+    for (feature, refusal) in features {
+        assert_eq!(Collection::Tasks.require(feature), Ok(()));
+        assert_eq!(
+            Collection::Inbox.require(feature),
+            Err(crate::Error::Refused(refusal.into()))
+        );
+    }
+}
+
+/// A person, or no one named, passes either rule; an agent only where anyone may
+#[test]
+fn a_person_only_rule_refuses_an_agent_alone() {
+    let agent = crate::Actor::from("claude:0f56a916");
+    let person = crate::Actor::from("Hakan Serce");
+    for who in [None, Some(&person)] {
+        assert_eq!(
+            Collection::Inbox.require_person(WhoMay::PersonOnly, who, "add"),
+            Ok(())
+        );
+    }
+    assert_eq!(
+        Collection::Tasks.require_person(WhoMay::Anyone, Some(&agent), "add"),
+        Ok(())
+    );
+    assert_eq!(
+        Collection::Inbox.require_person(WhoMay::PersonOnly, Some(&agent), "edit an item"),
+        Err(crate::Error::Refused(
+            "only a person may edit an item in the inbox".into()
+        ))
+    );
+}
+
 fn info_of(meta: serde_json::Value) -> crate::ProjectInfo {
     serde_json::from_value(meta).unwrap()
 }

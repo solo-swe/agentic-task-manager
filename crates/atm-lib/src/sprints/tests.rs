@@ -91,6 +91,33 @@ fn refused<T: std::fmt::Debug>(
     error.to_string()
 }
 
+/// A collection without sprints (the inbox, ADR-019) refuses every sprint change, its items left as they were
+#[test]
+fn a_collection_without_sprints_refuses_them() {
+    let mut inbox = project(
+        json!([{"id": "T-1", "name": "An item", "status": "created"}]),
+        json!({"collection": "inbox", "sprints": [{"id": "A"}]}),
+    );
+    let refusal = "the inbox has no sprints or releases";
+    assert_eq!(
+        refused(&mut inbox, |p| add_sprint(
+            p,
+            Some(&named("B")),
+            &kept(),
+            None
+        )),
+        refusal
+    );
+    assert_eq!(
+        refused(&mut inbox, |p| start_sprint(p, &named("A"))),
+        refusal
+    );
+    assert_eq!(
+        refused(&mut inbox, |p| move_tasks(p, &tids(&["T-1"]), &to("A"))),
+        refusal
+    );
+}
+
 #[test]
 fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));

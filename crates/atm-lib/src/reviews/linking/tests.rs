@@ -66,6 +66,25 @@ fn opening_of(p: &Project, id: &str) -> atm_common::Result<Opening> {
     openings(p, &ids(&[id])).map(|o| o[0])
 }
 
+/// A review never names an item of a collection without reviews (the inbox, ADR-019)
+#[test]
+fn a_review_of_a_collection_without_reviews_is_refused() {
+    let meta = json!({"collection": "inbox"});
+    let store = atm_db::MemoryStore::new(
+        vec![serde_json::from_value(json!({"id": "T-1", "status": "created"})).unwrap()],
+        Vec::new(),
+        &serde_json::from_value(meta).unwrap(),
+    )
+    .unwrap();
+    let p = MemoryRuntime::of(store)
+        .open("p1")
+        .with_actor(Some(HAKAN.into()));
+    assert_eq!(
+        opening_of(&p, "T-1").unwrap_err(),
+        atm_common::Error::Refused("the inbox has no code reviews".into())
+    );
+}
+
 #[test]
 fn a_task_in_progress_goes_in_review_and_one_in_review_is_linked_as_it_is() {
     let p = project(

@@ -76,6 +76,81 @@ fn edit_of(f: impl FnOnce(&mut TaskEdit)) -> TaskEdit {
     e
 }
 
+fn inbox(actor: &str) -> Project {
+    project(
+        json!([{"id": "T-1", "name": "An item", "status": "created"}]),
+        json!({"collection": "inbox"}),
+    )
+    .with_actor(Some(actor.into()))
+}
+
+/// An agent never adds to or edits the inbox (ADR-019); a person does, with no type, priority, sprint or review
+#[test]
+fn the_inbox_is_added_to_and_edited_by_a_person_only_and_without_what_it_lacks() {
+    assert_eq!(
+        refused(&mut inbox("claude:a"), |p| add_new_tasks(
+            p,
+            &[entry(json!({"name": "b"}))]
+        )),
+        "only a person may add a task in the inbox"
+    );
+    assert_eq!(
+        refused(&mut inbox("claude:a"), |p| edit_existing_task(
+            p,
+            &tid("T-1"),
+            &edit_of(|e| e.name = Some("c".into()))
+        )),
+        "only a person may edit a task in the inbox"
+    );
+    let mut person = inbox("Hakan Serce");
+    for (given, refusal) in [
+        (
+            json!({"name": "b", "type": "feature"}),
+            "the inbox has no types or priorities",
+        ),
+        (
+            json!({"name": "b", "priority": "P1"}),
+            "the inbox has no types or priorities",
+        ),
+        (
+            json!({"name": "b", "sprint": "A"}),
+            "the inbox has no sprints or releases",
+        ),
+        (
+            json!({"name": "b", "review": "none"}),
+            "the inbox has no code reviews",
+        ),
+    ] {
+        assert_eq!(
+            refused(&mut person, |p| add_new_tasks(p, &[entry(given.clone())])),
+            refusal,
+            "{given}"
+        );
+    }
+    let added = add_new_tasks(&mut person, &[entry(json!({"name": "b"}))]).unwrap();
+    let item = &added.tasks[0];
+    assert_eq!(item.task_type(), None);
+    assert_eq!(
+        item.status().map(atm_common::StatusId::as_str),
+        Some("created")
+    );
+    assert_eq!(
+        refused(&mut person, |p| edit_existing_task(
+            p,
+            &tid("T-1"),
+            &edit_of(|e| e.type_ = Some(TypeId::parse("feature").unwrap()))
+        )),
+        "the inbox has no types or priorities"
+    );
+    let edited = edit_existing_task(
+        &mut person,
+        &tid("T-1"),
+        &edit_of(|e| e.name = Some("c".into())),
+    )
+    .unwrap();
+    assert_eq!(edited.changed, ["name"]);
+}
+
 #[test]
 fn a_cycle_is_found_whatever_its_length_and_only_when_there_is_one() {
     let t = |id: &str, deps: Value| task(json!({"id": id, "dependencies": deps}));

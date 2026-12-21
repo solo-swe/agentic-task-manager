@@ -24,6 +24,18 @@ pub use views::{
     sprint_views, task_sprints,
 };
 
+/// The vocabulary of a collection that has sprints (ADR-019): every change to sprints, or to a task's, reads it.
+///
+/// # Errors
+/// A vocabulary that can't be read; `Refused` for a collection without sprints (the inbox).
+fn sprints_vocabulary(record: &ProjectRecord) -> Result<Vocabulary> {
+    let vocab = Vocabulary::of_record(record)?;
+    vocab
+        .collection
+        .require(atm_common::collection::Feature::Sprints)?;
+    Ok(vocab)
+}
+
 /// Where `atm sprint close --carry-to`, `sprint delete --move-to` and `sprint move --to` send tasks: a sprint, or one
 /// of the words atm takes for itself (no sprint is named by one). Each option takes some of the words; a word it
 /// doesn't take names a sprint there, as it always did (and so is refused as no open sprint).
@@ -373,7 +385,7 @@ pub fn add_sprint(
     let now = project.now();
     let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
         let sprint_name = checked_name(
             &vocab,
@@ -412,7 +424,7 @@ pub fn edit_sprint(
     edit: &SprintEdit,
 ) -> Result<(Sprint, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let changed = edit.clone().apply(&mut sprints[at], &vocab)?;
@@ -456,7 +468,7 @@ pub fn rename_sprint(
     new: &SprintId,
 ) -> Result<SprintRename> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let from_id = sprints[at].id().clone();
@@ -520,7 +532,7 @@ pub fn rename_sprint(
 pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let sprint = &mut sprints[at];
@@ -644,7 +656,7 @@ pub fn close_sprint(
     let when = project.now();
     let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -778,7 +790,7 @@ pub fn delete_sprint(
     let actor = project.actor().cloned();
     let when = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -901,7 +913,7 @@ pub fn move_tasks(
     let actor = project.actor().cloned();
     let now = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+        let vocab = sprints_vocabulary(&work.record)?;
         let mut plans: Vec<(usize, Option<SprintId>)> = Vec::new();
         for task_id in ids {
             let at = crate::lookup::task_at(work, task_id)?;

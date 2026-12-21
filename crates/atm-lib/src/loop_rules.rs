@@ -244,6 +244,10 @@ pub fn loop_order<'t>(
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     now: Instant,
 ) -> Result<LoopOrder<'t>> {
+    // No agent at work takes a task of a collection without claims (ADR-019: the inbox)
+    vocab
+        .collection
+        .require(atm_common::collection::Feature::Claims)?;
     let selected = select(vocab, tasks, sel)?;
     if let Some(problem) = selected.problem {
         return Ok(LoopOrder {

@@ -132,6 +132,22 @@ impl Fixture {
     }
 }
 
+/// The inbox has no loop (ADR-019): its items, open and ready, are never handed to an agent
+#[test]
+fn the_loop_takes_nothing_from_a_collection_without_claims() {
+    let inbox = Fixture::new(
+        json!({"collection": "inbox"}),
+        json!([{"id": "T-1", "status": "created"}]),
+    );
+    assert_eq!(
+        inbox.refusal(&sel_all()),
+        Error::Refused("the inbox has no claims or the loop".into())
+    );
+    // The tasks are as ever
+    let tasks = Fixture::new(json!({}), json!([{"id": "T-1", "status": "todo"}]));
+    assert_eq!(tasks.order(&sel_all()), ["T-1"]);
+}
+
 fn reason(f: &Fixture, sel: &Selection, store: Value) -> String {
     let (task, reason) = f.next(sel, store, false);
     assert_eq!(task, None);

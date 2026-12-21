@@ -121,3 +121,36 @@ fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
     assert_eq!(refused, Err(Error::Invalid("no".into())));
     assert!(project.store_mut().get_task(&id("T-2")).unwrap().is_none());
 }
+
+/// A project holds both collections (ADR-019), each a store of its own: a change to the inbox is the inbox's alone, and
+/// a copy of the project on another working copy's tasks has no inbox
+#[test]
+fn a_projects_inbox_is_a_store_of_its_own_and_a_copy_on_other_tasks_has_none() {
+    let mut project = bare();
+    let id = atm_common::TaskId::parse("T-1").unwrap();
+    project
+        .inbox_mut()
+        .unwrap()
+        .change(&mut |work| {
+            work.tasks()
+                .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    let inbox = project.inbox().unwrap();
+    assert_eq!(
+        inbox.vocabulary().unwrap().collection,
+        atm_common::Collection::Inbox
+    );
+    assert!(inbox.get_task(&id).unwrap().is_some());
+    assert!(project.store().get_task(&id).unwrap().is_none());
+    assert_eq!(
+        project.store().vocabulary().unwrap().collection,
+        atm_common::Collection::Tasks
+    );
+    let copy = project.on_store(Box::new(tasks()));
+    let none = Error::Refused(super::NO_INBOX.into());
+    assert_eq!(copy.inbox().err(), Some(none.clone()));
+    let mut copy = copy;
+    assert_eq!(copy.inbox_mut().err(), Some(none));
+}

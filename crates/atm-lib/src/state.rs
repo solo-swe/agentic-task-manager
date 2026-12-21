@@ -5,6 +5,7 @@
 //! before the task is looked at. The order of checks here: a skip as a duplicate of the task itself, then whether the
 //! command applies to the task's kind, then its guards. Only then does anything change, in one place ([`apply`]).
 
+use atm_common::collection::Feature;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::task::{Answer, NoteKind, NoteText, Question};
 use atm_common::{
@@ -44,6 +45,21 @@ pub enum Command {
 }
 
 impl Command {
+    /// The feature of a collection's policy it needs (ADR-019): starting is a claim, a review's moves are code reviews;
+    /// none for the rest, which every collection has.
+    #[must_use]
+    pub fn feature(self) -> Option<Feature> {
+        match self {
+            Self::Start | Self::Fail | Self::Release | Self::Block | Self::Unblock => {
+                Some(Feature::Claims)
+            }
+            Self::Review | Self::Approve | Self::RequestChanges | Self::Reject | Self::Drop => {
+                Some(Feature::Reviews)
+            }
+            Self::Done | Self::Reopen | Self::Skip => None,
+        }
+    }
+
     /// Every command.
     pub const ALL: [Command; 13] = [
         Command::Start,
@@ -510,6 +526,9 @@ pub fn change_status(
     let asked: Vec<Question> = task.questions().cloned().collect();
     if change.duplicate_of().is_some_and(|d| d.as_str() == id) {
         return Err(usage(format!("{id} can't be a duplicate of itself")));
+    }
+    if let Some(feature) = command.feature() {
+        vocab.collection.require(feature)?;
     }
     if !command.sources().contains(&kind) {
         let expected: Vec<&str> = command
