@@ -2,13 +2,13 @@
 id = "01a29602-681a-72cf-98a0-95202a904ddd"
 number = 519
 title = "Where each task work is: branch, base, PR, release"
-status = "open"
+status = "approved"
 tasks = ["ATM-1165"]
 author = "claude:04883633"
 reviewers = []
 baseline = "886d8b232efa9f66cd694d0c01f3932ce867d38a"
 created = 2026-12-21T00:31:09Z
-updated = 2026-12-21T00:31:09Z
+updated = 2026-12-21T00:52:19Z
 +++
 
 Where each task's work is (ADR-017 §2): derived from git, shown beside its status, never stored.
