@@ -19446,7 +19446,7 @@
       "description": "A2d of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). `ReviewStore` hands out its review's folder of files. Take the folder out of its API: callers read and write comments, decisions and rounds, never paths, so a review store kept in items can stand in for it.\n\nNo behavior change.\n\n## Done when\nNo caller outside atm-review names a review's folder, every suite is green, and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -19455,7 +19455,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-21T00:38:13Z",
+      "updated_at": "2026-12-21T00:47:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19474,7 +19474,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "955f44e9b57c69b2537261490992ffc7658c2cf9",
+      "code_reviews": [
+        {
+          "id": "01a29611-a1a6-7024-948c-116a16fcc8dc",
+          "ref": "CR-520"
+        }
+      ],
+      "review_requested_at": "2026-12-21T00:47:47Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-21T00:47:47Z",
+          "kind": "review",
+          "text": "CR-520: The review store interface without its folder",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945e1b6951bb",
