@@ -35,6 +35,8 @@ use crate::store::{
     ReviewFilter, ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
 };
 
+pub mod convert;
+
 /// The folder of reviews in the task folder.
 pub const REVIEWS_DIR: &str = "reviews";
 /// The folder of the history rewrites atm recorded, in the task folder: `<old head>-<new head>.json` each (ADR-018 §7).

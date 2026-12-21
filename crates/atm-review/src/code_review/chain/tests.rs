@@ -2,7 +2,7 @@
 //! row. Hakan reads and approves; Ana is another reviewer; the agent wrote the work.
 
 use atm_common::review::{ChainId, CommentId, ReviewRef};
-use atm_common::{Actor, Instant, TaskKey};
+use atm_common::{Actor, Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
 
 use super::super::{CodeReview, CommitId};
@@ -55,7 +55,7 @@ fn review(chains: Vec<Chain>) -> CodeReview {
     let mut review = CodeReview::new(
         ReviewRef("CR-7".into()),
         super::super::test_support::waiting_data(),
-        vec![TaskKey::parse("ATM-1130").unwrap()],
+        vec![TaskHandle::parse("ATM-1130").unwrap()],
         CommitId::new(id("base")),
     );
     review

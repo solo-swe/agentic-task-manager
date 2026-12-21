@@ -3,7 +3,7 @@
 //! its diffs from the versions, attributing only between commits.
 
 use atm_common::review::{Patch, ReviewRef};
-use atm_common::{Actor, Instant, TaskKey};
+use atm_common::{Actor, Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{ChangeKind, DiffOptions, MockVersionControl};
 
@@ -65,7 +65,7 @@ fn review() -> CodeReview {
     CodeReview::new(
         ReviewRef("CR-7".into()),
         test_support::waiting_data(),
-        vec![TaskKey::parse("ATM-1080").unwrap()],
+        vec![TaskHandle::parse("ATM-1080").unwrap()],
         commit("base"),
     )
 }

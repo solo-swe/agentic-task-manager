@@ -40,6 +40,17 @@ impl Snippet {
         Ok(Self(all[first - 1..last].join("\n")))
     }
 
+    /// Lines as a store kept them, or an old review quoted them: `\r\n` read as `\n`, with no newline after the last.
+    #[must_use]
+    pub fn new(lines: &str) -> Self {
+        Self(
+            lines
+                .replace("\r\n", "\n")
+                .trim_end_matches('\n')
+                .to_owned(),
+        )
+    }
+
     /// The lines, joined by `\n`.
     #[must_use]
     pub fn text(&self) -> &str {

@@ -11,7 +11,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 
 use atm_common::review::{ChainId, ReviewRef};
-use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, Result, TaskKey};
+use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, Result, TaskHandle};
 use atm_vcs::{DiffOptions, KeepName, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
@@ -189,10 +189,11 @@ pub struct CodeReview {
     reference: ReviewRef,
     pub data: ReviewData,
     /// The tasks it decides (CR-520 c8): its approval approves them, and a line of its change is attributed to the
-    /// task of the commit that made it. Usually one; none for a review of no task (an analysis to talk over).
-    pub covers: Vec<TaskKey>,
+    /// task of the commit that made it. Usually one; none for a review of no task (an analysis to talk over). By key,
+    /// or by ID in a project whose tasks have no keys.
+    pub covers: Vec<TaskHandle>,
     /// Tasks it mentions, for information only: nothing it decides.
-    pub references: Vec<TaskKey>,
+    pub references: Vec<TaskHandle>,
     /// The submodule whose repository its commits are in, by its folder (CR-520 c18: a review opened inside one);
     /// none for the project's own. One for the whole review: rounds of two repositories don't compare.
     pub submodule: Option<ProjectPath>,
@@ -226,7 +227,7 @@ impl CodeReview {
     pub fn new(
         reference: ReviewRef,
         data: ReviewData,
-        covers: Vec<TaskKey>,
+        covers: Vec<TaskHandle>,
         baseline: CommitId,
     ) -> Self {
         Self::starting_at(
@@ -243,7 +244,7 @@ impl CodeReview {
     pub fn starting_at(
         reference: ReviewRef,
         data: ReviewData,
-        covers: Vec<TaskKey>,
+        covers: Vec<TaskHandle>,
         baseline: Box<dyn CodeVersion>,
     ) -> Self {
         Self {
