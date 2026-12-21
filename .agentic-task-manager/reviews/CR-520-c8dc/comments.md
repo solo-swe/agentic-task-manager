@@ -18,3 +18,83 @@
     2. **Leave it to A6:** I'd add a note to ATM-1084 (A6) saying it drops the per-copy lookup.
 
     I'd do 1, plus that note for A6. Which do you want?
+    - **Hakan Serce** · 2026-12-21T01:57:05Z · c3
+      We should fix this here. And also, just to be clear, where we need to be when we get to the end of this is the abstractions in the new review ADR, and nothing else. Meaning. Before making any changes, tell me in detail with a class diagram and a quick paragraph here, what you understand from this.
+      - **claude:04883633** · 2026-12-21T01:59:04Z · c4
+        I won't change anything until you confirm. Here is what I understand.
+
+        **My understanding.** When the review work is done, everything outside the store (atm-lib, the CLI, the routes, the app) sees only ADR-018's model, and nothing about how or where reviews are kept:
+        - A project opens **one** review store, the one its config's `reviews` key names: `folder` today, `items` once ATM-1084 is done.
+        - The store keeps and returns exactly ADR-018 §3/§7's stored entities: `CodeReview` and `LiveReview` with their `Round`s, `Chain`s (anchor, made-in round, snippet), `Comment`s (drafts as `CommentState::Draft`, in the review), `Resolution`s and decisions, plus the `Rewrite`s.
+        - Everything marked *derived* (`DiffRecipe`, `FileChange`, `FileHistory`, `LineOwner`, the indexes and annotations) is computed by atm-review from `VersionControl` and `CommitOwners`. `CommitOwners` is the task store's record of each task's commits. None of it is stored or served by the review store.
+        - No caller ever sees a folder, a file, a working copy, a file time or a stored diff.
+        - Worktrees are the folder store's own business: its `reviews/` folder is checked out in each one, so the store looks in all of them itself and gives callers one list. With `items` there is one shared store anyway (§3.2).
+
+        ```mermaid
+        classDiagram
+          direction LR
+          class ProjectConfig {
+            reviews: folder | items
+          }
+          class ReviewStore {
+            <<trait>>
+            list(ReviewFilter) Vec~ReviewEntry~
+            code_review(ReviewRef) CodeReview
+            live_review(ReviewRef) LiveReview
+            open_code_review(TaskKey, baseline, note) ReviewRef
+            open_live_review(baseline) ReviewRef
+            add_round(ReviewRef, CommitId, note) Round
+            add_chain(ReviewRef, Chain)
+            reply(ReviewRef, ChainId, Comment)
+            publish(ReviewRef, CommentId)
+            resolve(ReviewRef, ChainId, Resolution)
+            decide(ReviewRef, Decision)
+            close(ReviewRef, note)
+            record_rewrite(Rewrite)
+            rewrites() Vec~Rewrite~
+            subscribe(OnChange) Subscription
+          }
+          class FolderReviews {
+            every worktree's reviews/, internally
+          }
+          class ItemReviews {
+            sidedb, ATM-1084
+          }
+          ProjectConfig ..> ReviewStore : names
+          ReviewStore <|.. FolderReviews
+          ReviewStore <|.. ItemReviews
+          ReviewStore --> CodeReview
+          ReviewStore --> LiveReview
+          ReviewStore --> Rewrite
+          CodeReview *-- Round
+          CodeReview *-- Chain
+          LiveReview *-- Chain
+          Chain *-- Comment
+          Chain *-- Resolution
+          Chain --> Anchor
+          class Derived {
+            <<atm-review, from VersionControl and CommitOwners>>
+            DiffRecipe, FileChange, FileHistory
+            LineOwner, place(), annotate()
+          }
+          Derived ..> CodeReview : reads
+        ```
+
+        **Where the code is today.** Measured against that, ReviewStore still has five things the ADR doesn't:
+        1. **Folder leaks** (ATM-1080's scope):
+           - `working_copy()`, `commit_adding(vcs, header)`, `stamp()` as a file time, and `UnreadableReview.location`;
+           - `ReviewLocation.working_copy`, `WorkingCopyFolder`, `list_everywhere` and `open::in_working_copy`: the per-worktree lookup you asked about.
+        2. **The old model:** the store speaks atm-common's `Review`/`ReviewHeader`/`Round`, with `RoundKind` (`Range`, `Commits`, `Working`, `Files`, `Commit`) and a `files` list, rather than `code_review::{CodeReview, LiveReview, Round}`. Those types exist in atm-review but aren't what the store returns.
+        3. **Stored diffs:** `round_diff() -> Patch` reads `rounds/N.diff`. The ADR has diffs derived only; old reviews keep "read as they are" (§9).
+        4. **Drafts in a separate store:** `DraftStore` in atm-db, per machine. The ADR puts them in the review as `Draft` comments.
+        5. **Two sets of chain types:** atm-common's `Chain`/`Comment`/`Anchor` beside `code_review`'s.
+
+        Some things the store keeps today are on no diagram: the title, author, worker (ATM-1155), reviewers, status, and pokes. §7 mentions decisions; the rest only exist in later designs.
+
+        **What I'd do.**
+        - **In CR-520:** all of point 1. Worktrees move inside the folder store; the trait loses `working_copy`, `commit_adding`, the file-time stamp and `location`; the callers lose the working-copy paths.
+        - **Points 2 to 5** are bigger than this task. I'd propose tasks for them, before or as part of ATM-1084, but I won't create anything without your word.
+
+        Two questions:
+        - Is this the end state you mean?
+        - Should "nothing else" also drop the title, author, worker, reviewers and pokes? Or should ADR-018's diagram be amended to show them?
