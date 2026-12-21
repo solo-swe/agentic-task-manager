@@ -37,7 +37,8 @@ fn at() -> Instant {
 fn review() -> CodeReview {
     CodeReview::new(
         ReviewRef("CR-7".into()),
-        TaskKey::parse("ATM-1071").unwrap(),
+        test_support::waiting_data(),
+        vec![TaskKey::parse("ATM-1071").unwrap()],
         commit("base"),
     )
 }
@@ -58,7 +59,9 @@ fn with_rounds(commits: &[&str]) -> CodeReview {
 fn a_review_opens_with_its_task_and_baseline_and_no_round() {
     let review = review();
     assert_eq!(review.reference().0, "CR-7");
-    assert_eq!(review.task().to_string(), "ATM-1071");
+    assert_eq!(review.data, test_support::waiting_data());
+    assert_eq!(review.covers, [TaskKey::parse("ATM-1071").unwrap()]);
+    assert_eq!(review.references, []);
     assert_eq!(review.baseline(), &commit("base"));
     assert_eq!(review.rounds(), []);
 }
@@ -183,7 +186,8 @@ fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
     assert_eq!(held.rounds(), []);
     let mut odd = CodeReview::new(
         ReviewRef("CR 7".into()),
-        TaskKey::parse("ATM-1071").unwrap(),
+        test_support::waiting_data(),
+        vec![TaskKey::parse("ATM-1071").unwrap()],
         commit("base"),
     );
     let error = odd

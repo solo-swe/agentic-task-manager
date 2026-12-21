@@ -3,14 +3,17 @@
 //! committed line is, so it is found again in every later commit.
 
 use atm_common::Result;
+use atm_common::review::ReviewRef;
 use atm_vcs::{LineNumber, LineRange, VersionControl};
 
-use super::{Anchor, Chain, CommitId, FileVersion, LivePosition, anchor_at};
+use super::{Anchor, Chain, CommitId, FileVersion, LivePosition, ReviewData, anchor_at};
 
 /// The working copy under review against `baseline`, with its chains. No rounds, no task, no approval: it ends by
 /// being closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveReview {
+    pub reference: ReviewRef,
+    pub data: ReviewData,
     pub baseline: CommitId,
     pub chains: Vec<Chain>,
 }

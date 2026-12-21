@@ -27,7 +27,9 @@ pub use anchor::{
     working_anchor_at,
 };
 mod chain;
-pub use chain::{Chain, Comment, CommentState, Resolution};
+pub use chain::{Chain, Comment, CommentKind, CommentState, Resolution};
+mod review_data;
+pub use review_data::{ReviewData, ReviewTitle};
 mod live;
 pub use live::{LiveReview, reanchor_live};
 mod attribution;
@@ -163,24 +165,37 @@ pub fn round_keep(reference: &ReviewRef, n: RoundNumber) -> Result<KeepName> {
     })
 }
 
-/// A task's code review: its rounds, append-only (a round once added never changes), and its chains of comments,
-/// drafts among them.
+/// A code review: what it says about itself, the tasks it decides and those it only mentions, its rounds,
+/// append-only (a round once added never changes), and its chains of comments, drafts among them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeReview {
     reference: ReviewRef,
-    task: TaskKey,
+    pub data: ReviewData,
+    /// The tasks it decides (CR-520 c8): its approval approves them, and a line of its change is attributed to the
+    /// task of the commit that made it. Usually one; none for a review of no task (an analysis to talk over).
+    pub covers: Vec<TaskKey>,
+    /// Tasks it mentions, for information only: nothing it decides.
+    pub references: Vec<TaskKey>,
     baseline: CommitId,
     rounds: Vec<Round>,
     chains: Vec<Chain>,
 }
 
 impl CodeReview {
-    /// The review `reference` of `task`, its work starting at `baseline`, with no round and no chain yet.
+    /// The review `reference`, as `data` says, of the tasks it `covers`, its work starting at `baseline`, mentioning
+    /// no task, with no round and no chain yet.
     #[must_use]
-    pub fn new(reference: ReviewRef, task: TaskKey, baseline: CommitId) -> Self {
+    pub fn new(
+        reference: ReviewRef,
+        data: ReviewData,
+        covers: Vec<TaskKey>,
+        baseline: CommitId,
+    ) -> Self {
         Self {
             reference,
-            task,
+            data,
+            covers,
+            references: Vec::new(),
             baseline,
             rounds: Vec::new(),
             chains: Vec::new(),
@@ -252,11 +267,6 @@ impl CodeReview {
     #[must_use]
     pub fn reference(&self) -> &ReviewRef {
         &self.reference
-    }
-
-    #[must_use]
-    pub fn task(&self) -> &TaskKey {
-        &self.task
     }
 
     #[must_use]
@@ -399,5 +409,7 @@ impl CodeReview {
     }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

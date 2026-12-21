@@ -14,10 +14,19 @@ pub enum CommentState {
     Published,
 }
 
+/// What a comment is for: something said about the change, or a person's nudge on the whole review, asking whoever
+/// answers it to see where it stands (a poke has nothing to resolve; its chain is anchored to the review).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CommentKind {
+    Remark,
+    Poke,
+}
+
 /// A comment in a chain: its first, or a reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {
     pub id: CommentId,
+    pub kind: CommentKind,
     pub author: Actor,
     pub at: Instant,
     pub body: Markdown,

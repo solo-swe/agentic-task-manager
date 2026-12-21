@@ -23,6 +23,7 @@ fn at() -> Instant {
 fn comment(id: &str, author: &Actor, state: CommentState) -> Comment {
     Comment {
         id: CommentId(id.to_owned()),
+        kind: CommentKind::Remark,
         author: author.clone(),
         at: at(),
         body: Markdown::new(id),
@@ -53,7 +54,8 @@ fn review(chains: Vec<Chain>) -> CodeReview {
     repo.commit_on_head("a", "a", &[("f.rs", Some(b"a"))]);
     let mut review = CodeReview::new(
         ReviewRef("CR-7".into()),
-        TaskKey::parse("ATM-1130").unwrap(),
+        super::super::test_support::waiting_data(),
+        vec![TaskKey::parse("ATM-1130").unwrap()],
         CommitId::new(id("base")),
     );
     review

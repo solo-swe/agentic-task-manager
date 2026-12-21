@@ -8,7 +8,7 @@ use atm_common::{Actor, Instant, ProjectPath};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{LineNumber, MockVersionControl};
 
-use super::super::{Comment, CommentState, Markdown, RoundNumber};
+use super::super::{Comment, CommentKind, CommentState, Markdown, RoundNumber};
 use super::*;
 
 fn path(p: &str) -> ProjectPath {
@@ -27,6 +27,7 @@ fn live(id: &str, file: &str, line: u32, content: &str) -> Chain {
         snippet: None,
         first: Comment {
             id: CommentId(format!("{id}c")),
+            kind: CommentKind::Remark,
             author: Actor::named("Hakan Serce"),
             at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
             body: Markdown::new(id),
@@ -34,6 +35,16 @@ fn live(id: &str, file: &str, line: u32, content: &str) -> Chain {
         },
         replies: Vec::new(),
         resolution: None,
+    }
+}
+
+/// LR-3, its working copy against `base`, with `chains`
+fn on_base(chains: Vec<Chain>) -> LiveReview {
+    LiveReview {
+        reference: atm_common::review::ReviewRef("LR-3".into()),
+        data: super::super::test_support::waiting_data(),
+        baseline: CommitId::new(id("base")),
+        chains,
     }
 }
 
@@ -127,10 +138,7 @@ fn a_live_chain_is_anchored_to_its_line_once_a_commit_takes_it_in_and_stays_live
     } in cases
     {
         let vcs = committed(&[(file, Some(text))]).handle();
-        let mut review = LiveReview {
-            baseline: CommitId::new(id("base")),
-            chains: chains(),
-        };
+        let mut review = on_base(chains());
         reanchor_live(&mut review, &CommitId::new(id("next")), &*vcs).unwrap();
         let got: Vec<String> = review.chains.iter().map(row).collect();
         assert_eq!(got, expected, "{case}");
@@ -140,10 +148,7 @@ fn a_live_chain_is_anchored_to_its_line_once_a_commit_takes_it_in_and_stays_live
 #[test]
 fn of_two_lines_of_its_text_the_commit_put_in_a_chain_takes_the_nearest() {
     let vcs = committed(&[("a.md", Some(b"1\n}\n2\n3\n}\n"))]).handle();
-    let mut review = LiveReview {
-        baseline: CommitId::new(id("base")),
-        chains: vec![live("t1", "a.md", 4, "}"), live("t2", "a.md", 1, "}")],
-    };
+    let mut review = on_base(vec![live("t1", "a.md", 4, "}"), live("t2", "a.md", 1, "}")]);
     reanchor_live(&mut review, &CommitId::new(id("next")), &*vcs).unwrap();
     let got: Vec<String> = review.chains.iter().map(row).collect();
     assert_eq!(got, ["t1 line next:a.md:5", "t2 line next:a.md:2"]);
@@ -151,10 +156,7 @@ fn of_two_lines_of_its_text_the_commit_put_in_a_chain_takes_the_nearest() {
 
 #[test]
 fn a_new_baseline_leaves_every_anchor_as_it_is() {
-    let mut review = LiveReview {
-        baseline: CommitId::new(id("base")),
-        chains: chains(),
-    };
+    let mut review = on_base(chains());
     review.rebase_on(CommitId::new(id("next")));
     assert_eq!(review.baseline, CommitId::new(id("next")));
     assert_eq!(review.chains, chains());
@@ -167,10 +169,7 @@ fn a_file_version_control_cant_blame_is_its_error() {
         .returning(|_, _| Some("1\nnew A\n".to_owned()));
     vcs.expect_line_origins()
         .returning(|_, _| Err(Error::failed("git blame failed")));
-    let mut review = LiveReview {
-        baseline: CommitId::new(id("base")),
-        chains: chains(),
-    };
+    let mut review = on_base(chains());
     let refused = reanchor_live(&mut review, &CommitId::new(id("next")), &vcs).unwrap_err();
     assert!(
         refused.to_string().contains("git blame failed"),
