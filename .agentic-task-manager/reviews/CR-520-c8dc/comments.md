@@ -127,3 +127,161 @@
             Size, so you know what "here" means: about 100 files use the old round and header model, about 60 the old chain types, and the drafts store spans atm-db, atm-lib and the routes. Every REST and JSON shape has to stay. It's several days of work. I'd do it as one commit per step, each green, and open one round at the end.
 
             While you decide, I'll run step 1's CLI suite and pick up ATM-1168's remaining slice, so nothing waits.
+            - **Hakan Serce** · 2026-12-21T02:58:33Z · c8
+              1. It should stay with CR, but header is a UI term. Let's call this something like ReviewData 
+              2. review is done as part of a single task, right? Or can review cover multiple tasks? I assume some of those tasks are just references. We should separate them if so. Covered Tasks and Referenced Tasks, the first is used for attribution calculation (so core review logic), the second is just information.
+              3. For old reviews, let's see how we can convert them to new review format. We can extend the model the "unpreferably" support diffs insted of commits. In these cases, diff can be displayed, but no attribution is calculated, and the anchor should be on the diff, or what other options do we have? I don't want to go back to a leaky design, if we can formulate a clean, elegant abstraction with including optional diffs, I can live with it.
+              4. same as 3, consider together. An elegant abstraciton would be great, if we can find one.
+              5. fine
+              6. again let's try to convert, if not find an elegant abstraction.
+
+              Show me your new class diagram before moving on with the abstration
+              - **claude:04883633** · 2026-12-21T03:01:21Z · c9
+                Here is the diagram, before any code. I checked this repo's 523 reviews first, so each choice rests on what is actually there.
+
+                ```mermaid
+                classDiagram
+                  direction LR
+                  class ReviewStore {
+                    <<trait>>
+                    list(ReviewFilter) Vec~ReviewEntry~
+                    code_review(ReviewRef) CodeReview
+                    live_review(ReviewRef) LiveReview
+                    open_code_review(ReviewData, covers, baseline, note) ReviewRef
+                    open_live_review(ReviewData, baseline) ReviewRef
+                    add_round(ReviewRef, CommitId, note) Round
+                    add_chain(ReviewRef, Chain)
+                    reply(ReviewRef, ChainId, Comment)
+                    publish(ReviewRef, CommentId)
+                    resolve(ReviewRef, ChainId, Resolution)
+                    decide(ReviewRef, Decision)
+                    close(ReviewRef, note)
+                    record_rewrite(Rewrite)
+                    rewrites() Vec~Rewrite~
+                    subscribe(OnChange) Subscription
+                  }
+                  class ReviewData {
+                    title
+                    summary: Markdown
+                    status: Status
+                    author: Actor
+                    worker: Option~Takeover~
+                    reviewers: Vec~Actor~
+                    created, updated: Instant
+                  }
+                  class CodeReview {
+                    reference: ReviewRef
+                    data: ReviewData
+                    covers: Vec~TaskKey~
+                    references: Vec~TaskKey~
+                    baseline: CommitId
+                    rounds: Vec~Round~
+                    snapshots: Vec~Snapshot~
+                    chains: Vec~Chain~
+                    approval()
+                  }
+                  class LiveReview {
+                    reference: ReviewRef
+                    data: ReviewData
+                    baseline: CommitId
+                    chains: Vec~Chain~
+                  }
+                  class Round {
+                    number: RoundNumber
+                    version: CodeVersion
+                    note: Markdown
+                    at: Instant
+                  }
+                  class CodeVersion {
+                    <<enum>>
+                    Commit(CommitId)
+                    Snapshot(RoundNumber)
+                  }
+                  class Snapshot {
+                    round: RoundNumber
+                    files: Vec~SnapshotFile~
+                  }
+                  class FileVersion {
+                    version: CodeVersion
+                    path: ProjectPath
+                  }
+                  class Anchor {
+                    <<enum>>
+                    Line(FileVersion, LineRange)
+                    File(FileVersion)
+                    Live(LivePosition)
+                    Review
+                  }
+                  class Chain {
+                    id: ChainId
+                    anchor: Anchor
+                    made_in: RoundNumber
+                    snippet: Option~Snippet~
+                    first: Comment
+                    replies: Vec~Comment~
+                    resolution: Option~Resolution~
+                  }
+                  class Comment {
+                    id: CommentId
+                    kind: Remark | Poke
+                    author: Actor
+                    at: Instant
+                    body: Markdown
+                    state: Draft | Published
+                  }
+                  class Resolution {
+                    by: Actor
+                    at: Instant
+                  }
+                  ReviewStore ..> CodeReview
+                  ReviewStore ..> LiveReview
+                  CodeReview *-- ReviewData
+                  LiveReview *-- ReviewData
+                  CodeReview *-- Round
+                  CodeReview *-- Snapshot
+                  CodeReview *-- Chain
+                  LiveReview *-- Chain
+                  Round --> CodeVersion
+                  FileVersion --> CodeVersion
+                  Anchor --> FileVersion
+                  Chain --> Anchor
+                  Chain *-- Comment
+                  Chain --> Resolution
+                ```
+
+                **The idea in one paragraph.** A round is a version of the code: a commit, as ADR-018 has it, or, for an old round that names no commit, a **snapshot** of the round's files as they were. An anchor points at a file at a version, never at a diff. Every diff is then derived the same way: from the version before to this one, whatever each version is. VersionControl reads a commit's files, and the review reads its own snapshots. Attribution (LineOwner, annotate) runs only on commits: a snapshot has no history to blame. New rounds are always commits, so only converted reviews ever hold a snapshot. Nothing in the model is a stored diff, and nothing above the store knows a folder. Old reviews are **converted once** to this format (`atm db migrate`, the folder store's own converter), so the store reads one format and has no legacy branches.
+
+                **Your six points:**
+                1. **`ReviewData`**: title, summary, status, author, worker, reviewers, created, updated. Both review kinds hold it.
+                2. **`covers` and `references`.**
+                   - `covers` lists the tasks the review decides. Attribution and approval use them. A round's commits name their task, so a line is attributed to the task of its own commit.
+                   - `references` is information only.
+                   - It is a list because one review here covers two tasks: CR-340, ATM-964 and ATM-905, done in one range. CR-348 (an analysis to talk over) covers none.
+                   - Every old `tasks` entry becomes a covered task: each was put in review by its review. So `references` starts empty.
+                3. **Old rounds, converted:**
+                   - **Range** (most rounds) and **commit**: the round becomes `Commit(head)`. This is exact.
+                   - **Commit list** (about 60 rounds), **files** (documents, a few dozen) and **working copy** (CR-24 and CR-74, old live reviews): the converter rebuilds each file as it was from the stored diff and its base commit, and hashes it.
+                     - When a commit holds exactly those files (`git log --find-object`), the round becomes that commit. This is likely for a document that was committed afterwards.
+                     - Otherwise the round becomes a `Snapshot`.
+                   - **One visible change:** an old range round after the first shows the change since the round before, as new rounds do. The whole range is still there under *Everything in the range* (ADR-018's view).
+                4. **Old anchors, converted exactly, with no special kind:**
+                   - A comment on the new side of round N is on `FileVersion(round N's version, path)` at its line.
+                   - On the old side, it is on the round's base commit.
+                   - That holds because each old round's sides are a commit or a rebuilt file. The `<!-- origin -->` comments.md already has gives the same answer.
+                5. **Pokes**: a comment of kind `Poke`, on a chain anchored on the whole review (`Anchor::Review`). As you said, fine.
+                6. **Old resolutions** are a checked box, with no who or when.
+                   - The converter takes both from git: the commit that checked the box (blame of that line) gives its author and its time.
+                   - That time is when the box was committed, usually minutes after the click.
+                   - A box never committed takes the review file's last commit.
+
+                **Drafts (step 4)**: comments with `state: Draft`, in the review, seen only by their author until `publish`. The machine-local DraftStore goes.
+
+                **Order, one commit each, all green:**
+                1. The model types above, in atm-review's `code_review`.
+                2. The converter, with tests on copies of real old reviews: each round kind, each anchor side, resolutions.
+                3. FolderReviews reads and writes the new format.
+                4. atm-lib and the front ends map the model onto today's REST and JSON shapes, with no change except point 3's diff.
+                5. Drafts.
+                6. The old types removed.
+
+                Your call before I start: the one-time conversion that rewrites the committed review folders (I recommend it), or a converter that runs every time a review is read. I won't run the migration in this repo myself.
