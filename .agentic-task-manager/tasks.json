@@ -2300,7 +2300,7 @@
         "id": "atm on sidedb",
         "state": "active",
         "goal": "atm's tasks, reviews and who works on what kept in sidedb, from crates.io: the ADR, the JSON store's leaks closed, both stores on sidedb, background sync, conversion both ways, and the analysis of sidedb as the default",
-        "due": "2026-12-21",
+        "due": "2026-12-22",
         "start": "2026-12-20T20:39:58Z"
       },
       {
@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1168,
+    "next_number": 1174,
     "review": "async"
   },
   "tasks": [
@@ -19466,22 +19466,24 @@
       "labels": [
         "storage"
       ],
-      "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) decides it, on sidedb 0.3 ([the 0.3 spike](docs/sidedb-0.3-spike.md), [0.2's](docs/sidedb-0.2-spike.md) for the API). The inbox (ATM-1164), where each task's work is (ATM-1165) and search (ATM-1166) are split off.\n\n## The dependency\n`sidedb = \"=0.3.0\"` from crates.io, pinned exactly while it is 0.x, approved by Hakan (2026-12-20). It brings `loro`, `rusqlite` (bundled SQLite), `cel` and `antlr4rust`; ATM-1089 puts them through `cargo deny`.\n\n## Change\n- **The store:** `store = items` in the project's config, with `store.database` (`atm` by default; its ref `refs/sidedb/db/atm`, ADR-017 §2).\n- **Opening, 0.3's API:** `GitRepository::open(&RepositoryOptions)` with the clone and atm's actor as the author (`RepositoryOptions::author`, or `Database::with_author`), then `database(\"atm\")`, or `create(\"atm\", schema)` the first time. A handle is `Send`, not `Sync`: one per project behind a mutex in atm-api, with the feed on a handle of its own (ADR-017 §6).\n- **The schema built from atm's JSON Schemas** (`crates/atm-common/schema/`, the one source), with `SchemaChange::first()`: the kinds of ADR-017 §3, the indexed fields (status, sprint, key, type, priority, worker) and the searched ones. A data-model change is a lens from the version before.\n- **A task links to its sprint** (`in`), and the sprint keeps its counts by status as **aggregates** (`Aggregate::count(\"task\", \"in\").when(…)`), read with the sprint and queryable (ADR-017 §3, the 0.2 spike's *What it changes* 1). Never a count derived over the neighbors. Counts over time come from events counted by group.\n- **Derived data in CEL** (`KindSchema::derived`): ready, blocked, open comments, and the events.\n- **Statuses:** status items with fixed ids, labels and kinds; a task's status holds its id and kind together.\n- **Counts and lists:** `Items::count` for a count, `Items::ids` for a list that loads only what it shows; never loading every match to count it.\n- **The merge's resolve rules** are ATM-1082's; this task leaves room for them.\n- The `Store` trait mapped onto sidedb's queries and writes, `stamp` and `subscribe` on the change feed's cursor.\n- `ProjectRecord` assembled from the index and the documents a rule touches.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe CLI suite passes on a project with `store = items`; ready tasks and a sprint's counts come from sidedb (a query, an aggregate); a renamed status label touches no task.\n",
+      "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) decides it, on sidedb 0.3 ([the 0.3 spike](docs/sidedb-0.3-spike.md), [0.2's](docs/sidedb-0.2-spike.md) for the API). The inbox (ATM-1164), where each task's work is (ATM-1165) and search (ATM-1166) are split off.\n\n## The dependency\n`sidedb = \"=0.3.0\"` from crates.io, pinned exactly while it is 0.x, approved by Hakan (2026-12-20). It brings `loro`, `rusqlite` (bundled SQLite), `cel` and `antlr4rust`; ATM-1089 puts them through `cargo deny`.\n\n## Change\n- **The store:** `store = items` in the project's config, with `store.database` (`atm` by default; its ref `refs/sidedb/db/atm`, ADR-017 §2).\n- **Opening, 0.3's API:** `GitRepository::open(&RepositoryOptions)` with the clone and atm's actor as the author (`RepositoryOptions::author`, or `Database::with_author`), then `database(\"atm\")`, or `create(\"atm\", schema)` the first time. A handle is `Send`, not `Sync`: one per project behind a mutex in atm-api, with the feed on a handle of its own (ADR-017 §6).\n- **The schema built from atm's JSON Schemas** (`crates/atm-common/schema/`, the one source), with `SchemaChange::first()`: the kinds of ADR-017 §3, the indexed fields (status, sprint, key, type, priority, worker, **collection**) and the searched ones. A data-model change is a lens from the version before.\n- **Collections** ([the inbox as a task store](docs/inbox-as-tasks-design.md) §2.3, §8; ATM-1168): the `task` kind has an indexed `collection` field from the start (`tasks`, `inbox`), and statuses are items of their collection, so the inbox on items (ATM-1164) needs no schema change.\n- **A task links to its sprint** (`in`), and the sprint keeps its counts by status as **aggregates** (`Aggregate::count(\"task\", \"in\").when(…)`), read with the sprint and queryable (ADR-017 §3, the 0.2 spike's *What it changes* 1). Never a count derived over the neighbors. Counts over time come from events counted by group.\n- **Derived data in CEL** (`KindSchema::derived`): ready, blocked, open comments, and the events.\n- **Statuses:** status items with fixed ids, labels and kinds; a task's status holds its id and kind together.\n- **Counts and lists:** `Items::count` for a count, `Items::ids` for a list that loads only what it shows; never loading every match to count it.\n- **The merge's resolve rules** are ATM-1082's; this task leaves room for them.\n- The `Store` trait mapped onto sidedb's queries and writes, `stamp` and `subscribe` on the change feed's cursor.\n- `ProjectRecord` assembled from the index and the documents a rule touches.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe CLI suite passes on a project with `store = items`; ready tasks and a sprint's counts come from sidedb (a query, an aggregate); a renamed status label touches no task.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945a8190370d",
-        "01a27c0e-cab4-7358-9a87-945b362d4414"
+        "01a27c0e-cab4-7358-9a87-945b362d4414",
+        "01a29606-e8d7-74f6-b361-01bd5144f87c"
       ],
       "files": [
         "crates/atm-db/src/",
         "Cargo.toml",
         "crates/atm-common/schema/",
-        "crates/atm-api/src/"
+        "crates/atm-api/src/",
+        "docs/inbox-as-tasks-design.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-20T20:52:04Z",
+      "updated_at": "2026-12-21T00:36:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26064,23 +26066,27 @@
       "type": "feature",
       "priority": "P1",
       "labels": [
-        "storage"
+        "storage",
+        "inbox"
       ],
-      "description": "Split from ATM-1081. [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1: **the inbox goes with the task store.** On a project whose `store` is `items`, its items and their threads are `inbox_item`s in the same database, linked to the tasks they became (`became`), and `inbox.json` and `inbox-archive.json` go.\n\n## Change\n- The `inbox_item` kind in the schema built from atm's JSON Schemas: key, text (merged character by character, searched), state, replies (a list).\n- The `InboxStore` trait implemented over sidedb, its rules unchanged and apart from the tasks'.\n- No inbox archive on items: a discarded or injected item stays, lists come from the index.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe inbox's CLI scenarios pass on a project with `store = items`; an item injected into a task links to it; no inbox file is written.",
+      "description": "Rewritten after [the inbox as a task store](docs/inbox-as-tasks-design.md) (§8, decided in CR-518): the inbox is the task store's `inbox` collection (ATM-1168), so on sidedb it needs no kind of its own. ATM-1081 builds the indexed `collection` field into the `task` kind from the start; this task checks the `inbox` collection works on items.\n\n## Change\n- The `inbox` collection on a project whose `store` is `items`: its items are `task` items with `collection = inbox`, its statuses items of their collection, its keys `ATM-IN-N` from its own counter.\n- The conversation's threads and notes (ATM-1169) on items; `from` as a link, read from both ends (an item's tasks by the link's other end).\n- No inbox archive on items: a decided item stays, lists come from the index.\n- A sprint's aggregates count only `tasks`.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe inbox's CLI scenarios pass on a project with `store = items`; an item injected into tasks is linked from them by `from`; no inbox file is written.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
-        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb",
+        "01a29606-e8d7-74f6-b361-01bd5144f87c",
+        "01a29606-e8d7-74f6-b361-01beb77a4cc0"
       ],
       "files": [
         "crates/atm-db/src/",
         "crates/atm-lib/src/",
-        "crates/atm-common/schema/"
+        "crates/atm-common/schema/",
+        "docs/inbox-as-tasks-design.md"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-20T21:04:01Z",
+      "updated_at": "2026-12-21T00:36:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26192,7 +26198,7 @@
       "description": "Hakan (2026-12-20): the inbox shouldn't be an entity of its own. Design how it becomes a **task store**, perhaps a second instance of the project's store, so that it needs no model, store or UI of its own. On every store, not only sidedb.\n\n## Goals\n1. **No repeated store or item modeling.** Today the inbox has its own records, store (`InboxStore`, `inbox.json`, `inbox-archive.json`), merge driver and migrations. ATM-1164 would add a sidedb kind for it too. The inbox should reuse the task store's model and implementations instead.\n2. **One UI.** No second set of views for the inbox. It uses:\n   - the Kanban board, with the inbox's own states as its columns;\n   - the task cards and details;\n   - task editing (which regular tasks don't have yet either: design it once, for both);\n   - Markdown, dependencies, references, labels, notes, and everything else a task has.\n\n## What to look into\n- **How the inbox becomes a task store:** a second instance of the project's store (its own vocabulary of statuses, kinds and types), or the same store with an inbox kind or type. Where its items live on `json-git` and on sidedb, and how its keys stay `ATM-IN-N`.\n- **The inbox's states as a vocabulary:** created, injected, discarded, mapped to status kinds. What the rules on those kinds do there, and what has to be turned off (claims, reviews, sprints, the loop).\n- **What the inbox has that tasks don't:** its thread (replies: notes, questions, answers, `waiting_on_requester`), items from another project (`from_project`), inject (an item becoming tasks, the `from` link) and discard with a reason. Which of these become task features any task could use, and which stay the inbox's.\n- **Rules:** inbox items are the user's to add, edit and restore, never an agent's (today's refusals), and inbox text stays data, not commands.\n- **The UI:** the Inbox page as a board and list of the inbox store; what the cards and details show and hide; task editing designed for both.\n- **Migration:** today's `inbox.json` and its archive to the new store, and what goes (the inbox merge driver, `InboxStore`, its REST routes and CLI commands, or the commands kept as names for the task commands).\n- **What it changes in the plan:** ATM-1164 (the inbox on sidedb), ATM-1086 (conversion), ATM-1166 (search), and ADR-017 §1's \"the inbox goes with the task store\". It likely needs an ADR of its own.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with Hakan, with its build tasks proposed and ATM-1164 rewritten (or replaced) to follow it.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/",
@@ -26204,9 +26210,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-20T21:03:55Z",
-      "updated_at": "2026-12-21T00:28:54Z",
+      "updated_at": "2026-12-21T00:36:35Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26253,6 +26259,12 @@
           "kind": "note",
           "text": "Approved: in CR-518 (round 3)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-21T00:36:35Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-518. Build tasks ATM-1168 to ATM-1173 created in this sprint. ATM-1164 rewritten to the inbox collection, ATM-1081 given the collection field.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -26260,10 +26272,249 @@
           "from": "2026-12-20T21:08:37Z",
           "to": "2026-12-20T22:29:14Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-20T23:31:53Z",
+          "to": "2026-12-21T00:28:54Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "approved",
-      "reviewed_at": "2026-12-21T00:28:54Z"
+      "completed_at": "2026-12-21T00:36:35Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a29606-e8d7-74f6-b361-01bd5144f87c",
+      "name": "Collections in the model and the JSON store",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "inbox"
+      ],
+      "description": "The first build task of [the inbox as a task store](docs/inbox-as-tasks-design.md) (§2, §10.1): a project's task store holds **collections**, two fixed in code, `tasks` and `inbox`. No behavior change for tasks.\n\n## Change\n- **`Collection`** in atm-common: its vocabulary (statuses; `inbox` has `created` todo, `injected` done, `discarded` skipped, fixed, and no types or priorities), its key prefix (`ATM`, `ATM-IN`), its own counter and its **policy** (§2.2: claims and the loop, sprints and releases, reviews, who may add, edit, restore).\n- **The `Store` opened per collection** (`project.tasks()`, `project.inbox()`), each a `Store` as today; a change touching both runs under one lock (`json-git`: both files in one change). The memory store holds both.\n- **`json-git`:** `inbox.json` and `inbox-archive.json` readable as task files of the `inbox` collection (a `meta` of their own and a `tasks` list), merged by the task file's driver. Reading today's inbox shape stays until the migration task.\n- **The rules read the policy, never \"is this the inbox\":** claims and leases, the loop's selection, sprints, the reviews' linking, who may add and edit (`changes.rs`, `leases.rs`, `sprints.rs`, …).\n- **ADR-019**, as §9 lists it, replacing ADR-013 §1.1.\n\n## Tests\nUnit tests of the policy on every rule that reads it (a `tasks` task as today; an `inbox` item refused by the loop, sprints, claims, reviews; an agent refused adding or editing an item), the store per collection on memory and `json-git`, and the existing suites unchanged.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/",
+        "crates/atm-db/src/",
+        "crates/atm-lib/src/",
+        "docs/adr/"
+      ],
+      "created_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:36:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-21T00:36:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+      ],
+      "number": 1168
+    },
+    {
+      "id": "01a29606-e8d7-74f6-b361-01beb77a4cc0",
+      "name": "Notes, the conversation, from and from_project on every task",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "inbox"
+      ],
+      "description": "[The design](docs/inbox-as-tasks-design.md) §4 and §10.2: what the inbox had, as features of every task.\n\n## Change\n- **Notes:** a flat list as today, their limit raised from 500 to **20,000** characters.\n- **The conversation:** threads as a review's chains without the code anchor. A thread is a discussion or an **issue** (the *Issue* box when starting it; a reply can tick or untick it, the latest counting). An issue is open until resolved: by whoever started it or a person; an agent never resolves a person's issue. **Waiting on** is derived: an open issue started by someone other than the requester (`created_by`) waits on the requester; discussions never make anyone wait. Who may write is the collection's policy. No edit, no delete.\n- **`from`** as a list of task references (another project's too), read from both ends: an item's tasks are the tasks whose `from` names it, never stored on the item.\n- **`from_project`** as a task field, for collections whose policy lets another project add.\n- **CLI:** `atm task comment <key> [--reply-to <thread>] [--issue|--no-issue]`, `atm task resolve <key> <thread>`, `--json`; `atm task details` shows the threads.\n- **Routes:** `POST …/tasks/<key>/comments` and its resolve, behind the write routes' guards (I11), and `docs/security-architecture.md` updated in the same change.\n\n## Tests\nUnit tests of each rule (who writes, who resolves, waiting on, the limits), the routes' tests, and a CLI scenario.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29606-e8d7-74f6-b361-01bd5144f87c"
+      ],
+      "files": [
+        "crates/atm-common/src/",
+        "crates/atm-db/src/",
+        "crates/atm-lib/src/",
+        "crates/atm-api/src/",
+        "crates/atm-cli/src/",
+        "docs/security-architecture.md",
+        "docs/agent/"
+      ],
+      "created_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:36:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-21T00:36:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+      ],
+      "number": 1169
+    },
+    {
+      "id": "01a29606-e8d7-74f6-b361-01bf2f7d3b9f",
+      "name": "The inbox moved into its collection",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "inbox",
+        "storage"
+      ],
+      "description": "[The design](docs/inbox-as-tasks-design.md) §6, §7 and §10.3.\n\n## Change\n- **`atm db migrate`** rewrites `inbox.json` and `inbox-archive.json` as task files of `inbox`, item by item as §3 says, numbers and keys kept; replies as notes and threads (a question an issue thread, its answers replies, resolved when answered); an item's `tasks` as `from` on those tasks; staged, not committed. The files' `version` goes up, so an older atm refuses them.\n- **`atm inbox …`** (`add`, `edit`, `list`, `show`, `discard`, `inject`, `restore`, `reply`) as wrappers of the task commands with `--collection inbox`; `atm task …` takes `--collection`.\n- **The task routes serve the collection** (`…/tasks?collection=inbox`, an item by its key); the inbox's own routes go, and the app's commands follow (I27).\n- **What goes:** atm-common's `inbox` module, atm-db's inbox merge driver, `Store::inbox` and `ChangeData`'s inbox copies, atm-lib's `inbox.rs` rules, the inbox routes, most of `atm inbox`'s code.\n- `atm project status` keeps its inbox line.\n- **The triage skill** checked (its commands keep their names), `docs/agent/` and `docs/security-architecture.md` updated; the agent sandbox applies before the release PR, as the skill's input changes shape.\n\n## Tests\nThe migration on a copy of this repository's inbox (nothing lost, keys kept), the inbox's CLI scenarios unchanged in what they print, the routes' tests.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29606-e8d7-74f6-b361-01bd5144f87c",
+        "01a29606-e8d7-74f6-b361-01beb77a4cc0"
+      ],
+      "files": [
+        "crates/",
+        "skills/atm-triage-inbox/SKILL.md",
+        "docs/agent/",
+        "docs/security-architecture.md",
+        "tests/scripts/"
+      ],
+      "created_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:36:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-21T00:36:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+      ],
+      "number": 1170
+    },
+    {
+      "id": "01a29606-e8d7-74f6-b361-01c058c59a3a",
+      "name": "Task editing in the dashboard, for both collections",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "inbox",
+        "ux"
+      ],
+      "description": "[The design](docs/inbox-as-tasks-design.md) §5 and §10.4: atm's first editing of tasks in the dashboard.\n\n## Change\n- **`PATCH …/projects/<id>/tasks/<key>`**, as `atm task edit` does, with the write routes' guards (I11: the Host check, the server's `Origin`, the session token, at most 1 MB, `deny_unknown_fields`, as the user); `docs/security-architecture.md` updated in the same change.\n- **The app's command** for it (I27).\n- **The details' Edit mode:** name, description (a Markdown editor with CompMD's preview), labels, priority and type where the collection has them, dependencies, related tasks, files. What may be edited, and by whom, is the collection's policy (an item's text while it is open, by a person).\n\n## Tests\nThe route's tests (each refusal), component tests of the Edit mode, an e2e spec editing a task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29606-e8d7-74f6-b361-01bd5144f87c"
+      ],
+      "files": [
+        "crates/atm-api/src/",
+        "crates/atm-lib/src/",
+        "app/src-tauri/",
+        "dashboard/src/lib/details/",
+        "dashboard/tests/",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:36:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-21T00:36:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+      ],
+      "number": 1171
+    },
+    {
+      "id": "01a29606-e8d7-74f6-b361-01c165e798e7",
+      "name": "The Inbox page as the inbox collection's board and list",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "inbox",
+        "ux"
+      ],
+      "description": "[The design](docs/inbox-as-tasks-design.md) §5 and §10.5: one set of views for both collections.\n\n## Change\n- **The Inbox page** is the `inbox` collection's board (its statuses as columns; Discarded behind the skipped toggle) and list, with the Tasks page's filters and search; the quick-add box stays above the board (Enter adds a card in Created, the box keeps the focus).\n- **Cards and details by the policy:** no sprint, priority, claim or review badges on an item; its conversation's state and its tasks instead. Discard (with a reason) and Restore as the details' actions.\n- **Notes and Conversation sections** in every task's details: the flat list, and the threads with a reply box on each and a box to start one, the Issue box and resolve (the review page's chains reused, without the code).\n- **Waiting on you** as a filter of the list; the sidebar's badge from the summary as today.\n- **What goes:** `InboxPage.svelte`, `InboxThread.svelte` and the inbox API module.\n\n## Tests\nComponent tests, e2e specs for the board, the details' sections and the quick-add box; screenshots at the sprint's end.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29606-e8d7-74f6-b361-01bf2f7d3b9f",
+        "01a29606-e8d7-74f6-b361-01c058c59a3a"
+      ],
+      "files": [
+        "dashboard/src/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:36:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-21T00:36:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+      ],
+      "number": 1172
+    },
+    {
+      "id": "01a29606-e8d7-74f6-b361-01c28fa4a5a5",
+      "name": "The quick add: jot an inbox item down from anywhere",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "inbox",
+        "ux"
+      ],
+      "description": "[The design](docs/inbox-as-tasks-design.md) §5.1 and §10.6.\n\n## Change\n- **The dialog:** a project picker set to the last project used (remembered on this machine) and a text box with the focus; Enter adds the item (its first line its name) and closes, Shift+Enter a new line, Esc closes. It adds through the inbox's add route, so nothing new is allowed.\n- **In the dashboard:** a key no shortcut uses yet opens it on any page, listed in the `?` keys.\n- **In the app:** a system-wide shortcut opens it over whatever has the focus. This needs Tauri's global-shortcut plugin, **a new dependency: ask the user to approve it before adding it** (block the task on the user with that question if it isn't approved yet).\n\n## Tests\nComponent tests of the dialog, an e2e spec for the key, and the app's command tested as the Tauri guide says.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29606-e8d7-74f6-b361-01c165e798e7"
+      ],
+      "files": [
+        "dashboard/src/",
+        "dashboard/tests/",
+        "app/src-tauri/"
+      ],
+      "created_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:36:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-21T00:36:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
+      ],
+      "number": 1173
     }
   ]
 }
