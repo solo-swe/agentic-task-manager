@@ -26,6 +26,10 @@ fn commit(name: &str) -> CommitId {
     CommitId::new(id(name))
 }
 
+fn tree(name: &str) -> VersionTree {
+    VersionTree::Commit(commit(name))
+}
+
 fn n(number: u32) -> RoundNumber {
     RoundNumber::new(number).unwrap()
 }
@@ -73,13 +77,16 @@ fn the_first_round_starts_at_the_baseline_and_each_next_one_where_the_one_before
     assert_eq!(
         rounds
             .iter()
-            .map(|r| (r.number, r.commit.clone()))
+            .map(|r| (r.number, r.version.commit().cloned()))
             .collect::<Vec<_>>(),
-        [(n(1), commit("a")), (n(2), commit("c"))]
+        [(n(1), Some(commit("a"))), (n(2), Some(commit("c")))]
     );
     assert_eq!(rounds[0].at, at());
-    assert_eq!(review.start_of(n(1)).unwrap(), &commit("base"));
-    assert_eq!(review.start_of(n(2)).unwrap(), &commit("a"));
+    assert_eq!(
+        review.start_of(n(1)).unwrap().commit(),
+        Some(&commit("base"))
+    );
+    assert_eq!(review.start_of(n(2)).unwrap().commit(), Some(&commit("a")));
     assert_eq!(review.round(n(2)).unwrap().note.as_str(), "c");
 }
 
@@ -246,6 +253,7 @@ fn a_rounds_note_is_kept_as_written() {
 #[test]
 fn a_round_the_review_hasnt_is_not_found_wherever_it_is_asked_for() {
     let options = DiffOptions::default();
+    let vcs = history().handle();
     let none = review();
     assert_eq!(
         none.round(n(1)).unwrap_err().to_string(),
@@ -256,15 +264,15 @@ fn a_round_the_review_hasnt_is_not_found_wherever_it_is_asked_for() {
         "CR-7 has no round 1"
     );
     assert_eq!(
-        none.whole(&options).unwrap_err().to_string(),
+        none.whole(&options, &*vcs).unwrap_err().to_string(),
         "CR-7 has no round yet"
     );
     let two = with_rounds(&["a", "b"]);
     for error in [
         two.start_of(n(3)).unwrap_err(),
-        two.recipe(n(3), &options).unwrap_err(),
-        two.span(n(1), n(3), &options).unwrap_err(),
-        two.span(n(3), n(3), &options).unwrap_err(),
+        two.recipe(n(3), &options, &*vcs).unwrap_err(),
+        two.span(n(1), n(3), &options, &*vcs).unwrap_err(),
+        two.span(n(3), n(3), &options, &*vcs).unwrap_err(),
     ] {
         assert!(matches!(error, Error::NotFound(_)), "{error}");
         assert_eq!(error.to_string(), "CR-7 has no round 3");
@@ -295,43 +303,47 @@ fn there_is_no_round_after_the_last_number() {
 #[test]
 fn a_recipe_runs_from_where_its_first_round_starts_to_its_last_rounds_commit() {
     let options = DiffOptions::default();
+    let vcs = history().handle();
+    let vcs = &*vcs;
     let one = with_rounds(&["a"]);
     let many = with_rounds(&["a", "b", "c"]);
     let ends = |recipe: DiffRecipe| (recipe.from, recipe.to);
     let cases = [
-        (one.recipe(n(1), &options), ("base", "a")),
-        (one.whole(&options), ("base", "a")),
-        (many.recipe(n(1), &options), ("base", "a")),
-        (many.recipe(n(2), &options), ("a", "b")),
-        (many.recipe(n(3), &options), ("b", "c")),
-        (many.span(n(2), n(2), &options), ("a", "b")),
-        (many.span(n(1), n(2), &options), ("base", "b")),
-        (many.span(n(2), n(3), &options), ("a", "c")),
-        (many.span(n(1), n(3), &options), ("base", "c")),
-        (many.whole(&options), ("base", "c")),
+        (one.recipe(n(1), &options, vcs), ("base", "a")),
+        (one.whole(&options, vcs), ("base", "a")),
+        (many.recipe(n(1), &options, vcs), ("base", "a")),
+        (many.recipe(n(2), &options, vcs), ("a", "b")),
+        (many.recipe(n(3), &options, vcs), ("b", "c")),
+        (many.span(n(2), n(2), &options, vcs), ("a", "b")),
+        (many.span(n(1), n(2), &options, vcs), ("base", "b")),
+        (many.span(n(2), n(3), &options, vcs), ("a", "c")),
+        (many.span(n(1), n(3), &options, vcs), ("base", "c")),
+        (many.whole(&options, vcs), ("base", "c")),
     ];
     for (recipe, (from, to)) in cases {
         assert_eq!(
             ends(recipe.unwrap()),
-            (commit(from), commit(to)),
+            (tree(from), tree(to)),
             "{from}..{to}"
         );
     }
     // A span of one round is that round's recipe, and of every round the whole review
     assert_eq!(
-        many.span(n(2), n(2), &options).unwrap(),
-        many.recipe(n(2), &options).unwrap()
+        many.span(n(2), n(2), &options, vcs).unwrap(),
+        many.recipe(n(2), &options, vcs).unwrap()
     );
     assert_eq!(
-        many.span(n(1), n(3), &options).unwrap(),
-        many.whole(&options).unwrap()
+        many.span(n(1), n(3), &options, vcs).unwrap(),
+        many.whole(&options, vcs).unwrap()
     );
 }
 
 #[test]
 fn a_span_that_runs_backwards_is_refused() {
     let many = with_rounds(&["a", "b", "c"]);
-    let error = many.span(n(3), n(1), &DiffOptions::default()).unwrap_err();
+    let error = many
+        .span(n(3), n(1), &DiffOptions::default(), &*history().handle())
+        .unwrap_err();
     assert!(matches!(error, Error::Invalid(_)));
     assert_eq!(error.to_string(), "CR-7: rounds 3 to 1 run backwards");
 }
@@ -340,15 +352,12 @@ fn a_span_that_runs_backwards_is_refused() {
 #[test]
 fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
     let options = DiffOptions::default();
-    let recipe = DiffRecipe::new(&commit("a"), &commit("b"), &options);
+    let recipe = DiffRecipe::new(&tree("a"), &tree("b"), &options);
     assert_eq!(recipe.version, RecipeVersion::CURRENT);
-    assert_eq!(
-        recipe,
-        DiffRecipe::new(&commit("a"), &commit("b"), &options)
-    );
+    assert_eq!(recipe, DiffRecipe::new(&tree("a"), &tree("b"), &options));
     assert_eq!(
         recipe.key(),
-        DiffRecipe::new(&commit("a"), &commit("b"), &options).key()
+        DiffRecipe::new(&tree("a"), &tree("b"), &options).key()
     );
     assert_eq!(
         recipe.key().to_string(),
@@ -361,11 +370,13 @@ fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
     let with = |change: fn(&mut DiffOptions)| {
         let mut changed = options;
         change(&mut changed);
-        DiffRecipe::new(&commit("a"), &commit("b"), &changed)
+        DiffRecipe::new(&tree("a"), &tree("b"), &changed)
     };
     let mut others = vec![
-        DiffRecipe::new(&commit("b"), &commit("b"), &options),
-        DiffRecipe::new(&commit("a"), &commit("c"), &options),
+        DiffRecipe::new(&tree("b"), &tree("b"), &options),
+        DiffRecipe::new(&tree("a"), &tree("c"), &options),
+        // An old round's end: the tree its stored change made
+        DiffRecipe::new(&tree("a"), &VersionTree::Tree(id("made")), &options),
         with(|o| o.renames = RenameDetection::Off),
         with(|o| o.renames = RenameDetection::Similar(Similarity::percent(90).unwrap())),
         with(|o| o.algorithm = DiffAlgorithm::Myers),

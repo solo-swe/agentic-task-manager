@@ -599,14 +599,18 @@ impl VersionControl for FakeGit {
     /// As git's `ls-tree -r`: the commit's submodule entries, by path; not a commit held is git's failure.
     fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
         let repo = self.repo();
-        let held = repo
+        let Some(held) = repo
             .resolve_commit(commit.as_str())
             .and_then(|sha| repo.commits.get(&sha))
-            .ok_or_else(|| {
-                Error::failed(format!(
-                    "git ls-tree failed: fatal: Not a valid object name {commit}^{{commit}}"
-                ))
-            })?;
+        else {
+            // A tree made here (from a patch, or a commit's files) holds no submodule
+            return match repo.files_of(commit.as_str()) {
+                Some(_) => Ok(Vec::new()),
+                None => Err(Error::failed(format!(
+                    "git ls-tree failed: fatal: Not a valid object name {commit}^{{tree}}"
+                ))),
+            };
+        };
         held.submodules
             .iter()
             .map(|(folder, sha)| {

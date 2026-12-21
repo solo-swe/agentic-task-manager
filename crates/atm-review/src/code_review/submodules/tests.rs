@@ -126,7 +126,11 @@ fn history() -> FakeRepository {
 }
 
 fn recipe(from: &str, to: &str) -> DiffRecipe {
-    DiffRecipe::new(&commit(from), &commit(to), &DiffOptions::default())
+    DiffRecipe::new(
+        &VersionTree::Commit(commit(from)),
+        &VersionTree::Commit(commit(to)),
+        &DiffOptions::default(),
+    )
 }
 
 /// ADR-018 §4.2 and §11.1 on the fake repository: a recipe's ends read from version control, each net change a row

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use atm_common::{ObjectId, TaskHandle, TaskKey};
 use atm_review::code_review::{
-    self, ChangeOwners, CommitId, CommitOwners, DiffRecipe, Owner, RecipeCache,
+    self, ChangeOwners, CommitId, CommitOwners, DiffRecipe, Owner, RecipeCache, VersionTree,
 };
 use atm_vcs::DiffOptions;
 use serde::Serialize;
@@ -44,7 +44,11 @@ pub fn review_lines(
     let (from, to) = view_commits(review, shown, against)?;
     let repo = rounds::repository(vcs, round_of(review, shown).ok()?).ok()?;
     let owners = commit_owners(project);
-    let recipe = DiffRecipe::new(&from, &to, &DiffOptions::default());
+    let recipe = DiffRecipe::new(
+        &VersionTree::Commit(from),
+        &VersionTree::Commit(to),
+        &DiffOptions::default(),
+    );
     let found = match RecipeCache::of(&*repo) {
         Some(cache) => cache.owners(&recipe, &*repo, &owners),
         None => code_review::attribute(&recipe, &*repo, &owners),

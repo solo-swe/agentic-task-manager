@@ -14,7 +14,11 @@ fn commit(name: &str) -> CommitId {
 }
 
 fn recipe(from: &str, to: &str) -> DiffRecipe {
-    DiffRecipe::new(&commit(from), &commit(to), &DiffOptions::default())
+    DiffRecipe::new(
+        &VersionTree::Commit(commit(from)),
+        &VersionTree::Commit(commit(to)),
+        &DiffOptions::default(),
+    )
 }
 
 fn key(text: &str) -> TaskKey {

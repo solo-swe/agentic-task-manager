@@ -6,7 +6,9 @@
 use atm_common::{ProjectPath, Result};
 use atm_vcs::{DiffOptions, FileChange, Rev, VersionControl};
 
-use super::{CommitId, DiffRecipe, SubmodulePointer, SubmodulePointers, SubmoduleState};
+use super::{
+    CommitId, DiffRecipe, SubmodulePointer, SubmodulePointers, SubmoduleState, VersionTree,
+};
 
 /// One entry of a recipe's changes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -41,8 +43,8 @@ pub fn changes(recipe: &DiffRecipe, vcs: &dyn VersionControl) -> Result<Vec<Roun
 /// submodule's commits (an end it hasn't: none, the empty tree).
 pub(super) struct ChangeSource<'a> {
     pub(super) vcs: &'a dyn VersionControl,
-    pub(super) before: Option<&'a CommitId>,
-    pub(super) after: Option<&'a CommitId>,
+    pub(super) before: Option<&'a VersionTree>,
+    pub(super) after: Option<&'a VersionTree>,
 }
 
 /// Each change between `ends` in `vcs` (an end it lacks: the empty tree) told to `found`, with where it was found.
@@ -50,14 +52,14 @@ pub(super) struct ChangeSource<'a> {
 /// folder here.
 pub(super) fn walk(
     vcs: &dyn VersionControl,
-    (before, after): (Option<&CommitId>, Option<&CommitId>),
+    (before, after): (Option<&VersionTree>, Option<&VersionTree>),
     options: DiffOptions,
     found: &mut dyn FnMut(&ChangeSource, RoundChange) -> Result<()>,
 ) -> Result<()> {
     let source = ChangeSource { vcs, before, after };
-    let end = |commit: Option<&CommitId>| -> Result<Rev> {
-        match commit {
-            Some(commit) => Ok(commit.rev()),
+    let end = |tree: Option<&VersionTree>| -> Result<Rev> {
+        match tree {
+            Some(tree) => Ok(tree.rev()),
             None => Ok(Rev::of(&vcs.empty_tree()?)),
         }
     };
@@ -70,7 +72,10 @@ pub(super) fn walk(
         .transpose()?;
     let pointers = SubmodulePointers::between(states(vcs, before)?, states(vcs, after)?);
     for pointer in pointers.changed() {
-        let ends = (pointer.before.as_ref(), pointer.after.as_ref());
+        // A submodule's ends are always its commits
+        let before = pointer.before.clone().map(VersionTree::Commit);
+        let after = pointer.after.clone().map(VersionTree::Commit);
+        let ends = (before.as_ref(), after.as_ref());
         if let Some(sub) = vcs.submodule_at(pointer.path.as_str())
             && holds(&*sub, ends)
         {
@@ -89,13 +94,13 @@ pub(super) fn walk(
     Ok(())
 }
 
-/// The submodules at `commit`; none for an end that isn't there (the empty tree holds none).
-fn states(vcs: &dyn VersionControl, commit: Option<&CommitId>) -> Result<Vec<SubmoduleState>> {
-    let Some(commit) = commit else {
+/// The submodules at `tree`; none for an end that isn't there (the empty tree holds none).
+fn states(vcs: &dyn VersionControl, tree: Option<&VersionTree>) -> Result<Vec<SubmoduleState>> {
+    let Some(tree) = tree else {
         return Ok(Vec::new());
     };
     Ok(vcs
-        .submodules_at(&commit.rev())?
+        .submodules_at(&tree.rev())?
         .into_iter()
         .map(|link| SubmoduleState {
             path: link.path,
@@ -107,12 +112,12 @@ fn states(vcs: &dyn VersionControl, commit: Option<&CommitId>) -> Result<Vec<Sub
 /// Whether `vcs` holds each end that is there: a submodule fetched without them can't be walked.
 fn holds(
     vcs: &dyn VersionControl,
-    (before, after): (Option<&CommitId>, Option<&CommitId>),
+    (before, after): (Option<&VersionTree>, Option<&VersionTree>),
 ) -> bool {
     [before, after]
         .into_iter()
         .flatten()
-        .all(|commit| vcs.resolve(&commit.rev()).is_some())
+        .all(|tree| vcs.resolve(&tree.rev()).is_some())
 }
 
 #[cfg(test)]

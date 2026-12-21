@@ -72,12 +72,13 @@ fn status_lines_of(status: &str) -> Vec<StatusLine> {
 }
 
 impl GitVcs {
-    /// Every submodule's entry in `commit`'s tree, in the order git lists them (by path), however deep.
+    /// Every submodule's entry in `commit`'s tree (or in `commit`, a tree), in the order git lists them (by path),
+    /// however deep.
     ///
     /// # Errors
-    /// When git can't list it: not a commit it has, or git can't be run.
+    /// When git can't list it: not a commit or tree it has, or git can't be run.
     pub fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
-        let object = format!("{commit}^{{commit}}");
+        let object = format!("{commit}^{{tree}}");
         let listing = self.step(
             &[
                 "ls-tree",

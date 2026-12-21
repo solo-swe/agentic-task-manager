@@ -387,9 +387,12 @@ fn a_commits_submodules_are_its_own_pointers_carried_on_until_moved() {
         [link("lib", "s2")],
         "a handle's commit"
     );
+    // A tree made from a patch holds none
+    let tree = vcs.tree_after(Some(&rev("base")), "", &[]).unwrap();
+    assert_eq!(at(&Rev::of(&tree)), [], "a tree");
     assert_eq!(
         vcs.submodules_at(&rev("gone")).unwrap_err().to_string(),
-        "git ls-tree failed: fatal: Not a valid object name gone^{commit}"
+        "git ls-tree failed: fatal: Not a valid object name gone^{tree}"
     );
 }
 

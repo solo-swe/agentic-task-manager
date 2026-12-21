@@ -10,7 +10,7 @@ use atm_vcs::{ChangeKind, FileContent, LineKind, LineNumber, LineOrigin, Rev, Ve
 use serde::{Deserialize, Serialize};
 
 use super::changes::{ChangeSource, walk};
-use super::{CommitId, DiffRecipe, RoundChange, SubmodulePointer};
+use super::{CommitId, DiffRecipe, RoundChange, SubmodulePointer, VersionTree};
 
 /// The commit → task record (§3): the commits `atm vcs commit` recorded on each task, moved by a rewrite.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -190,13 +190,25 @@ fn file_owners(
 ) -> Result<FileOwners> {
     let vcs = source.vcs;
     let (added, removed) = changed_lines(&file.content);
+    // Lines are blamed between commits: a version that named no commit (an old review's stored change) has no history,
+    // so its file's lines are nobody's
+    let before = match source.before.map(VersionTree::commit) {
+        Some(None) => return Ok(unattributed(file)),
+        Some(Some(commit)) => Some(commit),
+        None => None,
+    };
+    let after = match source.after.map(VersionTree::commit) {
+        Some(None) => return Ok(unattributed(file)),
+        Some(Some(commit)) => Some(commit),
+        None => None,
+    };
     // A side that isn't there (the file added, or deleted, or the submodule's end the empty tree) has no lines
     let mut lines = Vec::new();
-    if let (Some(path), Some(to)) = (file.kind.path_after(), source.after)
+    if let (Some(path), Some(to)) = (file.kind.path_after(), after)
         && !added.is_empty()
     {
         // A submodule added has no start to blame from: every line is its end's, which its pointer's move brought
-        let from = source.before.unwrap_or(to);
+        let from = before.unwrap_or(to);
         for blamed in vcs.blame(&from.rev(), &to.rev(), path)? {
             if !added.contains(&blamed.line) {
                 continue;
@@ -212,7 +224,7 @@ fn file_owners(
                         path: path.clone(),
                         line: blamed.line,
                     },
-                    if source.before.is_some() {
+                    if before.is_some() {
                         Owner::Baseline
                     } else {
                         owners.owner(to, vcs)
@@ -227,8 +239,7 @@ fn file_owners(
         }
     }
     let mut deleted = Vec::new();
-    if let (Some(path), Some(from), Some(to)) =
-        (file.kind.path_before(), source.before, source.after)
+    if let (Some(path), Some(from), Some(to)) = (file.kind.path_before(), before, after)
         && !removed.is_empty()
     {
         for line in vcs.blame_reverse(&from.rev(), &to.rev(), path)? {
@@ -253,6 +264,15 @@ fn file_owners(
     })
 }
 
+/// A file's change with no line attributed: one end has no history to blame.
+fn unattributed(file: atm_vcs::FileChange) -> FileOwners {
+    FileOwners {
+        change: file.kind,
+        lines: Vec::new(),
+        deleted: Vec::new(),
+    }
+}
+
 /// Whose a pointer's move is: the newest commit of the range whose tree moved the submodule's path.
 fn pointer_owner(
     source: &ChangeSource,
@@ -260,7 +280,10 @@ fn pointer_owner(
     owners: &CommitOwners,
 ) -> Result<PointerOwner> {
     let vcs = source.vcs;
-    let (Some(from), Some(to)) = (source.before, source.after) else {
+    let (Some(from), Some(to)) = (
+        source.before.and_then(VersionTree::commit),
+        source.after.and_then(VersionTree::commit),
+    ) else {
         return Ok(PointerOwner {
             pointer,
             owner: None,

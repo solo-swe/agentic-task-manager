@@ -6,7 +6,8 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
-use atm_vcs::{BinaryFiles, DiffOptions, RenameDetection};
+use atm_common::ObjectId;
+use atm_vcs::{BinaryFiles, DiffOptions, RenameDetection, Rev};
 
 use super::CommitId;
 
@@ -26,11 +27,49 @@ impl RecipeVersion {
     }
 }
 
+/// A version's files as git holds them: a commit, or, for a round that named no commit (a review from before rounds
+/// were commits, CR-520), the tree its stored change makes on its base. Both are content-addressed, so the same files
+/// are the same tree whenever it is made.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum VersionTree {
+    Commit(CommitId),
+    Tree(ObjectId),
+}
+
+impl VersionTree {
+    /// The revision version control reads its files by.
+    #[must_use]
+    pub fn rev(&self) -> Rev {
+        match self {
+            Self::Commit(commit) => commit.rev(),
+            Self::Tree(tree) => Rev::of(tree),
+        }
+    }
+
+    /// Its commit: none for a tree, which has no history to blame.
+    #[must_use]
+    pub fn commit(&self) -> Option<&CommitId> {
+        match self {
+            Self::Commit(commit) => Some(commit),
+            Self::Tree(_) => None,
+        }
+    }
+}
+
+impl fmt::Display for VersionTree {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Commit(commit) => commit.fmt(f),
+            Self::Tree(tree) => tree.fmt(f),
+        }
+    }
+}
+
 /// A diff from `from` to `to`, as `options` say, computed by atm's `version`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DiffRecipe {
-    pub from: CommitId,
-    pub to: CommitId,
+    pub from: VersionTree,
+    pub to: VersionTree,
     pub options: DiffOptions,
     pub version: RecipeVersion,
 }
@@ -38,7 +77,7 @@ pub struct DiffRecipe {
 impl DiffRecipe {
     /// The diff from `from` to `to`, as `options` say, by the version atm computes diffs by now.
     #[must_use]
-    pub fn new(from: &CommitId, to: &CommitId, options: &DiffOptions) -> Self {
+    pub fn new(from: &VersionTree, to: &VersionTree, options: &DiffOptions) -> Self {
         Self {
             from: from.clone(),
             to: to.clone(),

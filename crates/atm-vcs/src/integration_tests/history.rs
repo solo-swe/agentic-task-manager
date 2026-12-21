@@ -124,6 +124,12 @@ fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
         assert_eq!(by_fake, by_git, "{name}");
     }
     assert_eq!(vcs.submodules_at(&Rev::of(&real["deep"])).unwrap().len(), 2);
+    // A tree lists its links as its commit does (an old review's round is a tree, CR-520)
+    let tree = vcs.tree_of(&Rev::of(&real["deep"])).unwrap();
+    assert_eq!(
+        vcs.submodules_at(&Rev::of(&tree)).unwrap(),
+        vcs.submodules_at(&Rev::of(&real["deep"])).unwrap()
+    );
     let gone = "0123456789abcdef0123456789abcdef01234567";
     assert!(vcs.submodules_at(&r(gone)).is_err());
     assert!(fake.submodules_at(&r(gone)).is_err());

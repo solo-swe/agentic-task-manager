@@ -7,7 +7,8 @@ use atm_vcs::{ChangeKind, DiffOptions, FileContent, Rev, Vcs};
 
 use super::repository;
 use crate::code_review::{
-    CommitId, DiffRecipe, RecipeCache, RoundChange, SubmodulePointer, SubmodulePointers, changes,
+    CommitId, DiffRecipe, RecipeCache, RoundChange, SubmodulePointer, SubmodulePointers,
+    VersionTree, changes,
 };
 use crate::model::{FileChange, FileStatus, Review, RoundKind};
 
@@ -40,12 +41,13 @@ pub fn with_commit_files(vcs: &Vcs, review: &mut Review) {
 /// The files changed from `start` (none: `commit`'s parent) to `commit` in `repo`, from its cache when it has one;
 /// none when either commit isn't in it.
 fn files_between(repo: &Vcs, start: Option<&str>, commit: &str) -> Option<Vec<FileChange>> {
-    let to = CommitId::new(ObjectId::parse(commit).ok()?);
+    let to = VersionTree::Commit(CommitId::new(ObjectId::parse(commit).ok()?));
     let from = match start {
         Some(start) => ObjectId::parse(start).ok()?,
         None => repo.resolve(&Rev::new(&format!("{commit}^")).ok()?)?,
     };
-    let recipe = DiffRecipe::new(&CommitId::new(from), &to, &DiffOptions::default());
+    let from = VersionTree::Commit(CommitId::new(from));
+    let recipe = DiffRecipe::new(&from, &to, &DiffOptions::default());
     let found = match RecipeCache::of(&**repo) {
         Some(cache) => cache.changes(&recipe, &**repo),
         None => changes(&recipe, &**repo),

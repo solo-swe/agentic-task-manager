@@ -41,7 +41,9 @@ pub use cache::RecipeCache;
 mod changes;
 pub use changes::{RoundChange, changes};
 mod recipe;
-pub use recipe::{DiffRecipe, RecipeKey, RecipeVersion};
+pub use recipe::{DiffRecipe, RecipeKey, RecipeVersion, VersionTree};
+mod version;
+pub use version::{CodeVersion, CommitCodeVersion, DiffCodeVersion};
 mod submodules;
 pub use submodules::{PointerChange, SubmodulePointer, SubmodulePointers, SubmoduleState};
 mod rewrite;
@@ -142,15 +144,28 @@ impl fmt::Display for RoundNumber {
     }
 }
 
-/// One round of a review: the head of the task's work when it was made, and its author's note (round 1's is the
-/// review's description). Nothing about its diff: where it starts is the round before's commit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One round of a review: its version of the code (the head of the task's work when it was made, for every round atm
+/// makes now) and its author's note (round 1's is the review's description). Nothing about its diff: where it starts
+/// is the round before's version.
+#[derive(Debug, Clone)]
 pub struct Round {
     pub number: RoundNumber,
-    pub commit: CommitId,
+    pub version: Box<dyn CodeVersion>,
     pub note: Markdown,
     pub at: Instant,
 }
+
+// By hand: a derived comparison can't compare a boxed trait object in place
+impl PartialEq for Round {
+    fn eq(&self, other: &Self) -> bool {
+        self.number == other.number
+            && self.version.same_as(&*other.version)
+            && self.note == other.note
+            && self.at == other.at
+    }
+}
+
+impl Eq for Round {}
 
 /// The name round `n` of review `reference` keeps its commit under: `rounds/<review>/<n>` (in git,
 /// `refs/atm/rounds/CR-7/2`).
@@ -176,7 +191,8 @@ pub struct CodeReview {
     pub covers: Vec<TaskKey>,
     /// Tasks it mentions, for information only: nothing it decides.
     pub references: Vec<TaskKey>,
-    baseline: CommitId,
+    /// The commit its work starts from, where round 1 starts.
+    baseline: CommitCodeVersion,
     rounds: Vec<Round>,
     chains: Vec<Chain>,
 }
@@ -196,7 +212,7 @@ impl CodeReview {
             data,
             covers,
             references: Vec::new(),
-            baseline,
+            baseline: CommitCodeVersion { commit: baseline },
             rounds: Vec::new(),
             chains: Vec::new(),
         }
@@ -271,7 +287,7 @@ impl CodeReview {
 
     #[must_use]
     pub fn baseline(&self) -> &CommitId {
-        &self.baseline
+        &self.baseline.commit
     }
 
     /// Its rounds, round 1 first.
@@ -297,27 +313,46 @@ impl CodeReview {
     ) -> Result<&Round> {
         let number = self.next_round();
         let start = self.start(number);
-        if &commit == start {
+        if start.commit() == Some(&commit) {
             return Err(Error::Refused(format!(
                 "{}: round {number} would have nothing in it: {commit} is where it starts",
                 self.reference
             )));
         }
-        if !vcs.is_ancestor(&start.rev(), &commit.rev())? {
+        // After a round that named no commit, a round comes after the commit that round's change was taken against
+        let point = start.history_point();
+        if !vcs.is_ancestor(&point.rev(), &commit.rev())? {
             return Err(Error::Refused(format!(
-                "{}: round {number}'s commit {commit} doesn't come after {start}, where it starts",
+                "{}: round {number}'s commit {commit} doesn't come after {point}, where it starts",
                 self.reference
             )));
         }
         vcs.keep(&self.keep_name(number)?, &commit.rev())?;
         self.rounds.push(Round {
             number,
-            commit,
+            version: Box::new(CommitCodeVersion { commit }),
             note,
             at,
         });
         // The round just added, at its number's place
         Ok(&self.rounds[number.index()])
+    }
+
+    /// `round` as its store kept it: checked when it was added, so only its place is checked here (its version of the
+    /// code, a commit kept or an old review's stored change, is not asked of version control again).
+    ///
+    /// # Errors
+    /// `Refused` when its number isn't the review's next.
+    pub fn restore_round(&mut self, round: Round) -> Result<()> {
+        let next = self.next_round();
+        if round.number != next {
+            return Err(Error::Refused(format!(
+                "{}: round {} read back where round {next} comes",
+                self.reference, round.number
+            )));
+        }
+        self.rounds.push(round);
+        Ok(())
     }
 
     /// Round `n`.
@@ -330,36 +365,39 @@ impl CodeReview {
             .ok_or_else(|| Error::NotFound(format!("{} has no round {n}", self.reference)))
     }
 
-    /// Where round `n` starts: the round before's commit, or the baseline for round 1.
+    /// Where round `n` starts: the round before's version, or the baseline for round 1.
     ///
     /// # Errors
     /// `NotFound` when the review hasn't round `n`.
-    pub fn start_of(&self, n: RoundNumber) -> Result<&CommitId> {
+    pub fn start_of(&self, n: RoundNumber) -> Result<&dyn CodeVersion> {
         self.round(n)?;
         Ok(self.start(n))
     }
 
-    /// Round `n`'s own change: from where it starts to its commit.
+    /// Round `n`'s own change: from where it starts to its version.
     ///
     /// # Errors
-    /// `NotFound` when the review hasn't round `n`.
-    pub fn recipe(&self, n: RoundNumber, options: &DiffOptions) -> Result<DiffRecipe> {
-        Ok(DiffRecipe::new(
-            self.start_of(n)?,
-            &self.round(n)?.commit,
-            options,
-        ))
+    /// `NotFound` when the review hasn't round `n`; version control's, when it can't make a version's files.
+    pub fn recipe(
+        &self,
+        n: RoundNumber,
+        options: &DiffOptions,
+        vcs: &dyn VersionControl,
+    ) -> Result<DiffRecipe> {
+        self.span(n, n, options, vcs)
     }
 
-    /// Rounds `n` to `m` together: from where `n` starts to `m`'s commit (`n` alone when they are the same).
+    /// Rounds `n` to `m` together: from where `n` starts to `m`'s version (`n` alone when they are the same).
     ///
     /// # Errors
-    /// `Invalid` when `n` comes after `m`; `NotFound` when the review hasn't one of them.
+    /// `Invalid` when `n` comes after `m`; `NotFound` when the review hasn't one of them; version control's, when it
+    /// can't make a version's files.
     pub fn span(
         &self,
         n: RoundNumber,
         m: RoundNumber,
         options: &DiffOptions,
+        vcs: &dyn VersionControl,
     ) -> Result<DiffRecipe> {
         if n > m {
             return Err(Error::Invalid(format!(
@@ -368,22 +406,26 @@ impl CodeReview {
             )));
         }
         Ok(DiffRecipe::new(
-            self.start_of(n)?,
-            &self.round(m)?.commit,
+            &self.start_of(n)?.tree(vcs)?,
+            &self.round(m)?.version.tree(vcs)?,
             options,
         ))
     }
 
-    /// The whole review so far: from its baseline to its last round's commit.
+    /// The whole review so far: from its baseline to its last round's version.
     ///
     /// # Errors
-    /// `NotFound` when it has no round yet.
-    pub fn whole(&self, options: &DiffOptions) -> Result<DiffRecipe> {
+    /// `NotFound` when it has no round yet; version control's, when it can't make the last version's files.
+    pub fn whole(&self, options: &DiffOptions, vcs: &dyn VersionControl) -> Result<DiffRecipe> {
         let last = self
             .rounds
             .last()
             .ok_or_else(|| Error::NotFound(format!("{} has no round yet", self.reference)))?;
-        Ok(DiffRecipe::new(&self.baseline, &last.commit, options))
+        Ok(DiffRecipe::new(
+            &VersionTree::Commit(self.baseline.commit.clone()),
+            &last.version.tree(vcs)?,
+            options,
+        ))
     }
 
     /// The name round `n`'s commit is kept under: `rounds/<review>/<n>` (in git, `refs/atm/rounds/CR-7/2`).
@@ -401,10 +443,10 @@ impl CodeReview {
     }
 
     /// Where round `n` starts, for a round the review has or the next one.
-    fn start(&self, n: RoundNumber) -> &CommitId {
+    fn start(&self, n: RoundNumber) -> &dyn CodeVersion {
         match n.previous() {
             None => &self.baseline,
-            Some(before) => &self.rounds[before.index()].commit,
+            Some(before) => &*self.rounds[before.index()].version,
         }
     }
 }

@@ -6,12 +6,12 @@ use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{ChangeKind, DiffOptions};
 
 use super::*;
-use crate::code_review::CommitId;
+use crate::code_review::{CommitId, VersionTree};
 
 fn recipe(from: &str, to: &str) -> DiffRecipe {
     DiffRecipe::new(
-        &CommitId::new(id(from)),
-        &CommitId::new(id(to)),
+        &VersionTree::Commit(CommitId::new(id(from))),
+        &VersionTree::Commit(CommitId::new(id(to))),
         &DiffOptions::default(),
     )
 }

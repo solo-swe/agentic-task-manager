@@ -117,12 +117,12 @@ fn a_commits_submodules_are_the_links_its_whole_tree_lists() {
     );
     let git = Arc::new(
         ScriptedGit::new()
-            .answers(&args("c1^{commit}"), &listing)
-            .answers(&args("empty^{commit}"), "")
+            .answers(&args("c1^{tree}"), &listing)
+            .answers(&args("empty^{tree}"), "")
             .fails(
-                &args("gone^{commit}"),
+                &args("gone^{tree}"),
                 128,
-                "fatal: Not a valid object name gone^{commit}",
+                "fatal: Not a valid object name gone^{tree}",
             ),
     );
     let vcs = vcs(&git);
@@ -142,7 +142,7 @@ fn a_commits_submodules_are_the_links_its_whole_tree_lists() {
     assert_eq!(vcs.submodules_at(&rev("empty")).unwrap(), []);
     assert_eq!(
         vcs.submodules_at(&rev("gone")).unwrap_err().to_string(),
-        "git ls-tree failed: fatal: Not a valid object name gone^{commit}"
+        "git ls-tree failed: fatal: Not a valid object name gone^{tree}"
     );
     assert_eq!(
         vcs.submodules_at(&rev("unscripted"))

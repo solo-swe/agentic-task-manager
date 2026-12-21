@@ -19478,7 +19478,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-21T02:23:34Z",
+      "updated_at": "2026-12-21T03:14:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19498,7 +19498,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "f4e8546e57ab3020a355128f566bfddcbc4b34a6",
+      "commit": "6ec9329aceb79ed42194c52f229a66f00837bc3d",
       "code_reviews": [
         {
           "id": "01a29611-a1a6-7024-948c-116a16fcc8dc",
@@ -19512,6 +19512,12 @@
           "at": "2026-12-21T00:47:47Z",
           "kind": "review",
           "text": "CR-520: The review store interface without its folder",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-21T03:14:50Z",
+          "kind": "note",
+          "text": "CR-520 settled (c8 to c16). Step 1a done (6ec9329): ReviewData, covers and references, CommentKind Remark or Poke. Next 1b: Round keeps number, note, at, and version as a CodeVersion trait (CommitCodeVersion, and DiffCodeVersion with base and patch). A version resolves to a git object: its commit, or tree_after(base, patch). DiffRecipe ends become that object. Attribution only on commits. Old diff-round lines convert to Anchor::Live. Convert once in db migrate.",
           "by": "claude:04883633"
         }
       ]
