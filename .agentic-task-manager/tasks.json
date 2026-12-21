@@ -26333,7 +26333,7 @@
       "description": "The first build task of [the inbox as a task store](docs/inbox-as-tasks-design.md) (§2, §10.1): a project's task store holds **collections**, two fixed in code, `tasks` and `inbox`. No behavior change for tasks.\n\n## Change\n- **`Collection`** in atm-common: its vocabulary (statuses; `inbox` has `created` todo, `injected` done, `discarded` skipped, fixed, and no types or priorities), its key prefix (`ATM`, `ATM-IN`), its own counter and its **policy** (§2.2: claims and the loop, sprints and releases, reviews, who may add, edit, restore).\n- **The `Store` opened per collection** (`project.tasks()`, `project.inbox()`), each a `Store` as today; a change touching both runs under one lock (`json-git`: both files in one change). The memory store holds both.\n- **`json-git`:** `inbox.json` and `inbox-archive.json` readable as task files of the `inbox` collection (a `meta` of their own and a `tasks` list), merged by the task file's driver. Reading today's inbox shape stays until the migration task.\n- **The rules read the policy, never \"is this the inbox\":** claims and leases, the loop's selection, sprints, the reviews' linking, who may add and edit (`changes.rs`, `leases.rs`, `sprints.rs`, …).\n- **ADR-019**, as §9 lists it, replacing ADR-013 §1.1.\n\n## Tests\nUnit tests of the policy on every rule that reads it (a `tasks` task as today; an `inbox` item refused by the loop, sprints, claims, reviews; an agent refused adding or editing an item), the store per collection on memory and `json-git`, and the existing suites unchanged.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/",
@@ -26342,7 +26342,7 @@
         "docs/adr/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-21T00:47:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -26355,7 +26355,13 @@
       "related": [
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
       ],
-      "number": 1168
+      "number": 1168,
+      "started_at": "2026-12-21T00:47:56Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01beb77a4cc0",

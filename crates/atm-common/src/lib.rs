@@ -8,6 +8,7 @@ pub mod actor;
 pub mod archive;
 pub mod byte_count;
 pub mod clock;
+pub mod collection;
 pub mod component;
 pub mod components;
 pub mod config;

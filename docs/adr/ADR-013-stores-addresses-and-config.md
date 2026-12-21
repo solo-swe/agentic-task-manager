@@ -93,6 +93,9 @@ erDiagram
 
 #### 1.1 The inbox on the task store
 
+> Replaced by [ADR-019](ADR-019-the-inbox-as-a-collection-of-the-task-store.md): the inbox is a collection of the task
+> store, with no `InboxStore` of its own.
+
 `InboxStore` is its own trait, so the inbox's rules (a person's notes, threads, triage) don't leak into tasks, but it
 needs no backend of its own: a generic implementation keeps items as issues of the project's `TaskStore` in a list of
 their own (in JIRA a component, a board column or an issue type; in a database a table's kind). Today's `inbox.json`

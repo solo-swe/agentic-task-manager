@@ -1,0 +1,151 @@
+//! A project's task store holds collections (ADR-019, docs/inbox-as-tasks-design.md §2): each with its statuses, its
+//! key, its own numbers and its policy. Two are fixed in code: `tasks`, the project's work, and `inbox`, what a person
+//! noted for later. The policy is the one place that says what applies to a collection: a rule asks it, never "is this
+//! the inbox".
+
+use crate::{Kind, Result, StatusId};
+
+/// A collection of the task store; a task belongs to one, for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Collection {
+    /// The project's work: its vocabulary, every feature on.
+    #[default]
+    Tasks,
+    /// What a person noted for later, until triage makes tasks of it or discards it.
+    Inbox,
+}
+
+/// What the rules turn on or off, by collection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    /// Claims, workers, leases and the loop (`atm loop next`).
+    Claims,
+    /// Sprints and releases.
+    Sprints,
+    /// Code reviews and review modes.
+    Reviews,
+    /// A type and a priority on each task.
+    TypesAndPriorities,
+}
+
+/// Who may do something to a collection's tasks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhoMay {
+    /// Anyone, an agent or a person, as the other rules allow.
+    Anyone,
+    /// A person only, never an agent.
+    PersonOnly,
+}
+
+/// What applies to a collection (the design's §2.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Policy {
+    features: &'static [Feature],
+    /// Who adds a task to it here: an agent may still add to another project's inbox, recorded as `from_project`
+    pub add: WhoMay,
+    /// Who changes an open task's definition
+    pub edit: WhoMay,
+    /// Who takes a skipped task back
+    pub restore: WhoMay,
+}
+
+const EVERY_FEATURE: &[Feature] = &[
+    Feature::Claims,
+    Feature::Sprints,
+    Feature::Reviews,
+    Feature::TypesAndPriorities,
+];
+
+/// The inbox's statuses, fixed: its own words, each of the kind atm's rules key on.
+const INBOX_STATUSES: [(&str, &str, Kind); 3] = [
+    ("created", "Created", Kind::Todo),
+    ("injected", "Injected", Kind::Done),
+    ("discarded", "Discarded", Kind::Skipped),
+];
+
+impl Policy {
+    /// Whether `feature` applies to the collection.
+    #[must_use]
+    pub fn has(&self, feature: Feature) -> bool {
+        self.features.contains(&feature)
+    }
+}
+
+impl Collection {
+    /// Every collection, `tasks` first.
+    pub const ALL: [Self; 2] = [Self::Tasks, Self::Inbox];
+
+    /// Its name, as a command's `--collection` and a route's `?collection=` take it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tasks => "tasks",
+            Self::Inbox => "inbox",
+        }
+    }
+
+    /// The collection called `name`.
+    ///
+    /// # Errors
+    /// `Invalid` for a name that is none of them, naming those there are.
+    pub fn named(name: &str) -> Result<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.name() == name)
+            .ok_or_else(|| {
+                crate::Error::Invalid(format!(
+                    "{name:?} isn't a collection (tasks, inbox)"
+                ))
+            })
+    }
+
+    /// What applies to it.
+    #[must_use]
+    pub fn policy(self) -> Policy {
+        match self {
+            Self::Tasks => Policy {
+                features: EVERY_FEATURE,
+                add: WhoMay::Anyone,
+                edit: WhoMay::Anyone,
+                restore: WhoMay::Anyone,
+            },
+            Self::Inbox => Policy {
+                features: &[],
+                add: WhoMay::PersonOnly,
+                edit: WhoMay::PersonOnly,
+                restore: WhoMay::PersonOnly,
+            },
+        }
+    }
+
+    /// What its keys add after the project's key (`ATM-IN-56`); none for the project's tasks (`ATM-1167`).
+    #[must_use]
+    pub fn key_infix(self) -> Option<&'static str> {
+        match self {
+            Self::Tasks => None,
+            Self::Inbox => Some("IN"),
+        }
+    }
+
+    /// Its statuses when they are fixed, in order, each with its label and kind; none for `tasks`, whose statuses are
+    /// the project's vocabulary.
+    #[must_use]
+    pub fn fixed_statuses(self) -> Option<Vec<crate::vocabulary::Status>> {
+        match self {
+            Self::Tasks => None,
+            Self::Inbox => Some(
+                INBOX_STATUSES
+                    .iter()
+                    .map(|(id, label, kind)| crate::vocabulary::Status {
+                        id: StatusId::parse(id).expect("the inbox's statuses are IDs"),
+                        label: (*label).to_string(),
+                        kind: *kind,
+                    })
+                    .collect(),
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
