@@ -37,6 +37,8 @@ use crate::store::{
 
 pub mod convert;
 pub mod format;
+mod migration;
+pub use migration::FolderMigration;
 
 /// The folder of reviews in the task folder.
 pub const REVIEWS_DIR: &str = "reviews";

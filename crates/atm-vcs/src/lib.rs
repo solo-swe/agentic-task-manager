@@ -16,6 +16,8 @@ use atm_common::{Error, ProjectConfig, Result};
 mod blame;
 pub use blame::{BlameLine, LineOrigin, ReverseBlameLine};
 mod commit;
+mod commit_author;
+pub use commit_author::CommitAuthor;
 pub mod diff;
 #[cfg(feature = "mock")]
 pub mod fake;

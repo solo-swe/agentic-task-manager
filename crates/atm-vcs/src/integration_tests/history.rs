@@ -165,6 +165,35 @@ fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
     assert!(vcs.commits_between(&r("no-such"), &Rev::of(&two)).is_err());
 }
 
+/// Who wrote a commit, and when, as git records it (its author, not its committer)
+#[test]
+fn a_commits_author_and_time_are_as_git_records_them() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, "a.txt", "a");
+    git(&dir.0, &["add", "-A"]);
+    git(
+        &dir.0,
+        &[
+            "commit",
+            "-q",
+            "-m",
+            "one",
+            "--author=Ann Smith <ann@example.com>",
+            "--date=2026-12-01T11:00:00+01:00",
+        ],
+    );
+    let commit = object(&git(&dir.0, &["rev-parse", "HEAD"]));
+    let author = vcs.author(&Rev::of(&commit)).unwrap();
+    assert_eq!(author.person.name(), "Ann Smith");
+    assert_eq!(author.person.email(), Some("ann@example.com"));
+    assert_eq!(
+        author.at,
+        atm_common::Instant::parse("2026-12-01T10:00:00Z").unwrap()
+    );
+    assert!(vcs.author(&r("no-such")).is_err());
+}
+
 #[test]
 fn the_commit_first_adding_a_file_is_the_oldest_in_heads_history() {
     let dir = scratch();

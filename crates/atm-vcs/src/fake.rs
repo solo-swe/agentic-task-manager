@@ -57,6 +57,8 @@ pub struct RepositoryCommit {
     pub parent: Option<ObjectId>,
     /// A merge's second parent: the tip of the branch merged in
     pub merged: Option<ObjectId>,
+    /// Who wrote it, and when; none where the test doesn't say
+    pub author: Option<crate::CommitAuthor>,
 }
 
 /// An entry of the handles' log of commits: a commit one made, its ID, the files it named and its message.
@@ -183,6 +185,7 @@ impl FakeRepository {
                 message: message.to_owned(),
                 parent,
                 merged: None,
+                author: None,
             },
         );
         self.names.insert(name.to_owned(), sha.clone());

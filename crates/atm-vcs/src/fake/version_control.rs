@@ -11,9 +11,9 @@ use super::patch::{self, Files};
 use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
-    LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, MergeTrial, Rev,
-    ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+    BlameLine, CommitAuthor, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink,
+    KeepName, LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, MergeTrial,
+    Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -401,6 +401,7 @@ impl VersionControl for FakeGit {
                 message: message.to_owned(),
                 parent,
                 merged: None,
+                author: None,
             },
         );
         repo.head = Some(sha.clone());
@@ -532,6 +533,14 @@ impl VersionControl for FakeGit {
             .and_then(|sha| repo.commits.get(&sha))
             .map(|c| c.message.clone())
             .ok_or_else(|| Error::NotFound(sha.to_string()))
+    }
+    /// Its author, as the test recorded one; a commit with none can't say, as git can't for a commit it hasn't.
+    fn author(&self, sha: &Rev) -> Result<CommitAuthor> {
+        let repo = self.repo();
+        repo.resolve_commit(sha.as_str())
+            .and_then(|sha| repo.commits.get(&sha))
+            .and_then(|c| c.author.clone())
+            .ok_or_else(|| Error::NotFound(format!("{sha}'s author")))
     }
     /// The commits of `base..head`, oldest first, each with its message.
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
@@ -865,6 +874,7 @@ impl VersionControl for FakeGit {
                 message: message.to_owned(),
                 parent: Some(ours),
                 merged: Some(theirs),
+                author: None,
             },
         );
         repo.names.insert(into.to_string(), sha.clone());

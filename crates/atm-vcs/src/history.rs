@@ -1,9 +1,10 @@
-//! The history: revisions resolved, what is in `HEAD`'s history, a commit's message, `HEAD` itself.
+//! The history: revisions resolved, what is in `HEAD`'s history, a commit's message and author, `HEAD` itself.
 
 use atm_common::{Error, ObjectId, Result};
 
+use crate::commit_author::FORMAT as AUTHOR_FORMAT;
 use crate::git::failure;
-use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
+use crate::{CommitAuthor, END_OF_OPTIONS, GitVcs, LITERAL, Rev};
 
 impl GitVcs {
     /// A revision's SHA, or none if there is no such commit.
@@ -76,6 +77,19 @@ impl GitVcs {
             &["log", "-1", "--format=%B", END_OF_OPTIONS, sha.as_str()],
             false,
         )
+    }
+
+    /// Who wrote the commit, and when.
+    ///
+    /// # Errors
+    /// When git can't read it, or writes what isn't an author.
+    pub fn author(&self, sha: &Rev) -> Result<CommitAuthor> {
+        let text = self.step(
+            &["log", "-1", AUTHOR_FORMAT, END_OF_OPTIONS, sha.as_str()],
+            false,
+        )?;
+        CommitAuthor::read(&text)
+            .ok_or_else(|| Error::failed(format!("{sha}'s author can't be read: {text:?}")))
     }
 
     /// The commits of `base..head`, oldest first, each with its message (ATM-786: which of them are a review's own).

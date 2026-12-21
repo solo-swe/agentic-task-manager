@@ -66,6 +66,21 @@ fn heads_history_is_its_parents_oldest_first_between_two_commits() {
     assert_eq!(vcs.first_commit_adding("x.md"), None);
 }
 
+/// A commit's author as the test recorded it; one with none, or a commit the repository hasn't, can't say
+#[test]
+fn a_commits_author_is_the_one_recorded() {
+    let mut repo = history();
+    let ann = crate::CommitAuthor {
+        person: atm_common::Person::of("Ann", None).unwrap(),
+        at: atm_common::Instant::parse("2026-12-01T10:00:00Z").unwrap(),
+    };
+    repo.commits.get_mut(&id("b")).unwrap().author = Some(ann.clone());
+    let vcs = repo.handle();
+    assert_eq!(vcs.author(&rev("b")).unwrap(), ann);
+    assert!(vcs.author(&rev("a")).is_err(), "none recorded");
+    assert!(vcs.author(&rev("nope")).is_err());
+}
+
 /// As git's `merge-base --is-ancestor` (checked against git in the integration tests): a commit is in its own history,
 /// an ancestor is in its descendants', a commit on no branch is in no other's, and one the repository hasn't is an error
 #[test]
