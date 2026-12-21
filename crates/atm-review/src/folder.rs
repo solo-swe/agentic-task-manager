@@ -36,6 +36,7 @@ use crate::store::{
 };
 
 pub mod convert;
+pub mod format;
 
 /// The folder of reviews in the task folder.
 pub const REVIEWS_DIR: &str = "reviews";
