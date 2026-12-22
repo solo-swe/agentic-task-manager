@@ -19611,7 +19611,7 @@
       "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) decides it, on sidedb 0.3 ([the 0.3 spike](docs/sidedb-0.3-spike.md), [0.2's](docs/sidedb-0.2-spike.md) for the API). The inbox (ATM-1164), where each task's work is (ATM-1165) and search (ATM-1166) are split off.\n\n## The dependency\n`sidedb = \"=0.3.0\"` from crates.io, pinned exactly while it is 0.x, approved by Hakan (2026-12-20). It brings `loro`, `rusqlite` (bundled SQLite), `cel` and `antlr4rust`; ATM-1089 puts them through `cargo deny`.\n\n## Change\n- **The store:** `store = items` in the project's config, with `store.database` (`atm` by default; its ref `refs/sidedb/db/atm`, ADR-017 §2).\n- **Opening, 0.3's API:** `GitRepository::open(&RepositoryOptions)` with the clone and atm's actor as the author (`RepositoryOptions::author`, or `Database::with_author`), then `database(\"atm\")`, or `create(\"atm\", schema)` the first time. A handle is `Send`, not `Sync`: one per project behind a mutex in atm-api, with the feed on a handle of its own (ADR-017 §6).\n- **The schema built from atm's JSON Schemas** (`crates/atm-common/schema/`, the one source), with `SchemaChange::first()`: the kinds of ADR-017 §3, the indexed fields (status, sprint, key, type, priority, worker, **collection**) and the searched ones. A data-model change is a lens from the version before.\n- **Collections** ([the inbox as a task store](docs/inbox-as-tasks-design.md) §2.3, §8; ATM-1168): the `task` kind has an indexed `collection` field from the start (`tasks`, `inbox`), and statuses are items of their collection, so the inbox on items (ATM-1164) needs no schema change.\n- **A task links to its sprint** (`in`), and the sprint keeps its counts by status as **aggregates** (`Aggregate::count(\"task\", \"in\").when(…)`), read with the sprint and queryable (ADR-017 §3, the 0.2 spike's *What it changes* 1). Never a count derived over the neighbors. Counts over time come from events counted by group.\n- **Derived data in CEL** (`KindSchema::derived`): ready, blocked, open comments, and the events.\n- **Statuses:** status items with fixed ids, labels and kinds; a task's status holds its id and kind together.\n- **Counts and lists:** `Items::count` for a count, `Items::ids` for a list that loads only what it shows; never loading every match to count it.\n- **The merge's resolve rules** are ATM-1082's; this task leaves room for them.\n- The `Store` trait mapped onto sidedb's queries and writes, `stamp` and `subscribe` on the change feed's cursor.\n- `ProjectRecord` assembled from the index and the documents a rule touches.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe CLI suite passes on a project with `store = items`; ready tasks and a sprint's counts come from sidedb (a query, an aggregate); a renamed status label touches no task.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945a8190370d",
         "01a27c0e-cab4-7358-9a87-945b362d4414",
@@ -19625,7 +19625,7 @@
         "docs/inbox-as-tasks-design.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T09:40:25Z",
+      "updated_at": "2026-12-22T10:09:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19649,6 +19649,12 @@
           "kind": "failure",
           "text": "ATM-1080's review was answered, so it goes on first. Nothing of ATM-1081 was written.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T10:09:15Z",
+          "kind": "review",
+          "text": "CR-525: The task store on sidedb",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-22T09:40:25Z",
@@ -19656,7 +19662,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "d32b9fe920072177534f1eb63022cab078472fb4",
+      "code_reviews": [
+        {
+          "id": "01a29d3a-06bd-71b9-b91d-34e41e588736",
+          "ref": "CR-525"
+        }
+      ],
+      "review_requested_at": "2026-12-22T10:09:15Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945f2a6d5530",
