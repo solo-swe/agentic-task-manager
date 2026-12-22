@@ -1,9 +1,9 @@
 //! Who a review is, and a review of either kind (CR-520 c21): what a store gives back when asked for a review by its
 //! reference, before the caller knows which kind it is.
 
-use atm_common::review::{ReviewId, ReviewRef};
+use atm_common::review::{CommentId, ReviewId, ReviewRef};
 
-use super::{Chain, CodeReview, LiveReview, ReviewData};
+use super::{Chain, CodeReview, Comment, CommentKind, CommentState, LiveReview, ReviewData, Round};
 
 /// A review's ID, which never changes, its number (`7` of `CR-7`), and the reference its store gives it now: `CR-7`, or
 /// `CR-7.1` while two reviews have its number (two clones opened one each, §3.10).
@@ -75,4 +75,40 @@ impl ReviewModel {
             Self::Live(live) => &live.chains,
         }
     }
+
+    /// Its rounds, round 1 first: none for a live review, the working copy as it is.
+    #[must_use]
+    pub fn rounds(&self) -> &[Round] {
+        match self {
+            Self::Code(code) => code.rounds(),
+            Self::Live(_) => &[],
+        }
+    }
+
+    /// Comment `id`, published (a draft is its author's alone), with the chain it is in: its first comment or a reply.
+    #[must_use]
+    pub fn published_comment(&self, id: &CommentId) -> Option<(&Chain, &Comment)> {
+        self.chains().iter().find_map(|chain| {
+            chain
+                .comments()
+                .find(|c| &c.id == id && c.state == CommentState::Published)
+                .map(|c| (chain, c))
+        })
+    }
+
+    /// The first comments of its open chains: published remarks with no resolution (a poke has nothing to resolve; a
+    /// chain begun by a draft isn't open to anyone yet).
+    pub fn open_comments(&self) -> impl Iterator<Item = &Comment> {
+        self.chains()
+            .iter()
+            .filter(|chain| {
+                chain.resolution.is_none()
+                    && chain.first.state == CommentState::Published
+                    && chain.first.kind == CommentKind::Remark
+            })
+            .map(|chain| &chain.first)
+    }
 }
+
+#[cfg(test)]
+mod tests;

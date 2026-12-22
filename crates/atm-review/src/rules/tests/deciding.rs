@@ -5,9 +5,10 @@ use super::*;
 #[test]
 fn a_review_is_decided_by_its_reviewers_or_with_none_by_anyone_but_its_author() {
     let mut store = MemoryStore::new();
-    let header = Reviews::new(&mut store)
+    Reviews::new(&mut store)
         .create(new_review(Status::Waiting))
         .unwrap();
+    let header = store.review(&cr(1)).unwrap().data().clone();
     assert!(decides(&header, &hakan()));
     assert!(!decides(&header, &agent()));
     assert!(!decides(&header, &Actor::from("someone else")));
@@ -190,9 +191,10 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
 #[test]
 fn whose_change_it_is_and_who_decides_when_no_author_is_known() {
     let mut store = MemoryStore::new();
-    let mut header = Reviews::new(&mut store)
+    Reviews::new(&mut store)
         .create(new_review(Status::Waiting))
         .unwrap();
+    let mut header = store.review(&cr(1)).unwrap().data().clone();
     assert!(is_author(&header, &agent()) && !is_author(&header, &hakan()));
     header.author = None;
     header.reviewers.clear();

@@ -165,6 +165,14 @@ pub(crate) fn review(project: &Project, reference: &str) -> Review {
         .unwrap()
 }
 
+/// Review `reference` in the model, as the rules read it
+pub(crate) fn model(project: &Project, reference: &str) -> atm_review::code_review::ReviewModel {
+    store(project)
+        .unwrap()
+        .review(&ReviewRef(reference.into()))
+        .unwrap()
+}
+
 /// Whether the project has review `reference`
 pub(crate) fn has_review(project: &Project, reference: &str) -> bool {
     store(project)

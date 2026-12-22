@@ -124,8 +124,13 @@ fn round_added(
 ) -> Result<AddedRound> {
     let mut reviews = store(project)?;
     // Checked whole first (ATM-633, ATM-594): a round is never kept without its tasks going back in review
+    let outcome = crate::lifecycle::check(
+        project,
+        &reviews.review(reference)?,
+        &Event::Round,
+        &round.by,
+    )?;
     let before = reviews.get_review(reference)?;
-    let outcome = crate::lifecycle::check(project, &before, &Event::Round, &round.by)?;
     // Its note is the author's, whatever atm records its range as (ATM-1115)
     let note = round.note.clone();
     let (mut round, recorded) = match project.vcs() {
@@ -249,7 +254,7 @@ pub fn submit(
     let mut reviews = store(project)?;
     // Checked whole first (ATM-633): the review's rules, and every task the decision changes, found (ATM-594) and
     // able to move (ATM-670): all or none
-    let before = reviews.get_review(reference)?;
+    let before = reviews.review(reference)?;
     let event = Event::Submit {
         verdict,
         overriding,
@@ -257,7 +262,7 @@ pub fn submit(
     };
     let outcome = crate::lifecycle::check(project, &before, &event, &by)?;
     Reviews::new(&mut reviews).submit(reference, verdict, body, overriding, &by)?;
-    let after = reviews.get_review(reference)?;
+    let after = reviews.review(reference)?;
     for (id, command) in outcome.tasks {
         let change = crate::lifecycle::review_decision(&after, command)?;
         change_task_status(project, &change, &id, None)?;
@@ -323,7 +328,7 @@ pub fn close(
     let by = project.review_actor();
     let mut reviews = store(project)?;
     // Checked whole first (ATM-633): with `reject`, every task it rejects found and able to move, before it closes
-    let before = reviews.get_review(reference)?;
+    let before = reviews.review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Close { reject }, &by)?;
     // The rejection its tasks get, worded before the review closes: a reason too long for their note refuses it
     let rejection = if outcome.tasks.is_empty() {
@@ -349,7 +354,7 @@ pub fn close(
 /// (nothing is written then), or a store error.
 pub fn skip_tasks(project: &mut Project, reference: &ReviewRef, reason: &str) -> Result<()> {
     let by = project.review_actor();
-    let before = store(project)?.get_review(reference)?;
+    let before = store(project)?.review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Skip, &by)?;
     let reason = reason.trim();
     if reason.is_empty() {
@@ -376,11 +381,11 @@ pub fn skip_tasks(project: &mut Project, reference: &ReviewRef, reason: &str) ->
 pub fn reopen(project: &mut Project, reference: &ReviewRef, reason: &str) -> Result<()> {
     let by = project.review_actor();
     let mut reviews = store(project)?;
-    let before = reviews.get_review(reference)?;
+    let before = reviews.review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Reopen, &by)?;
     let note = NoteText::try_from(format!(
         "{} reopened: {}",
-        before.header.reference,
+        before.identity().reference,
         reason.trim()
     ))?;
     Reviews::new(&mut reviews).reopen(reference, reason, &by)?;
@@ -436,14 +441,13 @@ pub(crate) fn follow_task_decision(
         .map_or_else(String::new, |r| format!(" ({})", r.as_str()));
     let mut reviews = store(project)?;
     for reference in waiting {
-        let review = reviews.get_review(&reference)?;
+        let review = reviews.review(&reference)?;
         let anchor = crate::reviews::on_the_review(&review);
+        let id = &review.identity().id;
         let body = format!("Its task {key} {what}{why}.");
-        let comment = reviews
-            .add_comment(&review.header.id, anchor, &body, &by)?
-            .comment;
-        reviews.resolve(&review.header.id, &comment, true, &by)?;
-        reviews.set_status(&review.header.id, status, &by)?;
+        let comment = reviews.add_comment(id, anchor, &body, &by)?.comment;
+        reviews.resolve(id, &comment, true, &by)?;
+        reviews.set_status(id, status, &by)?;
     }
     Ok(())
 }
@@ -461,8 +465,8 @@ pub fn set_tasks(
 ) -> Result<ReviewHeader> {
     let by = project.review_actor();
     let mut reviews = store(project)?;
-    let before = reviews.get_review(reference)?;
-    let header = before.header.clone();
+    let before = reviews.review(reference)?;
+    let header = atm_review::wire::header(&before);
     let (added, removed) = (resolve(project, add)?, resolve(project, remove)?);
     // Checked whole first (ATM-712): the review's rules, then each added task as a new review checks its tasks
     // (ATM-631), so it is never named beside a task that can't follow it

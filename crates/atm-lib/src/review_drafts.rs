@@ -10,6 +10,7 @@
 use atm_common::review_draft::{Draft, DraftId, Place, Refusal};
 use atm_common::{Error, Result};
 use atm_db::{DraftKey, DraftStore};
+use atm_review::code_review::ReviewModel;
 use serde::Deserialize;
 
 use crate::project::Project;
@@ -61,12 +62,12 @@ fn drafter(project: &Project) -> Result<String> {
 }
 
 /// The review, and the key of the user's drafts on it.
-fn opened(project: &Project, review: &ReviewRef) -> Result<(reviews::Review, DraftKey)> {
+fn opened(project: &Project, review: &ReviewRef) -> Result<(ReviewModel, DraftKey)> {
     let person = drafter(project)?;
-    let found = reviews::store(project)?.get_review(review)?;
+    let found = reviews::store(project)?.review(review)?;
     let key = DraftKey {
         project: project.root().map(std::path::Path::to_path_buf),
-        review: found.header.id.clone(),
+        review: found.identity().id.clone(),
         person,
     };
     Ok((found, key))
@@ -100,25 +101,25 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
                     .into(),
             ));
         }
-        if !found.comments().any(|c| c.id == to) {
+        if found.published_comment(&to).is_none() {
             return Err(Error::NotFound(format!(
                 "{} has no comment {to}",
-                found.header.reference
+                found.identity().reference
             )));
         }
         Place::Reply { to }
     } else {
-        let last = found.rounds.last().map_or(1, |r| r.number);
+        let last = found.rounds().last().map_or(1, |r| r.number.get());
         // On the round it was written on (the latest when none is named), so it stays with that round's lines; on a
         // live review, which has none, what is there now is anchored when it is sent (ATM-1123)
         let round = if reviews::is_live_review(&found) {
             None
         } else {
             let round = new.round.unwrap_or(last);
-            if !found.rounds.iter().any(|r| r.number == round) {
+            if !found.rounds().iter().any(|r| r.number.get() == round) {
                 return Err(Error::Invalid(format!(
                     "{} has no round {round}",
-                    found.header.reference
+                    found.identity().reference
                 )));
             }
             // Checked now as sending will check it, so a draft atm won't take is refused while it is being written
@@ -133,7 +134,7 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
             };
             reviews::check_anchor(&found, &anchor)?;
             if let Some(vcs) = project.vcs() {
-                reviews::blame_origin(&found, &anchor, &*vcs)?;
+                reviews::blame_origin(&atm_review::wire::review(&found), &anchor, &*vcs)?;
             }
             Some(round)
         };
@@ -198,10 +199,10 @@ pub fn remove_draft(project: &Project, review: &ReviewRef, id: &DraftId) -> Resu
     })
 }
 
-fn no_draft(review: &reviews::Review, id: &DraftId) -> Error {
+fn no_draft(review: &ReviewModel, id: &DraftId) -> Error {
     Error::NotFound(format!(
         "you have no draft {id} on {}",
-        review.header.reference
+        review.identity().reference
     ))
 }
 

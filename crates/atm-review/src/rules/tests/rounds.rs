@@ -15,10 +15,11 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
     assert!(reviews.add_round(&cr(1), round(&hakan())).is_err());
     // The agent adds a round: it becomes the author, and Hakan, a reviewer, decides
     reviews.add_round(&cr(1), round(&agent())).unwrap();
-    let header = reviews.store().get_review(&cr(1)).unwrap().header;
-    assert_eq!(header.author, Some(agent()));
-    assert_eq!(header.status, Status::Waiting);
-    assert!(decides(&header, &hakan()) && !decides(&header, &agent()));
+    let review = reviews.store().review(&cr(1)).unwrap();
+    let data = review.data();
+    assert_eq!(data.author, Some(agent()));
+    assert_eq!(data.status, Status::Waiting);
+    assert!(decides(data, &hakan()) && !decides(data, &agent()));
 }
 
 /// ATM-1155: once its task is taken, the review answers to its worker: the worker adds its rounds, asks for it and
@@ -67,12 +68,12 @@ fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
 #[test]
 fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answers() {
     let next = Actor::from("claude:310896f7");
-    let mut header = MemoryStore::new()
-        .create_review(new_review(Status::Waiting))
-        .unwrap();
+    let mut store = MemoryStore::new();
+    let opened = store.create_review(new_review(Status::Waiting)).unwrap();
+    let mut header = store.review(&cr(1)).unwrap().data().clone();
     header.reviewers = Vec::new();
     assert!(rules::answers(&header, &agent()) && !rules::answers(&header, &next));
-    header.worker = Some(header.taken_by(&next, header.updated));
+    header.worker = Some(opened.taken_by(&next, opened.updated));
     assert!(rules::answers(&header, &next) && !rules::answers(&header, &agent()));
     assert!(!decides(&header, &agent()) && !decides(&header, &next));
     assert!(decides(&header, &hakan()));

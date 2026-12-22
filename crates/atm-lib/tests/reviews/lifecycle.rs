@@ -58,7 +58,7 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
         t["notes"]
     );
     assert_eq!(
-        review_of(&agent, &header.reference).header.status,
+        review_of(&agent, &header.reference).data().status,
         Status::Waiting
     );
 }
@@ -130,7 +130,7 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
     assert!(refused.to_string().contains("it is blocked"), "{refused}");
     let agent = reopen(&dir.0, "claude:1");
     assert_eq!(
-        review_of(&agent, &header.reference).header.tasks,
+        atm_review::wire::header(&review_of(&agent, &header.reference)).tasks,
         ["T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
     );
     assert_eq!(task(&agent, "T-2")["status"], "in_progress");
@@ -165,10 +165,10 @@ fn an_approval_that_cant_reach_its_task_writes_nothing() {
 fn review_of(
     project: &atm_lib::Project,
     reference: &atm_lib::reviews::ReviewRef,
-) -> atm_lib::reviews::Review {
+) -> atm_review::code_review::ReviewModel {
     atm_lib::reviews::store(project)
         .unwrap()
-        .get_review(reference)
+        .review(reference)
         .unwrap()
 }
 
@@ -197,7 +197,7 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
     );
     // Nothing written: the review waits, the task is still in review, waiting
     assert_eq!(
-        review_of(&hakan, &header.reference).header.status,
+        review_of(&hakan, &header.reference).data().status,
         Status::Waiting
     );
     assert_eq!(task(&hakan, "T-1")["review_state"], "waiting");
@@ -306,7 +306,7 @@ fn closing_moves_no_task_unless_it_rejects_them_and_then_reaches_each_first() {
     let mut closing = reopen(&dir.0, "Hakan");
     assert!(atm_lib::reviews::close(&mut closing, &header.reference, "no", true).is_err());
     assert_eq!(
-        review_of(&hakan, &header.reference).header.status,
+        review_of(&hakan, &header.reference).data().status,
         Status::Waiting
     );
     // Closing alone moves none, so it needs none found
@@ -323,7 +323,7 @@ fn closing_moves_no_task_unless_it_rejects_them_and_then_reaches_each_first() {
     );
     atm_lib::reviews::close(&mut closing, &header.reference, "", false).unwrap();
     assert_eq!(
-        review_of(&hakan, &header.reference).header.status,
+        review_of(&hakan, &header.reference).data().status,
         Status::Closed
     );
 }

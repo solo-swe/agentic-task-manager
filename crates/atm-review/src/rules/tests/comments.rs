@@ -185,6 +185,23 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     assert!(review.chains.iter().all(|c| c.anchor.round == Some(2)));
 }
 
+/// CR-520: a round that stored its change after one at a commit shows that commit's whole tree under its change, so a
+/// comment on it is taken on any file, as on the commit's round: whether it is there is version control's to say
+#[test]
+fn a_stored_round_after_a_commit_round_takes_a_comment_on_any_file() {
+    let mut store = MemoryStore::new();
+    let mut reviews = Reviews::new(&mut store);
+    reviews.create(new_review(Status::Waiting)).unwrap();
+    let mut second = round(&agent());
+    second.kind = RoundKind::Files;
+    reviews
+        .add_round(&cr(1), with_files(second, vec![changed("b.rs")]))
+        .unwrap();
+    reviews
+        .comment(&cr(1), on("src/untouched.rs", 2), "Taken.", &hakan())
+        .unwrap();
+}
+
 /// ATM-1130: on rounds that end at a commit, a comment is taken on any file the page shows: one a later round changes,
 /// or one no round changed, as the page shows a whole tree. Whether the commit has it is version control's to say.
 #[test]
@@ -307,9 +324,11 @@ fn may_edit_is_its_authors_in_any_status_never_a_poke() {
             .poke(&reference, "Where are we?", &hakan())
             .unwrap()
             .comment;
-        let review = store.get_review(&reference).unwrap();
-        let may =
-            |id: &CommentId, by: &Actor| rules::may_edit(review.comment(id).unwrap(), by).is_ok();
+        let review = store.review(&reference).unwrap();
+        let may = |id: &CommentId, by: &Actor| {
+            let (_, c) = review.published_comment(id).unwrap();
+            rules::may_edit(&c.id, &c.author, c.kind, by).is_ok()
+        };
         let seen = [
             may(&question, &hakan()),
             may(&answer, &agent()),

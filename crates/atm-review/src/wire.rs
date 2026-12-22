@@ -20,46 +20,52 @@ use crate::rounds::COMMIT_ROUND_FORMAT;
 /// `model` as atm serves it, under the reference its store gives it (`CR-8.1` where two reviews share a number).
 #[must_use]
 pub fn review(model: &ReviewModel) -> Review {
+    let rounds = match model {
+        ReviewModel::Code(code) => code
+            .rounds()
+            .iter()
+            .map(|r| round(r, code.submodule.as_ref().map(ToString::to_string)))
+            .collect(),
+        ReviewModel::Live(_) => Vec::new(),
+    };
+    let live = matches!(model, ReviewModel::Live(_));
+    Review {
+        header: header(model),
+        summary: model.data().summary.as_str().to_owned(),
+        chains: model
+            .chains()
+            .iter()
+            .filter_map(|c| chain(c, live))
+            .collect(),
+        rounds,
+    }
+}
+
+/// What `model` says about itself, as atm serves it in a list of reviews.
+#[must_use]
+pub fn header(model: &ReviewModel) -> ReviewHeader {
     let identity = model.identity();
-    let (data, covers, baseline, chains, rounds, live) = match model {
+    let data = model.data();
+    let (covers, baseline) = match model {
         ReviewModel::Code(code) => (
-            &code.data,
             code.covers.clone(),
             code.baseline().commit().map(|c| c.object().clone()),
-            code.chains(),
-            code.rounds()
-                .iter()
-                .map(|r| round(r, code.submodule.as_ref().map(ToString::to_string)))
-                .collect(),
-            false,
         ),
-        ReviewModel::Live(live) => (
-            &live.data,
-            Vec::new(),
-            Some(live.baseline.object().clone()),
-            live.chains.as_slice(),
-            Vec::new(),
-            true,
-        ),
+        ReviewModel::Live(live) => (Vec::new(), Some(live.baseline.object().clone())),
     };
-    Review {
-        header: ReviewHeader {
-            id: identity.id.clone(),
-            reference: identity.reference.clone(),
-            number: identity.number,
-            title: data.title.as_str().to_owned(),
-            status: data.status,
-            tasks: covers,
-            author: data.author.clone(),
-            worker: data.worker.clone(),
-            reviewers: data.reviewers.clone(),
-            baseline,
-            created: data.created,
-            updated: data.updated,
-        },
-        summary: data.summary.as_str().to_owned(),
-        chains: chains.iter().filter_map(|c| chain(c, live)).collect(),
-        rounds,
+    ReviewHeader {
+        id: identity.id.clone(),
+        reference: identity.reference.clone(),
+        number: identity.number,
+        title: data.title.as_str().to_owned(),
+        status: data.status,
+        tasks: covers,
+        author: data.author.clone(),
+        worker: data.worker.clone(),
+        reviewers: data.reviewers.clone(),
+        baseline,
+        created: data.created,
+        updated: data.updated,
     }
 }
 

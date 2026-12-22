@@ -154,10 +154,11 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(None)?;
             let store = reviews::store(project)?;
+            let live = reviews::is_live_review(&store.review(&reference(&review))?);
             let found = store.get_review(&reference(&review))?;
             if let Some(round) = round {
                 let vcs = vcs_of(project)?;
-                let (patch, lines) = if reviews::is_live_review(&found) {
+                let (patch, lines) = if live {
                     // A live review's one view, as its page's: the working copy against its baseline (ATM-1123)
                     let baseline = found.header.baseline.as_ref().ok_or_else(|| {
                         atm_common::Error::NotFound(format!(
@@ -253,9 +254,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             }
             println!();
             // A live review: the working copy against its baseline, with no rounds (ATM-1123)
-            if reviews::is_live_review(&found)
-                && let Some(baseline) = &found.header.baseline
-            {
+            if live && let Some(baseline) = &found.header.baseline {
                 let baseline = baseline.as_str();
                 say!(
                     project,

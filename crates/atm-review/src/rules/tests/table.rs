@@ -113,7 +113,7 @@ fn the_review_table_has_a_row_for_every_status_and_event() {
     for (status, name, expected) in rows {
         let mut store = MemoryStore::new();
         let reference = at(&mut store, status);
-        let review = store.get_review(&reference).unwrap();
+        let review = store.review(&reference).unwrap();
         let got = review_next(&review, &table_event(name), &table_by(name));
         match (&got, expected) {
             (Ok(next), Ok(want)) => assert_eq!(next.status, want, "{} {name}", status.name()),
@@ -135,7 +135,7 @@ fn the_review_table_writes_nothing() {
     use crate::rules::{ReviewEvent, review_next};
     let mut store = MemoryStore::new();
     let reference = at(&mut store, Status::Waiting);
-    let review = store.get_review(&reference).unwrap();
+    let review = store.review(&reference).unwrap();
     let next = review_next(
         &review,
         &ReviewEvent::Submit {

@@ -4,7 +4,8 @@
 use atm_common::{Error, Result};
 
 use super::{Verdict, answers, decides, is_author, not_now, refused};
-use crate::model::{Actor, Review, ReviewHeader, Status};
+use crate::code_review::{ReviewData, ReviewModel};
+use crate::model::{Actor, Status};
 
 /// What happens to a review, the events whose rules are the review's own (ATM-633, docs/task-review-state-machine.md
 /// §3.4, §5.4). The task table and their composition are atm-lib's (`lifecycle`).
@@ -51,11 +52,12 @@ pub struct Transition<'a> {
 /// The refusal: an ended review, someone who may not, a status the event isn't for, an approval with comments open, an
 /// override without its reason.
 pub fn review_next<'a>(
-    review: &Review,
+    review: &ReviewModel,
     event: &ReviewEvent<'a>,
     by: &Actor,
 ) -> Result<Transition<'a>> {
-    let header = &review.header;
+    let header = review.data();
+    let reference = &review.identity().reference;
     let status = header.status;
     let ended = |what: &str| -> Result<()> {
         if status.ended() {
@@ -85,8 +87,7 @@ pub fn review_next<'a>(
             }
             if !answers(header, by) {
                 return Err(refused(format!(
-                    "only {}'s {whose} asks for its review",
-                    header.reference
+                    "only {reference}'s {whose} asks for its review"
                 )));
             }
             Ok(to(Status::Waiting))
@@ -112,16 +113,14 @@ pub fn review_next<'a>(
         ReviewEvent::Close => {
             ended("be closed")?;
             author_or_decider(format!(
-                "{} is closed by its {whose} or a reviewer",
-                header.reference
+                "{reference} is closed by its {whose} or a reviewer"
             ))?;
             Ok(to(Status::Closed))
         }
         ReviewEvent::SetTasks => {
             ended("change its tasks")?;
             author_or_decider(format!(
-                "{}'s tasks are changed by its {whose} or a reviewer",
-                header.reference
+                "{reference}'s tasks are changed by its {whose} or a reviewer"
             ))?;
             Ok(stays)
         }
@@ -129,8 +128,7 @@ pub fn review_next<'a>(
             ended("change its summary")?;
             if !answers(header, by) {
                 return Err(refused(format!(
-                    "{}'s summary is its {whose}'s to change",
-                    header.reference
+                    "{reference}'s summary is its {whose}'s to change"
                 )));
             }
             Ok(stays)
@@ -143,8 +141,7 @@ pub fn review_next<'a>(
                 ));
             }
             author_or_decider(format!(
-                "{}'s baseline is changed by its {whose} or a reviewer",
-                header.reference
+                "{reference}'s baseline is changed by its {whose} or a reviewer"
             ))?;
             Ok(stays)
         }
@@ -153,7 +150,7 @@ pub fn review_next<'a>(
 
 /// Who answers `header`'s review, as its refusals name them: its worker once its task was taken (ATM-1155), else its
 /// author.
-fn whose(header: &ReviewHeader) -> &'static str {
+fn whose(header: &ReviewData) -> &'static str {
     if header.worker.is_some() {
         "worker"
     } else {
@@ -165,26 +162,25 @@ fn whose(header: &ReviewHeader) -> &'static str {
 /// so a review outlives the session that opened it; a review sent back or ended
 /// (approved or closed: reopened, ATM-1111) is waiting on its reviewers again. A live review has none: it is the working
 /// copy as it is, commented on and closed (ATM-1123).
-pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'a>> {
-    let header = &review.header;
+pub(super) fn round_next<'a>(review: &ReviewModel, by: &Actor) -> Result<Transition<'a>> {
+    let header = review.data();
+    let reference = &review.identity().reference;
     if header.status == Status::Live {
         return Err(not_now(
             review,
             "have a round (a live review is the working copy as it is, commented on and closed)",
         ));
     }
-    let author = match header.answerer() {
+    let author = match header.answered_by() {
         Some(answerer) if answerer != by => {
             return Err(refused(format!(
-                "only {}'s {} adds its rounds",
-                header.reference,
+                "only {reference}'s {} adds its rounds",
                 whose(header)
             )));
         }
         None if header.reviewers.contains(by) => {
             return Err(refused(format!(
-                "{}'s rounds are its author's, not a reviewer's",
-                header.reference
+                "{reference}'s rounds are its author's, not a reviewer's"
             )));
         }
         None => Some(by.clone()),
@@ -206,13 +202,14 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
 /// leads to. An approval needs every top-level comment resolved, `also_open` counted as open (ATM-1135): an override
 /// lifts who may decide, never that.
 pub(super) fn submit_next<'a>(
-    review: &Review,
+    review: &ReviewModel,
     verdict: Verdict,
     overriding: Option<&'a str>,
     also_open: &[String],
     by: &Actor,
 ) -> Result<Transition<'a>> {
-    let header = &review.header;
+    let header = review.data();
+    let reference = &review.identity().reference;
     let status = header.status;
     let overridden = match overriding {
         Some(reason) if reason.trim().is_empty() => {
@@ -226,7 +223,7 @@ pub(super) fn submit_next<'a>(
         None => {
             return Err(refused(format!(
                 "{} is decided by its reviewers{}; a person may override that, saying why",
-                header.reference,
+                reference,
                 if header.reviewers.is_empty() {
                     ", not its author"
                 } else {
@@ -256,7 +253,7 @@ pub(super) fn submit_next<'a>(
             if !open.is_empty() {
                 return Err(Error::failed(format!(
                     "{} can't be approved while comments are open: {}",
-                    header.reference,
+                    reference,
                     open.join(", ")
                 )));
             }
@@ -280,7 +277,7 @@ pub(super) fn submit_next<'a>(
 }
 
 /// Why `who` may not decide `header`'s review, said in the record of an override.
-pub(super) fn not_a_decider(header: &ReviewHeader, who: &Actor) -> &'static str {
+pub(super) fn not_a_decider(header: &ReviewData, who: &Actor) -> &'static str {
     if is_author(header, who) {
         "its author"
     } else {

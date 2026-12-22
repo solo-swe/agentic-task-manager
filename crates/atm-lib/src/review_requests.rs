@@ -109,18 +109,19 @@ pub fn add_comment(
     comment: NewComment,
 ) -> Result<CommentId> {
     let mut store = reviews::store(project)?;
-    let found = store.get_review(review)?;
+    let model = store.review(review)?;
+    let found = atm_review::wire::review(&model);
     let body = checked_text("the comment", &comment.body)?;
     let mut anchor = Anchor {
         // On the round it was written on, the latest when none is named; a live review has none, whatever its page
         // numbered its working copy (ATM-1123)
-        round: if reviews::is_live_review(&found) {
+        round: if reviews::is_live_review(&model) {
             None
         } else {
             Some(
                 comment
                     .round
-                    .unwrap_or_else(|| found.rounds.last().map_or(1, |r| r.number)),
+                    .unwrap_or_else(|| model.rounds().last().map_or(1, |r| r.number.get())),
             )
         },
         path: comment.path,
@@ -132,7 +133,7 @@ pub fn add_comment(
     // Where it is found again (ATM-1130, ADR-018 §4.7): its first line's blame origin, on a round; on a live review's
     // working copy, that or the line's text
     if let Some(vcs) = project.vcs() {
-        reviews::check_anchor(&found, &anchor)?;
+        reviews::check_anchor(&model, &anchor)?;
         anchor = if anchor.round.is_none() {
             reviews::on_working_copy(&found, anchor, &*vcs)?
         } else {
@@ -174,10 +175,11 @@ pub fn save_live_review(
         origin: None,
     };
     reviews::check_anchor(&unsaved, &anchor)?;
+    let served = atm_review::wire::review(&unsaved);
     if let Some(vcs) = project.vcs() {
-        reviews::on_working_copy(&unsaved, anchor, &*vcs)?;
+        reviews::on_working_copy(&served, anchor, &*vcs)?;
     }
-    let baseline = unsaved
+    let baseline = served
         .header
         .baseline
         .ok_or_else(|| Error::failed("an unsaved live view always has its baseline"))?;

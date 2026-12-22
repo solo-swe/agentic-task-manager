@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 
 use atm_common::task::{NoteKind, NoteText, ReviewState};
 use atm_common::{Error, Kind, Result, TaskId};
+use atm_review::code_review::ReviewModel;
 use atm_review::rules::{ReviewEvent, review_next};
 
 use crate::project::Project;
-use crate::reviews::{self, Actor, Opening, Review, ReviewRef, ReviewStore, Status, Verdict};
+use crate::reviews::{self, Actor, Opening, ReviewRef, ReviewStore, Status, Verdict};
 use crate::state::{Command, SkipResolution, StatusCommand};
 
 /// What a review event asks for, as the commands ask it (ATM-633). The review's own events, and with them what they
@@ -195,19 +196,20 @@ pub fn check_open(project: &Project, status: Status, ids: &[TaskId]) -> Result<V
 /// What the review's rules refuse, or what [`check_open`] refuses for an added task.
 pub fn check_set_tasks(
     project: &Project,
-    review: &Review,
+    review: &ReviewModel,
     added: &[TaskId],
     by: &Actor,
 ) -> Result<Vec<TaskId>> {
     review_next(review, &ReviewEvent::SetTasks, by)?;
     let store = reviews::store(project)?;
-    let named = reviews::named(project, &*store, &review.header).unwrap_or_default();
+    let named =
+        reviews::named(project, &*store, &atm_review::wire::header(review)).unwrap_or_default();
     let fresh: Vec<TaskId> = added
         .iter()
         .filter(|id| !named.contains(id))
         .cloned()
         .collect();
-    check_open(project, review.header.status, &fresh)
+    check_open(project, review.data().status, &fresh)
 }
 
 /// The decision `command` (approve, request-changes or reject) a review makes for its tasks, its note or reason saying
@@ -215,13 +217,13 @@ pub fn check_set_tasks(
 ///
 /// # Errors
 /// A command that isn't a review's decision.
-pub fn review_decision(review: &Review, command: Command) -> Result<StatusCommand> {
-    let round = review.rounds.last().map_or(1, |r| r.number);
+pub fn review_decision(review: &ReviewModel, command: Command) -> Result<StatusCommand> {
+    let reference = &review.identity().reference;
+    let round = review.rounds().last().map_or(1, |r| r.number.get());
     let open = review.open_comments().count();
-    let note = NoteText::try_from(format!("in {} (round {round})", review.header.reference))?;
+    let note = NoteText::try_from(format!("in {reference} (round {round})"))?;
     let reason = format!(
-        "{} round {round}: {open} open comment{}",
-        review.header.reference,
+        "{reference} round {round}: {open} open comment{}",
         if open == 1 { "" } else { "s" }
     );
     let reason = NoteText::try_from(reason)?;
@@ -232,8 +234,8 @@ pub fn review_decision(review: &Review, command: Command) -> Result<StatusComman
 ///
 /// # Errors
 /// A reason too long for a note.
-pub fn closing_rejection(review: &Review, why: Option<&str>) -> Result<StatusCommand> {
-    let reference = &review.header.reference;
+pub fn closing_rejection(review: &ReviewModel, why: Option<&str>) -> Result<StatusCommand> {
+    let reference = &review.identity().reference;
     let reason = match why {
         Some(why) => format!("{reference} closed: {why}"),
         None => format!("{reference} closed"),
@@ -271,11 +273,11 @@ fn check_no_task_skipped(project: &Project, reference: &ReviewRef, ids: &[TaskId
 /// A task the task table refuses a move.
 fn reopenings(
     project: &Project,
-    review: &Review,
+    review: &ReviewModel,
     event: &Event,
     ids: &[TaskId],
 ) -> Result<Vec<(TaskId, Vec<StatusCommand>)>> {
-    let round_reopens = matches!(event, Event::Round) && review.header.status.ended();
+    let round_reopens = matches!(event, Event::Round) && review.data().status.ended();
     if !matches!(event, Event::Reopen) && !round_reopens {
         return Ok(Vec::new());
     }
@@ -288,7 +290,7 @@ fn reopenings(
             reopened.push((id.clone(), moves));
         }
     }
-    let reference = &review.header.reference;
+    let reference = &review.identity().reference;
     let what = if round_reopens { "round" } else { "reopening" };
     check_moves(project, &reopened, &|key, e| {
         Error::failed(format!(
@@ -327,8 +329,14 @@ fn check_persons_own(event: &Event, reference: &ReviewRef, by: &Actor) -> Result
 /// # Errors
 /// What the review's rules refuse, a task the review names that can't be found ("can't reach its tasks"), or a task
 /// the task table refuses ("the decision can't reach …").
-pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> Result<Outcome> {
-    let reference = &review.header.reference;
+pub fn check(
+    project: &Project,
+    review: &ReviewModel,
+    event: &Event,
+    by: &Actor,
+) -> Result<Outcome> {
+    let reference = &review.identity().reference;
+    let status = review.data().status;
     let review_event = match *event {
         Event::Submit {
             verdict,
@@ -357,14 +365,14 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Event::Skip => ("skip", "recorded"),
         };
         let store = reviews::store(project)?;
-        reviews::named(project, &*store, &review.header).map_err(|e| {
+        reviews::named(project, &*store, &atm_review::wire::header(review)).map_err(|e| {
             Error::failed(format!(
                 "{reference}'s {what} can't reach its tasks, so it isn't {kept}: {e}"
             ))
         })?
     };
     let next = review_next(review, &review_event, by)?;
-    if matches!(event, Event::Round) && review.header.status == Status::Closed {
+    if matches!(event, Event::Round) && status == Status::Closed {
         check_no_task_skipped(project, reference, &ids)?;
     }
     let command = match *event {
@@ -382,7 +390,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     // lapse sent to to do (the design's hole 1): each move tried before the round is kept, so it never waits on a task
     // in to do. A draft's round leaves its tasks as they are (ATM-713): it waits on no one yet
     let mut take_back = Vec::new();
-    if matches!(event, Event::Round) && review.header.status != Status::Draft {
+    if matches!(event, Event::Round) && status != Status::Draft {
         let mut moves = Vec::new();
         for id in &ids {
             let Some(task) = project.store().get_task(id)? else {
@@ -507,7 +515,7 @@ pub fn can(
     by: &Actor,
     drafts: &[String],
 ) -> Result<BTreeMap<&'static str, Result<()>>> {
-    let review = reviews::store(project)?.get_review(reference)?;
+    let review = reviews::store(project)?.review(reference)?;
     let submit = |verdict| Event::Submit {
         verdict,
         overriding: None,

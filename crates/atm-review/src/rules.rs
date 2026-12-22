@@ -4,9 +4,8 @@
 
 use atm_common::{Error, Result};
 
-use crate::model::{
-    Actor, Anchor, Comment, CommentId, FileStatus, Review, ReviewHeader, ReviewRef, Status,
-};
+use crate::code_review::{CommentKind, DiffCodeVersion, ReviewData, ReviewModel};
+use crate::model::{Actor, Anchor, CommentId, FileStatus, ReviewHeader, ReviewRef, Status};
 use crate::store::{ChainRevision, NewLiveReview, NewReview, NewRound, ReviewStore, RoundRevision};
 
 /// What a reviewer submits (§3.11's *Submit*).
@@ -29,85 +28,91 @@ fn refused(message: impl Into<String>) -> Error {
     Error::Refused(message.into())
 }
 
-fn not_now(review: &Review, what: &str) -> Error {
+/// Comment `id` of `review`, published, with its chain.
+fn published<'r>(
+    review: &'r ReviewModel,
+    id: &CommentId,
+) -> Result<(
+    &'r crate::code_review::Chain,
+    &'r crate::code_review::Comment,
+)> {
+    review
+        .published_comment(id)
+        .ok_or_else(|| Error::NotFound(format!("no comment {id}")))
+}
+
+fn not_now(review: &ReviewModel, what: &str) -> Error {
     Error::failed(format!(
         "{} is {}: it can't {what}",
-        review.header.reference,
-        review.header.status.name().replace('_', " ")
+        review.identity().reference,
+        review.data().status.name().replace('_', " ")
     ))
 }
 
-/// Whether `who` is whose change `header`'s review is (none is, while that isn't known).
+/// Whether `who` is whose change the review `data` is of (none is, while that isn't known).
 #[must_use]
-pub fn is_author(header: &ReviewHeader, who: &Actor) -> bool {
-    header.author.as_ref() == Some(who)
+pub fn is_author(data: &ReviewData, who: &Actor) -> bool {
+    data.author.as_ref() == Some(who)
 }
 
-/// Whether `who` answers `header`'s review now (ATM-1155): its worker, else its author.
+/// Whether `who` answers the review `data` is of now (ATM-1155): its worker, else its author.
 #[must_use]
-pub fn answers(header: &ReviewHeader, who: &Actor) -> bool {
-    header.answerer() == Some(who)
+pub fn answers(data: &ReviewData, who: &Actor) -> bool {
+    data.answered_by() == Some(who)
 }
 
-/// Whether `who` decides `header`'s review: one of its reviewers; with none named, anyone but its author and its worker
-/// (no one decides work they answer for, ATM-1155).
+/// Whether `who` decides the review `data` is of: one of its reviewers; with none named, anyone but its author and its
+/// worker (no one decides work they answer for, ATM-1155).
 #[must_use]
-pub fn decides(header: &ReviewHeader, who: &Actor) -> bool {
-    if header.reviewers.is_empty() {
-        !is_author(header, who) && header.worker() != Some(who)
+pub fn decides(data: &ReviewData, who: &Actor) -> bool {
+    if data.reviewers.is_empty() {
+        !is_author(data, who) && data.worker.as_ref().map(|take| &take.by) != Some(who)
     } else {
-        header.reviewers.contains(who)
+        data.reviewers.contains(who)
     }
 }
 
-/// Whether `by` may change `comment`'s text (ATM-723, the one rule the page's Edit shows by): a comment of their own,
-/// not a poke (a nudge has no text to change). An ended review's too (ATM-1111): talk goes on after a decision.
+/// Whether `by` may change the text of comment `id`, written by `author`, of `kind` (ATM-723, the one rule the page's
+/// Edit shows by): a comment of their own, not a poke (a nudge has no text to change). An ended review's too
+/// (ATM-1111): talk goes on after a decision.
 ///
 /// # Errors
 /// Why not, in the words the page shows.
-pub fn may_edit(comment: &Comment, by: &Actor) -> Result<()> {
-    if comment.poke {
-        return Err(refused(format!(
-            "{} is a poke: it has no text to edit",
-            comment.id
-        )));
+pub fn may_edit(id: &CommentId, author: &Actor, kind: CommentKind, by: &Actor) -> Result<()> {
+    if kind == CommentKind::Poke {
+        return Err(refused(format!("{id} is a poke: it has no text to edit")));
     }
-    if &comment.author != by {
-        return Err(refused(format!(
-            "{} is {}'s to edit",
-            comment.id, comment.author
-        )));
+    if author != by {
+        return Err(refused(format!("{id} is {author}'s to edit")));
     }
     Ok(())
 }
 
-/// Whether a comment can land on `anchor` in `review` (the one rule a comment and a reviewer's draft are both checked
-/// by, ATM-1127): a round the review has, lines running forwards from line 1, and a file with no control character in
-/// its path. On a round that ends at a commit, any file the page shows (ATM-1130): whether the commit has it is
-/// version control's to say, where the comment is anchored to its line's blame origin. On one that doesn't (the
-/// working copy, files as they are), a file some view of that round shows: one of the files rounds up to it changed,
-/// a renamed file's old path too.
+/// Whether a comment can land on `anchor`, where the page placed it, in `review` (the one rule a comment and a
+/// reviewer's draft are both checked by, ATM-1127): a round the review has, lines running forwards from line 1, and a
+/// file with no control character in its path. On a round at a commit, any file the page shows (ATM-1130): whether the
+/// commit has it is version control's to say, where the comment is anchored to its line's blame origin. On a round that
+/// stored its change (an older atm's, CR-520 c13), a file some view of that round shows: one the changes stored by the
+/// rounds up to it changed, a renamed file's old path too; any, once a round up to it is a commit, which is version
+/// control's to say again.
 ///
 /// # Errors
 /// Which of those it isn't, in the words the page shows.
-pub fn check_anchor(review: &Review, anchor: &Anchor) -> Result<()> {
+pub fn check_anchor(review: &ReviewModel, anchor: &Anchor) -> Result<()> {
+    let reference = &review.identity().reference;
     // A live review has no rounds (ATM-1123): its comments are on the working copy, made on none; every other review's
     // are made on one of its rounds
     let on = match anchor.round {
         None if is_live_review(review) => None,
         None => {
             return Err(Error::Invalid(format!(
-                "a comment on {} is made on one of its rounds",
-                review.header.reference
+                "a comment on {reference} is made on one of its rounds"
             )));
         }
-        Some(round) => match review.rounds.iter().find(|r| r.number == round) {
+        Some(round) => match review.rounds().iter().find(|r| r.number.get() == round) {
             Some(on) => Some((on, round)),
             None => {
-                return Err(Error::Invalid(format!(
-                    "{} has no round {round}",
-                    review.header.reference
-                )));
+                return Err(Error::Invalid(format!("{reference} has no round {round}")));
             }
         },
     };
@@ -132,22 +137,28 @@ pub fn check_anchor(review: &Review, anchor: &Anchor) -> Result<()> {
         let Some((on, round)) = on else {
             return Ok(());
         };
-        if on.kind.end_commit().is_some() {
+        if on.version.commit().is_some() {
             return Ok(());
         }
         // A view of round N holds the files rounds up to N changed (a renamed file's old path too: its old side)
-        let shown = review
-            .rounds
+        let up_to: Vec<_> = review
+            .rounds()
             .iter()
-            .filter(|r| r.number <= round)
-            .flat_map(|r| &r.files)
+            .filter(|r| r.number.get() <= round)
+            .collect();
+        if up_to.iter().any(|r| r.version.commit().is_some()) {
+            return Ok(());
+        }
+        let shown = up_to
+            .iter()
+            .filter_map(|r| r.version.as_any().downcast_ref::<DiffCodeVersion>())
+            .flat_map(|stored| crate::wire::files_of(&stored.patch.0))
             .any(|f| {
                 &f.path == path || matches!(&f.status, FileStatus::Renamed { from } if from == path)
             });
         if !shown {
             return Err(Error::Invalid(format!(
-                "{path} isn't one of the files round {round} shows in {}",
-                review.header.reference
+                "{path} isn't one of the files round {round} shows in {reference}"
             )));
         }
     }
@@ -157,11 +168,11 @@ pub fn check_anchor(review: &Review, anchor: &Anchor) -> Result<()> {
 /// The anchor of a comment atm adds on the review as a whole (a decision's words, a reason, a poke): its latest round,
 /// or none in a live review, which has none (ATM-1123).
 #[must_use]
-pub fn on_the_review(review: &Review) -> Anchor {
+pub fn on_the_review(review: &ReviewModel) -> Anchor {
     let round = if is_live_review(review) {
         None
     } else {
-        Some(review.rounds.last().map_or(1, |r| r.number))
+        Some(review.rounds().last().map_or(1, |r| r.number.get()))
     };
     Anchor {
         round,
@@ -169,12 +180,11 @@ pub fn on_the_review(review: &Review) -> Anchor {
     }
 }
 
-/// Whether `review` is a live review as atm opens one since ATM-1123: the working copy against its baseline, with no
-/// rounds, live or closed since (every other review has its first round). One opened before keeps its working-copy
-/// rounds and checkpoints, and is read as it was.
+/// Whether `review` is a live review (ATM-1123): the working copy against its baseline, with no rounds, live or closed
+/// since.
 #[must_use]
-pub fn is_live_review(review: &Review) -> bool {
-    review.rounds.is_empty()
+pub fn is_live_review(review: &ReviewModel) -> bool {
+    matches!(review, ReviewModel::Live(_))
 }
 
 impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
@@ -189,8 +199,8 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         self.store
     }
 
-    fn open(&self, reference: &ReviewRef) -> Result<Review> {
-        self.store.get_review(reference)
+    fn open(&self, reference: &ReviewRef) -> Result<ReviewModel> {
+        self.store.review(reference)
     }
 
     /// Open a review: as a draft or open (waiting on its reviewers). A live review is opened with
@@ -233,10 +243,10 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     }
 
     /// What `next` says of the review's status, written.
-    fn apply(&mut self, review: &Review, next: &Transition, by: &Actor) -> Result<()> {
+    fn apply(&mut self, review: &ReviewModel, next: &Transition, by: &Actor) -> Result<()> {
         next.status.map_or(Ok(()), |status| {
             self.store
-                .set_status(&review.header.id, status, by)
+                .set_status(&review.identity().id, status, by)
                 .map(|_| ())
         })
     }
@@ -254,13 +264,13 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         let by = round.by.clone();
         let next = review_next(&review, &ReviewEvent::Round, &by)?;
         if let Some(author) = &next.author {
-            self.store.set_author(&review.header.id, author)?;
+            self.store.set_author(&review.identity().id, author)?;
         }
-        let mut added = self.store.add_round(&review.header.id, round)?;
+        let mut added = self.store.add_round(&review.identity().id, round)?;
         if let Some(status) = next.status {
             added.version = self
                 .store
-                .set_status(&review.header.id, status, &by)?
+                .set_status(&review.identity().id, status, &by)?
                 .version;
         }
         Ok(added)
@@ -283,7 +293,8 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         if body.trim().is_empty() {
             return Err(Error::Invalid("a comment needs some text".into()));
         }
-        self.store.add_comment(&review.header.id, anchor, body, by)
+        self.store
+            .add_comment(&review.identity().id, anchor, body, by)
     }
 
     /// Poke the review (ATM-611): a nudge to its agent, on the review as a whole (its latest round, no file), with an
@@ -295,7 +306,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     pub fn poke(&mut self, reference: &ReviewRef, body: &str, by: &Actor) -> Result<ChainRevision> {
         let review = self.open(reference)?;
         self.store
-            .add_poke(&review.header.id, on_the_review(&review), body, by)
+            .add_poke(&review.identity().id, on_the_review(&review), body, by)
     }
 
     /// Reply to a comment. Anyone, on an ended review too (ATM-1111).
@@ -313,7 +324,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         if body.trim().is_empty() {
             return Err(Error::Invalid("a reply needs some text".into()));
         }
-        self.store.reply(&review.header.id, to, body, by)
+        self.store.reply(&review.identity().id, to, body, by)
     }
 
     /// Change one's own comment, on an ended review too (ATM-1111).
@@ -328,9 +339,10 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         by: &Actor,
     ) -> Result<ChainRevision> {
         let review = self.open(reference)?;
-        let found = self.store.get_comment(&review.header.id, comment)?;
-        may_edit(&found, by)?;
-        self.store.edit_comment(&review.header.id, comment, body)
+        let (_, found) = published(&review, comment)?;
+        may_edit(&found.id, &found.author, found.kind, by)?;
+        self.store
+            .edit_comment(&review.identity().id, comment, body)
     }
 
     /// Resolve (or reopen) a top-level comment, which covers its replies (§3.4): a reviewer's, or its own author's. On
@@ -346,22 +358,22 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         by: &Actor,
     ) -> Result<ChainRevision> {
         let review = self.open(reference)?;
-        let found = self.store.get_comment(&review.header.id, comment)?;
-        if found.resolved.is_none() {
-            let top = review
-                .top_level_of(comment)
-                .map_or_else(String::new, |t| format!(" ({})", t.id));
+        let (chain, found) = published(&review, comment)?;
+        // A reply is resolved with its chain's first comment; a poke has nothing to resolve
+        if chain.first.id != found.id || found.kind == CommentKind::Poke {
             return Err(Error::Invalid(format!(
-                "{comment} is a reply: resolve the comment it belongs to{top}"
+                "{comment} is a reply: resolve the comment it belongs to ({})",
+                chain.first.id
             )));
         }
-        if &found.author != by && !decides(&review.header, by) {
+        if &found.author != by && !decides(review.data(), by) {
             return Err(refused(format!(
                 "{comment} is resolved by a reviewer of {} or by the comment's author",
-                review.header.reference
+                review.identity().reference
             )));
         }
-        self.store.resolve(&review.header.id, comment, resolved, by)
+        self.store
+            .resolve(&review.identity().id, comment, resolved, by)
     }
 
     /// A reviewer submits: approve (only when every top-level comment is resolved, ATM-1135), request changes, or a
@@ -419,7 +431,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     /// A decision taken: the override on the record, its words, the status.
     fn record_decision(
         &mut self,
-        review: &Review,
+        review: &ReviewModel,
         verdict: Verdict,
         body: Option<&str>,
         overridden: Option<&str>,
@@ -432,29 +444,29 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             let record = format!(
                 "**The review's rules were overridden** to decide it: {} is {}. Why: {}",
                 by,
-                not_a_decider(&review.header, by),
+                not_a_decider(review.data(), by),
                 reason.trim()
             );
             let id = self
                 .store
-                .add_comment(&review.header.id, anchor, &record, by)?
+                .add_comment(&review.identity().id, anchor, &record, by)?
                 .comment;
-            self.store.resolve(&review.header.id, &id, true, by)?;
+            self.store.resolve(&review.identity().id, &id, true, by)?;
         }
         if let Some(body) = body.filter(|b| !b.trim().is_empty()) {
             let anchor = on_the_review(review);
             let id = self
                 .store
-                .add_comment(&review.header.id, anchor, body, by)?
+                .add_comment(&review.identity().id, anchor, body, by)?
                 .comment;
             // An approval's words ask for nothing more; a request for changes stays open until the reviewer is
             // satisfied, like any other comment
             if verdict == Verdict::Approve {
-                self.store.resolve(&review.header.id, &id, true, by)?;
+                self.store.resolve(&review.identity().id, &id, true, by)?;
             }
         }
         if let Some(status) = next {
-            self.store.set_status(&review.header.id, status, by)?;
+            self.store.set_status(&review.identity().id, status, by)?;
         }
         Ok(())
     }
@@ -470,9 +482,9 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             let anchor = on_the_review(&review);
             let id = self
                 .store
-                .add_comment(&review.header.id, anchor, reason, by)?
+                .add_comment(&review.identity().id, anchor, reason, by)?
                 .comment;
-            self.store.resolve(&review.header.id, &id, true, by)?;
+            self.store.resolve(&review.identity().id, &id, true, by)?;
         }
         self.apply(&review, &next, by)
     }
@@ -495,9 +507,9 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         let record = format!("**Reopened**: {}", reason.trim());
         let id = self
             .store
-            .add_comment(&review.header.id, anchor, &record, by)?
+            .add_comment(&review.identity().id, anchor, &record, by)?
             .comment;
-        self.store.resolve(&review.header.id, &id, true, by)?;
+        self.store.resolve(&review.identity().id, &id, true, by)?;
         self.apply(&review, &next, by)
     }
 
@@ -513,7 +525,9 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     ) -> Result<()> {
         let review = self.open(reference)?;
         review_next(&review, &ReviewEvent::SetTasks, by)?;
-        self.store.set_tasks(&review.header.id, tasks).map(|_| ())
+        self.store
+            .set_tasks(&review.identity().id, tasks)
+            .map(|_| ())
     }
 
     /// Compare a live review's working copy with another commit (ATM-1123): its author's or a reviewer's. Its chains
@@ -530,7 +544,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         let review = self.open(reference)?;
         review_next(&review, &ReviewEvent::SetBaseline, by)?;
         self.store
-            .set_baseline(&review.header.id, baseline)
+            .set_baseline(&review.identity().id, baseline)
             .map(|_| ())
     }
 
@@ -543,7 +557,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         let review = self.open(reference)?;
         review_next(&review, &ReviewEvent::EditSummary, by)?;
         self.store
-            .edit_summary(&review.header.id, &review.header.title, summary)
+            .edit_summary(&review.identity().id, review.data().title.as_str(), summary)
             .map(|_| ())
     }
 }

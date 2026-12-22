@@ -225,7 +225,8 @@ fn live_origin(
     };
     // A live review's comment on the working copy: made on no round since ATM-1123, on a working round before
     let working = match anchor.round {
-        None => super::is_live_review(review),
+        // A live review is served with no rounds
+        None => review.rounds.is_empty(),
         Some(made_on) => review.rounds.iter().any(|r| {
             r.number == made_on
                 && matches!(r.kind, RoundKind::Working { .. })

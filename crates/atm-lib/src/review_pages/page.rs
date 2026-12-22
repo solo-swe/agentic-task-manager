@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 
 use atm_common::Revision;
 use atm_common::review::{ChainId, CommentId, ReviewVersion};
+use atm_review::code_review::{
+    CommitId, LiveReview, Markdown, ReviewData, ReviewIdentity, ReviewModel, ReviewTitle,
+};
 use serde::Serialize;
 
 use super::{
@@ -61,10 +64,11 @@ pub fn live_page_stamp(
     if round.is_some() {
         return Ok(None);
     }
-    let review = reviews::store(project)?.get_review(reference)?;
-    if !reviews::is_live_review(&review) {
+    let model = reviews::store(project)?.review(reference)?;
+    if !reviews::is_live_review(&model) {
         return Ok(None);
     }
+    let review = atm_review::wire::review(&model);
     let Some(working_copy) = reviews::vcs(project)?.working_state() else {
         return Ok(None);
     };
@@ -291,31 +295,28 @@ pub const LIVE_TITLE: &str = "Live review";
 ///
 /// # Errors
 /// The project isn't in git, or `base` isn't a commit here.
-pub(crate) fn unsaved_live_review(
-    project: &Project,
-    base: Option<&str>,
-) -> Result<atm_common::review::Review> {
+pub(crate) fn unsaved_live_review(project: &Project, base: Option<&str>) -> Result<ReviewModel> {
     let baseline = rounds::baseline(&reviews::vcs(project)?, base.unwrap_or("HEAD"))?;
     let now = project.now();
-    Ok(atm_common::review::Review {
-        header: ReviewHeader {
+    Ok(ReviewModel::Live(LiveReview {
+        identity: ReviewIdentity {
             id: ReviewId(UNSAVED_LIVE.into()),
-            reference: ReviewRef(UNSAVED_LIVE.into()),
             number: 0,
-            title: LIVE_TITLE.into(),
+            reference: ReviewRef(UNSAVED_LIVE.into()),
+        },
+        data: ReviewData {
+            title: ReviewTitle::new(LIVE_TITLE),
+            summary: Markdown::new(""),
             status: atm_common::review::Status::Live,
-            tasks: Vec::new(),
             author: None,
             worker: None,
             reviewers: vec![me(project)],
-            baseline: Some(baseline),
             created: now,
             updated: now,
         },
-        summary: String::new(),
+        baseline: CommitId::new(baseline),
         chains: Vec::new(),
-        rounds: Vec::new(),
-    })
+    }))
 }
 
 /// What an unsaved view's page is made from (ATM-628): the working copy's state, as a live review's, so the page's
@@ -344,7 +345,7 @@ pub fn unsaved_live_stamp(project: &Project, base: Option<&str>) -> Result<Optio
 /// # Errors
 /// The project isn't in git, `base` isn't a commit here, or git fails.
 pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<ReviewPage> {
-    let mut review = unsaved_live_review(project, base)?;
+    let mut review = atm_review::wire::review(&unsaved_live_review(project, base)?);
     let vcs = reviews::vcs(project)?;
     let store = reviews::store(project)?;
     let me = me(project);
@@ -411,7 +412,8 @@ pub fn review_page(
     drop(reading);
     let stored = review.rounds.clone();
     let vcs = reviews::vcs(project)?;
-    let now = reviews::is_live_review(&review);
+    // A live review is served with no rounds
+    let now = review.rounds.is_empty();
     let working = if now {
         Some(working_copy(project, &vcs, &review)?)
     } else {

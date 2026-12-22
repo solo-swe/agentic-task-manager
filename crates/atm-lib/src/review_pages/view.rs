@@ -7,7 +7,7 @@ use super::{
     RoundKind, file_patches, reviews, rounds, with_links,
 };
 use atm_common::review::{ChainId, Comment};
-use atm_review::code_review::{self, CommitId};
+use atm_review::code_review::{self, CommentKind, CommitId};
 
 use crate::reviews::{Actor, CommentId};
 
@@ -107,7 +107,17 @@ impl ShownComment {
                 .iter()
                 .map(|reply| Self::of(reply, me))
                 .collect(),
-            editable: atm_review::rules::may_edit(comment, me).is_ok(),
+            editable: atm_review::rules::may_edit(
+                &comment.id,
+                &comment.author,
+                if comment.poke {
+                    CommentKind::Poke
+                } else {
+                    CommentKind::Remark
+                },
+                me,
+            )
+            .is_ok(),
         }
     }
 }

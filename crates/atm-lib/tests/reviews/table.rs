@@ -348,7 +348,7 @@ fn differences(scene: Scene, happens: TableEvent, expect: Expectation) -> Vec<St
     let asked = reopen(&dir.0, by(happens));
     let review = atm_lib::reviews::store(&asked)
         .unwrap()
-        .get_review(&reference)
+        .review(&reference)
         .unwrap();
     let checked = check(&asked, &review, &event(happens), &by(happens).into());
     let applied = apply(happens, &dir.0, &reference);
