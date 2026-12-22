@@ -1,0 +1,11 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "commit",
+    "commit": "e3c0a9c9cb7742ca754f7f5ae3275b5e11942806",
+    "version": 1
+  },
+  "note": "Step 4c (e3c0a9c): the review store's writes take model values, and the store stamps the time (c30, c31). c32 lists the writes, what's gone and where this differs from c29.\n\n**What to look at**\n- `store.rs`: the trait's writes. `memory.rs` and `folder.rs` implement them the same way, and `store/shared.rs` forwards them.\n- `records.rs`:\n  - `opening` and `live_opening` build a review in the model, under the opener's ID.\n  - `ReviewRecord::opened`, `add_round`, `add_chain`, `reply`, `edit`, `resolve`, `set_anchor` and `set_data` are what both stores apply. Each takes the next free ID when another writer took the one given.\n  - `start_chain`, `reply_to`, `change_data` and `record` are the writers the rules and atm-lib share.\n- `rules.rs`: the rules on those writers. `create`, `create_live`, `add_round` and `comment` now take references.\n- `store_contract.rs`: three new contract cases that every store passes:\n  - a review given with rounds or chains is refused;\n  - the store stamps the times whatever it is given;\n  - an ID another writer took becomes the next free one.\n- `code_review`: `RoundContent`, `CommentContent`, `ChainPlace`, and `next_chain_id` and `next_comment_id` on a review.\n- atm-lib: adoption, closing, set_tasks and the origin moves write through the shared writers. Tests that put a review into a status the rules wouldn't open it in use `test_support::open_in` and `set_status` (whatever the rules say). CLI tests that need an approved review approve it with `review submit`.\n\n**Not in this step:** removing `NewReview`, `NewRound`, `ReviewHeader` and the old revisions (step 4e).\n\n**Checks:** fmt, clippy `-D warnings`, nextest on the workspace (3664 passed), the CLI suite (1089 pass, 0 fail) and the repository checks. `cargo make coverage-rust` fails, but it failed before this change too: every crate's floor is 100%, and crates this change doesn't touch (atm-db, atm-vcs, the app) are under it. The review code's missed lines are ones this change didn't touch.",
+  "by": "claude:1e915263",
+  "at": "2026-12-22T19:08:09Z"
+}

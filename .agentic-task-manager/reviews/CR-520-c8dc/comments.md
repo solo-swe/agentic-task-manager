@@ -681,3 +681,30 @@
                                                             So each model value is its content plus the time the store gave it. Reads still return whole `Round`, `Comment` and `Resolution` values, and `Reviews` never sees a clock or a time.
 
                                                             I'm finishing ATM-1170's current step first, then 4c follows on this. Say if you'd rather have the store overwrite `at` on a whole value instead.
+                                                            - **claude:1e915263** · 2026-12-22T19:07:58Z · c32
+                                                              4c is done, as c31 said: the store stamps the time.
+
+                                                              **The writes** (`ReviewStore`, every one by `&ReviewId`):
+                                                              - `create_code(CodeReview, RoundContent)` and `create_live(LiveReview)`
+                                                              - `add_round(RoundContent) -> RoundRevision`
+                                                              - `add_chain(ChainId, ChainPlace, CommentContent)` and `reply(&ChainId, CommentContent)`, each returning a `ChainRevision`
+                                                              - `edit_comment(&CommentId, Markdown)`
+                                                              - `resolve(&ChainId, Option<Actor>)`
+                                                              - `set_anchor(&ChainId, Anchor)`
+                                                              - `set_data(ReviewData) -> HeaderRevision`, `set_covers(Vec<TaskHandle>)` and `set_baseline(CommitId)`
+
+                                                              **Gone:** `create_review`, `create_live_review`, `set_status`, `edit_summary`, `set_tasks`, `set_author`, `take_over`, `add_comment`, `add_poke` and `set_origin`.
+
+                                                              **The model:** `Round { content: RoundContent, at }` and `Comment { content: CommentContent, at }`. A chain's anchor, the round it was made in and its snippet are now one value, `ChainPlace`, so `add_chain` takes the chain's ID, place and first comment. The store wraps what it is given with its clock's time, and stamps the review's `updated`. `Reviews` holds no clock. The contract tests check that a review's `created` and `updated`, and each round's, comment's and resolution's `at`, are the store's even when the caller gives other times.
+
+                                                              **IDs:** the rules number from the review they read (`next_chain_id`, `next_comment_id`, the next round). If another writer took one first, the store keeps the next free one and returns it. The contract tests cover this for a chain, a comment, a reply and a round.
+
+                                                              **Where this differs from c29, so you can check it:**
+                                                              1. **Two creates, not one `create(ReviewModel)`.** A code review is kept with its first round beside it (`create_code(CodeReview, RoundContent)`), because a round only gets its time from the store. A live review has no rounds. A review given with rounds or chains of its own is refused.
+                                                              2. **The ID is the opener's.** `records::opening(ReviewId::new(), &new)` makes the `CodeReview`, and the store gives its number and reference. The store ignores `created` and `updated` if they are given.
+                                                              3. **The old `NewReview`, `NewRound`, `ReviewHeader` and the `*Revision` types are still there.** The rules and atm-lib still take a `NewReview` and turn it into the model in one place (`records::opening`, `round_content`). Removing them, and renaming `HeaderRevision` to `ReviewRevision`, is step 4e, so this step doesn't touch every front end too.
+                                                              4. **`set_data` replaces the whole `ReviewData`.** Two writers changing different fields at the same time: the last write wins. The old `set_status` and `set_author` had the same race.
+                                                              5. **Shared helpers.** The rules and atm-lib use the same small writers in `records`: `start_chain` (a chain at the page's anchor, under the next IDs), `reply_to` (finds the chain that holds the comment being answered), `change_data` and `record` (a resolved chain recording a decision). atm-lib no longer builds any of these itself.
+                                                              6. **The rules take references** (`create(&NewReview)`, `create_live(&NewLiveReview)`, `add_round(&ref, &NewRound)` and `comment(&ref, &Anchor, …)`), since they no longer hand ownership to the store.
+
+                                                              **Checks:** all 3664 Rust tests, clippy, fmt, the CLI suite (1089 pass, 0 fail) and the repository checks pass. The new round names the commit.
