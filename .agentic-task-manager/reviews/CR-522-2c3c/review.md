@@ -2,7 +2,7 @@
 id = "01a29673-8117-710f-914d-fda6b3652c3c"
 number = 522
 title = "Collections in the model and the JSON store, the rules reading the policy"
-status = "open"
+status = "approved"
 tasks = ["ATM-1168"]
 author = "claude:04883633"
 worker = "claude:1e915263"
@@ -11,7 +11,7 @@ taken_at = 2026-12-22T06:42:20Z
 reviewers = []
 baseline = "cd28b0a6de88c3b13879ea908acc5d731cc1281a"
 created = 2026-12-21T02:34:41Z
-updated = 2026-12-22T06:44:57Z
+updated = 2026-12-22T06:46:03Z
 +++
 
 The first build task of [the inbox as a task store](docs/inbox-as-tasks-design.md) (§10.1): the task store holds two collections, `tasks` and `inbox`, and every rule asks the collection's policy instead of "is this the inbox". Nothing changes for tasks.
