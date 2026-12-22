@@ -19417,7 +19417,7 @@
       "description": "A2d of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). `ReviewStore` hands out its review's folder of files. Take the folder out of its API: callers read and write comments, decisions and rounds, never paths, so a review store kept in items can stand in for it.\n\nNo behavior change.\n\n## Done when\nNo caller outside atm-review names a review's folder, every suite is green, and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -19426,7 +19426,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T20:04:26Z",
+      "updated_at": "2026-12-22T20:06:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19454,7 +19454,6 @@
         }
       ],
       "review_requested_at": "2026-12-21T00:47:47Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-21T00:47:47Z",
@@ -19479,8 +19478,33 @@
           "kind": "note",
           "text": "Scope ends at step 4c (CR-520 round 3). What is left is split off: 4e drafts in the review (ATM-1175), 4f the review page and views on the model (ATM-1176), 4g the old review types removed (ATM-1177). ATM-1084 now waits on ATM-1177.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T20:06:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-520 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T20:06:38Z",
+          "kind": "outcome",
+          "text": "Approved in CR-520 at step 4c: the review store reads and writes ADR-018 model values, and the store stamps the time. Steps 4e to 4g continue in ATM-1175 to ATM-1177.",
+          "by": "claude:1e915263"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-21T00:47:47Z",
+          "to": "2026-12-22T20:06:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-22T20:06:38Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945e1b6951bb",

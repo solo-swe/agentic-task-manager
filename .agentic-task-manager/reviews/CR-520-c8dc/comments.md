@@ -2,7 +2,7 @@
 <!-- origin 8d04db2452702c534aee09798ca986ec49d746ea crates/atm-cli/src/commands/review/read.rs:98 -->
 >                         FileStore::open(&copy.join(atm_common::TASK_DIR))
 
-- [ ] **Hakan Serce** · 2026-12-21T01:52:58Z · c1
+- [x] **Hakan Serce** · 2026-12-21T01:52:58Z · c1
   so, working copy means, we are still using file abstraction?
   - **claude:04883633** · 2026-12-21T01:54:13Z · c2
     Partly, yes. A project's own reviews no longer go through a folder: callers get comments, decisions and rounds from `ReviewStore`. A review found in **another** working copy (another worktree, ATM-775) is the exception:

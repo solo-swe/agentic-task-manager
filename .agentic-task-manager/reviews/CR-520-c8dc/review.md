@@ -2,7 +2,7 @@
 id = "01a29611-a1a6-7024-948c-116a16fcc8dc"
 number = 520
 title = "The review store interface without its folder"
-status = "open"
+status = "approved"
 tasks = ["ATM-1080"]
 author = "claude:04883633"
 worker = "claude:1e915263"
@@ -11,7 +11,7 @@ taken_at = 2026-12-22T06:42:20Z
 reviewers = []
 baseline = "d361497a6d636c6241513b0c70276744b7e9afe8"
 created = 2026-12-21T00:47:47Z
-updated = 2026-12-22T19:08:09Z
+updated = 2026-12-22T20:06:31Z
 +++
 
 A2d of atm on sidedb: the review store's interface without its folder. Callers outside atm-review no longer name a review's folder or files. No behavior change.
