@@ -23,8 +23,6 @@ export interface ReviewComment {
   poke?: boolean;
   /** One of the user's drafts (ATM-612), not sent yet: only they see it; absent for any other comment */
   draft?: boolean;
-  /** A draft atm refused the last time it was sent (ATM-1127): why; absent otherwise */
-  refusal?: string;
   /** Whether you may change its text (ATM-723): atm's rule (yours, not a poke, the review not ended). A draft's is
    * the drafts' own (absent: only the server's comments carry it) */
   editable?: boolean;
@@ -196,15 +194,7 @@ export interface PlacedChain extends Chain {
 
 /** One of the user's drafts on the review (ATM-612), as the page has it: a comment placed in the round shown as a chain
  * is, or a reply */
-export type PlacedDraft = {
-  id: string;
-  at: string;
-  body: string;
-  /** What a box held as it was typed (ATM-883): not shown, counted or sent as a draft; its box opens again with it */
-  unfinished?: boolean;
-  /** Why atm refused it the last time it was sent (ATM-1127), kept until it is changed; absent otherwise */
-  refusal?: string;
-} & (
+export type PlacedDraft = { id: string; at: string; body: string } & (
   | {
       kind: 'comment';
       path: string | null;

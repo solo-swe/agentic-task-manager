@@ -8,8 +8,7 @@
   import { findAll, markMatches, normalized, stepped } from '../find';
   import { clampZoom, storedZoom, storeZoom, zoomIn, zoomKey, zoomOut, ZOOM_MAX, ZOOM_MIN } from '../zoom';
   import { fileAnnotators, type LineLinks } from './annotations';
-  import { Autosaver, type AutosaveStore } from './autosave';
-  import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
+  import { setDraftActions, withDrafts, type DraftActions } from './drafts';
   import { diffKey, isFindKey, sidebarKey, type DiffKey, type Sidebar } from './keys';
   import { closedSidebars, keepClosedSidebars } from './sidebars';
   import { openTaskLink, setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
@@ -22,7 +21,7 @@
   import BaselinePicker from './BaselinePicker.svelte';
   import LayoutMenu from './LayoutMenu.svelte';
   import RoundRange from './RoundRange.svelte';
-  import { autosaveUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
+  import { openUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type ReadState } from './unseen';
   import {
@@ -93,7 +92,6 @@
     onskip,
     onbaseline,
     ondrafts,
-    onautosave,
     onedit,
     ondocument,
     appTab,
@@ -168,9 +166,6 @@
     /** What writing, changing and removing a draft does (ATM-612): every box that writes a comment or a reply then
      * offers *Add to my review*; without it, they send at once */
     ondrafts?: Omit<DraftActions, 'pending'>;
-    /** Keeping what a box holds as it is typed, as an unfinished draft (ATM-883), so leaving the page never loses it;
-     * without it, it is kept while the page is shown only */
-    onautosave?: AutosaveStore;
     /** One's own comment's text changed (ATM-638); why it wasn't, if it wasn't (its box keeps it) */
     onedit?: (comment: string, body: string) => Promise<string | null>;
     /** A link in the summary or a comment to a document of the project that isn't a file of the round's: the task
@@ -191,18 +186,9 @@
   const allChains = $derived(withDrafts(page.chains, page.drafts, page.you, view.round));
   // The round shown's own note (ATM-1115); none for "now", a live review's working copy
   const shownNote = $derived(view.now ? null : roundNote(page, view.round));
-  // Not the unfinished ones (ATM-883): boxes still being written, never sent with a decision
-  const pendingDrafts = $derived(page.drafts?.filter((d) => !d.unfinished).length ?? 0);
-  // What was being typed in its boxes when the page was last left (ATM-883): each box opens again with it, and goes on
-  // being kept as it is typed; a box kept twice keeps its latest
+  const pendingDrafts = $derived(page.drafts?.length ?? 0);
+  // What was written and not sent is this review's (ATM-732): another review's page starts with none
   openUnsent(untrack(() => page.review.id));
-  const autosaver = untrack(() => (onautosave ? new Autosaver(onautosave) : null));
-  autosaveUnsent(autosaver);
-  if (autosaver) {
-    const { open, extra } = untrack(() => unfinishedBoxes(page.drafts));
-    for (const box of open) resumeUnsent(box.key, box.id, box.place, box.text);
-    for (const id of extra) void untrack(() => onautosave)?.remove(id);
-  }
   // Editing one's own comments (ATM-638): each comment says whether it may be (atm's `editable`, ATM-723)
   if (untrack(() => onedit))
     setCommentEdits({
@@ -444,9 +430,6 @@
 
   let writing: (() => void) | null = null;
   onDestroy(() => writing?.());
-  // What was written and not sent is this review's (ATM-732): another review's page starts with none (`openUnsent`);
-  // what waits to be kept is kept now (ATM-883)
-  onDestroy(() => leaveUnsent(autosaver));
   /** A link in the summary or a comment to a document of the project (ATM-586): a file the round changed opens its diff
    * here, the review being about it; anything else, or a document's heading or text, the document viewer */
   function openLink(ref: DocumentRef) {

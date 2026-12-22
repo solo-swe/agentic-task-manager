@@ -9,8 +9,8 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Clock, Error, FixedClock, Instant, Result, TaskHandle};
 
 use crate::code_review::{
-    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
-    ReviewModel, Rewrite, RoundContent,
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData, ReviewModel,
+    Rewrite, RoundContent,
 };
 use crate::folder::format::ReviewRecord;
 use crate::model::{Actor, CommentId, Review, ReviewId, ReviewRef};
@@ -135,7 +135,7 @@ impl MemoryStore {
         edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<CommentId>,
     ) -> Result<ChainRevision> {
         let (comment, review) = self.edit(id, edit)?;
-        ChainRevision::of(&review, comment)
+        Ok(ChainRevision::of(&review, comment))
     }
 
     /// The number a new review gets: one past the highest.
@@ -226,16 +226,13 @@ impl ReviewStore for MemoryStore {
         self.edit_chain(id, |record, at| record.reply(chain, reply, at))
     }
 
-    fn edit_comment(
-        &mut self,
-        id: &ReviewId,
-        comment: &CommentId,
-        body: Markdown,
-    ) -> Result<ChainRevision> {
-        self.edit_chain(id, |record, _| {
-            record.edit(comment, body)?;
-            Ok(comment.clone())
-        })
+    fn edit_comment(&mut self, id: &ReviewId, content: CommentContent) -> Result<ChainRevision> {
+        self.edit_chain(id, |record, _| record.edit(content))
+    }
+
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<HeaderRevision> {
+        let ((), review) = self.edit(id, |record, _| record.remove(comment))?;
+        Ok(HeaderRevision::of(&review))
     }
 
     fn resolve(
@@ -370,6 +367,11 @@ mod tests {
     #[test]
     fn comments_are_kept_replied_to_edited_and_resolved() {
         contract::comments_are_kept_replied_to_edited_and_resolved(&mut MemoryStore::new());
+    }
+
+    #[test]
+    fn a_draft_is_a_comment_kept_unserved_until_published() {
+        contract::a_draft_is_a_comment_kept_unserved_until_published(&mut MemoryStore::new());
     }
 
     #[test]

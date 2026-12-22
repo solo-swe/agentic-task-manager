@@ -22,7 +22,7 @@
 
 use atm_common::Instant;
 use atm_common::json_text::to_json;
-use atm_common::review_draft::{Draft, DraftId};
+use atm_common::review_draft::Draft;
 use atm_lib::Project;
 use atm_lib::review_drafts;
 use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
@@ -164,7 +164,7 @@ struct DraftsAnswer<'a> {
 #[derive(Serialize)]
 struct DraftRemoval<'a> {
     review: &'a str,
-    draft: &'a DraftId,
+    draft: &'a CommentId,
     removed: bool,
 }
 
@@ -421,7 +421,7 @@ fn post_draft(
 fn patch_draft(
     project: &mut Project,
     review: &ReviewRef,
-    draft: &DraftId,
+    draft: &CommentId,
     body: &RequestBody,
     now: Instant,
 ) -> Response {
@@ -437,7 +437,7 @@ fn patch_draft(
 fn delete_draft(
     project: &mut Project,
     review: &ReviewRef,
-    draft: &DraftId,
+    draft: &CommentId,
     body: &RequestBody,
     now: Instant,
 ) -> Response {
@@ -483,8 +483,8 @@ enum Route {
     Poke(ReviewRef),
     Reopen(ReviewRef),
     AddDraft(ReviewRef),
-    UpdateDraft(ReviewRef, DraftId),
-    RemoveDraft(ReviewRef, DraftId),
+    UpdateDraft(ReviewRef, CommentId),
+    RemoveDraft(ReviewRef, CommentId),
 }
 
 /// The route for `method` on `resource` (past `reviews`): a resource no route has is 404, one the method isn't for
@@ -492,7 +492,6 @@ enum Route {
 fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'static str)> {
     let review = |cr: &str| ReviewRef(cr.to_string());
     let comment = |c: &str| CommentId(c.to_string());
-    let draft = |d: &str| DraftId(d.to_string());
     Ok(match (method.as_str(), resource) {
         ("POST", []) => Route::OpenReview,
         // An unsaved live view's first comment saves it (ATM-628): `live` is never a review's reference
@@ -507,8 +506,8 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
         ("POST", [cr, "pokes"]) => Route::Poke(review(cr)),
         ("POST", [cr, "reopenings"]) => Route::Reopen(review(cr)),
         ("POST", [cr, "drafts"]) => Route::AddDraft(review(cr)),
-        ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), draft(d)),
-        ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), draft(d)),
+        ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), comment(d)),
+        ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), comment(d)),
         (
             _,
             []

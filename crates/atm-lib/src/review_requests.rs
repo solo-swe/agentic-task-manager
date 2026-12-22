@@ -16,6 +16,7 @@ pub use bodies::{
 };
 
 use atm_common::{Error, ObjectId, Result, TaskHandle};
+use atm_review::code_review::ReviewModel;
 
 use crate::project::Project;
 use crate::reviews::{
@@ -110,12 +111,33 @@ pub fn add_comment(
 ) -> Result<CommentId> {
     let mut store = reviews::store(project)?;
     let model = store.review(review)?;
-    let found = atm_review::wire::review(&model);
-    let body = checked_text("the comment", &comment.body)?;
+    let body = checked_text("the comment", &comment.body)?.to_owned();
+    let anchor = anchored(project, &model, comment)?;
+    Reviews::new(&mut store)
+        .comment(
+            &model.identity().reference,
+            &anchor,
+            &body,
+            &project.review_actor(),
+        )
+        .map(|added| added.comment)
+}
+
+/// Where `comment` goes on `model`: on the round it names, the latest when none, anchored to what version control
+/// says of its lines.
+///
+/// # Errors
+/// What the review's rules or version control refuse of its place.
+pub(crate) fn anchored(
+    project: &Project,
+    model: &ReviewModel,
+    comment: NewComment,
+) -> Result<Anchor> {
+    let found = atm_review::wire::review(model);
     let mut anchor = Anchor {
         // On the round it was written on, the latest when none is named; a live review has none, whatever its page
         // numbered its working copy (ATM-1123)
-        round: if reviews::is_live_review(&model) {
+        round: if reviews::is_live_review(model) {
             None
         } else {
             Some(
@@ -133,7 +155,7 @@ pub fn add_comment(
     // Where it is found again (ATM-1130, ADR-018 §4.7): its first line's blame origin, on a round; on a live review's
     // working copy, that or the line's text
     if let Some(vcs) = project.vcs() {
-        reviews::check_anchor(&model, &anchor)?;
+        reviews::check_anchor(model, &anchor)?;
         anchor = if anchor.round.is_none() {
             reviews::on_working_copy(&found, anchor, &*vcs)?
         } else {
@@ -141,14 +163,7 @@ pub fn add_comment(
             Anchor { origin, ..anchor }
         };
     }
-    Reviews::new(&mut store)
-        .comment(
-            &found.header.reference,
-            &anchor,
-            body,
-            &project.review_actor(),
-        )
-        .map(|added| added.comment)
+    Ok(anchor)
 }
 
 /// An unsaved live view's first comment (ATM-628): it saves the view as a live review against `base` (else `HEAD`),
@@ -299,9 +314,6 @@ pub fn submit_decision(
         Vec::new()
     } else {
         crate::review_drafts::list_drafts(project, review)?
-            .into_iter()
-            .filter(|d| !d.unfinished)
-            .collect()
     };
     let publish_only = verdict == Verdict::Comment && body.is_none();
     if publish_only && pending.is_empty() {
@@ -320,18 +332,7 @@ pub fn submit_decision(
             .check_submit(review, verdict, overriding, &by, &also_open)?;
     }
     if !pending.is_empty() {
-        // Every draft atm takes is sent; one it refuses stays a draft with its reason (ATM-1127). The decision then
-        // waits: it never goes out without the comments written for it
-        let delivery = crate::review_drafts::send_drafts(project, review)?;
-        if !delivery.kept.is_empty() {
-            let held = if publish_only {
-                String::new()
-            } else {
-                " Your decision wasn't sent: it goes once every draft is sent or removed."
-                    .to_string()
-            };
-            return Err(Error::failed(format!("{}.{held}", delivery.kept_message())));
-        }
+        crate::review_drafts::send_drafts(project, review)?;
     }
     if !publish_only {
         reviews::submit(project, review, verdict, body, overriding)?;

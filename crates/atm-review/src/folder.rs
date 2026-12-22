@@ -27,7 +27,7 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, Instant, ObjectId, PathText, Result, TaskHandle};
 
 use crate::code_review::{
-    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
     ReviewIdentity, ReviewModel, Rewrite, RoundContent, RoundNumber,
 };
 use crate::model::{Actor, CommentId, Review, ReviewId, ReviewRef};
@@ -754,7 +754,7 @@ impl FileStore {
         edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<CommentId>,
     ) -> Result<ChainRevision> {
         let (comment, review) = self.change(id, edit)?;
-        ChainRevision::of(&review, comment)
+        Ok(ChainRevision::of(&review, comment))
     }
 
     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
@@ -926,16 +926,13 @@ impl ReviewStore for FileStore {
         self.change_chain(id, |record, at| record.reply(chain, reply, at))
     }
 
-    fn edit_comment(
-        &mut self,
-        id: &ReviewId,
-        comment: &CommentId,
-        body: Markdown,
-    ) -> Result<ChainRevision> {
-        self.change_chain(id, |record, _| {
-            record.edit(comment, body)?;
-            Ok(comment.clone())
-        })
+    fn edit_comment(&mut self, id: &ReviewId, content: CommentContent) -> Result<ChainRevision> {
+        self.change_chain(id, |record, _| record.edit(content))
+    }
+
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<HeaderRevision> {
+        let ((), review) = self.change(id, |record, _| record.remove(comment))?;
+        Ok(HeaderRevision::of(&review))
     }
 
     fn resolve(

@@ -538,9 +538,9 @@ shown it places at its lines, as atm does; one on another round, or on a live re
 comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review.
 | `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
 | `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
-| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
-| `PATCH reviews/<CR>/drafts/<d>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
-| `DELETE reviews/<CR>/drafts/<d>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
+| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}` | a draft of the user's (`draft add`, ATM-612, ATM-1175): a comment of theirs in the review in the Draft state, shown to them alone; published with their next decision; refused for an agent | `201`, the draft: `{id: c7, at, body, kind: comment\|reply, …}` |
+| `PATCH reviews/<CR>/drafts/<c>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
+| `DELETE reviews/<CR>/drafts/<c>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
 
 `GET reviews/<CR>/drafts` reads the user's drafts on the review (`{review, drafts}`), never another's; a review's
 page has them as `drafts` too, a draft comment placed in the round shown (`placed`, `drifted`) as a chain is.

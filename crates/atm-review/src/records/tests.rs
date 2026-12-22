@@ -615,8 +615,23 @@ fn a_reply_goes_in_its_chain_and_any_comment_is_edited() {
         (&agent(), later())
     );
     assert_eq!(record.chains()[1].replies.len(), 0);
-    record.edit(&other, Markdown::new("Other, again.")).unwrap();
-    record.edit(&again, Markdown::new("Thank you.")).unwrap();
+    let rewritten = |record: &ReviewRecord, id: &CommentId, body: &str| CommentContent {
+        body: Markdown::new(body),
+        ..record
+            .chains()
+            .iter()
+            .flat_map(crate::code_review::Chain::comments)
+            .find(|c| &c.content.id == id)
+            .unwrap()
+            .content
+            .clone()
+    };
+    record
+        .edit(rewritten(&record, &other, "Other, again."))
+        .unwrap();
+    record
+        .edit(rewritten(&record, &again, "Thank you."))
+        .unwrap();
     assert_eq!(
         record.chains()[1].first.content.body.as_str(),
         "Other, again."
@@ -632,9 +647,15 @@ fn a_reply_goes_in_its_chain_and_any_comment_is_edited() {
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
-        record.edit(&CommentId("c99".into()), Markdown::new("x")),
+        record.edit(said("c99", "x", &agent())),
         Err(Error::NotFound(_))
     ));
+    // Removed: a reply alone, a first comment with its chain
+    record.remove(&again).unwrap();
+    assert_eq!(record.chains()[0].replies.len(), 1);
+    record.remove(&other).unwrap();
+    assert_eq!(record.chains().len(), 1);
+    assert!(matches!(record.remove(&other), Err(Error::NotFound(_))));
 }
 
 #[test]
@@ -732,8 +753,10 @@ fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
         &hakan(),
     )
     .unwrap();
+    let chain =
+        |revision: &crate::store::ChainRevision| revision.chain.as_ref().unwrap().id.0.clone();
     assert_eq!(
-        (poke.comment.0.as_str(), poke.chain.id.0.as_str()),
+        (poke.comment.0.as_str(), chain(&poke).as_str()),
         ("c1", "t1")
     );
     let review = read(&store);
@@ -744,21 +767,21 @@ fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
     );
     let reply = reply_to(&mut store, &review, &poke.comment, "Soon. ", &agent()).unwrap();
     assert_eq!(
-        (reply.comment.0.as_str(), reply.chain.id.0.as_str()),
+        (reply.comment.0.as_str(), chain(&reply).as_str()),
         ("c2", "t1")
     );
     // A reply to a reply goes in the same chain
     let review = read(&store);
     let again = reply_to(&mut store, &review, &reply.comment, "Thanks.", &hakan()).unwrap();
-    assert_eq!(again.chain.id.0, "t1");
+    assert_eq!(chain(&again), "t1");
     let review = read(&store);
     assert!(matches!(
         reply_to(&mut store, &review, &CommentId("c9".into()), "x", &hakan()),
         Err(Error::NotFound(_))
     ));
     let recorded = record(&mut store, &review, "Decided.", &hakan()).unwrap();
-    assert_eq!(recorded.chain.id.0, "t2");
-    assert_eq!(recorded.chain.comments[0].resolved, Some(true));
+    assert_eq!(chain(&recorded), "t2");
+    assert_eq!(recorded.chain.unwrap().comments[0].resolved, Some(true));
     let review = read(&store);
     change_data(&mut store, &review, |data| data.status = Status::Approved).unwrap();
     assert_eq!(read(&store).data().status, Status::Approved);

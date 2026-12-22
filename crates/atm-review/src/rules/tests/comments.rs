@@ -24,6 +24,59 @@ fn a_comments_author_resolves_their_own_and_edits_only_their_own() {
     );
 }
 
+/// ATM-1175: a draft is a comment in the Draft state: its author's alone, edited, published or removed by them only;
+/// a reply answers a published comment, never a draft
+#[test]
+fn a_draft_is_its_authors_to_edit_publish_or_remove() {
+    let mut store = MemoryStore::new();
+    let mut reviews = Reviews::new(&mut store);
+    reviews.create(&new_review(Status::Waiting)).unwrap();
+    let draft = reviews
+        .draft_comment(&cr(1), &on("a.rs", 1), "Why?", &hakan())
+        .unwrap()
+        .comment;
+    assert_eq!(served(reviews.store(), &cr(1)).unwrap().chains.len(), 0);
+    assert!(
+        reviews
+            .draft_comment(&cr(1), &on("a.rs", 1), " ", &hakan())
+            .is_err()
+    );
+    // Another's draft: not theirs to answer, edit, publish or remove
+    assert!(matches!(
+        reviews.reply(&cr(1), &draft, "Because.", &agent()),
+        Err(Error::NotFound(_))
+    ));
+    assert!(
+        reviews
+            .draft_reply(&cr(1), &draft, "Hm.", &hakan())
+            .is_err()
+    );
+    assert!(reviews.edit(&cr(1), &draft, "x", &agent()).is_err());
+    assert!(reviews.publish(&cr(1), &draft, &agent()).is_err());
+    assert!(reviews.remove_draft(&cr(1), &draft, &agent()).is_err());
+    // Theirs: edited, then published, then no draft to remove
+    reviews
+        .edit(&cr(1), &draft, "Why, really?", &hakan())
+        .unwrap();
+    let shown = reviews.publish(&cr(1), &draft, &hakan()).unwrap();
+    assert_eq!(shown.chain.unwrap().comments[0].body, "Why, really?");
+    assert!(reviews.publish(&cr(1), &draft, &hakan()).is_err());
+    assert!(reviews.remove_draft(&cr(1), &draft, &hakan()).is_err());
+    // A draft reply, removed
+    let reply = reviews
+        .draft_reply(&cr(1), &draft, "More.", &hakan())
+        .unwrap()
+        .comment;
+    assert_eq!(shown_comments(&reviews), 1);
+    reviews.remove_draft(&cr(1), &reply, &hakan()).unwrap();
+    assert!(reviews.publish(&cr(1), &reply, &hakan()).is_err());
+}
+
+/// The comments CR-1 shows everyone
+fn shown_comments<S: ReviewStore + ?Sized>(reviews: &Reviews<'_, S>) -> usize {
+    served(reviews.store(), &cr(1)).unwrap().comments().count()
+}
+
 #[test]
 fn a_comment_needs_text_and_a_round_the_review_has() {
     let mut store = MemoryStore::new();

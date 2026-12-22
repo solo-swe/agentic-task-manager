@@ -9,7 +9,7 @@ use super::super::view::{CommentOrigin, ViewPlacement, placement, shown_with};
 use crate::reviews::{
     Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status,
 };
-use atm_common::review_draft::{Draft, DraftId, Place};
+use atm_common::review_draft::{Draft, Place};
 
 /// Every round's diff an empty patch: the rounds' trees are their heads'
 struct NoDiffs;
@@ -88,7 +88,7 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
     let (_, mut review) = reviewed();
     review.rounds = vec![round(1, "a", "b"), round(2, "b", "c")];
     let draft = Draft {
-        id: DraftId("d1".into()),
+        id: atm_common::review::CommentId("c5".into()),
         at: atm_common::Instant::EPOCH,
         body: "Half a thought".into(),
         place: Place::Comment {
@@ -98,8 +98,6 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
             quote: Some("TWO".into()),
             round: Some(1),
         },
-        unfinished: false,
-        refusal: None,
     };
     let me = Actor::from("Hakan");
     let (_, _, drafts) = shown_with(

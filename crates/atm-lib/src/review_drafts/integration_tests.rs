@@ -1,12 +1,11 @@
-// A reviewer's drafts (ATM-612), on a project in git with a review, kept in a test's folder: what a draft takes and
-// refuses, where it is kept and for whom, and sending them with a decision (each kind) or on their own.
+// A reviewer's drafts (ATM-612, ATM-1175), on a project in git with a review in its folder: what a draft takes and
+// refuses, where it is kept and for whom, and publishing them with a decision (each kind) or on their own.
 
 use std::path::Path;
 
 use serde_json::json;
 
-use atm_common::review_draft::{DraftId, Place};
-use atm_db::FileDraftStore;
+use atm_common::review_draft::Place;
 
 use super::{DraftUpdate, NewDraft};
 use crate::project::Project;
@@ -52,8 +51,7 @@ fn round() -> NewRound {
     }
 }
 
-/// A project in git (in `root/repo`) with T-1 in progress and CR-1 on it, `status`, by an agent, reviewed by Hakan;
-/// opened as `actor`. The drafts are kept in `root/state/drafts`.
+/// A project in git (in `root/repo`) with T-1 in progress and CR-1 on it, `status`, by an agent, reviewed by Hakan.
 struct Setup {
     _dir: Dir,
     repo: std::path::PathBuf,
@@ -102,14 +100,11 @@ fn setup(status: Status) -> Setup {
     Setup { _dir: dir, repo }
 }
 
-/// The project in `root`, opened in an atm of memory parts on the machine's git, keeping its drafts in files beside
-/// it, as `actor`
+/// The project in `root`, opened in an atm of memory parts on the machine's git, as `actor`
 fn open(root: &Path, actor: &str) -> Project {
-    let drafts = FileDraftStore::at(&root.parent().unwrap().join("state"));
     crate::runtime::MemoryRuntime::default()
         .runtime()
         .with_git(atm_db::git::Git::system())
-        .with_drafts(std::sync::Arc::new(drafts))
         .open_project(&atm_common::ProjectAddress::of_folder(root), false)
         .unwrap()
         .with_actor(Some(actor.into()))
@@ -168,13 +163,13 @@ fn decide(s: &Setup, decision: DecisionKind, body: Option<&str>) -> atm_common::
 }
 
 #[test]
-fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
+fn a_draft_is_a_comment_in_the_reviews_folder_shown_to_its_author_alone() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
     let c1 = comment(&s, "claude:1");
     let first = super::add_draft(&hakan, &cr(), on_lines("Rename this.")).unwrap();
     let second = super::add_draft(&hakan, &cr(), reply(&c1.0, "Because.")).unwrap();
-    assert_eq!((first.id.0.as_str(), second.id.0.as_str()), ("d1", "d2"));
+    assert_eq!((first.id.0.as_str(), second.id.0.as_str()), ("c2", "c3"));
     // Anchored on the round it was written on, the latest when none is named
     assert_eq!(
         first.place,
@@ -188,17 +183,18 @@ fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
     );
     assert_eq!(second.place, Place::Reply { to: c1.clone() });
     let listed = super::list_drafts(&hakan, &cr()).unwrap();
-    assert_eq!(listed, vec![first, second]);
-    // Nothing in the review: no comment, no file in its folder
+    assert_eq!(listed, vec![second, first], "c1's chain first");
+    // Not served: the review shows its one published comment
     assert_eq!(review(&s).comments().count(), 1);
+    // Kept in the review's comments, marked as drafts
     let folder = s.repo.join(".agentic-task-manager/reviews");
-    let found = std::fs::read_dir(folder).unwrap().flatten().any(|review| {
-        std::fs::read_dir(review.path())
-            .unwrap()
-            .flatten()
-            .any(|f| f.file_name().to_string_lossy().contains("draft"))
-    });
-    assert!(!found);
+    let kept: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .flatten()
+        .filter_map(|review| std::fs::read_to_string(review.path().join("comments.md")).ok())
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].matches("[draft]").count(), 2, "{}", kept[0]);
 }
 
 /// ATM-674, audit R11: drafts added at once (two tabs, the dashboard and a terminal) are all kept, each its own number
@@ -262,7 +258,7 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
         }),
         "CR-1 has no round 2"
     );
-    assert_eq!(add(reply("c9", "x")), "CR-1 has no comment c9");
+    assert_eq!(add(reply("c9", "x")), "no comment c9");
     assert_eq!(
         add(NewDraft {
             reply_to: Some(atm_common::review::CommentId("c1".to_string())),
@@ -279,7 +275,7 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
         let hakan = open(&s.repo, "Hakan");
         super::add_draft(&hakan, &cr(), on_lines("Later.")).unwrap();
         assert_eq!(
-            super::send_drafts(&hakan, &cr()).unwrap().sent.len(),
+            super::send_drafts(&hakan, &cr()).unwrap().len(),
             1,
             "{ended:?}"
         );
@@ -287,10 +283,10 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
     }
 }
 
-/// ATM-1123: a draft on a live review is on no round, and sent, it is anchored to its line of the working copy as it
-/// is then: by the line's text, the line not committed
+/// ATM-1123: a draft on a live review is on no round, anchored to its line of the working copy as a comment made then
+/// would be: by the line's text, the line not committed
 #[test]
-fn a_live_review_drafts_what_is_there_now_and_anchors_it_when_it_is_sent() {
+fn a_live_review_drafts_what_is_there_now() {
     let s = setup(Status::Waiting);
     let git = |args: &[&str]| {
         assert!(
@@ -331,10 +327,7 @@ fn a_live_review_drafts_what_is_there_now_and_anchors_it_when_it_is_sent() {
     let draft = super::add_draft(&hakan, &live.reference, on_two).unwrap();
     assert!(matches!(draft.place, Place::Comment { round: None, .. }));
     assert_eq!(
-        super::send_drafts(&hakan, &live.reference)
-            .unwrap()
-            .sent
-            .len(),
+        super::send_drafts(&hakan, &live.reference).unwrap().len(),
         1
     );
     let sent = reviews::read(&hakan, &live.reference).unwrap();
@@ -347,11 +340,11 @@ fn a_live_review_drafts_what_is_there_now_and_anchors_it_when_it_is_sent() {
 }
 
 #[test]
-fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
+fn a_draft_is_edited_and_removed() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
     let d1 = super::add_draft(&hakan, &cr(), on_lines("One.")).unwrap();
-    let edit = |id: &DraftId, body: &str| {
+    let edit = |id: &CommentId, body: &str| {
         super::update_draft(&hakan, &cr(), id, &DraftUpdate { body: body.into() })
     };
     assert_eq!(edit(&d1.id, "One, better.").unwrap().body, "One, better.");
@@ -360,19 +353,17 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
         "the draft is empty"
     );
     assert_eq!(
-        edit(&DraftId("d7".into()), "x").unwrap_err().to_string(),
-        "you have no draft d7 on CR-1"
+        edit(&CommentId("c7".into()), "x").unwrap_err().to_string(),
+        "you have no draft c7 on CR-1"
     );
     super::remove_draft(&hakan, &cr(), &d1.id).unwrap();
     assert_eq!(
         super::remove_draft(&hakan, &cr(), &d1.id)
             .unwrap_err()
             .to_string(),
-        "you have no draft d1 on CR-1"
+        "you have no draft c1 on CR-1"
     );
-    // None left, the next is still d2
-    let next = super::add_draft(&hakan, &cr(), on_lines("Two.")).unwrap();
-    assert_eq!(next.id.0, "d2");
+    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
 }
 
 #[test]
@@ -431,7 +422,7 @@ fn an_approval_with_drafts_that_would_be_open_is_refused_before_any_is_sent() {
         decide(&s, DecisionKind::Approve, None)
             .unwrap_err()
             .to_string(),
-        "CR-1 can't be approved while comments are open: d1 (your draft)"
+        "CR-1 can't be approved while comments are open: c1 (your draft)"
     );
     assert_eq!(review(&s).comments().count(), 0);
     assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 1);
@@ -471,156 +462,4 @@ fn a_decision_refused_sends_no_draft_and_a_comment_needs_words_or_drafts() {
             .to_string(),
         "a comment on the review needs its text, or drafts to send"
     );
-}
-
-/// ATM-883: what a box holds as it is typed is kept as an unfinished draft: listed (the page opens its box again with
-/// it), edited and removed as any draft, but never sent with a decision, and never in an approval's way
-#[test]
-fn an_unfinished_draft_is_kept_and_listed_but_never_sent_nor_in_an_approvals_way() {
-    let unfinished = |new: NewDraft| NewDraft {
-        unfinished: true,
-        ..new
-    };
-    for (decision, body, status) in [
-        (
-            DecisionKind::RequestChanges,
-            Some("Two things."),
-            Status::ChangesRequested,
-        ),
-        // Publish comments: only the finished draft sent
-        (DecisionKind::Comment, None, Status::Waiting),
-        // Approve: the unfinished comment would be open if sent, but it isn't sent
-        (DecisionKind::Approve, None, Status::Approved),
-    ] {
-        let s = setup(Status::Waiting);
-        let hakan = open(&s.repo, "Hakan");
-        let c1 = comment(&s, "claude:1");
-        Reviews::new(&mut reviews::store(&hakan).unwrap())
-            .resolve(&cr(), &c1, true, &"Hakan".into())
-            .unwrap();
-        let typing = super::add_draft(&hakan, &cr(), unfinished(on_lines("Half a thou"))).unwrap();
-        let replying = super::add_draft(&hakan, &cr(), unfinished(reply(&c1.0, "Mayb"))).unwrap();
-        super::add_draft(&hakan, &cr(), reply(&c1.0, "Thanks.")).unwrap();
-        assert!(typing.unfinished && replying.unfinished);
-        // Edited as it is typed: still unfinished
-        let typed = super::update_draft(
-            &hakan,
-            &cr(),
-            &typing.id,
-            &DraftUpdate {
-                body: "Half a thought.".into(),
-            },
-        )
-        .unwrap();
-        assert!(typed.unfinished);
-        assert_eq!(decide(&s, decision, body).unwrap(), status, "{decision:?}");
-        let bodies: Vec<String> = review(&s).comments().map(|c| c.body.clone()).collect();
-        assert!(bodies.contains(&"Thanks.".to_string()), "{decision:?}");
-        assert!(
-            !bodies.iter().any(|b| b.starts_with("Half") || b == "Mayb"),
-            "{decision:?}: {bodies:?}"
-        );
-        // Both still there, as they were, for the page to open their boxes again
-        let left = super::list_drafts(&hakan, &cr()).unwrap();
-        assert_eq!(left, vec![typed, replying], "{decision:?}");
-    }
-    // Only unfinished ones: Publish comments has nothing to send
-    let s = setup(Status::Waiting);
-    super::add_draft(&open(&s.repo, "Hakan"), &cr(), unfinished(on_lines("x"))).unwrap();
-    assert_eq!(
-        decide(&s, DecisionKind::Comment, None)
-            .unwrap_err()
-            .to_string(),
-        "a comment on the review needs its text, or drafts to send"
-    );
-    // Kept without the field when finished, so a drafts file from before reads the same
-    let s = setup(Status::Waiting);
-    let finished = super::add_draft(&open(&s.repo, "Hakan"), &cr(), on_lines("x")).unwrap();
-    assert!(
-        !serde_json::to_string(&finished)
-            .unwrap()
-            .contains("unfinished")
-    );
-}
-
-#[test]
-fn a_draft_atm_refuses_is_refused_when_written_or_kept_with_its_reason_while_the_rest_are_sent() {
-    let s = setup(Status::Waiting);
-    let hakan = open(&s.repo, "Hakan");
-    // What the review's rule refuses: refused at once, nothing kept (ATM-1127)
-    let odd = NewDraft {
-        path: Some("a\tb.rs".into()),
-        ..on_lines("First.")
-    };
-    assert_eq!(
-        super::add_draft(&hakan, &cr(), odd)
-            .unwrap_err()
-            .to_string(),
-        "a comment's file can't have a control character (a newline, a tab, …) in its path"
-    );
-    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
-    // A reply whose comment is gone by the time it is sent is refused then: kept, in the file, with its reason, and the
-    // drafts after it still sent
-    super::add_draft(&hakan, &cr(), reply("c9", "Gone.")).unwrap_err();
-    let c = comment(&s, "Hakan");
-    super::add_draft(&hakan, &cr(), reply(&c.0, "To it.")).unwrap();
-    super::add_draft(&hakan, &cr(), on_lines("Second.")).unwrap();
-    let key = super::opened(&hakan, &cr()).unwrap().1;
-    hakan
-        .runtime()
-        .draft_store()
-        .update(&key, &mut |kept| {
-            kept.drafts[0].place = atm_common::review_draft::Place::Reply {
-                to: CommentId("c9".into()),
-            };
-            Ok(())
-        })
-        .unwrap();
-    let delivery = super::send_drafts(&hakan, &cr()).unwrap();
-    assert_eq!((delivery.sent.len(), delivery.kept.len()), (1, 1));
-    // Read again from the files: the refusal is kept on the draft
-    let left = super::list_drafts(&open(&s.repo, "Hakan"), &cr()).unwrap();
-    assert_eq!(left.len(), 1);
-    assert_eq!(left[0].refusal, Some(delivery.kept[0].refusal.clone()));
-}
-
-#[test]
-fn a_decision_waits_while_a_draft_is_refused_and_the_rest_are_sent() {
-    let s = setup(Status::Waiting);
-    let hakan = open(&s.repo, "Hakan");
-    let c = comment(&s, "Hakan");
-    super::add_draft(&hakan, &cr(), reply(&c.0, "To it.")).unwrap();
-    super::add_draft(&hakan, &cr(), on_lines("Sent anyway.")).unwrap();
-    let key = super::opened(&hakan, &cr()).unwrap().1;
-    hakan
-        .runtime()
-        .draft_store()
-        .update(&key, &mut |kept| {
-            kept.drafts[0].place = atm_common::review_draft::Place::Reply {
-                to: CommentId("c9".into()),
-            };
-            Ok(())
-        })
-        .unwrap();
-    let message = decide(&s, DecisionKind::RequestChanges, Some("Fix it."))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        message.starts_with("1 sent, 1 kept as drafts, each with its reason: d1: "),
-        "{message}"
-    );
-    assert!(
-        message
-            .ends_with(" Your decision wasn't sent: it goes once every draft is sent or removed."),
-        "{message}"
-    );
-    assert_eq!(review(&s).header.status, Status::Waiting, "no decision");
-    let bodies: Vec<String> = review(&s).comments().map(|c| c.body.clone()).collect();
-    assert!(bodies.contains(&"Sent anyway.".to_string()), "{bodies:?}");
-    // Publish comments alone says the same, with nothing about a decision
-    let only = decide(&s, DecisionKind::Comment, None)
-        .unwrap_err()
-        .to_string();
-    assert!(only.starts_with("0 sent, 1 kept as drafts"), "{only}");
-    assert!(!only.contains("decision"), "{only}");
 }

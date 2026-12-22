@@ -5,11 +5,13 @@
 use atm_common::{Error, Result};
 
 use crate::code_review::{
-    CommentKind, CommitId, DiffCodeVersion, Markdown, ReviewData, ReviewModel,
+    CommentContent, CommentKind, CommentState, CommitId, DiffCodeVersion, Markdown, ReviewData,
+    ReviewModel,
 };
 use crate::model::{Actor, Anchor, CommentId, FileStatus, ReviewHeader, ReviewRef, Status};
 use crate::records::{
-    change_data, keep_opened, keep_opened_live, record, reply_to, round_content, start_chain,
+    change_data, keep_opened, keep_opened_live, new_comment, place_of, record, reply_to,
+    round_content, start_chain,
 };
 use crate::store::{
     ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewStore, RoundRevision,
@@ -47,6 +49,23 @@ fn published<'r>(
         .published_comment(id)
         .map(|(chain, comment)| (chain, &comment.content))
         .ok_or_else(|| Error::NotFound(format!("no comment {id}")))
+}
+
+/// Comment `id` of `review`, a draft of `by`'s.
+fn own_draft(review: &ReviewModel, id: &CommentId, by: &Actor) -> Result<CommentContent> {
+    review
+        .chains()
+        .iter()
+        .flat_map(crate::code_review::Chain::comments)
+        .map(|c| &c.content)
+        .find(|c| &c.id == id && c.state == CommentState::Draft && &c.author == by)
+        .cloned()
+        .ok_or_else(|| {
+            Error::NotFound(format!(
+                "you have no draft {id} on {}",
+                review.identity().reference
+            ))
+        })
 }
 
 fn not_now(review: &ReviewModel, what: &str) -> Error {
@@ -369,6 +388,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         by: &Actor,
     ) -> Result<ChainRevision> {
         let review = self.open(reference)?;
+        published(&review, to)?;
         if body.trim().is_empty() {
             return Err(Error::Invalid("a reply needs some text".into()));
         }
@@ -387,13 +407,98 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         by: &Actor,
     ) -> Result<ChainRevision> {
         let review = self.open(reference)?;
-        let (_, found) = published(&review, comment)?;
+        let found = match published(&review, comment) {
+            Ok((_, found)) => found.clone(),
+            Err(_) => own_draft(&review, comment, by)?,
+        };
         may_edit(&found.id, &found.author, found.kind, by)?;
-        self.store.edit_comment(
+        if body.trim().is_empty() {
+            return Err(Error::Invalid("a comment needs some text".into()));
+        }
+        let edited = CommentContent {
+            body: Markdown::new(body.trim_end()),
+            ..found
+        };
+        self.store.edit_comment(&review.identity().id, edited)
+    }
+
+    /// Start a chain with a draft of `by`'s: as [`Self::comment`], but theirs alone until they publish it.
+    ///
+    /// # Errors
+    /// As [`Self::comment`].
+    pub fn draft_comment(
+        &mut self,
+        reference: &ReviewRef,
+        anchor: &Anchor,
+        body: &str,
+        by: &Actor,
+    ) -> Result<ChainRevision> {
+        let review = self.open(reference)?;
+        check_anchor(&review, anchor)?;
+        if body.trim().is_empty() {
+            return Err(Error::Invalid("a comment needs some text".into()));
+        }
+        let first = new_comment(&review, CommentKind::Remark, body, by, CommentState::Draft);
+        self.store.add_chain(
             &review.identity().id,
-            comment,
-            Markdown::new(body.trim_end()),
+            review.next_chain_id(),
+            place_of(&review, anchor),
+            first,
         )
+    }
+
+    /// A draft reply of `by`'s to a published comment: theirs alone until they publish it.
+    ///
+    /// # Errors
+    /// No such published comment, an empty reply, or the store's.
+    pub fn draft_reply(
+        &mut self,
+        reference: &ReviewRef,
+        to: &CommentId,
+        body: &str,
+        by: &Actor,
+    ) -> Result<ChainRevision> {
+        let review = self.open(reference)?;
+        let (chain, _) = published(&review, to)?;
+        if body.trim().is_empty() {
+            return Err(Error::Invalid("a reply needs some text".into()));
+        }
+        let reply = new_comment(&review, CommentKind::Remark, body, by, CommentState::Draft);
+        self.store.reply(&review.identity().id, &chain.id, reply)
+    }
+
+    /// Publish `by`'s draft: shown to everyone from now.
+    ///
+    /// # Errors
+    /// No such draft of theirs, or the store's.
+    pub fn publish(
+        &mut self,
+        reference: &ReviewRef,
+        comment: &CommentId,
+        by: &Actor,
+    ) -> Result<ChainRevision> {
+        let review = self.open(reference)?;
+        let draft = own_draft(&review, comment, by)?;
+        let shown = CommentContent {
+            state: CommentState::Published,
+            ..draft
+        };
+        self.store.edit_comment(&review.identity().id, shown)
+    }
+
+    /// Throw away `by`'s draft.
+    ///
+    /// # Errors
+    /// No such draft of theirs, or the store's.
+    pub fn remove_draft(
+        &mut self,
+        reference: &ReviewRef,
+        comment: &CommentId,
+        by: &Actor,
+    ) -> Result<HeaderRevision> {
+        let review = self.open(reference)?;
+        own_draft(&review, comment, by)?;
+        self.store.remove_comment(&review.identity().id, comment)
     }
 
     /// Resolve (or reopen) a top-level comment, which covers its replies (§3.4): a reviewer's, or its own author's. On

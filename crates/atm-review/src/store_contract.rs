@@ -15,8 +15,8 @@ use crate::model::{
 use crate::records::{live_opening, opening, place_of, round_content};
 use crate::rounds::RoundDiffs;
 use crate::store::{
-    CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore,
-    ReviewVersion, RewriteRecording,
+    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ReviewStore, ReviewVersion, RewriteRecording,
 };
 use crate::test_support::served;
 
@@ -102,6 +102,14 @@ fn comment(id: &str, kind: CommentKind, body: &str, by: &Actor) -> CommentConten
 
 fn remark(id: &str, body: &str, by: &Actor) -> CommentContent {
     comment(id, CommentKind::Remark, body, by)
+}
+
+/// The chain a write of a published comment left, as served
+fn shown(revision: &ChainRevision) -> &Chain {
+    revision
+        .chain
+        .as_ref()
+        .expect("a published comment's chain is served")
 }
 
 /// The review `id` names in `store`, as kept
@@ -482,7 +490,7 @@ pub(crate) fn what_it_keeps_is_stamped_by_the_store(store: &mut dyn ReviewStore)
         )
         .unwrap();
     store
-        .resolve(&id, &started.chain.id, Some(hakan()))
+        .resolve(&id, &shown(&started).id, Some(hakan()))
         .unwrap();
     let review = kept(store, &id);
     let chain = &review.chains()[0];
@@ -517,16 +525,16 @@ pub(crate) fn a_taken_id_is_the_next_free_one(store: &mut dyn ReviewStore) {
         )
         .unwrap();
     assert_eq!(
-        (first.chain.id.0.as_str(), first.comment.0.as_str()),
+        (shown(&first).id.0.as_str(), first.comment.0.as_str()),
         ("t1", "c1")
     );
     assert_eq!(
-        (second.chain.id.0.as_str(), second.comment.0.as_str()),
+        (shown(&second).id.0.as_str(), second.comment.0.as_str()),
         ("t2", "c2")
     );
     // A reply naming a comment ID taken
     let replied = store
-        .reply(&id, &first.chain.id, remark("c2", "Because.", &agent()))
+        .reply(&id, &shown(&first).id, remark("c2", "Because.", &agent()))
         .unwrap();
     assert_eq!(replied.comment.0, "c3");
     // A round numbered after one another writer added
@@ -556,7 +564,7 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         .unwrap();
     let question = asked.comment.clone();
     let answer = store
-        .reply(&id, &asked.chain.id, remark("c2", "Because.", &agent()))
+        .reply(&id, &shown(&asked).id, remark("c2", "Because.", &agent()))
         .unwrap()
         .comment;
     let noted = store
@@ -582,9 +590,11 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         ("Because.", None, &agent())
     );
     store
-        .edit_comment(&id, &answer, Markdown::new("Because, edited."))
+        .edit_comment(&id, remark(&answer.0, "Because, edited.", &agent()))
         .unwrap();
-    store.resolve(&id, &noted.chain.id, Some(hakan())).unwrap();
+    store
+        .resolve(&id, &shown(&noted).id, Some(hakan()))
+        .unwrap();
     assert_eq!(comment(&*store, &answer).unwrap().body, "Because, edited.");
     let chains = served(&*store, &review)
         .unwrap()
@@ -600,7 +610,7 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         ["t1"]
     );
     // Reopened
-    store.resolve(&id, &noted.chain.id, None).unwrap();
+    store.resolve(&id, &shown(&noted).id, None).unwrap();
     assert_eq!(comment(&*store, &note).unwrap().resolved, Some(false));
     // What isn't there
     let missing = CommentId("c9".into());
@@ -614,7 +624,11 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
-        store.edit_comment(&id, &missing, Markdown::new("x")),
+        store.edit_comment(&id, remark(&missing.0, "x", &agent())),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        store.remove_comment(&id, &missing),
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
@@ -625,6 +639,56 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         store.set_anchor(&id, &no_chain, ModelAnchor::Review),
         Err(Error::NotFound(_))
     ));
+}
+
+/// A draft is a comment in state `Draft` (ATM-1175): kept with the review, never served; an edit publishes it, served
+/// from then on; a removal takes it away, a chain's first comment with its chain.
+pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn ReviewStore) {
+    let opened = open(store, &new_review("One", Status::Waiting, &[]));
+    let id = opened.identity().id.clone();
+    let review = ReviewRef(id.0.clone());
+    let draft = |id: &str, body: &str| CommentContent {
+        state: CommentState::Draft,
+        ..remark(id, body, &hakan())
+    };
+    let asked = store
+        .add_chain(
+            &id,
+            ChainId("t1".into()),
+            place_of(&opened, &anchor()),
+            draft("c1", "Why?"),
+        )
+        .unwrap();
+    assert_eq!(asked.chain, None, "a draft's chain isn't served");
+    let other = store
+        .add_chain(
+            &id,
+            ChainId("t2".into()),
+            place_of(&opened, &Anchor::default()),
+            draft("c2", "Overall?"),
+        )
+        .unwrap();
+    assert_eq!(kept(store, &id).chains().len(), 2, "kept with the review");
+    let shown_chains = served(&*store, &review).unwrap();
+    assert_eq!(
+        shown_chains.chains_by(&CommentFilter::default()),
+        Vec::new()
+    );
+    // Published: served
+    let published = store
+        .edit_comment(&id, remark("c1", "Why?", &hakan()))
+        .unwrap();
+    assert_eq!(shown(&published).comments[0].body, "Why?");
+    // Removed: gone, its chain too
+    store.remove_comment(&id, &other.comment).unwrap();
+    assert_eq!(kept(store, &id).chains().len(), 1);
+    // A draft reply, then removed: its chain stays
+    let reply = store
+        .reply(&id, &shown(&published).id, draft("c3", "Hm."))
+        .unwrap();
+    store.remove_comment(&id, &reply.comment).unwrap();
+    let chains = kept(store, &id);
+    assert_eq!(chains.chains()[0].replies.len(), 0);
 }
 
 /// ATM-1147: each write answers with what a read gives after it (the chain, the round, the header) and the review's
@@ -655,14 +719,15 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         )
         .unwrap();
     let now = seen(store, asked.version);
-    assert_eq!(Some(&asked.chain), now.chain_of(&asked.comment));
+    assert_eq!(asked.chain.as_ref(), now.chain_of(&asked.comment));
+    let t1 = shown(&asked).id.clone();
     let replied = store
-        .reply(&id, &asked.chain.id, remark("c2", "Because.", &agent()))
+        .reply(&id, &t1, remark("c2", "Because.", &agent()))
         .unwrap();
     let now = seen(store, replied.version);
     assert_eq!(
-        (replied.chain.id.clone(), Some(&replied.chain)),
-        (asked.chain.id.clone(), now.chain_of(&replied.comment))
+        (&shown(&replied).id, replied.chain.as_ref()),
+        (&t1, now.chain_of(&replied.comment))
     );
     let poked = store
         .add_chain(
@@ -673,38 +738,37 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         )
         .unwrap();
     let now = seen(store, poked.version);
-    assert_eq!(Some(&poked.chain), now.chain_of(&poked.comment));
-    let edited = store
-        .edit_comment(&id, &replied.comment, Markdown::new("Because, edited."))
-        .unwrap();
+    assert_eq!(poked.chain.as_ref(), now.chain_of(&poked.comment));
+    let edit = remark(&replied.comment.0, "Because, edited.", &agent());
+    let edited = store.edit_comment(&id, edit).unwrap();
     let now = seen(store, edited.version);
     assert_eq!(
-        (&edited.comment, Some(&edited.chain)),
+        (&edited.comment, edited.chain.as_ref()),
         (&replied.comment, now.chain_of(&replied.comment))
     );
-    let resolved = store.resolve(&id, &asked.chain.id, Some(hakan())).unwrap();
+    let resolved = store.resolve(&id, &t1, Some(hakan())).unwrap();
     let now = seen(store, resolved.version);
     assert_eq!(resolved.comment, asked.comment, "the chain's first comment");
-    assert_eq!(resolved.chain.comments[0].resolved, Some(true));
-    assert_eq!(Some(&resolved.chain), now.chain_of(&asked.comment));
+    assert_eq!(shown(&resolved).comments[0].resolved, Some(true));
+    assert_eq!(resolved.chain.as_ref(), now.chain_of(&asked.comment));
     let origin = atm_vcs::LineOrigin {
         commit: atm_common::ObjectId::parse(&base()).unwrap(),
         path: atm_common::ProjectPath::parse("a.rs").unwrap(),
         line: atm_vcs::LineNumber(1),
     };
     let anchored = store
-        .set_anchor(&id, &asked.chain.id, ModelAnchor::Line(origin.clone()))
+        .set_anchor(&id, &t1, ModelAnchor::Line(origin.clone()))
         .unwrap();
     let now = seen(store, anchored.version);
     assert_eq!(
-        anchored.chain.anchor.origin,
+        shown(&anchored).anchor.origin,
         Some(atm_common::review::BlameOrigin {
             commit: origin.commit,
             path: origin.path,
             line: std::num::NonZeroU32::MIN,
         })
     );
-    assert_eq!(Some(&anchored.chain), now.chain_of(&asked.comment));
+    assert_eq!(anchored.chain.as_ref(), now.chain_of(&asked.comment));
     let ReviewModel::Code(code) = kept(store, &id) else {
         panic!("a code review");
     };
@@ -775,8 +839,11 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
         ),
         (
             "edit_comment",
-            store.edit_comment(&id, &c1, Markdown::new("x")).map(|_| ()),
+            store
+                .edit_comment(&id, remark(&c1.0, "x", &hakan()))
+                .map(|_| ()),
         ),
+        ("remove_comment", store.remove_comment(&id, &c1).map(|_| ())),
         (
             "resolve",
             store.resolve(&id, &t1, Some(hakan())).map(|_| ()),

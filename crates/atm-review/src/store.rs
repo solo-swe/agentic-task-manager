@@ -8,7 +8,7 @@ use atm_common::{ObjectId, Result, Revision, TaskHandle};
 use atm_vcs::Vcs;
 
 use crate::code_review::{
-    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
     ReviewIdentity, ReviewModel, Rewrite, RoundContent,
 };
 
@@ -47,11 +47,12 @@ pub struct RoundRevision {
 }
 
 /// What a write to a comment (a new chain, a poke, a reply, an edit or a resolve) left (ATM-1147): the comment it
-/// wrote, the chain holding it as it is now, and the review's new version.
+/// wrote, the chain holding it as it is now (none for a draft's, which is its author's alone), and the review's new
+/// version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainRevision {
     pub comment: CommentId,
-    pub chain: Chain,
+    pub chain: Option<Chain>,
     pub version: ReviewVersion,
 }
 
@@ -85,22 +86,15 @@ impl RoundRevision {
 }
 
 impl ChainRevision {
-    /// The chain holding `comment` in `review`, and its version, as the write left them.
-    ///
-    /// # Errors
-    /// `review` holds no such comment.
-    pub fn of(review: &Review, comment: CommentId) -> Result<Self> {
-        let chain = review.chain_of(&comment).cloned().ok_or_else(|| {
-            atm_common::Error::NotFound(format!(
-                "{}: no comment {comment}",
-                review.header.reference
-            ))
-        })?;
-        Ok(Self {
+    /// The chain holding `comment` in `review` (none when it isn't served: a draft's), and its version, as the write
+    /// left them.
+    #[must_use]
+    pub fn of(review: &Review, comment: CommentId) -> Self {
+        Self {
+            chain: review.chain_of(&comment).cloned(),
             comment,
-            chain,
             version: review.version(),
-        })
+        }
     }
 }
 
@@ -243,16 +237,18 @@ pub trait ReviewStore {
         reply: CommentContent,
     ) -> Result<ChainRevision>;
 
-    /// Change a comment's text; the comment, its chain and the review's version.
+    /// Replace the comment `content` names (by its ID) with `content`: its text or state changed; the comment, its
+    /// chain and the review's version.
     ///
     /// # Errors
     /// No such review or comment, or it can't be written.
-    fn edit_comment(
-        &mut self,
-        id: &ReviewId,
-        comment: &CommentId,
-        body: Markdown,
-    ) -> Result<ChainRevision>;
+    fn edit_comment(&mut self, id: &ReviewId, content: CommentContent) -> Result<ChainRevision>;
+
+    /// Remove a comment: a reply, or a chain's first comment with its chain; the review as it is now.
+    ///
+    /// # Errors
+    /// No such review or comment, or it can't be written.
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<HeaderRevision>;
 
     /// Resolve chain `chain` by `by`, at the store's time, or open it again with none; its first comment, the chain
     /// and the review's version.

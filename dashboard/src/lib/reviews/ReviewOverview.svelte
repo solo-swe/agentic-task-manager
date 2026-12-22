@@ -92,10 +92,9 @@
   const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
 
   // A chain on the review as a whole: kept, with what was written, until the page says it is saved; open again with
-  // what was being typed when it was last left (ATM-883)
+  // what was being typed when the page was shown last (ATM-732)
   let draft = $state(unsent('review-comment')?.text ?? '');
   let refused = $state<string | null>(null);
-  const boxPlace = () => ({ kind: 'comment' as const, path: null, picked: null });
   function closeComment() {
     forgetUnsent('review-comment');
     composing = false;
@@ -219,7 +218,7 @@
             rows="4"
             aria-label="Comment"
             placeholder="Leave a comment on the review…"
-            {@attach keepsUnsent('review-comment', focusOnShow, boxPlace)}></textarea>
+            {@attach keepsUnsent('review-comment', focusOnShow)}></textarea>
           {#if refused}<p class="review-refused" role="alert">Not saved: {refused}</p>{/if}
           <div class="review-actions">
             <ComposerActions

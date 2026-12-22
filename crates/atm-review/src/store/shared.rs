@@ -11,7 +11,7 @@ use super::{
     ChainRevision, HeaderRevision, ReviewFilter, ReviewStore, RoundRevision, UnreadableReview,
 };
 use crate::code_review::{
-    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
     ReviewIdentity, ReviewModel, RoundContent,
 };
 use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
@@ -98,11 +98,18 @@ macro_rules! held_store {
             fn edit_comment(
                 &mut self,
                 id: &ReviewId,
-                comment: &CommentId,
-                body: Markdown,
+                content: CommentContent,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.edit_comment(id, comment, body)
+                $get_mut.edit_comment(id, content)
+            }
+            fn remove_comment(
+                &mut self,
+                id: &ReviewId,
+                comment: &CommentId,
+            ) -> Result<HeaderRevision> {
+                let $this = self;
+                $get_mut.remove_comment(id, comment)
             }
             fn resolve(
                 &mut self,

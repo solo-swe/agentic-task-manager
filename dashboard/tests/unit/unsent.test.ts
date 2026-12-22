@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Autosaver, BoxPlace } from '../../src/lib/reviews/autosave';
 import {
-  autosaveUnsent,
   forgetAllUnsent,
   forgetUnsent,
   keepsUnsent,
-  leaveUnsent,
   openUnsent,
-  resumeUnsent,
   unsent,
   unsentKeys,
 } from '../../src/lib/reviews/unsent';
@@ -87,7 +83,7 @@ describe('keepsUnsent', () => {
     el.type('Half');
     el.setSelectionRange(2, 3);
     el.fire('select');
-    expect(unsent('reply:c1')).toEqual({ text: 'Half', start: 2, end: 3, focused: true, picked: null });
+    expect(unsent('reply:c1')).toEqual({ text: 'Half', start: 2, end: 3, focused: true });
     // The cursor moved by a key or the pointer is kept too
     for (const [event, at] of [
       ['keyup', 1],
@@ -181,103 +177,7 @@ describe('keepsUnsent', () => {
   });
 });
 
-describe('kept as drafts as it is typed (ATM-883)', () => {
-  /** A saver that records what the boxes told it */
-  function fakeSaver() {
-    const told: string[] = [];
-    const saver = {
-      changed: (key: string, place: BoxPlace, text: string) => told.push(`changed ${key} ${place.kind} ${text}`),
-      drop: (key: string) => told.push(`drop ${key}`),
-      resume: (key: string, id: string) => told.push(`resume ${key} ${id}`),
-      flush: async () => void told.push('flush'),
-    } as unknown as Autosaver;
-    return { saver, told };
-  }
-  const onLines: BoxPlace = { kind: 'comment', path: 'a.rs', picked: { side: 'new', lines: [2, 2], quote: 'x' } };
-
-  it('a box that says where its comment goes tells the saver as it is typed, and keeps its lines', () => {
-    const { saver, told } = fakeSaver();
-    autosaveUnsent(saver);
-    const el = box();
-    attach(
-      keepsUnsent('comment:a.rs', undefined, () => onLines),
-      el,
-    );
-    el.type('Rename');
-    expect(told).toEqual(['changed comment:a.rs comment Rename']);
-    expect(unsent('comment:a.rs')?.picked).toEqual(onLines.kind === 'comment' ? onLines.picked : null);
-    // Emptied: told, with no text (the saver drops it)
-    el.type('');
-    expect(told.at(-1)).toBe('changed comment:a.rs comment ');
-  });
-
-  it('a box saying nowhere (none, or null: nothing picked yet) tells the saver nothing', () => {
-    const { saver, told } = fakeSaver();
-    autosaveUnsent(saver);
-    for (const [key, place] of [
-      ['reply:c1', undefined],
-      ['comment:b.rs', () => null],
-    ] as const) {
-      const el = box();
-      attach(keepsUnsent(key, undefined, place), el);
-      el.type('x');
-    }
-    expect(told).toEqual([]);
-  });
-
-  it('a reply’s box is saved as a reply, with no lines', () => {
-    const { saver, told } = fakeSaver();
-    autosaveUnsent(saver);
-    const el = box();
-    attach(
-      keepsUnsent('reply:c2', undefined, () => ({ kind: 'reply', to: 'c2' })),
-      el,
-    );
-    el.type('Agreed');
-    expect(told).toEqual(['changed reply:c2 reply Agreed']);
-    expect(unsent('reply:c2')?.picked).toBeNull();
-  });
-
-  it('forgetting a box drops its draft; without a saver, it is kept in the page only', () => {
-    const { saver, told } = fakeSaver();
-    autosaveUnsent(saver);
-    forgetUnsent('reply:c1');
-    expect(told).toEqual(['drop reply:c1']);
-    autosaveUnsent(null);
-    const el = box();
-    attach(
-      keepsUnsent('reply:c2', undefined, () => ({ kind: 'reply', to: 'c2' })),
-      el,
-    );
-    el.type('Only here');
-    expect(told).toEqual(['drop reply:c1']);
-    expect(unsent('reply:c2')?.text).toBe('Only here');
-  });
-
-  it('an unfinished draft found on opening seeds its box (its text, cursor at the end, lines), unless the page kept newer', () => {
-    const { saver, told } = fakeSaver();
-    autosaveUnsent(saver);
-    resumeUnsent('comment:a.rs', 'd2', onLines, 'Half a thought');
-    expect(unsent('comment:a.rs')).toEqual({
-      text: 'Half a thought',
-      start: 14,
-      end: 14,
-      focused: false,
-      picked: { side: 'new', lines: [2, 2], quote: 'x' },
-    });
-    // What the page still holds (typed since that draft was saved) wins; the saver goes on with the draft
-    const el = box();
-    attach(keepsUnsent('reply:c1'), el);
-    el.type('Newer text');
-    resumeUnsent('reply:c1', 'd3', { kind: 'reply', to: 'c1' }, 'Older');
-    expect(unsent('reply:c1')?.text).toBe('Newer text');
-    expect(told).toEqual(['resume comment:a.rs d2', 'resume reply:c1 d3']);
-    // A reply's draft has no lines; without a saver it is seeded all the same
-    autosaveUnsent(null);
-    resumeUnsent('reply:c9', 'd4', { kind: 'reply', to: 'c9' }, 'Hm');
-    expect(unsent('reply:c9')).toMatchObject({ text: 'Hm', picked: null });
-  });
-
+describe('one review at a time', () => {
   it('the same review’s page again keeps what was typed on it; another review’s starts with none', () => {
     openUnsent('r1');
     const el = box();
@@ -287,23 +187,6 @@ describe('kept as drafts as it is typed (ATM-883)', () => {
     expect(unsent('reply:c1')?.text).toBe('Mine');
     openUnsent('r2');
     expect(unsent('reply:c1')).toBeUndefined();
-  });
-
-  it('the page leaving saves what waits with its own saver, and lets go of it; never the next page’s', () => {
-    const mine = fakeSaver();
-    const next = fakeSaver();
-    autosaveUnsent(mine.saver);
-    leaveUnsent(mine.saver);
-    expect(mine.told).toEqual(['flush']);
-    forgetUnsent('reply:c1');
-    expect(mine.told).toEqual(['flush']);
-    // The next page's saver set before the last one's leave: it stays
-    autosaveUnsent(next.saver);
-    leaveUnsent(mine.saver);
-    forgetUnsent('reply:c1');
-    expect(next.told).toEqual(['drop reply:c1']);
-    leaveUnsent(null);
-    expect(next.told).toEqual(['drop reply:c1']);
   });
 });
 

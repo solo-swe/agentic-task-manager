@@ -370,8 +370,8 @@ impl CodeReview {
         self.identity = ReviewIdentity::numbered(self.identity.id.clone(), number);
     }
 
-    /// Its chains, to change one in place (a store's edit of a comment's text).
-    pub(crate) fn chains_mut(&mut self) -> &mut [Chain] {
+    /// Its chains, to change or remove one in place (a store's edit or removal of a comment).
+    pub(crate) fn chains_mut(&mut self) -> &mut Vec<Chain> {
         &mut self.chains
     }
 

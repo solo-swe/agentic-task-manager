@@ -111,15 +111,7 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
     };
     let reminder = atm_common::review_watch::WatchReminder::new(CLOCK, Vec::new());
     ProjectRuntime::watch_store(&runtime).keep_reminder(&key, &reminder);
-    let draft = atm_db::DraftKey {
-        project: None,
-        review: atm_common::review::ReviewId("r1".into()),
-        person: "Hakan".into(),
-    };
-    ProjectRuntime::draft_store(&runtime)
-        .update(&draft, &mut |_| Ok(()))
-        .unwrap();
-    for kept in ["server.json", "watches", "drafts"] {
+    for kept in ["server.json", "watches"] {
         assert!(dir.path().join(kept).exists(), "{kept}");
     }
     // What loading refuses, it refuses

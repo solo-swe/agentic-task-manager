@@ -53,17 +53,15 @@ fn close(store: &mut dyn ReviewStore, header: &ReviewHeader) {
     change_data(store, &review, |data| data.status = Status::Closed).unwrap();
 }
 
-/// ATM-1147: a revision of what a review doesn't hold is refused: a comment it hasn't, a round in a review with none
+/// ATM-1147: a revision of what a review doesn't serve has no chain (a draft's); a round in a review with none is
+/// refused
 #[test]
 fn a_revision_of_what_the_review_doesnt_hold_is_refused() {
     let mut store = MemoryStore::new();
     let header = create(&mut store, "One");
     let mut review = served(&store, &header.reference).unwrap();
     let missing = crate::model::CommentId("c9".into());
-    match ChainRevision::of(&review, missing) {
-        Err(atm_common::Error::NotFound(message)) => assert_eq!(message, "CR-1: no comment c9"),
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(ChainRevision::of(&review, missing).chain, None);
     assert_eq!(RoundRevision::of_last(&review).unwrap().round.number, 1);
     review.rounds.clear();
     assert!(RoundRevision::of_last(&review).is_err());
@@ -81,6 +79,7 @@ fn a_boxed_store_keeps_the_contract() {
     contract::a_taken_id_is_the_next_free_one(&mut boxed());
     contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut boxed());
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut boxed());
+    contract::a_draft_is_a_comment_kept_unserved_until_published(&mut boxed());
     contract::writes_answer_with_what_they_changed_and_the_version(&mut boxed());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut boxed());
     contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut boxed());
@@ -98,6 +97,7 @@ fn a_shared_store_keeps_the_contract() {
     contract::a_taken_id_is_the_next_free_one(&mut shared());
     contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut shared());
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut shared());
+    contract::a_draft_is_a_comment_kept_unserved_until_published(&mut shared());
     contract::writes_answer_with_what_they_changed_and_the_version(&mut shared());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut shared());
     contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut shared());

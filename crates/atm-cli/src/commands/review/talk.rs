@@ -342,18 +342,7 @@ pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
         } => path.clone(),
         Place::Comment { .. } => "the review".into(),
     };
-    // Kept as it was typed on the page (ATM-883): never sent with a decision
-    let unfinished = if draft.unfinished { ", unfinished" } else { "" };
-    // Refused the last time it was sent (ATM-1127): why, so it can be changed or removed
-    let refused = draft
-        .refusal
-        .as_ref()
-        .map_or_else(String::new, |r| format!(" (not sent: {r})"));
-    format!(
-        "{} ({place}{unfinished}): {}{refused}",
-        draft.id,
-        draft.body.replace('\n', " ")
-    )
+    format!("{} ({place}): {}", draft.id, draft.body.replace('\n', " "))
 }
 
 /// Run a draft command.
@@ -362,7 +351,6 @@ pub(super) fn run_draft(
     ctx: Context,
     folder: &mut WorkingFolder,
 ) -> Result<u8> {
-    use atm_common::review_draft::DraftId;
     use atm_lib::review_drafts::{self as drafts, DraftUpdate, NewDraft};
     use atm_lib::reviews::CommentId;
     let cwd = folder.path();
@@ -387,7 +375,6 @@ pub(super) fn run_draft(
                 quote,
                 round,
                 body: text_of(body, cwd)?,
-                unfinished: false,
             };
             if ctx.dry(&format!("draft on {review}")) {
                 return Ok(0);
@@ -429,7 +416,7 @@ pub(super) fn run_draft(
                 return Ok(0);
             }
             let changed =
-                drafts::update_draft(project, &reference(&review), &DraftId(draft), &update)?;
+                drafts::update_draft(project, &reference(&review), &CommentId(draft), &update)?;
             if ctx.json {
                 print_json(&changed);
             } else {
@@ -445,7 +432,7 @@ pub(super) fn run_draft(
             if ctx.dry(&format!("remove {draft} from {review}")) {
                 return Ok(0);
             }
-            drafts::remove_draft(project, &reference(&review), &DraftId(draft.clone()))?;
+            drafts::remove_draft(project, &reference(&review), &CommentId(draft.clone()))?;
             if ctx.json {
                 print_json(&DraftRemoval {
                     review: &review,

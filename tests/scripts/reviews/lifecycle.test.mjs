@@ -661,21 +661,22 @@ describe('atm review', () => {
         root,
         HAKAN,
       );
-      assert.equal(added.stdout, 'CR-1: drafted d1 (a.txt:1-1): Why?\n');
+      assert.equal(added.stdout, 'CR-1: drafted c2 (a.txt:1-1): Why?\n');
       assert.deepEqual(
         ok(['review', 'draft', 'add', 'CR-1', '--reply-to', 'c1', '--body', 'Not yet.', '--json'], root, HAKAN).json()
           .kind,
         'reply',
       );
       ok(['review', 'draft', 'add', 'CR-1', '--body', 'Gone soon.'], root, HAKAN);
-      assert.equal(ok(['review', 'draft', 'remove', 'CR-1', 'd3'], root, HAKAN).stdout, 'CR-1: removed d3\n');
+      assert.equal(ok(['review', 'draft', 'remove', 'CR-1', 'c4'], root, HAKAN).stdout, 'CR-1: removed c4\n');
       assert.equal(
-        ok(['review', 'draft', 'edit', 'CR-1', 'd1', '--body', 'Why this line?'], root, HAKAN).stdout,
-        'CR-1: changed d1 (a.txt:1-1): Why this line?\n',
+        ok(['review', 'draft', 'edit', 'CR-1', 'c2', '--body', 'Why this line?'], root, HAKAN).stdout,
+        'CR-1: changed c2 (a.txt:1-1): Why this line?\n',
       );
+      // In the order of the review's chains: the reply in c1's, then c2's own
       assert.equal(
         ok(['review', 'draft', 'list', 'CR-1'], root, HAKAN).stdout,
-        'd1 (a.txt:1-1): Why this line?\nd2 (reply to c1): Not yet.\n',
+        'c3 (reply to c1): Not yet.\nc2 (a.txt:1-1): Why this line?\n',
       );
       // Only theirs: another person has none; an agent drafts nothing; a reply has no place of its own
       assert.equal(ok(['review', 'draft', 'list', 'CR-1'], root, { ATM_AGENT: 'Ana' }).stdout, 'CR-1: no drafts\n');

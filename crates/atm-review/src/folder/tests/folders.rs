@@ -688,6 +688,12 @@ mod contract {
     }
 
     #[test]
+    fn a_draft_is_a_comment_kept_unserved_until_published() {
+        let (_dir, mut store) = fresh();
+        contract::a_draft_is_a_comment_kept_unserved_until_published(&mut store);
+    }
+
+    #[test]
     fn writes_answer_with_what_they_changed_and_the_version() {
         let (_dir, mut store) = fresh();
         contract::writes_answer_with_what_they_changed_and_the_version(&mut store);

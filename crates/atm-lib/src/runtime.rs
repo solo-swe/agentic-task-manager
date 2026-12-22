@@ -11,9 +11,8 @@ use atm_common::{
     SystemEnvironment,
 };
 use atm_db::{
-    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileMachineStore,
-    FileServerRecordStore, FileWatchStore, FileWorkspaceStore, MachineStore, WatchStore,
-    WorkspaceStore,
+    CustomizationStore, FileCustomizationStore, FileMachineStore, FileServerRecordStore,
+    FileWatchStore, FileWorkspaceStore, MachineStore, WatchStore, WorkspaceStore,
 };
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
@@ -47,8 +46,6 @@ pub struct AtmRuntime {
     foreign: Arc<ForeignProjectCache>,
     /// The user's customization (ATM-903)
     customization: Arc<dyn CustomizationStore>,
-    /// The user's drafts on reviews (ATM-612)
-    drafts: Arc<dyn DraftStore>,
     /// What the agents' review watches keep (ATM-624)
     watches: Arc<dyn WatchStore>,
     /// The user's dashboard server's record
@@ -98,7 +95,6 @@ impl AtmRuntime {
     pub fn new(config: AtmConfig, workspaces: Arc<dyn WorkspaceStore>) -> Self {
         Self {
             customization: Arc::new(FileCustomizationStore::at(config.state_dir())),
-            drafts: Arc::new(FileDraftStore::at(config.state_dir())),
             watches: Arc::new(FileWatchStore::at(config.state_dir())),
             server_record: Arc::new(FileServerRecordStore::at(config.state_dir())),
             machines: Arc::new(FileMachineStore::at(config.state_dir())),
@@ -125,13 +121,6 @@ impl AtmRuntime {
     #[must_use]
     pub fn with_customization(mut self, customization: Arc<dyn CustomizationStore>) -> Self {
         self.customization = customization;
-        self
-    }
-
-    /// The same, keeping its user's drafts on reviews in `drafts`.
-    #[must_use]
-    pub fn with_drafts(mut self, drafts: Arc<dyn DraftStore>) -> Self {
-        self.drafts = drafts;
         self
     }
 
@@ -295,10 +284,6 @@ impl ProjectRuntime for AtmRuntime {
 
     fn workspace_store(&self) -> &dyn WorkspaceStore {
         &*self.workspaces
-    }
-
-    fn draft_store(&self) -> &dyn DraftStore {
-        &*self.drafts
     }
 
     fn watch_store(&self) -> &dyn WatchStore {

@@ -263,13 +263,7 @@ pub fn start_chain<S: ReviewStore + ?Sized>(
     body: &str,
     by: &Actor,
 ) -> Result<ChainRevision> {
-    let first = CommentContent {
-        id: review.next_comment_id(),
-        kind,
-        author: by.clone(),
-        body: Markdown::new(body.trim_end()),
-        state: CommentState::Published,
-    };
+    let first = new_comment(review, kind, body, by, CommentState::Published);
     store.add_chain(
         &review.identity().id,
         review.next_chain_id(),
@@ -290,19 +284,46 @@ pub fn reply_to<S: ReviewStore + ?Sized>(
     body: &str,
     by: &Actor,
 ) -> Result<ChainRevision> {
-    let chain = review
+    let chain = chain_holding(review, to)?;
+    let reply = new_comment(
+        review,
+        CommentKind::Remark,
+        body,
+        by,
+        CommentState::Published,
+    );
+    store.reply(&review.identity().id, &chain, reply)
+}
+
+/// The chain holding comment `id` of `review`.
+///
+/// # Errors
+/// `NotFound` without such a comment.
+pub fn chain_holding(review: &ReviewModel, id: &CommentId) -> Result<ChainId> {
+    review
         .chains()
         .iter()
-        .find(|chain| chain.comments().any(|c| &c.content.id == to))
-        .ok_or_else(|| no_comment(to))?;
-    let reply = CommentContent {
+        .find(|chain| chain.comments().any(|c| &c.content.id == id))
+        .map(|chain| chain.id.clone())
+        .ok_or_else(|| no_comment(id))
+}
+
+/// A new comment of `kind` by `by` on `review`, in `state`: its ID the review's next one.
+#[must_use]
+pub fn new_comment(
+    review: &ReviewModel,
+    kind: CommentKind,
+    body: &str,
+    by: &Actor,
+    state: CommentState,
+) -> CommentContent {
+    CommentContent {
         id: review.next_comment_id(),
-        kind: CommentKind::Remark,
+        kind,
         author: by.clone(),
         body: Markdown::new(body.trim_end()),
-        state: CommentState::Published,
-    };
-    store.reply(&review.identity().id, &chain.id, reply)
+        state,
+    }
 }
 
 /// `review`'s data, changed by `change`, given to `store` whole (CR-520 c19): what a change to a review's status,
@@ -333,7 +354,12 @@ pub fn record<S: ReviewStore + ?Sized>(
 ) -> Result<ChainRevision> {
     let placed = crate::rules::on_the_review(review);
     let started = start_chain(store, review, &placed, CommentKind::Remark, body, by)?;
-    store.resolve(&review.identity().id, &started.chain.id, Some(by.clone()))
+    // Published, so served: its chain is there
+    let chain = started
+        .chain
+        .map(|c| c.id)
+        .ok_or_else(|| Error::failed("the record wasn't kept"))?;
+    store.resolve(&review.identity().id, &chain, Some(by.clone()))
 }
 
 fn no_comment(id: &CommentId) -> Error {
@@ -497,21 +523,45 @@ impl ReviewRecord {
         Ok(id)
     }
 
-    /// Changes comment `id`'s text.
+    /// Replaces the comment `content` names (by its ID) with `content`; its ID.
     ///
     /// # Errors
     /// `NotFound` without such a comment.
-    pub fn edit(&mut self, id: &CommentId, body: Markdown) -> Result<()> {
-        let comment = match &mut self.review {
+    pub fn edit(&mut self, content: CommentContent) -> Result<CommentId> {
+        let id = content.id.clone();
+        let comment = self
+            .chains_mut()
+            .iter_mut()
+            .flat_map(|chain| std::iter::once(&mut chain.first).chain(chain.replies.iter_mut()))
+            .find(|c| c.content.id == id)
+            .ok_or_else(|| no_comment(&id))?;
+        comment.content = content;
+        Ok(id)
+    }
+
+    /// Removes comment `id`: a reply, or a chain's first comment with its chain.
+    ///
+    /// # Errors
+    /// `NotFound` without such a comment.
+    pub fn remove(&mut self, id: &CommentId) -> Result<()> {
+        let chains = self.chains_mut();
+        if let Some(at) = chains.iter().position(|c| &c.first.content.id == id) {
+            chains.remove(at);
+            return Ok(());
+        }
+        let chain = chains
+            .iter_mut()
+            .find(|c| c.replies.iter().any(|r| &r.content.id == id))
+            .ok_or_else(|| no_comment(id))?;
+        chain.replies.retain(|r| &r.content.id != id);
+        Ok(())
+    }
+
+    fn chains_mut(&mut self) -> &mut Vec<Chain> {
+        match &mut self.review {
             ReviewModel::Code(code) => code.chains_mut(),
             ReviewModel::Live(live) => &mut live.chains,
         }
-        .iter_mut()
-        .flat_map(|chain| std::iter::once(&mut chain.first).chain(chain.replies.iter_mut()))
-        .find(|c| &c.content.id == id)
-        .ok_or_else(|| no_comment(id))?;
-        comment.content.body = body;
-        Ok(())
     }
 
     /// Resolves chain `chain` by `by` at `at`, or opens it again with none; its first comment's ID.

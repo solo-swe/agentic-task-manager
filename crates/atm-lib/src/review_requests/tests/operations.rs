@@ -530,7 +530,7 @@ fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent
     let refused = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None))
         .unwrap_err()
         .to_string();
-    assert!(refused.contains("d1 (your draft)"), "{refused}");
+    assert!(refused.contains("c1 (your draft)"), "{refused}");
     assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
     assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
     assert_eq!(review(&hakan, "CR-1").comments().count(), 0);
@@ -556,90 +556,6 @@ fn a_refused_decision_sends_no_draft() {
     assert!(submit_decision(&mut hakan, &cr1(), &send_back).is_err());
     assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
     assert_eq!(review(&hakan, "CR-1").comments().count(), comments);
-}
-
-/// Hakan's first draft on CR-1 made a reply to c9, which CR-1 hasn't: a comment gone between writing the draft and
-/// sending it, as another's change can make it
-fn first_draft_answers_a_gone_comment(hakan: &Project) {
-    let key = atm_db::DraftKey {
-        project: hakan.root().map(std::path::Path::to_path_buf),
-        review: review(hakan, "CR-1").header.id,
-        person: HAKAN.into(),
-    };
-    hakan
-        .runtime()
-        .draft_store()
-        .update(&key, &mut |kept| {
-            kept.drafts[0].place = atm_common::review_draft::Place::Reply {
-                to: CommentId("c9".into()),
-            };
-            Ok(())
-        })
-        .unwrap();
-}
-
-/// ATM-1127: a draft refused when sent stays, with its reason; the rest go; the decision waits for it, for each kind
-/// an open comment doesn't refuse first (an approval is refused before any draft goes: ATM-1135)
-#[test]
-fn a_draft_refused_when_sent_holds_the_decision_but_not_the_other_drafts() {
-    for kind in [DecisionKind::RequestChanges, DecisionKind::Comment] {
-        let mut hakan = reviewed();
-        let c1 = add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
-        let reply = NewDraft {
-            reply_to: Some(c1),
-            body: "Refused when sent.".into(),
-            ..NewDraft::default()
-        };
-        add_draft(&hakan, &cr1(), reply).unwrap();
-        let other = NewDraft {
-            body: "Sent.".into(),
-            ..NewDraft::default()
-        };
-        add_draft(&hakan, &cr1(), other).unwrap();
-        first_draft_answers_a_gone_comment(&hakan);
-        let message = submit_decision(&mut hakan, &cr1(), &decision(kind, Some("Words.")))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            message.starts_with("1 sent, 1 kept as drafts, each with its reason: d1: "),
-            "{kind:?}: {message}"
-        );
-        assert!(
-            message.contains("Your decision wasn't sent"),
-            "{kind:?}: {message}"
-        );
-        assert_eq!(
-            review(&hakan, "CR-1").header.status,
-            Status::Waiting,
-            "{kind:?}"
-        );
-        let bodies: Vec<String> = review(&hakan, "CR-1")
-            .comments()
-            .map(|c| c.body.clone())
-            .collect();
-        assert_eq!(bodies, ["Why?", "Sent."], "{kind:?}: no decision's words");
-        let left = list_drafts(&hakan, &cr1()).unwrap();
-        assert_eq!(left.len(), 1, "{kind:?}");
-        assert!(left[0].refusal.is_some(), "{kind:?}");
-    }
-}
-
-#[test]
-fn publishing_drafts_alone_keeps_a_refused_one_and_says_so_with_no_decision_to_hold() {
-    let mut hakan = reviewed();
-    let c1 = add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
-    let reply = NewDraft {
-        reply_to: Some(c1),
-        body: "Refused when sent.".into(),
-        ..NewDraft::default()
-    };
-    add_draft(&hakan, &cr1(), reply).unwrap();
-    first_draft_answers_a_gone_comment(&hakan);
-    let message = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Comment, None))
-        .unwrap_err()
-        .to_string();
-    assert!(message.starts_with("0 sent, 1 kept as drafts"), "{message}");
-    assert!(!message.contains("decision"), "{message}");
 }
 
 #[test]

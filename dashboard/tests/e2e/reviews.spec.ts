@@ -3677,78 +3677,6 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
   });
 
-  // ATM-1127: one draft atm refuses never strands the rest. Submit sends the others; the refused one stays, its reason on
-  // it; the page is read again to show both, and says why the decision wasn't sent
-  test('a refused draft stays with its reason while the others are sent; the page reads again and says why', async ({
-    page,
-    tasksServer,
-  }) => {
-    const draft = (id: string, line: number, more: Record<string, unknown> = {}) => ({
-      id,
-      at: '2026-11-19T10:00:00Z',
-      body: `Draft ${id}.`,
-      kind: 'comment',
-      path: 'src/a.rs',
-      lines: [line, line],
-      side: 'new',
-      quote: `line ${line}`,
-      round: 3,
-      placed: [line, line],
-      drifted: null,
-      ...more,
-    });
-    await openReviews(page, tasksServer);
-    tasksServer.setReview('CR-2', reviewPage({ drafts: [draft('d1', 2), draft('d2', 4)] }));
-    await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
-    const view = diffOf(page, 'src/a.rs');
-    await expect(page.locator('#review-pending')).toHaveText('2');
-    // atm sends d2, keeps d1 with its reason, and holds the decision
-    const refusal = 'src/a.rs isn’t one of the files round 3 shows in CR-2';
-    const message = `1 sent, 1 kept as drafts, each with its reason: d1: ${refusal}. Your decision wasn't sent: it goes once every draft is sent or removed.`;
-    tasksServer.answerReviewChanges(409, { error: message });
-    const sent = reviewPage().chains as object[];
-    tasksServer.setReview(
-      'CR-2',
-      reviewPage({
-        chains: [
-          ...sent,
-          {
-            id: 't9',
-            anchor: { round: 3, path: 'src/a.rs', side: 'new', lines: [4, 4], quote: 'line 4' },
-            comments: [
-              {
-                id: 'c9',
-                author: 'Hakan',
-                at: '2026-11-19T10:05:00Z',
-                body: 'Draft d2.',
-                resolved: false,
-                replies: [],
-              },
-            ],
-            placed: [4, 4],
-            drifted: null,
-            in_view: true,
-          },
-        ],
-        drafts: [draft('d1', 2, { refusal })],
-      }),
-    );
-    // c1 and c2 are open, so Approve is blocked (ATM-1135): the decisions are in Submit review's form
-    await page.locator('.review-submit-toggle').click();
-    await page.locator('[data-decision="comment"]').click();
-    await expect
-      .poll(() => tasksServer.reviewChanges.at(-1))
-      .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
-    // Read again: d2 a comment now, d1 still a draft saying why, and the message kept
-    // In the threads (ATM-1137); each a mark in the diff
-    const threads = page.locator('#review-threads');
-    await expect(view.locator('.thread-mark[data-chain="t9"]')).toBeVisible();
-    await expect(threads.locator('[data-chain="t9"]')).toContainText('Draft d2.');
-    await expect(threads.locator('[data-chain="draft-d1"] .chain-draft-refused')).toHaveText(`Not sent: ${refusal}`);
-    await expect(page.locator('#review-pending')).toHaveText('1');
-    await expect(page.getByText(message)).toBeVisible();
-  });
-
   // ATM-1047: a comment written and not sent isn't lost when other lines are picked: it becomes a draft at its lines
   test('a comment being written becomes a draft when other lines are picked; the box opens empty there', async ({
     page,
@@ -3760,10 +3688,7 @@ test.describe('the diff viewer on a review’s page', () => {
     await view.locator('.diff-new').getByRole('button', { name: 'Line 2', exact: true }).first().click();
     await page.locator('.diff-composer textarea').fill('Hold that thought.');
     await view.locator('.diff-new').getByRole('button', { name: 'Line 4', exact: true }).first().click();
-    const kept = () =>
-      tasksServer.reviewChanges.find(
-        (c) => c.method === 'POST' && c.path === '/CR-2/drafts' && !(c.body as { unfinished?: boolean }).unfinished,
-      );
+    const kept = () => tasksServer.reviewChanges.find((c) => c.method === 'POST' && c.path === '/CR-2/drafts');
     await expect
       .poll(kept)
       .toMatchObject({ body: { path: 'src/a.rs', lines: [2, 2], side: 'new', body: 'Hold that thought.' } });
@@ -3849,116 +3774,6 @@ test.describe('the diff viewer on a review’s page', () => {
     expect(Math.abs(bottom - height)).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
   });
-
-  // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
-  for (const [where, layout] of [
-    ['the browser', false],
-    ['the app', true],
-  ] as const)
-    test(
-      `a comment and a reply being typed are kept as unfinished drafts: back after leaving and a reload; sent, gone (${where})`,
-      WEBKIT_TOO,
-      async ({ page, tasksServer }) => {
-        if (layout) await tasksServer.asApp();
-        await openReviews(page, tasksServer);
-        const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
-        await page.goto(address);
-        const view = diffOf(page, 'src/a.rs');
-        /** The threads sidebar, where a reply is written (ATM-1137) */
-        const threads = page.locator('#review-threads');
-        /** What the page asked atm for, each change's draft or body (the routes' bodies, the app commands' arguments) */
-        const asked = () =>
-          tasksServer.reviewChanges.map((c) => {
-            const body = c.body as Record<string, unknown>;
-            return typeof body.draft === 'object' ? body.draft : body;
-          });
-
-        // A comment on line 2, half typed: kept once typing pauses, unfinished, on its lines
-        tasksServer.answerReviewChanges(201, { id: 'd5' });
-        await view.locator('.diff-new').getByRole('button', { name: 'Line 2', exact: true }).first().click();
-        await page.locator('.diff-composer textarea').fill('Half a comment');
-        await expect
-          .poll(asked)
-          .toContainEqual(
-            expect.objectContaining({ path: 'src/a.rs', lines: [2, 2], body: 'Half a comment', unfinished: true }),
-          );
-        // A reply to c1, half typed: its own draft
-        tasksServer.answerReviewChanges(201, { id: 'd6' });
-        await threads.locator('[data-chain="t1"]').getByRole('button', { name: 'Reply' }).click();
-        await threads.getByLabel('Reply to Ana').fill('Half a reply');
-        await expect
-          .poll(asked)
-          .toContainEqual(expect.objectContaining({ reply_to: 'c1', body: 'Half a reply', unfinished: true }));
-        // Nothing counted as a draft for the decision
-        await expect(page.locator('#review-pending')).toHaveCount(0);
-
-        // atm serves them on the page from now on
-        const unfinished = [
-          {
-            id: 'd5',
-            at: '2026-11-19T10:00:00Z',
-            body: 'Half a comment',
-            kind: 'comment',
-            path: 'src/a.rs',
-            lines: [2, 2],
-            side: 'new',
-            quote: 'line 2',
-            round: 3,
-            placed: [2, 2],
-            drifted: null,
-            unfinished: true,
-          },
-          { id: 'd6', at: '2026-11-19T10:01:00Z', body: 'Half a reply', kind: 'reply', to: 'c1', unfinished: true },
-        ];
-        tasksServer.setReview('CR-2', reviewPage({ drafts: unfinished }));
-
-        if (layout) {
-          // Another tab shown, and back: both boxes as they were
-          await tasksServer.pushLink('/board');
-          await expect(page.locator('#review-page')).toHaveCount(0);
-          await tasksServer.chooseMenu({ kind: 'previous_tab' });
-          await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
-          await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
-        }
-
-        // Opened again from nothing (a reload, a new window): each box opens again with its text, where it was
-        await page.goto(address);
-        await expect(threads.getByLabel('Reply to Ana')).toHaveValue('Half a reply');
-        await expect(page.locator('.diff-composer textarea')).toHaveValue('Half a comment');
-        await expect(page.locator('.diff-composer')).toContainText('Line 2');
-        // Not shown as drafts, nor counted
-        await expect(page.locator('.chain-draft')).toHaveCount(0);
-        await expect(page.locator('#review-pending')).toHaveCount(0);
-
-        // Typed on: the same draft updated
-        await threads.getByLabel('Reply to Ana').fill('Half a reply, finished');
-        await expect.poll(asked).toContainEqual(expect.objectContaining({ body: 'Half a reply, finished' }));
-        const update = tasksServer.reviewChanges.at(-1)!;
-        expect(layout ? update.method : `${update.method} ${update.path}`).toBe(
-          layout ? 'update_review_draft' : 'PATCH /CR-2/drafts/d6',
-        );
-        if (layout) expect(update.body).toMatchObject({ draft: 'd6' });
-
-        // Sent at once: the reply goes, then its unfinished draft
-        tasksServer.answerReviewChanges(201, { comment: 'c9' });
-        await threads.locator('.chain-reply').getByRole('button', { name: 'Reply now' }).click();
-        const removed = (id: string) =>
-          tasksServer.reviewChanges.some((c) =>
-            layout
-              ? c.method === 'remove_review_draft' && (c.body as { draft?: string }).draft === id
-              : c.method === 'DELETE' && c.path === `/CR-2/drafts/${id}`,
-          );
-        await expect.poll(() => removed('d6')).toBe(true);
-        expect(
-          tasksServer.reviewChanges.some((c) =>
-            layout ? c.method === 'reply_to_review_comment' : c.path === '/CR-2/comments/c1/replies',
-          ),
-        ).toBe(true);
-        // Canceled: the comment's draft goes too
-        await page.locator('.diff-composer').getByRole('button', { name: 'Cancel' }).click();
-        await expect.poll(() => removed('d5')).toBe(true);
-      },
-    );
 
   test('a press on a line number picks it, Shift-press extends the pick; Escape drops it', async ({
     page,

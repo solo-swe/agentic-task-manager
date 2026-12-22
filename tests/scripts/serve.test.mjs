@@ -1383,7 +1383,7 @@ describe('serve', () => {
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await r.json()).status, 'closed');
 
-    // ATM-612: drafts, the user's alone, kept in atm's state folder and never in the repository, sent together
+    // ATM-612, ATM-1175: drafts, comments in the review shown to the user alone until they publish them
     r = await send('POST', reviews, {
       title: 'Drafted',
       change: { uncommitted: true },
@@ -1396,19 +1396,19 @@ describe('serve', () => {
       body: 'Two?',
     });
     assert.equal(r.status, 201, await r.clone().text());
-    assert.equal((await r.json()).id, 'd1');
+    assert.equal((await r.json()).id, 'c1');
     r = await send('POST', drafts, { body: 'Overall fine.' });
-    assert.equal((await r.json()).id, 'd2');
-    r = await send('PATCH', `${drafts}/d1`, { body: 'Why two?' });
+    assert.equal((await r.json()).id, 'c2');
+    r = await send('PATCH', `${drafts}/c1`, { body: 'Why two?' });
     assert.equal(r.status, 200, await r.clone().text());
     // Removing one needs the token like any change
-    assert.equal((await send('DELETE', `${drafts}/d2`, {}, { 'X-Atm-Session': '' })).status, 403);
-    r = await send('DELETE', `${drafts}/d2`, {});
+    assert.equal((await send('DELETE', `${drafts}/c2`, {}, { 'X-Atm-Session': '' })).status, 403);
+    r = await send('DELETE', `${drafts}/c2`, {});
     assert.equal(r.status, 200, await r.clone().text());
     const listed = await (await fetch(drafts)).json();
     assert.deepEqual(
       listed.drafts.map((d) => [d.id, d.kind, d.path, d.body]),
-      [['d1', 'comment', 'a.txt', 'Why two?']],
+      [['c1', 'comment', 'a.txt', 'Why two?']],
     );
     assert.equal(JSON.parse(atm(['review', 'comments', 'CR-3', '--json'], root).stdout).length, 0, 'not sent yet');
     // The review's page shows them, placed in the round shown as a comment is, apart from its chains
@@ -1416,11 +1416,18 @@ describe('serve', () => {
     assert.deepEqual(shownPage.chains, []);
     assert.deepEqual(
       shownPage.drafts.map((d) => [d.id, d.placed, d.drifted]),
-      [['d1', [2, 2], null]],
+      [['c1', [2, 2], null]],
     );
-    const kept = fs.readdirSync(path.join(atmHome, 'drafts'));
-    assert.equal(kept.length, 1, 'kept in the state folder');
-    assert.ok(!git(['status', '--porcelain', '--untracked-files=all'], root).includes('draft'), 'nothing in the repo');
+    // Kept in the review's comments, marked as a draft
+    const folders = path.join(root, '.agentic-task-manager', 'reviews');
+    const kept = fs
+      .readdirSync(folders)
+      .map((f) => path.join(folders, f, 'comments.md'))
+      .filter((f) => fs.existsSync(f))
+      .map((f) => fs.readFileSync(f, 'utf8'))
+      .filter((text) => text.includes('Why two?'));
+    assert.equal(kept.length, 1, 'in its review’s folder');
+    assert.match(kept[0], /\[draft\] /);
     // Publish comments: a comment with no words of its own sends them
     r = await send('POST', `${reviews}/CR-3/decisions`, {
       decision: 'comment',

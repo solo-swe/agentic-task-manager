@@ -1,5 +1,4 @@
 import { getContext, setContext } from 'svelte';
-import type { BoxPlace } from './autosave';
 import type { LineSelection, PlacedChain, PlacedDraft, ReviewComment } from './types';
 
 // A reviewer's drafts (ATM-612): comments and replies only they see, sent together with their decision, as GitHub's
@@ -34,7 +33,7 @@ export function draftActions(): DraftActions | undefined {
 
 /** A draft as a comment the chains show: the user's, never resolved, marked */
 function asComment(d: PlacedDraft, you: string): ReviewComment {
-  const comment: ReviewComment = {
+  return {
     id: d.id,
     author: you,
     at: d.at,
@@ -43,8 +42,6 @@ function asComment(d: PlacedDraft, you: string): ReviewComment {
     draft: true,
     replies: [],
   };
-  // Refused when last sent (ATM-1127): the reason goes with it, shown on it
-  return d.refusal ? { ...comment, refusal: d.refusal } : comment;
 }
 
 /**
@@ -59,8 +56,6 @@ export function withDrafts(
   you: string,
   round: number,
 ): PlacedChain[] {
-  // An unfinished one (ATM-883) is a box being written, opened again as one: not a draft shown
-  drafts = drafts?.filter((d) => !d.unfinished);
   if (!drafts?.length) return chains;
   const replies = new Map<string, PlacedDraft[]>();
   for (const d of drafts) if (d.kind === 'reply') replies.set(d.to, [...(replies.get(d.to) ?? []), d]);
@@ -86,37 +81,4 @@ export function withDrafts(
       : [],
   );
   return [...withReplies, ...own];
-}
-
-/** The box an unfinished draft (ATM-883) was typed in, by `unsent.ts`'s key, and where its comment goes */
-export function boxOf(d: PlacedDraft): { key: string; place: BoxPlace } {
-  if (d.kind === 'reply') return { key: `reply:${d.to}`, place: { kind: 'reply', to: d.to } };
-  const picked = d.lines ? { side: d.side, lines: d.lines, quote: d.quote ?? '' } : null;
-  return d.path
-    ? { key: `comment:${d.path}`, place: { kind: 'comment', path: d.path, picked } }
-    : { key: 'review-comment', place: { kind: 'comment', path: null, picked: null } };
-}
-
-/**
- * The unfinished drafts to open boxes with, one a box (its latest), and those a box has twice (two tabs typing in
- * the same box, an update that failed and was added again) to remove
- */
-export function unfinishedBoxes(drafts: PlacedDraft[] | undefined): {
-  open: { id: string; key: string; place: BoxPlace; text: string }[];
-  extra: string[];
-} {
-  const latest = new Map<string, { id: string; key: string; place: BoxPlace; text: string; at: string }>();
-  const extra: string[] = [];
-  for (const d of drafts ?? []) {
-    if (!d.unfinished) continue;
-    const { key, place } = boxOf(d);
-    const was = latest.get(key);
-    if (was && was.at > d.at) {
-      extra.push(d.id);
-      continue;
-    }
-    if (was) extra.push(was.id);
-    latest.set(key, { id: d.id, key, place, text: d.body, at: d.at });
-  }
-  return { open: [...latest.values()].map((b) => ({ id: b.id, key: b.key, place: b.place, text: b.text })), extra };
 }

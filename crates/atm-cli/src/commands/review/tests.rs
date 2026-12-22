@@ -286,6 +286,9 @@ fn a_person_s_drafts_are_added_listed_changed_and_removed() {
             "src/a.rs",
             "--lines",
             "3-4",
+            // Its two lines: a chain spans as many lines as it quotes
+            "--quote",
+            "let a = 1;\nlet b = 2;",
             "--body",
             "Rename\nthis",
         ],
