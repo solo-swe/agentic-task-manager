@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1178,
+    "next_number": 1179,
     "review": "async"
   },
   "tasks": [
@@ -19605,17 +19605,17 @@
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945f2a6d5530",
-      "name": "Sync in the background, atm sync, and the merge's rules",
+      "name": "Sync on sidedb’s schedule, the status rule and key renumbering",
       "type": "feature",
       "priority": "P1",
       "labels": [
         "storage",
         "multi-user"
       ],
-      "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §5 and §6 decide it, on sidedb 0.3's API ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 3). sidedb owns the schedule: no scheduler, transport or policy object of atm's.\n\n- **The schedule is the replica's `Settings`,** set with `Database::update` (a minute by default, soon after a write, backing off while the remote fails), kept per replica, never synced. `store.sync_interval` in the project's config sets it.\n- **The service is the background sync:** `atm service` follows each project's change feed (`changes(since cursor).follow()`), which syncs when one is due.\n- **A command** syncs with `sync(&SyncOptions::new().if_due())` after its write. Since any call can run a due sync (a read too), a command run while the service is up may wait for one (about 0.05 s for a push on Linux), as ADR-017 §6 has it; a handle that never syncs on its own is a proposal to sidedb, not filed (the 0.2 spike's *For sidedb* 3). `atm sync` syncs at once (`sync`), one command for both stores.\n- **The merge's rules as resolve rules in the schema** (`Lens::resolve(kind, field, expression)`, CEL over the concurrent values), written by the sync that finds the clash:\n  - `status`: the further kind along wins (todo, active, review, done), read from the values' kinds; two statuses of one kind, or done against skipped, give null.\n  - `worker`: the earliest `since` wins (the worker is `{who, since}`).\n  - other single-value fields: no rule.\n- **Unsettled clashes become `conflicts` entries:** read as `Update::Clash` from the change feed, wherever atm reads it, keyed by item, field and the revisions that wrote each value, so one clash reported twice makes one entry.\n- **Offline:** writes stay local, and sidedb's sync status says when the last sync worked and what the remote said (ATM-1087 shows it).\n- ADR-009's renumbering of clashing keys after a pull: the task with the higher item ID takes the next free number.\n\n## Done when\n- Two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness.\n- A change made on one machine is seen on the other within the interval, with no command run there.\n- Offline, commands go on, and the change goes out once back online.\n- A clash no rule settles shows once as a conflict on both machines.\n",
+      "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §5 and §6 decide it, on sidedb 0.3's API. Syncing is sidedb's: atm adds no scheduler, transport, sync call or sync command of its own (Hakan, 2026-12-22).\n\n- **The schedule is the replica's `Settings`** (every interval, soon after a write, backing off while the remote fails), set with `Database::update`, kept per replica, never synced. `store.sync_interval` in the project's config sets the interval; `atm doctor` names a value atm can't use. A due sync runs inside any call and in each followed change feed (the dashboard's, the review watches'). Someone who wants to sync by hand uses sidedb's own tool (`sidedb sync`).\n- **The status as `{id, kind}`** on sidedb, its separate `status_kind` field gone, so the merge's rule reads the kinds.\n- **The status's resolve rule in the schema** (`KindSchema::resolve`, CEL over the concurrent values, written by the sync that finds the clash): the further kind along wins (todo, active, review, done); two statuses of one kind, or done against skipped, give null. One rule, never changed by the project's statuses. Other single-value fields: no rule.\n- **Unsettled clashes stay sidedb's:** `Update::Clash` in the change feed; atm keeps no conflicts model of its own (ATM-1087 shows them from the feed).\n- **Keys given alike on two clones** (ADR-009): before the next change, the task with the higher item ID takes the next free number, its old key kept as an alias. atm's own code: sidedb's resolve rules see one field of one item, and nothing in sidedb is unique across items.\n- **Offline:** writes stay local, and sidedb's sync status says when the last sync worked and what the remote said (ATM-1087 shows it).\n\nMoved out: the `worker` rule to ATM-1085 (with its field); listing a project on sidedb in the workspaces to ATM-1178 (the registry knows no store).\n\n## Done when\n- Two clones' concurrent status changes merge by kind, the same on both.\n- Keys two clones gave alike are settled the same on both.\n- Offline, commands go on, and the change goes out once back online.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19625,7 +19625,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T22:33:52Z",
+      "updated_at": "2026-12-22T23:17:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19636,12 +19636,6 @@
       ],
       "sprint": "atm on sidedb",
       "number": 1082,
-      "started_at": "2026-12-22T22:13:28Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "76227f44df0264704ec55b79678515597b5b49a1",
       "notes": [
         {
@@ -19649,15 +19643,34 @@
           "kind": "note",
           "text": "Done and committed: store.sync_interval as the replica’s schedule (doctor names a bad one), a due sync after each write, atm sync, the service following each sidedb project’s feed, sidedb projects listed in workspaces, keys given alike on two clones renumbered (ADR-009). Tested on two in-memory clones and two git clones through a bare remote. Left: the status and worker rules and the conflicts entries.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T23:17:46Z",
+          "kind": "answer",
+          "text": "The status rule must read each value’s kind, but on sidedb the status field holds only the status ID (its kind is the separate status_kind field). Store the status as an object of ID and kind, so the rule reads the kinds (and status_kind goes), or put the rule on status_kind only and leave a clash on the status itself for a person? → Store the status as id and kind on sidedb, with status_kind gone and one rule by kind; Conflicts: no conflicts field exists yet. Add a conflicts list to the task (field, ours, theirs, the two revisions), written when the feed reports a clash no rule settles, or keep clashes in sidedb’s feed only and show them from there (ATM-1087)? → No conflicts model in atm: clashes stay in sidedb’s feed, shown by ATM-1087; The worker rule: there is no worker field until ATM-1085. Move the worker rule into ATM-1085? → The worker rule moves to ATM-1085, with its field",
+          "by": "claude:1e915263"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "The status rule must read each value’s kind, but on sidedb the status field holds only the status ID (its kind is the separate status_kind field). Store the status as an object of ID and kind, so the rule reads the kinds (and status_kind goes), or put the rule on status_kind only and leave a clash on the status itself for a person?",
-        "Conflicts: no conflicts field exists yet. Add a conflicts list to the task (field, ours, theirs, the two revisions), written when the feed reports a clash no rule settles, or keep clashes in sidedb’s feed only and show them from there (ATM-1087)?",
-        "The worker rule: there is no worker field until ATM-1085. Move the worker rule into ATM-1085?"
+      "blocks": [
+        {
+          "from": "2026-12-22T22:33:52Z",
+          "to": "2026-12-22T23:17:46Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-22T22:33:52Z"
+      "attempts": [
+        {
+          "from": "2026-12-22T22:13:28Z",
+          "to": "2026-12-22T22:33:52Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "started_at": "2026-12-22T23:17:46Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9460e0c9c2e7",
@@ -19759,7 +19772,7 @@
         "storage",
         "multi-user"
       ],
-      "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4), on ATM-974's model. On today's store a claim already informs and never refuses, and taking a task takes it over (ATM-1161); this task is the sidedb side.\n\n- The task's **owner**, **worker** (`{who, since}`) and **heartbeat** are its own fields, synced with it.\n- The loop skips a task with a live worker on another machine, after a sync; a session or a person takes it over in one step, recorded in its history, the old worker told at its next command.\n- Two takes made apart are settled by ATM-1082's resolve rule on `worker` (the earliest `since` wins); the other session sees at its next command that the worker isn't itself.\n- A running review watch renews the worker's heartbeat with a listening flag, so another machine sees within a minute whether a review's worker listens (ATM-974's design §2.4, §5 step 6).\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n",
+      "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4), on ATM-974's model. On today's store a claim already informs and never refuses, and taking a task takes it over (ATM-1161); this task is the sidedb side.\n\n- The task's **owner**, **worker** (`{who, since}`) and **heartbeat** are its own fields, synced with it.\n- The loop skips a task with a live worker on another machine, after a sync; a session or a person takes it over in one step, recorded in its history, the old worker told at its next command.\n- **The `worker` resolve rule in the schema** (moved here from ATM-1082, with the field): two takes made apart are a concurrent write on `worker`, settled by `KindSchema::resolve` in CEL: the earliest `since` wins. The other session sees at its next command that the worker isn't itself.\n- A running review watch renews the worker's heartbeat with a listening flag, so another machine sees within a minute whether a review's worker listens (ATM-974's design §2.4, §5 step 6).\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19773,9 +19786,9 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-20T20:53:04Z",
+      "updated_at": "2026-12-22T23:17:28Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26226,7 +26239,7 @@
       "description": "Rewritten after [the inbox as a task store](docs/inbox-as-tasks-design.md) (§8, decided in CR-518): the inbox is the task store's `inbox` collection (ATM-1168), so on sidedb it needs no kind of its own. ATM-1081 builds the indexed `collection` field into the `task` kind from the start; this task checks the `inbox` collection works on sidedb.\n\n## Change\n- The `inbox` collection on a project whose `store` is `sidedb`: its items are `task` items with `collection = inbox`, its statuses items of their collection, its keys `ATM-IN-N` from its own counter.\n- The conversation's threads and notes (ATM-1169) on sidedb; `from` as a link, read from both ends (an item's tasks by the link's other end).\n- No inbox archive on sidedb: a decided item stays, lists come from the index.\n- A sprint's aggregates count only `tasks`.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe inbox's CLI scenarios pass on a project with `store = sidedb`; an item injected into tasks is linked from them by `from`; no inbox file is written.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb",
@@ -26240,7 +26253,7 @@
         "docs/inbox-as-tasks-design.md"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-22T22:40:57Z",
+      "updated_at": "2026-12-22T23:17:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26251,12 +26264,21 @@
       ],
       "sprint": "atm on sidedb",
       "number": 1164,
-      "started_at": "2026-12-22T22:40:57Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      }
+      "attempts": [
+        {
+          "from": "2026-12-22T22:40:57Z",
+          "to": "2026-12-22T23:17:34Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-22T23:17:34Z",
+          "kind": "handoff",
+          "text": "Paused right after starting, nothing done: ATM-1082 taken back first",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a29539-bf8e-7151-86b5-07926c26e230",
@@ -27187,6 +27209,42 @@
         "01a27c0e-cab4-7358-9a87-945d4470fc5d"
       ],
       "number": 1177
+    },
+    {
+      "id": "01a2a008-2dd1-726d-a91d-2285f46b76f0",
+      "name": "The db layer knows no store implementation: git inside jsongit, worktrees from version control",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "atm-db is an abstraction over its store implementations (jsongit, sidedb, a store for another tracker later). Its generic code and the workspaces know nothing of any of them: no git, no `tasks.json`, no \"is this sidedb\" (Hakan, on ATM-1082).\n\n## Two things kept apart\n- **The project root:** the project's folder, where its config is (`<root>/.agentic-task-manager/config`). The config is read there, never looked for upward.\n- **Worktrees:** ways of working on a task's code, from version control, not from any store: a project on any store can be worked on in several. Each worktree holds its own copy of the project root; a worktree is never a project, and its files are not the project root. The abstraction names them as the version control's, and every store meets them alike.\n- How a store copes with several worktrees is its own detail: the jsongit store, one task file in each, merged as it reads and writes; the sidedb store, one database for all.\n\n## Today's leaks\n- `folder_config` and `ProjectFolder` find a project with `git rev-parse` (`--show-toplevel`, `--git-common-dir`), walking up from a folder.\n- `open_store` and `open_local_record` take a `&Git` and pass it on.\n- The registry reads `tasks.json` itself, falls back to opening a sidedb store by name, and registers a project by its git main worktree. Workspace membership finds folders with git.\n\n## Change\n- **No `Git` in atm-db's generic code:** `open_store(config, collection, tolerant)`, reading the config, the registry and the workspace store take none.\n- **The jsongit store owns its git:** made by its opener, given a scripted one by its own unit tests; its task file per worktree, submodules and the claims kept in the clone (its local record) stay inside it. The test-runtime check allows that opener beside atm-lib's runtime.\n- **Worktrees from version control:** which worktree this is, and the others of the same project, are the project's version control part's to say (atm-vcs), for every store.\n- **One project, whichever worktree it is met in:** the registry lists a project once, by what the project says of itself (its store's `record()`, opened from its config) and the worktree its version control names as the main one; no file names, git or store kind in the registry. Its sidedb fallback and its `tasks.json` read go.\n\n## Done when\nNo `Git`, `TASKS_FILE` or `SidedbStore` in atm-db's `open.rs`, `registry.rs`, `folder.rs` and `workspace_store/`. A project on sidedb and one in task files are listed by the same code; a project met in a linked worktree is listed once, as the project.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-db/src/open.rs",
+        "crates/atm-db/src/registry.rs",
+        "crates/atm-db/src/folder.rs",
+        "crates/atm-db/src/workspace_store/",
+        "crates/atm-db/src/jsongit/",
+        "crates/atm-vcs/src/",
+        "crates/atm-lib/src/schemes.rs",
+        "crates/atm-lib/src/project.rs"
+      ],
+      "created_at": "2026-12-22T23:13:40Z",
+      "updated_at": "2026-12-22T23:13:40Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-22T23:13:40Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1178
     }
   ]
 }
