@@ -2,13 +2,13 @@
 id = "01a29fe9-cc9d-709b-8dec-d4343e1e3573"
 number = 530
 title = "The archive commands on sidedb say it needs none"
-status = "open"
+status = "approved"
 tasks = ["ATM-1083"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "29fb3067de2f640d21116b6e39241b27fb685c45"
 created = 2026-12-22T22:40:29Z
-updated = 2026-12-22T22:40:29Z
+updated = 2026-12-22T23:29:30Z
 +++
 
 A project on sidedb needs no archive (ADR-017 §2), and now says so.

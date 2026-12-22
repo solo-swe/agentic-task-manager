@@ -2,13 +2,13 @@
 id = "01a2a011-87b2-74a0-865a-62c5b57333ef"
 number = 531
 title = "Sync on sidedb’s schedule, the status rule by kind, key renumbering"
-status = "open"
+status = "approved"
 tasks = ["ATM-1082"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "21b1a7ebfc4d67da3194ac5dd9709de7ad91449c"
 created = 2026-12-22T23:23:53Z
-updated = 2026-12-22T23:23:53Z
+updated = 2026-12-22T23:29:44Z
 +++
 
 Sync on sidedb, kept to what sidedb doesn't do itself (your decisions of 2026-12-22).
