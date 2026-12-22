@@ -68,7 +68,7 @@ fn an_edit_writes_as_the_user_and_answers_the_task() {
         &fixture,
         &Method::PATCH,
         T1,
-        json!({"name": "One, better", "labels": ["ui", "api"], "dependencies": ["T-2"]}),
+        json!({"name": "One, better", "add_labels": ["api"], "add_dependencies": ["T-2"]}),
     );
     assert_eq!(got.status, StatusCode::OK, "{:?}", got.unstamped());
     assert_eq!(got.header("cache-control"), "no-store");
@@ -128,7 +128,7 @@ fn what_is_refused_is_its_status_and_writes_nothing() {
         (
             Method::PATCH,
             T1,
-            json!({"dependencies": ["T-9"]}),
+            json!({"add_dependencies": ["T-9"]}),
             StatusCode::BAD_REQUEST,
         ),
         (

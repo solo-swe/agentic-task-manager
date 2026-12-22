@@ -1679,18 +1679,20 @@ describe('serve', () => {
     };
 
     // Without the token, with another, from another site, or as a form: refused, nothing written
-    const form = { name: 'One, better', labels: ['ui', 'api'], dependencies: ['T-2'] };
+    const form = { name: 'One, better', add_labels: ['api'], add_dependencies: ['T-2'] };
     assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': '' })).status, 403);
     assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
     assert.equal((await send('PATCH', task, form, { Origin: 'https://evil.example' })).status, 403);
     assert.equal((await send('PATCH', task, 'name=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 415);
-    // A field it doesn't take (a status, a claim), a list, too large a body, a blank name, v1's path, another method
+    // A field it doesn't take (a status, a claim, a whole list), a list, too large a body, a blank name, v1's path,
+    // another method
     assert.equal((await send('PATCH', task, { status: 'done' })).status, 400);
+    assert.equal((await send('PATCH', task, { labels: ['x'] })).status, 400);
     assert.equal((await send('PATCH', task, { name: 'x', claimed_by: 'claude:x' })).status, 400);
     assert.equal((await send('PATCH', task, ['x'])).status, 400);
     assert.equal((await send('PATCH', task, { description: 'x'.repeat(1_100_000) })).status, 413);
     assert.equal((await send('PATCH', task, { name: '  ' })).status, 400);
-    assert.equal((await send('PATCH', task, { dependencies: ['T-99'] })).status, 400);
+    assert.equal((await send('PATCH', task, { add_dependencies: ['T-99'] })).status, 400);
     assert.equal((await send('PATCH', `${origin}/api/v1/projects/abcd1234/tasks/T-1`, form)).status, 405);
     assert.equal((await send('DELETE', task, {})).status, 405);
     assert.deepEqual([stored().name, stored().labels], ['One', ['ui']], 'nothing refused was written');

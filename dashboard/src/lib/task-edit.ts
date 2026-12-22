@@ -1,6 +1,8 @@
 // The details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171): a task's definition as a draft the form edits,
-// and the form atm takes (`PATCH …/tasks/<key>`), with only the fields the draft changed, each whole. Who may edit,
-// and when, is the collection's policy, which atm keeps; the page only leaves out what it would refuse.
+// and the edit atm takes (`PATCH …/tasks/<key>`), what `atm task edit` takes: the fields the draft changed, and for a
+// list what to add and what to take away, worked out against what the form showed, so an edit never takes away what
+// someone else added meanwhile (CR-527). Who may edit, and when, is the collection's policy, which atm keeps; the page
+// only leaves out what it would refuse.
 import { taskKind } from './vocab';
 import type { Task } from './types';
 
@@ -19,17 +21,29 @@ export interface TaskDraft {
   files: string;
 }
 
-/** What atm takes: a field left out stays as it is, a list is the whole list */
-export interface EditForm {
+/** What atm takes: a field left out stays as it is; a list's entries to add and to take away */
+export interface TaskEditRequest {
   name?: string;
   description?: string;
   type?: string;
   priority?: string;
-  labels?: string[];
-  dependencies?: string[];
-  related?: string[];
-  files?: string[];
+  add_labels?: string[];
+  remove_labels?: string[];
+  add_dependencies?: string[];
+  remove_dependencies?: string[];
+  add_related?: string[];
+  remove_related?: string[];
+  add_files?: string[];
+  remove_files?: string[];
 }
+
+/** The lists the draft edits, each as atm's request names its entries to add and to take away */
+const LISTS = [
+  ['labels', splitLabels],
+  ['dependencies', splitLines],
+  ['related', splitLines],
+  ['files', splitLines],
+] as const;
 
 /** The collection a project's tasks are of, as their file's `meta.collection` names it: the tasks unless it says inbox */
 export function collectionOf(meta: object | undefined): Collection {
@@ -78,33 +92,29 @@ export function draftOf(task: Task, refLabel: (id: string) => string): TaskDraft
   };
 }
 
-const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** The form that makes `task` what `draft` says, against the draft it started from (`before`): only what changed. A
- * list in another order counts as changed; the type and priority only where the collection has them */
-export function formOf(before: TaskDraft, draft: TaskDraft, collection: Collection): EditForm {
-  const form: EditForm = {};
-  if (draft.name.trim() !== before.name.trim()) form.name = draft.name.trim();
-  if (draft.description !== before.description) form.description = draft.description;
+/** The edit that makes the task what `draft` says, against the draft it started from (`before`): only what changed,
+ * each list as what to add and what to take away (its order isn't an edit); the type and priority only where the
+ * collection has them */
+export function requestOf(before: TaskDraft, draft: TaskDraft, collection: Collection): TaskEditRequest {
+  const request: Record<string, string | string[]> = {};
+  if (draft.name.trim() !== before.name.trim()) request.name = draft.name.trim();
+  if (draft.description !== before.description) request.description = draft.description;
   if (hasTypes(collection)) {
-    if (draft.type && draft.type !== before.type) form.type = draft.type;
-    if (draft.priority && draft.priority !== before.priority) form.priority = draft.priority;
+    if (draft.type && draft.type !== before.type) request.type = draft.type;
+    if (draft.priority && draft.priority !== before.priority) request.priority = draft.priority;
   }
-  const lists: [keyof EditForm & keyof TaskDraft, (t: string) => string[]][] = [
-    ['labels', splitLabels],
-    ['dependencies', splitLines],
-    ['related', splitLines],
-    ['files', splitLines],
-  ];
-  for (const [field, split] of lists) {
-    const wanted = split(draft[field]);
-    if (!sameList(wanted, split(before[field]))) (form as Record<string, string[]>)[field] = wanted;
+  for (const [field, split] of LISTS) {
+    const [wanted, shown] = [split(draft[field]), split(before[field])];
+    const added = wanted.filter((entry) => !shown.includes(entry));
+    const removed = shown.filter((entry) => !wanted.includes(entry));
+    if (added.length) request[`add_${field}`] = added;
+    if (removed.length) request[`remove_${field}`] = removed;
   }
-  return form;
+  return request as TaskEditRequest;
 }
 
-/** Whether the form changes nothing */
-export const isEmpty = (form: EditForm) => Object.keys(form).length === 0;
+/** Whether the request changes nothing */
+export const isEmpty = (request: TaskEditRequest) => Object.keys(request).length === 0;
 
 /** Why the draft can't be saved as it is, or null: a task has a name */
 export function draftProblem(draft: TaskDraft): string | null {

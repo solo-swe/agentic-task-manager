@@ -33,7 +33,11 @@ test.describe('editing a task', () => {
     expect(tasksServer.taskEdits).toEqual([
       {
         key: 'T-004',
-        body: { name: 'User login, with SSO', description: 'Sign in with **SSO** too.', labels: ['auth', 'sso'] },
+        body: {
+          name: 'User login, with SSO',
+          description: 'Sign in with **SSO** too.',
+          add_labels: ['auth', 'sso'],
+        },
         session: E2E_SESSION,
       },
     ]);
@@ -52,6 +56,8 @@ test.describe('editing a task', () => {
     await page.locator('#edit-cancel').click();
     await expect(page.locator('#task-editor')).toBeHidden();
     await expect(panel(page).locator('#detail-body')).toBeVisible();
-    expect(tasksServer.taskEdits.map((e) => e.body)).toEqual([{ dependencies: ['T-099'] }]);
+    expect(tasksServer.taskEdits.map((e) => e.body)).toEqual([
+      { add_dependencies: ['T-099'], remove_dependencies: ['T-002', 'T-003'] },
+    ]);
   });
 });

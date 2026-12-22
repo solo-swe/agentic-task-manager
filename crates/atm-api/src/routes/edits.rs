@@ -1,13 +1,13 @@
 //! A task's definition edited from the details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171), for every
-//! collection: `PATCH …/projects/<p>/tasks/<key>` with the fields it changes, each whole (atm-lib's
-//! [`EditForm`](atm_lib::edit::EditForm)), never its status. One atm-lib call (`edit::edit_by_form`), as the user at
-//! the machine, so the collection's policy decides who edits and when; `serve_request` has checked the request first,
+//! collection: `PATCH …/projects/<p>/tasks/<key>` with what `atm task edit` takes (atm-lib's
+//! [`TaskEditRequest`](atm_lib::edit::TaskEditRequest)), never its status. One atm-lib call (`edit::edit_by_request`),
+//! as the user at the machine, so the collection's policy decides who edits and when; `serve_request` has checked the request first,
 //! as for a review change: the Host, the server's own Origin, the session token, a JSON body of at most 1 MB (I11).
 //! It answers the task as edited and the fields that changed. The task is read through the task routes.
 
 use atm_common::Task;
 use atm_common::json_text::to_json;
-use atm_lib::edit::{EditForm, edit_by_form};
+use atm_lib::edit::{TaskEditRequest, edit_by_request};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
@@ -66,10 +66,12 @@ pub fn serve_task_edit(
         Ok(opened) => opened,
         Err(refused) => return *refused,
     };
-    let edited = body.object_request::<EditForm>().and_then(|form| {
-        let task = project.working_task(key)?;
-        edit_by_form(&mut project, &task, &form)
-    });
+    let edited = body
+        .object_request::<TaskEditRequest>()
+        .and_then(|request| {
+            let task = project.working_task(key)?;
+            edit_by_request(&mut project, &task, &request)
+        });
     match edited {
         Ok(report) => send(
             StatusCode::OK,

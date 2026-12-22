@@ -4,9 +4,9 @@ import {
   draftOf,
   draftProblem,
   editable,
-  formOf,
   hasTypes,
   isEmpty,
+  requestOf,
   splitLabels,
   splitLines,
   type TaskDraft,
@@ -66,20 +66,20 @@ describe('draftOf', () => {
   });
 });
 
-describe('formOf', () => {
+describe('requestOf', () => {
   const before = draftOf(full, refLabel);
   const edited = (change: Partial<TaskDraft>) => ({ ...before, ...change });
 
-  it('sends nothing when nothing changed, or only blank space and order-preserving repeats did', () => {
-    expect(formOf(before, before, 'tasks')).toEqual({});
+  it('sends nothing when nothing changed, or only blank space, repeats or the order did', () => {
+    expect(requestOf(before, before, 'tasks')).toEqual({});
     expect(
-      formOf(before, edited({ name: ' One ', labels: 'ui,  api, ui', files: 'a.rs\n\ndocs/\n' }), 'tasks'),
+      requestOf(before, edited({ name: ' One ', labels: 'api,  ui, ui', files: 'docs/\n\na.rs\n' }), 'tasks'),
     ).toEqual({});
-    expect(isEmpty(formOf(before, before, 'tasks'))).toBe(true);
+    expect(isEmpty(requestOf(before, before, 'tasks'))).toBe(true);
   });
 
-  it('sends each changed field, the lists whole', () => {
-    const form = formOf(
+  it('sends each changed field, and for each list what to add and what to take away', () => {
+    const request = requestOf(
       before,
       edited({
         name: 'One, better ',
@@ -93,25 +93,23 @@ describe('formOf', () => {
       }),
       'tasks',
     );
-    expect(form).toEqual({
+    expect(request).toEqual({
       name: 'One, better',
       description: 'More text',
       type: 'bugfix',
       priority: 'P1',
-      labels: ['api', 'cli'],
-      dependencies: ['ATM-2'],
-      related: [],
-      files: ['a.rs', 'b.rs'],
+      add_labels: ['cli'],
+      remove_labels: ['ui'],
+      remove_dependencies: ['LFB-7'],
+      remove_related: ['ATM-3'],
+      add_files: ['b.rs'],
+      remove_files: ['docs/'],
     });
   });
 
-  it('counts a list in another order as changed', () => {
-    expect(formOf(before, edited({ labels: 'api, ui' }), 'tasks')).toEqual({ labels: ['api', 'ui'] });
-  });
-
   it('never sends a type or a priority for the inbox, nor an emptied one', () => {
-    expect(formOf(before, edited({ type: 'bugfix', priority: 'P1' }), 'inbox')).toEqual({});
-    expect(formOf(before, edited({ type: '', priority: '' }), 'tasks')).toEqual({});
+    expect(requestOf(before, edited({ type: 'bugfix', priority: 'P1' }), 'inbox')).toEqual({});
+    expect(requestOf(before, edited({ type: '', priority: '' }), 'tasks')).toEqual({});
   });
 });
 

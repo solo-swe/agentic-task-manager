@@ -70,7 +70,7 @@ describe('TaskEditor', () => {
     await fireEvent.input(field('edit-labels'), { target: { value: 'ui, api' } });
     await fireEvent.click(field('edit-save'));
     await settled();
-    expect(fakes.sent).toEqual([['fixture', 'T-005', { name: 'A better name', labels: ['ui', 'api'] }]]);
+    expect(fakes.sent).toEqual([['fixture', 'T-005', { name: 'A better name', add_labels: ['api'] }]]);
     expect(dashboard.loader.reload).toHaveBeenCalled();
     expect(onsaved).toHaveBeenCalledOnce();
     expect(oncancel).not.toHaveBeenCalled();

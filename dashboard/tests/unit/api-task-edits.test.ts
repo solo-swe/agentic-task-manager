@@ -17,9 +17,9 @@ beforeEach(() => {
 });
 
 describe('editTask', () => {
-  it('is the task’s PATCH, its key a path segment, and the app’s edit_task with the same form', async () => {
-    const form = { name: 'Better', labels: ['ui'] };
-    await editTask('p1', 'ATM-IN-3', form);
+  it('is the task’s PATCH, its key a path segment, and the app’s edit_task with the same edit', async () => {
+    const edit = { name: 'Better', add_labels: ['ui'] };
+    await editTask('p1', 'ATM-IN-3', edit);
     await editTask('p1', 'a/b', {});
     expect(fakes.sent).toEqual([
       [
@@ -28,12 +28,12 @@ describe('editTask', () => {
           method: 'PATCH',
           area: 'tasks',
           resource: '/ATM-IN-3',
-          body: form,
+          body: edit,
           command: 'edit_task',
-          args: { key: 'ATM-IN-3', form },
+          args: { key: 'ATM-IN-3', edit },
         },
       ],
-      ['p1', expect.objectContaining({ resource: '/a%2Fb', args: { key: 'a/b', form: {} } })],
+      ['p1', expect.objectContaining({ resource: '/a%2Fb', args: { key: 'a/b', edit: {} } })],
     ]);
   });
 

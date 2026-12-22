@@ -1291,11 +1291,24 @@ export class TasksServer {
       const body = request.postDataJSON() as Record<string, unknown>;
       this.taskEdits.push({ key, body, session: request.headers()['x-atm-session'] });
       if (this.taskEditRefusal) return answer(this.taskEditRefusal.status, { error: this.taskEditRefusal.error });
-      // atm's edit, played on the served tasks: each field sent, whole
+      // atm's edit, played on the served tasks: each value sent, and each list's entries added and taken away
       const data = JSON.parse(this.body) as TasksData;
       const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown> | undefined;
       if (!task) return answer(404, { error: `no task ${key}` });
-      Object.assign(task, body);
+      for (const [field, value] of Object.entries(body)) {
+        const list = /^(add|remove)_(.+)$/.exec(field);
+        if (!list) {
+          task[field] = value;
+          continue;
+        }
+        const [, how, name] = list;
+        const had = (task[name] as string[] | undefined) ?? [];
+        const entries = value as string[];
+        task[name] =
+          how === 'add'
+            ? [...had, ...entries.filter((e) => !had.includes(e))]
+            : had.filter((e) => !entries.includes(e));
+      }
       this.use(data);
       return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, changed: Object.keys(body) });
     });

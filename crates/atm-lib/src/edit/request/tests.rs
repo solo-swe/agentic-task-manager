@@ -1,7 +1,7 @@
-//! The Edit mode's form on a project in memory: each field's whole value made into `atm task edit`'s change, the
-//! values checked, and the collection's policy (who edits, and when).
+//! The Edit mode's request on a project in memory: read as `atm task edit`'s change, its values checked, and the
+//! collection's policy (who edits, and when).
 
-use atm_common::TaskId;
+use atm_common::{Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -25,8 +25,8 @@ fn tasks() -> Value {
     ])
 }
 
-fn form(v: Value) -> EditForm {
-    serde_json::from_value(v).expect("a form")
+fn request(v: Value) -> TaskEditRequest {
+    serde_json::from_value(v).expect("a request")
 }
 
 fn t1() -> TaskId {
@@ -44,14 +44,16 @@ fn stored(p: &Project, id: &str) -> Value {
 }
 
 #[test]
-fn each_field_sent_becomes_its_whole_value_and_what_isnt_sent_stays() {
+fn each_field_sent_is_changed_and_what_isnt_sent_stays() {
     let mut p = project_of(tasks(), json!({}), "claude:a");
-    let report = edit_by_form(
+    let report = edit_by_request(
         &mut p,
         &t1(),
-        &form(json!({
+        &request(json!({
             "name": "One, better", "description": "Now *with* text", "type": "bugfix", "priority": "P1",
-            "labels": ["api", "cli"], "dependencies": ["T-3"], "related": ["T-2"], "files": ["a.rs", "b.rs"]
+            "add_labels": ["cli"], "remove_labels": ["ui"],
+            "add_dependencies": ["T-3"], "remove_dependencies": ["T-2"],
+            "add_related": ["T-2"], "add_files": ["b.rs"]
         })),
     )
     .unwrap();
@@ -89,36 +91,26 @@ fn each_field_sent_becomes_its_whole_value_and_what_isnt_sent_stays() {
     assert_eq!(task["files"], json!(["a.rs", "b.rs"]));
     // Nothing sent: nothing changes, and the task isn't touched
     let before = stored(&p, "T-1");
-    let unchanged = edit_by_form(&mut p, &t1(), &form(json!({}))).unwrap();
+    let unchanged = edit_by_request(&mut p, &t1(), &request(json!({}))).unwrap();
     assert_eq!(unchanged.changed, Vec::<String>::new());
     assert_eq!(stored(&p, "T-1"), before);
-    // An empty list empties the field, as `atm task edit --remove-label` does
-    edit_by_form(
+}
+
+/// What the page didn't show isn't taken away: a label someone added meanwhile stays
+#[test]
+fn only_what_the_request_names_is_taken_away() {
+    let mut p = project_of(tasks(), json!({}), "claude:a");
+    edit_by_request(
         &mut p,
         &t1(),
-        &form(json!({"labels": [], "dependencies": []})),
+        &request(json!({"remove_labels": ["ui"], "remove_files": ["gone.rs"]})),
     )
     .unwrap();
     let task = stored(&p, "T-1");
     assert_eq!(
-        (&task["labels"], &task["dependencies"]),
-        (&json!([]), &json!([]))
+        (&task["labels"], &task["files"]),
+        (&json!(["api"]), &json!(["a.rs"]))
     );
-}
-
-#[test]
-fn a_value_already_there_changes_nothing() {
-    let mut p = project_of(tasks(), json!({}), "claude:a");
-    let report = edit_by_form(
-        &mut p,
-        &t1(),
-        &form(
-            json!({"name": "One", "type": "feature", "priority": "P2", "labels": ["api", "ui"],
-                     "dependencies": ["T-2"], "files": ["a.rs"]}),
-        ),
-    )
-    .unwrap();
-    assert!(report.changed.is_empty(), "{:?}", report.changed);
 }
 
 /// Each refusal writes nothing
@@ -128,46 +120,47 @@ fn what_isnt_a_value_or_a_task_is_refused() {
         (json!({"name": "  "}), "a task's name says something"),
         (json!({"type": "nope"}), "nope"),
         (json!({"priority": "P9"}), "P9"),
-        (json!({"labels": ["has space"]}), "label"),
-        (json!({"dependencies": ["T-9"]}), "T-9"),
-        (json!({"dependencies": ["T-1"]}), "itself"),
-        (json!({"related": ["T-9"]}), "T-9"),
-        (json!({"files": ["../out"]}), ".."),
+        (json!({"add_labels": ["has space"]}), "label"),
+        (json!({"add_dependencies": ["T-9"]}), "T-9"),
+        (json!({"add_dependencies": ["T-1"]}), "itself"),
+        (json!({"add_related": ["T-9"]}), "T-9"),
+        (json!({"add_files": ["../out"]}), ".."),
     ];
     for (given, refusal) in cases {
         let mut p = project_of(tasks(), json!({}), "claude:a");
         let before = stored(&p, "T-1");
-        let error = edit_by_form(&mut p, &t1(), &form(given.clone())).unwrap_err();
+        let error = edit_by_request(&mut p, &t1(), &request(given.clone())).unwrap_err();
         assert!(error.to_string().contains(refusal), "{given}: {error}");
         assert_eq!(stored(&p, "T-1"), before, "{given}");
     }
     let mut p = project_of(tasks(), json!({}), "claude:a");
     assert!(
-        edit_by_form(
+        edit_by_request(
             &mut p,
             &TaskId::parse("T-9").unwrap(),
-            &form(json!({"name": "x"}))
+            &request(json!({"name": "x"}))
         )
         .is_err()
     );
 }
 
 #[test]
-fn a_form_takes_only_its_fields() {
+fn a_request_takes_only_its_fields() {
     for given in [
         json!({"status": "done"}),
         json!({"sprint": "S1"}),
+        json!({"labels": ["ui"]}),
         json!({"name": 3}),
     ] {
         assert!(
-            serde_json::from_value::<EditForm>(given.clone()).is_err(),
+            serde_json::from_value::<TaskEditRequest>(given.clone()).is_err(),
             "{given}"
         );
     }
 }
 
 /// The inbox's items: a person edits one while it is open; an agent never, and no one once it is decided; a type it
-/// hasn't is refused, an unchanged one isn't sent on
+/// hasn't is refused
 #[test]
 fn an_inbox_item_is_a_persons_to_edit_while_open() {
     let items = json!([
@@ -178,28 +171,32 @@ fn an_inbox_item_is_a_persons_to_edit_while_open() {
     let item = |id: &str| TaskId::parse(id).unwrap();
     let mut agent = project_of(items.clone(), inbox.clone(), "claude:a");
     assert_eq!(
-        edit_by_form(&mut agent, &item("IN-1"), &form(json!({"name": "x"})))
+        edit_by_request(&mut agent, &item("IN-1"), &request(json!({"name": "x"})))
             .unwrap_err()
             .to_string(),
         "only a person may edit a task in the inbox"
     );
     let mut person = project_of(items, inbox, "Hakan");
     assert_eq!(
-        edit_by_form(&mut person, &item("IN-2"), &form(json!({"name": "x"})))
+        edit_by_request(&mut person, &item("IN-2"), &request(json!({"name": "x"})))
             .unwrap_err()
             .to_string(),
         "a task of the inbox is edited only while it is open"
     );
     assert!(
-        edit_by_form(&mut person, &item("IN-1"), &form(json!({"priority": "P1"})))
-            .unwrap_err()
-            .to_string()
-            .contains("no types or priorities")
+        edit_by_request(
+            &mut person,
+            &item("IN-1"),
+            &request(json!({"priority": "P1"}))
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("no types or priorities")
     );
-    let report = edit_by_form(
+    let report = edit_by_request(
         &mut person,
         &item("IN-1"),
-        &form(json!({"name": "Open, renamed", "description": "More"})),
+        &request(json!({"name": "Open, renamed", "description": "More"})),
     )
     .unwrap();
     assert_eq!(report.changed, ["name", "description"]);

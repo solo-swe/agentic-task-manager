@@ -1659,18 +1659,18 @@ fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page()
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
-/// ATM-1171: a task edited, as its REST route: written to the task file as the user; a field the form hasn't refused;
-/// a page from anywhere else can't call it
+/// ATM-1171: a task edited, as its REST route: written to the task file as the user; a field the request hasn't
+/// refused; a page from anywhere else can't call it
 #[test]
 fn the_edit_command_writes_the_task_as_the_user_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("task-edit");
     let (_app, windows) = mock_app(&home, tauri::generate_handler![edit_task], &["main"]);
     let window = &windows[0];
-    let edit = |form: Value| json!({"workspace": "work", "project": "abcd1234", "key": "T-1", "form": form});
+    let edit = |edit: Value| json!({"workspace": "work", "project": "abcd1234", "key": "T-1", "edit": edit});
     let edited = call(
         window,
         "edit_task",
-        &edit(json!({"name": "Find the haystack", "labels": ["ui"]})),
+        &edit(json!({"name": "Find the haystack", "add_labels": ["ui"]})),
     )
     .expect("edited");
     assert_eq!(edited["changed"], json!(["name", "labels"]), "{edited}");

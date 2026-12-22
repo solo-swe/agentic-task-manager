@@ -1,12 +1,13 @@
 <script lang="ts">
   // The details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171): a task's name, description (written, or
   // previewed as CompMD renders it), type and priority where its collection has them, labels, dependencies, related
-  // tasks and files. Saved as the user through `PATCH …/tasks/<key>` (the app's `edit_task`), with only what changed;
-  // atm decides what it takes (the collection's policy, the rules of `atm task edit`) and says why it refuses.
+  // tasks and files. Saved as the user through `PATCH …/tasks/<key>` (the app's `edit_task`), with only what changed,
+  // as `atm task edit` takes it; atm decides what it takes (the collection's policy, the rules of `atm task edit`) and
+  // says why it refuses.
   import { untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { editTask } from '../api/task-edits';
-  import { draftOf, draftProblem, formOf, hasTypes, isEmpty, type Collection, type TaskDraft } from '../task-edit';
+  import { draftOf, draftProblem, hasTypes, isEmpty, requestOf, type Collection, type TaskDraft } from '../task-edit';
   import { taskLabel } from '../keys';
   import CompMd from '../documents/CompMd.svelte';
   import type { Task } from '../types';
@@ -41,8 +42,8 @@
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (problem || saving) return;
-    const form = formOf(before, draft, collection);
-    if (isEmpty(form)) {
+    const edit = requestOf(before, draft, collection);
+    if (isEmpty(edit)) {
       onsaved();
       return;
     }
@@ -53,7 +54,7 @@
     }
     saving = true;
     error = null;
-    const result = await editTask(project, taskLabel(task), form);
+    const result = await editTask(project, taskLabel(task), edit);
     saving = false;
     if (!result.ok) {
       error = result.message;

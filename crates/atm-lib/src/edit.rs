@@ -766,25 +766,16 @@ fn edit_task(
     Ok(changed)
 }
 
-/// `atm task edit`: change a task's definition (never its status), as the project's actor.
+/// `atm task edit`: change a task's definition (never its status), as the project's actor, as its collection's policy
+/// allows (who edits, and when: ATM-1171).
 ///
 /// # Errors
 /// An unknown task (it says when the task is archived), an invalid value, a dependency that doesn't exist or makes a
-/// cycle: nothing is written then.
+/// cycle, what the policy refuses: nothing is written then.
 pub fn edit_existing_task(
     project: &mut Project,
     task_id: &TaskId,
     edit: &TaskEdit,
-) -> Result<TaskEditReport> {
-    edit_with(project, task_id, |_| Ok(edit.clone()))
-}
-
-/// [`edit_existing_task`] with the edit `make` builds from the task as stored, in the same change: refused by the
-/// collection's policy (who edits, and when), and for what `make` refuses.
-pub(crate) fn edit_with(
-    project: &mut Project,
-    task_id: &TaskId,
-    make: impl Fn(&Task) -> Result<TaskEdit>,
 ) -> Result<TaskEditReport> {
     let actor = project.actor().cloned();
     let stamp = project.now();
@@ -796,8 +787,7 @@ pub(crate) fn edit_with(
         let at = crate::lookup::task_at(work, task_id)?;
         let mut task = work.record.tasks()[at].clone();
         collection.require_editable(task.status().and_then(|s| vocab.kind_of_status(s)))?;
-        let edit = make(&task)?;
-        let changed = edit_task(work, &mut task, &edit, &mut archived, stamp)?;
+        let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
         // The cycle check sees the task as edited
         let mut all: Vec<Task> = work.record.tasks().to_vec();
         all[at].clone_from(&task);
@@ -862,8 +852,8 @@ pub fn relabel(project: &mut Project, from: &Label, to: &Label) -> Result<Relabe
     })
 }
 
-mod form;
-pub use form::{EditForm, edit_by_form};
+mod request;
+pub use request::{TaskEditRequest, edit_by_request};
 
 #[cfg(test)]
 mod tests;

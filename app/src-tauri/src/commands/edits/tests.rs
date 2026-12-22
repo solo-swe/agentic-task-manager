@@ -1,6 +1,6 @@
 //! `edit_task` called as the page calls it, from a mock app whose state is an atm of memory parts: a task edited as
-//! the user and answered as atm-lib has it, and each refusal as atm-lib's kind, nothing written. What a form may change
-//! is atm-lib's (`edit::form`).
+//! the user and answered as atm-lib has it, and each refusal as atm-lib's kind, nothing written. What a request may
+//! change is atm-lib's (`edit::request`).
 
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
@@ -40,7 +40,9 @@ fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
         WorkspaceId::default_workspace(),
         project_id("p1"),
         "T-1".into(),
-        ReviewRequest(json!({"name": "One, better", "labels": ["api"], "related": ["T-2"]})),
+        ReviewRequest(json!({
+            "name": "One, better", "add_labels": ["api"], "remove_labels": ["ui"], "add_related": ["T-2"]
+        })),
     ))
     .expect("edited")
     .0;
