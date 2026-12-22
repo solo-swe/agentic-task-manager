@@ -411,3 +411,70 @@
                                   2. **A review of a submodule's commits.** `atm review create` run inside a submodule records the submodule's folder on each round, and atm already refuses to compare rounds of two repositories. So it's really a property of the review: its commits are in that submodule's repository. I'm putting it on `CodeReview` as `repository: Option<SubmoduleFolder>` (none: the project's), filled from the old rounds' `submodule` when converting. A review whose old rounds name two repositories would be refused by the converter, and `atm doctor` would name it. There are none in this repository.
 
                                   Next: the converter in `atm db migrate`.
+                                  - **claude:1e915263** · 2026-12-22T06:54:57Z · c19
+                                    Steps 3 and the converter's hookup are in (`466b8c4`, pushed), all green: the folder store reads and writes the new format, and `atm db migrate` converts an older atm's folders once. Before step 4 changes the store's interface, here is how I mean to do it, as you asked before each change of the abstractions.
+
+                                    **Done in step 3 (decisions for you to check):**
+                                    - The folder store reads the new format only. A folder an older atm wrote is refused with "written by an older atm: run `atm db migrate`"; a header that's just broken gets its own error.
+                                    - A live review is marked `kind = "live"` in its header, so a closed live review stays live (its status no longer tells).
+                                    - The merge driver merges the new format, keeps the old path for folders not converted yet, and refuses to merge one of each ("run `atm db migrate` on it first").
+                                    - A round in another repository than the review's is refused when it's recorded; a round's commit must be a full ID when it's recorded.
+                                    - `atm db migrate` names each review it converted or left (and why), and exits 1 when it left one. The store's part is `ReviewStore::convert_older`.
+                                    - **A question carried over:** converted rounds of picked commits (the old "own commits" kind, about 60 here) are now whole diffs on their base. They read as "uncommitted, on <base>" in the CLI, and their task approval no longer counts, since they hold no commit. Is that acceptable, or do you want another label or approval rule?
+
+                                    **Step 4, the plan:**
+
+                                    ```mermaid
+                                    classDiagram
+                                      direction LR
+                                      class ReviewStore {
+                                        <<trait, atm-review>>
+                                        list(ReviewFilter) Vec~ListedReview~
+                                        review(ReviewRef) KeptReview
+                                        open_code_review(...) ReviewRef
+                                        open_live_review(...) ReviewRef
+                                        add_round(ReviewRef, Round)
+                                        add_chain(ReviewRef, Chain)
+                                        reply(ReviewRef, ChainId, Comment)
+                                        resolve(ReviewRef, ChainId, Option~Resolution~)
+                                        set_data(ReviewRef, ReviewData)
+                                        record_rewrite(Rewrite)
+                                        subscribe(OnChange)
+                                        convert_older(Vcs)
+                                      }
+                                      class KeptReview {
+                                        reference: ReviewRef
+                                        id: ReviewId
+                                        review: CodeReview | LiveReview
+                                      }
+                                      class Reviews {
+                                        <<rules, atm-review>>
+                                        store: ReviewStore
+                                        vcs: Option~Vcs~
+                                        who may, and when
+                                      }
+                                      class ProjectReviews {
+                                        <<atm-lib>>
+                                        the project's store and vcs
+                                        review(ref) wire Review
+                                        rules() Reviews
+                                      }
+                                      class wire {
+                                        <<atm-review, pure>>
+                                        review(KeptReview, vcs) Review
+                                      }
+                                      ReviewStore ..> KeptReview
+                                      Reviews --> ReviewStore
+                                      Reviews ..> wire
+                                      ProjectReviews --> ReviewStore
+                                      ProjectReviews ..> wire
+                                      ProjectReviews ..> Reviews
+                                    ```
+
+                                    - **The store speaks the model only.** It returns `KeptReview` (the review's reference, its ID and its `CodeReview` or `LiveReview`) and takes model values to write. What a store can't read stays the store's business: the folder store's hand-typed lines move off the record into its own problems list (`atm doctor`), so `KeptReview` is the same for every store.
+                                    - **The wire shapes come from one pure function** (`wire::review`, which exists): the model plus a commit round's files read from the version control. `RepositoryReviews`, the wrapper that derives those files today, goes.
+                                    - **The rules (`Reviews`)** keep deciding on what the page shows, so they read through `wire::review`, given the project's version control (the anchor check needs a commit round's files). Moving the rules themselves onto the model is not in this step.
+                                    - **atm-lib's `ProjectReviews`** (what `reviews::store(project)` returns) is the project's store and version control: the front ends read wire reviews from it, and write through its rules. No front end touches the trait.
+                                    - **Size:** about 150 reads in atm-review (the rules, the store contract, most tests) and 60 in atm-lib and the front ends, plus the writes and the tests that mock the store with wire reviews. I'd do it as reads, then writes, then listing, each green.
+
+                                    **Your call:** this shape, or should the rules move onto the model too in this task (they decide on statuses, authors and anchors, all of which the model has)? That's the bigger change, but it leaves no wire type below atm-lib.
