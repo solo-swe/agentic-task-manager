@@ -2287,6 +2287,8 @@ less `unfinished` and `refusal`, a draft named by its comment ID (`c7`).
   left in the feed, the merge's pick shown on every clone; what pulled items say is data, as task text is (I1).
 - **The workspaces list a project on sidedb:** its record is read from its database (`registry.rs`), as a task file's
   is, the config file read with the checks it always has.
+- **Keys given alike on two clones** (ADR-009): the task with the higher item ID takes the next free number before
+  the next change, its old key kept as an alias (`sidedb/renumber.rs`); every clone settles it alike.
 - **Tests:** atm-db `sidedb/tests.rs` (sync between two in-memory clones, a clash in the feed, the interval),
   atm-lib `sync/integration_tests.rs` (the service follows projects on sidedb only), `check/tests.rs`,
   `tests/scripts/sidedb-store.test.mjs` (two clones through a bare remote, offline first).

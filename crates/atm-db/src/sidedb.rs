@@ -11,11 +11,15 @@
 //!
 //! Each write is recorded by atm's actor ([`Store::write_as`]), or the clone's git user when there is none.
 //!
+//! It syncs on the replica's schedule (`store.sync_interval`), after a write when one is due, and at once on `atm sync`;
+//! keys two clones gave alike while apart are settled before the next change ([`renumber`]).
+//!
 //! Until each has its task: no archive (ATM-1083), the inbox collection in its files beside (ATM-1164), the merge's resolve
 //! rules (ATM-1082).
 
 pub mod convert;
 pub mod record;
+pub mod renumber;
 pub mod schema;
 
 use std::cell::OnceCell;
@@ -268,12 +272,14 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     /// Push and pull now (`atm sync`). A clone that doesn't hold the database yet gets it from the remote, if the
-    /// remote has it. What the store read is read again afterwards.
+    /// remote has it. What the store read is read again afterwards, keys that clash after the pull settled.
     fn sync_now(&mut self) -> Result<SyncSummary> {
         let summary = self.sync_database();
         self.db = OnceCell::new();
         self.loaded = OnceCell::new();
-        summary
+        let summary = summary?;
+        self.apply(&mut |_| Ok(()))?;
+        Ok(summary)
     }
 
     fn sync_database(&self) -> Result<SyncSummary> {
@@ -417,6 +423,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         };
         let db = self.db().ok_or_else(|| self.no_data())?;
         snapshot.refresh(db)?;
+        // Keys two clones gave alike while apart, settled before the change reads them (ADR-009)
+        if let Some((settled, _)) = renumber::renumbered(&snapshot.record) {
+            Self::write(db, &snapshot, &settled)?;
+            snapshot.refresh(db)?;
+        }
         let mut work = ChangeData::new(
             snapshot.record.clone(),
             self.here(),

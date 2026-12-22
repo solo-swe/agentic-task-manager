@@ -578,6 +578,71 @@ fn a_field_written_apart_with_no_rule_is_a_clash_in_the_feed() {
     assert_eq!(clashes(&there, before), ["name"]);
 }
 
+/// Task `uuid_tail` added to `store` as number 4, as a clone that hasn't seen the other's task 4 gives it
+fn add_fourth(store: &mut SidedbStore<InMemoryRepository>, uuid_tail: &str, name: &str) {
+    store
+        .change(&mut |work| {
+            let task = serde_json::from_value(json!({
+                "id": format!("01a00000-0000-7000-8000-0000000000{uuid_tail}"), "number": 4, "name": name,
+                "type": "feature", "status": "todo"
+            }))
+            .unwrap();
+            work.tasks().push(task);
+            work.record.set_next_number(5);
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// Each task's name, number and aliases on `store`, by name
+fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
+    let mut found: Vec<_> = store
+        .list_tasks()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            let value = serde_json::to_value(t).unwrap();
+            (
+                value["name"].as_str().unwrap().to_string(),
+                value["number"].as_u64().unwrap(),
+                value.get("aliases").cloned().unwrap_or(Value::Null),
+            )
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+/// ATM-1082 (ADR-009): two clones that gave number 4 to two tasks apart settle it alike after syncing: the task with
+/// the higher item ID takes the next free number, keeping its old key
+#[test]
+fn keys_given_alike_on_two_clones_are_settled_alike_after_a_sync() {
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    here.create(&document()).unwrap();
+    here.sync().unwrap().unwrap();
+    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    there.sync().unwrap().unwrap();
+    add_fourth(&mut here, "0a", "here's fourth");
+    here.sync().unwrap().unwrap();
+    add_fourth(&mut there, "0b", "there's fourth");
+    there.sync().unwrap().unwrap();
+    here.sync().unwrap().unwrap();
+    there.sync().unwrap().unwrap();
+    let settled = keyed(&there);
+    assert_eq!(settled, keyed(&here), "the same on both");
+    let fourths: Vec<_> = settled
+        .iter()
+        .filter(|(name, ..)| name.ends_with("fourth"))
+        .collect();
+    assert_eq!(fourths.len(), 2);
+    let numbers: Vec<u64> = fourths.iter().map(|(_, n, _)| *n).collect();
+    assert!(numbers.contains(&4) && numbers.contains(&5), "{settled:?}");
+    let moved = fourths.iter().find(|(_, n, _)| *n == 5).unwrap();
+    assert_eq!(moved.2, json!(["ATM-4"]), "its old key kept");
+}
+
 /// ATM-1082: a sync of a database neither the clone nor its remote has is refused, saying how to make one
 #[test]
 fn a_sync_with_no_database_anywhere_is_refused() {
