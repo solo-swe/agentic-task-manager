@@ -26990,7 +26990,7 @@
       "description": "Step 4e of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520; step 5 of the plan in c9). Steps 4a to 4d are done in ATM-1080: the store reads and writes the model, and the store stamps the time.\n\nA reviewer's drafts move into the review as comments with `CommentState::Draft`, the way ADR-018 has them. Only their author sees them until they are published. atm-db's machine-local `DraftStore` (`crates/atm-db/src/draft_store*`) and atm-common's `review_draft` go away.\n\n## What to do\n- The store's writes for drafts, in model values: adding a draft (a new chain or a reply), editing it, deleting it, and publishing a reviewer's drafts with their decision. Same style as 4c: the store stamps the time and takes the next free ID if another writer took one.\n- Reads leave out other people's drafts: the store, the rules and atm-lib all return a draft only to its author.\n- `atm-lib/src/review_drafts.rs` and the routes and app commands that use it go through the review store. The REST and JSON shapes stay the same.\n- `atm db migrate` moves drafts kept by an older atm into their reviews, once (not run in this repo by agents).\n- The store contract tests cover drafts for every store.\n\n## Done when\nNo `DraftStore` is left, drafts live in the review, every suite is green, and nothing a user sees has changed: drafts still show only to their author and publish with the decision.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945d4470fc5d"
       ],
@@ -27000,7 +27000,7 @@
         "crates/atm-lib/src/review_drafts.rs"
       ],
       "created_at": "2026-12-22T20:04:12Z",
-      "updated_at": "2026-12-22T20:57:31Z",
+      "updated_at": "2026-12-22T22:12:58Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27040,6 +27040,12 @@
           "kind": "note",
           "text": "Design (Hakan): ReviewStore has no draft-specific method, a draft is a comment attribute (its state). Writes: add_chain and reply with any state, edit_comment(id, comment, CommentContent) replacing the content (publishing is the state set to Published, the refusal a field of the content), remove_comment. Who may do what is the rules’. The folder store keeps Draft comments privately in the state folder, as its own business.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T22:12:58Z",
+          "kind": "review",
+          "text": "CR-529: Review model 4e: a draft is a comment with state Draft",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-22T20:13:37Z",
@@ -27047,7 +27053,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "17d2a2d309bf27bdf8fb73a9322e613d6253f19a",
+      "code_reviews": [
+        {
+          "id": "01a29fd0-9cc5-75f8-8efa-b8e44f034e67",
+          "ref": "CR-529"
+        }
+      ],
+      "review_requested_at": "2026-12-22T22:12:58Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a29f5a-c6e6-7008-9b64-cf78a7eb6fd8",
