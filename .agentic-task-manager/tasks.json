@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1175,
+    "next_number": 1178,
     "review": "async"
   },
   "tasks": [
@@ -19426,7 +19426,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T19:07:48Z",
+      "updated_at": "2026-12-22T20:04:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19472,6 +19472,12 @@
           "at": "2026-12-22T06:42:20Z",
           "kind": "note",
           "text": "CR-520 taken over by claude:1e915263 from claude:04883633",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T20:04:26Z",
+          "kind": "note",
+          "text": "Scope ends at step 4c (CR-520 round 3). What is left is split off: 4e drafts in the review (ATM-1175), 4f the review page and views on the model (ATM-1176), 4g the old review types removed (ATM-1177). ATM-1084 now waits on ATM-1177.",
           "by": "claude:1e915263"
         }
       ]
@@ -19631,14 +19637,15 @@
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945d4470fc5d",
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
-        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+        "01a27ae0-505b-741b-a769-167afd8ba8eb",
+        "01a29f5a-d544-73e8-aaf6-014f25652301"
       ],
       "files": [
         "crates/atm-review/src/",
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T17:06:42Z",
+      "updated_at": "2026-12-22T20:04:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26898,6 +26905,116 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a29f5a-b788-75f9-8fc2-6007d87b2499",
+      "name": "Review model 4e: drafts kept in the review as draft comments",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Step 4e of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520; step 5 of the plan in c9). Steps 4a to 4d are done in ATM-1080: the store reads and writes the model, and the store stamps the time.\n\nA reviewer's drafts move into the review as comments with `CommentState::Draft`, the way ADR-018 has them. Only their author sees them until they are published. atm-db's machine-local `DraftStore` (`crates/atm-db/src/draft_store*`) and atm-common's `review_draft` go away.\n\n## What to do\n- The store's writes for drafts, in model values: adding a draft (a new chain or a reply), editing it, deleting it, and publishing a reviewer's drafts with their decision. Same style as 4c: the store stamps the time and takes the next free ID if another writer took one.\n- Reads leave out other people's drafts: the store, the rules and atm-lib all return a draft only to its author.\n- `atm-lib/src/review_drafts.rs` and the routes and app commands that use it go through the review store. The REST and JSON shapes stay the same.\n- `atm db migrate` moves drafts kept by an older atm into their reviews, once (not run in this repo by agents).\n- The store contract tests cover drafts for every store.\n\n## Done when\nNo `DraftStore` is left, drafts live in the review, every suite is green, and nothing a user sees has changed: drafts still show only to their author and publish with the decision.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27c0e-cab4-7358-9a87-945d4470fc5d"
+      ],
+      "files": [
+        "crates/atm-review/src/",
+        "crates/atm-db/src/draft_store.rs",
+        "crates/atm-lib/src/review_drafts.rs"
+      ],
+      "created_at": "2026-12-22T20:04:12Z",
+      "updated_at": "2026-12-22T20:04:12Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-22T20:04:12Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946183121dff"
+      ],
+      "number": 1175
+    },
+    {
+      "id": "01a29f5a-c6e6-7008-9b64-cf78a7eb6fd8",
+      "name": "Review model 4f: the review page and its views on the model",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Step 4f of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520). It follows 4e because the views place drafts, and drafts are review comments from 4e on.\n\nThe review page and its views still work from the old served shapes: `rounds.rs`'s `between`, `place` and `compare`, and `atm-lib/src/review_pages/` around them. Move them onto the model: a round's span (the commits it holds), its versions (`CodeVersion`) and its chains' anchors (`ChainPlace`). A view then reads everything from the `ReviewModel` it shows, never from a `wire::review` copy.\n\n## What to do\n- `between`, `place` and `compare` take the `ReviewModel` and its rounds' versions. A comment is placed from its `ChainPlace`, drafts included.\n- `review_pages` builds the page from the model. It maps to today's REST shapes only where it answers.\n- The rules' anchor check stops going through `wire::review`.\n\n## Done when\nNo view or page builder below atm-lib's REST mapping reads `wire::review`, every suite is green (e2e on the review page too), and the page shows exactly what it does today.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29f5a-b788-75f9-8fc2-6007d87b2499"
+      ],
+      "files": [
+        "crates/atm-review/src/rounds.rs",
+        "crates/atm-lib/src/review_pages/"
+      ],
+      "created_at": "2026-12-22T20:04:16Z",
+      "updated_at": "2026-12-22T20:04:16Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-22T20:04:16Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-945d4470fc5d"
+      ],
+      "number": 1176
+    },
+    {
+      "id": "01a29f5a-d544-73e8-aaf6-014f25652301",
+      "name": "Review model 4g: the old review types removed",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Step 4g of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520; step 6 of the plan in c9): the old review types are removed, so ADR-018's model is the only one below atm-lib.\n\n## What to do\n- The rules and atm-lib's commands take what a review is opened from in the model, so `NewReview`, `NewLiveReview` and `NewRound` go from atm-review's store and from `records::opening` and `round_content`. The front ends build the model's opening values through atm-lib.\n- `ReviewHeader` and the old `Review`, `Chain`, `Comment` and `Round` shapes stay only as atm-lib's REST and JSON shapes, mapped from the model there. `wire.rs` moves to atm-lib or shrinks to that mapping.\n- The revisions carry model values: `HeaderRevision` becomes `ReviewRevision` (the review's data and version), and `ChainRevision` and `RoundRevision` return the model's chain and round.\n- The tests that build reviews through the old types build them in the model.\n\n## Done when\nNo old review type is used in atm-review or in atm-lib below its REST mapping, every suite is green, and nothing a user sees has changed.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a29f5a-c6e6-7008-9b64-cf78a7eb6fd8"
+      ],
+      "files": [
+        "crates/atm-review/src/",
+        "crates/atm-common/src/review.rs",
+        "crates/atm-lib/src/reviews.rs"
+      ],
+      "created_at": "2026-12-22T20:04:19Z",
+      "updated_at": "2026-12-22T20:04:19Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-22T20:04:19Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-945d4470fc5d"
+      ],
+      "number": 1177
     }
   ]
 }
