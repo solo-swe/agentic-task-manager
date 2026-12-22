@@ -51,6 +51,12 @@ pub fn served(project: &Project, review: &ReviewModel) -> Review {
     served
 }
 
+/// `review` as atm lists it (the CLI's JSON, a review's line): its header in atm-common's shape, no comment or round.
+#[must_use]
+pub fn served_header(review: &ReviewModel) -> ReviewHeader {
+    atm_review::wire::header(review)
+}
+
 /// The review `reference` names, as atm serves it ([`served`]).
 ///
 /// # Errors

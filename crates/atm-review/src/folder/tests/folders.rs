@@ -13,7 +13,7 @@ use crate::model::{
 };
 use crate::rules::{Reviews, Verdict};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
-use crate::test_support::{file_store, fixed_clock, served};
+use crate::test_support::{file_store, fixed_clock, identity_of, served};
 use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
@@ -113,10 +113,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
             .id,
         header.id
     );
-    assert_eq!(
-        again.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        1
-    );
+    assert_eq!(again.list(&ReviewFilter::default()).unwrap().len(), 1);
     assert_eq!(again.problems().unwrap(), Vec::<String>::new());
 }
 
@@ -219,10 +216,7 @@ fn a_store_opened_to_read_numbers_no_review() {
         let refused = store.create_review(new_review("one")).unwrap_err();
         assert!(refused.to_string().contains(refusal), "{refused}");
         assert!(!task_dir.join("reviews").join("counter.json").exists());
-        assert_eq!(
-            store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-            0
-        );
+        assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 0);
     }
 }
 
@@ -235,7 +229,8 @@ fn a_store_opened_to_read_changes_no_review() {
         .create_review(new_review("one"))
         .unwrap();
     let mut reader = FileStore::open(&task_dir).unwrap();
-    let before = std::fs::read_to_string(reader.folder_of(&header).join("review.md")).unwrap();
+    let before =
+        std::fs::read_to_string(reader.folder_of(&identity_of(&header)).join("review.md")).unwrap();
     let refused = reader
         .add_comment(&header.id, Anchor::default(), "a comment", &hakan())
         .unwrap_err();
@@ -251,7 +246,7 @@ fn a_store_opened_to_read_changes_no_review() {
         "{refused}"
     );
     assert_eq!(
-        std::fs::read_to_string(reader.folder_of(&header).join("review.md")).unwrap(),
+        std::fs::read_to_string(reader.folder_of(&identity_of(&header)).join("review.md")).unwrap(),
         before,
         "nothing written"
     );
@@ -301,10 +296,10 @@ fn a_folder_an_older_atm_wrote_is_unreadable_until_it_is_migrated() {
     .unwrap();
     let store = FileStore::open(&task_dir).unwrap();
     let titles: Vec<String> = store
-        .list_reviews(&ReviewFilter::default())
+        .list(&ReviewFilter::default())
         .unwrap()
         .into_iter()
-        .map(|h| h.title)
+        .map(|r| r.data().title.as_str().to_owned())
         .collect();
     assert_eq!(titles, ["Converted"]);
     let unreadable = store.unreadable().unwrap();
@@ -443,10 +438,7 @@ fn a_review_folder_that_cant_be_read_is_reported_and_the_others_are_listed() {
     std::fs::create_dir_all(task_dir.join("reviews/CR-2-abcd")).unwrap();
     std::fs::write(task_dir.join("reviews/CR-2-abcd/review.md"), "not a header").unwrap();
     let store = FileStore::open(&task_dir).unwrap();
-    assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        1
-    );
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
     let problems = store.problems().unwrap();
     assert!(problems[0].starts_with("CR-2-abcd: "), "{problems:?}");
 }
@@ -462,10 +454,7 @@ fn a_symlinked_reviews_folder_or_review_is_refused() {
     let target = elsewhere.join("reviews").join(folder_name(3, &planted.id));
     std::os::unix::fs::symlink(&target, task_dir.join("reviews/CR-3-ffff")).unwrap();
     let store = FileStore::open(&task_dir).unwrap();
-    assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        0
-    );
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 0);
     assert!(store.problems().unwrap()[0].contains("symlink"));
 
     let linked = dir.path().join("linked");
@@ -520,7 +509,10 @@ fn a_poke_is_kept_on_the_review() {
 fn a_review_with_a_round_that_cant_be_read_says_why() {
     let (_dir, mut store) = fresh();
     let header = store.create_review(new_review("Broken")).unwrap();
-    let file = store.folder_of(&header).join("rounds").join("1.json");
+    let file = store
+        .folder_of(&identity_of(&header))
+        .join("rounds")
+        .join("1.json");
     std::fs::write(&file, "{").unwrap();
     let read = served(&store, &header.reference);
     assert!(read.is_err(), "{read:?}");
@@ -538,10 +530,16 @@ fn the_commit_adding_a_review_is_found_by_its_header_file() {
     );
     let mut repo = atm_vcs::fake::FakeRepository::default();
     repo.commit_on_head("before", "before", &[("a.rs", Some(b"a\n"))]);
-    assert_eq!(store.added_in_history(&repo.handle(), &header), None);
+    assert_eq!(
+        store.added_in_history(&repo.handle(), &identity_of(&header)),
+        None
+    );
     let added = repo.commit_on_head("added", "added", &[(file.as_str(), Some(b"x\n"))]);
     repo.commit_on_head("after", "after", &[("a.rs", Some(b"b\n"))]);
-    assert_eq!(store.added_in_history(&repo.handle(), &header), Some(added));
+    assert_eq!(
+        store.added_in_history(&repo.handle(), &identity_of(&header)),
+        Some(added)
+    );
 }
 
 /// Without the runtime's git, no commit is looked for
@@ -549,7 +547,7 @@ fn the_commit_adding_a_review_is_found_by_its_header_file() {
 fn a_store_without_git_finds_no_commit_adding_a_review() {
     let (_dir, mut store) = fresh();
     let header = store.create_review(new_review("Named")).unwrap();
-    assert_eq!(ReviewStore::added_in(&store, &header), None);
+    assert_eq!(ReviewStore::added_in(&store, &identity_of(&header)), None);
 }
 
 #[test]
@@ -691,10 +689,7 @@ fn other_entries_in_the_reviews_folder_are_left_alone() {
     std::fs::write(task_dir.join("reviews/README.md"), "hi").unwrap();
     std::fs::write(task_dir.join("reviews/CR-2-abcd"), "a file, not a folder").unwrap();
     let store = FileStore::open(&task_dir).unwrap();
-    assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        1
-    );
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
     // A file named like a review's folder can't be read as one, and is reported
     let problems = store.problems().unwrap();
     assert_eq!(problems.len(), 1, "{problems:?}");
@@ -734,10 +729,7 @@ fn a_review_atm_cant_read_is_kept_with_its_folder_its_reference_and_why() {
     assert!(unreadable[0].problem.contains("frozen"), "{unreadable:?}");
     assert_ne!(unreadable[1].problem, "");
     // The readable one is still listed; a store with none unreadable has none
-    assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        1
-    );
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
     let empty = TestDir::new();
     let none = FileStore::open(&empty.path().join(".agentic-task-manager")).unwrap();
     assert_eq!(none.unreadable().unwrap(), Vec::new());
@@ -779,10 +771,10 @@ fn a_review_folder_without_review_md_or_with_a_bad_round_is_reported() {
     std::fs::write(fine_rounds.join("notes.json"), "{").unwrap();
     let store = FileStore::open(&task_dir).unwrap();
     let listed: Vec<String> = store
-        .list_reviews(&ReviewFilter::default())
+        .list(&ReviewFilter::default())
         .unwrap()
         .into_iter()
-        .map(|h| h.title)
+        .map(|r| r.data().title.as_str().to_owned())
         .collect();
     assert_eq!(listed, ["Fine"]);
     let problems = store.problems().unwrap();
@@ -911,10 +903,7 @@ fn a_symlinked_task_folder_or_file_of_a_review_is_refused() {
     std::fs::rename(&planted, &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &planted).unwrap();
     let store = FileStore::open(&task_dir).unwrap();
-    assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        0
-    );
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 0);
     let problems = store.problems().unwrap();
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(

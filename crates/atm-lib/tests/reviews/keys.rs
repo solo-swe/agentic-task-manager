@@ -102,30 +102,36 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark() 
     )
     .unwrap();
     let project = reopen(&dir.0, "Hakan");
-    let header = |keys: &[&str]| atm_lib::reviews::ReviewHeader {
-        id: atm_lib::reviews::ReviewId("r".into()),
-        reference: atm_lib::reviews::ReviewRef("CR-1".into()),
-        number: 1,
-        title: "T".into(),
-        status: Status::Waiting,
-        // As review.md is read: an old mark dropped
-        tasks: keys
-            .iter()
-            .map(|k| atm_lib::reviews::task_handle(k).unwrap())
-            .collect(),
-        author: None,
-        worker: None,
-        reviewers: Vec::new(),
-        baseline: None,
-        created: atm_common::Instant::EPOCH,
-        updated: atm_common::Instant::EPOCH,
+    let review = |keys: &[&str]| {
+        use atm_review::code_review::{
+            CodeReview, CommitId, Markdown, ReviewData, ReviewIdentity, ReviewModel, ReviewTitle,
+        };
+        let data = ReviewData {
+            title: ReviewTitle::new("T"),
+            summary: Markdown::new(""),
+            status: Status::Waiting,
+            author: None,
+            worker: None,
+            reviewers: Vec::new(),
+            created: atm_common::Instant::EPOCH,
+            updated: atm_common::Instant::EPOCH,
+        };
+        ReviewModel::Code(CodeReview::new(
+            ReviewIdentity::numbered(atm_lib::reviews::ReviewId("r".into()), 1),
+            data,
+            // As review.md is read: an old mark dropped
+            keys.iter()
+                .map(|k| atm_lib::reviews::task_handle(k).unwrap())
+                .collect(),
+            CommitId::new(atm_common::ObjectId::parse(&"0".repeat(40)).unwrap()),
+        ))
     };
     // Without its review's folder to read (review_keys' tests read one), a key resolves as every command's does
     let names = |keys: &[&str], wanted: &str| {
         atm_lib::reviews::names_task(
             &project,
             None,
-            &header(keys),
+            &review(keys),
             &atm_common::TaskHandle::parse(wanted).unwrap(),
         )
     };

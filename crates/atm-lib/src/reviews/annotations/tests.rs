@@ -291,8 +291,8 @@ fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
     let model = atm_review::folder::convert::convert(&legacy, &*repo.handle()).unwrap();
     let mut store = MockReviewStore::new();
     store
-        .expect_reviews()
-        .returning(move || Ok(vec![model.clone()]));
+        .expect_list()
+        .returning(move |_| Ok(vec![model.clone()]));
     store.expect_rewrites().returning(|| Ok(Vec::new()));
     let task = json!({"id": "ATM-1", "key": "ATM-1", "name": "The first", "type": "feature", "status": "done"});
     project_on_keeping(
@@ -431,7 +431,7 @@ fn what_the_project_hasnt_is_left_unnamed() {
     let repo = history();
     let project = project_on_keeping(&tasks(&[]), HAKAN, repo.handle(), {
         let mut store = MockReviewStore::new();
-        store.expect_reviews().returning(|| Ok(Vec::new()));
+        store.expect_list().returning(|_| Ok(Vec::new()));
         store.expect_rewrites().returning(|| Ok(Vec::new()));
         Arc::new(Mutex::new(store))
     });
@@ -531,8 +531,8 @@ fn outside_git_or_with_reviews_that_cant_be_read_nothing_is_annotated() {
 
     let mut store = MockReviewStore::new();
     store
-        .expect_reviews()
-        .returning(|| Err(Error::failed("the reviews can't be read")));
+        .expect_list()
+        .returning(|_| Err(Error::failed("the reviews can't be read")));
     let unread = project_on_keeping(
         &tasks(&[]),
         HAKAN,

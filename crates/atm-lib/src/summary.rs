@@ -683,8 +683,10 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     // The code reviews waiting on the user (ATM-606): a task in review whose review is one of them is waited on through
     // it, so it isn't counted again
     let waiting_reviews = crate::review_pages::waiting_reviews(project);
-    let waiting_ids: std::collections::HashSet<&atm_common::review::ReviewId> =
-        waiting_reviews.iter().map(|w| &w.header.id).collect();
+    let waiting_ids: std::collections::HashSet<&atm_common::review::ReviewId> = waiting_reviews
+        .iter()
+        .map(|w| &w.review.identity().id)
+        .collect();
     let through_review = |t: &Task| {
         t.code_reviews()
             .filter_map(CodeReviewLink::id)
@@ -761,7 +763,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             waiting_reviews
                 .iter()
                 .filter(|w| {
-                    w.header.tasks.is_empty() || w.header.tasks.iter().any(names_sprint_task)
+                    w.review.covers().is_empty() || w.review.covers().iter().any(names_sprint_task)
                 })
                 .count()
         }
@@ -807,9 +809,9 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         needs_you_reviews: waiting_reviews
             .iter()
             .map(|w| ReviewForYou {
-                id: w.header.id.clone(),
-                reference: w.header.reference.clone(),
-                title: capped(Some(&w.header.title)),
+                id: w.review.identity().id.clone(),
+                reference: w.review.identity().reference.clone(),
+                title: capped(Some(w.review.data().title.as_str())),
                 why: w.reason,
             })
             .collect(),

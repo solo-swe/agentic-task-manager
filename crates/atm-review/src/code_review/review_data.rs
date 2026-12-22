@@ -49,6 +49,23 @@ impl ReviewData {
             .map(|take| &take.by)
             .or(self.author.as_ref())
     }
+
+    /// Its take by `by` at `at`, from whoever answers it now.
+    #[must_use]
+    pub fn taken_by(&self, by: &Actor, at: Instant) -> Takeover {
+        Takeover {
+            by: by.clone(),
+            from: self.answered_by().cloned(),
+            at,
+        }
+    }
+
+    /// Whether it is open to answer: neither ended nor live (a live review follows the working copy it was opened on,
+    /// and its own session answers it).
+    #[must_use]
+    pub fn answerable(&self) -> bool {
+        !self.status.ended() && self.status != Status::Live
+    }
 }
 
 #[cfg(test)]

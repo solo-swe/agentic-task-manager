@@ -16,7 +16,7 @@ fn a_project_outside_git_reviews_no_change_and_has_no_reviews_to_check() {
     assert_eq!(
         atm_lib::reviews::store(&outside)
             .unwrap()
-            .list_reviews(&atm_lib::reviews::ReviewFilter::default())
+            .list(&atm_lib::reviews::ReviewFilter::default())
             .unwrap()
             .len(),
         0

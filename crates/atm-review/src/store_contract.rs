@@ -7,7 +7,7 @@ use crate::code_review::{
     CommitId, CommitPair, HistoryEdit, LineMoves, ReviewModel, Rewrite, RewriteSource,
 };
 use crate::model::{
-    Actor, Anchor, Chain, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
+    Actor, Anchor, Chain, CommentId, Patch, ReviewId, ReviewRef, RoundKind, Status,
 };
 use crate::store::{
     CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion,
@@ -71,10 +71,7 @@ fn anchor() -> Anchor {
 
 /// An empty store lists nothing and finds nothing.
 pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore) {
-    assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap(),
-        Vec::<ReviewHeader>::new()
-    );
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap(), []);
     assert!(matches!(
         served(&*store, &ReviewRef::numbered(1)),
         Err(Error::NotFound(_))
@@ -266,10 +263,10 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
         .unwrap();
     let titles = |filter: ReviewFilter| -> Vec<String> {
         store
-            .list_reviews(&filter)
+            .list(&filter)
             .unwrap()
             .into_iter()
-            .map(|h| h.title)
+            .map(|r| r.data().title.as_str().to_owned())
             .collect()
     };
     for (filter, listed) in [

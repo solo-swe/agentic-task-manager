@@ -9,10 +9,11 @@ use atm_vcs::fake::FakeRepository;
 
 use super::super::{COMMENTS_FILE, REVIEW_FILE, REVIEWS_DIR, as_committed, folder_name_of};
 use super::folders::new_review;
+use crate::code_review::ReviewModel;
 use crate::files::review_md;
-use crate::model::{Actor, Anchor, Review, Status};
+use crate::model::{Actor, Anchor, Status};
 use crate::store::ReviewStore;
-use crate::test_support::{file_store, served};
+use crate::test_support::file_store;
 
 /// A folder's files as it holds them now, by their names in it (`review.md`, `rounds/1.json`, …)
 fn files_in(folder: &Path) -> Vec<(String, Vec<u8>)> {
@@ -34,17 +35,15 @@ fn files_in(folder: &Path) -> Vec<(String, Vec<u8>)> {
 
 /// A review waiting as this clone has it, and as another clone has it since, approved with Hakan's words: each with
 /// its folder's files as the folder store wrote them
-type Written = (Review, Vec<(String, Vec<u8>)>);
+type Written = (ReviewModel, Vec<(String, Vec<u8>)>);
 
 fn waiting_and_approved() -> (Written, Written) {
     let dir = TestDir::new();
     let mut store = file_store(&dir.path().join(atm_common::TASK_DIR));
     let header = store.create_review(new_review("Named")).unwrap();
-    let folder = store.folder_of(&header);
-    let here = (
-        served(&store, &header.reference).unwrap(),
-        files_in(&folder),
-    );
+    let review = store.review(&header.reference).unwrap();
+    let folder = store.folder_of(review.identity());
+    let here = (review, files_in(&folder));
     let hakan = Actor::from("Hakan Serce");
     store
         .add_comment(&header.id, Anchor::default(), "Good.", &hakan)
@@ -52,18 +51,15 @@ fn waiting_and_approved() -> (Written, Written) {
     store
         .set_status(&header.id, Status::Approved, &hakan)
         .unwrap();
-    let there = (
-        served(&store, &header.reference).unwrap(),
-        files_in(&folder),
-    );
+    let there = (store.review(&header.reference).unwrap(), files_in(&folder));
     (here, there)
 }
 
 /// `review`'s file `name`, from the repository's top
-fn file(review: &Review, name: &str) -> String {
+fn file(review: &ReviewModel, name: &str) -> String {
     format!(
         ".agentic-task-manager/{REVIEWS_DIR}/{}/{name}",
-        folder_name_of(&review.header)
+        folder_name_of(review.identity())
     )
 }
 
@@ -88,14 +84,18 @@ fn commit(repo: &mut FakeRepository, name: &str, files: &[(String, Vec<u8>)]) ->
 #[test]
 fn a_review_whose_files_the_tip_changed_is_read_as_the_tip_has_it_with_its_own_rounds() {
     let (here, there) = waiting_and_approved();
-    assert_eq!(there.0.chains.len(), 1);
+    assert_eq!(there.0.chains().len(), 1);
     let mut repo = FakeRepository::default();
     let base = commit(&mut repo, "base", &files(&here, true));
     let tip = commit(&mut repo, "tip", &files(&there, true));
     let read = as_committed(&repo.handle(), &here.0, &base, &tip).unwrap();
-    assert_eq!(read.header.status, Status::Approved);
-    assert_eq!(read.chains, there.0.chains);
-    assert_eq!(read.rounds, here.0.rounds, "its rounds are this clone's");
+    assert_eq!(read.data().status, Status::Approved);
+    assert_eq!(read.chains(), there.0.chains());
+    assert_eq!(
+        read.rounds(),
+        here.0.rounds(),
+        "its rounds are this clone's"
+    );
     // What the folder store answers, as any store is asked
     let dir = TestDir::new();
     let store = file_store(&dir.path().join(atm_common::TASK_DIR));
@@ -122,8 +122,8 @@ fn a_tip_without_comments_reads_none_and_one_without_a_readable_header_reads_not
     let base = commit(&mut repo, "base", &[("a.rs".into(), b"a\n".to_vec())]);
     let tip = commit(&mut repo, "tip", &files(&there, false));
     let read = as_committed(&repo.handle(), &here.0, &base, &tip).unwrap();
-    assert_eq!(read.header.status, Status::Approved);
-    assert_eq!(read.chains, Vec::new());
+    assert_eq!(read.data().status, Status::Approved);
+    assert_eq!(read.chains(), []);
     // A header file that isn't one, and one an older atm wrote (`atm db migrate` converts it first)
     let broken = commit(
         &mut repo,
@@ -131,7 +131,7 @@ fn a_tip_without_comments_reads_none_and_one_without_a_readable_header_reads_not
         &[(file(&here.0, REVIEW_FILE), b"not a review".to_vec())],
     );
     assert_eq!(as_committed(&repo.handle(), &here.0, &tip, &broken), None);
-    let older = review_md::write(&here.0.header, "").unwrap();
+    let older = review_md::write(&crate::wire::header(&here.0), "").unwrap();
     let older = commit(
         &mut repo,
         "older",

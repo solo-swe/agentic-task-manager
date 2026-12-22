@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use crate::code_review::{CommentState, ReviewData, ReviewModel};
-use crate::model::{Actor, ReviewHeader, Status};
+use crate::model::{Actor, Status};
 
 /// Why a review waits on someone, served as `"review"` or `"answered"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -19,7 +19,7 @@ pub enum WaitReason {
 /// A review that waits on someone, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WaitingReview {
-    pub header: ReviewHeader,
+    pub review: ReviewModel,
     pub reason: WaitReason,
 }
 
@@ -82,17 +82,14 @@ pub fn waiting_for(review: &ReviewModel, me: &Actor) -> Option<WaitReason> {
 /// Of `reviews`, those waiting on `me`, the longest waiting first: what [`crate::ReviewStore::waiting_on`] answers by
 /// default.
 #[must_use]
-pub fn waiting_on(reviews: &[ReviewModel], me: &Actor) -> Vec<WaitingReview> {
+pub fn waiting_on(reviews: Vec<ReviewModel>, me: &Actor) -> Vec<WaitingReview> {
     let mut waiting: Vec<WaitingReview> = reviews
-        .iter()
-        .filter_map(|r| {
-            waiting_for(r, me).map(|reason| WaitingReview {
-                header: crate::wire::header(r),
-                reason,
-            })
+        .into_iter()
+        .filter_map(|review| {
+            waiting_for(&review, me).map(|reason| WaitingReview { review, reason })
         })
         .collect();
-    waiting.sort_by_key(|w| w.header.updated);
+    waiting.sort_by_key(|w| w.review.data().updated);
     waiting
 }
 

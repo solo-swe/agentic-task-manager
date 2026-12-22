@@ -189,7 +189,7 @@ impl CodeIndexes {
     fn of(project: &Project, vcs: &dyn VersionControl) -> Result<Self> {
         let store = super::store(project)?;
         let served: Vec<Review> = store
-            .reviews()?
+            .list(&super::ReviewFilter::default())?
             .iter()
             .map(|review| super::served(project, review))
             .collect();

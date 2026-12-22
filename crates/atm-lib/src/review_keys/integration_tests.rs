@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use atm_review::code_review::ReviewModel;
 use atm_review::folder::FileStore;
 use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status};
 use serde_json::{Value, json};
@@ -55,17 +56,17 @@ fn opened(root: &Path) -> Project {
         .unwrap()
 }
 /// A review of files (no commit of its own) naming ATM-12
-fn review_of_files(store: &mut FileStore) -> ReviewHeader {
+fn review_of_files(store: &mut FileStore) -> ReviewModel {
     review(store, RoundKind::Files)
 }
 /// A review naming ATM-12, its first round `kind`
-fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
+fn review(store: &mut FileStore, kind: RoundKind) -> ReviewModel {
     try_review(store, kind).unwrap()
 }
 
-/// A review naming ATM-12, its first round `kind`, or why the store refused it
-fn try_review(store: &mut FileStore, kind: RoundKind) -> atm_common::Result<ReviewHeader> {
-    store.create_review(NewReview {
+/// A review naming ATM-12, its first round `kind`, as the store reads it back, or why the store refused it
+fn try_review(store: &mut FileStore, kind: RoundKind) -> atm_common::Result<ReviewModel> {
+    let created = store.create_review(NewReview {
         title: "Files".into(),
         summary: String::new(),
         tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
@@ -81,7 +82,8 @@ fn try_review(store: &mut FileStore, kind: RoundKind) -> atm_common::Result<Revi
             by: Actor::from("claude:a"),
             note: None,
         },
-    })
+    })?;
+    store.review(&created.reference)
 }
 
 /// A clash moved A off 12 (ATM-13 now, ATM-12 its alias); B holds 12. A review committed while A held 12 means A
@@ -104,9 +106,9 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     let never_committed = review_of_files(&mut store);
     let project = opened(root);
     // A key as a review names it: an old review's mark dropped as its file is read
-    let of = |header: &ReviewHeader, key: &str| {
+    let of = |review: &ReviewModel, key: &str| {
         let key = crate::reviews::task_handle(key).unwrap();
-        task_of(&project, Some(&store), header, &key).unwrap()
+        task_of(&project, Some(&store), review, &key).unwrap()
     };
     assert_eq!(of(&committed, "ATM-12"), A, "the task that held 12 then");
     assert_eq!(of(&committed, "atm-12"), A, "any case");
@@ -140,7 +142,7 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         .is_err()
     );
     assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+        store.list(&ReviewFilter::default()).unwrap().len(),
         2,
         "nothing rewritten"
     );
@@ -177,7 +179,7 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         );
     }
     assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+        store.list(&ReviewFilter::default()).unwrap().len(),
         0,
         "none kept"
     );
@@ -185,7 +187,7 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
     let sha = atm_db::git::Git::system()
         .ask(&["rev-parse", "HEAD"], root)
         .unwrap();
-    let header = review(
+    let by_sha = review(
         &mut store,
         RoundKind::Range {
             base: sha.trim().into(),
@@ -196,7 +198,7 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         task_of(
             &project,
             Some(&store),
-            &header,
+            &by_sha,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -217,7 +219,7 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
         .unwrap()
         .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
-    let header = review_of_files(&mut store);
+    let files = review_of_files(&mut store);
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "another task held 12"], root);
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
@@ -226,7 +228,7 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
         task_of(
             &project,
             Some(&store),
-            &header,
+            &files,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),

@@ -186,7 +186,7 @@ fn a_review_needs_its_reviewers_while_open_and_its_author_once_sent_back() {
 #[test]
 fn the_reviews_waiting_on_you_come_longest_waiting_first() {
     let ana = Actor::named("Ana");
-    assert_eq!(waiting_on(&[], &ana), Vec::new());
+    assert_eq!(waiting_on(Vec::new(), &ana), Vec::new());
     let updated = |mut d: ReviewData, time: &str, reference: &str, top: &str| {
         d.updated = at(time);
         let mut review = talked(d, top, &[]);
@@ -211,18 +211,18 @@ fn the_reviews_waiting_on_you_come_longest_waiting_first() {
         "CR-3",
         "claude:a",
     );
-    let expected = [
+    let expected = vec![
         WaitingReview {
-            header: crate::wire::header(&older),
+            review: older.clone(),
             reason: WaitReason::Answered,
         },
         WaitingReview {
-            header: crate::wire::header(&newer),
+            review: newer.clone(),
             reason: WaitReason::Review,
         },
     ];
-    assert_eq!(expected[0].header.reference.0, "CR-1");
-    assert_eq!(waiting_on(&[newer, not_yours, older], &ana), expected);
+    assert_eq!(expected[0].review.identity().reference.0, "CR-1");
+    assert_eq!(waiting_on(vec![newer, not_yours, older], &ana), expected);
 }
 
 #[test]

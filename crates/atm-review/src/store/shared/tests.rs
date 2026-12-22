@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
-use crate::store::{ChainRevision, NewReview, NewRound, ReviewStore, RoundRevision};
+use crate::store::{ChainRevision, NewReview, NewRound, ReviewFilter, ReviewStore, RoundRevision};
 use crate::store_contract as contract;
 use crate::test_support::served;
 
@@ -117,7 +117,7 @@ fn a_shared_store_whose_holder_panicked_is_still_the_store() {
     })
     .join();
     assert!(store.is_poisoned());
-    assert_eq!(store.reviews().unwrap(), Vec::new());
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap(), Vec::new());
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn every_review_whole_and_no_problems_by_default() {
     store
         .add_comment(&a.id, Anchor::default(), "Fine.", &Actor::from("Hakan"))
         .unwrap();
-    let all = store.reviews().unwrap();
+    let all = store.list(&ReviewFilter::default()).unwrap();
     let titles: Vec<&str> = all.iter().map(|r| r.data().title.as_str()).collect();
     assert_eq!(titles, ["B", "A"], "newest first, as listed");
     assert_eq!(all[1].chains().len(), 1, "whole: with its comments");
@@ -200,13 +200,11 @@ fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
     );
     assert_eq!(store.revision(), Revision::counted(2));
     // A store keeping every review in one place lists them on no branch, and knows no commit adding one
-    let listed = store
-        .listed(&crate::store::ReviewFilter::default())
-        .unwrap();
+    let listed = store.listed(&ReviewFilter::default()).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].branch, None);
-    assert_eq!(store.added_in(&header), None);
-    let review = served(&store, &header.reference).unwrap();
+    let review = store.review(&header.reference).unwrap();
+    assert_eq!(store.added_in(review.identity()), None);
     let commit = atm_common::ObjectId::parse(&"a1".repeat(20)).unwrap();
     let history = atm_vcs::fake::FakeRepository::default().handle();
     assert_eq!(

@@ -277,10 +277,10 @@ impl ReviewStatuses {
         use crate::reviews::ReviewStore as _;
         let store = project.review_store();
         let by_id = store
-            .list_reviews(&crate::reviews::ReviewFilter::default())
+            .list(&crate::reviews::ReviewFilter::default())
             .unwrap_or_default()
             .into_iter()
-            .map(|h| (h.id, h.status))
+            .map(|review| (review.identity().id.clone(), review.data().status))
             .collect();
         let unreadable = store
             .unreadable()

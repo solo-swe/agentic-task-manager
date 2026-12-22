@@ -8,7 +8,7 @@ use super::super::FileStore;
 use super::folders::new_review;
 use crate::model::ReviewRef;
 use crate::store::{ReviewFilter, ReviewStore};
-use crate::test_support::{file_store, served};
+use crate::test_support::{file_store, identity_of, served};
 use atm_common::test_dir::TestDir;
 
 fn store_in(dir: &TestDir) -> FileStore {
@@ -59,7 +59,12 @@ fn listed_of(store: &FileStore) -> Vec<(String, Option<String>)> {
         .listed(&ReviewFilter::default())
         .unwrap()
         .into_iter()
-        .map(|f| (f.header.title, f.branch.map(|b| b.as_str().to_string())))
+        .map(|f| {
+            (
+                f.review.data().title.as_str().to_owned(),
+                f.branch.map(|b| b.as_str().to_string()),
+            )
+        })
         .collect()
 }
 
@@ -79,7 +84,7 @@ fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_rea
         .join(&folder);
     std::fs::create_dir_all(&copied).unwrap();
     for file in ["review.md", "comments.md"] {
-        let from = mine.folder_of(&shared).join(file);
+        let from = mine.folder_of(&identity_of(&shared)).join(file);
         if from.exists() {
             std::fs::copy(from, copied.join(file)).unwrap();
         }
@@ -108,10 +113,7 @@ fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_rea
         ]
     );
     // Its own reviews alone are what it lists as its own
-    assert_eq!(
-        mine.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        1
-    );
+    assert_eq!(mine.list(&ReviewFilter::default()).unwrap().len(), 1);
 }
 
 #[test]
@@ -150,7 +152,7 @@ fn the_projects_own_reviews_that_cant_be_read_are_an_error() {
     std::fs::create_dir_all(dir.path().join(".agentic-task-manager")).unwrap();
     std::fs::write(dir.path().join(".agentic-task-manager/reviews"), "a file").unwrap();
     let store = store_in(&dir);
-    assert!(store.list_reviews(&ReviewFilter::default()).is_err());
+    assert!(store.list(&ReviewFilter::default()).is_err());
     assert!(store.listed(&ReviewFilter::default()).is_err());
 }
 
@@ -180,7 +182,7 @@ fn a_review_whose_rounds_folder_is_a_symlink_cant_be_read() {
     let dir = TestDir::new();
     let mut store = store_in(&dir);
     let header = store.create_review(new_review("Linked")).unwrap();
-    let rounds = store.folder_of(&header).join("rounds");
+    let rounds = store.folder_of(&identity_of(&header)).join("rounds");
     let elsewhere = dir.path().join("elsewhere");
     std::fs::rename(&rounds, &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &rounds).unwrap();

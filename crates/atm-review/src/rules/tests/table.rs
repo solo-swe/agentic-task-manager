@@ -166,10 +166,7 @@ fn only_draft_and_open_are_statuses_a_code_review_starts_in() {
         assert_eq!(created.is_ok(), starts, "{status:?}");
         if !starts {
             assert!(matches!(created, Err(Error::Invalid(_))), "{status:?}");
-            assert_eq!(
-                store.list_reviews(&ReviewFilter::default()).unwrap(),
-                Vec::<ReviewHeader>::new()
-            );
+            assert_eq!(store.list(&ReviewFilter::default()).unwrap(), []);
         }
     }
 }

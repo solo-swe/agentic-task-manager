@@ -466,18 +466,17 @@ pub fn set_tasks(
     let by = project.review_actor();
     let mut reviews = store(project)?;
     let before = reviews.review(reference)?;
-    let header = atm_review::wire::header(&before);
     let (added, removed) = (resolve(project, add)?, resolve(project, remove)?);
     // Checked whole first (ATM-712): the review's rules, then each added task as a new review checks its tasks
     // (ATM-631), so it is never named beside a task that can't follow it
     let taken_back = crate::lifecycle::check_set_tasks(project, &before, &added, &by)?;
     // A key stays unless the task the review meant by it is removed (ATM-630: an old key may mean the task that moved)
-    let mut tasks: Vec<TaskHandle> = header
-        .tasks
+    let mut tasks: Vec<TaskHandle> = before
+        .covers()
         .iter()
         .filter(|t| {
             !remove.contains(t)
-                && review_keys::task_of(project, Some(&*reviews), &header, t)
+                && review_keys::task_of(project, Some(&*reviews), &before, t)
                     .ok()
                     .is_none_or(|id| !removed.contains(&id))
         })
@@ -491,11 +490,12 @@ pub fn set_tasks(
     }
     Reviews::new(&mut reviews).set_tasks(reference, tasks, &by)?;
     // A review nobody's change yet becomes the agent's whose task it now names
-    if header.author.is_none()
+    let data = before.data();
+    if data.author.is_none()
         && let Some(agent) = agent_of_tasks(project, &added)
-        && !header.reviewers.contains(&agent)
+        && !data.reviewers.contains(&agent)
     {
-        reviews.set_author(&header.id, &agent)?;
+        reviews.set_author(&before.identity().id, &agent)?;
     }
     let header = atm_review::wire::header(&reviews.review(reference)?);
     for id in &taken_back {

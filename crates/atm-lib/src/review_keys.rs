@@ -8,12 +8,12 @@
 
 use atm_common::keys::{self, MatchKind};
 use atm_common::{Result, TASK_DIR, Task, TaskHandle, TaskId};
+use atm_review::ReviewStore;
 use atm_review::code_review::ReviewModel;
-use atm_review::{ReviewHeader, ReviewRef, ReviewStore};
 
 use crate::project::Project;
 
-/// The task (its ID) the review `header` means by `key`, read from `reviews` (the store of the working copy it was found
+/// The task (its ID) the review `review` means by `key`, found in `reviews` (the store of the working copy it was found
 /// in; none to resolve the key as every command does).
 ///
 /// # Errors
@@ -21,7 +21,7 @@ use crate::project::Project;
 pub fn task_of(
     project: &Project,
     reviews: Option<&dyn ReviewStore>,
-    header: &ReviewHeader,
+    review: &ReviewModel,
     key: &TaskHandle,
 ) -> Result<TaskId> {
     let key = &key.to_string();
@@ -48,7 +48,7 @@ pub fn task_of(
     if moved.is_empty() {
         return Ok(id);
     }
-    Ok(match holder_then(project, reviews, header, key) {
+    Ok(match holder_then(project, reviews, review, key) {
         Some(then) if then == id || moved.contains(&then) => then,
         _ => id,
     })
@@ -60,7 +60,7 @@ pub fn task_of(
 fn holder_then(
     project: &Project,
     reviews: &dyn ReviewStore,
-    header: &ReviewHeader,
+    review: &ReviewModel,
     key: &str,
 ) -> Option<TaskId> {
     let vcs = project.vcs()?;
@@ -68,16 +68,16 @@ fn holder_then(
     // A submodule's round is of the submodule's commits, which have no tasks.json of the project's. A round's commit
     // is what its file says, and anyone who can change the review wrote it: the store reads it as an object ID, never
     // text git could take for an option or a revision expression
-    if let Ok(ReviewModel::Code(review)) = reviews.review(&ReviewRef(header.id.0.clone()))
-        && review.submodule.is_none()
-        && let Some(point) = review
+    if let ReviewModel::Code(code) = review
+        && code.submodule.is_none()
+        && let Some(point) = code
             .rounds()
             .first()
             .and_then(|r| r.version.history_point())
     {
         commits.push(point.rev());
     }
-    if let Some(added) = reviews.added_in(header) {
+    if let Some(added) = reviews.added_in(review.identity()) {
         commits.push(atm_vcs::Rev::of(&added));
     }
     let tasks = format!("{TASK_DIR}/tasks.json");

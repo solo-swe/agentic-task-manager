@@ -113,8 +113,8 @@ pub fn glance(project: &Project) -> Result<Glance> {
     let vocab = store.vocabulary()?;
     let all = store.list_tasks()?;
     // The reviews read only when a task waits on one
-    let headers = if report.in_review.iter().any(|r| r.review.is_some()) {
-        crate::reviews::store(project)?.list_reviews(&crate::reviews::ReviewFilter::default())?
+    let listed = if report.in_review.iter().any(|r| r.review.is_some()) {
+        crate::reviews::store(project)?.list(&crate::reviews::ReviewFilter::default())?
     } else {
         Vec::new()
     };
@@ -122,16 +122,18 @@ pub fn glance(project: &Project) -> Result<Glance> {
         .in_review
         .into_iter()
         .map(|r| {
-            let header = r
-                .review
-                .as_ref()
-                .and_then(|reference| headers.iter().find(|h| h.reference == *reference));
+            let data = r.review.as_ref().and_then(|reference| {
+                listed
+                    .iter()
+                    .find(|l| l.identity().reference == *reference)
+                    .map(crate::reviews::ReviewModel::data)
+            });
             ReviewWait {
                 id: r.id,
                 name: r.name,
                 elsewhere: r.elsewhere,
-                reviewers: header.map(|h| h.reviewers.clone()).unwrap_or_default(),
-                author: header.and_then(|h| h.author.clone()),
+                reviewers: data.map(|d| d.reviewers.clone()).unwrap_or_default(),
+                author: data.and_then(|d| d.author.clone()),
                 review: r.review,
             }
         })

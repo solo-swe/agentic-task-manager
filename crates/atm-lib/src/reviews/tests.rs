@@ -119,7 +119,7 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
             .id,
         header.id
     );
-    assert_eq!(own.list_reviews(&ReviewFilter::default()).unwrap().len(), 1);
+    assert_eq!(own.list(&ReviewFilter::default()).unwrap().len(), 1);
 }
 
 /// ADR-018 §7: a commit round's files aren't kept. A review is served with them derived from its commit in the
@@ -183,7 +183,7 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
     assert_eq!(
         store(&atm.open("p2"))
             .unwrap()
-            .list_reviews(&ReviewFilter::default())
+            .list(&ReviewFilter::default())
             .unwrap()
             .len(),
         0

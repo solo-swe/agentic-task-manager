@@ -85,16 +85,16 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 .collect();
             let mut found = Vec::new();
             for f in reviews::list_naming(project, &filter)? {
+                let data = f.review.data();
                 if no_task
-                    || mine
-                        && f.header.author.as_ref() != Some(&me)
-                        && !f.header.reviewers.contains(&me)
+                    || mine && data.author.as_ref() != Some(&me) && !data.reviewers.contains(&me)
                 {
                     continue;
                 }
                 if !words.is_empty() {
                     // By its ID: another branch's review may have the number one of this branch's has
-                    let review = reviews::read(project, &ReviewRef(f.header.id.0.clone()))?;
+                    let id = &f.review.identity().id;
+                    let review = reviews::read(project, &ReviewRef(id.0.clone()))?;
                     let mut text = format!("{} {}", review.header.title, review.summary);
                     for comment in review.comments() {
                         text.push(' ');
@@ -105,7 +105,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                         continue;
                     }
                 }
-                found.push(f);
+                found.push((reviews::served_header(&f.review), f.branch));
             }
             // Whatever the filter (ATM-617): a review atm can't read is listed as such, never left out without a word.
             // With --json, on stderr: the list stays the array older readers expect
@@ -122,9 +122,9 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.json {
                 let listed: Vec<_> = found
                     .iter()
-                    .map(|f| ListedReview {
-                        review: &f.header,
-                        branch: &f.branch,
+                    .map(|(header, branch)| ListedReview {
+                        review: header,
+                        branch,
                     })
                     .collect();
                 print_json(&listed);
@@ -135,12 +135,11 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 if found.is_empty() {
                     say!(project, "No reviews.");
                 }
-                for f in &found {
-                    let branch = f
-                        .branch
+                for (header, branch) in &found {
+                    let branch = branch
                         .as_ref()
                         .map_or_else(String::new, |b| format!(" · {b}"));
-                    say!(project, "{}{branch}", summary_line(&f.header));
+                    say!(project, "{}{branch}", summary_line(header));
                 }
                 for line in &unreadable {
                     say!(project, "{line}");

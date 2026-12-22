@@ -170,6 +170,51 @@ pub(crate) fn model(project: &Project, reference: &str) -> atm_review::code_revi
         .unwrap()
 }
 
+/// The review `header` tells of, in the model, with no round or chain: what a mock store lists. A live one is the working
+/// copy against its baseline, any other a code review of the tasks it names, from the baseline it names.
+pub(crate) fn model_of(header: &super::ReviewHeader) -> atm_review::code_review::ReviewModel {
+    use atm_review::code_review::{
+        CodeReview, CommitId, LiveReview, Markdown, ReviewData, ReviewIdentity, ReviewModel,
+        ReviewTitle,
+    };
+    let identity = ReviewIdentity {
+        id: header.id.clone(),
+        number: header.number,
+        reference: header.reference.clone(),
+    };
+    let data = ReviewData {
+        title: ReviewTitle::new(header.title.clone()),
+        summary: Markdown::new(""),
+        status: header.status,
+        author: header.author.clone(),
+        worker: header.worker.clone(),
+        reviewers: header.reviewers.clone(),
+        created: header.created,
+        updated: header.updated,
+    };
+    let baseline = CommitId::new(
+        header
+            .baseline
+            .clone()
+            .unwrap_or_else(|| atm_common::ObjectId::parse(&"0".repeat(40)).unwrap()),
+    );
+    if header.status == Status::Live {
+        ReviewModel::Live(LiveReview {
+            identity,
+            data,
+            baseline,
+            chains: Vec::new(),
+        })
+    } else {
+        ReviewModel::Code(CodeReview::new(
+            identity,
+            data,
+            header.tasks.clone(),
+            baseline,
+        ))
+    }
+}
+
 /// Whether the project has review `reference`
 pub(crate) fn has_review(project: &Project, reference: &str) -> bool {
     store(project)

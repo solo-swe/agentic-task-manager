@@ -3,22 +3,22 @@
 //! dismisses an approval only on a new push. While it counts, the task is done from where it is.
 
 use super::{
-    Error, Kind, Project, Result, Review, ReviewFilter, ReviewHeader, RoundKind, Status,
+    Error, Kind, Project, Result, Review, ReviewFilter, ReviewRef, RoundKind, Status,
     change_task_status, key_of_id, kind_of, naming, rounds, store,
 };
 use atm_common::task::NoteText;
 use atm_common::{ReviewState, TaskId};
 use atm_vcs::{Rev, Vcs};
 
-/// The approval of a task's latest review (the newest review naming it), when that review is approved.
+/// The approval of a task's latest review (the newest review naming it), when that review is approved: by that review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskApproval {
     /// Nothing landed on the task since that the review didn't see: it counts.
-    Current(ReviewHeader),
+    Current(ReviewRef),
     /// The task moved on since: for rounds of commits, a commit recorded on the task (`atm vcs commit`) that none of
     /// its rounds holds; for rounds of the working copy or of files, those files no longer what was approved. It needs
     /// a new round.
-    Stale(ReviewHeader),
+    Stale(ReviewRef),
 }
 
 /// Task `id`'s approval: its latest review's, when that one is approved. None when it has no review, or its latest
@@ -32,15 +32,16 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     let latest = naming(
         project,
         &*reviews,
-        reviews.list_reviews(&ReviewFilter::default())?,
+        reviews.list(&ReviewFilter::default())?,
         Some(&key),
     )
     .into_iter()
     .next();
-    let Some(header) = latest.filter(|h| h.status == Status::Approved) else {
+    let Some(latest) = latest.filter(|r| r.data().status == Status::Approved) else {
         return Ok(None);
     };
-    let review = super::served(project, &reviews.review(&header.reference)?);
+    let reference = latest.identity().reference.clone();
+    let review = super::served(project, &latest);
     // A live review's approval (its last round the working copy's), from an atm before ATM-1123: it finishes no task
     if let Some(RoundKind::Working { .. }) = review.rounds.last().map(|last| &last.kind) {
         return Ok(None);
@@ -49,7 +50,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         review.rounds.last(),
         project.vcs().filter(|v| v.in_repository()),
     ) else {
-        return Ok(Some(TaskApproval::Current(header)));
+        return Ok(Some(TaskApproval::Current(reference)));
     };
     let repo = rounds::repository(&vcs, last)?;
     // Rounds of files: those files still what was approved; rounds of commits: no commit on the task they don't hold
@@ -60,7 +61,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
             .map(|f| atm_common::ProjectPath::parse(&f.path))
             .collect::<Result<Vec<_>>>()?;
         rounds::from_files(&repo, &paths, &project.review_actor())?.patch
-            == reviews.round_diff(&header.id, last.number)?
+            == reviews.round_diff(&latest.identity().id, last.number)?
     } else {
         let recorded = project
             .store()
@@ -69,9 +70,9 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         recorded.is_none_or(|sha| reviewed(&repo, &review, &sha))
     };
     Ok(Some(if current {
-        TaskApproval::Current(header)
+        TaskApproval::Current(reference)
     } else {
-        TaskApproval::Stale(header)
+        TaskApproval::Stale(reference)
     }))
 }
 
@@ -117,31 +118,31 @@ fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
 /// # Errors
 /// `Refused` for an agent's done on a stale approval; the reviews can't be read, git fails, or the task can't change
 /// status.
-pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
+pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<ReviewRef>> {
     let Some((kind, state)) = kind_of(project, id)? else {
         return Ok(None);
     };
     let by_person = !project.review_actor().is_agent();
     match approval_of(project, id)? {
-        Some(TaskApproval::Current(header))
+        Some(TaskApproval::Current(reference))
             if kind == Kind::Active || (kind == Kind::Todo && by_person) =>
         {
-            let note = NoteText::try_from(format!("approved in {}", header.reference))?;
+            let note = NoteText::try_from(format!("approved in {reference}"))?;
             let moves = crate::lifecycle::standing_approval(&note);
             // Both moves tried first (ATM-712): never in review without the approval
             crate::lifecycle::check_standing_approval(project, id, &moves)?;
             for change in &moves {
                 change_task_status(project, change, id, None)?;
             }
-            Ok(Some(header))
+            Ok(Some(reference))
         }
-        Some(TaskApproval::Stale(header))
+        Some(TaskApproval::Stale(reference))
             if kind == Kind::Review && state == Some(ReviewState::Approved) && !by_person =>
         {
             let key = key_of_id(project, id);
             Err(Error::Refused(format!(
-                "{key}'s approval in {} is stale: a commit landed on it since. Add a round (atm review round {} …)",
-                header.reference, header.reference
+                "{key}'s approval in {reference} is stale: a commit landed on it since. Add a round (atm review round \
+                 {reference} …)"
             )))
         }
         _ => Ok(None),

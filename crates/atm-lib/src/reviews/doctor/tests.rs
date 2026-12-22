@@ -7,7 +7,7 @@ use atm_review::MockReviewStore;
 use serde_json::{Value, json};
 
 use super::super::test_support::{
-    AGENT, HAKAN, in_progress, new_review, project, project_keeping, tasks, with_status,
+    AGENT, HAKAN, in_progress, model_of, new_review, project, project_keeping, tasks, with_status,
 };
 use super::check;
 use crate::project::Project;
@@ -42,13 +42,12 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
 fn with_mock(
     tasks_list: &Value,
     problems: atm_common::Result<Vec<String>>,
-    headers: Vec<ReviewHeader>,
+    headers: &[ReviewHeader],
 ) -> Project {
     let mut reviews = MockReviewStore::new();
     reviews.expect_problems().return_once(move || problems);
-    reviews
-        .expect_list_reviews()
-        .returning(move |_| Ok(headers.clone()));
+    let listed: Vec<_> = headers.iter().map(model_of).collect();
+    reviews.expect_list().returning(move |_| Ok(listed.clone()));
     project_keeping(tasks_list, HAKAN, Arc::new(Mutex::new(reviews)))
 }
 
@@ -69,7 +68,7 @@ fn what_a_store_cant_read_is_an_error_and_a_comment_line_it_doesnt_expect_a_warn
             "CR-1-ab: comments.md line 3: an indented line".into(),
             "CR-2-cd: has no review.md".into(),
         ]),
-        Vec::new(),
+        &[],
     );
     assert_eq!(
         check(&p, &document(&p)),
@@ -81,7 +80,7 @@ fn what_a_store_cant_read_is_an_error_and_a_comment_line_it_doesnt_expect_a_warn
     let unreadable = with_mock(
         &tasks(&[]),
         Err(atm_common::Error::failed("no folder")),
-        Vec::new(),
+        &[],
     );
     assert_eq!(
         check(&unreadable, &document(&unreadable)).0,
@@ -94,7 +93,7 @@ fn reviews_sharing_a_number_are_named_together() {
     let p = with_mock(
         &tasks(&[]),
         Ok(Vec::new()),
-        vec![
+        &[
             header("CR-8.2", 8, Status::Closed, &[]),
             header("CR-8.1", 8, Status::Closed, &[]),
             header("CR-7", 7, Status::Closed, &[]),
@@ -146,10 +145,8 @@ fn a_review_naming_a_task_the_project_doesnt_have_is_warned_about() {
     // A project with task keys: a key it doesn't have names no task (an ID without keys names itself)
     let mut reviews = MockReviewStore::new();
     reviews.expect_problems().return_once(|| Ok(Vec::new()));
-    let headers = vec![header("CR-1", 1, Status::Approved, &["ATM-9"])];
-    reviews
-        .expect_list_reviews()
-        .returning(move |_| Ok(headers.clone()));
+    let listed = vec![model_of(&header("CR-1", 1, Status::Approved, &["ATM-9"]))];
+    reviews.expect_list().returning(move |_| Ok(listed.clone()));
     let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
     let keyed =
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();
@@ -170,7 +167,7 @@ fn only_a_tasks_latest_review_counts() {
             json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review", "review_state": "approved"}),
         ]),
         Ok(Vec::new()),
-        vec![
+        &[
             header("CR-2", 2, Status::Approved, &["T-1"]),
             header("CR-1", 1, Status::ChangesRequested, &["T-1"]),
         ],
@@ -251,9 +248,9 @@ fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_
                 decided("T-1", "done", after, "approved"),
                 decided("T-2", "todo", after, "rejected"),
             ],
-            Status::Live,
+            Status::Waiting,
             Some(
-                "review CR-1: still live though T-1, T-2 were decided outside it (approved, rejected): \
+                "review CR-1: still waiting though T-1, T-2 were decided outside it (approved, rejected): \
                  `atm review close CR-1 --reason '…'` ends it",
             ),
         ),
@@ -287,10 +284,15 @@ fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_
         ),
         // Never decided (done without a review)
         (vec![with_status("T-1", "done")], Status::Waiting, None),
-        // A draft, or a review ended already, waits on no one
+        // A draft, or a review ended already, waits on no one; a live one covers no task
         (
             vec![decided("T-1", "done", after, "approved")],
             Status::Draft,
+            None,
+        ),
+        (
+            vec![decided("T-1", "done", after, "approved")],
+            Status::Live,
             None,
         ),
         (
@@ -303,7 +305,7 @@ fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_
         let p = with_mock(
             &tasks(&list),
             Ok(Vec::new()),
-            vec![header("CR-1", 1, status, &names)],
+            &[header("CR-1", 1, status, &names)],
         );
         let warnings = check(&p, &document(&p)).1;
         let left: Vec<&String> = warnings
@@ -323,7 +325,7 @@ fn a_review_of_no_task_or_of_a_task_the_project_doesnt_have_isnt_left_open() {
     let p = with_mock(
         &tasks(&[]),
         Ok(Vec::new()),
-        vec![
+        &[
             header("CR-1", 1, Status::Waiting, &[]),
             header("CR-2", 2, Status::Waiting, &["T-9"]),
         ],

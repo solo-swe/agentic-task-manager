@@ -25,9 +25,11 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
         created: atm_common::Instant::EPOCH,
         updated: atm_common::Instant::EPOCH,
     };
-    let listed = vec![header("r1", "CR-1")];
+    let listed = vec![crate::reviews::test_support::model_of(&header(
+        "r1", "CR-1",
+    ))];
     reviews
-        .expect_list_reviews()
+        .expect_list()
         .returning(move |_: &ReviewFilter| Ok(listed.clone()));
     reviews.expect_unreadable().returning(|| {
         Ok(vec![atm_review::store::UnreadableReview {

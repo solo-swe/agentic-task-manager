@@ -1,8 +1,7 @@
 use super::{Reviews, Verdict, decides, is_author};
 use crate::memory::MemoryStore;
 use crate::model::{
-    Actor, Anchor, Chain, CommentId, FileChange, FileStatus, Patch, ReviewHeader, ReviewRef,
-    RoundKind, Status,
+    Actor, Anchor, Chain, CommentId, FileChange, FileStatus, Patch, ReviewRef, RoundKind, Status,
 };
 use crate::rules;
 use crate::store::{NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore};

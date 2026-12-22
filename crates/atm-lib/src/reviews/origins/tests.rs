@@ -436,7 +436,7 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     assert_eq!(reanchor_live(&mut store, &id("c1"), &*vcs).unwrap(), 1);
     let origins = |id: &ReviewId| -> Vec<String> {
         let found = store
-            .reviews()
+            .list(&crate::reviews::ReviewFilter::default())
             .unwrap()
             .iter()
             .map(atm_review::wire::review)
@@ -530,11 +530,15 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
         }
     );
     let origins = || -> Vec<String> {
-        atm_review::wire::review(&store.reviews().unwrap()[0])
-            .chains
-            .iter()
-            .map(|c| row(c.anchor.origin.clone()))
-            .collect()
+        atm_review::wire::review(
+            &store
+                .list(&crate::reviews::ReviewFilter::default())
+                .unwrap()[0],
+        )
+        .chains
+        .iter()
+        .map(|c| row(c.anchor.origin.clone()))
+        .collect()
     };
     assert_eq!(origins(), ["c2:a.md:2", "base:a.md:1", "-"]);
     assert_eq!(store.rewrites().unwrap(), std::slice::from_ref(&rewrite));

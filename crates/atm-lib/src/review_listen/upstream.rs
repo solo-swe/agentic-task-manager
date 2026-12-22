@@ -8,9 +8,10 @@ use std::sync::mpsc::Sender;
 
 use atm_common::{BranchName, Instant, ObjectId};
 use atm_review::ReviewStore;
+use atm_review::code_review::ReviewModel;
 use atm_vcs::{Rev, Vcs};
 
-use super::{Arc, Duration, HashSet, Project, Review, ReviewEvent};
+use super::{Arc, Duration, HashSet, Project, ReviewEvent};
 
 /// How often a watch fetches the shared branch.
 pub(super) const FETCH_EVERY: Duration = Duration::from_secs(300);
@@ -88,7 +89,11 @@ impl SharedBranch {
     /// The reviews of `open` (this clone's, not ended, kept by `store`) that the fetched branch changed since this clone
     /// last merged it, each as the branch has it (the store's `as_committed`: its rounds this clone's): none when the
     /// fetched tip is the one read last, when there is none, or when this clone has it all.
-    pub(super) fn changed(&mut self, store: &dyn ReviewStore, open: &[Review]) -> Vec<Review> {
+    pub(super) fn changed(
+        &mut self,
+        store: &dyn ReviewStore,
+        open: &[ReviewModel],
+    ) -> Vec<ReviewModel> {
         let Some(tip) = self.vcs.resolve(&Rev::remote_branch(&self.branch)) else {
             return Vec::new();
         };
@@ -103,7 +108,7 @@ impl SharedBranch {
             return Vec::new();
         }
         open.iter()
-            .filter(|r| !r.header.status.ended())
+            .filter(|r| !r.data().status.ended())
             .filter_map(|r| store.as_committed(&self.vcs, r, &base, &tip))
             .collect()
     }

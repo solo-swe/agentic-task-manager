@@ -471,14 +471,17 @@ pub fn review_page(
     let branching = atm_common::timings::phase("review page: its branch");
     let branch = reviews::list_naming(project, &ReviewFilter::default())
         .ok()
-        .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
+        .and_then(|all| {
+            all.into_iter()
+                .find(|f| f.review.identity().id == model.identity().id)
+        })
         .and_then(|f| f.branch);
     drop(branching);
     let _permitting = atm_common::timings::phase("review page: what the reader may do");
     let can = permissions(project, &review.header.reference, &me, &drafts)?;
     Ok(ReviewPage {
         needs_you: needs(model.data(), &me),
-        listener: crate::review_listen::open_listener(project, &review.header),
+        listener: crate::review_listen::open_listener(project, model.data()),
         delivery: DecisionDelivery::of(project),
         review: review.header,
         summary: review.summary,

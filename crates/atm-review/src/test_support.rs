@@ -7,8 +7,9 @@ use std::sync::Arc;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_fs::git::{Git, GitCommands};
 
+use crate::code_review::ReviewIdentity;
 use crate::folder::FileStore;
-use crate::model::{Review, ReviewRef};
+use crate::model::{Review, ReviewHeader, ReviewRef};
 use crate::store::ReviewStore;
 
 /// A git that answers nothing: every folder outside a repository.
@@ -28,6 +29,16 @@ pub(crate) fn served(
     reference: &ReviewRef,
 ) -> atm_common::Result<Review> {
     Ok(crate::wire::review(&store.review(reference)?))
+}
+
+/// Who the review a store answered a write with is: its ID, number and reference (the writes answer in atm's shapes
+/// until they take the model's).
+pub(crate) fn identity_of(header: &ReviewHeader) -> ReviewIdentity {
+    ReviewIdentity {
+        id: header.id.clone(),
+        number: header.number,
+        reference: header.reference.clone(),
+    }
 }
 
 /// The review folder store of the task folder `task_dir`, on the unit tests' clock, outside git: it counts in its own

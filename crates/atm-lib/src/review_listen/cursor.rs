@@ -6,8 +6,8 @@ use atm_common::review_watch::{WatchCursor, WatchReader};
 use atm_db::{WatchKey, WatchStore};
 
 use super::{
-    Actor, Comment, HashMap, HashSet, Path, Project, Result, Review, ReviewHeader, ReviewStore,
-    Status, Takeover, sha256_hex,
+    Actor, Comment, HashMap, HashSet, Path, Project, Result, ReviewHeader, ReviewStore, Status,
+    Takeover, sha256_hex,
 };
 
 /// Whose watch: `me`'s, on `project`.
@@ -36,16 +36,16 @@ pub(super) fn take_key(review: &ReviewHeader, take: &Takeover) -> String {
     format!("{}/taken/{}/{}", review.id.0, take.by, take.at)
 }
 
-/// Carry `from`'s read position on `header`'s review over to `to` (ATM-1156: `to` takes the review over): `to`'s
-/// watch and inbox start that review where `from`'s were, so their next look tells what came since `from` last read
-/// it. `to`'s other reviews stay where they were; a cursor it had none of starts from now first, as a first watch
-/// does. Nothing to carry when `from` never watched.
+/// Carry `from`'s read position on review `review` over to `to` (ATM-1156: `to` takes the review over): `to`'s watch
+/// and inbox start that review where `from`'s were, so their next look tells what came since `from` last read it.
+/// `to`'s other reviews stay where they were; a cursor it had none of starts from now first, as a first watch does.
+/// Nothing to carry when `from` never watched.
 ///
 /// # Errors
 /// The reviews can't be read.
 pub(crate) fn carry_cursor(
     project: &Project,
-    header: &ReviewHeader,
+    review: &atm_common::review::ReviewId,
     from: &Actor,
     to: &Actor,
 ) -> Result<()> {
@@ -53,7 +53,7 @@ pub(crate) fn carry_cursor(
     let watches = watches(project);
     let (theirs_key, mine_key) = (watch_key(project, from), watch_key(project, to));
     let now = project.now();
-    let prefix = format!("{}/", header.id.0);
+    let prefix = format!("{}/", review.0);
     for reader in [WatchReader::Watch, WatchReader::Inbox] {
         let Some(theirs) = watches.cursor(&theirs_key, reader) else {
             continue;
@@ -73,9 +73,9 @@ pub(crate) fn carry_cursor(
             );
             mine.seen.sort();
             mine.seen.dedup();
-            match theirs.statuses.get(&header.id.0) {
-                Some(status) => mine.statuses.insert(header.id.0.clone(), *status),
-                None => mine.statuses.remove(&header.id.0),
+            match theirs.statuses.get(&review.0) {
+                Some(status) => mine.statuses.insert(review.0.clone(), *status),
+                None => mine.statuses.remove(&review.0),
             };
             mine
         });
@@ -116,16 +116,6 @@ pub(super) fn save_cursor(
     });
 }
 
-/// Every review the store holds, whole, in one read (ATM-708: a read per review read them all each time, a hundred
-/// reviews ten thousand times a look), as served: a watch tells comments and statuses, never a round's files.
-pub(super) fn all_reviews(store: &dyn ReviewStore) -> Result<Vec<Review>> {
-    Ok(store
-        .reviews()?
-        .iter()
-        .map(atm_review::wire::review)
-        .collect())
-}
-
 /// Where `reader` starts: the comments to pass over, and each review's status as last seen (a decision is a change to
 /// a decided one, ATM-600). From its last cursor (ATM-624); from `since`, what came after it is left to tell; else
 /// from `now`, the cursor kept so the next watch starts here.
@@ -144,7 +134,10 @@ pub(super) fn starting_point(
     }
     let mut seen = HashSet::new();
     let mut statuses = HashMap::new();
-    for review in all_reviews(store)? {
+    // Every review in one read (ATM-708: a read per review read them all each time, a hundred reviews ten thousand
+    // times a look), as a watch tells them: comments and statuses, never a round's files
+    let listed = store.list(&atm_review::ReviewFilter::default())?;
+    for review in listed.iter().map(atm_review::wire::review) {
         seen.extend(
             review
                 .comments()

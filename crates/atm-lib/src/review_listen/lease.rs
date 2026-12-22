@@ -110,7 +110,7 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let key = watch_key(project, me);
     let orphaned = crate::reviews::orphaned(project, me)?
         .into_iter()
-        .map(|h| h.reference)
+        .map(|review| review.identity().reference.clone())
         .collect();
     if watches(project).any_lease_holds(&key, Instant::real_now()) {
         return Ok(WatchState {
@@ -120,10 +120,12 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         });
     }
     let store = reviews::store(project)?;
-    let mut headers = store.list_reviews(&ReviewFilter::default())?;
-    for header in &mut headers {
-        keyed_now(project, &store, header);
-    }
+    // As a watch tells them (ATM-642)
+    let headers: Vec<ReviewHeader> = store
+        .list(&ReviewFilter::default())?
+        .iter()
+        .map(|review| keyed_now(project, &*store, review))
+        .collect();
     let mine: HashSet<TaskHandle> = project
         .store()
         .list_tasks()?

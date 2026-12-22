@@ -207,7 +207,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     // done itself
     if command == Command::Done {
         let said = match atm_lib::reviews::apply_approval(project, task_id) {
-            Ok(moved) => moved.map(|header| format!("approved in {}", header.reference)),
+            Ok(moved) => moved.map(|review| format!("approved in {review}")),
             // A stale approval is the one refusal it makes; anything else is never in done's way
             Err(refused @ Error::Refused(_)) => return Err(refused),
             Err(_) => None,

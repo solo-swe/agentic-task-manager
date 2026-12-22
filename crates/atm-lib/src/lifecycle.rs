@@ -202,8 +202,7 @@ pub fn check_set_tasks(
 ) -> Result<Vec<TaskId>> {
     review_next(review, &ReviewEvent::SetTasks, by)?;
     let store = reviews::store(project)?;
-    let named =
-        reviews::named(project, &*store, &atm_review::wire::header(review)).unwrap_or_default();
+    let named = reviews::named(project, &*store, review).unwrap_or_default();
     let fresh: Vec<TaskId> = added
         .iter()
         .filter(|id| !named.contains(id))
@@ -365,7 +364,7 @@ pub fn check(
             Event::Skip => ("skip", "recorded"),
         };
         let store = reviews::store(project)?;
-        reviews::named(project, &*store, &atm_review::wire::header(review)).map_err(|e| {
+        reviews::named(project, &*store, review).map_err(|e| {
             Error::failed(format!(
                 "{reference}'s {what} can't reach its tasks, so it isn't {kept}: {e}"
             ))

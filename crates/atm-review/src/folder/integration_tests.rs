@@ -78,7 +78,7 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
         .iter()
         .map(|f| {
             (
-                f.header.number,
+                f.review.identity().number,
                 f.branch.as_ref().map(atm_common::BranchName::as_str),
             )
         })
@@ -130,16 +130,17 @@ fn the_commit_adding_a_review_is_found_in_the_worktree_holding_it() {
     let wt = dir.path().join("wt");
     let store = on_system_git(&main.join(".agentic-task-manager"));
     let mut there = on_system_git(&wt.join(".agentic-task-manager"));
-    let header = there.create_review(new_review("there")).unwrap();
+    let review =
+        crate::test_support::identity_of(&there.create_review(new_review("there")).unwrap());
     // Not committed yet: none
-    assert_eq!(store.added_in(&header), None);
+    assert_eq!(store.added_in(&review), None);
     git(&["add", "-A"], &wt);
     git(&["commit", "-q", "-m", "review"], &wt);
     let head = atm_fs::git::Git::system()
         .ask(&["rev-parse", "HEAD"], &wt)
         .unwrap();
     assert_eq!(
-        store.added_in(&header).map(|c| c.to_string()),
+        store.added_in(&review).map(|c| c.to_string()),
         Some(head.trim().to_string())
     );
 }

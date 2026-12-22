@@ -39,9 +39,7 @@ mod watch;
 mod work;
 
 pub(crate) use cursor::carry_cursor;
-use cursor::{
-    all_reviews, old_seen_key, save_cursor, seen_key, starting_point, take_key, watch_key, watches,
-};
+use cursor::{old_seen_key, save_cursor, seen_key, starting_point, take_key, watch_key, watches};
 pub use event::*;
 pub use inbox::*;
 pub use lease::*;

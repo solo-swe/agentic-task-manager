@@ -15,19 +15,24 @@ use atm_vcs::fake::FakeRepository;
 use atm_vcs::{Rev, Vcs};
 use serde_json::json;
 
+use atm_review::code_review::{
+    Anchor, Chain, Comment, CommentKind, CommentState, Markdown, ReviewModel, RoundNumber,
+};
+use atm_review::model::{ChainId, CommentId};
+
 use super::super::upstream::{FETCH_EVERY, SharedBranch, fetch_due};
 use super::super::watch::upstream_look;
 use super::super::{Arrival, ReviewEvent};
-use super::{at, by_hakan, review};
+use super::{at, review};
 use crate::reviews::test_support::{
-    AGENT, in_progress, new_review, project_keeping, project_on_keeping, tasks,
+    AGENT, in_progress, model_of, new_review, project_keeping, project_on_keeping, tasks,
 };
-use crate::reviews::{Actor, Review, ReviewStore, Status, create};
+use crate::reviews::{Actor, ReviewStore, Status, create};
 
 const BRANCH: &str = "team/s1";
 
 /// No review read from the shared branch
-const NONE: [Review; 0] = [];
+const NONE: [ReviewModel; 0] = [];
 
 fn branch() -> BranchName {
     BranchName::parse(BRANCH).unwrap()
@@ -47,41 +52,58 @@ fn clone_behind() -> (FakeRepository, ObjectId, ObjectId) {
 /// A review store whose reviews are `held`, and that has `committed` as the commit `theirs` holds it, compared with
 /// the merge base `ours`: each review it is asked of that `committed` is of; the rest are the same there
 fn store_reading(
-    held: Vec<atm_review::code_review::ReviewModel>,
-    committed: Review,
+    held: Vec<ReviewModel>,
+    committed: ReviewModel,
     (ours, theirs): (ObjectId, ObjectId),
 ) -> MockReviewStore {
     let mut store = MockReviewStore::new();
-    store.expect_reviews().returning(move || Ok(held.clone()));
+    store.expect_list().returning(move |_| Ok(held.clone()));
     store.expect_as_committed().returning(
-        move |_, review: &Review, base: &ObjectId, tip: &ObjectId| {
+        move |_, review: &ReviewModel, base: &ObjectId, tip: &ObjectId| {
             assert_eq!((base, tip), (&ours, &theirs), "read at the fetched tip");
-            (review.header.id == committed.header.id).then(|| committed.clone())
+            (review.identity().id == committed.identity().id).then(|| committed.clone())
         },
     );
     store
 }
 
-/// Hakan's words on the whole review, open, as `comments.md` keeps a chain's first comment
-fn hakan_says(body: &str) -> Vec<crate::reviews::Chain> {
-    let mut words = by_hakan(None, body);
-    words.comments[0].resolved = Some(false);
-    vec![words]
+/// `review` with Hakan's words on the whole of it, open, in its first round
+fn hakan_says(review: &mut ReviewModel, body: &str) {
+    let ReviewModel::Code(code) = review else {
+        panic!("a code review")
+    };
+    code.add_chain(Chain {
+        id: ChainId("t1".into()),
+        anchor: Anchor::Review,
+        made_in: RoundNumber::FIRST,
+        snippet: None,
+        first: Comment {
+            id: CommentId("c1".into()),
+            kind: CommentKind::Remark,
+            author: Actor::from("Hakan"),
+            at: at("2026-11-17T10:00:00Z"),
+            body: Markdown::new(body),
+            state: CommentState::Published,
+        },
+        replies: Vec::new(),
+        resolution: None,
+    })
+    .unwrap();
 }
 
-/// CR-1 as this clone has it, waiting; as the shared branch has it, approved with Hakan's words; CR-2 the same on both
-fn reviews_both_ways() -> (Review, Review, Review) {
-    let mut waiting = review(Status::Waiting, &["T-1"]);
-    waiting.header.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0001".into());
+/// CR-1 as this clone has it, waiting; as the shared branch has it, approved; CR-2 the same on both
+fn reviews_both_ways() -> (ReviewModel, ReviewModel, ReviewModel) {
+    let mut waiting = review(Status::Waiting, &["T-1"]).header;
+    waiting.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0001".into());
+    let waiting = model_of(&waiting);
     let mut approved = waiting.clone();
-    approved.header.status = Status::Approved;
-    approved.header.updated = at("2026-05-01T09:00:00Z");
-    approved.chains = hakan_says("Good.");
-    let mut other = review(Status::Waiting, &["T-2"]);
-    other.header.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0002".into());
-    other.header.number = 2;
-    other.header.reference = atm_review::model::ReviewRef("CR-2".into());
-    (waiting, approved, other)
+    approved.data_mut().status = Status::Approved;
+    approved.data_mut().updated = at("2026-05-01T09:00:00Z");
+    let mut other = review(Status::Waiting, &["T-2"]).header;
+    other.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0002".into());
+    other.number = 2;
+    other.reference = atm_review::model::ReviewRef("CR-2".into());
+    (waiting, approved, model_of(&other))
 }
 
 #[test]
@@ -111,7 +133,7 @@ fn the_reviews_the_fetched_branch_changed_are_read_as_it_has_them_once_per_tip()
     assert_eq!(shared.changed(&store, &open), NONE, "read once per tip");
     // An ended review isn't read: nothing a watch tells comes of it
     let mut closed = waiting.clone();
-    closed.header.status = Status::Closed;
+    closed.data_mut().status = Status::Closed;
     let mut again = SharedBranch::on(vcs, branch());
     assert_eq!(again.changed(&store, &[closed]), NONE);
 }
@@ -181,10 +203,10 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
         .review(&atm_review::model::ReviewRef("CR-1".into()))
         .unwrap();
     // Sent back on the shared branch, with Hakan's words (an approval's words are passed over, here as upstream)
-    let mut there = atm_review::wire::review(&local);
-    there.header.status = Status::ChangesRequested;
-    there.header.updated = at("2026-05-01T09:00:00Z");
-    there.chains = hakan_says("Not yet.");
+    let mut there = local.clone();
+    there.data_mut().status = Status::ChangesRequested;
+    there.data_mut().updated = at("2026-05-01T09:00:00Z");
+    hakan_says(&mut there, "Not yet.");
     let (repo, ours, theirs) = clone_behind();
     let vcs = repo.handle();
     vcs.fetch_branch(&branch()).unwrap();
@@ -247,7 +269,7 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
     assert!(shared.tells(&heard[0]), "anything else as heard");
     // Told here, a decision isn't marked
     let here = serde_json::to_value(ReviewEvent::Decision(super::super::HeardDecision::of(
-        &there.header,
+        &atm_review::wire::header(&there),
         None,
     )))
     .unwrap();

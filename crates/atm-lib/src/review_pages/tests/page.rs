@@ -600,7 +600,7 @@ fn an_unsaved_live_view_is_the_working_copy_against_its_base_with_nothing_stored
     assert!(
         crate::reviews::store(&p)
             .unwrap()
-            .list_reviews(&crate::reviews::ReviewFilter::default())
+            .list(&crate::reviews::ReviewFilter::default())
             .unwrap()
             .is_empty(),
         "nothing stored"

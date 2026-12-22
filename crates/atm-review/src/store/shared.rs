@@ -10,8 +10,9 @@ use super::{
     ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore,
     RoundRevision, UnreadableReview,
 };
+use crate::code_review::{ReviewIdentity, ReviewModel};
 use crate::model::{
-    Actor, Anchor, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
+    Actor, Anchor, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
 };
 
 /// The shared store, locked for one call; a lock a panic left behind is still the store's.
@@ -26,15 +27,15 @@ fn locked<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
 macro_rules! held_store {
     ($holder:ty, $this:ident => $get:expr, $get_mut:expr) => {
         impl<S: ReviewStore + ?Sized> ReviewStore for $holder {
-            fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
+            fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
                 let $this = self;
-                $get.list_reviews(filter)
+                $get.list(filter)
             }
             fn listed(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewEntry>> {
                 let $this = self;
                 $get.listed(filter)
             }
-            fn review(&self, reference: &ReviewRef) -> Result<crate::code_review::ReviewModel> {
+            fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
                 let $this = self;
                 $get.review(reference)
             }
@@ -169,9 +170,9 @@ macro_rules! held_store {
                 let $this = self;
                 $get.subscribe(on_change)
             }
-            fn reviews(&self) -> Result<Vec<crate::code_review::ReviewModel>> {
+            fn waiting_on(&self, me: &Actor) -> Result<Vec<crate::waiting::WaitingReview>> {
                 let $this = self;
-                $get.reviews()
+                $get.waiting_on(me)
             }
             fn problems(&self) -> Result<Vec<String>> {
                 let $this = self;
@@ -185,17 +186,17 @@ macro_rules! held_store {
                 let $this = self;
                 $get.revision()
             }
-            fn added_in(&self, header: &ReviewHeader) -> Option<atm_common::ObjectId> {
+            fn added_in(&self, review: &ReviewIdentity) -> Option<atm_common::ObjectId> {
                 let $this = self;
-                $get.added_in(header)
+                $get.added_in(review)
             }
             fn as_committed(
                 &self,
                 vcs: &atm_vcs::Vcs,
-                review: &Review,
+                review: &ReviewModel,
                 base: &atm_common::ObjectId,
                 tip: &atm_common::ObjectId,
-            ) -> Option<Review> {
+            ) -> Option<ReviewModel> {
                 let $this = self;
                 $get.as_committed(vcs, review, base, tip)
             }

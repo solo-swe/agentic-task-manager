@@ -116,8 +116,8 @@ fn range() -> RoundKind {
 
 fn reference(approval: Option<TaskApproval>) -> Option<(bool, String)> {
     approval.map(|a| match a {
-        TaskApproval::Current(h) => (true, h.reference.0),
-        TaskApproval::Stale(h) => (false, h.reference.0),
+        TaskApproval::Current(review) => (true, review.0),
+        TaskApproval::Stale(review) => (false, review.0),
     })
 }
 
@@ -302,7 +302,7 @@ fn a_current_approval_moves_a_task_in_progress_or_a_persons_in_to_do_to_approved
     change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
     assert_eq!(task(&p, "T-1")["status"], "in_progress");
     let moved = apply_approval(&mut p, &tid("T-1")).unwrap().unwrap();
-    assert_eq!(moved.reference.0, "CR-1");
+    assert_eq!(moved.0, "CR-1");
     assert_eq!(
         (
             task(&p, "T-1")["status"].clone(),

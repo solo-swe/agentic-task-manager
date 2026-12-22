@@ -1,7 +1,7 @@
 //! The reviews list: which reviews a page's query keeps, the latest activity first (ATM-574).
 
 use atm_common::BranchName;
-use atm_review::ReviewRef;
+use atm_review::code_review::ReviewData;
 use atm_review::store::UnreadableReview;
 use serde::Serialize;
 
@@ -44,24 +44,20 @@ pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
     })
 }
 
-/// Whether a review found on `branch` fits the query's author, reviewer and branch (the store has done its statuses
-/// and task).
-pub(super) fn fits(
-    header: &ReviewHeader,
-    branch: Option<&BranchName>,
-    query: &ReviewQuery,
-) -> bool {
+/// Whether the review `data` is of, found on `branch`, fits the query's author, reviewer and branch (the store has
+/// done its statuses and task).
+pub(super) fn fits(data: &ReviewData, branch: Option<&BranchName>, query: &ReviewQuery) -> bool {
     let named = |wanted: &Option<String>, actual: Option<&str>| {
         wanted
             .as_deref()
             .is_none_or(|w| w.is_empty() || actual == Some(w))
     };
-    let author = header.author.as_ref().map(ToString::to_string);
+    let author = data.author.as_ref().map(ToString::to_string);
     named(&query.author, author.as_deref())
         && query
             .reviewer
             .as_deref()
-            .is_none_or(|r| r.is_empty() || header.reviewers.iter().any(|x| *x == *r))
+            .is_none_or(|r| r.is_empty() || data.reviewers.iter().any(|x| *x == *r))
         && named(&query.branch, branch.map(BranchName::as_str))
 }
 
@@ -139,13 +135,12 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
     for found in found {
-        if no_task || !fits(&found.header, found.branch.as_ref(), query) {
+        let model = &found.review;
+        if no_task || !fits(model.data(), found.branch.as_ref(), query) {
             continue;
         }
-        // By its ID: another branch's review may have the number one of this branch's has
-        let model = store.review(&ReviewRef(found.header.id.0.clone()))?;
         // As served, with no round's files: the list shows none
-        let review = atm_review::wire::review(&model);
+        let review = atm_review::wire::review(model);
         if !mentions(&review, &words) {
             continue;
         }
@@ -154,10 +149,10 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
             chains: review.chains.len(),
             open: model.open_comments().count(),
             needs_you: needs(model.data(), &me),
-            waiting: waiting_for(&model, &me),
+            waiting: waiting_for(model, &me),
             waiting_since: review.rounds.last().map(|r| r.at),
-            ended: review.header.status.ended(),
-            listener: crate::review_listen::open_listener(project, &review.header),
+            ended: model.data().status.ended(),
+            listener: crate::review_listen::open_listener(project, model.data()),
             review: review.header,
         });
     }

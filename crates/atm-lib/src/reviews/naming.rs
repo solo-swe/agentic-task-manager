@@ -2,19 +2,33 @@
 
 use atm_common::{TaskHandle, TaskId};
 
-use super::{Project, Result, ReviewEntry, ReviewFilter, ReviewHeader, ReviewStore, review_keys};
+use super::{Project, Result, ReviewEntry, ReviewFilter, ReviewModel, ReviewStore, review_keys};
 
-/// How the review `header` (in `reviews`, when known) names the task it means by `key`, by its key now
+/// How the review `review` (in `reviews`, when known) names the task it means by `key`, by its key now
 /// ([`review_keys::task_of`]); a key the project doesn't have is kept.
 #[must_use]
 pub fn key_now(
     project: &Project,
     reviews: Option<&dyn ReviewStore>,
-    header: &ReviewHeader,
+    review: &ReviewModel,
     key: &TaskHandle,
 ) -> TaskHandle {
-    review_keys::task_of(project, reviews, header, key)
+    review_keys::task_of(project, reviews, review, key)
         .map_or_else(|_| key.clone(), |id| key_of_id(project, &id))
+}
+
+/// The tasks the review `review` (in `reviews`) covers, each by its key now ([`key_now`]).
+#[must_use]
+pub fn covers_now(
+    project: &Project,
+    reviews: &dyn ReviewStore,
+    review: &ReviewModel,
+) -> Vec<TaskHandle> {
+    review
+        .covers()
+        .iter()
+        .map(|key| key_now(project, Some(reviews), review, key))
+        .collect()
 }
 
 /// The task a filter names (`--task`, `?task=`: a key with or without its `~`, an older ID, the UUID), as reviews name
@@ -36,26 +50,26 @@ pub fn task_reference(project: &Project, reference: &str) -> Option<TaskHandle> 
 pub fn names_task(
     project: &Project,
     reviews: Option<&dyn ReviewStore>,
-    header: &ReviewHeader,
+    review: &ReviewModel,
     wanted: &TaskHandle,
 ) -> bool {
-    header
-        .tasks
+    review
+        .covers()
         .iter()
-        .any(|key| key_now(project, reviews, header, key) == *wanted)
+        .any(|key| key_now(project, reviews, review, key) == *wanted)
 }
 
-/// The reviews among `headers` (in `reviews`) that name the task `wanted` (a key now), whatever key they were written
+/// The reviews among `listed` (in `reviews`) that name the task `wanted` (a key now), whatever key they were written
 /// with
 pub(super) fn naming(
     project: &Project,
     reviews: &dyn ReviewStore,
-    headers: Vec<ReviewHeader>,
+    listed: Vec<ReviewModel>,
     wanted: Option<&TaskHandle>,
-) -> Vec<ReviewHeader> {
-    headers
+) -> Vec<ReviewModel> {
+    listed
         .into_iter()
-        .filter(|h| wanted.is_none_or(|key| names_task(project, Some(reviews), h, key)))
+        .filter(|r| wanted.is_none_or(|key| names_task(project, Some(reviews), r, key)))
         .collect()
 }
 
@@ -77,7 +91,7 @@ pub fn list_naming(project: &Project, filter: &ReviewFilter) -> Result<Vec<Revie
         .filter(|f| {
             wanted
                 .as_ref()
-                .is_none_or(|key| names_task(project, Some(&*own), &f.header, key))
+                .is_none_or(|key| names_task(project, Some(&*own), &f.review, key))
         })
         .collect())
 }

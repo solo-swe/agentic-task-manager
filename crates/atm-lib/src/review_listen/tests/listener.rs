@@ -14,7 +14,7 @@ use super::super::{
 };
 use crate::project::Project;
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, claim, in_progress, new_live, new_review, project_at, review, tasks,
+    AGENT, HAKAN, as_actor, claim, in_progress, model, new_live, new_review, project_at, tasks,
 };
 use crate::reviews::{Actor, ReviewRef, ReviewStore, Status, close, create, create_live, store};
 use crate::runtime::MemoryRuntime;
@@ -56,7 +56,7 @@ fn watching(p: &Project, who: &str) {
 }
 
 fn listener_of(p: &Project, reference: &str) -> ReviewListener {
-    listener(p, &review(p, reference).header)
+    listener(p, model(p, reference).data())
 }
 
 #[test]
@@ -79,9 +79,14 @@ fn a_reviews_listener_is_its_worker_else_its_author_and_whether_their_watch_runs
         ReviewListener::Person(Actor::from(HAKAN))
     );
     // Taken over: its worker answers it, not its author
-    let header = review(&p, "CR-1").header;
-    let take = header.taken_by(&Actor::from(NEXT), header.updated);
-    store(&p).unwrap().take_over(&header.id, &take).unwrap();
+    let taken = model(&p, "CR-1");
+    let take = taken
+        .data()
+        .taken_by(&Actor::from(NEXT), taken.data().updated);
+    store(&p)
+        .unwrap()
+        .take_over(&taken.identity().id, &take)
+        .unwrap();
     assert_eq!(
         listener_of(&p, "CR-1"),
         ReviewListener::Elsewhere(Actor::from(NEXT))
@@ -106,7 +111,7 @@ fn unlistened_reviews_are_the_open_ones_no_one_answers_or_whose_agent_is_away() 
     let found: Vec<ReviewRef> = unlistened(&p)
         .unwrap()
         .into_iter()
-        .map(|(h, _)| h.reference)
+        .map(|(review, _)| review.identity().reference.clone())
         .collect();
     assert_eq!(found, refs(&["CR-1", "CR-2"]));
     assert_eq!(

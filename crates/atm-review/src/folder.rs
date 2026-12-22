@@ -159,37 +159,38 @@ fn folder_name(number: u32, id: &ReviewId) -> String {
     format!("CR-{number}-{}", id_tag(&id.0))
 }
 
-/// The name of the folder the review `header` is of, in [`REVIEWS_DIR`] (ATM-1159: read from a commit, not the disk).
+/// The name of the folder of the review `review` names, in [`REVIEWS_DIR`] (ATM-1159: read from a commit, not the
+/// disk).
 #[must_use]
-pub fn folder_name_of(header: &ReviewHeader) -> String {
-    folder_name(header.number, &header.id)
+pub fn folder_name_of(review: &ReviewIdentity) -> String {
+    folder_name(review.number, &review.id)
 }
 
-/// The file of the review `header` is of that keeps its header, from the top of a working copy whose task folder is
-/// `task_dir`.
-fn header_file_in(task_dir: &str, header: &ReviewHeader) -> String {
+/// The file that keeps the data of the review `review` names (`review.md`), from the top of a working copy whose task
+/// folder is `task_dir`.
+fn review_file_in(task_dir: &str, review: &ReviewIdentity) -> String {
     format!(
         "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
-        folder_name_of(header)
+        folder_name_of(review)
     )
 }
 
 /// The review `review` is, as the commit `tip` has its files, when they differ there from `base`'s (ATM-1159: a watch
 /// reads a shared branch's fetched tip, nothing merged); its rounds are `review`'s. None when its files are the same,
-/// when `tip` has no header for it, or when that header can't be read.
+/// when `tip` has no `review.md` for it, or when that can't be read.
 #[must_use]
 fn as_committed(
     vcs: &atm_vcs::Vcs,
-    review: &Review,
+    review: &ReviewModel,
     base: &ObjectId,
     tip: &ObjectId,
-) -> Option<Review> {
+) -> Option<ReviewModel> {
     use atm_vcs::Rev;
-    let header_file = header_file_in(atm_common::TASK_DIR, &review.header);
-    let folder = header_file.strip_suffix(&format!("/{REVIEW_FILE}"))?;
+    let review_file = review_file_in(atm_common::TASK_DIR, review.identity());
+    let folder = review_file.strip_suffix(&format!("/{REVIEW_FILE}"))?;
     let comments_file = format!("{folder}/{COMMENTS_FILE}");
     let blob = |at: &ObjectId, path: &str| vcs.blob_in(&Rev::of(at), path).map(|(_, id)| id);
-    let moved = [&header_file, &comments_file]
+    let moved = [&review_file, &comments_file]
         .into_iter()
         .any(|path| blob(tip, path) != blob(base, path));
     if !moved {
@@ -211,15 +212,16 @@ fn as_committed(
         number = number.next();
     }
     let mut record = format::read(&FolderText {
-        review_md: text(&header_file)?,
+        review_md: text(&review_file)?,
         comments_md: text(&comments_file).unwrap_or_default(),
         rounds,
     })
     .ok()?;
-    record.review.refer_to_as(review.header.reference.clone());
-    let mut read = crate::wire::review(&record.review);
-    read.rounds.clone_from(&review.rounds);
-    Some(read)
+    record
+        .review
+        .refer_to_as(review.identity().reference.clone());
+    record.review.take_rounds_of(review);
+    Some(record.review)
 }
 
 /// The last four hex digits of an ID, lowercase: the end of its review's folder name.
@@ -383,35 +385,34 @@ impl FileStore {
         &self.reviews_dir
     }
 
-    /// The folder of the review `header` is of, in [`FileStore::folder`] (whether or not it exists).
+    /// The folder of the review `review` names, in [`FileStore::folder`] (whether or not it exists).
     #[must_use]
-    pub fn folder_of(&self, header: &ReviewHeader) -> PathBuf {
-        self.reviews_dir
-            .join(folder_name(header.number, &header.id))
+    pub fn folder_of(&self, review: &ReviewIdentity) -> PathBuf {
+        self.reviews_dir.join(folder_name_of(review))
     }
 
-    /// The file the review `header` is of keeps its header in, from its working copy's top (`/` between its parts, as
-    /// git names files).
-    fn header_file(&self, header: &ReviewHeader) -> Option<String> {
+    /// The file that keeps the data of the review `review` names, from its working copy's top (`/` between its parts,
+    /// as git names files).
+    fn review_file(&self, review: &ReviewIdentity) -> Option<String> {
         let task_dir = self.reviews_dir.parent()?.file_name()?.to_string_lossy();
-        Some(header_file_in(&task_dir, header))
+        Some(review_file_in(&task_dir, review))
     }
 
-    /// The commit that added the review `header` is of, in the history of the worktree holding it: this one's, else
+    /// The commit that added the review `review` names, in the history of the worktree holding it: this one's, else
     /// the first other worktree with its folder. None without the runtime's git, or for a review never committed.
-    fn added_in(&self, header: &ReviewHeader) -> Option<ObjectId> {
+    fn added_in(&self, review: &ReviewIdentity) -> Option<ObjectId> {
         let git = self.git.clone()?;
         let others = self.other_copies();
         let holder = std::iter::once(self)
             .chain(others.iter().map(|(copy, _)| copy))
-            .find(|copy| copy.folder_of(header).is_dir())?;
-        holder.added_in_history(&atm_vcs::Vcs::git(holder.copy_root()?, git), header)
+            .find(|copy| copy.folder_of(review).is_dir())?;
+        holder.added_in_history(&atm_vcs::Vcs::git(holder.copy_root()?, git), review)
     }
 
-    /// The first commit of `vcs`'s history to have the review `header` is of in this store's folder, named as git
+    /// The first commit of `vcs`'s history to have the review `review` names in this store's folder, named as git
     /// names it.
-    fn added_in_history(&self, vcs: &atm_vcs::Vcs, header: &ReviewHeader) -> Option<ObjectId> {
-        vcs.first_commit_adding(&self.header_file(header)?)
+    fn added_in_history(&self, vcs: &atm_vcs::Vcs, review: &ReviewIdentity) -> Option<ObjectId> {
+        vcs.first_commit_adding(&self.review_file(review)?)
     }
 
     /// One review's folder as text: `review.md`, `comments.md` (none is empty) and each round's files. Its rounds are
@@ -556,20 +557,6 @@ impl FileStore {
     /// The reviews' folder can't be read.
     pub fn problems(&self) -> Result<Vec<String>> {
         Ok(self.read_all()?.1)
-    }
-
-    /// Every review the folder can read, whole, with its comments (ATM-606: what waits on the user, in one read
-    /// rather than a read per review).
-    ///
-    /// # Errors
-    /// The reviews' folder can't be read.
-    pub fn reviews(&self) -> Result<Vec<ReviewModel>> {
-        Ok(self
-            .read_all()?
-            .0
-            .into_iter()
-            .map(|held| held.record.review)
-            .collect())
     }
 
     /// What the reviews are at, without reading one (ATM-606, for a summary's cache and its `ETag`): made of how many
@@ -815,11 +802,7 @@ impl FileStore {
 }
 
 impl ReviewStore for FileStore {
-    // Its folder read once for all of them, and its stamp from the files' times: the store's own ways
-    fn reviews(&self) -> Result<Vec<ReviewModel>> {
-        FileStore::reviews(self)
-    }
-
+    // Its stamp from the files' times: the store's own way
     fn problems(&self) -> Result<Vec<String>> {
         FileStore::problems(self)
     }
@@ -832,17 +815,17 @@ impl ReviewStore for FileStore {
         FileStore::revision(self)
     }
 
-    fn added_in(&self, header: &ReviewHeader) -> Option<ObjectId> {
-        FileStore::added_in(self, header)
+    fn added_in(&self, review: &ReviewIdentity) -> Option<ObjectId> {
+        FileStore::added_in(self, review)
     }
 
     fn as_committed(
         &self,
         vcs: &atm_vcs::Vcs,
-        review: &Review,
+        review: &ReviewModel,
         base: &ObjectId,
         tip: &ObjectId,
-    ) -> Option<Review> {
+    ) -> Option<ReviewModel> {
         as_committed(vcs, review, base, tip)
     }
 
@@ -850,21 +833,24 @@ impl ReviewStore for FileStore {
     fn listed(&self, filter: &ReviewFilter) -> Result<Vec<ReviewEntry>> {
         let here = self.copy_root().and_then(atm_fs::git::checked_out_branch);
         let mut found: Vec<ReviewEntry> = self
-            .list_reviews(filter)?
+            .list(filter)?
             .into_iter()
-            .map(|header| ReviewEntry {
-                header,
+            .map(|review| ReviewEntry {
+                review,
                 branch: here.clone(),
             })
             .collect();
         for (copy, branch) in self.other_copies() {
-            let Ok(headers) = copy.list_reviews(filter) else {
+            let Ok(reviews) = copy.list(filter) else {
                 continue;
             };
-            for header in headers {
-                if !found.iter().any(|f| f.header.id == header.id) {
+            for review in reviews {
+                if !found
+                    .iter()
+                    .any(|f| f.review.identity().id == review.identity().id)
+                {
                     found.push(ReviewEntry {
-                        header,
+                        review,
                         branch: branch.clone(),
                     });
                 }
@@ -873,16 +859,15 @@ impl ReviewStore for FileStore {
         Ok(found)
     }
 
-    fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
-        let (held, ..) = self.read_all()?;
-        let mut headers: Vec<ReviewHeader> = held
-            .iter()
-            .map(|h| h.served().header)
-            .filter(|h| filter.statuses.is_empty() || filter.statuses.contains(&h.status))
-            .filter(|h| filter.task.as_ref().is_none_or(|t| h.tasks.contains(t)))
-            .collect();
-        headers.sort_by(|a, b| (&b.created, &b.id).cmp(&(&a.created, &a.id)));
-        Ok(headers)
+    // Its folder read once for all of them
+    fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
+        Ok(crate::store::newest_first(
+            filter,
+            self.read_all()?
+                .0
+                .into_iter()
+                .map(|held| held.record.review),
+        ))
     }
 
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {

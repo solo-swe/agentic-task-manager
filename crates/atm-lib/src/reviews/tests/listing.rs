@@ -31,7 +31,7 @@ fn a_project_in_memory_lists_its_stores_reviews_on_no_branch() {
     assert_eq!(all.len(), 2);
     assert!(all.iter().all(|f| f.branch.is_none()));
     let one = list_naming(&p, &named(Some("T-2"))).unwrap();
-    let reviewed: Vec<_> = one.iter().map(|f| f.header.tasks.clone()).collect();
+    let reviewed: Vec<_> = one.iter().map(|f| f.review.covers().to_vec()).collect();
     assert_eq!(
         reviewed,
         [vec![atm_common::TaskHandle::parse("T-2").unwrap()]]

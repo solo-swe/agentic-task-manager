@@ -1,7 +1,7 @@
 //! A review's tasks: linked to it, and what opening a review does to each (ATM-631).
 
 use super::{
-    Actor, Error, Kind, Project, Result, ReviewHeader, ReviewRef, ReviewStore, Status,
+    Actor, Error, Kind, Project, Result, ReviewHeader, ReviewModel, ReviewRef, ReviewStore, Status,
     StatusCommand, Task, Value, Vocabulary, change_task_status, review_keys, store,
 };
 use atm_common::task::{CodeReviewLink, NoteText};
@@ -97,12 +97,12 @@ pub fn task_handles(references: &[String]) -> Result<Vec<TaskHandle>> {
 pub(crate) fn named(
     project: &Project,
     reviews: &dyn ReviewStore,
-    header: &ReviewHeader,
+    review: &ReviewModel,
 ) -> Result<Vec<TaskId>> {
-    header
-        .tasks
+    review
+        .covers()
         .iter()
-        .map(|key| review_keys::task_of(project, Some(reviews), header, key))
+        .map(|key| review_keys::task_of(project, Some(reviews), review, key))
         .collect()
 }
 

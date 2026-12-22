@@ -3,8 +3,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use atm_review::code_review::ReviewModel;
 use atm_review::memory::MemoryStore as Reviews;
-use atm_review::{Actor, NewReview, NewRound, Patch, ReviewHeader, ReviewStore, RoundKind, Status};
+use atm_review::{Actor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status};
 use atm_vcs::{MockVersionControl, Vcs};
 use serde_json::{Value, json};
 
@@ -86,11 +87,19 @@ fn new_review(kind: RoundKind, submodule: Option<&str>) -> NewReview {
     }
 }
 
-/// A store holding one review naming ATM-12, its first round `kind`
-fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewHeader) {
+/// A store holding one review naming ATM-12, its first round `kind`, and that review
+fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewModel) {
     let mut store = Reviews::new();
     let header = store.create_review(new_review(kind, None)).unwrap();
-    (Arc::new(Mutex::new(store)), header)
+    let review = store.review(&header.reference).unwrap();
+    (Arc::new(Mutex::new(store)), review)
+}
+
+/// A review naming ATM-12, its first round `kind`, of `submodule` (none: of the project)
+fn review_of(kind: RoundKind, submodule: Option<&str>) -> ReviewModel {
+    let mut memory = Reviews::new();
+    let header = memory.create_review(new_review(kind, submodule)).unwrap();
+    memory.review(&header.reference).unwrap()
 }
 
 fn range() -> RoundKind {
@@ -102,12 +111,12 @@ fn range() -> RoundKind {
 
 #[test]
 fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
-    let (_, header) = reviews(range());
+    let (_, review) = reviews(range());
     assert_eq!(
         task_of(
             &keyed_project(),
             None,
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -117,13 +126,13 @@ fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
 
 #[test]
 fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
-    let (store, header) = reviews(range());
+    let (store, review) = reviews(range());
     let p = keyed_on(history(MOVED));
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -134,7 +143,7 @@ fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -144,13 +153,13 @@ fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
 
 #[test]
 fn a_working_rounds_base_is_its_commit_too() {
-    let (store, header) = reviews(RoundKind::Working { base: HEAD.into() });
+    let (store, review) = reviews(RoundKind::Working { base: HEAD.into() });
     let p = keyed_on(history(MOVED));
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -161,25 +170,25 @@ fn a_working_rounds_base_is_its_commit_too() {
 #[test]
 fn with_no_history_to_read_the_key_means_what_it_means_now() {
     // Files reviewed whole have no commit, and a store in memory no file git added
-    let (store, header) = reviews(RoundKind::Files);
+    let (store, review) = reviews(RoundKind::Files);
     let p = keyed_on(history(MOVED));
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
         KEPT
     );
     // No version control
-    let (store, header) = reviews(range());
+    let (store, review) = reviews(range());
     assert_eq!(
         task_of(
             &keyed_project(),
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -191,7 +200,7 @@ fn with_no_history_to_read_the_key_means_what_it_means_now() {
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -201,14 +210,14 @@ fn with_no_history_to_read_the_key_means_what_it_means_now() {
 
 #[test]
 fn a_key_no_other_task_answers_to_reads_no_history() {
-    let (store, header) = reviews(range());
+    let (store, review) = reviews(range());
     // A mock with nothing expected: reading git would panic
     let p = keyed_on(Vcs::new(Arc::new(MockVersionControl::new())));
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-13").unwrap()
         )
         .unwrap(),
@@ -218,7 +227,7 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse(MOVED).unwrap()
         )
         .unwrap(),
@@ -229,29 +238,16 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-99").unwrap()
         )
         .is_err()
     );
 }
 
-/// A review store whose review's first round is `first` (its kind, and the submodule it is of), with no review for
-/// none, and that says its review was added at the commit `added`
-fn mock_reviews(
-    first: Option<(RoundKind, Option<&str>)>,
-    added: Option<&str>,
-) -> atm_review::MockReviewStore {
-    let held = first.map(|(kind, submodule)| {
-        let mut memory = Reviews::new();
-        let header = memory.create_review(new_review(kind, submodule)).unwrap();
-        (memory, header.reference)
-    });
+/// A review store that says a review was added at the commit `added` (none: never committed)
+fn mock_reviews(added: Option<&str>) -> atm_review::MockReviewStore {
     let mut store = atm_review::MockReviewStore::new();
-    store.expect_review().returning(move |_| match &held {
-        Some((memory, reference)) => memory.review(reference),
-        None => Err(atm_common::Error::NotFound("no review".into())),
-    });
     store.expect_added_in().return_const(added.map(object));
     store
 }
@@ -269,26 +265,26 @@ fn history_adding_review(holder: &str) -> Vcs {
 
 #[test]
 fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() {
-    let (_, header) = reviews(RoundKind::Files);
-    let store = mock_reviews(Some((RoundKind::Files, None)), Some(HEAD));
+    let review = review_of(RoundKind::Files, None);
+    let store = mock_reviews(Some(HEAD));
     let p = keyed_on(history_adding_review(MOVED));
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
         MOVED
     );
     // Never committed: the holder now
-    let store = mock_reviews(None, None);
+    let store = mock_reviews(None);
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -299,7 +295,6 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() 
 #[test]
 fn a_picked_commits_round_is_read_at_the_commit_it_was_taken_on_and_a_submodules_round_not_at_all()
 {
-    let (_, header) = reviews(RoundKind::Files);
     // Kept as the change the commits make on their base (ADR-018 §7): the base is where its history is
     let commits = RoundKind::Commits {
         base: HEAD.into(),
@@ -307,24 +302,25 @@ fn a_picked_commits_round_is_read_at_the_commit_it_was_taken_on_and_a_submodules
         commits: vec!["2".repeat(40)],
     };
     let p = keyed_on(history(MOVED));
-    let store = mock_reviews(Some((commits.clone(), None)), None);
+    let store = mock_reviews(None);
+    let review = review_of(commits.clone(), None);
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
         MOVED
     );
     // The submodule's commits have no tasks.json of the project's
-    let store = mock_reviews(Some((commits, Some("lib"))), None);
+    let review = review_of(commits, Some("lib"));
     assert_eq!(
         task_of(
             &p,
             Some(&store),
-            &header,
+            &review,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -334,7 +330,7 @@ fn a_picked_commits_round_is_read_at_the_commit_it_was_taken_on_and_a_submodules
 
 #[test]
 fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
-    let (store, header) = reviews(range());
+    let (store, review) = reviews(range());
     for bytes in [b"not json".to_vec(), br#"{"tasks": []}"#.to_vec()] {
         let mut git = MockVersionControl::new();
         git.expect_blob_in()
@@ -346,7 +342,7 @@ fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
             task_of(
                 &p,
                 Some(&store),
-                &header,
+                &review,
                 &atm_common::TaskHandle::parse("ATM-12").unwrap()
             )
             .unwrap(),

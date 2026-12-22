@@ -94,6 +94,14 @@ impl ReviewModel {
         }
     }
 
+    /// Its rounds made those of `other` (ATM-1159: a review read from another commit, whose chains were made in the
+    /// rounds this clone has); a live review has none to take.
+    pub(crate) fn take_rounds_of(&mut self, other: &ReviewModel) {
+        if let Self::Code(code) = self {
+            code.rounds = other.rounds().to_vec();
+        }
+    }
+
     /// Comment `id`, published (a draft is its author's alone), with the chain it is in: its first comment or a reply.
     #[must_use]
     pub fn published_comment(&self, id: &CommentId) -> Option<(&Chain, &Comment)> {

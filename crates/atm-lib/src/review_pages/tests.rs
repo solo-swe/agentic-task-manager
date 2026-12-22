@@ -30,7 +30,11 @@ fn at(text: &str) -> atm_common::Instant {
 
 #[test]
 fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
-    let h = header(Status::Waiting, Some("claude:a"), &["Ana", "Bo"]);
+    let h = crate::reviews::test_support::model_of(&header(
+        Status::Waiting,
+        Some("claude:a"),
+        &["Ana", "Bo"],
+    ));
     let query = |author: Option<&str>, reviewer: Option<&str>, branch: Option<&str>| ReviewQuery {
         author: author.map(String::from),
         reviewer: reviewer.map(String::from),
@@ -54,12 +58,20 @@ fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
         ),
     ] {
         let branch = on.map(|name| atm_common::BranchName::parse(name).unwrap());
-        assert_eq!(fits(&h, branch.as_ref(), &q), expected, "{q:?} on {on:?}");
+        assert_eq!(
+            fits(h.data(), branch.as_ref(), &q),
+            expected,
+            "{q:?} on {on:?}"
+        );
     }
     // No author yet: only a query naming none fits
-    let unknown = header(Status::Waiting, None, &[]);
-    assert!(!fits(&unknown, None, &query(Some("claude:a"), None, None)));
-    assert!(fits(&unknown, None, &query(None, None, None)));
+    let unknown = crate::reviews::test_support::model_of(&header(Status::Waiting, None, &[]));
+    assert!(!fits(
+        unknown.data(),
+        None,
+        &query(Some("claude:a"), None, None)
+    ));
+    assert!(fits(unknown.data(), None, &query(None, None, None)));
 }
 
 #[test]

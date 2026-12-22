@@ -9,11 +9,12 @@ use super::upstream::SharedBranch;
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
     Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent,
-    ReviewFilter, ReviewStore, Status, about_my_work, all_reviews, channel, decided,
-    decision_about_my_work, keyed_now, old_seen_key, reviews, save_cursor, seen_key,
-    starting_point, take_key, watch_key, watches, with_parents, work_of,
+    ReviewFilter, ReviewStore, Status, about_my_work, channel, decided, decision_about_my_work,
+    keyed_now, old_seen_key, reviews, save_cursor, seen_key, starting_point, take_key, watch_key,
+    watches, with_parents, work_of,
 };
 use atm_common::review_watch::WatchReader;
+use atm_review::code_review::ReviewModel;
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
 /// every review, the tasks and git's working copy):
@@ -68,7 +69,7 @@ impl Sources {
             statuses: vec![Status::Live],
             task: None,
         };
-        let any_live = store.list_reviews(&live).is_ok_and(|l| !l.is_empty());
+        let any_live = store.list(&live).is_ok_and(|l| !l.is_empty());
         if !any_live {
             self.working_copy = None;
         } else if self.working_copy.is_none() {
@@ -223,9 +224,10 @@ pub(super) fn look(
     statuses: &mut HashMap<String, Status>,
 ) -> Result<Vec<ReviewEvent>> {
     let reading = atm_common::timings::phase("review look: read the reviews");
-    let reviews: Vec<Review> = all_reviews(store)?
+    let reviews: Vec<ReviewModel> = store
+        .list(&ReviewFilter::default())?
         .into_iter()
-        .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
+        .filter(|r| changed_since.is_none_or(|since| r.data().updated >= since))
         .collect();
     drop(reading);
     Ok(judge(project, root, me, store, &reviews, seen, statuses))
@@ -239,11 +241,11 @@ fn judge(
     root: Option<&Path>,
     me: &Actor,
     store: &dyn ReviewStore,
-    reviews: &[Review],
+    listed: &[ReviewModel],
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
 ) -> Vec<ReviewEvent> {
-    if reviews.is_empty() {
+    if listed.is_empty() {
         return Vec::new();
     }
     // The tasks as they are now: the agent may have taken another meanwhile
@@ -260,11 +262,18 @@ fn judge(
     let work = work_of(now, me);
     drop(working);
     let _judging = atm_common::timings::phase("review look: judge the comments");
+    // As they are told: in atm's shapes, each naming its tasks by their keys now
+    let reviews: Vec<Review> = listed
+        .iter()
+        .map(|model| {
+            let mut review = atm_review::wire::review(model);
+            review.header = keyed_now(now, store, model);
+            review
+        })
+        .collect();
     // Told in the order they were written, oldest first, whichever review they are in
     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
-    for review in reviews {
-        let mut review = review.clone();
-        keyed_now(now, store, &mut review.header);
+    for review in &reviews {
         for chain in &review.chains {
             for (comment, parent) in with_parents(chain) {
                 let key = seen_key(&review.header, comment);
@@ -281,7 +290,7 @@ fn judge(
                 }
                 // Told once it is about the agent's work; until then judged again on each look (ATM-663, R5): the
                 // agent may commit to its file, or start the task it is about, later
-                if let Ownership::About(task) = about_my_work(&work, me, &review, chain, comment) {
+                if let Ownership::About(task) = about_my_work(&work, me, review, chain, comment) {
                     seen.insert(key);
                     let ordinal = comment
                         .id
@@ -303,9 +312,8 @@ fn judge(
         .into_iter()
         .map(|(_, _, heard)| ReviewEvent::Comment(heard))
         .collect();
-    for review in reviews {
-        let mut header = review.header.clone();
-        keyed_now(now, store, &mut header);
+    for review in &reviews {
+        let header = &review.header;
         let status = header.status;
         let id = header.id.0.clone();
         if statuses.get(&id) == Some(&status) {
@@ -316,16 +324,16 @@ fn judge(
             continue;
         }
         // A decision is kept as seen once told; one not about the agent's work yet is judged again (R5)
-        if let Ownership::About(task) = decision_about_my_work(&work, me, &header) {
+        if let Ownership::About(task) = decision_about_my_work(&work, me, header) {
             statuses.insert(id, status);
             told.push(ReviewEvent::Decision(HeardDecision::of(
-                &header,
+                header,
                 task.as_ref(),
             )));
         }
     }
     // Taken from the agent (ATM-1156): told once, whatever its work, so it stops answering the review
-    for review in reviews {
+    for review in &reviews {
         let Some(take) = review
             .header
             .worker
@@ -355,9 +363,10 @@ pub(super) fn upstream_look(
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
 ) -> Result<Vec<ReviewEvent>> {
-    let open: Vec<Review> = all_reviews(store)?
+    let open: Vec<ReviewModel> = store
+        .list(&ReviewFilter::default())?
         .into_iter()
-        .filter(|r| !r.header.status.ended())
+        .filter(|r| !r.data().status.ended())
         .collect();
     let there = shared.changed(store, &open);
     Ok(judge(project, root, me, store, &there, seen, statuses)

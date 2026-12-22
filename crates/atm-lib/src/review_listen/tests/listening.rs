@@ -465,9 +465,9 @@ fn a_watch_ends_with_the_error_of_reviews_it_cant_read() {
         .expect_subscribe()
         .returning(|_| Ok(atm_db::Subscription::merged([])));
     let counted = Arc::clone(&reads);
-    reviews.expect_reviews().returning(move || {
-        // Its starting point read, then its first look fails
-        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+    reviews.expect_list().returning(move |filter| {
+        // Its starting point read, then its first look fails; none live
+        if !filter.statuses.is_empty() || counted.fetch_add(1, Ordering::SeqCst) == 0 {
             Ok(Vec::new())
         } else {
             Err(atm_common::Error::failed("the reviews can't be read"))

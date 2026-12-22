@@ -5,6 +5,7 @@ use super::{
     watches,
 };
 use atm_common::TaskHandle;
+use atm_review::code_review::ReviewModel;
 
 /// What the agent works on, as atm's records have it now.
 pub(super) struct Work {
@@ -177,13 +178,16 @@ pub(super) fn about_my_work(
 /// A review's tasks as they are keyed now (ATM-630): a review written before a task's number moved at a merge names
 /// the key it had (an alias now), an older one `~KEY` or an earlier prefix's; each resolved as every command resolves
 /// one, so the agent's work is found whatever key its review was written with; an old key another task holds now as
-/// the review in `store` meant it ([`reviews::key_now`]). One the project doesn't have stays.
-pub(super) fn keyed_now(project: &Project, store: &dyn ReviewStore, header: &mut ReviewHeader) {
-    header.tasks = header
-        .tasks
-        .iter()
-        .map(|key| reviews::key_now(project, Some(store), header, key))
-        .collect();
+/// the review in `store` meant it ([`reviews::key_now`]). One the project doesn't have stays. The header a watch tells
+/// `review` by.
+pub(super) fn keyed_now(
+    project: &Project,
+    store: &dyn ReviewStore,
+    review: &ReviewModel,
+) -> ReviewHeader {
+    let mut header = atm_review::wire::header(review);
+    header.tasks = reviews::covers_now(project, store, review);
+    header
 }
 
 /// Whether a decided review is of the agent's work, and the task it decides: one it answers as its worker (ATM-1155);

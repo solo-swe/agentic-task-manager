@@ -7,7 +7,7 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{ObjectId, Result, Revision, TaskHandle};
 use atm_vcs::Vcs;
 
-use crate::code_review::{ReviewModel, Rewrite};
+use crate::code_review::{ReviewIdentity, ReviewModel, Rewrite};
 
 use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round,
@@ -104,13 +104,30 @@ impl ChainRevision {
     }
 }
 
-/// A review as a listing finds it: its header, and the branch whose copy of the reviews holds it, for a store that
+/// A review as a listing finds it: the review, and the branch whose copy of the reviews holds it, for a store that
 /// keeps them on branches (the folder store: a review opened in another worktree is on that worktree's branch until it
 /// is merged); none for one that keeps every review in one place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewEntry {
-    pub header: ReviewHeader,
+    pub review: ReviewModel,
     pub branch: Option<atm_common::BranchName>,
+}
+
+/// The reviews of `reviews` that `filter` keeps (of one of its statuses, covering its task), newest first: what
+/// [`ReviewStore::list`] answers.
+pub(crate) fn newest_first(
+    filter: &ReviewFilter,
+    reviews: impl IntoIterator<Item = ReviewModel>,
+) -> Vec<ReviewModel> {
+    let mut listed: Vec<ReviewModel> = reviews
+        .into_iter()
+        .filter(|r| filter.statuses.is_empty() || filter.statuses.contains(&r.data().status))
+        .filter(|r| filter.task.as_ref().is_none_or(|t| r.covers().contains(t)))
+        .collect();
+    listed.sort_by(|a, b| {
+        (&b.data().created, &b.identity().id).cmp(&(&a.data().created, &a.identity().id))
+    });
+    listed
 }
 
 /// What recording a rewrite did: recorded it, or found one of its name already there, which stands (ADR-018 §4.6:
@@ -126,24 +143,25 @@ pub enum RewriteRecording {
 /// system. Every method keeps what it is given; [`crate::rules::Reviews`] decides whether it may be given.
 #[cfg_attr(feature = "mock", mockall::automock)]
 pub trait ReviewStore {
-    /// The reviews' headers, newest first.
+    /// The reviews `filter` keeps, whole, with their comments, in the model, newest first (ATM-606: what waits on the
+    /// user, in one read).
     ///
     /// # Errors
     /// When the reviews can't be read.
-    fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>>;
+    fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>>;
 
     /// Every review `filter` keeps, wherever the store holds it, each with its branch ([`ReviewEntry`]): the reviews
-    /// lists and searches show. [`ReviewStore::list_reviews`] gives those the project's own branch holds; a store
-    /// that keeps every review in one place lists the same, on no branch.
+    /// lists and searches show. [`ReviewStore::list`] gives those the project's own branch holds; a store that keeps
+    /// every review in one place lists the same, on no branch.
     ///
     /// # Errors
     /// When the reviews can't be read.
     fn listed(&self, filter: &ReviewFilter) -> Result<Vec<ReviewEntry>> {
         Ok(self
-            .list_reviews(filter)?
+            .list(filter)?
             .into_iter()
-            .map(|header| ReviewEntry {
-                header,
+            .map(|review| ReviewEntry {
+                review,
                 branch: None,
             })
             .collect())
@@ -312,25 +330,16 @@ pub trait ReviewStore {
     /// When the store can't be watched.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
 
-    /// Every review it can read, whole, with its comments, in the model (ATM-606: what waits on the user, in one
-    /// read). A store that reads them in one go says so; the default reads each.
-    ///
-    /// # Errors
-    /// When the reviews can't be read.
-    fn reviews(&self) -> Result<Vec<ReviewModel>> {
-        self.list_reviews(&ReviewFilter::default())?
-            .iter()
-            .map(|h| self.review(&ReviewRef(h.id.0.clone())))
-            .collect()
-    }
-
     /// The reviews waiting on `me`, and why, the longest waiting first ([`crate::waiting`]): every project's summary
     /// asks it on each refresh. The default reads every review; a store with an index answers from it.
     ///
     /// # Errors
     /// When the reviews can't be read.
     fn waiting_on(&self, me: &Actor) -> Result<Vec<crate::waiting::WaitingReview>> {
-        Ok(crate::waiting::waiting_on(&self.reviews()?, me))
+        Ok(crate::waiting::waiting_on(
+            self.list(&ReviewFilter::default())?,
+            me,
+        ))
     }
 
     /// What it holds that atm can't read, a line each (for `atm doctor`); none for a store that only keeps what it
@@ -355,10 +364,11 @@ pub trait ReviewStore {
     /// any review does.
     fn revision(&self) -> Revision;
 
-    /// The commit that added the review `header` is of, in the project's history: what tells which task its keys meant
-    /// then (ATM-630). None for a store that keeps its reviews outside version control, or a review never committed.
-    fn added_in(&self, header: &ReviewHeader) -> Option<ObjectId> {
-        let _ = header;
+    /// The commit that added the review `review` names, in the project's history: what tells which task its keys
+    /// meant then (ATM-630). None for a store that keeps its reviews outside version control, or a review never
+    /// committed.
+    fn added_in(&self, review: &ReviewIdentity) -> Option<ObjectId> {
+        let _ = review;
         None
     }
 
@@ -368,10 +378,10 @@ pub trait ReviewStore {
     fn as_committed(
         &self,
         vcs: &Vcs,
-        review: &Review,
+        review: &ReviewModel,
         base: &ObjectId,
         tip: &ObjectId,
-    ) -> Option<Review> {
+    ) -> Option<ReviewModel> {
         let _ = (vcs, review, base, tip);
         None
     }

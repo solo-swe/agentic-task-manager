@@ -68,7 +68,7 @@ fn reviews_that_cant_be_read_fail_the_inbox() {
     let broken = Arc::new(AtomicBool::new(false));
     let mut reviews = atm_review::MockReviewStore::new();
     let fails = Arc::clone(&broken);
-    reviews.expect_reviews().returning(move || {
+    reviews.expect_list().returning(move |_| {
         if fails.load(Ordering::SeqCst) {
             Err(atm_common::Error::failed("the reviews can't be read"))
         } else {

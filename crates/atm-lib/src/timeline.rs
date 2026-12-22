@@ -507,7 +507,7 @@ pub fn timeline(
         inbox.extend(store.inbox(archived)?.items().iter().cloned());
     }
     let reviews = crate::reviews::store(project)
-        .and_then(|s| s.reviews())
+        .and_then(|s| s.list(&crate::reviews::ReviewFilter::default()))
         .map(|all| {
             all.iter()
                 .map(|r| ReviewDates {

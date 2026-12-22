@@ -161,16 +161,11 @@ impl MemoryStore {
 }
 
 impl ReviewStore for MemoryStore {
-    fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
-        let mut headers: Vec<ReviewHeader> = self
-            .reviews
-            .iter()
-            .map(|r| Self::served(r).header)
-            .filter(|h| filter.statuses.is_empty() || filter.statuses.contains(&h.status))
-            .filter(|h| filter.task.as_ref().is_none_or(|t| h.tasks.contains(t)))
-            .collect();
-        headers.reverse();
-        Ok(headers)
+    fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
+        Ok(crate::store::newest_first(
+            filter,
+            self.reviews.iter().map(|r| r.review.clone()),
+        ))
     }
 
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
