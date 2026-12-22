@@ -19670,7 +19670,7 @@
       "description": "A5 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Smaller than first planned: sidedb trims its own history, so there is no `atm db compact`.\n\n- On a project on sidedb, `atm db archive` and `unarchive` say the project needs none: finished tasks stay, and lists come from the index.\n- The `suggest.archive` hint is gone for it.\n\n## Done when\nA project on sidedb has no archive file, and the archive commands say why.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19679,7 +19679,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T22:34:01Z",
+      "updated_at": "2026-12-22T22:40:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19695,7 +19695,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "7cfa7f7aca836656a89298c120255ceb48d4f4c5",
+      "code_reviews": [
+        {
+          "id": "01a29fe9-cc9d-709b-8dec-d4343e1e3573",
+          "ref": "CR-530"
+        }
+      ],
+      "review_requested_at": "2026-12-22T22:40:29Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-22T22:40:29Z",
+          "kind": "review",
+          "text": "CR-530: The archive commands on sidedb say it needs none",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946183121dff",
