@@ -18823,16 +18823,16 @@
       "description": "Hakan's point in CR-422 (c31). The signal ref, `refs/atm/people/<person>` ([ADR-012 §5.2](docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md)), exists because the JSON store's record moves slowly: `tasks.json` travels on branches, through PRs. So who is on what needs a fast side channel. On sidedb the record itself syncs every minute on its data ref, claims included ([atm on sidedb §2.2](docs/git-ref-store-design.md#22-the-parts-adr-013)), so sidedb needs no signal. The signal is therefore part of how the `json-git` store syncs, not something atm-lib or the coordination service calls.\n\nToday it is only a design: no code writes or reads `refs/atm/people/*`. So this task fixes the design before anything is built on it.\n\n## Change\n- **ADR-013 §4:** the signal stops being one of the `CoordinationService`'s shared-tier backends (its table of backends and case C5). It was never exact (no compare-and-set), and it belongs to one store. A new ADR replaces those parts, per `docs/adr/`'s rule, or this goes into ADR-017 (A1 in atm on sidedb) if that comes first.\n- **ADR-012 §5.2–5.3:** the signal stays, as `json-git`'s own: its `Sync` writes it on a start, a finish or a hand-back, and reads others' signals when it pulls.\n- **No API for it.** atm-lib's rules need one fact in any store: \"this task is being worked on by someone else\". The `json-git` store gives it from the signals it fetched, and sidedb gives it from synced `claim` items. So the store's view of a task (or the coordination service's answer) carries that fact, and nothing above the store knows how it was learned. Define that fact once, in the model the rules read.\n- **What sidedb projects lose:** nothing. The signal's job (seen within a minute, without a PR) is the data ref's.\n\n## Done when\nThe ADRs say the above, `docs/git-ref-store-design.md` question 6 is settled by it, and the build task for the signal (when it's planned) sits in the `json-git` store.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/adr/",
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T18:22:28Z",
-      "updated_at": "2026-12-22T06:27:31Z",
+      "updated_at": "2026-12-22T09:22:30Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:1e915263",
       "related": [
         "01a27701-ab9b-75a5-8ab6-95dd412047cc",
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
@@ -18845,8 +18845,8 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "started_at": "2026-12-21T02:34:54Z",
-      "started_by": "claude:04883633",
+      "started_at": "2026-12-22T09:22:12Z",
+      "started_by": "claude:1e915263",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
@@ -18858,8 +18858,6 @@
           "ref": "CR-523"
         }
       ],
-      "review_requested_at": "2026-12-21T02:36:06Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-21T02:36:06Z",
@@ -18872,9 +18870,45 @@
           "kind": "note",
           "text": "Approved: in CR-523 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T09:22:30Z",
+          "kind": "review",
+          "text": "approved in CR-523",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T09:22:30Z",
+          "kind": "note",
+          "text": "Approved: approved in CR-523",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T09:22:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-523: the signal ref is the JSON store’s own (ADR-012 and ADR-013 updated), nothing left",
+          "by": "claude:1e915263"
         }
       ],
-      "reviewed_at": "2026-12-22T06:27:31Z"
+      "reviews": [
+        {
+          "from": "2026-12-21T02:36:06Z",
+          "to": "2026-12-22T06:27:31Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-22T09:22:30Z",
+          "to": "2026-12-22T09:22:30Z",
+          "outcome": "approved"
+        }
+      ],
+      "review_requested_at": "2026-12-22T09:22:30Z",
+      "completed_at": "2026-12-22T09:22:30Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27b08-4d84-73b1-94d7-7c6326db222d",
