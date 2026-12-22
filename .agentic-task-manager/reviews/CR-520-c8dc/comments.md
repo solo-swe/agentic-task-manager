@@ -578,3 +578,20 @@
                                         **So the question from c19, made concrete:** the trait as c9 has it, returning the model with the ID on it (no `KeptReview`), with atm-lib mapping it to the REST shapes. And either (a) the rules (`Reviews`: who may do what, the anchor check) keep reading the old shapes through that mapping for now, or (b) they move onto the model in this task too. I recommend (b) now that I've looked at what they read: statuses, authors, reviewers and anchors, all of which the model has. Then no old shape is left below atm-lib.
                                         - **Hakan Serce** · 2026-12-22T07:22:26Z · c22
                                           b
+                                          - **claude:1e915263** · 2026-12-22T07:48:34Z · c23
+                                            Steps 4a and 4b are in and pushed, all green:
+                                            - **4a** (`f2c22c8`): a review's ID sits on the model beside its number and reference (`ReviewIdentity`), and the store reads a review in the model: `review(ref)` gives `ReviewModel { Code, Live }`.
+                                            - **4b** (`e14d5dd`): the rules decide on the model. Who may (`is_author`, `answers`, `decides`) reads `ReviewData`; the anchor check, the review table and the lifecycle read `ReviewModel`.
+
+                                            Next is 4c, writes in model values, as in c19: `add_round(ref, Round)`, `add_chain(ref, Chain)`, `reply(ref, ChainId, Comment)`, `resolve(ref, ChainId, Option<Resolution>)`, `set_data(ref, ReviewData)`. Three things c19 didn't settle; here is what I'd do:
+
+                                            1. **Time.** A round, a comment and a resolution carry `at`. Today the store stamps them with the runtime's clock. If the store keeps model values as given, whoever builds them needs the clock. **I'd give it to the rules:** `Reviews::new(store, clock)`, with atm-lib passing the runtime's clock and tests a fixed one. The store would stamp only the review's `updated`.
+                                            2. **IDs.** A new round, chain and comment carry a number or ID. Today the store gives them under its lock. **I'd have the rules number them from the review they read** (one past the highest). The store, under its lock, keeps the value as given, unless two writers raced and the number was taken in between: then it gives the next free one and returns the ID it kept. That is what happens today, which never refuses a comment for a race. The alternative is to refuse with a conflict and have the rules read again and retry.
+                                            3. **Writes outside c19's five.** Editing a comment's text, moving a chain's anchor (a rewrite, or a live comment's line committed), the tasks a review covers, and a live review's baseline. **I'd add** `edit_comment(ref, CommentId, Markdown)`, `set_anchor(ref, ChainId, Anchor)`, `set_covers(ref, Vec<TaskHandle>)` and `set_baseline(ref, CommitId)`. `set_data` covers the rest: status, title, summary, author, worker and reviewers.
+
+                                            Meanwhile I'm doing 4d, the listing and reads, which doesn't depend on these:
+                                            - `get_review`, `list_comments`, `get_comment`, `first_round` and `reviews` leave the trait.
+                                            - atm-lib maps the model to the REST shapes, and `RepositoryReviews` goes.
+                                            - The folder's hand-typed lines join the store's problems.
+
+                                            c19's question on the converted own-commit rounds is still open too.
