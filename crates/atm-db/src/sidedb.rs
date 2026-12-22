@@ -9,8 +9,10 @@
 //! from where it was left (its cursor), which is also the store's revision and what its subscription follows. Its
 //! schema is built from atm's JSON Schemas ([`schema`]).
 //!
+//! Each write is recorded by atm's actor ([`Store::write_as`]), or the clone's git user when there is none.
+//!
 //! Until each has its task: no archive (ATM-1083), the inbox collection in its files beside (ATM-1164), the merge's resolve
-//! rules (ATM-1082), writes made as the clone's git user, not atm's actor (A7).
+//! rules (ATM-1082).
 
 pub mod convert;
 pub mod record;
@@ -24,8 +26,8 @@ use std::time::Duration;
 use atm_common::{Error, Kind, KindCounts, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::{Value, json};
 use sidedb::{
-    ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query, Repository,
-    RepositoryOptions, Scalar, Update,
+    Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
+    Repository, RepositoryOptions, Scalar, Update,
 };
 
 use crate::interface::{Store, StoredSize};
@@ -152,6 +154,9 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     database: DatabaseName,
     /// The project's files (its root, its task folder): none for a store in memory
     paths: Option<Paths>,
+    /// Who its writes are by, once atm's actor is known: the repository's own author until then (the clone's git user)
+    author: Option<Author>,
+    /// The database's handle, writing as `author`
     db: OnceCell<Option<LoroSqliteDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
 }
@@ -185,15 +190,22 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             repo,
             database,
             paths,
+            author: None,
             db: OnceCell::new(),
             loaded: OnceCell::new(),
         }
     }
 
-    /// The database, when it exists.
+    /// The database, when it exists, writing as the store's author.
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         self.db
-            .get_or_init(|| self.repo.database(Some(self.database.as_str())).ok())
+            .get_or_init(|| {
+                let db = self.repo.database(Some(self.database.as_str())).ok()?;
+                Some(match &self.author {
+                    Some(author) => db.with_author(author.clone()),
+                    None => db,
+                })
+            })
             .as_ref()
     }
 
@@ -395,6 +407,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .repo
             .create(self.database.as_str(), Some(&schema::schema()))
             .map_err(|e| failed(&e))?;
+        let db = match &self.author {
+            Some(author) => db.with_author(author.clone()),
+            None => db,
+        };
         Self::write(&db, &ItemSnapshot::empty(), &record)?;
         self.db = OnceCell::from(Some(db));
         self.loaded = OnceCell::new();
@@ -415,6 +431,13 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     /// sidedb's query of its derived `ready`: no task loaded to answer it.
     fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
         Some(self.ready_ids())
+    }
+
+    /// Each change sidedb records is by `author`, by name (ADR-017 §2): the handle is opened again as that author,
+    /// what was read kept.
+    fn write_as(&mut self, author: &atm_common::Actor) {
+        self.author = Some(Author::new(author.to_string()));
+        self.db = OnceCell::new();
     }
 
     /// Each sprint item's aggregates, one by status kind, kept by sidedb as its tasks change.

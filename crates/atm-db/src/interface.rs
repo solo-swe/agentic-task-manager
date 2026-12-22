@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use atm_common::{Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
+use atm_common::{
+    Actor, Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
+};
 use serde_json::Value;
 
 use crate::stamp::StoreStamp;
@@ -114,6 +116,10 @@ pub trait Store {
     fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
         None
     }
+
+    /// Its writes from now on are by `author`, for a store that records who wrote each change (the sidedb store's
+    /// history, ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
+    fn write_as(&mut self, _author: &Actor) {}
 
     /// How many of each sprint's tasks have each status kind, when the store keeps the counts itself (the items
     /// store's aggregates, ADR-017 §3); none when the rules count the tasks they read.

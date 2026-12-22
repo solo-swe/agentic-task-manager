@@ -1,11 +1,11 @@
 //! atm's data model as sidedb's schema (ADR-017 §3), built from atm's JSON Schemas (atm-common's `data_schemas`, the
 //! one source): each property of a task, of the meta, of a sprint, a release and a status is a field of its kind. The
-//! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`STATUS_KIND`], [`KEY`], [`COLLECTION`]),
-//! which are never part of what atm reads back. A change to the data model is a lens from the version before.
+//! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`STATUS_KIND`], [`KEY`], [`COLLECTION`],
+//! [`OPEN_ISSUES`], [`EVENT_TIMES`]), which are never part of what atm reads back. A change to the data model is a lens from the version before.
 
 use atm_common::data_schemas::{META_SCHEMA, TASK_SCHEMA};
 use serde_json::Value;
-use sidedb::{Aggregate, FieldType, KindSchema, SchemaChange};
+use sidedb::{Aggregate, EventRule, FieldType, KindSchema, SchemaChange};
 
 /// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
 pub const PROJECT: &str = "project";
@@ -31,6 +31,9 @@ pub const STATUS_KIND: &str = "status_kind";
 pub const KEY: &str = "key";
 /// The collection an item is of (ADR-019, the inbox as a task store §8): `tasks`, or `inbox`.
 pub const COLLECTION: &str = "collection";
+/// How many of a task's conversation threads are open issues, by atm's own rule (`Task::threads`): CEL sees no order
+/// in a list, and the rule needs the comments' order (the latest that ticks or unticks *Issue* decides).
+pub const OPEN_ISSUES: &str = "open_issues";
 
 /// A task's link to each task it depends on.
 pub const DEPENDS_ON: &str = "depends_on";
@@ -38,7 +41,7 @@ pub const DEPENDS_ON: &str = "depends_on";
 pub const IN: &str = "in";
 
 /// The fields the store writes beside a task's own.
-pub const TASK_STORE_FIELDS: [&str; 3] = [STATUS_KIND, KEY, COLLECTION];
+pub const TASK_STORE_FIELDS: [&str; 5] = [STATUS_KIND, KEY, COLLECTION, OPEN_ISSUES, EVENT_TIMES];
 
 /// The meta's properties that are items of their own.
 const META_LISTS: [&str; 3] = ["statuses", "sprints", "releases"];
@@ -73,6 +76,48 @@ pub const READY: &str = "has(item.fields.status_kind) && item.fields.status_kind
 pub const WAITING: &str = "has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
     neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
     !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done'))";
+
+/// A task is blocked when its status is of the blocked kind, or it is to do and waits on a task it depends on (atm's
+/// `--blocked` filter).
+pub const BLOCKED: &str = "(has(item.fields.status_kind) && item.fields.status_kind == 'blocked') || \
+    (has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
+    neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
+    !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done')))";
+
+/// The times of a task's events, each in milliseconds since the Unix epoch, by the event's name: what sidedb's event
+/// rules read, as CEL can't read a time from text (it has no `timestamp()` there).
+pub const EVENT_TIMES: &str = "event_times";
+
+/// The events a task yields (ADR-017 §3: what the stats, timeline and agents views count), each named after what
+/// happened, at the time the task records for it ([`EVENT_TIMES`]), by who it records (its field, when it has one),
+/// grouped by its sprint. A task yields each once, at its latest time: a task started again moves its `started` event.
+pub const TASK_EVENTS: [(&str, Option<&str>); 4] = [
+    ("created", Some("created_by")),
+    ("started", Some("started_by")),
+    ("done", Some("completed_by")),
+    ("skipped", None),
+];
+
+/// A task's text field `field` for an event, or none.
+fn text_or_none(field: &str) -> String {
+    format!(
+        "has(item.fields.{field}) && type(item.fields.{field}) == string ? item.fields.{field} : null"
+    )
+}
+
+/// The event `event` of [`TASK_EVENTS`], by its actor field `by`, as sidedb derives it.
+fn task_event(event: &str, by: Option<&str>) -> EventRule {
+    let rule = EventRule::new(
+        format!("has(item.fields.{EVENT_TIMES}) && '{event}' in item.fields.{EVENT_TIMES}"),
+        format!("item.fields.{EVENT_TIMES}['{event}']"),
+    )
+    .subject(text_or_none("name"))
+    .group(text_or_none("sprint"));
+    match by {
+        Some(by) => rule.actor(text_or_none(by)),
+        None => rule,
+    }
+}
 
 /// The names of a JSON Schema object's properties, in the order it lists them: the schema's own (`def` none) or one of
 /// its `$defs`.
@@ -156,10 +201,16 @@ fn task_kind() -> KindSchema {
     for field in TASK_SEARCHED {
         kind = kind.search(field);
     }
-    kind.link(DEPENDS_ON, [TASK])
+    kind = kind
+        .link(DEPENDS_ON, [TASK])
         .link(IN, [SPRINT])
         .derived("ready", READY)
         .derived("waiting", WAITING)
+        .derived("blocked", BLOCKED);
+    for (event, by) in TASK_EVENTS {
+        kind = kind.event(event, task_event(event, by));
+    }
+    kind
 }
 
 /// A sprint's count of its tasks (linking to it by `in`) whose status kind is one of `kinds` (all, with none).

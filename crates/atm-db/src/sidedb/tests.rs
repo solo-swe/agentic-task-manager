@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sidedb::{ChangesQuery, Database, InMemoryRepository, Items, Query, Scalar};
+use sidedb::{
+    ChangesQuery, Database, Event, EventQuery, Events, InMemoryRepository, Items, Query, Scalar,
+};
 
 use super::*;
 use crate::test_support::told;
@@ -51,6 +53,52 @@ fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
     let mut snapshot = ItemSnapshot::empty();
     snapshot.refresh(db).unwrap();
     serde_json::to_value(&snapshot.record).unwrap()
+}
+
+/// Each item's creator and last writer, by name, as sidedb recorded them
+fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Option<String>)> {
+    let name = |author: Option<&Author>| author.map(|a| a.name.clone());
+    let mut found = Vec::new();
+    for update in store.db().unwrap().changes(&ChangesQuery::new()).unwrap() {
+        if let Update::Item { item, .. } = update.unwrap() {
+            found.push((name(item.created_by()), name(item.last_updated_by())));
+        }
+    }
+    found
+}
+
+/// ADR-017 §2: sidedb records who wrote each change, atm's actor once the project has one, from its first data on
+#[test]
+fn each_write_is_recorded_as_atms_actor() {
+    let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    store.write_as(&atm_common::Actor::named("Ada"));
+    store.create(&document()).unwrap();
+    let ada = Some("Ada".to_owned());
+    assert!(
+        authors(&store)
+            .iter()
+            .all(|(created, last)| (created, last) == (&ada, &ada)),
+        "{:?}",
+        authors(&store)
+    );
+    // Another actor, on the same store: its handle writes as them from now on, what it read kept
+    store.write_as(&atm_common::Actor::named("claude:1234abcd"));
+    store
+        .change(&mut |work| {
+            let task = &mut work.tasks()[0];
+            let mut value = serde_json::to_value(&*task).unwrap();
+            value["name"] = json!("Renamed");
+            *task = serde_json::from_value(value).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let agent = Some("claude:1234abcd".to_owned());
+    let changed: Vec<_> = authors(&store)
+        .into_iter()
+        .filter(|(_, last)| *last == agent)
+        .collect();
+    assert_eq!(changed, [(ada, agent)], "the one task renamed");
+    assert_eq!(store.list_tasks().unwrap()[0].name(), Some("Renamed"));
 }
 
 #[test]
@@ -120,6 +168,106 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
         (2, 1, 1)
     );
     assert_eq!(counts.len(), 1);
+}
+
+/// The keys of the tasks `query` finds, in key order
+fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String> {
+    let db = store.db().unwrap();
+    let ids = db.items().ids(query).unwrap();
+    let mut keys: Vec<String> = db
+        .items()
+        .show(&ids)
+        .unwrap()
+        .map(|i| {
+            convert::field_json(i.unwrap().field("key").unwrap())
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// sidedb derives which tasks are blocked (a blocked status, or to do and waiting: atm's `--blocked`); the store keeps
+/// each task's open issues, by atm's thread rule, to query by
+#[test]
+fn blocked_tasks_and_open_issues_are_kept_to_query_by() {
+    let mut document = document();
+    document["meta"]["statuses"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "blocked", "label": "Blocked", "kind": "blocked"}));
+    let tasks = document["tasks"].as_array_mut().unwrap();
+    tasks.push(
+        json!({"id": "01a00000-0000-7000-8000-000000000004", "number": 4, "name": "fourth",
+        "type": "bug", "status": "blocked"}),
+    );
+    // An open issue (c1), and one resolved (c2, resolved by c3); a discussion (c4) is no issue
+    tasks[1]["comments"] = json!([
+        {"id": "c1", "at": "2026-12-22T10:00:00Z", "text": "a?", "issue": true},
+        {"id": "c2", "at": "2026-12-22T10:01:00Z", "text": "b?", "issue": true},
+        {"id": "c3", "at": "2026-12-22T10:02:00Z", "reply_to": "c2", "resolved": true},
+        {"id": "c4", "at": "2026-12-22T10:03:00Z", "text": "fyi"}
+    ]);
+    let store = store_of(&document);
+    assert_eq!(
+        keys_of(&store, &Query::kind("task").eq("blocked", true)),
+        ["ATM-3", "ATM-4"],
+        "ATM-3 waits on ATM-2; ATM-4 is blocked; ATM-2 is ready"
+    );
+    assert_eq!(
+        keys_of(&store, &Query::kind("task").eq("open_issues", 1)),
+        ["ATM-2"]
+    );
+    assert_eq!(
+        keys_of(&store, &Query::kind("task").eq("open_issues", 0)),
+        ["ATM-1", "ATM-3", "ATM-4"]
+    );
+    assert_eq!(
+        store.get_task(&id(2)).unwrap().unwrap().comments().count(),
+        4,
+        "the store's own field isn't the task's"
+    );
+}
+
+/// sidedb derives each task's events from the times it records (ADR-017 §3), by who it records, grouped by its sprint
+#[test]
+fn a_tasks_events_are_derived_from_the_times_it_records() {
+    let mut document = document();
+    let tasks = document["tasks"].as_array_mut().unwrap();
+    tasks[0]["created_at"] = json!("2026-12-20T09:00:00Z");
+    tasks[0]["created_by"] = json!("Ada");
+    tasks[0]["started_at"] = json!("2026-12-21T09:00:00Z");
+    tasks[0]["started_by"] = json!("claude:1234abcd");
+    tasks[0]["completed_at"] = json!("2026-12-22T09:00:00Z");
+    // A time that isn't one yields no event
+    tasks[2]["started_at"] = json!(5);
+    let store = store_of(&document);
+    let db = store.db().unwrap();
+    let events: Vec<Event> = db
+        .events()
+        .list(&EventQuery::new())
+        .unwrap()
+        .map(|e| e.unwrap().1)
+        .collect();
+    let at = |text: &str| atm_common::Instant::parse(text).unwrap().unix_millis();
+    assert_eq!(
+        events,
+        [
+            Event::new(at("2026-12-20T09:00:00Z"), "created")
+                .actor("Ada")
+                .subject("first")
+                .group("S1"),
+            Event::new(at("2026-12-21T09:00:00Z"), "started")
+                .actor("claude:1234abcd")
+                .subject("first")
+                .group("S1"),
+            Event::new(at("2026-12-22T09:00:00Z"), "done")
+                .subject("first")
+                .group("S1"),
+        ]
+    );
 }
 
 /// With no database yet, neither answer has data to give

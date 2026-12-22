@@ -24,8 +24,8 @@ use sidedb::{ItemId, LinkId};
 
 use super::convert::{field_json, scalar_of};
 use super::schema::{
-    self, COLLECTION, DEPENDS_ON, EXTRA, IN, KEY, PLACE, PROJECT, RELEASE, SPRINT, STATUS,
-    STATUS_KIND, TASK,
+    self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
+    RELEASE, SPRINT, STATUS, STATUS_KIND, TASK,
 };
 
 /// The fields each kind's schema names, read from atm's JSON Schemas once.
@@ -186,6 +186,21 @@ fn fields_of<T: Serialize>(value: &T, known: &[String]) -> Map<String, Value> {
     fields
 }
 
+/// The times of `task`'s events ([`schema::TASK_EVENTS`]), by name, in milliseconds since the Unix epoch: those it
+/// records a time for; none when it records none.
+fn event_times(task: &Task) -> Option<Value> {
+    let times: Map<String, Value> = [
+        ("created", task.created_at()),
+        ("started", task.started_at()),
+        ("done", task.completed_at()),
+        ("skipped", task.skipped_at()),
+    ]
+    .into_iter()
+    .filter_map(|(event, at)| Some((event.to_owned(), Value::from(at?.unix_millis()))))
+    .collect();
+    (!times.is_empty()).then_some(Value::Object(times))
+}
+
 /// A record with its vocabulary: what the store's own fields of a task and a status are worked out from.
 #[derive(Debug, Clone, Copy)]
 pub struct RecordContext<'a> {
@@ -194,8 +209,9 @@ pub struct RecordContext<'a> {
 }
 
 impl RecordContext<'_> {
-    /// The store's own fields of `task`: its status kind, its key and its collection.
-    fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Value>); 3] {
+    /// The store's own fields of `task`: its status kind, its key, its collection, its open issues and its events'
+    /// times.
+    fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Value>); 5] {
         [
             (
                 STATUS_KIND,
@@ -210,6 +226,13 @@ impl RecordContext<'_> {
                 COLLECTION,
                 Some(Value::from(self.record.collection().name())),
             ),
+            (
+                OPEN_ISSUES,
+                Some(Value::from(
+                    task.threads().iter().filter(|thread| thread.open).count(),
+                )),
+            ),
+            (EVENT_TIMES, event_times(task)),
         ]
     }
 

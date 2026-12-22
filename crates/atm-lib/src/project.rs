@@ -189,9 +189,16 @@ impl Project {
         self.clock().now()
     }
 
-    /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5).
+    /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5): its stores write as them too, in a
+    /// store that records each change's author (ADR-017 §2).
     #[must_use]
     pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
+        if let Some(actor) = &actor {
+            self.parts.store.write_as(actor);
+            if let Some(other) = self.parts.other.as_mut() {
+                other.write_as(actor);
+            }
+        }
         self.actor = actor;
         self
     }
