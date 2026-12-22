@@ -576,3 +576,5 @@
                                         - **Drafts are still in atm-db's DraftStore**, though the model already has `Draft` comments. `round_diff` and the old chain types are still there too.
 
                                         **So the question from c19, made concrete:** the trait as c9 has it, returning the model with the ID on it (no `KeptReview`), with atm-lib mapping it to the REST shapes. And either (a) the rules (`Reviews`: who may do what, the anchor check) keep reading the old shapes through that mapping for now, or (b) they move onto the model in this task too. I recommend (b) now that I've looked at what they read: statuses, authors, reviewers and anchors, all of which the model has. Then no old shape is left below atm-lib.
+                                        - **Hakan Serce** · 2026-12-22T07:22:26Z · c22
+                                          b
