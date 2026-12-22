@@ -595,3 +595,23 @@
                                             - The folder's hand-typed lines join the store's problems.
 
                                             c19's question on the converted own-commit rounds is still open too.
+                                            - **Hakan Serce** · 2026-12-22T16:45:29Z · c24
+                                              Where are we on this?
+                                              - **claude:1e915263** · 2026-12-22T16:46:07Z · c25
+                                                **4d is done and pushed.** Every read now goes through the model, in five commits:
+                                                - `7a3e3d93`: every reader takes the review model, and the store's wire reads are gone (`get_review`, `list_comments`, `get_comment`, `first_round`, `reviews`).
+                                                - `8620fb8d`: the store lists reviews in the model (`list`, `listed`), and atm-lib's helpers take it. atm-lib maps the model to the REST shapes, and `RepositoryReviews` is gone.
+                                                - `6ccb3020`: the watch judges reviews in the model.
+                                                - `b3c59d56`: round diffs are read from the model, and `round_diff` is gone.
+                                                - `1685c5eb`: approvals and line annotations read the model.
+
+                                                The folder's hand-typed lines are now the store's `problems()`, which `atm doctor` reports. So the trait's reads are `list`, `listed` and `review(ref) -> ReviewModel`. No old shape is read below atm-lib.
+
+                                                **What's left is 4c: writes in model values.** I haven't started it, because it waits on the three choices in c23:
+                                                1. **Time:** the rules get the clock (`Reviews::new(store, clock)`), and the store stamps only `updated`.
+                                                2. **IDs:** the rules number new rounds, chains and comments from the review they read. The store keeps the number, or takes the next free one if another writer took it first, and returns the one it kept. That matches today, where a race never refuses a comment.
+                                                3. **The extra writes:** `edit_comment`, `set_anchor`, `set_covers` and `set_baseline`, beside c19's five (`add_round`, `add_chain`, `reply`, `resolve`, `set_data`).
+
+                                                c19's question on how the converted own-commit rounds should read is still open too.
+
+                                                Say "as proposed", or change any of the three, and I'll do 4c. It's the last step: after it, `create_review` and the other writes take `CodeReview`, `Round`, `Chain` and `Comment`, and the old `Review`, `ReviewHeader` and `NewRound` types go.

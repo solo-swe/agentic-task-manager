@@ -2,13 +2,13 @@
 id = "01a29d1f-74fe-70ad-ac47-5e539e738512"
 number = 524
 title = "Claims in a local record of their own, a fourth project part"
-status = "open"
+status = "approved"
 tasks = ["ATM-1079"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "c74e4feb88a1cf11d051ae328b72f03086a3b1be"
 created = 2026-12-22T09:40:14Z
-updated = 2026-12-22T09:40:14Z
+updated = 2026-12-22T16:44:08Z
 +++
 
 A2c of atm on sidedb, as you answered on the task (option 1): the local record is a fourth project part, `LocalRecord`. The task store no longer reads or writes claims. Nothing a user sees changes: all 3576 Rust tests pass, the CLI suite passes (1085), and clippy is clean.
