@@ -131,6 +131,17 @@ impl Store for MemoryStoreOpening {
         Ok(self.shared.listeners.add(on_change))
     }
 
+    fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
+        self.snapshot.ready_tasks()
+    }
+
+    fn sprint_counts(
+        &self,
+    ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
+    {
+        self.snapshot.sprint_counts()
+    }
+
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }

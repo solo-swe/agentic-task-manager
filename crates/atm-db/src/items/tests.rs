@@ -1,0 +1,337 @@
+//! The items store on a repository in memory: its task data read and written through the `Store` trait, what sidedb
+//! derives of it (ready tasks, a sprint's counts), its revision and its subscription.
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use sidedb::{ChangesQuery, Database, InMemoryRepository, Items, Query, Scalar};
+
+use super::*;
+use crate::test_support::told;
+
+fn document() -> Value {
+    json!({
+        "meta": {
+            "id": "abcd1234",
+            "key": "ATM",
+            "format": 2,
+            "next_number": 4,
+            "statuses": [
+                {"id": "todo", "label": "To do", "kind": "todo"},
+                {"id": "in_progress", "label": "In progress", "kind": "active"},
+                {"id": "done", "label": "Done", "kind": "done"}
+            ],
+            "sprints": [{"id": "S1", "state": "active"}],
+            "future": {"kept": true}
+        },
+        "tasks": [
+            {"id": "01a00000-0000-7000-8000-000000000001", "number": 1, "name": "first", "type": "feature",
+             "status": "done", "sprint": "S1", "description": "Done *first*", "odd": [1, 2]},
+            {"id": "01a00000-0000-7000-8000-000000000002", "number": 2, "name": "second", "type": "feature",
+             "status": "todo", "sprint": "S1", "dependencies": ["01a00000-0000-7000-8000-000000000001"]},
+            {"id": "01a00000-0000-7000-8000-000000000003", "number": 3, "name": "third", "type": "bug",
+             "status": "todo", "dependencies": ["01a00000-0000-7000-8000-000000000002"]}
+        ]
+    })
+}
+
+fn store_of(document: &Value) -> ItemsStore<InMemoryRepository> {
+    let mut store = ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    store.create(document).unwrap();
+    store
+}
+
+fn id(n: u8) -> atm_common::TaskId {
+    atm_common::TaskId::parse(&format!("01a00000-0000-7000-8000-00000000000{n}")).unwrap()
+}
+
+/// What a store holds, read again by a store of its own on the same database
+fn read_again(store: &ItemsStore<InMemoryRepository>) -> Value {
+    let db = store.db().unwrap();
+    let mut snapshot = ItemSnapshot::empty();
+    snapshot.refresh(db).unwrap();
+    serde_json::to_value(&snapshot.record).unwrap()
+}
+
+#[test]
+fn a_record_is_kept_whole_as_items_and_read_back() {
+    let store = store_of(&document());
+    assert!(store.exists());
+    let record = serde_json::to_value(store.record().unwrap()).unwrap();
+    assert_eq!(
+        record["meta"]["future"],
+        json!({"kept": true}),
+        "what the schema doesn't know is kept"
+    );
+    assert_eq!(
+        record["meta"]["statuses"],
+        document()["meta"]["statuses"],
+        "in their order"
+    );
+    assert_eq!(record["tasks"].as_array().unwrap().len(), 3);
+    let first = &record["tasks"][0];
+    assert_eq!(first["description"], "Done *first*");
+    assert_eq!(first["odd"], json!([1, 2]));
+    assert_eq!(
+        first.get("status_kind"),
+        None,
+        "the store's own fields aren't the task's"
+    );
+    assert_eq!(read_again(&store), record);
+    assert_eq!(store.vocabulary().unwrap().statuses.len(), 3);
+    assert_eq!(store.get_task(&id(2)).unwrap().unwrap().id(), Some(&id(2)));
+    assert_eq!(store.list_archived().unwrap(), [] as [&Task; 0]);
+    assert!(store.get_archived_task(&id(1)).unwrap().is_none());
+}
+
+#[test]
+fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
+    let store = store_of(&document());
+    let db = store.db().unwrap();
+    let ready = db
+        .items()
+        .ids(&Query::kind("task").eq("ready", true))
+        .unwrap();
+    let keys: Vec<Value> = db
+        .items()
+        .show(&ready)
+        .unwrap()
+        .map(|i| convert::field_json(i.unwrap().field("key").unwrap()))
+        .collect();
+    assert_eq!(
+        keys,
+        [json!("ATM-2")],
+        "its dependency done; ATM-3 waits on it"
+    );
+    let sprint = db
+        .items()
+        .ids(&Query::kind("sprint").eq("id", "S1"))
+        .unwrap();
+    let sprint = db.items().show(&sprint).unwrap().next().unwrap().unwrap();
+    assert_eq!(sprint.derived_field("tasks"), Some(&Scalar::Int(2)));
+    assert_eq!(sprint.derived_field("done"), Some(&Scalar::Int(1)));
+    assert_eq!(sprint.derived_field("open"), Some(&Scalar::Int(1)));
+    // What the store answers atm-lib with: the same query and aggregates, by the IDs atm knows
+    assert_eq!(store.ready_tasks().unwrap().unwrap(), [id(2)]);
+    let counts = store.sprint_counts().unwrap().unwrap();
+    let s1 = counts[&atm_common::SprintId::parse("S1").unwrap()];
+    assert_eq!(
+        (s1.total(), s1.of(Kind::Done), s1.of(Kind::Todo)),
+        (2, 1, 1)
+    );
+    assert_eq!(counts.len(), 1);
+}
+
+/// With no database yet, neither answer has data to give
+#[test]
+fn ready_tasks_and_counts_are_refused_without_a_database() {
+    let store = ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    assert!(store.ready_tasks().unwrap().is_err());
+    assert!(store.sprint_counts().unwrap().is_err());
+}
+
+#[test]
+fn a_change_writes_only_what_it_changed() {
+    let mut store = store_of(&document());
+    let before = store.latest_cursor();
+    store
+        .change(&mut |work| {
+            let task = work
+                .tasks()
+                .iter_mut()
+                .find(|t| t.id() == Some(&id(2)))
+                .unwrap();
+            let mut value = serde_json::to_value(&*task).unwrap();
+            value["status"] = json!("done");
+            *task = serde_json::from_value(value).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let db = store.db().unwrap();
+    let changed: Vec<String> = db
+        .changes(&ChangesQuery::new().since(before.unwrap()))
+        .unwrap()
+        .filter_map(|u| match u.unwrap() {
+            Update::Item { item, .. } => item
+                .field("key")
+                .map(convert::field_json)
+                .map(|k| k.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changed, ["\"ATM-2\""], "one task's item");
+    assert_eq!(
+        store
+            .get_task(&id(2))
+            .unwrap()
+            .unwrap()
+            .status()
+            .unwrap()
+            .as_str(),
+        "done"
+    );
+    let ready = db
+        .items()
+        .count(&Query::kind("task").eq("ready", true))
+        .unwrap();
+    assert_eq!(ready, 1, "ATM-3, now its dependency is done");
+    assert_ne!(store.latest_cursor(), before, "the revision moved");
+}
+
+#[test]
+fn a_renamed_status_label_touches_no_task() {
+    let mut store = store_of(&document());
+    let before = store.latest_cursor().unwrap();
+    store
+        .change(&mut |work| {
+            let mut info = serde_json::to_value(work.record.info()).unwrap();
+            info["statuses"][0]["label"] = json!("Backlog");
+            work.record.set_info(serde_json::from_value(info).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    let db = store.db().unwrap();
+    let kinds: Vec<String> = db
+        .changes(&ChangesQuery::new().since(before))
+        .unwrap()
+        .filter_map(|u| match u.unwrap() {
+            Update::Item { item, .. } => Some(item.kind().as_str().to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, ["status"]);
+    assert_eq!(
+        serde_json::to_value(store.record().unwrap()).unwrap()["meta"]["statuses"][0]["label"],
+        "Backlog"
+    );
+}
+
+#[test]
+fn tasks_added_with_dependencies_on_each_other_and_removed() {
+    let mut store = store_of(&document());
+    store
+        .change(&mut |work| {
+            let new = |n: u8, deps: Value| {
+                serde_json::from_value(json!({"id": format!("01a00000-0000-7000-8000-00000000000{n}"),
+                    "number": n, "name": "new", "type": "feature", "status": "todo", "dependencies": deps}))
+                .unwrap()
+            };
+            work.tasks().push(new(5, json!([])));
+            work.tasks().push(new(4, json!(["01a00000-0000-7000-8000-000000000005"])));
+            work.tasks().retain(|t| t.id() != Some(&id(3)));
+            Ok(())
+        })
+        .unwrap();
+    let ids: Vec<String> = store
+        .list_tasks()
+        .unwrap()
+        .iter()
+        .map(|t| t.id().unwrap().to_string())
+        .collect();
+    assert_eq!(ids.len(), 4);
+    assert!(store.get_task(&id(3)).unwrap().is_none());
+    // ATM-4 waits on ATM-5, which this change created too: linked once both had their items
+    let db = store.db().unwrap();
+    let waiting = db
+        .items()
+        .ids(&Query::kind("task").eq("waiting", true))
+        .unwrap();
+    let keys: Vec<Value> = db
+        .items()
+        .show(&waiting)
+        .unwrap()
+        .map(|i| convert::field_json(i.unwrap().field("key").unwrap()))
+        .collect();
+    assert_eq!(keys, [json!("ATM-4")]);
+}
+
+#[test]
+fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refused() {
+    let mut store = store_of(&document());
+    let before = store.latest_cursor();
+    let failed = store.change(&mut |work| {
+        work.tasks().clear();
+        Err(Error::failed("no"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(store.latest_cursor(), before);
+    let archived = store
+        .change(&mut |work| {
+            let task = work.tasks().remove(0);
+            work.archive()?.tasks_mut().push(task);
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(
+        archived.to_string().contains("keeps no archive"),
+        "{archived}"
+    );
+    assert_eq!(store.latest_cursor(), before);
+    assert_eq!(store.list_tasks().unwrap().len(), 3);
+}
+
+#[test]
+fn a_task_without_an_id_or_twice_is_refused_and_nothing_written() {
+    for tasks in [
+        json!([{"name": "no id"}]),
+        json!([{"id": "T-1"}, {"id": "T-1"}]),
+    ] {
+        let mut store =
+            ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(Some("x")), None);
+        let refused = store
+            .create(&json!({"meta": {}, "tasks": tasks}))
+            .unwrap_err();
+        assert!(refused.to_string().contains("items store"), "{refused}");
+    }
+}
+
+#[test]
+fn a_store_without_its_database_has_no_data_until_created() {
+    let mut store = ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(Some(" ")), None);
+    assert!(!store.exists());
+    assert_eq!(store.database.as_str(), "atm");
+    let none = store.record().unwrap_err().to_string();
+    assert!(none.contains("atm db init"), "{none}");
+    assert!(store.subscribe(std::sync::Arc::new(|| {})).is_err());
+    assert_eq!(store.stamp(), StoreStamp::default());
+    assert!(store.create(&json!([])).is_err(), "not task data");
+    store.create(&json!({"meta": {}, "tasks": []})).unwrap();
+    assert!(
+        store.create(&json!({"meta": {}, "tasks": []})).is_err(),
+        "created once"
+    );
+    assert!(store.stamp().tasks.is_some());
+}
+
+#[test]
+fn every_working_copy_has_the_same_tasks_and_branches_are_supported() {
+    let store = store_of(&document());
+    assert_eq!(store.copy_tasks("/elsewhere").len(), 3);
+    assert!(store.copy_store("/elsewhere").is_err());
+    assert_eq!(store.task_branches(), crate::TaskBranchSupport::Supported);
+    assert_eq!(store.stored_size(), StoredSize::default());
+    assert!(store.working_copy().is_none());
+    assert!(store.branch().is_none());
+    assert_eq!(store.inbox(false).unwrap().items(), []);
+}
+
+#[test]
+fn a_subscription_is_told_of_a_change_made_on_another_handle() {
+    let mut store = store_of(&document());
+    let (on_change, received) = told();
+    let subscription = store.subscribe(on_change).unwrap();
+    assert!(
+        received.recv_timeout(Duration::from_millis(300)).is_err(),
+        "nothing yet"
+    );
+    store
+        .change(&mut |work| {
+            work.tasks().pop();
+            Ok(())
+        })
+        .unwrap();
+    received
+        .recv_timeout(Duration::from_secs(10))
+        .expect("told of the change");
+    drop(subscription);
+}

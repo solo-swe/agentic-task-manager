@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use atm_db::MemoryStore;
 
 use super::super::test_support::{meta, project_with, without_data};
-use super::{ensure_project_id, init_meta, with_new_project_review};
+use super::{Readme, ensure_project_id, init_meta, setup_without_files, with_new_project_review};
 use crate::runtime::MemoryRuntime;
 
 // ATM-1119: the review mode a user chose for the projects they create, from their customization
@@ -152,6 +152,33 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
         );
     }
     assert_eq!(meta(&p)["project"], "New", "a refusal writes nothing");
+}
+
+/// A store without task files (the items store, ADR-017) has nothing set up in git, whether the project is in git or
+/// not; a project without a folder has no README to write or plan
+#[test]
+fn a_store_without_task_files_sets_nothing_up_in_git() {
+    let store = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+    let in_git = MemoryRuntime::of(store())
+        .with_vcs("p1", atm_vcs::fake::FakeRepository::default().handle())
+        .open("p1");
+    let outside = MemoryRuntime::of(store()).open("p1");
+    for (project, git) in [(&in_git, true), (&outside, false)] {
+        for readme in [Readme::Planned, Readme::Written] {
+            let setup = setup_without_files(project, readme).unwrap();
+            assert_eq!(
+                (
+                    setup.git,
+                    setup.driver_registered,
+                    setup.gitattributes_added,
+                    setup.readme,
+                    setup.rewrite_hook.is_none()
+                ),
+                (git, false, false, None, true),
+                "{readme:?}"
+            );
+        }
+    }
 }
 
 #[test]

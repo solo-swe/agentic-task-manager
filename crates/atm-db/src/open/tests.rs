@@ -92,7 +92,7 @@ fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(
-        refused.contains("config: the store \"cloud\" isn't one atm knows (json-git)"),
+        refused.contains("config: the store \"cloud\" isn't one atm knows (json-git, items)"),
         "{refused}"
     );
     for bad in ["not a line", "store = a\nstore = b", "Store = x"] {
@@ -139,7 +139,7 @@ fn a_store_is_built_of_its_configuration_or_refused() {
     .unwrap();
     assert_eq!(
         unknown.to_string(),
-        "the store \"cloud\" isn't one atm knows (json-git)"
+        "the store \"cloud\" isn't one atm knows (json-git, items)"
     );
     let nowhere = open_store(
         &ProjectConfig::default(),
@@ -151,7 +151,7 @@ fn a_store_is_built_of_its_configuration_or_refused() {
     .unwrap();
     assert_eq!(
         nowhere.to_string(),
-        "a json-git store's configuration says no root"
+        "the configuration of a store `json-git` says no root"
     );
     let dir = TestDir::new();
     let config = folder_config(dir.path(), &outside_git()).unwrap();
@@ -160,8 +160,43 @@ fn a_store_is_built_of_its_configuration_or_refused() {
     assert!(store.record().is_err(), "no task file there");
     assert_eq!(
         StoreKind::ALL.map(StoreKind::name),
-        ["json-git"],
+        ["json-git", "items"],
         "the names a configuration gives"
+    );
+}
+
+/// `store = items` opens the items store on the clone's database (ADR-017), its inbox the files beside, and its
+/// claims the local record the JSON store's are; refused outside a git repository, where sidedb has no clone
+#[test]
+fn an_items_store_is_opened_in_its_clone_and_its_inbox_beside() {
+    let dir = TestDir::new();
+    let task_dir = with_config(&dir, "store = items\nstore.database = tasks\n");
+    let config = read_config(&task_dir).unwrap().at(dir.path());
+    assert_eq!(StoreKind::of(&config).unwrap(), StoreKind::Items);
+    assert_eq!(config.unknown_keys(), Vec::<String>::new());
+    let outside = open_store(&config, Collection::Tasks, false, &outside_git())
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(outside.contains("the items store"), "{outside}");
+    let inbox = open_store(&config, Collection::Inbox, true, &outside_git()).unwrap();
+    assert_eq!(
+        inbox.list_tasks().unwrap().len(),
+        0,
+        "the inbox's own file, none yet"
+    );
+    assert!(open_local_record(&config, &outside_git()).is_ok());
+    let nowhere = open_store(
+        &of(&[(STORE_KEY, "items")]),
+        Collection::Tasks,
+        false,
+        &outside_git(),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        nowhere.to_string(),
+        "the configuration of a store `items` says no root"
     );
 }
 
@@ -177,11 +212,11 @@ fn a_local_record_is_built_of_its_configuration_or_refused() {
     };
     assert_eq!(
         refused(&of(&[(STORE_KEY, "cloud")])),
-        "the store \"cloud\" isn't one atm knows (json-git)"
+        "the store \"cloud\" isn't one atm knows (json-git, items)"
     );
     assert_eq!(
         refused(&ProjectConfig::default()),
-        "a json-git store's configuration says no root"
+        "the configuration of a store `json-git` says no root"
     );
     let dir = TestDir::new();
     let config = folder_config(dir.path(), &outside_git()).unwrap();

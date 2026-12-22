@@ -153,31 +153,32 @@ impl JsonGitStore {
         write_text_atomic(&file, &(to_json(archive) + "\n"))
             .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
     }
+}
 
-    /// The inbox and its archive, those that changed (ATM-759): the archive first when items move into it, so a
-    /// crash between the two writes leaves an item in both, never in neither; the inbox first otherwise. Once there
-    /// is an inbox, atm's merge driver merges it item by item.
-    fn write_inbox(&self, work: &ChangeData) -> Result<()> {
-        let write = |file: std::path::PathBuf, inbox: &Inbox| {
-            write_text_atomic(&file, &(to_json(inbox) + "\n"))
-                .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
-        };
-        let mut files = [
-            (self.paths.inbox(), work.changed_inbox()),
-            (self.paths.inbox_archive(), work.changed_inbox_archive()),
-        ];
-        if files.iter().all(|(_, changed)| changed.is_none()) {
-            return Ok(());
-        }
-        if work.inbox_archive_first() {
-            files.reverse();
-        }
-        for (file, changed) in files {
-            changed.map_or(Ok(()), |inbox| write(file, inbox))?;
-        }
-        setup::ensure_inbox_merge(&self.paths)?;
-        Ok(())
+/// The inbox and its archive in the task folder at `paths`, those a change changed (ATM-759): the archive first when
+/// items move into it, so a crash between the two writes leaves an item in both, never in neither; the inbox first
+/// otherwise. Once there is an inbox, atm's merge driver merges it item by item. The items store's too, until its
+/// inbox is items (ATM-1164).
+pub(crate) fn write_inbox(paths: &Paths, work: &ChangeData) -> Result<()> {
+    let write = |file: std::path::PathBuf, inbox: &Inbox| {
+        write_text_atomic(&file, &(to_json(inbox) + "\n"))
+            .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
+    };
+    let mut files = [
+        (paths.inbox(), work.changed_inbox()),
+        (paths.inbox_archive(), work.changed_inbox_archive()),
+    ];
+    if files.iter().all(|(_, changed)| changed.is_none()) {
+        return Ok(());
     }
+    if work.inbox_archive_first() {
+        files.reverse();
+    }
+    for (file, changed) in files {
+        changed.map_or(Ok(()), |inbox| write(file, inbox))?;
+    }
+    setup::ensure_inbox_merge(paths)?;
+    Ok(())
 }
 
 impl JsonGitStore {
@@ -247,7 +248,7 @@ impl JsonGitStore {
         if !first && let Some(archive) = &archive {
             self.write_archive(archive)?;
         }
-        self.write_inbox(&work)?;
+        write_inbox(&self.paths, &work)?;
         // The store's snapshot is what it wrote, which what the command shows next reads without reading the file
         // again; a tolerant store reads it again, to say what is wrong with it
         self.loaded = OnceCell::new();

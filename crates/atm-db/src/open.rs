@@ -6,14 +6,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
+use atm_common::project_config::{REVIEWS_KEY, STORE_DATABASE_KEY, STORE_KEY, VCS_KEY};
 use atm_common::{Collection, ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
 use crate::folder::check_task_folder;
 use crate::git::Git;
+use crate::items::{DatabaseName, ItemsStore};
 use crate::jsongit::JsonGitStore;
 use crate::jsongit::local::JsonGitLocalRecord;
-use crate::jsongit::paths::find_paths;
+use crate::jsongit::paths::{Paths, find_paths};
 use crate::{LocalRecord, Store};
 
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
@@ -27,17 +28,20 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 pub enum StoreKind {
     /// The task files in the project's folder, carried by git (`json-git`): the default.
     JsonGit,
+    /// sidedb's items in a database of the clone, synced through a ref of their own (`items`, ADR-017).
+    Items,
 }
 
 impl StoreKind {
     /// Every kind, by name.
-    pub const ALL: [Self; 1] = [Self::JsonGit];
+    pub const ALL: [Self; 2] = [Self::JsonGit, Self::Items];
 
     /// Its name in a configuration.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::JsonGit => "json-git",
+            Self::Items => "items",
         }
     }
 
@@ -127,20 +131,30 @@ pub fn open_store(
     tolerant: bool,
     git: &Git,
 ) -> Result<Box<dyn Store>> {
-    match StoreKind::of(config)? {
-        StoreKind::JsonGit => {
-            let root = config.root().ok_or_else(|| {
-                Error::Invalid("a json-git store's configuration says no root".into())
-            })?;
-            let paths = find_paths(&root, git)?.of_collection(collection);
-            check_task_folder(&paths.root, &paths.dir)?;
-            Ok(if tolerant {
-                Box::new(JsonGitStore::tolerant(paths))
-            } else {
-                Box::new(JsonGitStore::new(paths))
-            })
-        }
-    }
+    let kind = StoreKind::of(config)?;
+    let paths = folder_paths(config, kind, git)?.of_collection(collection);
+    // The inbox stays in its files beside a project's items until it is items too (ATM-1164)
+    Ok(match (kind, collection) {
+        (StoreKind::Items, Collection::Tasks) => Box::new(ItemsStore::open(
+            paths,
+            DatabaseName::of(config.get(STORE_DATABASE_KEY)),
+        )?),
+        _ if tolerant => Box::new(JsonGitStore::tolerant(paths)),
+        _ => Box::new(JsonGitStore::new(paths)),
+    })
+}
+
+/// The files of the project `config` says, for a store of `kind`, the task folder's checks run.
+fn folder_paths(config: &ProjectConfig, kind: StoreKind, git: &Git) -> Result<Paths> {
+    let root = config.root().ok_or_else(|| {
+        Error::Invalid(format!(
+            "the configuration of a store `{}` says no root",
+            kind.name()
+        ))
+    })?;
+    let paths = find_paths(&root, git)?;
+    check_task_folder(&paths.root, &paths.dir)?;
+    Ok(paths)
 }
 
 /// The local record ([`LocalRecord`], ATM-1079) of the project `config` says, kept where its store keeps it: for
@@ -149,16 +163,11 @@ pub fn open_store(
 /// # Errors
 /// As [`open_store`]: a store atm doesn't know, no root, the task folder's checks.
 pub fn open_local_record(config: &ProjectConfig, git: &Git) -> Result<Arc<dyn LocalRecord>> {
-    match StoreKind::of(config)? {
-        StoreKind::JsonGit => {
-            let root = config.root().ok_or_else(|| {
-                Error::Invalid("a json-git store's configuration says no root".into())
-            })?;
-            let paths = find_paths(&root, git)?;
-            check_task_folder(&paths.root, &paths.dir)?;
-            Ok(Arc::new(JsonGitLocalRecord::new(paths)))
-        }
-    }
+    // The items store's claims stay on the machine as the JSON store's do, until a task's worker syncs with it (A7)
+    let kind = StoreKind::of(config)?;
+    Ok(Arc::new(JsonGitLocalRecord::new(folder_paths(
+        config, kind, git,
+    )?)))
 }
 
 /// Where the project at `root` keeps its config file.

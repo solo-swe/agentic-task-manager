@@ -15,6 +15,7 @@ pub mod config;
 pub mod coordination;
 pub mod customization;
 pub mod dashboard;
+pub mod data_schemas;
 pub mod date;
 pub mod document;
 pub mod environment;

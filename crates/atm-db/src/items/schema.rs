@@ -1,0 +1,226 @@
+//! atm's data model as sidedb's schema (ADR-017 §3), built from atm's JSON Schemas (atm-common's `data_schemas`, the
+//! one source): each property of a task, of the meta, of a sprint, a release and a status is a field of its kind. The
+//! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`STATUS_KIND`], [`KEY`], [`COLLECTION`]),
+//! which are never part of what atm reads back. A change to the data model is a lens from the version before.
+
+use atm_common::data_schemas::{META_SCHEMA, TASK_SCHEMA};
+use serde_json::Value;
+use sidedb::{Aggregate, FieldType, KindSchema, SchemaChange};
+
+/// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
+pub const PROJECT: &str = "project";
+/// A status of the project's vocabulary: an item of its own, so a renamed label touches no task.
+pub const STATUS: &str = "status";
+/// A sprint, which keeps its tasks' counts by status kind as aggregates.
+pub const SPRINT: &str = "sprint";
+/// A release.
+pub const RELEASE: &str = "release";
+/// A task.
+pub const TASK: &str = "task";
+
+/// The kinds whose items are matched by their `id` field, in the order the record lists them.
+pub const LISTED: [&str; 3] = [STATUS, SPRINT, RELEASE];
+
+/// What an item holds that its kind's schema doesn't name, kept whole as a map (a task file's unknown fields).
+pub const EXTRA: &str = "extra";
+/// An item's place among its kind's (statuses, sprints and releases are listed in order).
+pub const PLACE: &str = "place";
+/// A task's status kind, held with its status (ADR-017 §3), for the rules sidedb derives.
+pub const STATUS_KIND: &str = "status_kind";
+/// A task's key (the project's key prefix and its number), to find it by.
+pub const KEY: &str = "key";
+/// The collection an item is of (ADR-019, the inbox as a task store §8): `tasks`, or `inbox`.
+pub const COLLECTION: &str = "collection";
+
+/// A task's link to each task it depends on.
+pub const DEPENDS_ON: &str = "depends_on";
+/// A task's link to its sprint.
+pub const IN: &str = "in";
+
+/// The fields the store writes beside a task's own.
+pub const TASK_STORE_FIELDS: [&str; 3] = [STATUS_KIND, KEY, COLLECTION];
+
+/// The meta's properties that are items of their own.
+const META_LISTS: [&str; 3] = ["statuses", "sprints", "releases"];
+
+/// A task's fields merged character by character; every other field is kept whole.
+const TEXT_FIELDS: [&str; 1] = ["description"];
+
+/// A task's fields atm filters on (worked on: its starter's, until owner and worker are fields, A7).
+const TASK_INDEXED: [&str; 7] = [
+    "id",
+    "number",
+    "status",
+    "sprint",
+    "type",
+    "priority",
+    "started_by",
+];
+
+/// A task's fields searched for words.
+const TASK_SEARCHED: [&str; 2] = ["name", "description"];
+
+/// A status kind a task is finished in.
+const FINISHED: &str = "['done', 'skipped']";
+
+/// A task is ready when it is to do and every task it depends on (that the project has) is done (atm-common's rule,
+/// for the tasks the store links).
+pub const READY: &str = "has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
+    !neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
+    !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done'))";
+
+/// A task waits when it is to do and a task it depends on isn't done.
+pub const WAITING: &str = "has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
+    neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
+    !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done'))";
+
+/// The names of a JSON Schema object's properties, in the order it lists them: the schema's own (`def` none) or one of
+/// its `$defs`.
+fn properties(schema: &str, def: Option<&str>) -> Vec<String> {
+    let schema: Value = serde_json::from_str(schema).expect("atm's own schema is JSON");
+    let object = match def {
+        Some(def) => &schema["$defs"][def],
+        None => &schema,
+    };
+    object["properties"]
+        .as_object()
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// A task's own fields: the task schema's properties.
+#[must_use]
+pub fn task_fields() -> Vec<String> {
+    properties(TASK_SCHEMA, None)
+}
+
+/// The project item's fields: the meta's properties but those that are items of their own.
+#[must_use]
+pub fn project_fields() -> Vec<String> {
+    properties(META_SCHEMA, None)
+        .into_iter()
+        .filter(|p| !META_LISTS.contains(&p.as_str()))
+        .collect()
+}
+
+/// The meta's list that holds `kind`'s items, by its property name.
+#[must_use]
+pub fn meta_list(kind: &str) -> &'static str {
+    match kind {
+        STATUS => "statuses",
+        SPRINT => "sprints",
+        _ => "releases",
+    }
+}
+
+/// The fields of a status, a sprint or a release: its schema's properties.
+#[must_use]
+pub fn listed_fields(kind: &str) -> Vec<String> {
+    let def = match kind {
+        STATUS => "StatusEntry",
+        SPRINT => "Sprint",
+        _ => "Release",
+    };
+    properties(META_SCHEMA, Some(def))
+}
+
+/// Whether a task's field is text, merged character by character.
+#[must_use]
+pub fn is_text(field: &str) -> bool {
+    TEXT_FIELDS.contains(&field)
+}
+
+fn scalars(kind: KindSchema, fields: &[String]) -> KindSchema {
+    fields
+        .iter()
+        .fold(kind, |kind, f| kind.field(f.as_str(), FieldType::Scalar))
+}
+
+fn task_kind() -> KindSchema {
+    let mut kind = KindSchema::new();
+    for field in task_fields() {
+        let kind_of = if is_text(&field) {
+            FieldType::Text
+        } else {
+            FieldType::Scalar
+        };
+        kind = kind.field(field, kind_of);
+    }
+    kind = scalars(kind, &[EXTRA.into()]);
+    for field in TASK_STORE_FIELDS {
+        kind = kind.field(field, FieldType::Scalar).index(field);
+    }
+    for field in TASK_INDEXED {
+        kind = kind.index(field);
+    }
+    for field in TASK_SEARCHED {
+        kind = kind.search(field);
+    }
+    kind.link(DEPENDS_ON, [TASK])
+        .link(IN, [SPRINT])
+        .derived("ready", READY)
+        .derived("waiting", WAITING)
+}
+
+/// A sprint's count of its tasks (linking to it by `in`) whose status kind is one of `kinds` (all, with none).
+fn sprint_count(kinds: &[&str]) -> Aggregate {
+    let count = Aggregate::count(TASK, IN);
+    if kinds.is_empty() {
+        return count;
+    }
+    let listed: Vec<String> = kinds.iter().map(|k| format!("'{k}'")).collect();
+    count.when(format!(
+        "has(item.fields.status_kind) && item.fields.status_kind in [{}]",
+        listed.join(", ")
+    ))
+}
+
+fn sprint_kind() -> KindSchema {
+    let fields = listed_fields(SPRINT);
+    scalars(KindSchema::new(), &fields)
+        .field(EXTRA, FieldType::Scalar)
+        .field(PLACE, FieldType::Scalar)
+        .index("id")
+        .index("state")
+        .aggregate("tasks", sprint_count(&[]))
+        .aggregate("todo", sprint_count(&["todo"]))
+        .aggregate("active", sprint_count(&["active"]))
+        .aggregate("review", sprint_count(&["review"]))
+        .aggregate("blocked", sprint_count(&["blocked"]))
+        .aggregate("done", sprint_count(&["done"]))
+        .aggregate("skipped", sprint_count(&["skipped"]))
+        .aggregate(
+            "open",
+            Aggregate::count(TASK, IN).when(format!(
+                "!(has(item.fields.status_kind) && item.fields.status_kind in {FINISHED})"
+            )),
+        )
+}
+
+fn listed_kind(kind: &str) -> KindSchema {
+    let mut schema = scalars(KindSchema::new(), &listed_fields(kind))
+        .field(EXTRA, FieldType::Scalar)
+        .field(PLACE, FieldType::Scalar)
+        .index("id");
+    if kind == STATUS {
+        schema = schema
+            .field(COLLECTION, FieldType::Scalar)
+            .index(COLLECTION);
+    }
+    schema
+}
+
+/// atm's schema, the first version: what a new database is created with.
+#[must_use]
+pub fn schema() -> SchemaChange {
+    let project = scalars(KindSchema::new(), &project_fields()).field(EXTRA, FieldType::Scalar);
+    SchemaChange::first()
+        .kind(PROJECT, project)
+        .kind(STATUS, listed_kind(STATUS))
+        .kind(SPRINT, sprint_kind())
+        .kind(RELEASE, listed_kind(RELEASE))
+        .kind(TASK, task_kind())
+}
+
+#[cfg(test)]
+mod tests;

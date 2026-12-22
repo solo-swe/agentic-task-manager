@@ -9,6 +9,7 @@ pub mod customization_store;
 pub mod draft_store;
 pub mod folder;
 pub mod interface;
+pub mod items;
 pub mod jsongit;
 pub mod local_record;
 pub mod logo;

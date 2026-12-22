@@ -444,6 +444,35 @@ fn ready_and_blocked_follow_the_dependencies() {
     );
 }
 
+/// A store that derives its ready tasks (the items store's query, ATM-1081) names the candidates: only those are
+/// ready, and only if the rule agrees (another project's or a missing dependency is the rule's to judge)
+#[test]
+fn a_store_deriving_its_ready_tasks_names_the_candidates_the_rule_judges() {
+    let tasks: Vec<Task> = [
+        json!({"id": "T-1", "status": "done"}),
+        json!({"id": "T-2", "status": "todo", "dependencies": ["T-1"]}),
+        json!({"id": "T-3", "status": "todo"}),
+        json!({"id": "T-4", "status": "todo", "dependencies": ["T-9"]}),
+    ]
+    .into_iter()
+    .map(task)
+    .collect();
+    let store = MemoryStore::new(tasks, Vec::new(), &Map::new())
+        .unwrap()
+        .with_ready(vec![tid("T-2"), tid("T-4")]);
+    let mut ready: Vec<String> = ready_ids(&in_memory(store))
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    ready.sort();
+    assert_eq!(
+        ready,
+        ["T-2"],
+        "T-3 not a candidate; T-4 waits on a task that isn't there"
+    );
+}
+
 #[test]
 fn filters_combine_and_labels_need_all() {
     let p = project(json!([

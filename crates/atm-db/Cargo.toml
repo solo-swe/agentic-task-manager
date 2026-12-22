@@ -13,6 +13,7 @@ atm-common.workspace = true
 atm-fs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sidedb.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

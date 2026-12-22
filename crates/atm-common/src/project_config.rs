@@ -5,6 +5,7 @@
 //!
 //! ```text
 //! store = json-git
+//! # store = items, and store.database = atm (ADR-017)
 //! vcs = git
 //! reviews = folder
 //! ```
@@ -15,6 +16,8 @@ use crate::ConfigValues;
 
 /// The key naming the project's store.
 pub const STORE_KEY: &str = "store";
+/// The key naming the sidedb database an `items` store keeps the project in (ADR-017 §2): `atm` when left out.
+pub const STORE_DATABASE_KEY: &str = "store.database";
 /// The key naming the project's version control.
 pub const VCS_KEY: &str = "vcs";
 /// The key naming the project's review store.
@@ -22,7 +25,7 @@ pub const REVIEWS_KEY: &str = "reviews";
 /// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
 pub const ROOT_KEY: &str = "root";
 /// The keys a project's config file may have.
-pub const FILE_KEYS: [&str; 3] = [STORE_KEY, VCS_KEY, REVIEWS_KEY];
+pub const FILE_KEYS: [&str; 4] = [STORE_KEY, STORE_DATABASE_KEY, VCS_KEY, REVIEWS_KEY];
 
 /// A project's configuration: keys and their values.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

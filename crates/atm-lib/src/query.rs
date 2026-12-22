@@ -84,9 +84,18 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
     let archived = |id: &TaskId| archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
+    // The store's own answer, when it derives one (the items store's query): only its tasks are judged by the rule
+    let candidates: Option<HashSet<TaskId>> = store
+        .ready_tasks()
+        .transpose()?
+        .map(|ids| ids.into_iter().collect());
     let mut ready = HashSet::new();
     for t in &tasks {
-        if t.kind(vocab) == Some(Kind::Todo)
+        let candidate = candidates
+            .as_ref()
+            .is_none_or(|c| t.id().is_some_and(|id| c.contains(id)));
+        if candidate
+            && t.kind(vocab) == Some(Kind::Todo)
             && unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?.is_empty()
             && let Some(id) = t.id()
         {

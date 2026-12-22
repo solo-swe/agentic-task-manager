@@ -3,6 +3,8 @@
 //! backlog. Each write is one store change; a task's sprint changes only through `Task::set_sprint`, which keeps its
 //! history.
 
+use std::collections::BTreeMap;
+
 use atm_common::quote::quoted;
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::task::HistoryEntry;
@@ -157,9 +159,12 @@ pub struct SprintOverview {
     pub review_pending: usize,
 }
 
+/// The sprints with their tasks' counts: those the store keeps (`kept`, the items store's aggregates), else counted
+/// from `tasks`.
 fn sprint_overview(
     vocab: &Vocabulary,
     tasks: &[&Task],
+    kept: Option<&BTreeMap<SprintId, KindCounts>>,
     include_closed: bool,
 ) -> Vec<SprintOverview> {
     vocab
@@ -171,7 +176,10 @@ fn sprint_overview(
                 .iter()
                 .filter(|task| vocab.sprint_id_of(task) == Some(s.id()))
                 .collect();
-            let by_kind: KindCounts = own.iter().filter_map(|task| task.kind(vocab)).collect();
+            let by_kind: KindCounts = match kept {
+                Some(kept) => kept.get(s.id()).copied().unwrap_or_default(),
+                None => own.iter().filter_map(|task| task.kind(vocab)).collect(),
+            };
             SprintOverview {
                 sprint: SprintDetails::of(s.clone()),
                 tasks: by_kind.total(),
@@ -259,8 +267,9 @@ pub fn list_sprints(project: &Project, include_closed: bool) -> Result<SprintLis
     let mut tasks = store.list_tasks()?;
     let current = tasks.len();
     tasks.extend(store.list_archived()?);
+    let kept = store.sprint_counts().transpose()?;
     Ok(SprintList {
-        sprints: sprint_overview(vocab, &tasks, include_closed),
+        sprints: sprint_overview(vocab, &tasks, kept.as_ref(), include_closed),
         backlog: tasks[..current]
             .iter()
             .filter(|t| in_backlog(vocab, t, false))

@@ -189,6 +189,38 @@ fn with_new_project_review(
     meta
 }
 
+/// Whether a setup writes the task folder's README, or only says where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Readme {
+    Planned,
+    Written,
+}
+
+/// What `atm db init` sets up for a project whose store keeps no task files (the items store, ADR-017): nothing in
+/// git (no merge driver, no rewrite hook for a task file), and the task folder's README beside its config once the
+/// project has task data.
+///
+/// # Errors
+/// The README can't be written.
+fn setup_without_files(
+    project: &Project,
+    readme: Readme,
+) -> Result<crate::maintenance::StoreSetup> {
+    let dir = project.root().map(|root| root.join(atm_common::TASK_DIR));
+    let state = match (&dir, project.store().exists(), readme) {
+        (Some(dir), true, Readme::Written) => Some(atm_db::readme::ensure_readme(dir)?),
+        (Some(dir), true, Readme::Planned) => Some(atm_db::readme::readme_state(dir)),
+        _ => None,
+    };
+    Ok(crate::maintenance::StoreSetup {
+        git: project.vcs().is_some(),
+        driver_registered: false,
+        gitattributes_added: false,
+        readme: state,
+        rewrite_hook: None,
+    })
+}
+
 /// [`set_up_project`]'s decisions in the project at or above `cwd`, made without writing anything.
 ///
 /// # Errors
@@ -224,10 +256,10 @@ pub fn plan_project_setup(
     } else {
         None
     };
-    let mut store = project
-        .store_maintenance()
-        .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
-        .set_up_plan()?;
+    let mut store = match project.store_maintenance() {
+        Some(maintenance) => maintenance.set_up_plan()?,
+        None => setup_without_files(&project, Readme::Planned)?,
+    };
     if will_exist && store.readme.is_none() {
         // The meta file makes the task data first, then the README goes beside it
         store.readme = Some(atm_db::readme::ReadmeState::Missing);
@@ -269,10 +301,10 @@ pub fn set_up_project(
     let project_id = ensure_project_id(&mut project)?;
     let vcs = project.vcs();
     let repository = crate::code::ensure_repository(&mut project, vcs.as_ref())?;
-    let setup = project
-        .store_maintenance()
-        .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
-        .set_up()?;
+    let setup = match project.store_maintenance() {
+        Some(maintenance) => maintenance.set_up()?,
+        None => setup_without_files(&project, Readme::Written)?,
+    };
     Ok(ProjectSetup {
         meta,
         project_id,

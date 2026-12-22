@@ -842,6 +842,32 @@ fn the_sprint_list_counts_tasks_by_kind_with_the_archive_and_hides_closed_sprint
     assert!(!listed.has_sprints && listed.sprints.is_empty());
 }
 
+/// A store that keeps its sprints' counts (the items store's aggregates, ATM-1081) gives them; a sprint it keeps none
+/// for has none
+#[test]
+fn the_sprint_list_takes_the_counts_a_store_keeps() {
+    let kept: std::collections::BTreeMap<SprintId, KindCounts> = [(
+        SprintId::parse("A").unwrap(),
+        [Kind::Done, Kind::Done, Kind::Active].into_iter().collect(),
+    )]
+    .into_iter()
+    .collect();
+    let store = MemoryStore::new(
+        list(json!([{"id": "T-1", "status": "todo", "sprint": "A"}])),
+        Vec::new(),
+        &serde_json::from_value(json!({"sprints": [{"id": "A"}, {"id": "B"}]})).unwrap(),
+    )
+    .unwrap()
+    .with_sprint_counts(kept);
+    let listed = list_sprints(&MemoryRuntime::of(store).open("p1"), false).unwrap();
+    let counts: Vec<(usize, usize)> = listed
+        .sprints
+        .iter()
+        .map(|s| (s.tasks, s.by_kind.of(Kind::Done)))
+        .collect();
+    assert_eq!(counts, [(3, 2), (0, 0)]);
+}
+
 #[test]
 fn the_backlog_lists_its_finished_tasks_only_when_asked() {
     let p = project(

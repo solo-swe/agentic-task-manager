@@ -38,6 +38,16 @@ pub struct MemoryStore {
     /// What it says of tasks on branches of their own ([`Store::task_branches`]): supported, unless a test plays a
     /// store that keeps the shared branch only
     task_branches: crate::TaskBranchSupport,
+    /// What it derives and keeps itself ([`Store::ready_tasks`], [`Store::sprint_counts`]): none, unless a test plays a
+    /// store that does (the items store)
+    derived: DerivedData,
+}
+
+/// What a memory store answers as a store deriving its ready tasks and keeping its sprints' counts would.
+#[derive(Debug, Clone, Default)]
+struct DerivedData {
+    ready: Option<Vec<atm_common::TaskId>>,
+    counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -140,7 +150,25 @@ impl MemoryStore {
             copies: Vec::new(),
             writes: PartWrites::default(),
             task_branches: crate::TaskBranchSupport::Supported,
+            derived: DerivedData::default(),
         })
+    }
+
+    /// The same store, answering as one that derives its ready tasks would: these, whatever its tasks say.
+    #[must_use]
+    pub fn with_ready(mut self, ready: Vec<atm_common::TaskId>) -> Self {
+        self.derived.ready = Some(ready);
+        self
+    }
+
+    /// The same store, answering as one that keeps its sprints' counts would: these, whatever its tasks say.
+    #[must_use]
+    pub fn with_sprint_counts(
+        mut self,
+        counts: std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>,
+    ) -> Self {
+        self.derived.counts = Some(counts);
+        self
     }
 
     /// The same store, saying this of tasks on branches of their own (ATM-1132).
@@ -377,6 +405,17 @@ impl Store for MemoryStore {
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         Ok(self.listeners.add(on_change))
+    }
+
+    fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
+        self.derived.ready.clone().map(Ok)
+    }
+
+    fn sprint_counts(
+        &self,
+    ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
+    {
+        self.derived.counts.clone().map(Ok)
     }
 
     /// Each part's revision is how many times it was written; a store without task data has none.

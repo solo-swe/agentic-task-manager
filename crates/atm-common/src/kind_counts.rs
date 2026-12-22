@@ -28,6 +28,11 @@ impl KindCounts {
         self.0[place(kind)] += 1;
     }
 
+    /// `count` more tasks of `kind`: counts a store kept itself (the items store's aggregates).
+    pub fn add_count(&mut self, kind: Kind, count: usize) {
+        self.0[place(kind)] += count;
+    }
+
     /// How many tasks have `kind`.
     #[must_use]
     pub fn of(&self, kind: Kind) -> usize {

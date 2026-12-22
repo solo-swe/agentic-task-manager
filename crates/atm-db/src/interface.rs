@@ -1,11 +1,11 @@
 //! The store's interface (docs/layered-architecture.md §3.1): what atm-lib reads a project's task data through,
 //! whatever holds it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use atm_common::inbox::Inbox;
-use atm_common::{Error, ProjectRecord, Result, Task, TaskId, Vocabulary};
+use atm_common::{Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
 use serde_json::Value;
 
 use crate::stamp::StoreStamp;
@@ -111,6 +111,25 @@ pub trait Store {
     /// the store's to say, as only it knows where its data lives.
     fn task_branches(&self) -> TaskBranchSupport {
         TaskBranchSupport::Supported
+    }
+
+    /// The to-do tasks whose dependencies in this store are all done, when the store derives them itself (the items
+    /// store's query, ADR-017 §3); none when the rules work them out from the tasks they read. Only a candidate list:
+    /// a dependency the store doesn't hold (another project's, a missing one) is the rules' to judge.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
+        None
+    }
+
+    /// How many of each sprint's tasks have each status kind, when the store keeps the counts itself (the items
+    /// store's aggregates, ADR-017 §3); none when the rules count the tasks they read.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
+        None
     }
 
     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
