@@ -157,3 +157,30 @@ fn the_archive_hint_comes_with_the_working_tasks_only_when_atm_suggests_archivin
         None
     );
 }
+
+/// ATM-1083: a project whose store needs no archive is never told to archive, however many tasks are finished
+#[test]
+fn a_project_needing_no_archive_has_no_archive_hint() {
+    let meta = json!({"archive": {"threshold_tasks": 0, "keep_days": 0}});
+    let store = MemoryStore::new(
+        tasks_of(
+            &json!([{"id": "T-1", "name": "a", "type": "feature", "status": "done",
+                          "completed_at": "2026-01-01T00:00:00Z"}]),
+        ),
+        Vec::new(),
+        meta.as_object().unwrap(),
+    )
+    .unwrap()
+    .with_archive_support(atm_db::ArchiveSupport::NotNeeded("none"));
+    let p = MemoryRuntime::of(store)
+        .at_iso("2026-05-01T08:00:00Z")
+        .open("p1");
+    let working = task_snapshot(&p, &Filters::default()).unwrap();
+    assert_eq!(working.get("archive_hint"), None);
+    let report = json!(
+        crate::status::status_report(&p, &Filters::default())
+            .unwrap()
+            .report
+    );
+    assert_eq!(report.get("suggest"), None);
+}

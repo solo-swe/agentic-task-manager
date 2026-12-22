@@ -263,3 +263,17 @@ fn the_archive_hint_comes_after_done_at_most_once_a_day() {
             .is_some()
     );
 }
+
+/// ATM-1083: a project whose store needs no archive is never told to archive after done, nor is a hint recorded
+#[test]
+fn no_archive_hint_after_done_where_no_archive_is_needed() {
+    let meta = json!({"archive": {"threshold_tasks": 0, "keep_days": 0}});
+    let tasks = json!([
+        {"id": "T-0", "status": "done", "completed_at": "2026-01-01T00:00:00Z"},
+        {"id": "T-1", "status": "in_progress", "review": "none"}
+    ]);
+    let mut p = super::test_support::project_needing_no_archive(&tasks, &meta, "hakan");
+    let done = change_task_status(&mut p, &plain(Command::Done), &tid("T-1"), None).unwrap();
+    assert_eq!(done.hint, None);
+    assert_eq!(records(&p, "hints").get("archive"), None);
+}

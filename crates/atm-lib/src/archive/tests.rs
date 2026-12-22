@@ -5,7 +5,8 @@ use atm_common::Error;
 use serde_json::json;
 
 use super::test_support::{
-    OLD, RECENT, archived_ids, ids, meta, project, project_with, task_id, working_ids,
+    OLD, RECENT, archived_ids, ids, meta, project, project_needing_no_archive, project_with,
+    task_id, working_ids,
 };
 
 fn sprint(name: &str) -> atm_common::SprintId {
@@ -53,6 +54,24 @@ fn a_dry_run_says_what_would_move_and_changes_nothing() {
     assert_eq!(report.duplicates_dropped, ids(&["T-2"]));
     assert_eq!(p.store().record().unwrap(), &before);
     assert_eq!(archived_ids(&p), ids(&["T-2"]));
+}
+
+/// ATM-1083: a project whose store needs no archive refuses to archive or unarchive, dry run too, saying why, and
+/// nothing changes
+#[test]
+fn a_project_needing_no_archive_refuses_both_saying_why() {
+    let mut p = project_needing_no_archive(&json!([
+        {"id": "T-1", "status": "done", "completed_at": OLD},
+        {"id": "T-2", "status": "todo"}
+    ]));
+    let before = p.store().record().unwrap().clone();
+    for request in [dry(), ArchiveRequest::default()] {
+        let refused = archive_finished(&mut p, &request).unwrap_err();
+        assert_eq!(refused.to_string(), "no archive here");
+    }
+    let refused = super::unarchive_tasks(&mut p, &[task_id("T-1")]).unwrap_err();
+    assert_eq!(refused.to_string(), "no archive here");
+    assert_eq!(p.store().record().unwrap(), &before);
 }
 
 #[test]

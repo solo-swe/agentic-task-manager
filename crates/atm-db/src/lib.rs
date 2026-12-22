@@ -27,7 +27,7 @@ pub mod workspace_store;
 pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };
-pub use interface::{Store, StoredSize, SyncSummary, TaskBranchSupport};
+pub use interface::{ArchiveSupport, Store, StoredSize, SyncSummary, TaskBranchSupport};
 pub use jsongit::JsonGitStore;
 pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};
 pub use jsongit::local::JsonGitLocalRecord;

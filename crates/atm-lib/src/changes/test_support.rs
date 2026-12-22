@@ -60,6 +60,17 @@ pub(super) fn project_with(
         .with_actor(Some(actor.into()))
 }
 
+/// A project with `tasks` and `meta` on a store that needs no archive (as the sidedb store), worked on by `actor`
+pub(super) fn project_needing_no_archive(tasks: &Value, meta: &Value, actor: &str) -> Project {
+    let store = MemoryStore::new(tasks_of(tasks), Vec::new(), meta.as_object().unwrap())
+        .unwrap()
+        .with_archive_support(atm_db::ArchiveSupport::NotNeeded("none"));
+    MemoryRuntime::of(store)
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
 /// A project with `tasks` and nothing else, worked on by `actor` in the main worktree
 pub(super) fn project(tasks: &Value, actor: &str) -> Project {
     project_with(tasks, &json!([]), &json!({}), &json!({}), actor, "main")

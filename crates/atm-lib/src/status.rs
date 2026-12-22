@@ -285,7 +285,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         archive_bytes,
         // Whatever the scope: the loop's default selection never takes them
         open_in_closed_sprints: open_in_closed_sprints(vocab, record),
-        suggest: archive_hint(record, vocab, file_bytes, project.now())
+        // Never for a project that needs no archive (ATM-1083)
+        suggest: crate::archive::keeps_an_archive(project)
+            .ok()
+            .and_then(|()| archive_hint(record, vocab, file_bytes, project.now()))
             .map(|archive| Suggestion { archive }),
     };
     Ok(StatusReport {

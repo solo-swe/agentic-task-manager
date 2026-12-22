@@ -94,7 +94,8 @@ impl TaskSnapshot {
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
     let meta = store.record()?.info().clone();
-    let archive_hint = if filters.archived {
+    // Never for a project that needs no archive (ATM-1083)
+    let archive_hint = if filters.archived || crate::archive::keeps_an_archive(project).is_err() {
         None
     } else {
         atm_common::archive::archive_hint(

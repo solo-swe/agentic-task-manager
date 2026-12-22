@@ -107,6 +107,12 @@ pub trait Store {
         TaskBranchSupport::Supported
     }
 
+    /// Whether the project keeps finished tasks in an archive (`atm db archive`), or needs none: the store's to say, as
+    /// only it knows how its lists are read.
+    fn archive_support(&self) -> ArchiveSupport {
+        ArchiveSupport::Kept
+    }
+
     /// The to-do tasks whose dependencies in this store are all done, when the store derives them itself (the items
     /// store's query, ADR-017 §3); none when the rules work them out from the tasks they read. Only a candidate list:
     /// a dependency the store doesn't hold (another project's, a missing one) is the rules' to judge.
@@ -189,6 +195,15 @@ pub struct SyncSummary {
     pub pulled: usize,
     pub pushed: usize,
     pub unsettled: usize,
+}
+
+/// [`Store::archive_support`]: whether a store keeps finished tasks in an archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveSupport {
+    /// Finished tasks move to an archive, so the working tasks stay small.
+    Kept,
+    /// None is needed, and why, in words for the person who asked to archive.
+    NotNeeded(&'static str),
 }
 
 /// [`Store::task_branches`]: whether a store can keep tasks worked on branches of their own.

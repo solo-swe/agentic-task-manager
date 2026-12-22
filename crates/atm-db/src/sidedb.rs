@@ -45,6 +45,10 @@ use record::{ProjectItems, RecordContext};
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
 pub const DEFAULT_DATABASE: &str = "atm";
 
+/// Why a project on sidedb has no archive, as the archive's commands say it.
+const NO_ARCHIVE: &str = "a project whose tasks are on sidedb needs no archive: finished tasks stay where they are, \
+    and its lists come from sidedb's index";
+
 /// How long the subscription's feed waits for a change before it looks whether it was dropped.
 const FOLLOW_TIMEOUT: Duration = Duration::from_millis(250);
 
@@ -436,9 +440,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         );
         change(&mut work)?;
         if work.changed_archive().is_some() {
-            return Err(Error::failed(
-                "a project whose tasks are in sidedb keeps no archive: its lists come from the items",
-            ));
+            return Err(Error::failed(NO_ARCHIVE));
         }
         if work.record != snapshot.record {
             Self::write(db, &snapshot, &work.record)?;
@@ -461,6 +463,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
 
     fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(self.read()?.record.task(id))
+    }
+
+    /// Not needed: finished tasks stay, and its lists come from sidedb's index (ADR-017 §2, ATM-1083).
+    fn archive_support(&self) -> crate::ArchiveSupport {
+        crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
     }
 
     /// None: a project on sidedb keeps no archive (ADR-017 §2).

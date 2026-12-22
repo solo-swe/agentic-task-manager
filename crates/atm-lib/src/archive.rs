@@ -19,6 +19,7 @@ use atm_common::keys::{keys_format, next_task_number};
 use atm_common::{
     Error, Instant, ProjectInfo, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
 };
+use atm_db::ArchiveSupport;
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -176,6 +177,17 @@ fn write_archive(
     Ok(())
 }
 
+/// Whether the project keeps an archive (ATM-1083): a project on sidedb needs none, and the archive's commands say why.
+///
+/// # Errors
+/// Its store needs no archive, saying why.
+pub(crate) fn keeps_an_archive(project: &Project) -> Result<()> {
+    match project.store().archive_support() {
+        ArchiveSupport::Kept => Ok(()),
+        ArchiveSupport::NotNeeded(why) => Err(Error::failed(why)),
+    }
+}
+
 /// `atm db archive`: move the finished tasks (DM-5.1) to the archive, those of the sprints asked for only and
 /// finished before `before` if given, keeping those finished in the last keep days. With `dry_run`, only what it
 /// would do.
@@ -183,6 +195,7 @@ fn write_archive(
 /// # Errors
 /// A `--before` that isn't a date, an unknown sprint, a store error.
 pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Result<ArchiveReport> {
+    keeps_an_archive(project)?;
     let before = parse_before(request.before.as_deref())?;
     let now = project.now();
     if request.dry_run {

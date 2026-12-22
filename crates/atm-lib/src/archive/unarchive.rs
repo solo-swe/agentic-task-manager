@@ -40,6 +40,7 @@ fn not_archived(missing: &[&TaskId], live: &[Option<TaskId>]) -> Error {
 /// # Errors
 /// A task that isn't in the archive (already back, or never there), a store error.
 pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<UnarchiveReport> {
+    super::keeps_an_archive(project)?;
     // A task named twice (its key and an alias, or a repeat) comes back once (ATM-668, audit L3), in the order given
     let mut seen = HashSet::new();
     let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();

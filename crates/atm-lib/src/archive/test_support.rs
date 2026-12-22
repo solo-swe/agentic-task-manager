@@ -36,6 +36,14 @@ pub(super) fn project_with(tasks: &Value, archived: &Value, meta: &Value) -> Pro
     MemoryRuntime::of(store).at_iso(NOW).open("p1")
 }
 
+/// A project with `tasks` on a store that needs no archive (as the sidedb store), at [`NOW`]
+pub(super) fn project_needing_no_archive(tasks: &Value) -> Project {
+    let store = MemoryStore::new(tasks_of(tasks), Vec::new(), &Map::new())
+        .unwrap()
+        .with_archive_support(atm_db::ArchiveSupport::NotNeeded("no archive here"));
+    MemoryRuntime::of(store).at_iso(NOW).open("p1")
+}
+
 /// A project with `tasks` and `archived`, and nothing in its meta
 pub(super) fn project(tasks: &Value, archived: &Value) -> Project {
     project_with(tasks, archived, &Value::Object(Map::new()))

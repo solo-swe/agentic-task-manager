@@ -90,6 +90,26 @@ fn the_stamp_is_the_datas_now_and_moves_with_any_opens_write() {
     assert_eq!(reader.stamp().tasks, Some(Revision::counted(1)));
 }
 
+/// What an open says of an archive and task branches is the store's it opens (ATM-1083)
+#[test]
+fn an_open_says_what_its_store_does_of_an_archive_and_task_branches() {
+    let open = shared().open();
+    assert_eq!(open.archive_support(), crate::ArchiveSupport::Kept);
+    assert_eq!(open.task_branches(), crate::TaskBranchSupport::Supported);
+    let none = MemoryStore::without_data()
+        .with_archive_support(crate::ArchiveSupport::NotNeeded("none"))
+        .with_task_branches(crate::TaskBranchSupport::SharedOnly("shared only"));
+    let open = SharedMemoryStore::new(none).open();
+    assert_eq!(
+        open.archive_support(),
+        crate::ArchiveSupport::NotNeeded("none")
+    );
+    assert_eq!(
+        open.task_branches(),
+        crate::TaskBranchSupport::SharedOnly("shared only")
+    );
+}
+
 #[test]
 fn data_created_through_one_open_exists_for_the_next() {
     let data = SharedMemoryStore::new(MemoryStore::without_data());

@@ -411,11 +411,15 @@ fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refu
         })
         .unwrap_err();
     assert!(
-        archived.to_string().contains("keeps no archive"),
+        archived.to_string().contains("needs no archive"),
         "{archived}"
     );
     assert_eq!(store.latest_cursor(), before);
     assert_eq!(store.list_tasks().unwrap().len(), 3);
+    assert_eq!(
+        store.archive_support(),
+        crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
+    );
 }
 
 #[test]

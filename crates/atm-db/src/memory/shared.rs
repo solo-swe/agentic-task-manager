@@ -91,6 +91,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.working_copy()
     }
 
+    fn archive_support(&self) -> crate::ArchiveSupport {
+        self.snapshot.archive_support()
+    }
+
     fn task_branches(&self) -> crate::TaskBranchSupport {
         self.snapshot.task_branches()
     }

@@ -39,6 +39,9 @@ pub struct MemoryStore {
     /// What it says of tasks on branches of their own ([`Store::task_branches`]): supported, unless a test plays a
     /// store that keeps the shared branch only
     task_branches: crate::TaskBranchSupport,
+    /// Whether it keeps an archive ([`Store::archive_support`]): it does, unless a test plays a store that needs none
+    /// (the sidedb store)
+    archive_support: crate::ArchiveSupport,
     /// What it derives and keeps itself ([`Store::ready_tasks`], [`Store::sprint_counts`]): none, unless a test plays a
     /// store that does (the sidedb store)
     derived: DerivedData,
@@ -150,6 +153,7 @@ impl MemoryStore {
             copies: Vec::new(),
             writes: PartWrites::default(),
             task_branches: crate::TaskBranchSupport::Supported,
+            archive_support: crate::ArchiveSupport::Kept,
             derived: DerivedData::default(),
         })
     }
@@ -175,6 +179,13 @@ impl MemoryStore {
     #[must_use]
     pub fn with_task_branches(mut self, support: crate::TaskBranchSupport) -> Self {
         self.task_branches = support;
+        self
+    }
+
+    /// The same store, saying this of an archive (ATM-1083).
+    #[must_use]
+    pub fn with_archive_support(mut self, support: crate::ArchiveSupport) -> Self {
+        self.archive_support = support;
         self
     }
 
@@ -335,6 +346,10 @@ impl Store for MemoryStore {
             .worktree
             .as_ref()
             .map(|here| std::path::Path::new(here.as_str()))
+    }
+
+    fn archive_support(&self) -> crate::ArchiveSupport {
+        self.archive_support
     }
 
     fn task_branches(&self) -> crate::TaskBranchSupport {

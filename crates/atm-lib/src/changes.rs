@@ -177,6 +177,8 @@ pub(crate) fn move_task_status(
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
+    // A project that needs no archive is never told to archive (ATM-1083)
+    let archives = crate::archive::keeps_an_archive(project).is_ok();
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
         let reading = phase("status: vocabulary and archive");
@@ -292,7 +294,10 @@ pub(crate) fn move_task_status(
         let all_refs: Vec<&Task> = all.iter().collect();
         let (unblocked, hint) = if command == Command::Done {
             let ready = newly_ready(&vocab, &all_refs, task_id, &archived_of, &foreign)?;
-            (ready, archive_hint_once(work, &vocab, now))
+            let hint = archives
+                .then(|| archive_hint_once(work, &vocab, now))
+                .flatten();
+            (ready, hint)
         } else {
             (Vec::new(), None)
         };

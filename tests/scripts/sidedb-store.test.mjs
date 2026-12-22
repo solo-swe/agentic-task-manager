@@ -53,6 +53,14 @@ test('a project on sidedb: set up, its tasks added, worked and listed, and no ta
     const s1 = (sprints.sprints ?? sprints).find((s) => s.id === 'S1');
     assert.deepEqual([s1.tasks, s1.by_kind], [2, { todo: 1, done: 1 }], JSON.stringify(sprints));
     assert.ok(!fs.existsSync(path.join(root, '.agentic-task-manager/tasks.json')), 'still none');
+    // No archive (ATM-1083): its commands say why, dry run too, and status never suggests one
+    for (const args of [['db', 'archive'], ['db', 'archive', '--dry-run'], ['db', 'unarchive', 'DEM-1']]) {
+      const refused = runAtm(args, root, AGENT);
+      assert.equal(refused.code, 1, `atm ${args.join(' ')}: ${refused.stdout}`);
+      assert.match(refused.stderr, /needs no archive: finished tasks stay where they are/);
+    }
+    assert.equal(json(root, ['project', 'status']).suggest, undefined);
+    assert.ok(!fs.existsSync(path.join(root, '.agentic-task-manager/tasks-archive.json')), 'no archive file');
   } finally {
     removeDir(root);
   }
