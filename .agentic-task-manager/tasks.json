@@ -26724,7 +26724,7 @@
       "description": "[The design](docs/inbox-as-tasks-design.md) §6, §7 and §10.3.\n\n## Change\n- **`atm db migrate`** rewrites `inbox.json` and `inbox-archive.json` as task files of `inbox`, item by item as §3 says, numbers and keys kept; replies as notes and threads (a question an issue thread, its answers replies, resolved when answered); an item's `tasks` as `from` on those tasks; staged, not committed. The files' `version` goes up, so an older atm refuses them.\n- **`atm inbox …`** (`add`, `edit`, `list`, `show`, `discard`, `inject`, `restore`, `reply`) as wrappers of the task commands with `--collection inbox`; `atm task …` takes `--collection`.\n- **The task routes serve the collection** (`…/tasks?collection=inbox`, an item by its key); the inbox's own routes go, and the app's commands follow (I27).\n- **What goes:** atm-common's `inbox` module, atm-db's inbox merge driver, `Store::inbox` and `ChangeData`'s inbox copies, atm-lib's `inbox.rs` rules, the inbox routes, most of `atm inbox`'s code.\n- `atm project status` keeps its inbox line.\n- **The triage skill** checked (its commands keep their names), `docs/agent/` and `docs/security-architecture.md` updated; the agent sandbox applies before the release PR, as the skill's input changes shape.\n\n## Tests\nThe migration on a copy of this repository's inbox (nothing lost, keys kept), the inbox's CLI scenarios unchanged in what they print, the routes' tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01bd5144f87c",
         "01a29606-e8d7-74f6-b361-01beb77a4cc0"
@@ -26737,7 +26737,7 @@
         "tests/scripts/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-22T17:57:57Z",
+      "updated_at": "2026-12-22T18:16:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26763,9 +26763,15 @@
           "kind": "handoff",
           "text": "Step 1 done in fa8d93c: task keys carry their collection, ATM-IN-5, references resolve by the infix, Project on_collection, atm task --collection. Next, step 2: the inbox rules in atm-lib inbox.rs as task moves on the inbox collection, the CLI and inbox routes keeping the item view built from the task until ATM-1172. Then step 3, the migration, and step 4, removal and docs. Parked for CR-525 c7 on ATM-1081.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T18:16:32Z",
+          "kind": "review",
+          "text": "CR-528: The inbox moved into its collection",
+          "by": "claude:1e915263"
         }
       ],
-      "commit": "571abb43f27c97c5e0a3b68394d776636171a805",
+      "commit": "75018f7ed032361469840b4bbd1bfdb24ed1ccb9",
       "attempts": [
         {
           "from": "2026-12-22T16:48:14Z",
@@ -26778,7 +26784,15 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "code_reviews": [
+        {
+          "id": "01a29ef8-26af-7044-9e18-5ea49b4fc2ef",
+          "ref": "CR-528"
+        }
+      ],
+      "review_requested_at": "2026-12-22T18:16:32Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01c058c59a3a",

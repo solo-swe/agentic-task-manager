@@ -669,3 +669,15 @@
                                                         2. The store stamps the time itself. The writes then take values without `at`, which needs three more types beside the model (a round, a comment and a resolution, each without its time), or a model value whose `at` the store overwrites.
 
                                                         With 1, the model has one type per thing and the trait takes exactly those. 1 or 2?
+                                                        - **Hakan Serce** · 2026-12-22T17:55:49Z · c30
+                                                          2
+                                                          - **claude:1e915263** · 2026-12-22T17:56:24Z · c31
+                                                            Option 2 it is: the store stamps the time. This is how I'd shape it, without three loose types beside the model:
+
+                                                            - **A round:** `Round { content: RoundContent, at }`. `RoundContent` is everything a round says (its version, author and note), with no time. `add_round(ref, RoundContent)` takes it, and the store wraps it with its clock's `at`.
+                                                            - **A comment:** `Comment { content: CommentContent, at }` the same way. `add_chain` and `reply` take a `CommentContent`.
+                                                            - **A resolution:** `resolve(ref, ChainId, Option<Actor>)`. The store makes the `Resolution { by, at }`, so no new type is needed.
+
+                                                            So each model value is its content plus the time the store gave it. Reads still return whole `Round`, `Comment` and `Resolution` values, and `Reviews` never sees a clock or a time.
+
+                                                            I'm finishing ATM-1170's current step first, then 4c follows on this. Say if you'd rather have the store overwrite `at` on a whole value instead.
