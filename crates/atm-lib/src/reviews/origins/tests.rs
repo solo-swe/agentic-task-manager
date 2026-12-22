@@ -438,7 +438,8 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
         let found = store
             .reviews()
             .unwrap()
-            .into_iter()
+            .iter()
+            .map(atm_review::wire::review)
             .find(|r| &r.header.id == id)
             .unwrap();
         found
@@ -529,7 +530,7 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
         }
     );
     let origins = || -> Vec<String> {
-        store.reviews().unwrap()[0]
+        atm_review::wire::review(&store.reviews().unwrap()[0])
             .chains
             .iter()
             .map(|c| row(c.anchor.origin.clone()))

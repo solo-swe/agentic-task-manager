@@ -76,6 +76,15 @@ impl ReviewModel {
         }
     }
 
+    /// The tasks it covers: none for a live review, which covers no task.
+    #[must_use]
+    pub fn covers(&self) -> &[atm_common::TaskHandle] {
+        match self {
+            Self::Code(code) => &code.covers,
+            Self::Live(_) => &[],
+        }
+    }
+
     /// Its rounds, round 1 first: none for a live review, the working copy as it is.
     #[must_use]
     pub fn rounds(&self) -> &[Round] {

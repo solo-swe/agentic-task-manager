@@ -3,7 +3,8 @@
 
 use serde::Serialize;
 
-use crate::model::{Actor, Review, ReviewHeader, Status};
+use crate::code_review::{CommentState, ReviewData, ReviewModel};
+use crate::model::{Actor, ReviewHeader, Status};
 
 /// Why a review waits on someone, served as `"review"` or `"answered"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -22,19 +23,19 @@ pub struct WaitingReview {
     pub reason: WaitReason,
 }
 
-/// Whether `header` waits on `me`: open or live, with `me` one of its reviewers (anyone but its author when it names
-/// none); or sent back, with `me` its author.
+/// Whether the review `data` is of waits on `me`: open or live, with `me` one of its reviewers (anyone but its author
+/// when it names none); or sent back, with `me` its author.
 #[must_use]
-pub fn needs(header: &ReviewHeader, me: &Actor) -> bool {
-    let authored = header.author.as_ref() == Some(me);
-    if header.status.waits_on_reviewers() {
-        if header.reviewers.is_empty() {
+pub fn needs(data: &ReviewData, me: &Actor) -> bool {
+    let authored = data.author.as_ref() == Some(me);
+    if data.status.waits_on_reviewers() {
+        if data.reviewers.is_empty() {
             !authored
         } else {
-            header.reviewers.contains(me)
+            data.reviewers.contains(me)
         }
     } else {
-        header.status == Status::ChangesRequested && authored
+        data.status == Status::ChangesRequested && authored
     }
 }
 
@@ -43,20 +44,25 @@ pub fn needs(header: &ReviewHeader, me: &Actor) -> bool {
 /// author, a reviewer it names, or one who wrote in it) that isn't decided yet. Nothing is stored of what `me` has
 /// seen: a read writes nothing (security I11), and an answer is cleared by answering, or by the review being decided.
 #[must_use]
-pub fn waiting_for(review: &Review, me: &Actor) -> Option<WaitReason> {
-    let header = &review.header;
-    if needs(header, me) {
+pub fn waiting_for(review: &ReviewModel, me: &Actor) -> Option<WaitReason> {
+    let data = review.data();
+    if needs(data, me) {
         return Some(WaitReason::Review);
     }
     // Decided, or a draft its author is still putting together (§3.1: waiting on no one)
-    if !header.status.in_play() {
+    if !data.status.in_play() {
         return None;
     }
     // Which came last, by the comments' numbers (c1, c2, … in the order they were written; two in one second have the
-    // same time)
+    // same time); a draft is its author's alone, written to no one yet
     let number = |id: &str| id.trim_start_matches('c').parse::<u64>().unwrap_or(0);
     let (mut mine, mut others): (Option<u64>, Option<u64>) = (None, None);
-    for comment in review.comments() {
+    let published = review
+        .chains()
+        .iter()
+        .flat_map(crate::code_review::Chain::comments)
+        .filter(|c| c.state == CommentState::Published);
+    for comment in published {
         let latest = if &comment.author == me {
             &mut mine
         } else {
@@ -65,7 +71,7 @@ pub fn waiting_for(review: &Review, me: &Actor) -> Option<WaitReason> {
         *latest = (*latest).max(Some(number(&comment.id.0)));
     }
     let takes_part =
-        mine.is_some() || header.author.as_ref() == Some(me) || header.reviewers.contains(me);
+        mine.is_some() || data.author.as_ref() == Some(me) || data.reviewers.contains(me);
     match (others, mine) {
         (Some(_), None) if takes_part => Some(WaitReason::Answered),
         (Some(theirs), Some(own)) if theirs > own => Some(WaitReason::Answered),
@@ -76,12 +82,12 @@ pub fn waiting_for(review: &Review, me: &Actor) -> Option<WaitReason> {
 /// Of `reviews`, those waiting on `me`, the longest waiting first: what [`crate::ReviewStore::waiting_on`] answers by
 /// default.
 #[must_use]
-pub fn waiting_on(reviews: Vec<Review>, me: &Actor) -> Vec<WaitingReview> {
+pub fn waiting_on(reviews: &[ReviewModel], me: &Actor) -> Vec<WaitingReview> {
     let mut waiting: Vec<WaitingReview> = reviews
-        .into_iter()
+        .iter()
         .filter_map(|r| {
-            waiting_for(&r, me).map(|reason| WaitingReview {
-                header: r.header,
+            waiting_for(r, me).map(|reason| WaitingReview {
+                header: crate::wire::header(r),
                 reason,
             })
         })

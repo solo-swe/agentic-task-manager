@@ -47,7 +47,7 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
             &hakan(),
         )
         .unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.header.status, Status::Approved);
     let record = &review.chains.last().unwrap().comments[0];
     assert_eq!(record.author, hakan());
@@ -93,7 +93,7 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
         )
         .unwrap();
     assert_eq!(
-        reviews.store().get_review(&cr(3)).unwrap().chains.len(),
+        served(reviews.store(), &cr(3)).unwrap().chains.len(),
         0,
         "no override recorded"
     );
@@ -142,7 +142,7 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
     // The round's answer has the review's version once its status moved too
     assert_eq!(
         second.version,
-        reviews.store().get_review(&cr(1)).unwrap().version()
+        served(reviews.store(), &cr(1)).unwrap().version()
     );
 
     // Approving names what is still open: the question and the request's own words (ATM-1135)
@@ -170,9 +170,7 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         .unwrap_err()
         .to_string();
     assert!(still.contains("c3") && !still.contains("c1"), "{still}");
-    let request = reviews
-        .store()
-        .get_review(&cr(1))
+    let request = served(reviews.store(), &cr(1))
         .unwrap()
         .open_comments()
         .next()
@@ -183,7 +181,7 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
     reviews
         .submit(&cr(1), Verdict::Approve, Some("Good."), None, &hakan())
         .unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.header.status, Status::Approved);
     assert_eq!(review.open_comments().count(), 0);
 }
@@ -237,7 +235,7 @@ fn a_decision_is_checked_with_drafts_counted_and_nothing_written() {
         &agent(),
         &[]
     )));
-    let review = store.get_review(&reference).unwrap();
+    let review = served(&store, &reference).unwrap();
     assert_eq!(
         (review.header.status, review.chains.len()),
         (Status::Waiting, 0)
@@ -272,7 +270,7 @@ fn a_comment_verdict_keeps_the_status_and_leaves_its_words_open() {
                 &hakan(),
             )
             .unwrap();
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!(review.header.status, status);
         let chain = &review.chains[0];
         assert_eq!(chain.anchor.path, None);
@@ -293,7 +291,7 @@ fn a_submits_words_are_about_the_last_round_and_blank_words_are_none() {
         .submit(&cr(1), Verdict::Comment, None, None, &hakan())
         .unwrap();
     assert_eq!(
-        reviews.store().get_review(&cr(1)).unwrap().chains,
+        served(reviews.store(), &cr(1)).unwrap().chains,
         Vec::<Chain>::new()
     );
     reviews
@@ -305,7 +303,7 @@ fn a_submits_words_are_about_the_last_round_and_blank_words_are_none() {
             &hakan(),
         )
         .unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.chains[0].anchor.round, Some(2));
     assert_eq!(review.chains[0].comments[0].resolved, Some(false));
 }
@@ -322,7 +320,7 @@ fn who_isnt_a_decider_is_refused_every_verdict_without_an_override() {
                 "{verdict:?} {by:?}"
             );
         }
-        let review = reviews.store().get_review(&cr(1)).unwrap();
+        let review = served(reviews.store(), &cr(1)).unwrap();
         assert_eq!(
             (review.header.status, review.chains.len()),
             (Status::Waiting, 0)
@@ -368,7 +366,7 @@ fn an_approval_is_for_an_open_or_sent_back_review_and_a_send_back_for_an_open_on
             Reviews::new(&mut store).submit(&reference, verdict, Some("x"), None, &hakan());
         assert_eq!(result.is_ok(), after.is_some(), "{status:?} {verdict:?}");
         if let Some(after) = after {
-            let review = store.get_review(&reference).unwrap();
+            let review = served(&store, &reference).unwrap();
             assert_eq!(review.header.status, after, "{status:?} {verdict:?}");
             assert_eq!(review.chains.len(), 1, "{status:?} {verdict:?}");
             assert_eq!(review.chains[0].comments[0].body, "x");
@@ -376,7 +374,7 @@ fn an_approval_is_for_an_open_or_sent_back_review_and_a_send_back_for_an_open_on
             assert!(is_not_now(&result), "{status:?} {verdict:?}");
             // Refused before anything is written
             assert_eq!(
-                store.get_review(&reference).unwrap().chains,
+                served(&store, &reference).unwrap().chains,
                 Vec::<Chain>::new()
             );
         }
@@ -397,7 +395,7 @@ fn an_override_by_someone_not_a_reviewer_is_recorded_as_such() {
             &someone(),
         )
         .unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.header.status, Status::ChangesRequested);
     let record = &review.chains[0].comments[0];
     assert!(

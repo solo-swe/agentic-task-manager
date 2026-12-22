@@ -8,7 +8,7 @@ use super::super::FileStore;
 use super::folders::new_review;
 use crate::model::ReviewRef;
 use crate::store::{ReviewFilter, ReviewStore};
-use crate::test_support::file_store;
+use crate::test_support::{file_store, served};
 use atm_common::test_dir::TestDir;
 
 fn store_in(dir: &TestDir) -> FileStore {
@@ -122,10 +122,10 @@ fn another_worktrees_review_is_read_from_there_but_this_ones_comes_first() {
     let mut theirs = store_in(&other);
     let there = theirs.create_review(new_review("there")).unwrap();
     // Before git knows of the other worktree, its review isn't found
-    assert!(mine.get_review(&ReviewRef(there.id.0.clone())).is_err());
+    assert!(mine.review(&ReviewRef(there.id.0.clone())).is_err());
     clone_with(&main, &[("w", other.path(), "ref: refs/heads/w\n")]);
     assert_eq!(
-        mine.get_review(&ReviewRef(there.id.0.clone()))
+        served(&mine, &ReviewRef(there.id.0.clone()))
             .unwrap()
             .header
             .title,
@@ -133,11 +133,11 @@ fn another_worktrees_review_is_read_from_there_but_this_ones_comes_first() {
     );
     // Both are CR-1: this worktree's is the one its reference names
     assert_eq!(
-        mine.get_review(&ReviewRef::numbered(1)).unwrap().header.id,
+        served(&mine, &ReviewRef::numbered(1)).unwrap().header.id,
         here.id
     );
     assert!(
-        mine.get_review(&ReviewRef::numbered(9))
+        served(&mine, &ReviewRef::numbered(9))
             .unwrap_err()
             .to_string()
             .contains("no review CR-9")
@@ -161,14 +161,13 @@ fn a_review_atm_cant_read_is_asked_for_by_its_reference_and_says_why() {
     std::fs::create_dir_all(reviews.join("CR-4-abcd")).unwrap();
     std::fs::write(reviews.join("CR-4-abcd/review.md"), "not a header").unwrap();
     let store = store_in(&dir);
-    let refused = store.get_review(&ReviewRef::numbered(4)).unwrap_err();
+    let refused = served(&store, &ReviewRef::numbered(4)).unwrap_err();
     assert!(
         refused.to_string().starts_with("CR-4 can't be read: "),
         "{refused}"
     );
     assert_eq!(
-        store
-            .get_review(&ReviewRef::numbered(5))
+        served(&store, &ReviewRef::numbered(5))
             .unwrap_err()
             .to_string(),
         "no review CR-5"
@@ -177,7 +176,7 @@ fn a_review_atm_cant_read_is_asked_for_by_its_reference_and_says_why() {
 
 #[cfg(unix)]
 #[test]
-fn a_first_round_in_a_symlinked_rounds_folder_is_none() {
+fn a_review_whose_rounds_folder_is_a_symlink_cant_be_read() {
     let dir = TestDir::new();
     let mut store = store_in(&dir);
     let header = store.create_review(new_review("Linked")).unwrap();
@@ -185,7 +184,8 @@ fn a_first_round_in_a_symlinked_rounds_folder_is_none() {
     let elsewhere = dir.path().join("elsewhere");
     std::fs::rename(&rounds, &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &rounds).unwrap();
-    assert_eq!(store.first_round(&header), None);
+    let refused = served(&store, &header.reference).unwrap_err().to_string();
+    assert!(refused.ends_with("rounds is a symlink"), "{refused}");
 }
 
 #[test]

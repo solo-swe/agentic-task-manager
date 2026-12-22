@@ -140,7 +140,7 @@ pub fn reanchor_live(
     vcs: &dyn VersionControl,
 ) -> Result<usize> {
     let mut anchored = 0;
-    for review in store.reviews()? {
+    for review in store.reviews()?.iter().map(atm_review::wire::review) {
         if review.header.status != super::Status::Live {
             continue;
         }
@@ -179,7 +179,7 @@ pub fn record_rewrite(
         });
     }
     let mut moved = 0;
-    for review in store.reviews()? {
+    for review in store.reviews()?.iter().map(atm_review::wire::review) {
         for chain in &review.chains {
             let Some(origin) = &chain.anchor.origin else {
                 continue;

@@ -182,20 +182,24 @@ struct CodeIndexes {
     owners: CommitOwners,
     reviews: ReviewIndex,
     chains: ChainIndex,
-    kept: Vec<Review>,
+    served: Vec<Review>,
 }
 
 impl CodeIndexes {
     fn of(project: &Project, vcs: &dyn VersionControl) -> Result<Self> {
         let store = super::store(project)?;
-        let kept = store.reviews()?;
-        let rounds: Vec<RoundSpan> = kept.iter().flat_map(round_spans).collect();
-        let chains = kept.iter().flat_map(anchored_chains);
+        let served: Vec<Review> = store
+            .reviews()?
+            .iter()
+            .map(|review| super::served(project, review))
+            .collect();
+        let rounds: Vec<RoundSpan> = served.iter().flat_map(round_spans).collect();
+        let chains = served.iter().flat_map(anchored_chains);
         Ok(Self {
             owners: crate::review_pages::commit_owners(project),
             reviews: ReviewIndex::build(&rounds, vcs, &store.rewrites()?),
             chains: ChainIndex::build(chains),
-            kept,
+            served,
         })
     }
 
@@ -228,8 +232,11 @@ impl CodeIndexes {
                 }
             }
         }
-        let review =
-            |reference: &ReviewRef| self.kept.iter().find(|r| r.header.reference == *reference);
+        let review = |reference: &ReviewRef| {
+            self.served
+                .iter()
+                .find(|r| r.header.reference == *reference)
+        };
         let tasks = keys
             .into_iter()
             .map(|key| LineTask {

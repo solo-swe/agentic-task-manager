@@ -7,6 +7,7 @@ use crate::memory::MemoryStore;
 use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
 use crate::store::{ChainRevision, NewReview, NewRound, ReviewStore, RoundRevision};
 use crate::store_contract as contract;
+use crate::test_support::served;
 
 fn boxed() -> Box<dyn ReviewStore> {
     Box::new(MemoryStore::new())
@@ -47,7 +48,7 @@ fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
 fn a_revision_of_what_the_review_doesnt_hold_is_refused() {
     let mut store = MemoryStore::new();
     let header = create(&mut store, "One");
-    let mut review = store.get_review(&header.reference).unwrap();
+    let mut review = served(&store, &header.reference).unwrap();
     let missing = crate::model::CommentId("c9".into());
     match ChainRevision::of(&review, missing) {
         Err(atm_common::Error::NotFound(message)) => assert_eq!(message, "CR-1: no comment c9"),
@@ -92,7 +93,7 @@ fn a_shared_stores_holders_see_one_anothers_writes() {
     let other = Arc::clone(&one);
     let header = create(&mut one, "One");
     assert_eq!(
-        other.get_review(&header.reference).unwrap().header.title,
+        served(&other, &header.reference).unwrap().header.title,
         "One"
     );
     // Told of each other's writes too
@@ -127,15 +128,15 @@ fn every_review_whole_and_no_problems_by_default() {
         .add_comment(&a.id, Anchor::default(), "Fine.", &Actor::from("Hakan"))
         .unwrap();
     let all = store.reviews().unwrap();
-    let titles: Vec<&str> = all.iter().map(|r| r.header.title.as_str()).collect();
+    let titles: Vec<&str> = all.iter().map(|r| r.data().title.as_str()).collect();
     assert_eq!(titles, ["B", "A"], "newest first, as listed");
-    assert_eq!(all[1].chains.len(), 1, "whole: with its comments");
+    assert_eq!(all[1].chains().len(), 1, "whole: with its comments");
     assert_eq!(store.problems().unwrap(), Vec::<String>::new());
-    assert_eq!(all[0].header.id, b.id);
+    assert_eq!(all[0].identity().id, b.id);
 }
 
 #[test]
-fn a_reviews_first_round_by_default_and_none_for_a_review_it_hasnt() {
+fn a_reviews_rounds_are_read_in_order_and_another_stores_review_isnt_found() {
     let mut store = boxed();
     let header = create(&mut *store, "A");
     store
@@ -146,14 +147,31 @@ fn a_reviews_first_round_by_default_and_none_for_a_review_it_hasnt() {
             }),
         )
         .unwrap();
-    let first = store.first_round(&header).unwrap();
-    assert_eq!((first.number, first.kind), (1, RoundKind::Files));
+    let rounds = served(&*store, &header.reference).unwrap().rounds;
+    assert_eq!(
+        rounds
+            .iter()
+            .map(|r| (r.number, &r.kind))
+            .collect::<Vec<_>>(),
+        [
+            (1, &RoundKind::Files),
+            (
+                2,
+                &RoundKind::Working {
+                    base: "1111111111111111111111111111111111111111".into()
+                }
+            )
+        ]
+    );
     let mut elsewhere = boxed();
     let theirs = create(&mut *elsewhere, "Theirs");
     let mut mine = boxed();
-    assert_eq!(mine.first_round(&theirs), None);
     create(&mut *mine, "Mine");
-    assert_eq!(mine.first_round(&theirs), None, "another store's review");
+    assert!(
+        mine.review(&crate::model::ReviewRef(theirs.id.0.clone()))
+            .is_err(),
+        "another store's review"
+    );
 }
 
 #[test]
@@ -164,7 +182,7 @@ fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
     let header = create(&mut store, "A");
     let created = store.revision();
     assert_eq!(created, Revision::counted(1));
-    store.get_review(&header.reference).unwrap();
+    store.review(&header.reference).unwrap();
     assert_eq!(store.revision(), created, "a read changes nothing");
     store
         .set_status(&header.id, Status::Closed, &Actor::from("Hakan"))
@@ -188,7 +206,7 @@ fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].branch, None);
     assert_eq!(store.added_in(&header), None);
-    let review = store.get_review(&header.reference).unwrap();
+    let review = served(&store, &header.reference).unwrap();
     let commit = atm_common::ObjectId::parse(&"a1".repeat(20)).unwrap();
     let history = atm_vcs::fake::FakeRepository::default().handle();
     assert_eq!(

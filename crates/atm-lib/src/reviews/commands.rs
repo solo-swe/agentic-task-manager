@@ -52,7 +52,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
         );
         ask_review(project, &back, &header, &lapsed)?;
     }
-    let opened = store(project)?.get_review(&header.reference)?;
+    let opened = super::served(project, &store(project)?.review(&header.reference)?);
     keep_round(project, &opened, 1)?;
     Ok(header)
 }
@@ -130,7 +130,7 @@ fn round_added(
         &Event::Round,
         &round.by,
     )?;
-    let before = reviews.get_review(reference)?;
+    let before = super::served(project, &reviews.review(reference)?);
     // Its note is the author's, whatever atm records its range as (ATM-1115)
     let note = round.note.clone();
     let (mut round, recorded) = match project.vcs() {
@@ -157,7 +157,7 @@ fn round_added(
         .add_round(reference, round)?
         .round
         .number;
-    let after = reviews.get_review(reference)?;
+    let after = super::served(project, &reviews.review(reference)?);
     let header = after.header.clone();
     let added = AddedRound { number, recorded };
     // A draft waits on no one yet: its tasks stay as they are (ATM-713)
@@ -233,7 +233,7 @@ pub fn set_baseline(
     let by = project.review_actor();
     let mut reviews = store(project)?;
     Reviews::new(&mut reviews).set_baseline(reference, &baseline, &by)?;
-    Ok(reviews.get_review(reference)?.header)
+    Ok(atm_review::wire::header(&reviews.review(reference)?))
 }
 
 /// A reviewer submits (§3.11's *Submit*); approving or sending back is every named task's decision, recorded as the
@@ -497,7 +497,7 @@ pub fn set_tasks(
     {
         reviews.set_author(&header.id, &agent)?;
     }
-    let header = reviews.get_review(reference)?.header;
+    let header = atm_review::wire::header(&reviews.review(reference)?);
     for id in &taken_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
     }

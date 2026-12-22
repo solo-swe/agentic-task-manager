@@ -40,7 +40,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     let Some(header) = latest.filter(|h| h.status == Status::Approved) else {
         return Ok(None);
     };
-    let review = reviews.get_review(&header.reference)?;
+    let review = super::served(project, &reviews.review(&header.reference)?);
     // A live review's approval (its last round the working copy's), from an atm before ATM-1123: it finishes no task
     if let Some(RoundKind::Working { .. }) = review.rounds.last().map(|last| &last.kind) {
         return Ok(None);

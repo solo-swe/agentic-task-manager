@@ -15,9 +15,7 @@ fn a_comments_author_resolves_their_own_and_edits_only_their_own() {
     assert!(reviews.edit(&cr(1), &note, "changed", &hakan()).is_err());
     reviews.edit(&cr(1), &note, "Changed.", &agent()).unwrap();
     assert_eq!(
-        reviews
-            .store()
-            .get_review(&cr(1))
+        served(reviews.store(), &cr(1))
             .unwrap()
             .comment(&note)
             .unwrap()
@@ -56,7 +54,7 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
         .comment;
     // An empty message is a poke too
     reviews.poke(&cr(1), "", &hakan()).unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     let chain = &review.chains[0];
     assert_eq!(
         (chain.anchor.round, chain.anchor.path.clone()),
@@ -69,7 +67,7 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
         .submit(&cr(1), Verdict::Approve, None, None, &hakan())
         .unwrap();
     reviews.poke(&cr(1), "Again?", &hakan()).unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.header.status, Status::Approved);
 }
 
@@ -123,7 +121,7 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
             other => panic!("{path:?}: {other:?}"),
         }
     }
-    assert_eq!(reviews.store().get_review(&cr(1)).unwrap().chains.len(), 4);
+    assert_eq!(served(reviews.store(), &cr(1)).unwrap().chains.len(), 4);
     // ATM-670: lines run forwards from line 1; one line, or a range, is fine
     for (lines, ok) in [
         ((5, 3), false),
@@ -180,7 +178,7 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
         ),
         other => panic!("{other:?}"),
     }
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.chains.len(), 2);
     assert!(review.chains.iter().all(|c| c.anchor.round == Some(2)));
 }
@@ -225,7 +223,7 @@ fn on_a_round_ending_at_a_commit_a_comment_is_taken_on_any_file() {
         refused.to_string().contains("control character"),
         "{refused}"
     );
-    assert_eq!(reviews.store().get_review(&cr(1)).unwrap().chains.len(), 3);
+    assert_eq!(served(reviews.store(), &cr(1)).unwrap().chains.len(), 3);
 }
 
 #[test]
@@ -265,7 +263,7 @@ fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
         .reply(&cr(1), &first, "Hm.", &someone())
         .unwrap()
         .comment;
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.chains.len(), 2);
     assert_eq!(review.comment(&reply).unwrap().author, someone());
 }
@@ -289,9 +287,7 @@ fn a_reply_is_edited_by_its_author_only_and_a_missing_comment_is_not_found() {
         .edit(&cr(1), &answer, "Because, edited.", &agent())
         .unwrap();
     assert_eq!(
-        reviews
-            .store()
-            .get_review(&cr(1))
+        served(reviews.store(), &cr(1))
             .unwrap()
             .comment(&answer)
             .unwrap()
@@ -358,9 +354,7 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     reviews.resolve(&cr(1), &question, true, &hakan()).unwrap();
     reviews.resolve(&cr(1), &question, false, &hakan()).unwrap();
     let resolved = |reviews: &Reviews<'_, MemoryStore>| {
-        reviews
-            .store()
-            .get_review(&cr(1))
+        served(reviews.store(), &cr(1))
             .unwrap()
             .comment(&question)
             .unwrap()
@@ -402,7 +396,7 @@ fn a_review_takes_comments_and_replies_whatever_its_status() {
         reviews
             .reply(&reference, &id, "Because.", &agent())
             .unwrap_or_else(|e| panic!("{status:?}: {e}"));
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!(review.header.status, status);
         assert_eq!(review.chains[0].comments[0].replies.len(), 1, "{status:?}");
     }

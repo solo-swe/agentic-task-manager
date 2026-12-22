@@ -47,7 +47,7 @@ fn clone_behind() -> (FakeRepository, ObjectId, ObjectId) {
 /// A review store whose reviews are `held`, and that has `committed` as the commit `theirs` holds it, compared with
 /// the merge base `ours`: each review it is asked of that `committed` is of; the rest are the same there
 fn store_reading(
-    held: Vec<Review>,
+    held: Vec<atm_review::code_review::ReviewModel>,
     committed: Review,
     (ours, theirs): (ObjectId, ObjectId),
 ) -> MockReviewStore {
@@ -178,10 +178,10 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
     let local = reviews
         .lock()
         .unwrap()
-        .get_review(&atm_review::model::ReviewRef("CR-1".into()))
+        .review(&atm_review::model::ReviewRef("CR-1".into()))
         .unwrap();
     // Sent back on the shared branch, with Hakan's words (an approval's words are passed over, here as upstream)
-    let mut there = local.clone();
+    let mut there = atm_review::wire::review(&local);
     there.header.status = Status::ChangesRequested;
     there.header.updated = at("2026-05-01T09:00:00Z");
     there.chains = hakan_says("Not yet.");

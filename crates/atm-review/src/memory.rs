@@ -11,12 +11,11 @@ use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle
 use crate::code_review::{CommentKind, Markdown, ReviewModel, ReviewTitle, Rewrite};
 use crate::folder::format::ReviewRecord;
 use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Status, Takeover,
+    Actor, Anchor, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
 };
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RewriteRecording, RoundRevision,
+    ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore,
+    RewriteRecording, RoundRevision,
 };
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
@@ -97,14 +96,6 @@ impl MemoryStore {
         crate::wire::review(&record.review)
     }
 
-    fn by_id(&self, id: &ReviewId) -> Result<Review> {
-        self.reviews
-            .iter()
-            .find(|r| &r.review.identity().id == id)
-            .map(Self::served)
-            .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))
-    }
-
     /// Apply `edit` to a review (given the time it is stamped with), mark it updated and tell the subscriptions; a
     /// refused edit leaves it as it was. What `edit` gave, and the review as kept.
     fn edit<T>(
@@ -122,10 +113,10 @@ impl MemoryStore {
         let out = edit(&mut changed, stamp)?;
         changed.data_mut().updated = stamp;
         *record = changed;
-        let kept = Self::served(record);
+        let served = Self::served(record);
         self.changes += 1;
         tell(&self.listeners);
-        Ok((out, kept))
+        Ok((out, served))
     }
 
     /// A change to a review's header, as [`Self::edit`] makes it; the header and version it left.
@@ -180,11 +171,6 @@ impl ReviewStore for MemoryStore {
             .collect();
         headers.reverse();
         Ok(headers)
-    }
-
-    fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
-        self.review(reference)
-            .map(|model| crate::wire::review(&model))
     }
 
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
@@ -271,14 +257,6 @@ impl ReviewStore for MemoryStore {
         stored
             .or_else(|| self.patches.get(&(id.clone(), round)).cloned())
             .ok_or_else(|| Error::NotFound(format!("no round {round}")))
-    }
-
-    fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>> {
-        Ok(self.by_id(id)?.chains_by(filter))
-    }
-
-    fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment> {
-        self.by_id(id)?.comment_owned(comment)
     }
 
     fn add_comment(
@@ -541,10 +519,10 @@ mod tests {
             .add_comment(&header.id, Anchor::default(), "Fine.", &by)
             .unwrap()
             .comment;
-        let review = store.get_review(&header.reference).unwrap();
+        let review = crate::test_support::served(&store, &header.reference).unwrap();
         let later = atm_common::Instant::parse("2026-05-01T08:01:00Z").unwrap();
         assert_eq!(review.header.updated, later);
         assert_eq!(review.rounds.last().unwrap().at, later);
-        assert_eq!(store.get_comment(&header.id, &comment).unwrap().at, later);
+        assert_eq!(review.comment_owned(&comment).unwrap().at, later);
     }
 }

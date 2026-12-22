@@ -63,7 +63,7 @@ pub fn wait(
     me: &Actor,
 ) -> Result<Option<ReviewSubmission>> {
     let store = reviews::store(project)?;
-    let start = store.get_review(reference)?;
+    let start = atm_review::wire::review(&store.review(reference)?);
     let seen: HashSet<String> = start.comments().map(|c| c.id.0.clone()).collect();
     let (_subscription, told) = listen(&store)?;
     let clock = project.clock();
@@ -86,7 +86,8 @@ pub fn wait(
         }
         while told.try_recv().is_ok() {}
         look = false;
-        let review = store.get_review(&ReviewRef(start.header.id.0.clone()))?;
+        let review =
+            atm_review::wire::review(&store.review(&ReviewRef(start.header.id.0.clone()))?);
         let new: Vec<HeardComment> = review
             .chains
             .iter()

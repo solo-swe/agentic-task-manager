@@ -509,14 +509,14 @@ pub fn timeline(
     let reviews = crate::reviews::store(project)
         .and_then(|s| s.reviews())
         .map(|all| {
-            all.into_iter()
+            all.iter()
                 .map(|r| ReviewDates {
-                    reference: r.header.reference.to_string(),
-                    title: r.header.title.clone(),
-                    status: r.header.status.name().to_string(),
-                    created: r.header.created,
-                    updated: r.header.updated,
-                    rounds: r.rounds.iter().map(|round| round.at).collect(),
+                    reference: r.identity().reference.to_string(),
+                    title: r.data().title.as_str().to_owned(),
+                    status: r.data().status.name().to_string(),
+                    created: r.data().created,
+                    updated: r.data().updated,
+                    rounds: r.rounds().iter().map(|round| round.at).collect(),
                 })
                 .collect()
         })

@@ -6,6 +6,7 @@ use crate::model::{
 };
 use crate::rules;
 use crate::store::{NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::test_support::served;
 use atm_common::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -99,7 +100,7 @@ fn cr(n: u32) -> ReviewRef {
     ReviewRef::numbered(n)
 }
 fn status(store: &MemoryStore, n: u32) -> Status {
-    store.get_review(&cr(n)).unwrap().header.status
+    store.review(&cr(n)).unwrap().data().status
 }
 fn someone() -> Actor {
     Actor::from("someone else")

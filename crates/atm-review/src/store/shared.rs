@@ -7,12 +7,11 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
 use super::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RoundRevision, UnreadableReview,
+    ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore,
+    RoundRevision, UnreadableReview,
 };
 use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status, Takeover,
+    Actor, Anchor, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
 };
 
 /// The shared store, locked for one call; a lock a panic left behind is still the store's.
@@ -34,10 +33,6 @@ macro_rules! held_store {
             fn listed(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewEntry>> {
                 let $this = self;
                 $get.listed(filter)
-            }
-            fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
-                let $this = self;
-                $get.get_review(reference)
             }
             fn review(&self, reference: &ReviewRef) -> Result<crate::code_review::ReviewModel> {
                 let $this = self;
@@ -100,14 +95,6 @@ macro_rules! held_store {
             fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
                 let $this = self;
                 $get.round_diff(id, round)
-            }
-            fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>> {
-                let $this = self;
-                $get.list_comments(id, filter)
-            }
-            fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment> {
-                let $this = self;
-                $get.get_comment(id, comment)
             }
             fn add_comment(
                 &mut self,
@@ -182,7 +169,7 @@ macro_rules! held_store {
                 let $this = self;
                 $get.subscribe(on_change)
             }
-            fn reviews(&self) -> Result<Vec<Review>> {
+            fn reviews(&self) -> Result<Vec<crate::code_review::ReviewModel>> {
                 let $this = self;
                 $get.reviews()
             }
@@ -193,10 +180,6 @@ macro_rules! held_store {
             fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
                 let $this = self;
                 $get.unreadable()
-            }
-            fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
-                let $this = self;
-                $get.first_round(header)
             }
             fn revision(&self) -> atm_common::Revision {
                 let $this = self;

@@ -157,12 +157,9 @@ pub(crate) fn notes(project: &Project, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// Review `reference` as stored now
+/// Review `reference` as atm serves it now
 pub(crate) fn review(project: &Project, reference: &str) -> Review {
-    store(project)
-        .unwrap()
-        .get_review(&ReviewRef(reference.into()))
-        .unwrap()
+    crate::reviews::read(project, &ReviewRef(reference.into())).unwrap()
 }
 
 /// Review `reference` in the model, as the rules read it
@@ -177,7 +174,7 @@ pub(crate) fn model(project: &Project, reference: &str) -> atm_review::code_revi
 pub(crate) fn has_review(project: &Project, reference: &str) -> bool {
     store(project)
         .unwrap()
-        .get_review(&ReviewRef(reference.into()))
+        .review(&ReviewRef(reference.into()))
         .is_ok()
 }
 

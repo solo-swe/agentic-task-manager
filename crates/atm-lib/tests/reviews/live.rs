@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use crate::fixtures::{dir, git, live, project, reopen, review_page, task, tid};
-use atm_lib::reviews::{ReviewStore, Status, Verdict};
+use atm_lib::reviews::{Status, Verdict};
 
 /// ATM-607: a live review's page is told of the working copy's changes it shows, not of `.git/`, atm's task folder
 /// or the files git ignores
@@ -159,10 +159,7 @@ fn a_live_reviews_page_follows_the_working_copy_and_its_comments_follow_their_li
     };
     atm_lib::review_requests::add_comment(&hakan, &cr, on(3, "three")).unwrap();
     atm_lib::review_requests::add_comment(&hakan, &cr, on(1, "one")).unwrap();
-    let review = atm_lib::reviews::store(&hakan)
-        .unwrap()
-        .get_review(&cr)
-        .unwrap();
+    let review = atm_lib::reviews::read(&hakan, &cr).unwrap();
     assert!(review.rounds.is_empty(), "nothing stored");
     let (live_line, committed) = (&review.chains[0].anchor, &review.chains[1].anchor);
     assert_eq!(
@@ -186,10 +183,7 @@ fn a_live_review_is_never_approved_and_finishes_no_task() {
     let refused =
         atm_lib::reviews::submit(&mut hakan, &cr, Verdict::Approve, None, None).unwrap_err();
     assert!(refused.to_string().contains("never approved"), "{refused}");
-    let review = atm_lib::reviews::store(&hakan)
-        .unwrap()
-        .get_review(&cr)
-        .unwrap();
+    let review = atm_lib::reviews::read(&hakan, &cr).unwrap();
     assert_eq!(
         (review.header.status, review.rounds.len()),
         (Status::Live, 0)

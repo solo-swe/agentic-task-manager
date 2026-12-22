@@ -77,23 +77,24 @@ pub(crate) fn take_reviews(project: &mut Project, id: &TaskId) -> Result<Vec<Ado
 /// # Errors
 /// No such review; refused for a live or ended review, or one its runner answers already.
 pub fn adopt(project: &mut Project, reference: &ReviewRef) -> Result<Adoption> {
-    let header = store(project)?.get_review(reference)?.header;
-    if header.status == Status::Live {
+    let review = store(project)?.review(reference)?;
+    let data = review.data();
+    if data.status == Status::Live {
         return Err(Error::Refused(format!(
             "{reference} is a live review: it follows the working copy it was opened on, and no one takes it over"
         )));
     }
-    if header.status.ended() {
+    if data.status.ended() {
         return Err(Error::Refused(format!(
             "{reference} is {}: an ended review has nothing left to answer",
-            header.status.name().replace('_', " ")
+            data.status.name().replace('_', " ")
         )));
     }
     let by = project.review_actor();
-    if header.answerer() == Some(&by) {
+    if data.answered_by() == Some(&by) {
         return Err(Error::Refused(format!("{reference} is yours already")));
     }
-    take(project, &header, &by)
+    take(project, &atm_review::wire::header(&review), &by)
 }
 
 /// The open reviews no one listens to ([`unlistened`]) that `by` may take: not its own already, and none of whose

@@ -202,7 +202,8 @@ pub fn review_change(
     reference: &ReviewRef,
     comment: Option<&CommentId>,
 ) -> Result<ReviewChange> {
-    let review = reviews::store(project)?.get_review(reference)?;
+    let model = reviews::store(project)?.review(reference)?;
+    let review = reviews::served(project, &model);
     let me = me(project);
     let chain = comment
         .map(|id| {
@@ -224,7 +225,7 @@ pub fn review_change(
         .transpose()?;
     let drafts = drafts_of(project, &review);
     permissions(project, &review.header.reference, &me, &drafts).map(|can| ReviewChange {
-        needs_you: needs(&review.header, &me),
+        needs_you: needs(model.data(), &me),
         version: review.version(),
         review: review.header,
         chain,
@@ -248,7 +249,7 @@ pub struct ChainStanding {
 /// No such review, or one with no rounds; the project isn't in git.
 pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<ChainStanding>> {
     let store = reviews::store(project)?;
-    let review = store.get_review(reference)?;
+    let review = reviews::served(project, &store.review(reference)?);
     let latest = review
         .rounds
         .last()
@@ -408,7 +409,8 @@ pub fn review_page(
 ) -> Result<ReviewPage> {
     let reading = atm_common::timings::phase("review page: read the review");
     let store = reviews::store(project)?;
-    let mut review = store.get_review(reference)?;
+    let model = store.review(reference)?;
+    let mut review = reviews::served(project, &model);
     drop(reading);
     let stored = review.rounds.clone();
     let vcs = reviews::vcs(project)?;
@@ -475,7 +477,7 @@ pub fn review_page(
     let _permitting = atm_common::timings::phase("review page: what the reader may do");
     let can = permissions(project, &review.header.reference, &me, &drafts)?;
     Ok(ReviewPage {
-        needs_you: needs(&review.header, &me),
+        needs_you: needs(model.data(), &me),
         listener: crate::review_listen::open_listener(project, &review.header),
         delivery: DecisionDelivery::of(project),
         review: review.header,

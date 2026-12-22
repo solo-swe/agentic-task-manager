@@ -113,13 +113,47 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     assert_eq!(
         store(&project)
             .unwrap()
-            .get_review(&header.reference)
+            .review(&header.reference)
             .unwrap()
-            .header
+            .identity()
             .id,
         header.id
     );
     assert_eq!(own.list_reviews(&ReviewFilter::default()).unwrap().len(), 1);
+}
+
+/// ADR-018 §7: a commit round's files aren't kept. A review is served with them derived from its commit in the
+/// project's version control, and with none without version control.
+#[test]
+fn a_review_is_served_with_its_commit_rounds_files_from_version_control() {
+    let mut repo = atm_vcs::fake::FakeRepository::default();
+    let base = repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n"))]);
+    let one = repo.commit_on_head("one", "one", &[("b.md", Some(b"2\n"))]);
+    let mut memory = Reviews::new();
+    let mut new = review_of(&["T-1"], Status::Waiting);
+    new.baseline = Some(base);
+    new.first.kind = RoundKind::Commit {
+        commit: one.to_string(),
+        version: std::num::NonZeroU32::MIN,
+    };
+    let reference = memory.create_review(new).unwrap().reference;
+    let store: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(memory));
+    let files = |project: &crate::project::Project| -> Vec<String> {
+        super::read(project, &reference).unwrap().rounds[0]
+            .files
+            .iter()
+            .map(|f| f.path.clone())
+            .collect()
+    };
+    let with_git = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::clone(&store))
+        .with_vcs("p1", repo.handle())
+        .open("p1");
+    assert_eq!(files(&with_git), ["b.md"]);
+    let without = MemoryRuntime::of(tasks())
+        .with_reviews("p1", store)
+        .open("p1");
+    assert_eq!(files(&without), Vec::<String>::new());
 }
 
 /// ATM-929: a project in memory given no review store has one of its own, empty at first, shared by every open of it
@@ -140,9 +174,9 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
     assert_eq!(
         store(&again)
             .unwrap()
-            .get_review(&header.reference)
+            .review(&header.reference)
             .unwrap()
-            .header
+            .identity()
             .id,
         header.id
     );

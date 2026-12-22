@@ -117,9 +117,13 @@ pub(super) fn save_cursor(
 }
 
 /// Every review the store holds, whole, in one read (ATM-708: a read per review read them all each time, a hundred
-/// reviews ten thousand times a look).
+/// reviews ten thousand times a look), as served: a watch tells comments and statuses, never a round's files.
 pub(super) fn all_reviews(store: &dyn ReviewStore) -> Result<Vec<Review>> {
-    store.reviews()
+    Ok(store
+        .reviews()?
+        .iter()
+        .map(atm_review::wire::review)
+        .collect())
 }
 
 /// Where `reader` starts: the comments to pass over, and each review's status as last seen (a decision is a change to

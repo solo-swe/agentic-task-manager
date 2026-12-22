@@ -10,8 +10,8 @@ use atm_vcs::Vcs;
 use crate::code_review::{ReviewModel, Rewrite};
 
 use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status, Takeover,
+    Actor, Anchor, Chain, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round,
+    Status, Takeover,
 };
 
 pub use crate::model::{
@@ -149,18 +149,12 @@ pub trait ReviewStore {
             .collect())
     }
 
-    /// The review a reference names (`CR-7`, `CR-8.1`, or its ID): a keyed lookup, whose cost doesn't grow with the
-    /// number of reviews (ATM-1113); every write finds its review this way too.
+    /// The review a reference names (`CR-7`, `CR-8.1`, or its ID), in ADR-018's model (CR-520 c21), under the
+    /// reference the store gives it now: a keyed lookup, whose cost doesn't grow with the number of reviews
+    /// (ATM-1113); every write finds its review this way too.
     ///
     /// # Errors
     /// None by that reference (`NotFound`); a number two reviews have (`Invalid`, naming both, §3.10).
-    fn get_review(&self, reference: &ReviewRef) -> Result<Review>;
-
-    /// The review a reference names, in ADR-018's model (CR-520 c21), under the reference the store gives it now: found
-    /// as [`ReviewStore::get_review`] finds it.
-    ///
-    /// # Errors
-    /// As [`ReviewStore::get_review`]'s.
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel>;
 
     /// Keep a new review, with its first round; the store gives it its ID, number and reference.
@@ -225,18 +219,6 @@ pub trait ReviewStore {
     /// # Errors
     /// No such review or round.
     fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch>;
-
-    /// Its chains.
-    ///
-    /// # Errors
-    /// No such review.
-    fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>>;
-
-    /// One comment, a reply or a top-level one.
-    ///
-    /// # Errors
-    /// No such review or comment.
-    fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment>;
 
     /// Start a chain with a top-level comment (open); the comment, its chain and the review's version.
     ///
@@ -330,15 +312,15 @@ pub trait ReviewStore {
     /// When the store can't be watched.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
 
-    /// Every review it can read, whole, with its comments (ATM-606: what waits on the user, in one read). A store
-    /// that reads them in one go says so; the default reads each.
+    /// Every review it can read, whole, with its comments, in the model (ATM-606: what waits on the user, in one
+    /// read). A store that reads them in one go says so; the default reads each.
     ///
     /// # Errors
     /// When the reviews can't be read.
-    fn reviews(&self) -> Result<Vec<Review>> {
+    fn reviews(&self) -> Result<Vec<ReviewModel>> {
         self.list_reviews(&ReviewFilter::default())?
             .iter()
-            .map(|h| self.get_review(&ReviewRef(h.id.0.clone())))
+            .map(|h| self.review(&ReviewRef(h.id.0.clone())))
             .collect()
     }
 
@@ -348,7 +330,7 @@ pub trait ReviewStore {
     /// # Errors
     /// When the reviews can't be read.
     fn waiting_on(&self, me: &Actor) -> Result<Vec<crate::waiting::WaitingReview>> {
-        Ok(crate::waiting::waiting_on(self.reviews()?, me))
+        Ok(crate::waiting::waiting_on(&self.reviews()?, me))
     }
 
     /// What it holds that atm can't read, a line each (for `atm doctor`); none for a store that only keeps what it
@@ -367,16 +349,6 @@ pub trait ReviewStore {
     /// When the store can't be read.
     fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         Ok(Vec::new())
-    }
-
-    /// The first round of the review `header` is of; none when it has no readable one (ATM-630: the commit it was
-    /// made at says which task its keys meant then).
-    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
-        self.get_review(&ReviewRef(header.id.0.clone()))
-            .ok()?
-            .rounds
-            .into_iter()
-            .find(|r| r.number == 1)
     }
 
     /// What the reviews are at, without reading one (ATM-606, for a summary's cache and its `ETag`): it changes when
@@ -422,6 +394,4 @@ pub enum ReviewConversion {
     Refused { review: String, reason: String },
 }
 
-mod repository;
-pub use repository::RepositoryReviews;
 mod shared;

@@ -336,7 +336,9 @@ pub fn submit_decision(
     if !publish_only {
         reviews::submit(project, review, verdict, body, overriding)?;
     }
-    Ok(reviews::store(project)?.get_review(review)?.header)
+    Ok(atm_review::wire::header(
+        &reviews::store(project)?.review(review)?,
+    ))
 }
 
 /// The review closed without approval (`atm review close`); with `skip_tasks`, a person's *Skip task* (ATM-1111): its
@@ -365,7 +367,9 @@ pub fn close_review(
         (_, true) => reviews::skip_tasks(project, review, reason)?,
         (reject, false) => reviews::close(project, review, reason, reject)?,
     }
-    Ok(reviews::store(project)?.get_review(review)?.header)
+    Ok(atm_review::wire::header(
+        &reviews::store(project)?.review(review)?,
+    ))
 }
 
 /// An approved or closed review opened again (`atm review reopen`, ATM-1111): it waits on its reviewers, its tasks
@@ -383,7 +387,9 @@ pub fn reopen_review(
         review,
         checked_text("the reason", &reopening.reason)?,
     )?;
-    Ok(reviews::store(project)?.get_review(review)?.header)
+    Ok(atm_review::wire::header(
+        &reviews::store(project)?.review(review)?,
+    ))
 }
 
 /// The tasks it reviews, as a whole (`atm review tasks`, with what to add and remove worked out).
@@ -396,7 +402,7 @@ pub fn set_review_tasks(
     wanted: &ReviewTasks,
 ) -> Result<ReviewHeader> {
     let wanted = reviews::task_handles(&wanted.tasks)?;
-    let now = reviews::store(project)?.get_review(review)?.header.tasks;
+    let now = reviews::store(project)?.review(review)?.covers().to_vec();
     let add: Vec<TaskHandle> = wanted
         .iter()
         .filter(|t| !now.contains(t))

@@ -29,12 +29,11 @@ use crate::code_review::{
     CommentKind, Markdown, ReviewIdentity, ReviewModel, ReviewTitle, Rewrite, RoundNumber,
 };
 use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status, Takeover,
+    Actor, Anchor, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
 };
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewEntry,
-    ReviewFilter, ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
+    ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewEntry, ReviewFilter,
+    ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
 };
 use format::comments::CommentsFile;
 use format::{FolderText, ReviewRecord, RoundFile};
@@ -415,18 +414,6 @@ impl FileStore {
         vcs.first_commit_adding(&self.header_file(header)?)
     }
 
-    /// The first round of the review `header` is of, as its folder has it; none when it has no readable one (ATM-630:
-    /// the commit it was made at says which task its keys meant then).
-    #[must_use]
-    pub fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
-        Self::read_review(&self.folder_of(header))
-            .ok()?
-            .served()
-            .rounds
-            .into_iter()
-            .find(|r| r.number == 1)
-    }
-
     /// One review's folder as text: `review.md`, `comments.md` (none is empty) and each round's files. Its rounds are
     /// `rounds/<N>.json`, each with its `rounds/<N>.diff` if it stored its change; anything else there is no round.
     ///
@@ -576,12 +563,12 @@ impl FileStore {
     ///
     /// # Errors
     /// The reviews' folder can't be read.
-    pub fn reviews(&self) -> Result<Vec<Review>> {
+    pub fn reviews(&self) -> Result<Vec<ReviewModel>> {
         Ok(self
             .read_all()?
             .0
-            .iter()
-            .map(StoredReview::served)
+            .into_iter()
+            .map(|held| held.record.review)
             .collect())
     }
 
@@ -829,7 +816,7 @@ impl FileStore {
 
 impl ReviewStore for FileStore {
     // Its folder read once for all of them, and its stamp from the files' times: the store's own ways
-    fn reviews(&self) -> Result<Vec<Review>> {
+    fn reviews(&self) -> Result<Vec<ReviewModel>> {
         FileStore::reviews(self)
     }
 
@@ -839,10 +826,6 @@ impl ReviewStore for FileStore {
 
     fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         FileStore::unreadable(self)
-    }
-
-    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
-        FileStore::first_round(self, header)
     }
 
     fn revision(&self) -> atm_common::Revision {
@@ -900,10 +883,6 @@ impl ReviewStore for FileStore {
             .collect();
         headers.sort_by(|a, b| (&b.created, &b.id).cmp(&(&a.created, &a.id)));
         Ok(headers)
-    }
-
-    fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
-        self.find_anywhere(reference).map(|held| held.served())
     }
 
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
@@ -972,14 +951,6 @@ impl ReviewStore for FileStore {
             .record
             .stored_change(round)
             .ok_or_else(|| Error::NotFound(format!("no stored diff for round {round}")))
-    }
-
-    fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>> {
-        Ok(self.by_id(id)?.served().chains_by(filter))
-    }
-
-    fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment> {
-        self.by_id(id)?.served().comment_owned(comment)
     }
 
     fn add_comment(

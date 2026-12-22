@@ -11,7 +11,7 @@ use crate::folder::format::ReviewRecord;
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Patch, Review, ReviewRef, Round, RoundKind, Status};
 use crate::rules::Reviews;
-use crate::store::{NewReview, NewRound, ReviewStore};
+use crate::store::{NewReview, NewRound};
 use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
@@ -159,7 +159,7 @@ impl Repo {
 }
 
 fn current(store: &MemoryStore) -> Review {
-    store.get_review(&ReviewRef::numbered(1)).unwrap()
+    crate::test_support::served(store, &ReviewRef::numbered(1)).unwrap()
 }
 
 /// The lines a patch adds, without its `+++` headers

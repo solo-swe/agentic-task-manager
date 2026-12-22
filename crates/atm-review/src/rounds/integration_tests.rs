@@ -14,7 +14,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     use crate::memory::MemoryStore;
     use crate::model::{Actor, Anchor, ReviewRef, Status};
     use crate::rules::Reviews;
-    use crate::store::{NewReview, ReviewStore};
+    use crate::store::NewReview;
 
     let dir = atm_common::test_dir::TestDir::new();
     let root = dir.path();
@@ -77,7 +77,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
             from_working(&vcs, "HEAD", &agent).unwrap(),
         )
         .unwrap();
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
     let between = compare(&vcs, &store, &review, 1, 2).unwrap();
     assert!(
         between.0.contains("+// one") && between.0.contains("+let shell = shell_pid();"),
@@ -212,7 +212,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     // No diff stored (ADR-018 §7)
     assert_eq!(round.patch, crate::model::Patch::default());
     // Its tree is the head commit's
-    let kept = Round {
+    let first = Round {
         number: 1,
         kind: round.kind.clone(),
         submodule: round.submodule.clone(),
@@ -221,7 +221,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
         at: atm_common::Instant::EPOCH,
         note: None,
     };
-    let head_tree = tree(&vcs, &kept, &round.patch).unwrap();
+    let head_tree = tree(&vcs, &first, &round.patch).unwrap();
     assert_eq!(head_tree, Rev::of(&vcs.tree_of(&Rev::head()).unwrap()));
     assert_eq!(
         vcs.file_in(&head_tree, "c.rs").as_deref(),
@@ -274,7 +274,7 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
         .unwrap();
     assert!(status.contains("?? src/"), "{status}");
     // Rebuilt from its base and its diff, the binary file left as the base had it (not at all)
-    let kept = Round {
+    let first = Round {
         number: 1,
         kind: round.kind.clone(),
         submodule: round.submodule.clone(),
@@ -283,7 +283,7 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
         at: atm_common::Instant::EPOCH,
         note: None,
     };
-    let rebuilt = tree(&vcs, &kept, &round.patch).unwrap();
+    let rebuilt = tree(&vcs, &first, &round.patch).unwrap();
     assert_eq!(
         vcs.file_in(&rebuilt, "src/new.rs").as_deref(),
         Some("fn new() {}\n")
@@ -308,7 +308,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     use crate::memory::MemoryStore;
     use crate::model::{Actor, ReviewRef, Status};
     use crate::rules::Reviews;
-    use crate::store::{NewReview, ReviewStore};
+    use crate::store::NewReview;
 
     let (dir, vcs) = repo(&[
         ("docs/plan.md", b"# Plan\n\nOld step.\nKept step.\n"),
@@ -352,7 +352,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
             .unwrap(),
         )
         .unwrap();
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
     let between = compare(&vcs, &store, &review, 1, 2).unwrap();
     // The one line that changed, and nothing about the file round 2 didn't name
     assert!(
@@ -431,7 +431,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
             .unwrap(),
         )
         .unwrap();
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
     // Rebuilt from nothing: the named files only
     let rebuilt = tree(
         &vcs,

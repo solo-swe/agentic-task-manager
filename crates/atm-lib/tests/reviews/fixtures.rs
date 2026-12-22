@@ -201,7 +201,7 @@ pub fn waiting(
 pub fn no_review(project: &Project) -> bool {
     atm_lib::reviews::store(project)
         .unwrap()
-        .get_review(&ReviewRef("CR-1".into()))
+        .review(&ReviewRef("CR-1".into()))
         .is_err()
 }
 

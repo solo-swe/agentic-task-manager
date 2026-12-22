@@ -13,7 +13,7 @@ use crate::model::{
 };
 use crate::rules::{Reviews, Verdict};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
-use crate::test_support::{file_store, fixed_clock};
+use crate::test_support::{file_store, fixed_clock, served};
 use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
@@ -98,7 +98,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
 
     // Another store (another process) reads the same
     let again = FileStore::open(&task_dir).unwrap();
-    let review = again.get_review(&cr).unwrap();
+    let review = served(&again, &cr).unwrap();
     assert_eq!(review.header.status, Status::Waiting);
     assert_eq!(review.rounds.len(), 2);
     assert_eq!(review.chains[0].comments[0].replies[0].body, "Because.");
@@ -107,8 +107,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
         "diff --git a/x b/x\n+two\n"
     );
     assert_eq!(
-        again
-            .get_review(&ReviewRef(header.id.0.clone()))
+        served(&again, &ReviewRef(header.id.0.clone()))
             .unwrap()
             .header
             .id,
@@ -142,7 +141,7 @@ fn a_round_whose_diff_cant_be_written_is_no_round() {
     );
     assert!(!rounds.join("2.json").exists(), "no round without its diff");
     let again = FileStore::open(&task_dir).unwrap();
-    assert_eq!(again.get_review(&header.reference).unwrap().rounds.len(), 1);
+    assert_eq!(served(&again, &header.reference).unwrap().rounds.len(), 1);
 }
 
 /// ADR-018 §4.1 (ATM-1071): a commit round is its JSON alone, no diff written; read back as written, and its stored
@@ -178,7 +177,7 @@ fn a_commit_round_is_kept_with_no_diff() {
     let stored = std::fs::read_to_string(rounds.join("2.json")).unwrap();
     assert!(!stored.contains("\"files\""), "{stored}");
     let again = FileStore::open(&task_dir).unwrap();
-    let review = again.get_review(&header.reference).unwrap();
+    let review = served(&again, &header.reference).unwrap();
     assert_eq!(review.rounds[1].kind, commit.kind);
     assert_eq!(review.rounds[1].files, Vec::new());
     assert_eq!(
@@ -312,7 +311,7 @@ fn a_folder_an_older_atm_wrote_is_unreadable_until_it_is_migrated() {
     assert_eq!(unreadable.len(), 1, "{unreadable:?}");
     assert_eq!(unreadable[0].reference, "CR-2");
     assert!(unreadable[0].problem.contains(OLDER_ATM), "{unreadable:?}");
-    let asked = store.get_review(&ReviewRef::numbered(2)).unwrap_err();
+    let asked = served(&store, &ReviewRef::numbered(2)).unwrap_err();
     assert!(asked.to_string().contains(OLDER_ATM), "{asked}");
 }
 
@@ -325,16 +324,14 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
     plant(&task_dir, 7, "Alone", "2026-11-17T03:00:00Z");
     let store = file_store(&task_dir);
     assert_eq!(
-        store
-            .get_review(&ReviewRef("CR-8.1".into()))
+        served(&store, &ReviewRef("CR-8.1".into()))
             .unwrap()
             .header
             .id,
         earlier.id
     );
     assert_eq!(
-        store
-            .get_review(&ReviewRef("CR-8.2".into()))
+        served(&store, &ReviewRef("CR-8.2".into()))
             .unwrap()
             .header
             .id,
@@ -349,15 +346,13 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
     );
     assert_eq!(model.data().title.as_str(), "Theirs");
     assert_eq!(
-        store
-            .get_review(&ReviewRef::numbered(7))
+        served(&store, &ReviewRef::numbered(7))
             .unwrap()
             .header
             .title,
         "Alone"
     );
-    let both = store
-        .get_review(&ReviewRef::numbered(8))
+    let both = served(&store, &ReviewRef::numbered(8))
         .unwrap_err()
         .to_string();
     assert!(
@@ -378,20 +373,20 @@ fn a_review_is_found_by_its_reference_or_its_id_with_the_reference_its_number_gi
     plant(&task_dir, 8, "Theirs", "2026-11-17T04:00:00Z");
     let alone = plant(&task_dir, 7, "Alone", "2026-11-17T03:00:00Z");
     let store = file_store(&task_dir);
-    let by_id = store.get_review(&ReviewRef(later.id.0.clone())).unwrap();
+    let by_id = served(&store, &ReviewRef(later.id.0.clone())).unwrap();
     assert_eq!(by_id.header.reference.0, "CR-8.2");
     assert_eq!(by_id.header.title, "Mine");
     assert_eq!(
-        store.get_review(&ReviewRef::numbered(7)).unwrap().header.id,
+        served(&store, &ReviewRef::numbered(7)).unwrap().header.id,
         alone.id
     );
-    let missing = store.get_review(&ReviewRef::numbered(9)).unwrap_err();
+    let missing = served(&store, &ReviewRef::numbered(9)).unwrap_err();
     assert!(
         matches!(missing, atm_common::Error::NotFound(_)),
         "{missing}"
     );
     // Neither a number nor an ID's tag: looked for in every folder, and none is it
-    let neither = store.get_review(&ReviewRef("CR-x".into())).unwrap_err();
+    let neither = served(&store, &ReviewRef("CR-x".into())).unwrap_err();
     assert!(
         matches!(neither, atm_common::Error::NotFound(_)),
         "{neither}"
@@ -407,15 +402,13 @@ fn a_review_beside_an_unreadable_folder_is_found_and_the_unreadable_one_says_why
     std::fs::write(task_dir.join("reviews/CR-2-abcd/review.md"), "not a header").unwrap();
     let store = file_store(&task_dir);
     assert_eq!(
-        store
-            .get_review(&ReviewRef::numbered(1))
+        served(&store, &ReviewRef::numbered(1))
             .unwrap()
             .header
             .title,
         "Fine"
     );
-    let why = store
-        .get_review(&ReviewRef::numbered(2))
+    let why = served(&store, &ReviewRef::numbered(2))
         .unwrap_err()
         .to_string();
     assert!(why.starts_with("CR-2 can't be read: "), "{why}");
@@ -434,8 +427,7 @@ fn a_review_in_a_folder_of_another_number_is_still_found() {
     .unwrap();
     let store = file_store(&task_dir);
     assert_eq!(
-        store
-            .get_review(&ReviewRef::numbered(6))
+        served(&store, &ReviewRef::numbered(6))
             .unwrap()
             .header
             .title,
@@ -517,31 +509,21 @@ fn a_poke_is_kept_on_the_review() {
         .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
         .unwrap()
         .comment;
-    let comment = store.get_comment(&header.id, &poke).unwrap();
-    assert_eq!(comment.body, "Any news?");
+    let review = store.review(&header.reference).unwrap();
+    let (_, comment) = review.published_comment(&poke).unwrap();
+    assert_eq!(comment.body.as_str(), "Any news?");
+    assert_eq!(comment.kind, crate::code_review::CommentKind::Poke);
 }
 
-/// The first round as its folder has it; none when it can't be read, or the review has no folder
+/// A round file that can't be read makes its review one that can't be read, saying which
 #[test]
-fn the_first_round_is_read_from_its_folder() {
-    let (_dir, mut store) = fresh();
-    let header = store.create_review(new_review("First")).unwrap();
-    let store: &dyn ReviewStore = &store;
-    let round = store.first_round(&header).expect("its first round");
-    assert_eq!(round.number, 1);
-    let mut elsewhere = header.clone();
-    elsewhere.id = ReviewId::new();
-    assert_eq!(store.first_round(&elsewhere), None);
-}
-
-/// A round file that isn't a first round's is none
-#[test]
-fn a_first_round_that_cant_be_read_is_none() {
+fn a_review_with_a_round_that_cant_be_read_says_why() {
     let (_dir, mut store) = fresh();
     let header = store.create_review(new_review("Broken")).unwrap();
     let file = store.folder_of(&header).join("rounds").join("1.json");
     std::fs::write(&file, "{").unwrap();
-    assert_eq!(store.first_round(&header), None);
+    let read = served(&store, &header.reference);
+    assert!(read.is_err(), "{read:?}");
 }
 
 /// The commit that added a review is the first in its history to have the review's header file, named as git names
@@ -685,17 +667,17 @@ fn reviews_sharing_a_number_and_a_time_are_ordered_by_their_ids() {
     let b = plant(&task_dir, 4, "B", "2026-11-17T03:00:00Z");
     let (low, high) = if a.id < b.id { (a, b) } else { (b, a) };
     let store = FileStore::open(&task_dir).unwrap();
-    let reference = |n: &str| store.get_review(&ReviewRef(n.into())).unwrap().header.id;
+    let reference = |n: &str| served(&store, &ReviewRef(n.into())).unwrap().header.id;
     assert_eq!(
         (reference("CR-4.1"), reference("CR-4.2")),
         (low.id, high.id)
     );
     assert!(matches!(
-        store.get_review(&ReviewRef("CR-4.3".into())),
+        store.review(&ReviewRef("CR-4.3".into())),
         Err(atm_common::Error::NotFound(_))
     ));
     assert!(matches!(
-        store.get_review(&ReviewRef("CR-4".into())),
+        store.review(&ReviewRef("CR-4".into())),
         Err(atm_common::Error::Invalid(_))
     ));
 }
@@ -833,8 +815,7 @@ fn rounds_are_read_in_their_numbers_order_not_the_folders() {
     for _ in 0..10 {
         store.add_round(&id, new_review("").first).unwrap();
     }
-    let numbers: Vec<u32> = store
-        .get_review(&ReviewRef::numbered(1))
+    let numbers: Vec<u32> = served(&store, &ReviewRef::numbered(1))
         .unwrap()
         .rounds
         .iter()

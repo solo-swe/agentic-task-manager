@@ -178,7 +178,11 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
-            let found = reviews::store(project)?.get_review(&reference(&review))?;
+            // As its store refers to it (CR-8.1 where two clones made a CR-8)
+            let found = reviews::store(project)?
+                .review(&reference(&review))?
+                .identity()
+                .clone();
             let comment = atm_lib::review_requests::NewComment {
                 path: file,
                 lines: lines.as_deref().map(parse_lines).transpose()?,
@@ -187,19 +191,18 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                 round,
                 body: text,
             };
-            if ctx.dry(&format!("comment on {}", found.header.reference)) {
+            if ctx.dry(&format!("comment on {}", found.reference)) {
                 return Ok(0);
             }
             // On a live review, the working copy as it is now first becomes a checkpoint (ATM-576)
-            let id =
-                atm_lib::review_requests::add_comment(project, &found.header.reference, comment)?;
+            let id = atm_lib::review_requests::add_comment(project, &found.reference, comment)?;
             if ctx.json {
                 print_json(&CommentAnswer {
-                    review: &found.header.reference,
+                    review: &found.reference,
                     comment: &id,
                 });
             } else {
-                say!(project, "{}: {id}", found.header.reference);
+                say!(project, "{}: {id}", found.reference);
             }
         }
         TalkCommand::Poke {
@@ -209,7 +212,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(agent.as_deref())?;
             // The review is found first, so a dry run refuses an unknown one as the real run does (audit C17)
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("poke {review}")) {
                 return Ok(0);
             }
@@ -237,7 +240,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
             let mut store = reviews::store(project)?;
-            store.get_review(&reference(&review))?;
+            store.review(&reference(&review))?;
             if ctx.dry(&format!("reply to {comment} in {review}")) {
                 return Ok(0);
             }
@@ -268,7 +271,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
             let mut store = reviews::store(project)?;
-            store.get_review(&reference(&review))?;
+            store.review(&reference(&review))?;
             if ctx.dry(&format!("edit {comment} in {review}")) {
                 return Ok(0);
             }
@@ -295,7 +298,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(agent.as_deref())?;
             let mut store = reviews::store(project)?;
-            store.get_review(&reference(&review))?;
+            store.review(&reference(&review))?;
             let what = if reopen { "reopen" } else { "resolve" };
             if ctx.dry(&format!("{what} {comment} in {review}")) {
                 return Ok(0);

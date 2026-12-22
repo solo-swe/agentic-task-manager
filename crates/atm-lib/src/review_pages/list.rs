@@ -143,16 +143,18 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
             continue;
         }
         // By its ID: another branch's review may have the number one of this branch's has
-        let review = store.get_review(&ReviewRef(found.header.id.0.clone()))?;
+        let model = store.review(&ReviewRef(found.header.id.0.clone()))?;
+        // As served, with no round's files: the list shows none
+        let review = atm_review::wire::review(&model);
         if !mentions(&review, &words) {
             continue;
         }
         listed.push(ListedReview {
             branch: found.branch.clone(),
             chains: review.chains.len(),
-            open: review.open_comments().count(),
-            needs_you: needs(&review.header, &me),
-            waiting: waiting_for(&review, &me),
+            open: model.open_comments().count(),
+            needs_you: needs(model.data(), &me),
+            waiting: waiting_for(&model, &me),
             waiting_since: review.rounds.last().map(|r| r.at),
             ended: review.header.status.ended(),
             listener: crate::review_listen::open_listener(project, &review.header),

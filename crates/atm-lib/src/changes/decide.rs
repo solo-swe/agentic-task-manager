@@ -66,9 +66,9 @@ pub fn decide_task(
         )));
     }
     decision.made_in(project, &review)?;
-    Ok(TaskDecision::InReview(Box::new(
-        reviews::store(project)?.get_review(&review)?.header,
-    )))
+    Ok(TaskDecision::InReview(Box::new(atm_review::wire::header(
+        &reviews::store(project)?.review(&review)?,
+    ))))
 }
 
 /// A status command that decides a task in review, with its words: what a code review waiting on the task makes.

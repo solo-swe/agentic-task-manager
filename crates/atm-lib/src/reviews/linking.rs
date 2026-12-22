@@ -146,9 +146,9 @@ pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<Re
     let reviews = store(project)?;
     // A review it names that can't be read carries nothing
     let waiting = |reference: &&ReviewRef| {
-        reviews.get_review(reference).is_ok_and(|found| {
+        reviews.review(reference).is_ok_and(|found| {
             matches!(
-                found.header.status,
+                found.data().status,
                 Status::Waiting | Status::ChangesRequested
             )
         })

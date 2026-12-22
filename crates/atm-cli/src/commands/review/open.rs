@@ -6,8 +6,8 @@ use atm_lib::reviews::rounds::RangeRound;
 
 use super::RoundRecord;
 use super::{
-    Actor, Change, Context, NewLiveReview, NewReview, Result, ReviewStore, Status, WorkingFolder,
-    new_round, print_json, reference, reviews, summary_line, task_list,
+    Actor, Change, Context, NewLiveReview, NewReview, Result, Status, WorkingFolder, new_round,
+    print_json, reference, reviews, summary_line, task_list,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
@@ -206,8 +206,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            let store = reviews::store(project)?;
-            let found = store.get_review(&reference(&review))?;
+            let found = reviews::read(project, &reference(&review))?;
             let last = found.rounds.last();
             // The note and the new summary read before anything is written
             let summary = summary_file

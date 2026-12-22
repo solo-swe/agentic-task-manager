@@ -78,7 +78,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
     let mut project = reopen(&dir.0, "Hakan");
     let mut reviews = atm_lib::reviews::store(&project).unwrap();
     let open = reviews
-        .get_review(&cr)
+        .review(&cr)
         .unwrap()
         .open_comments()
         .next()
@@ -128,7 +128,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
     // With its comment open, still refused (ATM-1135)
     assert!(atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).is_err());
     let open = reviews
-        .get_review(&cr)
+        .review(&cr)
         .unwrap()
         .open_comments()
         .next()
@@ -140,10 +140,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
         .unwrap();
     atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).unwrap();
     let reviews = atm_lib::reviews::store(&project).unwrap();
-    assert_eq!(
-        reviews.get_review(&cr).unwrap().header.status,
-        Status::Approved
-    );
+    assert_eq!(reviews.review(&cr).unwrap().data().status, Status::Approved);
     assert_eq!(task(&project, "T-1")["review_state"], "approved");
 }
 

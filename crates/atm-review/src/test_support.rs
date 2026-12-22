@@ -8,6 +8,8 @@ use atm_fs::git::scripted::ScriptedGit;
 use atm_fs::git::{Git, GitCommands};
 
 use crate::folder::FileStore;
+use crate::model::{Review, ReviewRef};
+use crate::store::ReviewStore;
 
 /// A git that answers nothing: every folder outside a repository.
 pub(crate) fn outside_git() -> Git {
@@ -17,6 +19,15 @@ pub(crate) fn outside_git() -> Git {
 /// The unit tests' clock, at a time of their own.
 pub(crate) fn fixed_clock() -> Arc<dyn atm_common::Clock> {
     Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"))
+}
+
+/// The review `reference` names in `store`, in the shapes atm serves (a commit round with no files: atm-lib derives
+/// them from git).
+pub(crate) fn served(
+    store: &(impl ReviewStore + ?Sized),
+    reference: &ReviewRef,
+) -> atm_common::Result<Review> {
+    Ok(crate::wire::review(&store.review(reference)?))
 }
 
 /// The review folder store of the task folder `task_dir`, on the unit tests' clock, outside git: it counts in its own

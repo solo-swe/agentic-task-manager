@@ -58,7 +58,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
     atm_lib::reviews::submit(&mut hakan, &cr, Verdict::RequestChanges, None, None).unwrap();
     assert_eq!(summary(&hakan)["needs_you"]["code_reviews"], 0);
     let open = reviews
-        .get_review(&cr)
+        .review(&cr)
         .unwrap()
         .open_comments()
         .next()
@@ -179,10 +179,7 @@ fn the_list_says_since_when_each_review_waits() {
         &atm_lib::review_pages::ReviewQuery::default(),
     )
     .unwrap();
-    let first = atm_lib::reviews::store(&project)
-        .unwrap()
-        .get_review(&cr)
-        .unwrap();
+    let first = atm_lib::reviews::read(&project, &cr).unwrap();
     assert_eq!(
         listed.reviews[0].waiting_since.as_ref(),
         Some(&first.rounds[0].at)
@@ -201,10 +198,7 @@ fn the_list_says_since_when_each_review_waits() {
         &atm_lib::review_pages::ReviewQuery::default(),
     )
     .unwrap();
-    let second = atm_lib::reviews::store(&project)
-        .unwrap()
-        .get_review(&cr)
-        .unwrap();
+    let second = atm_lib::reviews::read(&project, &cr).unwrap();
     assert_eq!(
         again.reviews[0].waiting_since.as_ref(),
         Some(&second.rounds[1].at),

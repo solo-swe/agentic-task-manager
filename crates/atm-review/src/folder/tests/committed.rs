@@ -12,7 +12,7 @@ use super::folders::new_review;
 use crate::files::review_md;
 use crate::model::{Actor, Anchor, Review, Status};
 use crate::store::ReviewStore;
-use crate::test_support::file_store;
+use crate::test_support::{file_store, served};
 
 /// A folder's files as it holds them now, by their names in it (`review.md`, `rounds/1.json`, …)
 fn files_in(folder: &Path) -> Vec<(String, Vec<u8>)> {
@@ -42,7 +42,7 @@ fn waiting_and_approved() -> (Written, Written) {
     let header = store.create_review(new_review("Named")).unwrap();
     let folder = store.folder_of(&header);
     let here = (
-        store.get_review(&header.reference).unwrap(),
+        served(&store, &header.reference).unwrap(),
         files_in(&folder),
     );
     let hakan = Actor::from("Hakan Serce");
@@ -53,7 +53,7 @@ fn waiting_and_approved() -> (Written, Written) {
         .set_status(&header.id, Status::Approved, &hakan)
         .unwrap();
     let there = (
-        store.get_review(&header.reference).unwrap(),
+        served(&store, &header.reference).unwrap(),
         files_in(&folder),
     );
     (here, there)

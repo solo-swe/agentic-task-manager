@@ -267,7 +267,7 @@ fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
     });
     let mut on_it = chain("c1", on_line);
     on_it.comments = vec![comment(said)];
-    let kept = review(
+    let written = review(
         Some("base"),
         vec![round(
             1,
@@ -278,10 +278,21 @@ fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
         )],
         vec![on_it],
     );
+    // In the model, as the folder store's converter reads it
+    let legacy = atm_review::folder::convert::LegacyReview {
+        review: written,
+        diffs: std::collections::BTreeMap::new(),
+        resolutions: std::collections::HashMap::new(),
+        fallback: atm_review::code_review::Resolution {
+            by: Actor::named("Hakan Serce"),
+            at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
+        },
+    };
+    let model = atm_review::folder::convert::convert(&legacy, &*repo.handle()).unwrap();
     let mut store = MockReviewStore::new();
     store
         .expect_reviews()
-        .returning(move || Ok(vec![kept.clone()]));
+        .returning(move || Ok(vec![model.clone()]));
     store.expect_rewrites().returning(|| Ok(Vec::new()));
     let task = json!({"id": "ATM-1", "key": "ATM-1", "name": "The first", "type": "feature", "status": "done"});
     project_on_keeping(
@@ -432,7 +443,7 @@ fn what_the_project_hasnt_is_left_unnamed() {
     // An empty chain on the line: listed on it, its comment unnamed
     let empty = reviewed_saying(&repo, "");
     let mut indexes = CodeIndexes::of(&empty, &*repo.handle()).unwrap();
-    indexes.kept[0].chains[0].comments.clear();
+    indexes.served[0].chains[0].comments.clear();
     let line =
         code_review::annotate(&shown("c1"), two, &indexes.annotator(&*repo.handle())).unwrap();
     let named = indexes.named(&empty, line);

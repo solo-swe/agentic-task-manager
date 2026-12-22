@@ -61,8 +61,10 @@ fn an_identity_numbered_is_referred_to_by_its_number_until_its_store_says_otherw
 }
 
 #[test]
-fn a_live_review_has_no_rounds() {
-    assert!(matches!(live(Vec::new()).rounds(), []));
+fn a_live_review_has_no_rounds_and_covers_no_task() {
+    let review = live(Vec::new());
+    assert!(matches!(review.rounds(), []));
+    assert!(matches!(review.covers(), []));
 }
 
 /// A first comment or a reply is found with the chain it is in; a draft is its author's alone, and no comment is none

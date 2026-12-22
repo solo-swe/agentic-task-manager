@@ -65,28 +65,31 @@ fn history(holder: &str) -> Vcs {
     Vcs::new(Arc::new(git))
 }
 
+/// A review naming ATM-12, its first round `kind`, of `submodule` (none: of the project)
+fn new_review(kind: RoundKind, submodule: Option<&str>) -> NewReview {
+    NewReview {
+        title: "T".into(),
+        summary: String::new(),
+        tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
+        author: Some(Actor::from("claude:1")),
+        reviewers: Vec::new(),
+        baseline: None,
+        status: Status::Waiting,
+        first: NewRound {
+            kind,
+            submodule: submodule.map(str::to_owned),
+            files: Vec::new(),
+            patch: Patch::default(),
+            by: Actor::from("claude:1"),
+            note: None,
+        },
+    }
+}
+
 /// A store holding one review naming ATM-12, its first round `kind`
 fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewHeader) {
     let mut store = Reviews::new();
-    let header = store
-        .create_review(NewReview {
-            title: "T".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
-            author: Some(Actor::from("claude:1")),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by: Actor::from("claude:1"),
-                note: None,
-            },
-        })
-        .unwrap();
+    let header = store.create_review(new_review(kind, None)).unwrap();
     (Arc::new(Mutex::new(store)), header)
 }
 
@@ -233,27 +236,24 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
     );
 }
 
-/// A review store whose first round is `round` and that says its review was added at the commit `added`
+/// A review store whose review's first round is `first` (its kind, and the submodule it is of), with no review for
+/// none, and that says its review was added at the commit `added`
 fn mock_reviews(
-    round: Option<atm_review::Round>,
+    first: Option<(RoundKind, Option<&str>)>,
     added: Option<&str>,
 ) -> atm_review::MockReviewStore {
+    let held = first.map(|(kind, submodule)| {
+        let mut memory = Reviews::new();
+        let header = memory.create_review(new_review(kind, submodule)).unwrap();
+        (memory, header.reference)
+    });
     let mut store = atm_review::MockReviewStore::new();
-    store.expect_first_round().return_const(round);
+    store.expect_review().returning(move |_| match &held {
+        Some((memory, reference)) => memory.review(reference),
+        None => Err(atm_common::Error::NotFound("no review".into())),
+    });
     store.expect_added_in().return_const(added.map(object));
     store
-}
-
-fn round(kind: RoundKind, submodule: Option<&str>) -> atm_review::Round {
-    atm_review::Round {
-        number: 1,
-        kind,
-        submodule: submodule.map(str::to_owned),
-        files: Vec::new(),
-        by: Actor::from("claude:1"),
-        at: atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap(),
-        note: None,
-    }
 }
 
 /// A history whose tasks.json at [`HEAD`] gave 12 to `holder`
@@ -270,7 +270,7 @@ fn history_adding_review(holder: &str) -> Vcs {
 #[test]
 fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() {
     let (_, header) = reviews(RoundKind::Files);
-    let store = mock_reviews(Some(round(RoundKind::Files, None)), Some(HEAD));
+    let store = mock_reviews(Some((RoundKind::Files, None)), Some(HEAD));
     let p = keyed_on(history_adding_review(MOVED));
     assert_eq!(
         task_of(
@@ -297,15 +297,17 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() 
 }
 
 #[test]
-fn a_commits_round_is_read_at_its_head_and_a_submodules_round_not_at_all() {
+fn a_picked_commits_round_is_read_at_the_commit_it_was_taken_on_and_a_submodules_round_not_at_all()
+{
     let (_, header) = reviews(RoundKind::Files);
+    // Kept as the change the commits make on their base (ADR-018 §7): the base is where its history is
     let commits = RoundKind::Commits {
-        base: "1".repeat(40),
-        head: HEAD.into(),
-        commits: vec![HEAD.into()],
+        base: HEAD.into(),
+        head: "2".repeat(40),
+        commits: vec!["2".repeat(40)],
     };
     let p = keyed_on(history(MOVED));
-    let store = mock_reviews(Some(round(commits.clone(), None)), None);
+    let store = mock_reviews(Some((commits.clone(), None)), None);
     assert_eq!(
         task_of(
             &p,
@@ -317,7 +319,7 @@ fn a_commits_round_is_read_at_its_head_and_a_submodules_round_not_at_all() {
         MOVED
     );
     // The submodule's commits have no tasks.json of the project's
-    let store = mock_reviews(Some(round(commits, Some("lib"))), None);
+    let store = mock_reviews(Some((commits, Some("lib"))), None);
     assert_eq!(
         task_of(
             &p,

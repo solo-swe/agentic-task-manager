@@ -13,6 +13,7 @@ use crate::store::{
     CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion,
     RewriteRecording,
 };
+use crate::test_support::served;
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")
@@ -75,7 +76,7 @@ pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore
         Vec::<ReviewHeader>::new()
     );
     assert!(matches!(
-        store.get_review(&ReviewRef::numbered(1)),
+        served(&*store, &ReviewRef::numbered(1)),
         Err(Error::NotFound(_))
     ));
 }
@@ -144,7 +145,7 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
         (live.number, live.status, live.baseline.as_ref()),
         (2, Status::Live, Some(&baseline))
     );
-    let review = store.get_review(&live.reference).unwrap();
+    let review = served(&*store, &live.reference).unwrap();
     assert_eq!(review.header, live);
     assert_eq!(
         (
@@ -166,14 +167,14 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
     store
         .add_comment(&live.id, on_the_working_copy.clone(), "Here.", &hakan())
         .unwrap();
-    let review = store.get_review(&live.reference).unwrap();
+    let review = served(&*store, &live.reference).unwrap();
     assert_eq!(review.chains[0].anchor, on_the_working_copy);
     // Another baseline: kept, its version moved, its chain as it was
     let other = ObjectId::parse(&"b2".repeat(20)).unwrap();
     let moved = store.set_baseline(&live.id, &other).unwrap();
     assert_eq!(moved.header.baseline.as_ref(), Some(&other));
     assert_ne!(moved.version, review.version());
-    let review = store.get_review(&live.reference).unwrap();
+    let review = served(&*store, &live.reference).unwrap();
     assert_eq!(
         (review.header.baseline, review.chains.len()),
         (Some(other), 1)
@@ -198,7 +199,7 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
         (1, &ReviewRef::numbered(1), 2, &ReviewRef::numbered(2))
     );
     assert_ne!(first.id, second.id);
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = served(&*store, &ReviewRef::numbered(1)).unwrap();
     assert_eq!(review.header, first);
     assert_eq!(
         (
@@ -244,8 +245,7 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
     ));
     // Found by its ID as well as its reference
     assert_eq!(
-        store
-            .get_review(&ReviewRef(second.id.0.clone()))
+        served(&*store, &ReviewRef(second.id.0.clone()))
             .unwrap()
             .header
             .title,
@@ -354,7 +354,7 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
             .number,
         3
     );
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = served(&*store, &ReviewRef::numbered(1)).unwrap();
     assert_eq!(
         review
             .rounds
@@ -389,8 +389,7 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
     // An empty task list is kept as empty
     store.set_tasks(&id, Vec::new()).unwrap();
     assert_eq!(
-        store
-            .get_review(&ReviewRef::numbered(1))
+        served(&*store, &ReviewRef::numbered(1))
             .unwrap()
             .header
             .tasks,
@@ -420,7 +419,11 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         (question.0.as_str(), answer.0.as_str(), note.0.as_str()),
         ("c1", "c2", "c3")
     );
-    let reply = store.get_comment(&id, &answer).unwrap();
+    let review = ReviewRef(id.0.clone());
+    let comment = |store: &dyn ReviewStore, comment: &CommentId| {
+        served(store, &review).unwrap().comment_owned(comment)
+    };
+    let reply = comment(&*store, &answer).unwrap();
     assert_eq!(
         (reply.body.as_str(), reply.resolved, &reply.author),
         ("Because.", None, &agent())
@@ -429,28 +432,27 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         .edit_comment(&id, &answer, "Because, edited.")
         .unwrap();
     store.resolve(&id, &note, true, &hakan()).unwrap();
-    assert_eq!(
-        store.get_comment(&id, &answer).unwrap().body,
-        "Because, edited."
-    );
-    let chains = store.list_comments(&id, &CommentFilter::default()).unwrap();
+    assert_eq!(comment(&*store, &answer).unwrap().body, "Because, edited.");
+    let chains = served(&*store, &review)
+        .unwrap()
+        .chains_by(&CommentFilter::default());
     assert_eq!(chains.len(), 2);
     assert_eq!(chains[0].anchor, anchor());
     assert_eq!(chains[0].comments[0].replies[0].id, answer);
-    let open = store
-        .list_comments(&id, &CommentFilter { open_only: true })
-        .unwrap();
+    let open = served(&*store, &review)
+        .unwrap()
+        .chains_by(&CommentFilter { open_only: true });
     assert_eq!(
         open.iter().map(|c| c.id.0.as_str()).collect::<Vec<_>>(),
         ["t1"]
     );
     // Reopened
     store.resolve(&id, &note, false, &hakan()).unwrap();
-    assert_eq!(store.get_comment(&id, &note).unwrap().resolved, Some(false));
+    assert_eq!(comment(&*store, &note).unwrap().resolved, Some(false));
     // What isn't there, or isn't a top-level comment
     let missing = CommentId("c9".into());
     assert!(matches!(
-        store.get_comment(&id, &missing),
+        comment(&*store, &missing),
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
@@ -474,7 +476,7 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         .create_review(new_review("One", Status::Waiting, &[]))
         .unwrap()
         .id;
-    let read = |store: &dyn ReviewStore| store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let read = |store: &dyn ReviewStore| served(store, &ReviewRef::numbered(1)).unwrap();
     let mut versions = vec![read(store).version()];
     assert_eq!(read(store).version(), versions[0], "a read moves nothing");
     let mut seen = |store: &dyn ReviewStore, version: ReviewVersion| {
@@ -585,13 +587,7 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
         ),
         ("add_round", store.add_round(&id, round("")).map(|_| ())),
         ("round_diff", store.round_diff(&id, 1).map(|_| ())),
-        (
-            "list_comments",
-            store
-                .list_comments(&id, &CommentFilter::default())
-                .map(|_| ()),
-        ),
-        ("get_comment", store.get_comment(&id, &c1).map(|_| ())),
+        ("review", store.review(&ReviewRef(id.0.clone())).map(|_| ())),
         (
             "add_comment",
             store
@@ -626,7 +622,7 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
         assert!(matches!(result, Err(Error::NotFound(_))), "{method}");
     }
     // The review it has is untouched
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = served(&*store, &ReviewRef::numbered(1)).unwrap();
     assert_eq!((review.rounds.len(), review.chains.len()), (1, 0));
 }
 

@@ -94,7 +94,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 }
                 if !words.is_empty() {
                     // By its ID: another branch's review may have the number one of this branch's has
-                    let review = store.get_review(&ReviewRef(f.header.id.0.clone()))?;
+                    let review = reviews::read(project, &ReviewRef(f.header.id.0.clone()))?;
                     let mut text = format!("{} {}", review.header.title, review.summary);
                     for comment in review.comments() {
                         text.push(' ');
@@ -154,8 +154,9 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(None)?;
             let store = reviews::store(project)?;
-            let live = reviews::is_live_review(&store.review(&reference(&review))?);
-            let found = store.get_review(&reference(&review))?;
+            let model = store.review(&reference(&review))?;
+            let live = reviews::is_live_review(&model);
+            let found = reviews::served(project, &model);
             if let Some(round) = round {
                 let vcs = vcs_of(project)?;
                 let (patch, lines) = if live {
@@ -309,10 +310,8 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
         }
         ReadCommand::Comments { review, open } => {
             let project = folder.project_as(None)?;
-            let store = reviews::store(project)?;
-            let found = store.get_review(&reference(&review))?;
-            let chains =
-                store.list_comments(&found.header.id, &CommentFilter { open_only: open })?;
+            let found = reviews::read(project, &reference(&review))?;
+            let chains = found.chains_by(&CommentFilter { open_only: open });
             if ctx.json {
                 print_json(&chains);
             } else if chains.is_empty() {

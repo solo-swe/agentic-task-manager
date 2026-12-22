@@ -183,7 +183,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             let what = review.as_deref().unwrap_or("the orphaned reviews");
             if let Some(review) = &review {
                 // Found first, so a dry run refuses an unknown one as the real run does
-                atm_lib::reviews::store(project)?.get_review(&reference(review))?;
+                atm_lib::reviews::store(project)?.review(&reference(review))?;
             }
             if ctx.dry(&format!("adopt {what}")) {
                 return Ok(0);

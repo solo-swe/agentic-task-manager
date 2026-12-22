@@ -62,7 +62,7 @@ fn a_decision_that_cant_reach_a_named_task_isnt_recorded_and_says_why() {
     );
     let reviews = atm_lib::reviews::store(&hakan).unwrap();
     assert_eq!(
-        reviews.get_review(&header.reference).unwrap().header.status,
+        reviews.review(&header.reference).unwrap().data().status,
         Status::Waiting
     );
     // A round neither: refused before anything is written
@@ -75,10 +75,7 @@ fn a_decision_that_cant_reach_a_named_task_isnt_recorded_and_says_why() {
         "{error}"
     );
     let reviews = atm_lib::reviews::store(&agent).unwrap();
-    assert_eq!(
-        reviews.get_review(&header.reference).unwrap().rounds.len(),
-        1
-    );
+    assert_eq!(reviews.review(&header.reference).unwrap().rounds().len(), 1);
 }
 
 /// ATM-630: a review names its task by the key it was written with; atm finds the task through it as every command

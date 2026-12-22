@@ -30,18 +30,36 @@ use crate::project::Project;
 use crate::review_keys;
 use crate::state::StatusCommand;
 
-/// Where the project's reviews are kept: its review store ([`Project::review_store`]), read beside its version control
-/// when it has one, so each review read has its commit rounds' files (ADR-018 §7: they aren't stored).
+/// Where the project's reviews are kept: its review store ([`Project::review_store`]), which keeps them in ADR-018's
+/// model ([`served`] gives one as atm serves it).
 ///
 /// # Errors
 /// None since every project has its review store (ATM-929): the callers' `?` goes with ATM-925's audit.
 pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
-    let held = project.review_store();
-    Ok(match project.vcs() {
-        Some(vcs) => Box::new(atm_review::store::RepositoryReviews::new(held, vcs)),
-        None => Box::new(held),
-    })
+    Ok(Box::new(project.review_store()))
 }
+
+/// `review` as atm serves it (the REST routes, the app's commands, the CLI's JSON): in atm-common's shapes, with its
+/// commit rounds' files derived from their commits in the project's version control (ADR-018 §7: they aren't stored);
+/// none without version control.
+#[must_use]
+pub fn served(project: &Project, review: &ReviewModel) -> Review {
+    let mut served = atm_review::wire::review(review);
+    if let Some(vcs) = project.vcs() {
+        rounds::with_commit_files(&vcs, &mut served);
+    }
+    served
+}
+
+/// The review `reference` names, as atm serves it ([`served`]).
+///
+/// # Errors
+/// No such review, or it can't be read.
+pub fn read(project: &Project, reference: &ReviewRef) -> Result<Review> {
+    Ok(served(project, &store(project)?.review(reference)?))
+}
+
+pub use atm_review::code_review::ReviewModel;
 
 /// Converts every review an older atm kept into this atm's format, once (`atm db migrate`, CR-520 c15): what was done
 /// with each. Who resolved an older review's comment is read from the history, so a project without version control

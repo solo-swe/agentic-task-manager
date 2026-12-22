@@ -4,7 +4,7 @@ use super::super::{RangeRound, RoundStart, between, from_range, from_working};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Review, ReviewRef, Status};
 use crate::rules::Reviews;
-use crate::store::{NewReview, ReviewStore};
+use crate::store::NewReview;
 use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
@@ -84,7 +84,7 @@ impl Repo {
                 .add_round(&ReviewRef::numbered(1), self.range(*from, *to).round)
                 .unwrap();
         }
-        let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+        let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
         (store, review)
     }
 
@@ -177,7 +177,7 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
     Reviews::new(&mut store)
         .add_round(&ReviewRef::numbered(1), working)
         .unwrap();
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
     let since = view(&repo, &store, &review, RoundStart::Round(2), 3);
     assert!(
         since.contains("+working") && !since.contains("+2"),

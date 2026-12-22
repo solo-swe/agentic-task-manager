@@ -172,10 +172,7 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     ));
     // Round 2: from round 1's head, which the mock's range answers for
     let (p, now) = approved(range(), None, AGENT);
-    let mut review = crate::reviews::store(&p)
-        .unwrap()
-        .get_review(&ReviewRef("CR-1".into()))
-        .unwrap();
+    let mut review = crate::reviews::read(&p, &ReviewRef("CR-1".into())).unwrap();
     let mut second = review.rounds[0].clone();
     second.number = 2;
     second.kind = commit(LATER);

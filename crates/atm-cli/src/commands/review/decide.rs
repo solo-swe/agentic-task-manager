@@ -96,7 +96,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
                 None
             };
             // The review is found first, so a dry run refuses an unknown one as the real run does (audit C17)
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("submit on {review}")) {
                 return Ok(0);
             }
@@ -123,14 +123,20 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("close {review}")) {
                 return Ok(0);
             }
-            reviews::close(project, &reference(&review), &reason, reject_tasks)?;
-            let header = reviews::store(project)?
-                .get_review(&reference(&review))?
-                .header;
+            let header = atm_lib::review_requests::close_review(
+                project,
+                &reference(&review),
+                &atm_lib::review_requests::ReviewClosing {
+                    status: atm_lib::reviews::Status::Closed,
+                    reason,
+                    reject_tasks,
+                    skip_tasks: false,
+                },
+            )?;
             if ctx.json {
                 print_json(&header);
             } else {
@@ -143,14 +149,15 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("reopen {review}")) {
                 return Ok(0);
             }
-            reviews::reopen(project, &reference(&review), &reason)?;
-            let header = reviews::store(project)?
-                .get_review(&reference(&review))?
-                .header;
+            let header = atm_lib::review_requests::reopen_review(
+                project,
+                &reference(&review),
+                &atm_lib::review_requests::ReviewReopening { reason },
+            )?;
             if ctx.json {
                 print_json(&header);
             } else {

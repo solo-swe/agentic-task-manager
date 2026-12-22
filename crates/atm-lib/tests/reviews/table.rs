@@ -320,9 +320,9 @@ fn status_of(root: &std::path::Path, reference: &ReviewRef) -> Status {
     let project = reopen(root, "Hakan");
     atm_lib::reviews::store(&project)
         .unwrap()
-        .get_review(reference)
+        .review(reference)
         .unwrap()
-        .header
+        .data()
         .status
 }
 

@@ -16,9 +16,7 @@ use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
     AGENT, HAKAN, as_actor, in_progress, new_review, project_at, tasks,
 };
-use crate::reviews::{
-    Actor, Anchor, ReviewRef, ReviewStore, Side, Status, Verdict, create, submit,
-};
+use crate::reviews::{Actor, Anchor, ReviewRef, Side, Status, Verdict, create, submit};
 use crate::runtime::MemoryRuntime;
 use atm_common::Instant;
 use atm_common::test_dir::TestDir;
@@ -65,17 +63,20 @@ fn reviewed_on_clock(state: &TestDir) -> (Project, Arc<FixedClock>) {
 /// another process would
 fn comments_meanwhile(p: &Project, clock: &FixedClock, by: &str, body: &str) {
     let given = p.review_store();
-    let header = crate::reviews::store(p)
+    let id = given
+        .lock()
         .unwrap()
-        .get_review(&cr1())
+        .review(&cr1())
         .unwrap()
-        .header;
+        .identity()
+        .id
+        .clone();
     let (by, body) = (Actor::from(by), body.to_string());
     clock.meanwhile(move || {
         given
             .lock()
             .unwrap()
-            .add_comment(&header.id, Anchor::default(), &body, &by)
+            .add_comment(&id, Anchor::default(), &body, &by)
             .unwrap();
     });
 }

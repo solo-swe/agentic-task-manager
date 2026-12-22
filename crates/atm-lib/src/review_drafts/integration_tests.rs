@@ -97,7 +97,7 @@ fn setup(status: Status) -> Setup {
     )
     .unwrap();
     let mut store = reviews::store(&agent).unwrap();
-    let id = store.get_review(&cr()).unwrap().header.id;
+    let id = store.review(&cr()).unwrap().identity().id.clone();
     if !matches!(status, Status::Draft | Status::Waiting) {
         store.set_status(&id, status, &"Hakan".into()).unwrap();
     }
@@ -154,10 +154,7 @@ fn comment(s: &Setup, by: &str) -> CommentId {
         .comment
 }
 fn review(s: &Setup) -> reviews::Review {
-    reviews::store(&open(&s.repo, "Hakan"))
-        .unwrap()
-        .get_review(&cr())
-        .unwrap()
+    reviews::read(&open(&s.repo, "Hakan"), &cr()).unwrap()
 }
 fn decide(s: &Setup, decision: DecisionKind, body: Option<&str>) -> atm_common::Result<Status> {
     submit_decision(
@@ -342,10 +339,7 @@ fn a_live_review_drafts_what_is_there_now_and_anchors_it_when_it_is_sent() {
             .len(),
         1
     );
-    let sent = reviews::store(&hakan)
-        .unwrap()
-        .get_review(&live.reference)
-        .unwrap();
+    let sent = reviews::read(&hakan, &live.reference).unwrap();
     let anchor = &sent.chains[0].anchor;
     assert_eq!(
         (anchor.round, anchor.origin.is_none(), anchor.lines),

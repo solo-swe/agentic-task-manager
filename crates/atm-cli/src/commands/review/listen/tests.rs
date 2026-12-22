@@ -52,10 +52,11 @@ fn person_comments_meanwhile(f: &mut WorkingFolder, clock: &FixedClock, body: &s
     let given = project.review_store();
     let id = reviews::store(project)
         .unwrap()
-        .get_review(&reviews::ReviewRef("CR-1".into()))
+        .review(&reviews::ReviewRef("CR-1".into()))
         .unwrap()
-        .header
-        .id;
+        .identity()
+        .id
+        .clone();
     let body = body.to_string();
     clock.meanwhile(move || {
         given

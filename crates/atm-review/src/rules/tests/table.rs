@@ -17,7 +17,7 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
         reviews.create(new_review(Status::Draft)).unwrap().reference,
         cr(2)
     );
-    let review = store.get_review(&cr(1)).unwrap();
+    let review = served(&store, &cr(1)).unwrap();
     assert_eq!(review.rounds.len(), 1);
     assert_eq!(
         store.round_diff(&review.header.id, 1).unwrap(),
@@ -54,7 +54,7 @@ fn closed_by_its_author_or_a_reviewer_with_the_reason_kept() {
     reviews
         .close(&cr(1), "Replaced by CR-2.", &agent())
         .unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.header.status, Status::Closed);
     assert_eq!(review.chains[0].comments[0].body, "Replaced by CR-2.");
     assert!(review.chains[0].anchor.path.is_none());
@@ -82,7 +82,7 @@ fn its_tasks_are_changed_by_its_author_or_a_reviewer() {
         )
         .unwrap();
     assert_eq!(
-        reviews.store().get_review(&cr(1)).unwrap().header.tasks,
+        served(reviews.store(), &cr(1)).unwrap().header.tasks,
         ["ATM-482", "ATM-483"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
     );
 }
@@ -221,7 +221,7 @@ fn an_ended_review_takes_no_decision_and_says_where_it_stands() {
                 "{ended:?} rule {i}: {message}"
             );
         }
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!((review.header.status, review.chains.len()), (ended, 0));
     }
 }
@@ -245,7 +245,7 @@ fn an_ended_review_takes_comments_replies_edits_resolving_and_pokes() {
             .unwrap();
         reviews.resolve(&reference, &c1, true, &hakan()).unwrap();
         reviews.poke(&reference, "Still there?", &hakan()).unwrap();
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!(review.header.status, ended, "{ended:?}");
         assert_eq!(review.chains.len(), 2, "{ended:?}");
         assert_eq!(review.chains[0].comments[0].body, "A better question.");
@@ -275,7 +275,7 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
                 .number,
             2
         );
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!(review.header.status, Status::Waiting, "{ended:?}");
         assert_eq!(review.chains[0].comments[0].body, "Kept.");
         // With a reason, which it keeps on the record, resolved
@@ -287,7 +287,7 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
         reviews
             .reopen(&reference, "One more look at the parser.", &hakan())
             .unwrap();
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!(review.header.status, Status::Waiting, "{ended:?}");
         let record = &review.chains[0].comments[0];
         assert_eq!(record.body, "**Reopened**: One more look at the parser.");
@@ -304,7 +304,7 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
         let reference = at(&mut store, status);
         let refused = Reviews::new(&mut store).reopen(&reference, "why", &hakan());
         assert!(is_not_now(&refused), "{status:?}");
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!((review.header.status, review.chains.len()), (status, 0));
     }
 }
@@ -332,7 +332,7 @@ fn only_a_draft_is_asked_for_review() {
             is_not_now(&Reviews::new(&mut store).ask_for_review(&reference, &agent())),
             "{status:?}"
         );
-        assert_eq!(store.get_review(&reference).unwrap().header.status, status);
+        assert_eq!(served(&store, &reference).unwrap().header.status, status);
     }
     // Not its author's: refused, the draft stays one
     let mut store = MemoryStore::new();
@@ -341,7 +341,7 @@ fn only_a_draft_is_asked_for_review() {
         &Reviews::new(&mut store).ask_for_review(&reference, &hakan())
     ));
     assert_eq!(
-        store.get_review(&reference).unwrap().header.status,
+        served(&store, &reference).unwrap().header.status,
         Status::Draft
     );
 }
@@ -354,7 +354,7 @@ fn closing_without_a_reason_records_no_comment_and_a_draft_or_live_review_closes
         Reviews::new(&mut store)
             .close(&reference, "  ", &hakan())
             .unwrap();
-        let review = store.get_review(&reference).unwrap();
+        let review = served(&store, &reference).unwrap();
         assert_eq!(
             (review.header.status, review.chains.len()),
             (Status::Closed, 0)
@@ -366,7 +366,7 @@ fn closing_without_a_reason_records_no_comment_and_a_draft_or_live_review_closes
     Reviews::new(&mut store)
         .close(&reference, "Not needed.", &hakan())
         .unwrap();
-    let review = store.get_review(&reference).unwrap();
+    let review = served(&store, &reference).unwrap();
     assert_eq!(review.chains[0].comments[0].resolved, Some(true));
     assert_eq!(review.chains[0].comments[0].author, hakan());
 }
@@ -378,7 +378,7 @@ fn its_tasks_are_changed_by_its_author_too_even_to_none() {
     reviews.create(new_review(Status::Draft)).unwrap();
     reviews.set_tasks(&cr(1), Vec::new(), &agent()).unwrap();
     assert_eq!(
-        reviews.store().get_review(&cr(1)).unwrap().header.tasks,
+        served(reviews.store(), &cr(1)).unwrap().header.tasks,
         Vec::<atm_common::TaskHandle>::new()
     );
     assert!(is_refused(&reviews.set_tasks(
@@ -394,11 +394,11 @@ fn its_summary_is_changed_by_its_author_while_it_is_open() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews.create(new_review(Status::Waiting)).unwrap();
-    let title = reviews.store().get_review(&cr(1)).unwrap().header.title;
+    let title = served(reviews.store(), &cr(1)).unwrap().header.title;
     reviews
         .edit_summary(&cr(1), "1. Do this.\n2. Then that.", &agent())
         .unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.summary, "1. Do this.\n2. Then that.");
     assert_eq!(review.header.title, title);
     // Not a reviewer's, nor anyone else's
@@ -407,7 +407,7 @@ fn its_summary_is_changed_by_its_author_while_it_is_open() {
         assert!(is_refused(&refused), "{who:?}");
     }
     assert_eq!(
-        reviews.store().get_review(&cr(1)).unwrap().summary,
+        served(reviews.store(), &cr(1)).unwrap().summary,
         "1. Do this.\n2. Then that."
     );
     // Nor once it has ended

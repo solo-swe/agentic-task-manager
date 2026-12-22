@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_review::folder::FileStore;
-use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, Status};
+use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status};
 use serde_json::{Value, json};
 
 use super::*;

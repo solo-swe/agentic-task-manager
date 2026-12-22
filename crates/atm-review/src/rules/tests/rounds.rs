@@ -57,7 +57,7 @@ fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
     reviews
         .edit_summary(&cr(1), "Its summary, from the worker.", &next)
         .unwrap();
-    let header = reviews.store().get_review(&cr(1)).unwrap().header;
+    let header = served(reviews.store(), &cr(1)).unwrap().header;
     assert_eq!(
         (header.author.as_ref(), header.worker()),
         (Some(&agent()), Some(&next))
@@ -88,12 +88,7 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
     let live = reviews.create_live(new_live()).unwrap();
     assert_eq!((live.status, live.number), (Status::Live, 1));
     assert!(
-        reviews
-            .store()
-            .get_review(&cr(1))
-            .unwrap()
-            .rounds
-            .is_empty(),
+        served(reviews.store(), &cr(1)).unwrap().rounds.is_empty(),
         "opened with no round"
     );
     // No round, from its author or anyone
@@ -129,7 +124,7 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
     // A poke and a reason are on the review as a whole, on no round either
     reviews.poke(&cr(1), "Still there?", &hakan()).unwrap();
     reviews.close(&cr(1), "Seen enough.", &hakan()).unwrap();
-    let review = reviews.store().get_review(&cr(1)).unwrap();
+    let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.header.status, Status::Closed);
     assert_eq!(review.chains[0].anchor, working);
     assert!(review.chains[1..].iter().all(|c| c.anchor.round.is_none()));
@@ -146,7 +141,7 @@ fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live
     let commit = |c: &str| atm_common::ObjectId::parse(&c.repeat(20)).unwrap();
     for (by, to) in [(hakan(), "b2"), (agent(), "c3")] {
         reviews.set_baseline(&cr(1), &commit(to), &by).unwrap();
-        let header = reviews.store().get_review(&cr(1)).unwrap().header;
+        let header = served(reviews.store(), &cr(1)).unwrap().header;
         assert_eq!(header.baseline, Some(commit(to)));
     }
     let stranger = Actor::from("Ana");
@@ -167,7 +162,7 @@ fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live
         &commit("d4"),
         &hakan()
     )));
-    let header = reviews.store().get_review(&cr(1)).unwrap().header;
+    let header = served(reviews.store(), &cr(1)).unwrap().header;
     assert_eq!(
         header.baseline,
         Some(commit("c3")),
@@ -227,7 +222,7 @@ fn a_round_reopens_a_review_sent_back_and_leaves_a_draft_or_open_one_as_it_is() 
             "{before:?}"
         );
         assert_eq!(
-            store.get_review(&reference).unwrap().header.status,
+            served(&store, &reference).unwrap().header.status,
             after,
             "{before:?}"
         );
@@ -242,7 +237,7 @@ fn a_round_is_its_authors_and_someone_elses_is_refused_and_not_kept() {
     for by in [hakan(), someone()] {
         assert!(is_refused(&reviews.add_round(&cr(1), round(&by))), "{by:?}");
     }
-    assert_eq!(reviews.store().get_review(&cr(1)).unwrap().rounds.len(), 1);
+    assert_eq!(served(reviews.store(), &cr(1)).unwrap().rounds.len(), 1);
 }
 
 #[test]
@@ -254,7 +249,7 @@ fn a_review_without_an_author_yet_and_no_reviewers_takes_anyones_round_as_theirs
     open.reviewers.clear();
     reviews.create(open).unwrap();
     reviews.add_round(&cr(1), round(&someone())).unwrap();
-    let header = reviews.store().get_review(&cr(1)).unwrap().header;
+    let header = served(reviews.store(), &cr(1)).unwrap().header;
     assert_eq!(header.author, Some(someone()));
     // And from then on its rounds are theirs only
     assert!(is_refused(&reviews.add_round(&cr(1), round(&agent()))));
