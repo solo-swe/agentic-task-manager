@@ -2,13 +2,13 @@
 id = "01a29fd0-9cc5-75f8-8efa-b8e44f034e67"
 number = 529
 title = "Review model 4e: a draft is a comment with state Draft"
-status = "open"
+status = "approved"
 tasks = ["ATM-1175"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "be7c4e1296c2031b9e99582ee7208dec5d2071d4"
 created = 2026-12-22T22:12:58Z
-updated = 2026-12-22T22:12:58Z
+updated = 2026-12-22T23:31:57Z
 +++
 
 A draft is now just a comment in the review store with state Draft (`[draft]` in comments.md). Nothing else on top.
