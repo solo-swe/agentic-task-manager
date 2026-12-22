@@ -158,6 +158,12 @@ impl Task {
         self.created_by.as_ref()
     }
 
+    /// Who changed it last, when someone was named.
+    #[must_use]
+    pub fn updated_by(&self) -> Option<&Actor> {
+        self.updated_by.as_ref()
+    }
+
     /// Who completed it.
     #[must_use]
     pub fn completed_by(&self) -> Option<&Actor> {

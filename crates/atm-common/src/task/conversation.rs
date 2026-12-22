@@ -49,7 +49,8 @@ impl CommentId {
         &self.0
     }
 
-    fn number(&self) -> u64 {
+    /// The number it names: 3 for `c3`.
+    pub(crate) fn number(&self) -> u64 {
         Self::number_of(&self.0).unwrap_or_default()
     }
 

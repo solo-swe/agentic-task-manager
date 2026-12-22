@@ -10,7 +10,7 @@ mod item;
 mod record;
 mod view;
 
-pub use item::{InboxItem, InboxReply, NewReply};
+pub use item::{InboxItem, InboxReply, NewReply, name_of};
 pub use record::Inbox;
 pub use view::{ChangedItem, ShownItem, TaskState, ThreadReply};
 

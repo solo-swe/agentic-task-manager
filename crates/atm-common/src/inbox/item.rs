@@ -6,8 +6,12 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{InboxState, ReplyKind, ThreadReply};
+
+mod as_task;
+
 use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
 use crate::{Actor, Instant, ItemId, MalformedField, ProjectReference, ReplyId, TaskHandle};
+pub use as_task::name_of;
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
