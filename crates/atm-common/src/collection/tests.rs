@@ -1,4 +1,4 @@
-use super::{Collection, Feature, WhoMay};
+use super::{AccessType, Collection, Feature};
 use crate::Kind;
 
 #[test]
@@ -14,7 +14,7 @@ fn the_project_tasks_have_every_feature_and_anyone_may_change_them() {
     }
     assert_eq!(
         [policy.add, policy.edit, policy.restore],
-        [WhoMay::Anyone; 3]
+        [AccessType::Anyone; 3]
     );
     assert_eq!(Collection::Tasks.key_infix(), None);
     assert_eq!(Collection::Tasks.fixed_statuses(), None);
@@ -34,7 +34,7 @@ fn the_inbox_has_no_claims_sprints_reviews_or_types_and_only_a_person_changes_it
     }
     assert_eq!(
         [policy.add, policy.edit, policy.restore],
-        [WhoMay::PersonOnly; 3]
+        [AccessType::PersonOnly; 3]
     );
     assert_eq!(Collection::Inbox.key_infix(), Some("IN"));
     let statuses: Vec<(String, String, Kind)> = Collection::Inbox
@@ -81,16 +81,16 @@ fn a_person_only_rule_refuses_an_agent_alone() {
     let person = crate::Actor::from("Hakan Serce");
     for who in [None, Some(&person)] {
         assert_eq!(
-            Collection::Inbox.require_person(WhoMay::PersonOnly, who, "add"),
+            Collection::Inbox.require_person(AccessType::PersonOnly, who, "add"),
             Ok(())
         );
     }
     assert_eq!(
-        Collection::Tasks.require_person(WhoMay::Anyone, Some(&agent), "add"),
+        Collection::Tasks.require_person(AccessType::Anyone, Some(&agent), "add"),
         Ok(())
     );
     assert_eq!(
-        Collection::Inbox.require_person(WhoMay::PersonOnly, Some(&agent), "edit an item"),
+        Collection::Inbox.require_person(AccessType::PersonOnly, Some(&agent), "edit an item"),
         Err(crate::Error::Refused(
             "only a person may edit an item in the inbox".into()
         ))

@@ -18830,9 +18830,9 @@
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T18:22:28Z",
-      "updated_at": "2026-12-21T02:36:06Z",
+      "updated_at": "2026-12-22T06:27:31Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "related": [
         "01a27701-ab9b-75a5-8ab6-95dd412047cc",
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
@@ -18859,15 +18859,22 @@
         }
       ],
       "review_requested_at": "2026-12-21T02:36:06Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-21T02:36:06Z",
           "kind": "review",
           "text": "CR-523: The signal ref as the JSON store’s own, in ADR-012 and ADR-013",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-22T06:27:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-523 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-22T06:27:31Z"
     },
     {
       "id": "01a27b08-4d84-73b1-94d7-7c6326db222d",
@@ -19478,9 +19485,9 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-21T03:55:51Z",
+      "updated_at": "2026-12-22T06:42:20Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -19498,7 +19505,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "12c5794eaad92efc8426f96b7c77da6ff9a4138d",
+      "commit": "0ef276f834f5e01b837ef38340c00e5d45399012",
       "code_reviews": [
         {
           "id": "01a29611-a1a6-7024-948c-116a16fcc8dc",
@@ -19519,6 +19526,12 @@
           "kind": "note",
           "text": "CR-520 settled (c8 to c16). Step 1a done (6ec9329): ReviewData, covers and references, CommentKind Remark or Poke. Next 1b: Round keeps number, note, at, and version as a CodeVersion trait (CommitCodeVersion, and DiffCodeVersion with base and patch). A version resolves to a git object: its commit, or tree_after(base, patch). DiffRecipe ends become that object. Attribution only on commits. Old diff-round lines convert to Anchor::Live. Convert once in db migrate.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-22T06:42:20Z",
+          "kind": "note",
+          "text": "CR-520 taken over by claude:1e915263 from claude:04883633",
+          "by": "claude:1e915263"
         }
       ]
     },
@@ -26395,9 +26408,9 @@
         "docs/adr/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-21T02:34:41Z",
+      "updated_at": "2026-12-22T06:42:20Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26440,6 +26453,12 @@
           "kind": "review",
           "text": "CR-522: Collections in the model and the JSON store, the rules reading the policy",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-22T06:42:20Z",
+          "kind": "note",
+          "text": "CR-522 taken over by claude:1e915263 from claude:04883633",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-21T02:25:26Z",
@@ -26670,9 +26689,9 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-21T00:50:22Z",
-      "updated_at": "2026-12-21T01:09:07Z",
+      "updated_at": "2026-12-22T06:42:20Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26702,6 +26721,12 @@
           "kind": "review",
           "text": "CR-521: A review pane jumps down while scrolling up",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-22T06:42:20Z",
+          "kind": "note",
+          "text": "CR-521 taken over by claude:1e915263 from claude:04883633",
+          "by": "claude:1e915263"
         }
       ]
     }

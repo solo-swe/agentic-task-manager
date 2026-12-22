@@ -34,7 +34,7 @@ pub enum Feature {
 
 /// Who may do something to a collection's tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhoMay {
+pub enum AccessType {
     /// Anyone, an agent or a person, as the other rules allow.
     Anyone,
     /// A person only, never an agent.
@@ -46,11 +46,11 @@ pub enum WhoMay {
 pub struct Policy {
     features: &'static [Feature],
     /// Who adds a task to it here: an agent may still add to another project's inbox, recorded as `from_project`
-    pub add: WhoMay,
+    pub add: AccessType,
     /// Who changes an open task's definition
-    pub edit: WhoMay,
+    pub edit: AccessType,
     /// Who takes a skipped task back
-    pub restore: WhoMay,
+    pub restore: AccessType,
 }
 
 const EVERY_FEATURE: &[Feature] = &[
@@ -120,15 +120,15 @@ impl Collection {
         match self {
             Self::Tasks => Policy {
                 features: EVERY_FEATURE,
-                add: WhoMay::Anyone,
-                edit: WhoMay::Anyone,
-                restore: WhoMay::Anyone,
+                add: AccessType::Anyone,
+                edit: AccessType::Anyone,
+                restore: AccessType::Anyone,
             },
             Self::Inbox => Policy {
                 features: &[],
-                add: WhoMay::PersonOnly,
-                edit: WhoMay::PersonOnly,
-                restore: WhoMay::PersonOnly,
+                add: AccessType::PersonOnly,
+                edit: AccessType::PersonOnly,
+                restore: AccessType::PersonOnly,
             },
         }
     }
@@ -154,11 +154,11 @@ impl Collection {
     /// `Refused` for an agent where a person only may.
     pub fn require_person(
         self,
-        allowed: WhoMay,
+        allowed: AccessType,
         who: Option<&crate::Actor>,
         what: &str,
     ) -> Result<()> {
-        if allowed == WhoMay::PersonOnly && who.is_some_and(crate::Actor::is_agent) {
+        if allowed == AccessType::PersonOnly && who.is_some_and(crate::Actor::is_agent) {
             return Err(crate::Error::Refused(format!(
                 "only a person may {what} in the {}",
                 self.name()
