@@ -1,0 +1,11 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commit",
+    "commit": "65eac3bf0392e56f105123bc75ade6dada396c02",
+    "version": 1
+  },
+  "note": "c1: `WhoMay` is now `AccessType` (`Anyone`, `PersonOnly`), in `collection.rs` and its tests, its only uses. Nothing else changed; workspace tests and clippy green.",
+  "by": "claude:1e915263",
+  "at": "2026-12-22T06:44:57Z"
+}

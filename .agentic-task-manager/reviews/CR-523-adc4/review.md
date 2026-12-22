@@ -2,13 +2,13 @@
 id = "01a29674-cb7f-7700-a68f-e5fcd8ccadc4"
 number = 523
 title = "The signal ref as the JSON store’s own, in ADR-012 and ADR-013"
-status = "open"
+status = "approved"
 tasks = ["ATM-1072"]
 author = "claude:04883633"
 reviewers = []
 baseline = "38d558a4ef72ebb93460c730997807b5f149f554"
 created = 2026-12-21T02:36:06Z
-updated = 2026-12-21T02:36:06Z
+updated = 2026-12-22T06:27:31Z
 +++
 
 Your point in CR-422 (c31), written into the ADRs. ADR-017, already accepted, holds the decision (its header and §4). This change brings the older ADRs in line with it, so no new ADR is needed.
