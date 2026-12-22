@@ -12,8 +12,8 @@ use super::{DraftUpdate, NewDraft};
 use crate::project::Project;
 use crate::review_requests::{Decision, DecisionKind, submit_decision};
 use crate::reviews::{
-    self, Anchor, CommentId, NewReview, NewRound, Patch, ReviewRef, ReviewStore, Reviews,
-    RoundKind, Side, Status,
+    self, Anchor, CommentId, NewReview, NewRound, Patch, ReviewRef, Reviews, RoundKind, Side,
+    Status,
 };
 
 struct Dir(std::path::PathBuf);
@@ -96,10 +96,8 @@ fn setup(status: Status) -> Setup {
         },
     )
     .unwrap();
-    let mut store = reviews::store(&agent).unwrap();
-    let id = store.review(&cr()).unwrap().identity().id.clone();
     if !matches!(status, Status::Draft | Status::Waiting) {
-        store.set_status(&id, status, &"Hakan".into()).unwrap();
+        crate::reviews::test_support::set_status(&agent, &cr(), status);
     }
     Setup { _dir: dir, repo }
 }
@@ -143,7 +141,7 @@ fn comment(s: &Setup, by: &str) -> CommentId {
     Reviews::new(&mut store)
         .comment(
             &cr(),
-            Anchor {
+            &Anchor {
                 round: Some(1),
                 ..Anchor::default()
             },

@@ -22,34 +22,46 @@ pub enum CommentKind {
     Poke,
 }
 
-/// A comment in a chain: its first, or a reply.
+/// What a comment says: its ID, what it is for, who wrote it, its text and whether it is shown yet. What a comment is
+/// given as to its store, which stamps the time it keeps it (CR-520 c31).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Comment {
+pub struct CommentContent {
     pub id: CommentId,
     pub kind: CommentKind,
     pub author: Actor,
-    pub at: Instant,
     pub body: Markdown,
     pub state: CommentState,
 }
 
-/// Who resolved a chain, and when.
+/// A comment in a chain, its first or a reply, as its store keeps it: what it says, and when the store kept it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    pub content: CommentContent,
+    pub at: Instant,
+}
+
+/// Who resolved a chain, and when: the time its store resolved it at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
     pub by: Actor,
     pub at: Instant,
 }
 
-/// A thread of comments at one anchor. Its first comment is who began it, a draft until its author publishes it; an
+/// Where a chain is: its anchor, the round it was made in, and the lines it was made on, as they were (none for a
+/// chain about a whole file or the whole review).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainPlace {
+    pub anchor: Anchor,
+    pub made_in: RoundNumber,
+    pub snippet: Option<Snippet>,
+}
+
+/// A thread of comments at one place. Its first comment is who began it, a draft until its author publishes it; an
 /// open chain has no resolution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain {
     pub id: ChainId,
-    pub anchor: Anchor,
-    /// The round it was made in.
-    pub made_in: RoundNumber,
-    /// The lines it was made on, as they were: none for a chain about a whole file or the whole review.
-    pub snippet: Option<Snippet>,
+    pub place: ChainPlace,
     pub first: Comment,
     /// The replies, oldest first.
     pub replies: Vec<Comment>,
@@ -60,7 +72,7 @@ impl Chain {
     /// Every published chain to everyone, and a chain begun by a draft to that draft's author only.
     #[must_use]
     pub fn visible_to(&self, reader: &Actor) -> bool {
-        self.first.state == CommentState::Published || &self.first.author == reader
+        self.first.content.state == CommentState::Published || &self.first.content.author == reader
     }
 
     /// Its comments, the first, then the replies.
@@ -72,14 +84,14 @@ impl Chain {
     /// first. None while the first is a draft: the chain is its author's alone until it is published.
     #[must_use]
     pub fn published(&self) -> Vec<(&Comment, Option<&Comment>)> {
-        if self.first.state == CommentState::Draft {
+        if self.first.content.state == CommentState::Draft {
             return Vec::new();
         }
         std::iter::once((&self.first, None))
             .chain(
                 self.replies
                     .iter()
-                    .filter(|r| r.state == CommentState::Published)
+                    .filter(|r| r.content.state == CommentState::Published)
                     .map(|r| (r, Some(&self.first))),
             )
             .collect()
@@ -94,6 +106,7 @@ impl Chain {
         let chain = self.id.clone();
         let found = std::iter::once(&mut self.first)
             .chain(&mut self.replies)
+            .map(|c| &mut c.content)
             .find(|c| &c.id == comment)
             .ok_or_else(|| Error::NotFound(format!("{} has no comment {comment}", chain.0)))?;
         if found.state == CommentState::Draft && &found.author != by {

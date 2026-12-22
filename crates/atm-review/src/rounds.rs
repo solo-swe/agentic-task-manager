@@ -38,7 +38,7 @@ impl RoundDiffs for ReviewModel {
     fn diff_of(&self, round: u32) -> Result<Patch> {
         self.rounds()
             .iter()
-            .find(|r| r.number.get() == round)
+            .find(|r| r.content.number.get() == round)
             .and_then(crate::code_review::Round::stored_change)
             .cloned()
             .ok_or_else(|| {

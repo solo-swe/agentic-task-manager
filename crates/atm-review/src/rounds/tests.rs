@@ -277,8 +277,9 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
 
     let mut store = MemoryStore::new();
     let by = Actor::from("claude:A");
-    store
-        .create_review(NewReview {
+    crate::records::keep_opened(
+        &mut store,
+        &NewReview {
             title: "T".into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -294,8 +295,9 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
                 by,
                 note: None,
             },
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
     let rounds = store.review(&ReviewRef::numbered(1)).unwrap();
     // None of these asks the repository: a mock with nothing expected fails any call

@@ -4,7 +4,9 @@ use super::*;
 use crate::reviews::test_support::model_of;
 use crate::reviews::{Actor, CommentId, ReviewId};
 use atm_common::Instant;
-use atm_review::code_review::{Anchor, CommentKind, CommentState, Markdown, RoundNumber, Snippet};
+use atm_review::code_review::{
+    Anchor, ChainPlace, CommentContent, CommentKind, CommentState, Markdown, RoundNumber, Snippet,
+};
 use atm_review::model::ChainId;
 /// A time as the tests write it
 fn at(text: &str) -> Instant {
@@ -13,27 +15,31 @@ fn at(text: &str) -> Instant {
 /// `author`'s published remark `id`
 fn comment(id: &str, author: &str, body: &str) -> Comment {
     Comment {
-        id: CommentId(id.into()),
-        kind: CommentKind::Remark,
-        author: Actor::from(author),
+        content: CommentContent {
+            id: CommentId(id.into()),
+            kind: CommentKind::Remark,
+            author: Actor::from(author),
+            body: Markdown::new(body),
+            state: CommentState::Published,
+        },
         at: at("2026-11-17T10:00:00Z"),
-        body: Markdown::new(body),
-        state: CommentState::Published,
     }
 }
 /// Chain `t1`, begun by `first`, with `replies`: on lines 3-4 of `path`, or on the whole review
 fn chain(path: Option<&str>, first: Comment, replies: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId("t1".into()),
-        anchor: path.map_or(Anchor::Review, |p| {
-            Anchor::Line(atm_vcs::LineOrigin {
-                commit: atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
-                path: atm_common::ProjectPath::parse(p).unwrap(),
-                line: atm_vcs::LineNumber(3),
-            })
-        }),
-        made_in: RoundNumber::FIRST,
-        snippet: path.map(|_| Snippet::new("three\nfour")),
+        place: ChainPlace {
+            anchor: path.map_or(Anchor::Review, |p| {
+                Anchor::Line(atm_vcs::LineOrigin {
+                    commit: atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
+                    path: atm_common::ProjectPath::parse(p).unwrap(),
+                    line: atm_vcs::LineNumber(3),
+                })
+            }),
+            made_in: RoundNumber::FIRST,
+            snippet: path.map(|_| Snippet::new("three\nfour")),
+        },
         first,
         replies,
         resolution: None,

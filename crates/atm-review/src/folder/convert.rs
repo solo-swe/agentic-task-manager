@@ -26,9 +26,10 @@ use atm_common::{Error, ObjectId, ProjectPath, Result};
 use atm_vcs::{LineNumber, LineOrigin, Rev, VersionControl};
 
 use crate::code_review::{
-    Anchor, Chain, CodeReview, CodeVersion, Comment, CommentKind, CommentState, CommitCodeVersion,
-    CommitId, DiffCodeVersion, FileVersion, LivePosition, LiveReview, Markdown, Resolution,
-    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundNumber, Snippet, VersionTree,
+    Anchor, Chain, ChainPlace, CodeReview, CodeVersion, Comment, CommentContent, CommentKind,
+    CommentState, CommitCodeVersion, CommitId, DiffCodeVersion, FileVersion, LivePosition,
+    LiveReview, Markdown, Resolution, ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round,
+    RoundContent, RoundNumber, Snippet, VersionTree,
 };
 
 /// An old review folder, read, with what converting it needs from beyond its files.
@@ -100,14 +101,16 @@ pub fn convert(legacy: &LegacyReview, vcs: &dyn VersionControl) -> Result<Review
             RoundNumber::new(old.number).ok_or_else(|| refused(review, "a round numbered 0"))?;
         let start = match number.previous() {
             None => code.baseline().boxed(),
-            Some(before) => code.round(before)?.version.clone(),
+            Some(before) => code.round(before)?.content.version.clone(),
         };
         let version = version_of(legacy, old, &*start, vcs)?;
         code.restore_round(Round {
-            number,
-            version,
-            note: Markdown::new(old.note.clone().unwrap_or_default()),
-            by: old.by.clone(),
+            content: RoundContent {
+                number,
+                version,
+                note: Markdown::new(old.note.clone().unwrap_or_default()),
+                by: old.by.clone(),
+            },
             at: old.at,
         })?;
     }
@@ -307,7 +310,7 @@ fn without_binaries(patch: &str) -> String {
 fn made_in(code: &CodeReview, chain: &OldChain) -> RoundNumber {
     let rounds = code.rounds();
     if let Some(n) = chain.anchor.round.and_then(RoundNumber::new)
-        && rounds.iter().any(|r| r.number == n)
+        && rounds.iter().any(|r| r.content.number == n)
     {
         return n;
     }
@@ -317,7 +320,7 @@ fn made_in(code: &CodeReview, chain: &OldChain) -> RoundNumber {
         .rev()
         .find(|r| at.is_none_or(|at| r.at <= at))
         .or_else(|| rounds.first())
-        .map_or(RoundNumber::FIRST, |r| r.number)
+        .map_or(RoundNumber::FIRST, |r| r.content.number)
 }
 
 /// Each round side's files as git holds them, made once each; none for one git can't make.
@@ -342,7 +345,7 @@ impl<'a> SideTrees<'a> {
             .entry((n, new))
             .or_insert_with(|| {
                 let version = if new {
-                    &*code.round(n).ok()?.version
+                    &*code.round(n).ok()?.content.version
                 } else {
                     code.start_of(n).ok()?
                 };
@@ -457,16 +460,18 @@ fn live_anchor(old: &OldAnchor, baseline: &CommitId) -> Anchor {
 
 fn comment_of(old: &OldComment) -> Comment {
     Comment {
-        id: old.id.clone(),
-        kind: if old.poke {
-            CommentKind::Poke
-        } else {
-            CommentKind::Remark
+        content: CommentContent {
+            id: old.id.clone(),
+            kind: if old.poke {
+                CommentKind::Poke
+            } else {
+                CommentKind::Remark
+            },
+            author: old.author.clone(),
+            body: Markdown::new(old.body.clone()),
+            state: CommentState::Published,
         },
-        author: old.author.clone(),
         at: old.at,
-        body: Markdown::new(old.body.clone()),
-        state: CommentState::Published,
     }
 }
 
@@ -497,9 +502,11 @@ fn split(
                 } else {
                     ChainId(format!("{}-{}", old.id.0, k + 1))
                 },
-                anchor: anchor.clone(),
-                made_in,
-                snippet: snippet.clone(),
+                place: ChainPlace {
+                    anchor: anchor.clone(),
+                    made_in,
+                    snippet: snippet.clone(),
+                },
                 first: comment_of(top),
                 replies,
                 resolution: resolved.then(|| {

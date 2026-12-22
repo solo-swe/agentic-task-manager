@@ -66,23 +66,26 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewModel {
 
 /// A review naming ATM-12, its first round `kind`, as the store reads it back, or why the store refused it
 fn try_review(store: &mut FileStore, kind: RoundKind) -> atm_common::Result<ReviewModel> {
-    let created = store.create_review(NewReview {
-        title: "Files".into(),
-        summary: String::new(),
-        tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
-        author: Some(Actor::from("claude:a")),
-        reviewers: Vec::new(),
-        baseline: None,
-        status: Status::Waiting,
-        first: NewRound {
-            kind,
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: Actor::from("claude:a"),
-            note: None,
+    let created = atm_review::records::keep_opened(
+        store,
+        &NewReview {
+            title: "Files".into(),
+            summary: String::new(),
+            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
+            author: Some(Actor::from("claude:a")),
+            reviewers: Vec::new(),
+            baseline: None,
+            status: Status::Waiting,
+            first: NewRound {
+                kind,
+                submodule: None,
+                files: Vec::new(),
+                patch: Patch::default(),
+                by: Actor::from("claude:a"),
+                note: None,
+            },
         },
-    })?;
+    )?;
     store.review(&created.reference)
 }
 

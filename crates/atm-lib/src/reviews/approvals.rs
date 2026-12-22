@@ -43,7 +43,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     };
     let reference = latest.identity().reference.clone();
     let last = latest.rounds().last();
-    let stored = last.and_then(|r| r.version.as_any().downcast_ref::<DiffCodeVersion>());
+    let stored = last.and_then(|r| r.content.version.as_any().downcast_ref::<DiffCodeVersion>());
     // A live review's approval (its last round the working copy's), from an atm before ATM-1123: it finishes no task
     if stored.is_some_and(|change| change.base.is_some()) {
         return Ok(None);
@@ -90,13 +90,17 @@ fn reviewed(repo: &Vcs, review: &CodeReview, sha: &str) -> bool {
     // is (a working tree's round: the commit its change is on)
     let mut before: Option<String> = review.baseline().commit().map(ToString::to_string);
     review.rounds().iter().any(|round| {
-        let held = round.version.commit().is_some_and(|commit| {
+        let held = round.content.version.commit().is_some_and(|commit| {
             let commit = commit.to_string();
             before
                 .as_deref()
                 .map_or_else(|| same(&commit), |start| holds(start, &commit))
         });
-        before = round.version.history_point().map(ToString::to_string);
+        before = round
+            .content
+            .version
+            .history_point()
+            .map(ToString::to_string);
         held
     })
 }

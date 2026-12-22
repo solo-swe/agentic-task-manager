@@ -214,6 +214,46 @@ pub(crate) fn model_of(header: &super::ReviewHeader) -> atm_review::code_review:
     }
 }
 
+/// `new` kept in `store` as it is, in any status, whatever the rules and the tasks say (a review that came to it so):
+/// its header
+pub(crate) fn open_in<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    new: &NewReview,
+) -> super::ReviewHeader {
+    atm_review::records::keep_opened(store, new).unwrap()
+}
+
+/// Opens `new` in `project`'s review store ([`open_in`]): its header
+pub(crate) fn open(project: &Project, new: &NewReview) -> super::ReviewHeader {
+    open_in(&mut *store(project).unwrap(), new)
+}
+
+/// Review `reference` of `project` made `status`, whatever the rules say: a review that came to it so
+pub(crate) fn set_status(project: &Project, reference: &ReviewRef, status: Status) {
+    let mut reviews = store(project).unwrap();
+    let review = reviews.review(reference).unwrap();
+    atm_review::records::change_data(&mut *reviews, &review, |data| data.status = status).unwrap();
+}
+
+/// `by`'s remark `body` on the whole of review `reference` in `store`, a chain of its own: its first comment
+pub(crate) fn remark_in<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    reference: &ReviewRef,
+    body: &str,
+    by: &str,
+) -> atm_review::store::ChainRevision {
+    let review = store.review(reference).unwrap();
+    atm_review::records::start_chain(
+        store,
+        &review,
+        &atm_review::rules::on_the_review(&review),
+        atm_review::code_review::CommentKind::Remark,
+        body,
+        &Actor::from(by),
+    )
+    .unwrap()
+}
+
 /// Whether the project has review `reference`
 pub(crate) fn has_review(project: &Project, reference: &str) -> bool {
     store(project)

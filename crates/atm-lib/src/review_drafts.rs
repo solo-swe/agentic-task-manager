@@ -109,14 +109,18 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
         }
         Place::Reply { to }
     } else {
-        let last = found.rounds().last().map_or(1, |r| r.number.get());
+        let last = found.rounds().last().map_or(1, |r| r.content.number.get());
         // On the round it was written on (the latest when none is named), so it stays with that round's lines; on a
         // live review, which has none, what is there now is anchored when it is sent (ATM-1123)
         let round = if reviews::is_live_review(&found) {
             None
         } else {
             let round = new.round.unwrap_or(last);
-            if !found.rounds().iter().any(|r| r.number.get() == round) {
+            if !found
+                .rounds()
+                .iter()
+                .any(|r| r.content.number.get() == round)
+            {
                 return Err(Error::Invalid(format!(
                     "{} has no round {round}",
                     found.identity().reference

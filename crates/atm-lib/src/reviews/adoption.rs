@@ -26,7 +26,9 @@ fn take(project: &mut Project, review: &ReviewModel, by: &Actor) -> Result<Adopt
     let identity = review.identity();
     let take = review.data().taken_by(by, project.now());
     let from = listener(project, review.data());
-    store(project)?.take_over(&identity.id, &take)?;
+    atm_review::records::change_data(&mut *store(project)?, review, |data| {
+        data.worker = Some(take.clone());
+    })?;
     if let Some(former) = &take.from {
         crate::review_listen::carry_cursor(project, &identity.id, former, by)?;
     }

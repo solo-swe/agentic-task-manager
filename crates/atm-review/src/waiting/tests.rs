@@ -5,8 +5,8 @@ use atm_vcs::fake::id;
 use super::{WaitReason, WaitingReview, needs, waiting_for, waiting_on};
 use crate::code_review::test_support::{identity, waiting_data};
 use crate::code_review::{
-    Anchor, Chain, Comment, CommentKind, CommentState, CommitId, LiveReview, Markdown, ReviewData,
-    ReviewModel, RoundNumber,
+    Anchor, Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, CommitId,
+    LiveReview, Markdown, ReviewData, ReviewModel, RoundNumber,
 };
 
 fn data(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewData {
@@ -27,12 +27,14 @@ fn at(text: &str) -> Instant {
 /// `replies` at the minutes after
 fn talked(data: ReviewData, top: &str, replies: &[&str]) -> ReviewModel {
     let comment = |n: usize, by: &str| Comment {
-        id: CommentId(format!("c{n}")),
-        kind: CommentKind::Remark,
-        author: Actor::named(by),
+        content: CommentContent {
+            id: CommentId(format!("c{n}")),
+            kind: CommentKind::Remark,
+            author: Actor::named(by),
+            body: Markdown::new("x"),
+            state: CommentState::Published,
+        },
         at: at(&format!("2026-11-18T10:{n:02}:00Z")),
-        body: Markdown::new("x"),
-        state: CommentState::Published,
     };
     ReviewModel::Live(LiveReview {
         identity: identity("CR-1"),
@@ -40,9 +42,11 @@ fn talked(data: ReviewData, top: &str, replies: &[&str]) -> ReviewModel {
         baseline: CommitId::new(id("base")),
         chains: vec![Chain {
             id: ChainId("t1".into()),
-            anchor: Anchor::Review,
-            made_in: RoundNumber::FIRST,
-            snippet: None,
+            place: ChainPlace {
+                anchor: Anchor::Review,
+                made_in: RoundNumber::FIRST,
+                snippet: None,
+            },
             first: comment(0, top),
             replies: replies
                 .iter()
@@ -147,7 +151,7 @@ fn a_draft_reply_is_no_answer() {
     let ReviewModel::Live(live) = &mut talk else {
         unreachable!("talked makes a live review")
     };
-    live.chains[0].replies[0].state = CommentState::Draft;
+    live.chains[0].replies[0].content.state = CommentState::Draft;
     assert_eq!(waiting_for(&talk, &ana), None);
 }
 

@@ -16,7 +16,7 @@ use crate::project::Project;
 use crate::reviews::test_support::{
     AGENT, HAKAN, as_actor, claim, in_progress, model, new_live, new_review, project_at, tasks,
 };
-use crate::reviews::{Actor, ReviewRef, ReviewStore, Status, close, create, create_live, store};
+use crate::reviews::{Actor, ReviewRef, Status, close, create, create_live, store};
 use crate::runtime::MemoryRuntime;
 
 const NEXT: &str = "claude:2";
@@ -83,10 +83,10 @@ fn a_reviews_listener_is_its_worker_else_its_author_and_whether_their_watch_runs
     let take = taken
         .data()
         .taken_by(&Actor::from(NEXT), taken.data().updated);
-    store(&p)
-        .unwrap()
-        .take_over(&taken.identity().id, &take)
-        .unwrap();
+    atm_review::records::change_data(&mut *store(&p).unwrap(), &taken, |data| {
+        data.worker = Some(take);
+    })
+    .unwrap();
     assert_eq!(
         listener_of(&p, "CR-1"),
         ReviewListener::Elsewhere(Actor::from(NEXT))

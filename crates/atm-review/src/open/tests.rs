@@ -54,7 +54,8 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
         named("folder", dir.path()),
     ] {
         let store = open(&config, clock.clone(), outside_git()).unwrap();
-        let header = store.lock().unwrap().create_review(new_review()).unwrap();
+        let header =
+            crate::records::keep_opened(&mut *store.lock().unwrap(), &new_review()).unwrap();
         assert_eq!(header.created.to_string(), "2026-05-01T08:00:00Z");
         assert!(dir.path().join(TASK_DIR).join(REVIEWS_DIR).is_dir());
     }

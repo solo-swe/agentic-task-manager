@@ -208,6 +208,17 @@ pub fn task_of(project: &Project, id: &str) -> Value {
     task(&reopen(project.root().unwrap(), "claude:1"), id)
 }
 
+/// `project`'s review `header`, its data changed by `change` whatever the rules say: a review that came to it
+pub fn change_review(
+    project: &Project,
+    header: &atm_lib::reviews::ReviewHeader,
+    change: impl FnOnce(&mut atm_review::code_review::ReviewData),
+) {
+    let mut store = atm_lib::reviews::store(project).unwrap();
+    let review = store.review(&header.reference).unwrap();
+    atm_review::records::change_data(&mut *store, &review, change).unwrap();
+}
+
 pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::ReviewHeader {
     atm_lib::reviews::create(
         project,

@@ -201,7 +201,7 @@ fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_roun
 /// working copy, named, never files again
 #[test]
 fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
-    use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, ReviewStore};
+    use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch};
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
     // Its files, as their change holds them
@@ -210,9 +210,8 @@ fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
             "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+x\n"
         )
     };
-    reviews::store(f.project().unwrap())
-        .unwrap()
-        .create_review(NewReview {
+    reviews::Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
+        .create(&NewReview {
             title: "The plan".into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -338,6 +337,16 @@ fn a_live_review_is_refused_approval_and_done_says_nothing_of_it() {
     assert!(!said.contains("approved in"), "{said}");
 }
 
+/// The person approves CR-1
+fn approve_cr1(f: &mut WorkingFolder) {
+    review(
+        f,
+        &["submit", "CR-1", "--approve", "--agent", "Hakan Serce"],
+        TEXT,
+    )
+    .unwrap();
+}
+
 /// ATM-1112: a task in progress whose latest review, of a range, is approved with no commit on the task since is
 /// approved in it at done, and said so
 #[test]
@@ -345,16 +354,15 @@ fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
     use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    reviews::store(f.project().unwrap())
-        .unwrap()
-        .create_review(NewReview {
+    reviews::Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
+        .create(&NewReview {
             title: "x".into(),
             summary: String::new(),
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: Vec::new(),
             baseline: None,
-            status: Status::Approved,
+            status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Range {
                     base: "a".repeat(40),
@@ -368,6 +376,7 @@ fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
             },
         })
         .unwrap();
+    approve_cr1(&mut f);
     let state = command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
     crate::commands::task::run(state, TEXT, &mut f).unwrap();
     let said = printed();
@@ -394,28 +403,22 @@ fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_i
         "base..head",
     ];
     review(&mut f, &create, TEXT).unwrap();
-    review(
-        &mut f,
-        &["submit", "CR-1", "--approve", "--agent", "Hakan Serce"],
-        TEXT,
-    )
-    .unwrap();
+    approve_cr1(&mut f);
     let refused = crate::commands::task::run(state(), TEXT, &mut f).unwrap_err();
     assert!(refused.to_string().contains("is stale"), "{refused}");
     // An approved review whose round is in a submodule the project hasn't: passed over, done meets the review mode as
     // with no review
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    reviews::store(f.project().unwrap())
-        .unwrap()
-        .create_review(NewReview {
+    reviews::Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
+        .create(&NewReview {
             title: "x".into(),
             summary: String::new(),
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: Vec::new(),
             baseline: None,
-            status: Status::Approved,
+            status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Range {
                     base: "a".repeat(40),
@@ -429,6 +432,7 @@ fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_i
             },
         })
         .unwrap();
+    approve_cr1(&mut f);
     let refused = crate::commands::task::run(state(), TEXT, &mut f).unwrap_err();
     assert!(
         refused

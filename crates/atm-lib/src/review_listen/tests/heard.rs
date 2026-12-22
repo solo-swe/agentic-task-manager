@@ -79,7 +79,7 @@ fn a_comment_heard_names_its_review_chain_place_and_text() {
     );
     // ATM-611: a poke is heard as one
     let mut poke = comment("c3", "Hakan", "Where are we?");
-    poke.kind = CommentKind::Poke;
+    poke.content.kind = CommentKind::Poke;
     let poked = heard(&whole_review(), &poke, None, Some(&atm1));
     assert_eq!(poked.kind, super::super::CommentKind::Poke);
     assert_eq!(json!(poked.kind), "poke");

@@ -45,7 +45,7 @@ fn a_decision_that_cant_reach_a_named_task_isnt_recorded_and_says_why() {
     // The task is gone from the project (a hand edit, a branch that dropped it)
     let mut store = atm_lib::reviews::store(&project).unwrap();
     store
-        .set_tasks(
+        .set_covers(
             &header.id,
             vec![atm_common::TaskHandle::parse("ATM-99").unwrap()],
         )

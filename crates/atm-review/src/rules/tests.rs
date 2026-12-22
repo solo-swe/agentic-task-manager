@@ -106,8 +106,9 @@ fn someone() -> Actor {
 }
 /// Store a review of `status`, whatever the rules say about starting there: a review that came to it.
 fn at(store: &mut MemoryStore, status: Status) -> ReviewRef {
-    let header = store.create_review(new_review(Status::Waiting)).unwrap();
-    store.set_status(&header.id, status, &hakan()).unwrap();
+    let header = crate::records::keep_opened(store, &new_review(Status::Waiting)).unwrap();
+    let review = store.review(&header.reference).unwrap();
+    crate::records::change_data(store, &review, |data| data.status = status).unwrap();
     header.reference
 }
 /// ATM-633 (docs/task-review-state-machine.md §5.4, §7 step 2): the review table, one row for every status and

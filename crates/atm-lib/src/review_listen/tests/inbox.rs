@@ -124,7 +124,7 @@ fn the_unread_line_names_the_first_three_and_counts_the_rest_and_is_none_without
     };
     let comment = |n: u32| heard(n, &ana);
     let mut nudge = ana.clone();
-    nudge.kind = CommentKind::Poke;
+    nudge.content.kind = CommentKind::Poke;
     let poke = heard(5, &nudge);
     let decided = ReviewEvent::Decision(HeardDecision::of(
         &numbered(

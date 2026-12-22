@@ -3,15 +3,18 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
 use super::{
-    ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore,
-    RoundRevision, UnreadableReview,
+    ChainRevision, HeaderRevision, ReviewFilter, ReviewStore, RoundRevision, UnreadableReview,
 };
-use crate::code_review::{ReviewIdentity, ReviewModel};
-use crate::model::{Actor, Anchor, CommentId, ReviewHeader, ReviewId, ReviewRef, Status, Takeover};
+use crate::code_review::{
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
+    ReviewIdentity, ReviewModel, RoundContent,
+};
+use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 
 /// The shared store, locked for one call; a lock a panic left behind is still the store's.
 fn locked<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
@@ -37,95 +40,66 @@ macro_rules! held_store {
                 let $this = self;
                 $get.review(reference)
             }
-            fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
+            fn create_code(
+                &mut self,
+                review: CodeReview,
+                first: RoundContent,
+            ) -> Result<ReviewModel> {
                 let $this = self;
-                $get_mut.create_review(new)
+                $get_mut.create_code(review, first)
             }
-            fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+            fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel> {
                 let $this = self;
-                $get_mut.create_live_review(new)
+                $get_mut.create_live(review)
             }
-            fn set_status(
+            fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision> {
+                let $this = self;
+                $get_mut.set_data(id, data)
+            }
+            fn set_covers(
                 &mut self,
                 id: &ReviewId,
-                status: Status,
-                by: &Actor,
+                covers: Vec<TaskHandle>,
             ) -> Result<HeaderRevision> {
                 let $this = self;
-                $get_mut.set_status(id, status, by)
-            }
-            fn edit_summary(
-                &mut self,
-                id: &ReviewId,
-                title: &str,
-                summary: &str,
-            ) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.edit_summary(id, title, summary)
-            }
-            fn set_tasks(
-                &mut self,
-                id: &ReviewId,
-                tasks: Vec<TaskHandle>,
-            ) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.set_tasks(id, tasks)
-            }
-            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.set_author(id, author)
-            }
-            fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.take_over(id, takeover)
+                $get_mut.set_covers(id, covers)
             }
             fn set_baseline(
                 &mut self,
                 id: &ReviewId,
-                baseline: &atm_common::ObjectId,
+                baseline: CommitId,
             ) -> Result<HeaderRevision> {
                 let $this = self;
                 $get_mut.set_baseline(id, baseline)
             }
-            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
+            fn add_round(&mut self, id: &ReviewId, round: RoundContent) -> Result<RoundRevision> {
                 let $this = self;
                 $get_mut.add_round(id, round)
             }
-            fn add_comment(
+            fn add_chain(
                 &mut self,
                 id: &ReviewId,
-                anchor: Anchor,
-                body: &str,
-                by: &Actor,
+                chain: ChainId,
+                place: ChainPlace,
+                first: CommentContent,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.add_comment(id, anchor, body, by)
-            }
-            fn add_poke(
-                &mut self,
-                id: &ReviewId,
-                anchor: Anchor,
-                body: &str,
-                by: &Actor,
-            ) -> Result<ChainRevision> {
-                let $this = self;
-                $get_mut.add_poke(id, anchor, body, by)
+                $get_mut.add_chain(id, chain, place, first)
             }
             fn reply(
                 &mut self,
                 id: &ReviewId,
-                to: &CommentId,
-                body: &str,
-                by: &Actor,
+                chain: &ChainId,
+                reply: CommentContent,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.reply(id, to, body, by)
+                $get_mut.reply(id, chain, reply)
             }
             fn edit_comment(
                 &mut self,
                 id: &ReviewId,
                 comment: &CommentId,
-                body: &str,
+                body: Markdown,
             ) -> Result<ChainRevision> {
                 let $this = self;
                 $get_mut.edit_comment(id, comment, body)
@@ -133,21 +107,20 @@ macro_rules! held_store {
             fn resolve(
                 &mut self,
                 id: &ReviewId,
-                top_level: &CommentId,
-                resolved: bool,
-                by: &Actor,
+                chain: &ChainId,
+                by: Option<Actor>,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.resolve(id, top_level, resolved, by)
+                $get_mut.resolve(id, chain, by)
             }
-            fn set_origin(
+            fn set_anchor(
                 &mut self,
                 id: &ReviewId,
-                chain: &atm_common::review::ChainId,
-                origin: atm_common::review::BlameOrigin,
+                chain: &ChainId,
+                anchor: Anchor,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.set_origin(id, chain, origin)
+                $get_mut.set_anchor(id, chain, anchor)
             }
             fn record_rewrite(
                 &mut self,

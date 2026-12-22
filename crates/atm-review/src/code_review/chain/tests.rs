@@ -22,12 +22,14 @@ fn at() -> Instant {
 
 fn comment(id: &str, author: &Actor, state: CommentState) -> Comment {
     Comment {
-        id: CommentId(id.to_owned()),
-        kind: CommentKind::Remark,
-        author: author.clone(),
+        content: CommentContent {
+            id: CommentId(id.to_owned()),
+            kind: CommentKind::Remark,
+            author: author.clone(),
+            body: Markdown::new(id),
+            state,
+        },
         at: at(),
-        body: Markdown::new(id),
-        state,
     }
 }
 
@@ -35,9 +37,11 @@ fn comment(id: &str, author: &Actor, state: CommentState) -> Comment {
 fn chain(id: &str, author: &Actor, state: CommentState, resolved: bool) -> Chain {
     Chain {
         id: ChainId(id.to_owned()),
-        anchor: Anchor::Review,
-        made_in: RoundNumber::FIRST,
-        snippet: None,
+        place: ChainPlace {
+            anchor: Anchor::Review,
+            made_in: RoundNumber::FIRST,
+            snippet: None,
+        },
         first: comment(&format!("{id}c"), author, state),
         replies: Vec::new(),
         resolution: resolved.then(|| Resolution {
@@ -166,7 +170,7 @@ fn a_chains_comments_are_its_first_then_its_replies_oldest_first() {
     thread
         .replies
         .push(comment("r2", &ana(), CommentState::Draft));
-    let ids: Vec<&str> = thread.comments().map(|c| c.id.0.as_str()).collect();
+    let ids: Vec<&str> = thread.comments().map(|c| c.content.id.0.as_str()).collect();
     assert_eq!(ids, ["t1c", "r1", "r2"]);
 }
 
@@ -187,7 +191,12 @@ fn a_chains_published_comments_each_answer_its_first_and_a_drafts_chain_has_none
     let pairs: Vec<(&str, Option<&str>)> = thread
         .published()
         .into_iter()
-        .map(|(c, answered)| (c.id.0.as_str(), answered.map(|a| a.id.0.as_str())))
+        .map(|(c, answered)| {
+            (
+                c.content.id.0.as_str(),
+                answered.map(|a| a.content.id.0.as_str()),
+            )
+        })
         .collect();
     assert_eq!(
         pairs,
@@ -210,13 +219,13 @@ fn only_its_author_publishes_a_draft_and_publishing_a_published_comment_changes_
         refused.to_string().contains("only they can publish it"),
         "{refused}"
     );
-    assert_eq!(thread.first.state, CommentState::Draft);
+    assert_eq!(thread.first.content.state, CommentState::Draft);
     // A reply's draft, by its author
     thread.publish(&CommentId("r1".into()), &hakan()).unwrap();
-    assert_eq!(thread.replies[0].state, CommentState::Published);
+    assert_eq!(thread.replies[0].content.state, CommentState::Published);
     // Published already: anyone asking changes nothing
     thread.publish(&CommentId("r1".into()), &ana()).unwrap();
-    assert_eq!(thread.replies[0].state, CommentState::Published);
+    assert_eq!(thread.replies[0].content.state, CommentState::Published);
     let missing = thread.publish(&CommentId("c9".into()), &ana()).unwrap_err();
     assert!(
         missing.to_string().contains("t1 has no comment c9"),
@@ -235,7 +244,7 @@ fn a_chain_of_an_id_the_review_has_or_made_in_a_round_it_hasnt_is_refused() {
         "{again}"
     );
     let mut later = chain("t2", &ana(), CommentState::Published, false);
-    later.made_in = RoundNumber::FIRST.next();
+    later.place.made_in = RoundNumber::FIRST.next();
     let refused = review.add_chain(later).unwrap_err();
     assert!(
         refused

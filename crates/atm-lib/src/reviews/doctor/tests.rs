@@ -11,7 +11,7 @@ use super::super::test_support::{
 };
 use super::check;
 use crate::project::Project;
-use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, ReviewStore, Status, create, store};
+use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, Status, create};
 use crate::runtime::MemoryRuntime;
 
 fn document(p: &Project) -> Value {
@@ -115,10 +115,7 @@ fn decided_without_its_tasks(status: Status) -> Project {
         new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
     )
     .unwrap();
-    store(&p)
-        .unwrap()
-        .set_status(&header.id, status, &HAKAN.into())
-        .unwrap();
+    crate::reviews::test_support::set_status(&p, &header.reference, status);
     p
 }
 

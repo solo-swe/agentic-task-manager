@@ -419,9 +419,7 @@ fn a_live_reviews_baseline_is_set_its_header_answered_and_its_page_tag_moved() {
 /// answered outdated, naming that commit, where it was made kept
 #[test]
 fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_commit() {
-    use atm_lib::reviews::{
-        FileStatus, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status,
-    };
+    use atm_lib::reviews::{FileStatus, NewReview, NewRound, Patch, RoundKind, Status};
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.txt", Some(b"one\ntwo\n"))]);
     repo.commit_on_head("c1", "c1", &[("a.txt", Some(b"one\nTWO\n"))]);
@@ -470,9 +468,9 @@ fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_co
         body: "Why upper case?".into(),
     };
     atm_lib::review_requests::add_comment(&user, &opened.reference, on_two).unwrap();
-    atm_lib::reviews::store(&user)
-        .unwrap()
-        .add_round(&opened.id, range("c1", "c2"))
+    let mut store = atm_lib::reviews::store(&user).unwrap();
+    atm_lib::reviews::Reviews::new(&mut store)
+        .add_round(&opened.reference, &range("c1", "c2"))
         .unwrap();
     let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
     assert_eq!(page.status, StatusCode::OK, "{}", page.json());

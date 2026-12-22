@@ -7,9 +7,9 @@ use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef, Status};
 use atm_common::{Actor, Error, Instant};
 use atm_review::MockReviewStore;
 use atm_review::code_review::{
-    Anchor, Chain, CodeReview, CodeVersion, Comment, CommentKind, CommitCodeVersion,
-    DiffCodeVersion, LineVersion, LivePosition, LiveReview, Markdown, Owner, ReviewData,
-    ReviewIdentity, ReviewTitle, Round, RoundNumber,
+    Anchor, Chain, ChainPlace, CodeReview, CodeVersion, Comment, CommentContent, CommentKind,
+    CommitCodeVersion, DiffCodeVersion, LineVersion, LivePosition, LiveReview, Markdown, Owner,
+    ReviewData, ReviewIdentity, ReviewTitle, Round, RoundContent, RoundNumber,
 };
 use atm_vcs::LineOrigin;
 use atm_vcs::fake::{FakeRepository, id};
@@ -72,10 +72,12 @@ fn review(
     for (number, version) in (1..).zip(versions) {
         review
             .restore_round(Round {
-                number: RoundNumber::new(number).unwrap(),
-                version,
-                note: Markdown::new(""),
-                by: Actor::named("claude:1234abcd"),
+                content: RoundContent {
+                    number: RoundNumber::new(number).unwrap(),
+                    version,
+                    note: Markdown::new(""),
+                    by: Actor::named("claude:1234abcd"),
+                },
                 at: at(),
             })
             .unwrap();
@@ -158,12 +160,14 @@ fn a_first_commit_round_starts_at_the_baseline() {
 /// Hakan's published remark, `body`
 fn comment(body: &str) -> Comment {
     Comment {
-        id: CommentId("c1".into()),
-        kind: CommentKind::Remark,
-        author: Actor::named("Hakan Serce"),
+        content: CommentContent {
+            id: CommentId("c1".into()),
+            kind: CommentKind::Remark,
+            author: Actor::named("Hakan Serce"),
+            body: Markdown::new(body),
+            state: CommentState::Published,
+        },
         at: at(),
-        body: Markdown::new(body),
-        state: CommentState::Published,
     }
 }
 
@@ -171,9 +175,11 @@ fn comment(body: &str) -> Comment {
 fn chain(id: &str, anchor: Anchor) -> Chain {
     Chain {
         id: ChainId(id.into()),
-        anchor,
-        made_in: RoundNumber::FIRST,
-        snippet: None,
+        place: ChainPlace {
+            anchor,
+            made_in: RoundNumber::FIRST,
+            snippet: None,
+        },
         first: comment(""),
         replies: Vec::new(),
         resolution: None,
@@ -209,7 +215,7 @@ fn anchor_row(chain: &AnchoredChain) -> String {
 #[test]
 fn each_published_chain_points_where_its_anchor_says_and_a_code_reviews_uncommitted_line_nowhere() {
     let mut draft = chain("c5", Anchor::Review);
-    draft.first.state = CommentState::Draft;
+    draft.first.content.state = CommentState::Draft;
     let chains = vec![
         chain("c1", on_line("base", "a.md", 2)),
         chain("c2", Anchor::Review),

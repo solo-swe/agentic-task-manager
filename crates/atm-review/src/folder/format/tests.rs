@@ -9,8 +9,8 @@ use atm_vcs::{LineNumber, LineOrigin};
 use super::comments::UnreadableLine;
 use super::*;
 use crate::code_review::{
-    Anchor, Chain, Comment, CommentKind, CommentState, FileVersion, LivePosition, Resolution,
-    Snippet,
+    Anchor, Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, FileVersion,
+    LivePosition, Resolution, RoundContent, Snippet,
 };
 
 fn at(minute: u32) -> Instant {
@@ -48,21 +48,31 @@ fn data(status: Status) -> ReviewData {
 
 fn comment(id: &str, author: &Actor, minute: u32, body: &str) -> Comment {
     Comment {
-        id: CommentId(id.into()),
-        kind: CommentKind::Remark,
-        author: author.clone(),
+        content: CommentContent {
+            id: CommentId(id.into()),
+            kind: CommentKind::Remark,
+            author: author.clone(),
+            body: Markdown::new(body),
+            state: CommentState::Published,
+        },
         at: at(minute),
-        body: Markdown::new(body),
-        state: CommentState::Published,
     }
+}
+
+/// `comment`, its author's draft
+fn drafted(mut comment: Comment) -> Comment {
+    comment.content.state = CommentState::Draft;
+    comment
 }
 
 fn chain(id: &str, anchor: Anchor, made_in: u32, first: Comment) -> Chain {
     Chain {
         id: ChainId(id.into()),
-        anchor,
-        made_in: RoundNumber::new(made_in).unwrap(),
-        snippet: None,
+        place: ChainPlace {
+            anchor,
+            made_in: RoundNumber::new(made_in).unwrap(),
+            snippet: None,
+        },
         first,
         replies: Vec::new(),
         resolution: None,
@@ -79,14 +89,22 @@ fn origin(commit: &str, file: &str, line: u32) -> Anchor {
 
 fn commit_round(number: u32, commit: &str) -> Round {
     Round {
-        number: RoundNumber::new(number).unwrap(),
-        version: Box::new(CommitCodeVersion {
-            commit: CommitId::new(id(commit)),
-        }),
-        note: Markdown::new(format!("round {number}\n\nmore")),
-        by: agent(),
+        content: RoundContent {
+            number: RoundNumber::new(number).unwrap(),
+            version: Box::new(CommitCodeVersion {
+                commit: CommitId::new(id(commit)),
+            }),
+            note: Markdown::new(format!("round {number}\n\nmore")),
+            by: agent(),
+        },
         at: at(number),
     }
+}
+
+/// `round`, its version `version`
+fn with_version(mut round: Round, version: Box<dyn CodeVersion>) -> Round {
+    round.content.version = version;
+    round
 }
 
 /// A code review with every part this format writes: commit rounds and a stored change, chains of each anchor, a
@@ -107,13 +125,13 @@ fn every_part() -> CodeReview {
     code.submodule = Some(path("lib/core"));
     code.restore_round(commit_round(1, "a")).unwrap();
     code.restore_round(commit_round(2, "b")).unwrap();
-    code.restore_round(Round {
-        version: Box::new(DiffCodeVersion {
+    code.restore_round(with_version(
+        commit_round(3, "b"),
+        Box::new(DiffCodeVersion {
             base: Some(CommitId::new(id("b"))),
             patch: Patch("diff --git a/w.rs b/w.rs\n".into()),
         }),
-        ..commit_round(3, "b")
-    })
+    ))
     .unwrap();
     let mut resolved = chain(
         "t1",
@@ -126,13 +144,10 @@ fn every_part() -> CodeReview {
             "Why zero?\n\n- **x** · 2026-12-01T10:00:00Z · c9\nend",
         ),
     );
-    resolved.snippet = Some(Snippet::new("let total = 0;\n\n// next"));
+    resolved.place.snippet = Some(Snippet::new("let total = 0;\n\n// next"));
     resolved.replies = vec![
         comment("c2", &agent(), 11, "Fixed."),
-        Comment {
-            state: CommentState::Draft,
-            ..comment("c3", &ann(), 12, "Thanks, but")
-        },
+        drafted(comment("c3", &ann(), 12, "Thanks, but")),
     ];
     resolved.resolution = Some(Resolution {
         by: ann(),
@@ -146,10 +161,7 @@ fn every_part() -> CodeReview {
             content: "if a --> b { <x> }".into(),
         }),
         3,
-        Comment {
-            state: CommentState::Draft,
-            ..comment("c4", &ann(), 14, "A draft")
-        },
+        drafted(comment("c4", &ann(), 14, "A draft")),
     );
     let file = chain(
         "t3",
@@ -160,15 +172,8 @@ fn every_part() -> CodeReview {
         2,
         comment("c5", &ann(), 15, "The whole file"),
     );
-    let poke = chain(
-        "t4-2",
-        Anchor::Review,
-        2,
-        Comment {
-            kind: CommentKind::Poke,
-            ..comment("c6", &ann(), 16, "")
-        },
-    );
+    let mut poke = chain("t4-2", Anchor::Review, 2, comment("c6", &ann(), 16, ""));
+    poke.first.content.kind = CommentKind::Poke;
     for c in [resolved, live, file, poke] {
         code.add_chain(c).unwrap();
     }
@@ -281,13 +286,13 @@ fn a_review_of_files_reviewed_whole_starts_from_no_files() {
     };
     let mut code =
         CodeReview::starting_at(identity(), data(Status::Approved), Vec::new(), nothing());
-    code.restore_round(Round {
-        version: Box::new(DiffCodeVersion {
+    code.restore_round(with_version(
+        commit_round(1, "a"),
+        Box::new(DiffCodeVersion {
             base: None,
             patch: Patch("diff --git a/doc.md b/doc.md\n".into()),
         }),
-        ..commit_round(1, "a")
-    })
+    ))
     .unwrap();
     let written = record(ReviewModel::Code(code));
     let text = write(&written).unwrap();
@@ -494,7 +499,7 @@ not indented
     let file = comments::read(text);
     let ids: Vec<&str> = file.chains.iter().map(|c| c.id.0.as_str()).collect();
     assert_eq!(ids, ["t1"]);
-    assert_eq!(file.chains[0].first.body.as_str(), "Hello");
+    assert_eq!(file.chains[0].first.content.body.as_str(), "Hello");
     assert_eq!(file.chains[0].replies, []);
     let kept: Vec<(Option<&str>, usize)> = file
         .unread

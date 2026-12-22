@@ -174,11 +174,10 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     let (p, now) = approved(range(), None, AGENT);
     let mut reviews = crate::reviews::store(&p).unwrap();
     let cr1 = ReviewRef("CR-1".into());
-    let id = reviews.review(&cr1).unwrap().identity().id.clone();
-    reviews
+    atm_review::Reviews::new(&mut reviews)
         .add_round(
-            &id,
-            atm_review::NewRound {
+            &cr1,
+            &atm_review::NewRound {
                 kind: commit(LATER),
                 submodule: None,
                 files: Vec::new(),

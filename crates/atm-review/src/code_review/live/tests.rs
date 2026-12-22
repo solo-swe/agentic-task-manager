@@ -8,7 +8,9 @@ use atm_common::{Actor, Instant, ProjectPath};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{LineNumber, MockVersionControl};
 
-use super::super::{Comment, CommentKind, CommentState, Markdown, RoundNumber};
+use super::super::{
+    ChainPlace, Comment, CommentContent, CommentKind, CommentState, Markdown, RoundNumber,
+};
 use super::*;
 
 fn path(p: &str) -> ProjectPath {
@@ -18,20 +20,24 @@ fn path(p: &str) -> ProjectPath {
 fn live(id: &str, file: &str, line: u32, content: &str) -> Chain {
     Chain {
         id: ChainId(id.to_owned()),
-        anchor: Anchor::Live(LivePosition {
-            path: path(file),
-            line: LineNumber(line),
-            content: content.to_owned(),
-        }),
-        made_in: RoundNumber::FIRST,
-        snippet: None,
+        place: ChainPlace {
+            anchor: Anchor::Live(LivePosition {
+                path: path(file),
+                line: LineNumber(line),
+                content: content.to_owned(),
+            }),
+            made_in: RoundNumber::FIRST,
+            snippet: None,
+        },
         first: Comment {
-            id: CommentId(format!("{id}c")),
-            kind: CommentKind::Remark,
-            author: Actor::named("Hakan Serce"),
+            content: CommentContent {
+                id: CommentId(format!("{id}c")),
+                kind: CommentKind::Remark,
+                author: Actor::named("Hakan Serce"),
+                body: Markdown::new(id),
+                state: CommentState::Published,
+            },
             at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
-            body: Markdown::new(id),
-            state: CommentState::Published,
         },
         replies: Vec::new(),
         resolution: None,
@@ -49,7 +55,7 @@ fn on_base(chains: Vec<Chain>) -> LiveReview {
 }
 
 fn row(chain: &Chain) -> String {
-    match &chain.anchor {
+    match &chain.place.anchor {
         Anchor::Line(o) => {
             let name = ["base", "next"]
                 .into_iter()

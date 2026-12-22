@@ -195,11 +195,12 @@ pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> Result<(String, V
 
 /// The same chain: at the same place, started by the same comment (its author and time).
 fn same_model_chain(a: &ModelChain, b: &ModelChain) -> bool {
-    a.anchor == b.anchor && (&a.first.author, a.first.at) == (&b.first.author, b.first.at)
+    a.place.anchor == b.place.anchor
+        && (&a.first.content.author, a.first.at) == (&b.first.content.author, b.first.at)
 }
 
 fn same_model_comment(a: &ModelComment, b: &ModelComment) -> bool {
-    a.author == b.author && a.at == b.at && a.body == b.body
+    a.content.author == b.content.author && a.at == b.at && a.content.body == b.content.body
 }
 
 /// An ID's number, up to the first character that isn't a digit (`t4-2` is 4).
@@ -225,17 +226,21 @@ impl CommentMerger {
     /// A comment new on the other branch, under an ID of its own.
     fn adopt(&mut self, comment: &ModelComment) -> ModelComment {
         let mut comment = comment.clone();
-        if self.used_comments.contains(&comment.id.0) {
+        if self.used_comments.contains(&comment.content.id.0) {
             self.next_comment += 1;
-            comment.id = CommentId(format!("c{}", self.next_comment));
+            comment.content.id = CommentId(format!("c{}", self.next_comment));
         }
-        self.used_comments.insert(comment.id.0.clone());
+        self.used_comments.insert(comment.content.id.0.clone());
         comment
     }
 
     /// A comment both branches have: its text and its state, as one side changed it since the base.
     fn merge(&mut self, mine: &mut ModelComment, their: &ModelComment) {
-        let base = self.base_comments.get(&mine.id.0).cloned();
+        let base = self
+            .base_comments
+            .get(&mine.content.id.0)
+            .map(|b| b.content.clone());
+        let (mine, their) = (&mut mine.content, &their.content);
         match three_way(base.as_ref().map(|b| &b.body), &mine.body, &their.body) {
             Some(body) => mine.body = body.clone(),
             None => self.conflicts.push(format!(
@@ -252,8 +257,8 @@ impl CommentMerger {
     /// The other branch's replies into this branch's, oldest first.
     fn merge_replies(&mut self, ours: &mut Vec<ModelComment>, theirs: &[ModelComment]) {
         for their in theirs {
-            let in_base = self.base_comments.contains_key(&their.id.0);
-            match ours.iter().position(|c| c.id == their.id) {
+            let in_base = self.base_comments.contains_key(&their.content.id.0);
+            match ours.iter().position(|c| c.content.id == their.content.id) {
                 Some(i) if in_base || same_model_comment(&ours[i], their) => {
                     self.merge(&mut ours[i], their);
                 }
@@ -282,19 +287,19 @@ fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<
             .chains
             .iter()
             .flat_map(ModelChain::comments)
-            .map(|c| (c.id.0.clone(), c.clone()))
+            .map(|c| (c.content.id.0.clone(), c.clone()))
             .collect(),
         used_comments: ours
             .chains
             .iter()
             .flat_map(ModelChain::comments)
-            .map(|c| c.id.0.clone())
+            .map(|c| c.content.id.0.clone())
             .collect(),
         next_comment: most(&|f| {
             f.chains
                 .iter()
                 .flat_map(ModelChain::comments)
-                .map(|c| ordinal(&c.id.0))
+                .map(|c| ordinal(&c.content.id.0))
                 .collect()
         }),
         conflicts: Vec::new(),
@@ -308,10 +313,12 @@ fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<
             Some(i) if base_chain.is_some() || same_model_chain(&result.chains[i], their) => {
                 let mine = &mut result.chains[i];
                 // Re-anchored on both branches, differently: this branch's kept
-                if let Some(anchor) =
-                    three_way(base_chain.map(|b| &b.anchor), &mine.anchor, &their.anchor)
-                {
-                    mine.anchor = anchor.clone();
+                if let Some(anchor) = three_way(
+                    base_chain.map(|b| &b.place.anchor),
+                    &mine.place.anchor,
+                    &their.place.anchor,
+                ) {
+                    mine.place.anchor = anchor.clone();
                 }
                 // Resolved on one branch and reopened on the other: open wins, so a reviewer's open question isn't
                 // closed by a merge; resolved on both, this branch's resolution

@@ -121,7 +121,7 @@ pub fn add_comment(
             Some(
                 comment
                     .round
-                    .unwrap_or_else(|| model.rounds().last().map_or(1, |r| r.number.get())),
+                    .unwrap_or_else(|| model.rounds().last().map_or(1, |r| r.content.number.get())),
             )
         },
         path: comment.path,
@@ -144,7 +144,7 @@ pub fn add_comment(
     Reviews::new(&mut store)
         .comment(
             &found.header.reference,
-            anchor,
+            &anchor,
             body,
             &project.review_actor(),
         )

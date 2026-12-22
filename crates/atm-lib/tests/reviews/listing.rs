@@ -53,7 +53,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
         ..atm_lib::reviews::Anchor::default()
     };
     atm_lib::reviews::Reviews::new(&mut reviews)
-        .comment(&cr, anchor, "Fix it.", &"Hakan".into())
+        .comment(&cr, &anchor, "Fix it.", &"Hakan".into())
         .unwrap();
     atm_lib::reviews::submit(&mut hakan, &cr, Verdict::RequestChanges, None, None).unwrap();
     assert_eq!(summary(&hakan)["needs_you"]["code_reviews"], 0);
@@ -63,6 +63,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
         .open_comments()
         .next()
         .unwrap()
+        .content
         .id
         .clone();
     atm_lib::reviews::Reviews::new(&mut reviews)
@@ -131,7 +132,7 @@ fn the_list_reads_each_review_whole_from_its_own_working_copy() {
     atm_lib::reviews::Reviews::new(&mut reviews)
         .comment(
             &cr,
-            atm_lib::reviews::Anchor {
+            &atm_lib::reviews::Anchor {
                 round: Some(1),
                 ..atm_lib::reviews::Anchor::default()
             },
@@ -191,7 +192,7 @@ fn the_list_says_since_when_each_review_waits() {
         head: "c".repeat(40),
     };
     atm_lib::reviews::Reviews::new(&mut reviews)
-        .add_round(&cr, later)
+        .add_round(&cr, &later)
         .unwrap();
     let again = atm_lib::review_pages::list_reviews(
         &project,

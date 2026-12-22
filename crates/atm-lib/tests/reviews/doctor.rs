@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use crate::fixtures::{dir, keyed, open_review, project, reopen};
-use atm_lib::reviews::{ReviewStore, Status};
+use atm_lib::reviews::{ReviewStore as _, Status};
 
 #[test]
 fn a_project_outside_git_reviews_no_change_and_has_no_reviews_to_check() {
@@ -55,10 +55,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
     let mut project = keyed(&dir.0, "claude:1");
     let header = open_review(&mut project, &["ATM-12", "ATM-11"]);
     // As an atm before ATM-594 left it: the review approved, its decision not on the tasks
-    let mut store = atm_lib::reviews::store(&project).unwrap();
-    store
-        .set_status(&header.id, Status::Approved, &"Hakan".into())
-        .unwrap();
+    crate::fixtures::change_review(&project, &header, |data| data.status = Status::Approved);
     let document = serde_json::to_value(project.store().record().unwrap()).unwrap();
     let (errors, warnings) = atm_lib::reviews::check(&project, &document);
     assert!(errors.is_empty(), "{errors:?}");

@@ -22,18 +22,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use atm_common::home::write_text_atomic;
+use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, Instant, ObjectId, PathText, Result, TaskHandle};
 
 use crate::code_review::{
-    CommentKind, Markdown, ReviewIdentity, ReviewModel, ReviewTitle, Rewrite, RoundNumber,
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
+    ReviewIdentity, ReviewModel, Rewrite, RoundContent, RoundNumber,
 };
-use crate::model::{
-    Actor, Anchor, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
-};
+use crate::model::{Actor, CommentId, Review, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewEntry, ReviewFilter,
-    ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
+    ChainRevision, HeaderRevision, ReviewEntry, ReviewFilter, ReviewStore, RewriteRecording,
+    RoundRevision, UnreadableReview,
 };
 use format::comments::CommentsFile;
 use format::{FolderText, ReviewRecord, RoundFile};
@@ -782,22 +782,23 @@ impl FileStore {
         Ok(number)
     }
 
-    /// A new review's folder: its next number and a new ID, and the review `open` makes of them and the time (with its
-    /// first round, or none for a live review, ATM-1123). One `open` refuses has no folder.
+    /// A new review's folder: the review `id` names, numbered from the counter, as `open` makes it of its number and the
+    /// time (with its first round, or none for a live review, ATM-1123). One `open` refuses has no folder. The review
+    /// as kept.
     fn write_new(
         &mut self,
-        open: impl FnOnce(ReviewId, u32, Instant) -> Result<ReviewRecord>,
-    ) -> Result<ReviewHeader> {
+        id: &ReviewId,
+        open: impl FnOnce(u32, Instant) -> Result<ReviewRecord>,
+    ) -> Result<ReviewModel> {
         let now = self.now()?;
         let number = self.take_number()?;
-        let id = ReviewId::new();
-        let record = open(id.clone(), number, now)?;
-        let folder = self.reviews_dir.join(folder_name(number, &id));
+        let record = open(number, now)?;
+        let folder = self.reviews_dir.join(folder_name(number, id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
         let held = StoredReview { folder, record };
         Self::write_review(&held)?;
-        Ok(held.served().header)
+        Ok(held.record.review)
     }
 }
 
@@ -874,101 +875,62 @@ impl ReviewStore for FileStore {
         self.find_anywhere(reference).map(|held| held.record.review)
     }
 
-    fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
-        self.write_new(|id, number, at| ReviewRecord::opened(&new, id, number, at))
+    fn create_code(&mut self, review: CodeReview, first: RoundContent) -> Result<ReviewModel> {
+        self.write_new(&review.identity().id.clone(), |number, at| {
+            ReviewRecord::opened(review, first, number, at)
+        })
     }
 
-    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
-        self.write_new(|id, number, at| Ok(ReviewRecord::opened_live(&new, id, number, at)))
+    fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel> {
+        self.write_new(&review.identity.id.clone(), |number, at| {
+            ReviewRecord::opened_live(review, number, at)
+        })
     }
 
-    fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {
+    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision> {
         self.change_header(id, |record| {
-            record.data_mut().status = status;
+            record.set_data(data);
             Ok(())
         })
     }
 
-    fn edit_summary(
-        &mut self,
-        id: &ReviewId,
-        title: &str,
-        summary: &str,
-    ) -> Result<HeaderRevision> {
-        self.change_header(id, |record| {
-            let data = record.data_mut();
-            data.title = ReviewTitle::new(title);
-            data.summary = Markdown::new(summary);
-            Ok(())
-        })
+    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<HeaderRevision> {
+        self.change_header(id, |record| record.set_covers(covers))
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision> {
-        self.change_header(id, |record| record.set_covers(tasks))
-    }
-
-    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
-        self.change_header(id, |record| {
-            record.data_mut().author = Some(author.clone());
-            Ok(())
-        })
-    }
-
-    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
-        self.change_header(id, |record| {
-            record.data_mut().worker = Some(takeover.clone());
-            Ok(())
-        })
-    }
-
-    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {
+    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<HeaderRevision> {
         self.change_header(id, |record| record.set_baseline(baseline))
     }
 
-    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
-        let (_, review) = self.change(id, |record, at| record.add_round(&round, at))?;
+    fn add_round(&mut self, id: &ReviewId, round: RoundContent) -> Result<RoundRevision> {
+        let (_, review) = self.change(id, |record, at| record.add_round(round, at))?;
         RoundRevision::of_last(&review)
     }
 
-    fn add_comment(
+    fn add_chain(
         &mut self,
         id: &ReviewId,
-        anchor: Anchor,
-        body: &str,
-        by: &Actor,
+        chain: ChainId,
+        place: ChainPlace,
+        first: CommentContent,
     ) -> Result<ChainRevision> {
-        self.change_chain(id, |record, at| {
-            record.add_chain(&anchor, CommentKind::Remark, body, (by, at))
-        })
-    }
-
-    fn add_poke(
-        &mut self,
-        id: &ReviewId,
-        anchor: Anchor,
-        body: &str,
-        by: &Actor,
-    ) -> Result<ChainRevision> {
-        self.change_chain(id, |record, at| {
-            record.add_chain(&anchor, CommentKind::Poke, body, (by, at))
-        })
+        self.change_chain(id, |record, at| record.add_chain(chain, place, first, at))
     }
 
     fn reply(
         &mut self,
         id: &ReviewId,
-        to: &CommentId,
-        body: &str,
-        by: &Actor,
+        chain: &ChainId,
+        reply: CommentContent,
     ) -> Result<ChainRevision> {
-        self.change_chain(id, |record, at| record.reply(to, body, (by, at)))
+        self.change_chain(id, |record, at| record.reply(chain, reply, at))
     }
 
     fn edit_comment(
         &mut self,
         id: &ReviewId,
         comment: &CommentId,
-        body: &str,
+        body: Markdown,
     ) -> Result<ChainRevision> {
         self.change_chain(id, |record, _| {
             record.edit(comment, body)?;
@@ -979,23 +941,19 @@ impl ReviewStore for FileStore {
     fn resolve(
         &mut self,
         id: &ReviewId,
-        top_level: &CommentId,
-        resolved: bool,
-        by: &Actor,
+        chain: &ChainId,
+        by: Option<Actor>,
     ) -> Result<ChainRevision> {
-        self.change_chain(id, |record, at| {
-            record.resolve(top_level, resolved, (by, at))?;
-            Ok(top_level.clone())
-        })
+        self.change_chain(id, |record, at| record.resolve(chain, by, at))
     }
 
-    fn set_origin(
+    fn set_anchor(
         &mut self,
         id: &ReviewId,
-        chain: &atm_common::review::ChainId,
-        origin: atm_common::review::BlameOrigin,
+        chain: &ChainId,
+        anchor: Anchor,
     ) -> Result<ChainRevision> {
-        self.change_chain(id, |record, _| record.set_origin(chain, &origin))
+        self.change_chain(id, |record, _| record.set_anchor(chain, anchor))
     }
 
     fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {

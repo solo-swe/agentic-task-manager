@@ -9,9 +9,10 @@ use atm_vcs::fake::FakeRepository;
 
 use super::super::{COMMENTS_FILE, REVIEW_FILE, REVIEWS_DIR, as_committed, folder_name_of};
 use super::folders::new_review;
-use crate::code_review::ReviewModel;
+use crate::code_review::{CommentKind, ReviewModel};
 use crate::files::review_md;
 use crate::model::{Actor, Anchor, Status};
+use crate::records::{change_data, keep_opened, start_chain};
 use crate::store::ReviewStore;
 use crate::test_support::file_store;
 
@@ -40,17 +41,21 @@ type Written = (ReviewModel, Vec<(String, Vec<u8>)>);
 fn waiting_and_approved() -> (Written, Written) {
     let dir = TestDir::new();
     let mut store = file_store(&dir.path().join(atm_common::TASK_DIR));
-    let header = store.create_review(new_review("Named")).unwrap();
+    let header = keep_opened(&mut store, &new_review("Named")).unwrap();
     let review = store.review(&header.reference).unwrap();
     let folder = store.folder_of(review.identity());
-    let here = (review, files_in(&folder));
+    let here = (review.clone(), files_in(&folder));
     let hakan = Actor::from("Hakan Serce");
-    store
-        .add_comment(&header.id, Anchor::default(), "Good.", &hakan)
-        .unwrap();
-    store
-        .set_status(&header.id, Status::Approved, &hakan)
-        .unwrap();
+    start_chain(
+        &mut store,
+        &review,
+        &Anchor::default(),
+        CommentKind::Remark,
+        "Good.",
+        &hakan,
+    )
+    .unwrap();
+    change_data(&mut store, &review, |data| data.status = Status::Approved).unwrap();
     let there = (store.review(&header.reference).unwrap(), files_in(&folder));
     (here, there)
 }

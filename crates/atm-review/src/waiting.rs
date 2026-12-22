@@ -61,6 +61,7 @@ pub fn waiting_for(review: &ReviewModel, me: &Actor) -> Option<WaitReason> {
         .chains()
         .iter()
         .flat_map(crate::code_review::Chain::comments)
+        .map(|c| &c.content)
         .filter(|c| c.state == CommentState::Published);
     for comment in published {
         let latest = if &comment.author == me {

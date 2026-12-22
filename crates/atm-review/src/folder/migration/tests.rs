@@ -222,8 +222,11 @@ fn an_older_folder_is_converted_once_with_who_checked_each_box() {
     assert_eq!(code.identity().number, 7);
     assert_eq!(code.covers, [TaskHandle::parse("ATM-1").unwrap()]);
     assert_eq!(code.baseline().commit(), Some(&CommitId::new(id("base"))));
-    let commits: Vec<Option<&CommitId>> =
-        code.rounds().iter().map(|r| r.version.commit()).collect();
+    let commits: Vec<Option<&CommitId>> = code
+        .rounds()
+        .iter()
+        .map(|r| r.content.version.commit())
+        .collect();
     assert_eq!(commits, [Some(&CommitId::new(id("a"))), None]);
     assert!(
         !folder.join("rounds/1.diff").exists(),
@@ -238,7 +241,7 @@ fn an_older_folder_is_converted_once_with_who_checked_each_box() {
         panic!("two chains: {:?}", code.chains());
     };
     assert_eq!(
-        on_line.anchor,
+        on_line.place.anchor,
         Anchor::Line(LineOrigin {
             commit: id("a"),
             path: ProjectPath::parse("f.rs").unwrap(),

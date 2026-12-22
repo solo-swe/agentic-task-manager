@@ -218,7 +218,7 @@ pub fn check_set_tasks(
 /// A command that isn't a review's decision.
 pub fn review_decision(review: &ReviewModel, command: Command) -> Result<StatusCommand> {
     let reference = &review.identity().reference;
-    let round = review.rounds().last().map_or(1, |r| r.number.get());
+    let round = review.rounds().last().map_or(1, |r| r.content.number.get());
     let open = review.open_comments().count();
     let note = NoteText::try_from(format!("in {reference} (round {round})"))?;
     let reason = format!(

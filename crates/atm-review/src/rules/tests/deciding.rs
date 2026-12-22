@@ -6,7 +6,7 @@ use super::*;
 fn a_review_is_decided_by_its_reviewers_or_with_none_by_anyone_but_its_author() {
     let mut store = MemoryStore::new();
     Reviews::new(&mut store)
-        .create(new_review(Status::Waiting))
+        .create(&new_review(Status::Waiting))
         .unwrap();
     let header = store.review(&cr(1)).unwrap().data().clone();
     assert!(decides(&header, &hakan()));
@@ -26,7 +26,7 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
     let mut own = new_review(Status::Waiting);
     own.author = Some(hakan());
     own.reviewers.clear();
-    reviews.create(own).unwrap();
+    reviews.create(&own).unwrap();
     let refused = reviews
         .submit(&cr(1), Verdict::Approve, None, None, &hakan())
         .unwrap_err()
@@ -64,9 +64,9 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
     let mut other = new_review(Status::Waiting);
     other.author = Some(hakan());
     other.reviewers.clear();
-    reviews.create(other).unwrap();
+    reviews.create(&other).unwrap();
     reviews
-        .comment(&cr(2), on("a.rs", 1), "Still open.", &agent())
+        .comment(&cr(2), &on("a.rs", 1), "Still open.", &agent())
         .unwrap();
     assert!(
         reviews
@@ -82,7 +82,7 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
             .contains("comments are open")
     );
     // A reviewer who may decide records no override
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     reviews
         .submit(
             &cr(3),
@@ -103,11 +103,11 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
 fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     let question = reviews
         .comment(
             &cr(1),
-            on("crates/atm-cli/src/process.rs", 1),
+            &on("crates/atm-cli/src/process.rs", 1),
             "Find the parent instead?",
             &hakan(),
         )
@@ -136,7 +136,7 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         )
         .unwrap();
     assert_eq!(status(reviews.store(), 1), Status::ChangesRequested);
-    let second = reviews.add_round(&cr(1), round(&agent())).unwrap();
+    let second = reviews.add_round(&cr(1), &round(&agent())).unwrap();
     assert_eq!(second.round.number, 2);
     assert_eq!(status(reviews.store(), 1), Status::Waiting);
     // The round's answer has the review's version once its status moved too
@@ -190,7 +190,7 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
 fn whose_change_it_is_and_who_decides_when_no_author_is_known() {
     let mut store = MemoryStore::new();
     Reviews::new(&mut store)
-        .create(new_review(Status::Waiting))
+        .create(&new_review(Status::Waiting))
         .unwrap();
     let mut header = store.review(&cr(1)).unwrap().data().clone();
     assert!(is_author(&header, &agent()) && !is_author(&header, &hakan()));
@@ -282,8 +282,8 @@ fn a_comment_verdict_keeps_the_status_and_leaves_its_words_open() {
 fn a_submits_words_are_about_the_last_round_and_blank_words_are_none() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
-    reviews.add_round(&cr(1), round(&agent())).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews.add_round(&cr(1), &round(&agent())).unwrap();
     reviews
         .submit(&cr(1), Verdict::Comment, Some(" \n"), None, &hakan())
         .unwrap();
@@ -313,7 +313,7 @@ fn who_isnt_a_decider_is_refused_every_verdict_without_an_override() {
     for verdict in [Verdict::Approve, Verdict::RequestChanges, Verdict::Comment] {
         let mut store = MemoryStore::new();
         let mut reviews = Reviews::new(&mut store);
-        reviews.create(new_review(Status::Waiting)).unwrap();
+        reviews.create(&new_review(Status::Waiting)).unwrap();
         for by in [agent(), someone()] {
             assert!(
                 is_refused(&reviews.submit(&cr(1), verdict, Some("x"), None, &by)),
@@ -385,7 +385,7 @@ fn an_approval_is_for_an_open_or_sent_back_review_and_a_send_back_for_an_open_on
 fn an_override_by_someone_not_a_reviewer_is_recorded_as_such() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     reviews
         .submit(
             &cr(1),

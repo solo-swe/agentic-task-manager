@@ -43,7 +43,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
     atm_lib::reviews::Reviews::new(&mut reviews)
         .comment(
             &cr,
-            atm_lib::reviews::Anchor {
+            &atm_lib::reviews::Anchor {
                 round: Some(1),
                 ..atm_lib::reviews::Anchor::default()
             },
@@ -83,6 +83,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
         .open_comments()
         .next()
         .unwrap()
+        .content
         .id
         .clone();
     atm_lib::reviews::Reviews::new(&mut reviews)
@@ -121,7 +122,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
         ..atm_lib::reviews::Anchor::default()
     };
     atm_lib::reviews::Reviews::new(&mut reviews)
-        .comment(&cr, anchor, "Fix it.", &"Hakan".into())
+        .comment(&cr, &anchor, "Fix it.", &"Hakan".into())
         .unwrap();
     atm_lib::reviews::submit(&mut project, &cr, Verdict::RequestChanges, None, None).unwrap();
     assert_eq!(task(&project, "T-1")["review_state"], "changes_requested");
@@ -133,6 +134,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
         .open_comments()
         .next()
         .unwrap()
+        .content
         .id
         .clone();
     atm_lib::reviews::Reviews::new(&mut reviews)

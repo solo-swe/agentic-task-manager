@@ -39,14 +39,14 @@ pub fn reanchor_live(
     vcs: &dyn VersionControl,
 ) -> Result<()> {
     for chain in &mut review.chains {
-        if let Anchor::Live(at) = &chain.anchor
+        if let Anchor::Live(at) = &chain.place.anchor
             && let Some(range) = line_taken_in(at, commit, vcs)?
         {
             let shown = FileVersion {
                 commit: commit.clone(),
                 path: at.path.clone(),
             };
-            chain.anchor = anchor_at(&shown, range, vcs)?.0;
+            chain.place.anchor = anchor_at(&shown, range, vcs)?.0;
         }
     }
     Ok(())

@@ -1,36 +1,28 @@
-//! The changes a store makes to a review it holds, in ADR-018's model, the same for every store: a store finds the
-//! review, applies one of these, and keeps the result its own way. What the store is asked in the shapes atm serves
-//! (a new review, a round, a comment's anchor as the page placed it) is taken onto the model here; who may ask is
-//! [`crate::rules`]'.
+//! A review's changes in ADR-018's model, the same for every store: a store finds the review, applies one of these
+//! with its clock's time, and keeps the result its own way (CR-520 c31: the store stamps the time). What atm-lib asks
+//! for in the shapes atm serves (a new review, a round, a comment's anchor as the page placed it) is taken onto the
+//! model here too, by [`crate::rules`], which decides who may ask, before a store is given it.
 //!
 //! A comment's anchor as the page placed it becomes the model's: on its line's blame origin when it has one (the page
 //! blames a line of a commit as it lands), on a line of a version no commit holds by the line's text, on a whole file
 //! as the round's side's commit has it, on the review otherwise.
 
 use atm_common::review::{
-    Anchor as PlacedAnchor, BlameOrigin, ChainId, CommentId, NewLiveReview, NewReview, NewRound,
-    Patch, ReviewId, RoundKind, Side, Status,
+    Anchor as PlacedAnchor, ChainId, CommentId, NewLiveReview, NewReview, NewRound, Patch,
+    ReviewHeader, ReviewId, RoundKind, Side, Status,
 };
 use atm_common::{Actor, Error, Instant, ObjectId, Result, TaskHandle};
-use atm_vcs::{LineNumber, LineOrigin};
+use atm_vcs::LineNumber;
 
 use crate::code_review::{
-    Anchor, Chain, CodeReview, CodeVersion, Comment, CommentKind, CommentState, CommitCodeVersion,
-    CommitId, DiffCodeVersion, FileVersion, LivePosition, LiveReview, Markdown, Resolution,
-    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundNumber, Snippet,
+    Anchor, Chain, ChainPlace, CodeReview, CodeVersion, Comment, CommentContent, CommentKind,
+    CommentState, CommitCodeVersion, CommitId, DiffCodeVersion, FileVersion, LivePosition,
+    LiveReview, Markdown, Resolution, ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round,
+    RoundContent, RoundNumber, Snippet,
 };
 use crate::folder::convert;
 use crate::folder::format::ReviewRecord;
-
-/// The number after an ID's letter, up to the first character that isn't a digit (`t4` and `t4-2` are 4); 0 for none.
-fn ordinal(id: &str) -> u32 {
-    let digits: String = id
-        .chars()
-        .skip(1)
-        .take_while(char::is_ascii_digit)
-        .collect();
-    digits.parse().unwrap_or(0)
-}
+use crate::store::{ChainRevision, HeaderRevision, ReviewStore};
 
 fn commit_named(text: &str) -> Result<CommitId> {
     ObjectId::parse(text)
@@ -87,13 +79,13 @@ fn baseline_of(new: &NewReview) -> Result<Box<dyn CodeVersion>> {
     Ok(Box::new(CommitCodeVersion { commit }))
 }
 
+/// What a new review says about itself; its times are its store's to give.
 fn data(
     title: &str,
     summary: &str,
     status: Status,
     author: Option<Actor>,
     reviewers: Vec<Actor>,
-    at: Instant,
 ) -> ReviewData {
     ReviewData {
         title: ReviewTitle::new(title),
@@ -102,9 +94,246 @@ fn data(
         author,
         worker: None,
         reviewers,
-        created: at,
-        updated: at,
+        created: Instant::EPOCH,
+        updated: Instant::EPOCH,
     }
+}
+
+/// The code review `new` opens, under ID `id` (the opener's: a new one), and its first round: what its store is given
+/// to keep, which numbers it and stamps its times.
+///
+/// # Errors
+/// `Invalid` for a commit that isn't one, a review of a commit with no baseline to start from, or a submodule's folder
+/// that isn't a path.
+pub fn opening(id: ReviewId, new: &NewReview) -> Result<(CodeReview, RoundContent)> {
+    let mut code = CodeReview::starting_at(
+        ReviewIdentity::to_number(id),
+        data(
+            &new.title,
+            &new.summary,
+            new.status,
+            new.author.clone(),
+            new.reviewers.clone(),
+        ),
+        new.tasks.clone(),
+        baseline_of(new)?,
+    );
+    code.submodule = new
+        .first
+        .submodule
+        .as_deref()
+        .map(atm_common::ProjectPath::parse)
+        .transpose()?;
+    let first = round_content(&code, &new.first)?;
+    Ok((code, first))
+}
+
+/// The live review `new` opens, under ID `id` (the opener's: a new one): the working copy against its baseline, live,
+/// with no chain.
+#[must_use]
+pub fn live_opening(id: ReviewId, new: &NewLiveReview) -> LiveReview {
+    LiveReview {
+        identity: ReviewIdentity::to_number(id),
+        data: data(
+            &new.title,
+            "",
+            Status::Live,
+            new.author.clone(),
+            new.reviewers.clone(),
+        ),
+        baseline: CommitId::new(new.baseline.clone()),
+        chains: Vec::new(),
+    }
+}
+
+/// Keeps the review `new` opens in `store`, as given: no rule is asked (the rules' [`crate::Reviews::create`] asks
+/// them first). Its header, as kept.
+///
+/// # Errors
+/// What [`opening`] refuses, or the store's.
+pub fn keep_opened<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    new: &NewReview,
+) -> Result<ReviewHeader> {
+    let (review, first) = opening(ReviewId::new(), new)?;
+    Ok(crate::wire::review(&store.create_code(review, first)?).header)
+}
+
+/// Keeps the live review `new` opens in `store`, as given, as [`keep_opened`] does. Its header, as kept.
+///
+/// # Errors
+/// The store's.
+pub fn keep_opened_live<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    new: &NewLiveReview,
+) -> Result<ReviewHeader> {
+    Ok(crate::wire::review(&store.create_live(live_opening(ReviewId::new(), new))?).header)
+}
+
+/// What `round` says as `review`'s next round.
+///
+/// # Errors
+/// `Refused` for a round in another repository than the review's; `Invalid` for a commit that isn't one.
+pub fn round_content(review: &CodeReview, round: &NewRound) -> Result<RoundContent> {
+    if round.submodule.as_deref()
+        != review
+            .submodule
+            .as_ref()
+            .map(atm_common::ProjectPath::as_str)
+    {
+        return Err(Error::Refused(format!(
+            "{}: a round in another repository than its others' can't be compared with them",
+            review.reference()
+        )));
+    }
+    Ok(RoundContent {
+        number: review.next_round(),
+        version: version_of(round)?,
+        note: Markdown::new(round.note.clone().unwrap_or_default()),
+        by: round.by.clone(),
+    })
+}
+
+/// Where a chain begun on `placed` in `review` is ([module docs](self)): made in the round `placed` names (a live
+/// review's in none of its own: its one, the working copy, by convention), with the lines it quoted.
+#[must_use]
+pub fn place_of(review: &ReviewModel, placed: &PlacedAnchor) -> ChainPlace {
+    let made_in = placed
+        .round
+        .and_then(RoundNumber::new)
+        .unwrap_or(RoundNumber::FIRST);
+    ChainPlace {
+        anchor: anchor_of(review, placed, made_in),
+        made_in,
+        snippet: placed
+            .quote
+            .as_deref()
+            .filter(|_| placed.lines.is_some())
+            .map(Snippet::new),
+    }
+}
+
+/// `placed` as the model anchors it in round `made_in` of `review`.
+fn anchor_of(review: &ReviewModel, placed: &PlacedAnchor, made_in: RoundNumber) -> Anchor {
+    let Some(path) = convert::path_of(placed) else {
+        return Anchor::Review;
+    };
+    if let Some(origin) = convert::origin_of(placed) {
+        return Anchor::Line(origin);
+    }
+    if let Some((first, _)) = placed.lines {
+        return Anchor::Live(LivePosition {
+            content: convert::quoted_line(placed),
+            path,
+            line: LineNumber(first),
+        });
+    }
+    // A whole file, as the side's commit has it; on a version no commit holds, the one it was taken against
+    let commit = match review {
+        ReviewModel::Live(live) => Some(live.baseline.clone()),
+        ReviewModel::Code(code) => {
+            let side = if placed.side == Side::Old {
+                code.start_of(made_in).ok()
+            } else {
+                code.round(made_in).ok().map(|r| &*r.content.version)
+            };
+            side.and_then(|v| v.commit().or_else(|| v.history_point()).cloned())
+        }
+    };
+    match commit {
+        Some(commit) => Anchor::File(FileVersion { commit, path }),
+        None => Anchor::Live(LivePosition {
+            path,
+            line: LineNumber(1),
+            content: String::new(),
+        }),
+    }
+}
+
+/// Starts a chain on `review` at `placed`, in `store`, with a published comment of `kind` by `by`: its ID and the
+/// chain's the review's next ones. Who may is the caller's to decide. The comment, its chain and the review's version.
+///
+/// # Errors
+/// The store's.
+pub fn start_chain<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    review: &ReviewModel,
+    placed: &PlacedAnchor,
+    kind: CommentKind,
+    body: &str,
+    by: &Actor,
+) -> Result<ChainRevision> {
+    let first = CommentContent {
+        id: review.next_comment_id(),
+        kind,
+        author: by.clone(),
+        body: Markdown::new(body.trim_end()),
+        state: CommentState::Published,
+    };
+    store.add_chain(
+        &review.identity().id,
+        review.next_chain_id(),
+        place_of(review, placed),
+        first,
+    )
+}
+
+/// `by`'s reply to comment `to` of `review`, in `store`, in the chain holding it: its ID the review's next one. Who may
+/// is the caller's to decide.
+///
+/// # Errors
+/// No such comment, or the store's.
+pub fn reply_to<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    review: &ReviewModel,
+    to: &CommentId,
+    body: &str,
+    by: &Actor,
+) -> Result<ChainRevision> {
+    let chain = review
+        .chains()
+        .iter()
+        .find(|chain| chain.comments().any(|c| &c.content.id == to))
+        .ok_or_else(|| no_comment(to))?;
+    let reply = CommentContent {
+        id: review.next_comment_id(),
+        kind: CommentKind::Remark,
+        author: by.clone(),
+        body: Markdown::new(body.trim_end()),
+        state: CommentState::Published,
+    };
+    store.reply(&review.identity().id, &chain.id, reply)
+}
+
+/// `review`'s data, changed by `change`, given to `store` whole (CR-520 c19): what a change to a review's status,
+/// author, worker or summary writes. Who may is the caller's to decide.
+///
+/// # Errors
+/// The store's.
+pub fn change_data<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    review: &ReviewModel,
+    change: impl FnOnce(&mut ReviewData),
+) -> Result<HeaderRevision> {
+    let mut data = review.data().clone();
+    change(&mut data);
+    store.set_data(&review.identity().id, data)
+}
+
+/// A chain about the whole of `review`, in `store`, resolved at once by `by`: a record of what was decided, with
+/// nothing left to answer (a decision's words, a reason, an override). Who may is the caller's to decide.
+///
+/// # Errors
+/// The store's.
+pub fn record<S: ReviewStore + ?Sized>(
+    store: &mut S,
+    review: &ReviewModel,
+    body: &str,
+    by: &Actor,
+) -> Result<ChainRevision> {
+    let placed = crate::rules::on_the_review(review);
+    let started = start_chain(store, review, &placed, CommentKind::Remark, body, by)?;
+    store.resolve(&review.identity().id, &started.chain.id, Some(by.clone()))
 }
 
 fn no_comment(id: &CommentId) -> Error {
@@ -112,57 +341,48 @@ fn no_comment(id: &CommentId) -> Error {
 }
 
 impl ReviewRecord {
-    /// The review `new` opens, `id` and `number`, at `at`, with its first round.
+    /// The code review `review` keeps, numbered `number`, at `at`, with `first` its first round.
     ///
     /// # Errors
-    /// `Invalid` for a commit that isn't one, or a review of a commit with no baseline to start from.
-    pub fn opened(new: &NewReview, id: ReviewId, number: u32, at: Instant) -> Result<Self> {
-        let mut code = CodeReview::starting_at(
-            ReviewIdentity::numbered(id, number),
-            data(
-                &new.title,
-                &new.summary,
-                new.status,
-                new.author.clone(),
-                new.reviewers.clone(),
-                at,
-            ),
-            new.tasks.clone(),
-            baseline_of(new)?,
-        );
-        code.submodule = new
-            .first
-            .submodule
-            .as_deref()
-            .map(atm_common::ProjectPath::parse)
-            .transpose()?;
-        let mut record = Self {
-            review: ReviewModel::Code(code),
+    /// `Refused` for a review given with rounds or chains, or a first round that isn't round 1.
+    pub fn opened(
+        mut review: CodeReview,
+        first: RoundContent,
+        number: u32,
+        at: Instant,
+    ) -> Result<Self> {
+        if !review.rounds().is_empty() || !review.chains().is_empty() {
+            return Err(Error::Refused(
+                "a new review is kept with no round and no chain of its own".into(),
+            ));
+        }
+        review.renumber(number);
+        review.data.created = at;
+        review.data.updated = at;
+        review.restore_round(Round { content: first, at })?;
+        Ok(Self {
+            review: ReviewModel::Code(review),
             unread: Vec::new(),
-        };
-        record.add_round(&new.first, at)?;
-        Ok(record)
+        })
     }
 
-    /// The live review `new` opens, `id` and `number`, at `at`: the working copy against its baseline, live.
-    #[must_use]
-    pub fn opened_live(new: &NewLiveReview, id: ReviewId, number: u32, at: Instant) -> Self {
-        Self {
-            review: ReviewModel::Live(LiveReview {
-                identity: ReviewIdentity::numbered(id, number),
-                data: data(
-                    &new.title,
-                    "",
-                    Status::Live,
-                    new.author.clone(),
-                    new.reviewers.clone(),
-                    at,
-                ),
-                baseline: CommitId::new(new.baseline.clone()),
-                chains: Vec::new(),
-            }),
-            unread: Vec::new(),
+    /// The live review `review` keeps, numbered `number`, at `at`.
+    ///
+    /// # Errors
+    /// `Refused` for a review given with chains.
+    pub fn opened_live(mut review: LiveReview, number: u32, at: Instant) -> Result<Self> {
+        if !review.chains.is_empty() {
+            return Err(Error::Refused(
+                "a new review is kept with no chain of its own".into(),
+            ));
         }
+        review.identity = ReviewIdentity::numbered(review.identity.id, number);
+        review.data.created = at;
+        review.data.updated = at;
+        Ok(Self {
+            review: ReviewModel::Live(review),
+            unread: Vec::new(),
+        })
     }
 
     /// What it says about itself.
@@ -193,139 +413,62 @@ impl ReviewRecord {
         }
     }
 
-    /// The chain holding comment `id`, its first or a reply.
-    fn chain_holding(&self, id: &CommentId) -> Option<ChainId> {
-        self.chains()
-            .iter()
-            .find(|chain| chain.comments().any(|c| &c.id == id))
-            .map(|chain| chain.id.clone())
-    }
-
-    fn next_comment_id(&self) -> CommentId {
-        let last = self
+    /// `content`'s ID, or the next free one when the review has a comment of it (another writer took it meanwhile).
+    fn free_comment(&self, mut content: CommentContent) -> CommentContent {
+        if self
             .chains()
             .iter()
             .flat_map(Chain::comments)
-            .map(|c| ordinal(&c.id.0))
-            .max()
-            .unwrap_or(0);
-        CommentId(format!("c{}", last + 1))
+            .any(|c| c.content.id == content.id)
+        {
+            content.id = self.review.next_comment_id();
+        }
+        content
     }
 
-    fn next_chain_id(&self) -> ChainId {
-        let last = self
-            .chains()
-            .iter()
-            .map(|c| ordinal(&c.id.0))
-            .max()
-            .unwrap_or(0);
-        ChainId(format!("t{}", last + 1))
+    /// What it says about itself from now, its creation kept.
+    pub fn set_data(&mut self, data: ReviewData) {
+        let created = self.data().created;
+        *self.data_mut() = ReviewData { created, ..data };
     }
 
-    /// Adds `round`, numbered after the last, made at `at`; its number.
+    /// Adds `round` at `at`, numbered after the last (its own number, unless another writer took it); its number.
     ///
     /// # Errors
-    /// `Refused` for a live review (it has no rounds), or a round in another repository than the review's; `Invalid`
-    /// for a commit that isn't one.
-    pub fn add_round(&mut self, round: &NewRound, at: Instant) -> Result<u32> {
+    /// `Refused` for a live review: it has no rounds.
+    pub fn add_round(&mut self, mut round: RoundContent, at: Instant) -> Result<RoundNumber> {
         let ReviewModel::Code(code) = &mut self.review else {
             return Err(Error::Refused("a live review has no rounds".into()));
         };
-        if round.submodule.as_deref()
-            != code.submodule.as_ref().map(atm_common::ProjectPath::as_str)
-        {
-            return Err(Error::Refused(format!(
-                "{}: a round in another repository than its others' can't be compared with them",
-                code.reference()
-            )));
-        }
-        let number = code
-            .rounds()
-            .last()
-            .map_or(RoundNumber::FIRST, |r| r.number.next());
-        code.restore_round(Round {
-            number,
-            version: version_of(round)?,
-            note: Markdown::new(round.note.clone().unwrap_or_default()),
-            by: round.by.clone(),
-            at,
-        })?;
-        Ok(number.get())
+        round.number = code.next_round();
+        let number = round.number;
+        code.restore_round(Round { content: round, at })?;
+        Ok(number)
     }
 
-    /// `placed` as the model anchors it in round `made_in` ([module docs](self)).
-    fn anchor_of(&self, placed: &PlacedAnchor, made_in: RoundNumber) -> Anchor {
-        let Some(path) = convert::path_of(placed) else {
-            return Anchor::Review;
-        };
-        if let Some(origin) = convert::origin_of(placed) {
-            return Anchor::Line(origin);
-        }
-        if let Some((first, _)) = placed.lines {
-            return Anchor::Live(LivePosition {
-                content: convert::quoted_line(placed),
-                path,
-                line: LineNumber(first),
-            });
-        }
-        // A whole file, as the side's commit has it; on a version no commit holds, the one it was taken against
-        let commit = match &self.review {
-            ReviewModel::Live(live) => Some(live.baseline.clone()),
-            ReviewModel::Code(code) => {
-                let side = if placed.side == Side::Old {
-                    code.start_of(made_in).ok()
-                } else {
-                    code.round(made_in).ok().map(|r| &*r.version)
-                };
-                side.and_then(|v| v.commit().or_else(|| v.history_point()).cloned())
-            }
-        };
-        match commit {
-            Some(commit) => Anchor::File(FileVersion { commit, path }),
-            None => Anchor::Live(LivePosition {
-                path,
-                line: LineNumber(1),
-                content: String::new(),
-            }),
-        }
-    }
-
-    /// Starts a chain with a comment of `kind` on `placed`, by `by` at `at`: a remark open, a poke never; the
-    /// comment's ID.
+    /// Starts chain `id` at `place` with `first`, at `at` (each under the next free ID if another writer took it); the
+    /// first comment's ID.
     ///
     /// # Errors
     /// `Refused` when the review hasn't the round it is made in.
     pub fn add_chain(
         &mut self,
-        placed: &PlacedAnchor,
-        kind: CommentKind,
-        body: &str,
-        (by, at): (&Actor, Instant),
+        id: ChainId,
+        place: ChainPlace,
+        first: CommentContent,
+        at: Instant,
     ) -> Result<CommentId> {
-        // A live review's comments are made in no round of its own: its one, the working copy, by convention
-        let made_in = placed
-            .round
-            .and_then(RoundNumber::new)
-            .unwrap_or(RoundNumber::FIRST);
-        let anchor = self.anchor_of(placed, made_in);
-        let id = self.next_comment_id();
+        let id = if self.chains().iter().any(|c| c.id == id) {
+            self.review.next_chain_id()
+        } else {
+            id
+        };
+        let first = self.free_comment(first);
+        let comment = first.id.clone();
         let chain = Chain {
-            id: self.next_chain_id(),
-            snippet: placed
-                .quote
-                .as_deref()
-                .filter(|_| placed.lines.is_some())
-                .map(Snippet::new),
-            anchor,
-            made_in,
-            first: Comment {
-                id: id.clone(),
-                kind,
-                author: by.clone(),
-                at,
-                body: Markdown::new(body.trim_end()),
-                state: CommentState::Published,
-            },
+            id,
+            place,
+            first: Comment { content: first, at },
             replies: Vec::new(),
             resolution: None,
         };
@@ -333,29 +476,24 @@ impl ReviewRecord {
             ReviewModel::Code(code) => code.add_chain(chain)?,
             ReviewModel::Live(live) => live.chains.push(chain),
         }
-        Ok(id)
+        Ok(comment)
     }
 
-    /// Replies to comment `to`, in its chain; the reply's ID.
+    /// Replies in chain `chain` with `reply`, at `at`; the reply's ID.
     ///
     /// # Errors
-    /// `NotFound` without such a comment.
+    /// `NotFound` without such a chain.
     pub fn reply(
         &mut self,
-        to: &CommentId,
-        body: &str,
-        (by, at): (&Actor, Instant),
+        chain: &ChainId,
+        reply: CommentContent,
+        at: Instant,
     ) -> Result<CommentId> {
-        let chain = self.chain_holding(to).ok_or_else(|| no_comment(to))?;
-        let id = self.next_comment_id();
-        self.chain_mut(&chain)?.replies.push(Comment {
-            id: id.clone(),
-            kind: CommentKind::Remark,
-            author: by.clone(),
-            at,
-            body: Markdown::new(body.trim_end()),
-            state: CommentState::Published,
-        });
+        let reply = self.free_comment(reply);
+        let id = reply.id.clone();
+        self.chain_mut(chain)?
+            .replies
+            .push(Comment { content: reply, at });
         Ok(id)
     }
 
@@ -363,49 +501,42 @@ impl ReviewRecord {
     ///
     /// # Errors
     /// `NotFound` without such a comment.
-    pub fn edit(&mut self, id: &CommentId, body: &str) -> Result<()> {
-        let chain = self.chain_holding(id).ok_or_else(|| no_comment(id))?;
-        let chain = self.chain_mut(&chain)?;
-        let comment = std::iter::once(&mut chain.first)
-            .chain(chain.replies.iter_mut())
-            .find(|c| &c.id == id)
-            .ok_or_else(|| no_comment(id))?;
-        comment.body = Markdown::new(body.trim_end());
+    pub fn edit(&mut self, id: &CommentId, body: Markdown) -> Result<()> {
+        let comment = match &mut self.review {
+            ReviewModel::Code(code) => code.chains_mut(),
+            ReviewModel::Live(live) => &mut live.chains,
+        }
+        .iter_mut()
+        .flat_map(|chain| std::iter::once(&mut chain.first).chain(chain.replies.iter_mut()))
+        .find(|c| &c.content.id == id)
+        .ok_or_else(|| no_comment(id))?;
+        comment.content.body = body;
         Ok(())
     }
 
-    /// Resolves the chain `first` begins, by `by` at `at`, or opens it again.
-    ///
-    /// # Errors
-    /// `NotFound` when no chain begins with that comment.
-    pub fn resolve(
-        &mut self,
-        first: &CommentId,
-        resolved: bool,
-        (by, at): (&Actor, Instant),
-    ) -> Result<()> {
-        let chain = self
-            .chains()
-            .iter()
-            .find(|c| &c.first.id == first)
-            .map(|c| c.id.clone())
-            .ok_or_else(|| Error::NotFound(format!("no top-level comment {first}")))?;
-        self.chain_mut(&chain)?.resolution = resolved.then(|| Resolution { by: by.clone(), at });
-        Ok(())
-    }
-
-    /// Anchors chain `chain` to `origin`, its first line's blame origin (ATM-1130); its first comment's ID.
+    /// Resolves chain `chain` by `by` at `at`, or opens it again with none; its first comment's ID.
     ///
     /// # Errors
     /// `NotFound` without such a chain.
-    pub fn set_origin(&mut self, chain: &ChainId, origin: &BlameOrigin) -> Result<CommentId> {
+    pub fn resolve(
+        &mut self,
+        chain: &ChainId,
+        by: Option<Actor>,
+        at: Instant,
+    ) -> Result<CommentId> {
         let found = self.chain_mut(chain)?;
-        found.anchor = Anchor::Line(LineOrigin {
-            commit: origin.commit.clone(),
-            path: origin.path.clone(),
-            line: LineNumber(origin.line.get()),
-        });
-        Ok(found.first.id.clone())
+        found.resolution = by.map(|by| Resolution { by, at });
+        Ok(found.first.content.id.clone())
+    }
+
+    /// Anchors chain `chain` at `anchor` (ATM-1130); its first comment's ID.
+    ///
+    /// # Errors
+    /// `NotFound` without such a chain.
+    pub fn set_anchor(&mut self, chain: &ChainId, anchor: Anchor) -> Result<CommentId> {
+        let found = self.chain_mut(chain)?;
+        found.place.anchor = anchor;
+        Ok(found.first.content.id.clone())
     }
 
     /// The tasks it decides from now.
@@ -430,10 +561,10 @@ impl ReviewRecord {
     ///
     /// # Errors
     /// `Refused` for a review that isn't live.
-    pub fn set_baseline(&mut self, baseline: &ObjectId) -> Result<()> {
+    pub fn set_baseline(&mut self, baseline: CommitId) -> Result<()> {
         match &mut self.review {
             ReviewModel::Live(live) => {
-                live.baseline = CommitId::new(baseline.clone());
+                live.rebase_on(baseline);
                 Ok(())
             }
             ReviewModel::Code(code) => Err(Error::Refused(format!(

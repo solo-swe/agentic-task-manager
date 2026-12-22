@@ -26,8 +26,11 @@ pub(super) fn watches(project: &Project) -> &dyn WatchStore {
 /// A comment as the cursor knows it (ATM-663, R6): its review, its author, its time and a hash of its text, never its
 /// number, which a merge renumbers when two clones gave the same one (a comment renumbered isn't told again).
 pub(super) fn seen_key(review: &ReviewIdentity, comment: &Comment) -> String {
-    let text = &sha256_hex(comment.body.as_str().as_bytes())[..16];
-    format!("{}/{}/{}/{text}", review.id.0, comment.author, comment.at)
+    let text = &sha256_hex(comment.content.body.as_str().as_bytes())[..16];
+    format!(
+        "{}/{}/{}/{text}",
+        review.id.0, comment.content.author, comment.at
+    )
 }
 
 /// A take as the cursor knows it (ATM-1156): its review, its taker and its time. Under the review's own prefix, so it
@@ -85,7 +88,7 @@ pub(crate) fn carry_cursor(
 
 /// The key older watches wrote (`review/cN`): still read, so a cursor from before ATM-663 tells nothing again.
 pub(super) fn old_seen_key(review: &ReviewIdentity, comment: &Comment) -> String {
-    format!("{}/{}", review.id.0, comment.id.0)
+    format!("{}/{}", review.id.0, comment.content.id.0)
 }
 
 /// Keep where `reader` is, merged with what the agent's other watches of the project kept meanwhile (ATM-663, R12:

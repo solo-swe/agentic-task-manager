@@ -155,13 +155,14 @@ fn a_project_in_memory_lists_its_stores_reviews() {
         ]),
         HAKAN,
     );
-    let mut store = crate::reviews::store(&project).unwrap();
-    store
-        .create_review(new_review(&["T-1"], Status::Waiting, Some(AGENT)))
-        .unwrap();
-    store
-        .create_review(new_review(&["T-2"], Status::Closed, Some(AGENT)))
-        .unwrap();
+    crate::reviews::test_support::open(
+        &project,
+        &new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+    );
+    crate::reviews::test_support::open(
+        &project,
+        &new_review(&["T-2"], Status::Closed, Some(AGENT)),
+    );
     let listed = |query: ReviewQuery| -> Vec<String> {
         list_reviews(&project, &query)
             .unwrap()

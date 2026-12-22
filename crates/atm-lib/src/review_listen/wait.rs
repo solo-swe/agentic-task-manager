@@ -25,7 +25,7 @@ fn unheard<'a>(
     chain
         .published()
         .into_iter()
-        .filter(|(c, _)| !seen.contains(&c.id.0) && c.author != *me)
+        .filter(|(c, _)| !seen.contains(&c.content.id.0) && c.content.author != *me)
         .collect()
 }
 
@@ -63,7 +63,7 @@ pub fn wait(
             .chains()
             .iter()
             .flat_map(Chain::published)
-            .map(|(c, _)| c.id.0.clone())
+            .map(|(c, _)| c.content.id.0.clone())
             .collect()
     };
     let seen: HashSet<String> = heard_of(&start).into_iter().collect();
@@ -106,7 +106,7 @@ pub fn wait(
                 && review
                     .chains()
                     .iter()
-                    .any(|chain| chain.anchor.path().is_none() && !others(chain).is_empty()));
+                    .any(|chain| chain.place.anchor.path().is_none() && !others(chain).is_empty()));
         if done {
             return Ok(Some(ReviewSubmission {
                 review: atm_review::wire::header(&review),

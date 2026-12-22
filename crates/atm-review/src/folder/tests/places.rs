@@ -7,6 +7,7 @@ use std::path::Path;
 use super::super::FileStore;
 use super::folders::new_review;
 use crate::model::ReviewRef;
+use crate::records::keep_opened;
 use crate::store::{ReviewFilter, ReviewStore};
 use crate::test_support::{file_store, identity_of, served};
 use atm_common::test_dir::TestDir;
@@ -72,10 +73,10 @@ fn listed_of(store: &FileStore) -> Vec<(String, Option<String>)> {
 fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_read_passed_over() {
     let (main, other, broken) = (TestDir::new(), TestDir::new(), TestDir::new());
     let mut mine = store_in(&main);
-    let shared = mine.create_review(new_review("mine")).unwrap();
+    let shared = keep_opened(&mut mine, &new_review("mine")).unwrap();
     let mut theirs = store_in(&other);
-    theirs.create_review(new_review("theirs")).unwrap();
-    theirs.create_review(new_review("theirs too")).unwrap();
+    keep_opened(&mut theirs, &new_review("theirs")).unwrap();
+    keep_opened(&mut theirs, &new_review("theirs too")).unwrap();
     // Their branch has merged mine: listed once, from this worktree
     let folder = super::super::folder_name(shared.number, &shared.id);
     let copied = other
@@ -120,9 +121,9 @@ fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_rea
 fn another_worktrees_review_is_read_from_there_but_this_ones_comes_first() {
     let (main, other) = (TestDir::new(), TestDir::new());
     let mut mine = store_in(&main);
-    let here = mine.create_review(new_review("here")).unwrap();
+    let here = keep_opened(&mut mine, &new_review("here")).unwrap();
     let mut theirs = store_in(&other);
-    let there = theirs.create_review(new_review("there")).unwrap();
+    let there = keep_opened(&mut theirs, &new_review("there")).unwrap();
     // Before git knows of the other worktree, its review isn't found
     assert!(mine.review(&ReviewRef(there.id.0.clone())).is_err());
     clone_with(&main, &[("w", other.path(), "ref: refs/heads/w\n")]);
@@ -181,7 +182,7 @@ fn a_review_atm_cant_read_is_asked_for_by_its_reference_and_says_why() {
 fn a_review_whose_rounds_folder_is_a_symlink_cant_be_read() {
     let dir = TestDir::new();
     let mut store = store_in(&dir);
-    let header = store.create_review(new_review("Linked")).unwrap();
+    let header = keep_opened(&mut store, &new_review("Linked")).unwrap();
     let rounds = store.folder_of(&identity_of(&header)).join("rounds");
     let elsewhere = dir.path().join("elsewhere");
     std::fs::rename(&rounds, &elsewhere).unwrap();

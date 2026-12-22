@@ -4,7 +4,7 @@
 
 use atm_common::test_dir::TestDir;
 use atm_lib::FakeRepository;
-use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status};
+use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, Reviews, RoundKind, Status};
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
@@ -57,6 +57,12 @@ fn new_review(title: &str, kind: RoundKind) -> NewReview {
     }
 }
 
+/// Opens `new` on `f`'s project, as its reviews' rules open one
+fn open(f: &mut WorkingFolder, new: &NewReview) {
+    let mut store = reviews::store(f.project().unwrap()).unwrap();
+    Reviews::new(&mut store).create(new).unwrap();
+}
+
 /// Two reviews: CR-1 of T-1 by the agent, decided by the person, about "the parser"; CR-2 of T-2 by no one known yet,
 /// decided by anyone
 fn two_reviews(dir: &TestDir) -> WorkingFolder<'_> {
@@ -76,11 +82,7 @@ fn two_reviews(dir: &TestDir) -> WorkingFolder<'_> {
         ],
         TEXT,
     );
-    let mut store = reviews::store(f.project().unwrap()).unwrap();
-    store
-        .create_review(new_review("Other", RoundKind::Files))
-        .unwrap();
-    drop(store);
+    open(&mut f, &new_review("Other", RoundKind::Files));
     f
 }
 
@@ -139,11 +141,7 @@ fn a_search_reads_the_comments_and_a_folder_projects_reviews_from_its_folder() {
     // A project in a folder: its reviews in its own copy's task folder
     let folder = TestDir::new();
     let mut f = project_folder_in(&folder);
-    let mut store = reviews::store(f.project().unwrap()).unwrap();
-    store
-        .create_review(new_review("On disk", RoundKind::Files))
-        .unwrap();
-    drop(store);
+    open(&mut f, &new_review("On disk", RoundKind::Files));
     assert_eq!(
         review(&mut f, &["list", "--search", "disk"], TEXT),
         "CR-1 · draft · On disk · T-2\n"
@@ -160,9 +158,7 @@ fn a_round_of_its_own_commits_reads_as_the_change_on_its_base() {
         head: "b".repeat(40),
         commits: vec!["c".repeat(40), "d".repeat(40)],
     };
-    let mut store = reviews::store(f.project().unwrap()).unwrap();
-    store.create_review(new_review("Commits", kind)).unwrap();
-    drop(store);
+    open(&mut f, &new_review("Commits", kind));
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(
         shown.contains("round 1 · uncommitted, on aaaaaaa · "),
@@ -181,9 +177,7 @@ fn a_commit_round_says_its_commit() {
     };
     let mut opening = new_review("Commit", kind);
     opening.baseline = Some(atm_common::ObjectId::parse(&"a".repeat(40)).unwrap());
-    let mut store = reviews::store(f.project().unwrap()).unwrap();
-    store.create_review(opening).unwrap();
-    drop(store);
+    open(&mut f, &opening);
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(shown.contains("round 1 · at ccccccc · "), "{shown}");
 }

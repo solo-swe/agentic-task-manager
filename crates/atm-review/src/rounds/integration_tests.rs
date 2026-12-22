@@ -46,7 +46,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews
-        .create(NewReview {
+        .create(&NewReview {
             title: "Rounds".into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -74,7 +74,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     reviews
         .add_round(
             &ReviewRef::numbered(1),
-            from_working(&vcs, "HEAD", &agent).unwrap(),
+            &from_working(&vcs, "HEAD", &agent).unwrap(),
         )
         .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
@@ -319,7 +319,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews
-        .create(NewReview {
+        .create(&NewReview {
             title: "Plan".into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -345,7 +345,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     reviews
         .add_round(
             &ReviewRef::numbered(1),
-            from_files(
+            &from_files(
                 &vcs,
                 &[atm_common::ProjectPath::parse("docs/plan.md").unwrap()],
                 &by,
@@ -407,7 +407,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews
-        .create(NewReview {
+        .create(&NewReview {
             title: "Plan".into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -425,7 +425,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     reviews
         .add_round(
             &ReviewRef::numbered(1),
-            from_files(
+            &from_files(
                 &vcs,
                 &[atm_common::ProjectPath::parse("docs/plan.md").unwrap()],
                 &by,

@@ -2,10 +2,10 @@
 //! on is refused to an agent (the dashboard decides a task only through a review, so the task would wait on nobody);
 //! a person may still ask, and `atm doctor` names a task stranded so.
 
-use crate::fixtures::{dir, open_review, project, reopen, task, tid};
+use crate::fixtures::{change_review, dir, open_review, project, reopen, task, tid};
 use atm_lib::Project;
 use atm_lib::changes::change_task_status;
-use atm_lib::reviews::{ReviewStore, Status};
+use atm_lib::reviews::Status;
 use atm_lib::state::StatusCommand;
 
 fn ask(project: &mut Project, id: &str) -> atm_common::Result<()> {
@@ -48,11 +48,8 @@ fn a_review_of_another_task_or_one_decided_or_closed_is_none_the_task_waits_on()
     let header = open_review(&mut agent, &["T-2"]);
     assert!(ask(&mut agent, "T-1").is_err());
     // A review of T-1 decided or closed: nothing waits on it
-    let mut store = atm_lib::reviews::store(&agent).unwrap();
     for status in [Status::Approved, Status::Closed] {
-        store
-            .set_status(&header.id, status, &"Hakan".into())
-            .unwrap();
+        change_review(&agent, &header, |data| data.status = status);
         let mut agent = reopen(&dir.0, "claude:1");
         assert!(ask(&mut agent, "T-1").is_err(), "{status:?}");
     }
@@ -70,10 +67,9 @@ fn opening_a_review_puts_the_task_in_review_as_before_and_a_round_after_changes_
         reason: "CR-1 round 1: 1 open comment".try_into().unwrap(),
     };
     change_task_status(&mut hakan, &changes, &tid("T-1"), None).unwrap();
-    atm_lib::reviews::store(&hakan)
-        .unwrap()
-        .set_status(&header.id, Status::ChangesRequested, &"Hakan".into())
-        .unwrap();
+    change_review(&hakan, &header, |data| {
+        data.status = Status::ChangesRequested;
+    });
     let mut agent = reopen(&dir.0, "claude:1");
     ask(&mut agent, "T-1").unwrap();
     assert_eq!(task(&agent, "T-1")["status"], "in_review");

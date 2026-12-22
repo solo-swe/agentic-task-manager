@@ -73,7 +73,7 @@ fn holder_then(
         && let Some(point) = code
             .rounds()
             .first()
-            .and_then(|r| r.version.history_point())
+            .and_then(|r| r.content.version.history_point())
     {
         commits.push(point.rev());
     }

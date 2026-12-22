@@ -249,15 +249,14 @@ impl CodeIndexes {
         let comments = chains
             .into_iter()
             .filter_map(|at| {
-                let chain = review(&at.review)?
-                    .chains()
-                    .iter()
-                    .find(|c| c.id == at.chain && c.first.state == CommentState::Published)?;
+                let chain = review(&at.review)?.chains().iter().find(|c| {
+                    c.id == at.chain && c.first.content.state == CommentState::Published
+                })?;
                 Some(LineComment {
                     review: at.review.clone(),
                     chain: at.chain.clone(),
-                    author: chain.first.author.to_string(),
-                    excerpt: excerpt(chain.first.body.as_str()),
+                    author: chain.first.content.author.to_string(),
+                    excerpt: excerpt(chain.first.content.body.as_str()),
                     resolved: Some(chain.resolution.is_some()),
                 })
             })
@@ -313,6 +312,7 @@ fn round_spans(review: &ReviewModel) -> Vec<RoundSpan> {
     }
     code.rounds()
         .iter()
+        .map(|round| &round.content)
         .filter_map(|round| {
             let start = code.start_of(round.number).ok()?.commit()?;
             Some(RoundSpan {
@@ -337,14 +337,14 @@ fn anchored_chains(review: &ReviewModel) -> Vec<AnchoredChain> {
     review
         .chains()
         .iter()
-        .filter(|chain| chain.first.state == CommentState::Published)
-        .filter(|chain| live || !matches!(chain.anchor, code_review::Anchor::Live(_)))
+        .filter(|chain| chain.first.content.state == CommentState::Published)
+        .filter(|chain| live || !matches!(chain.place.anchor, code_review::Anchor::Live(_)))
         .map(|chain| AnchoredChain {
             chain: ChainRef {
                 review: review.identity().reference.clone(),
                 chain: chain.id.clone(),
             },
-            anchor: chain.anchor.clone(),
+            anchor: chain.place.anchor.clone(),
         })
         .collect()
 }

@@ -247,7 +247,7 @@ pub(super) fn submit_next<'a>(
             }
             let open: Vec<String> = review
                 .open_comments()
-                .map(|c| c.id.0.clone())
+                .map(|c| c.content.id.0.clone())
                 .chain(also_open.iter().cloned())
                 .collect();
             if !open.is_empty() {

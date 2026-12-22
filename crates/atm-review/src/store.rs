@@ -2,17 +2,17 @@
 //! them, with one method per thing a review does, so a store on another system can map each to its own calls. The
 //! rules (who may, and when) are [`crate::rules`]', above every store; a store only keeps what it is given.
 
-use atm_common::review::{BlameOrigin, ChainId};
+use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{ObjectId, Result, Revision, TaskHandle};
 use atm_vcs::Vcs;
 
-use crate::code_review::{ReviewIdentity, ReviewModel, Rewrite};
-
-use crate::model::{
-    Actor, Anchor, Chain, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Round, Status,
-    Takeover,
+use crate::code_review::{
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, Markdown, ReviewData,
+    ReviewIdentity, ReviewModel, Rewrite, RoundContent,
 };
+
+use crate::model::{Actor, Chain, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Round};
 
 pub use crate::model::{
     CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewVersion,
@@ -175,98 +175,72 @@ pub trait ReviewStore {
     /// None by that reference (`NotFound`); a number two reviews have (`Invalid`, naming both, §3.10).
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel>;
 
-    /// Keep a new review, with its first round; the store gives it its ID, number and reference.
+    /// Keep a new code review, as given, with `first` its first round (CR-520 c29): the store gives it its ID, number
+    /// and reference (the identity given is replaced), and stamps its creation, its update and its first round with
+    /// its clock's time (c31: the times given are replaced too). The review as kept.
     ///
     /// # Errors
-    /// When it can't be written.
-    fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader>;
+    /// `Refused` for a review given with rounds or chains already, or a first round that isn't round 1; when it can't
+    /// be written.
+    fn create_code(&mut self, review: CodeReview, first: RoundContent) -> Result<ReviewModel>;
 
-    /// Keep a new live review (ATM-1123): its header, live, with the baseline and no round; the store gives it its ID,
-    /// number and reference.
+    /// Keep a new live review (ATM-1123), as given, with no chain: its ID, number, reference and times the store's, as
+    /// [`Self::create_code`] gives them. The review as kept.
     ///
     /// # Errors
-    /// When it can't be written.
-    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader>;
+    /// `Refused` for a review given with chains already; when it can't be written.
+    fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel>;
 
-    /// Change its status; the header and version it left.
+    /// What the review says about itself from now: its title, summary, status, author, worker and reviewers as given,
+    /// its creation as it was, its update stamped. The header and version it left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_status(&mut self, id: &ReviewId, status: Status, by: &Actor) -> Result<HeaderRevision>;
+    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision>;
 
-    /// Change its title and summary; the header and version it left.
+    /// The tasks it decides from now; the header and version it left.
     ///
     /// # Errors
-    /// No such review, or it can't be written.
-    fn edit_summary(&mut self, id: &ReviewId, title: &str, summary: &str)
-    -> Result<HeaderRevision>;
-
-    /// Change the tasks it reviews; the header and version it left.
-    ///
-    /// # Errors
-    /// No such review, or it can't be written.
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision>;
-
-    /// Name whose change it is (a review whose author wasn't known when it was opened); the header and version it
-    /// left.
-    ///
-    /// # Errors
-    /// No such review, or it can't be written.
-    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision>;
-
-    /// Record a take (ATM-1155, ATM-1156): its taker answers the review from now; the header and version it left.
-    ///
-    /// # Errors
-    /// No such review, or it can't be written.
-    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision>;
+    /// No such review, a live review given tasks (it decides none: `Refused`), or it can't be written.
+    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<HeaderRevision>;
 
     /// Compare a live review's working copy with another commit (ATM-1123); the header and version it left.
     ///
     /// # Errors
-    /// No such review, or it can't be written.
-    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision>;
+    /// No such review, one that isn't live (`Refused`), or it can't be written.
+    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<HeaderRevision>;
 
-    /// Add a round; the round as kept (its number) and the review's version.
+    /// Add a round, stamped with the store's time; the round as kept and the review's version. A round whose number
+    /// another writer took meanwhile is kept as the next (CR-520 c25), and the revision names the number it has.
     ///
     /// # Errors
-    /// No such review, or it can't be written.
-    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision>;
+    /// No such review, a live review (it has no rounds: `Refused`), or it can't be written.
+    fn add_round(&mut self, id: &ReviewId, round: RoundContent) -> Result<RoundRevision>;
 
-    /// Start a chain with a top-level comment (open); the comment, its chain and the review's version.
+    /// Start chain `chain` at `place` with `first`, stamped with the store's time; the comment, its chain and the
+    /// review's version. A chain or comment ID another writer took meanwhile is kept as the next free one, and the
+    /// revision names the ones it has.
     ///
     /// # Errors
-    /// No such review, or it can't be written.
-    fn add_comment(
+    /// No such review, a place in a round it hasn't (`Refused`), or it can't be written.
+    fn add_chain(
         &mut self,
         id: &ReviewId,
-        anchor: Anchor,
-        body: &str,
-        by: &Actor,
+        chain: ChainId,
+        place: ChainPlace,
+        first: CommentContent,
     ) -> Result<ChainRevision>;
 
-    /// Start a chain with a poke (ATM-611): on the review as a whole, never open; the poke, its chain and the
-    /// review's version.
+    /// Reply in chain `chain`, stamped with the store's time; the reply (under the next free ID if its was taken
+    /// meanwhile), its chain and the review's version.
     ///
     /// # Errors
-    /// No such review, or it can't be written.
-    fn add_poke(
-        &mut self,
-        id: &ReviewId,
-        anchor: Anchor,
-        body: &str,
-        by: &Actor,
-    ) -> Result<ChainRevision>;
-
-    /// Reply to a comment; the reply, its chain and the review's version.
-    ///
-    /// # Errors
-    /// No such review or comment, or it can't be written.
+    /// No such review or chain, or it can't be written.
     fn reply(
         &mut self,
         id: &ReviewId,
-        to: &CommentId,
-        body: &str,
-        by: &Actor,
+        chain: &ChainId,
+        reply: CommentContent,
     ) -> Result<ChainRevision>;
 
     /// Change a comment's text; the comment, its chain and the review's version.
@@ -277,32 +251,31 @@ pub trait ReviewStore {
         &mut self,
         id: &ReviewId,
         comment: &CommentId,
-        body: &str,
+        body: Markdown,
     ) -> Result<ChainRevision>;
 
-    /// Resolve the chain a top-level comment begins, by `by`, or open it again; the comment, its chain and the review's
-    /// version.
-    ///
-    /// # Errors
-    /// No such review or top-level comment, or it can't be written.
-    fn resolve(
-        &mut self,
-        id: &ReviewId,
-        top_level: &CommentId,
-        resolved: bool,
-        by: &Actor,
-    ) -> Result<ChainRevision>;
-
-    /// Anchor chain `chain` to `origin`, its first line's blame origin (ATM-1130: a live comment whose line a commit
-    /// took in), so it is followed from it in every later round.
+    /// Resolve chain `chain` by `by`, at the store's time, or open it again with none; its first comment, the chain
+    /// and the review's version.
     ///
     /// # Errors
     /// No such review or chain, or it can't be written.
-    fn set_origin(
+    fn resolve(
         &mut self,
         id: &ReviewId,
         chain: &ChainId,
-        origin: BlameOrigin,
+        by: Option<Actor>,
+    ) -> Result<ChainRevision>;
+
+    /// Anchor chain `chain` at `anchor` from now (ATM-1130: a live comment whose line a commit took in, anchored to its
+    /// blame origin); its first comment, the chain and the review's version.
+    ///
+    /// # Errors
+    /// No such review or chain, or it can't be written.
+    fn set_anchor(
+        &mut self,
+        id: &ReviewId,
+        chain: &ChainId,
+        anchor: Anchor,
     ) -> Result<ChainRevision>;
 
     /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is

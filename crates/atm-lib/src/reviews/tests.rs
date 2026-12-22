@@ -10,7 +10,7 @@ use super::{
     awaited_reviews, store,
 };
 use crate::reviews::ReviewRef;
-use crate::reviews::test_support::tid;
+use crate::reviews::test_support::{open_in, tid};
 use crate::runtime::MemoryRuntime;
 
 mod folders;
@@ -105,10 +105,10 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     let project = MemoryRuntime::of(tasks())
         .with_reviews("p1", Arc::clone(&own))
         .open("p1");
-    let header = store(&project)
-        .unwrap()
-        .create_review(review_of(&["T-1"], Status::Waiting))
-        .unwrap();
+    let header = open_in(
+        &mut *store(&project).unwrap(),
+        &review_of(&["T-1"], Status::Waiting),
+    );
     // Another read, and the store itself, see it
     assert_eq!(
         store(&project)
@@ -136,7 +136,7 @@ fn a_review_is_served_with_its_commit_rounds_files_from_version_control() {
         commit: one.to_string(),
         version: std::num::NonZeroU32::MIN,
     };
-    let reference = memory.create_review(new).unwrap().reference;
+    let reference = open_in(&mut memory, &new).reference;
     let store: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(memory));
     let files = |project: &crate::project::Project| -> Vec<String> {
         super::read(project, &reference).unwrap().rounds[0]
@@ -166,10 +166,10 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
         awaited_reviews(&project, &tid("T-1")).unwrap(),
         Vec::<ReviewRef>::new()
     );
-    let header = store(&project)
-        .unwrap()
-        .create_review(review_of(&["T-1"], Status::Waiting))
-        .unwrap();
+    let header = open_in(
+        &mut *store(&project).unwrap(),
+        &review_of(&["T-1"], Status::Waiting),
+    );
     let again = atm.open("p1");
     assert_eq!(
         store(&again)
@@ -206,11 +206,9 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
         Status::Approved,
         Status::Closed,
     ] {
-        reviews.create_review(review_of(&["T-1"], status)).unwrap();
+        open_in(&mut *reviews, &review_of(&["T-1"], status));
     }
-    reviews
-        .create_review(review_of(&["T-9"], Status::Waiting))
-        .unwrap();
+    open_in(&mut *reviews, &review_of(&["T-9"], Status::Waiting));
     assert_eq!(
         awaited_reviews(&project, &tid("T-1")).unwrap(),
         ["CR-3", "CR-2", "CR-1"].map(|r| ReviewRef(r.to_string()))

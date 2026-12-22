@@ -3,8 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::code_review::{CommentKind, ReviewModel};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
+use crate::records::{change_data, keep_opened, round_content, start_chain};
 use crate::store::{ChainRevision, NewReview, NewRound, ReviewFilter, ReviewStore, RoundRevision};
 use crate::store_contract as contract;
 use crate::test_support::served;
@@ -29,8 +31,9 @@ fn round(kind: RoundKind) -> NewRound {
 }
 
 fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
-    store
-        .create_review(NewReview {
+    keep_opened(
+        store,
+        &NewReview {
             title: title.into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -39,8 +42,15 @@ fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
             baseline: None,
             status: Status::Waiting,
             first: round(RoundKind::Files),
-        })
-        .unwrap()
+        },
+    )
+    .unwrap()
+}
+
+/// `store`'s review `header` closed
+fn close(store: &mut dyn ReviewStore, header: &ReviewHeader) {
+    let review = store.review(&header.reference).unwrap();
+    change_data(store, &review, |data| data.status = Status::Closed).unwrap();
 }
 
 /// ATM-1147: a revision of what a review doesn't hold is refused: a comment it hasn't, a round in a review with none
@@ -66,6 +76,9 @@ fn a_boxed_store_keeps_the_contract() {
     contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut boxed());
     contract::a_review_is_read_in_the_model_by_its_reference_or_id(&mut boxed());
     contract::reviews_are_listed_newest_first_and_filtered(&mut boxed());
+    contract::a_new_review_with_rounds_or_chains_is_refused(&mut boxed());
+    contract::what_it_keeps_is_stamped_by_the_store(&mut boxed());
+    contract::a_taken_id_is_the_next_free_one(&mut boxed());
     contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut boxed());
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut boxed());
     contract::writes_answer_with_what_they_changed_and_the_version(&mut boxed());
@@ -80,6 +93,9 @@ fn a_shared_store_keeps_the_contract() {
     contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut shared());
     contract::a_review_is_read_in_the_model_by_its_reference_or_id(&mut shared());
     contract::reviews_are_listed_newest_first_and_filtered(&mut shared());
+    contract::a_new_review_with_rounds_or_chains_is_refused(&mut shared());
+    contract::what_it_keeps_is_stamped_by_the_store(&mut shared());
+    contract::a_taken_id_is_the_next_free_one(&mut shared());
     contract::a_reviews_header_and_rounds_are_changed_as_asked(&mut shared());
     contract::comments_are_kept_replied_to_edited_and_resolved(&mut shared());
     contract::writes_answer_with_what_they_changed_and_the_version(&mut shared());
@@ -102,8 +118,7 @@ fn a_shared_stores_holders_see_one_anothers_writes() {
     let _watch = other
         .subscribe(Arc::new(move || *count.lock().unwrap() += 1))
         .unwrap();
-    one.set_status(&header.id, Status::Closed, &Actor::from("Hakan"))
-        .unwrap();
+    close(&mut one, &header);
     assert_eq!(*told.lock().unwrap(), 1);
 }
 
@@ -124,9 +139,16 @@ fn a_shared_store_whose_holder_panicked_is_still_the_store() {
 fn every_review_whole_and_no_problems_by_default() {
     let mut store = boxed();
     let (a, b) = (create(&mut *store, "A"), create(&mut *store, "B"));
-    store
-        .add_comment(&a.id, Anchor::default(), "Fine.", &Actor::from("Hakan"))
-        .unwrap();
+    let review = store.review(&a.reference).unwrap();
+    start_chain(
+        &mut *store,
+        &review,
+        &Anchor::default(),
+        CommentKind::Remark,
+        "Fine.",
+        &Actor::from("Hakan"),
+    )
+    .unwrap();
     let all = store.list(&ReviewFilter::default()).unwrap();
     let titles: Vec<&str> = all.iter().map(|r| r.data().title.as_str()).collect();
     assert_eq!(titles, ["B", "A"], "newest first, as listed");
@@ -139,14 +161,17 @@ fn every_review_whole_and_no_problems_by_default() {
 fn a_reviews_rounds_are_read_in_order_and_another_stores_review_isnt_found() {
     let mut store = boxed();
     let header = create(&mut *store, "A");
-    store
-        .add_round(
-            &header.id,
-            round(RoundKind::Working {
-                base: "1111111111111111111111111111111111111111".into(),
-            }),
-        )
-        .unwrap();
+    let ReviewModel::Code(code) = store.review(&header.reference).unwrap() else {
+        panic!("a code review");
+    };
+    let next = round_content(
+        &code,
+        &round(RoundKind::Working {
+            base: "1111111111111111111111111111111111111111".into(),
+        }),
+    )
+    .unwrap();
+    store.add_round(&header.id, next).unwrap();
     let rounds = served(&*store, &header.reference).unwrap().rounds;
     assert_eq!(
         rounds
@@ -184,18 +209,13 @@ fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
     assert_eq!(created, Revision::counted(1));
     store.review(&header.reference).unwrap();
     assert_eq!(store.revision(), created, "a read changes nothing");
-    store
-        .set_status(&header.id, Status::Closed, &Actor::from("Hakan"))
-        .unwrap();
+    close(&mut store, &header);
     assert_eq!(store.revision(), Revision::counted(2));
     // A refused write changes nothing either
+    let data = store.review(&header.reference).unwrap().data().clone();
     assert!(
         store
-            .set_status(
-                &crate::model::ReviewId("gone".into()),
-                Status::Closed,
-                &Actor::from("Hakan")
-            )
+            .set_data(&crate::model::ReviewId("gone".into()), data)
             .is_err()
     );
     assert_eq!(store.revision(), Revision::counted(2));

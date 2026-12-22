@@ -73,7 +73,7 @@ impl Repo {
         let mut store = MemoryStore::new();
         let first = self.range(first.0, first.1);
         Reviews::new(&mut store)
-            .create(NewReview {
+            .create(&NewReview {
                 title: "ATM-1".into(),
                 summary: String::new(),
                 tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
@@ -93,7 +93,7 @@ impl Repo {
         let made = self.range(range.0, range.1);
         let (round, said) = as_increment(&self.vcs, &current(store), made.round, Some(&made.base));
         Reviews::new(store)
-            .add_round(&ReviewRef::numbered(1), round)
+            .add_round(&ReviewRef::numbered(1), &round)
             .unwrap();
         said
     }

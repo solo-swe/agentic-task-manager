@@ -18,7 +18,7 @@ use toml::value::Datetime;
 
 use crate::code_review::{
     CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion, LiveReview, Markdown,
-    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundNumber,
+    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundContent, RoundNumber,
 };
 
 pub mod comments;
@@ -235,7 +235,8 @@ fn header_of(record: &ReviewRecord) -> Result<Header> {
     })
 }
 
-fn round_file(round: &Round) -> Result<RoundFile> {
+fn round_file(kept: &Round) -> Result<RoundFile> {
+    let round = &kept.content;
     let version = &*round.version;
     let (commit, base, diff) =
         if let Some(diff) = version.as_any().downcast_ref::<DiffCodeVersion>() {
@@ -255,7 +256,7 @@ fn round_file(round: &Round) -> Result<RoundFile> {
         base,
         note: round.note.as_str().to_owned(),
         by: round.by.clone(),
-        at: round.at,
+        at: kept.at,
         version: ROUND_VERSION,
     })
     .map_err(|e| Error::failed(format!("round {}: {e}", round.number)))?;
@@ -407,10 +408,12 @@ fn round_of(file: &RoundFile) -> Result<Round> {
         }
     };
     Ok(Round {
-        number: file.number,
-        version,
-        note: Markdown::new(json.note),
-        by: json.by,
+        content: RoundContent {
+            number: file.number,
+            version,
+            note: Markdown::new(json.note),
+            by: json.by,
+        },
         at: json.at,
     })
 }

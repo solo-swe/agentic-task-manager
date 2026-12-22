@@ -114,7 +114,7 @@ fn commits(review: &CodeReview) -> Vec<Option<CommitId>> {
     review
         .rounds()
         .iter()
-        .map(|r| r.version.commit().cloned())
+        .map(|r| r.content.version.commit().cloned())
         .collect()
 }
 
@@ -171,7 +171,7 @@ fn range_and_commit_rounds_are_commits_and_the_review_is_kept_as_it_was() {
     assert_eq!(commits(&review), [Some(commit("a")), Some(commit("b"))]);
     let second = review.round(RoundNumber::new(2).unwrap()).unwrap();
     assert_eq!(
-        (second.note.as_str(), &second.by, second.at),
+        (second.content.note.as_str(), &second.content.by, second.at),
         ("round 2", &agent(), at(2))
     );
 }
@@ -256,8 +256,8 @@ fn working_copy_and_files_rounds_are_their_stored_changes_without_binary_files()
         base: None,
         patch: Patch(adds("doc.md", "d")),
     };
-    assert!(review.rounds()[0].version.same_as(&working));
-    assert!(review.rounds()[1].version.same_as(&files));
+    assert!(review.rounds()[0].content.version.same_as(&working));
+    assert!(review.rounds()[1].content.version.same_as(&files));
 }
 
 /// Picked commits stored their change from the round before: taken again, whole, from their base to the same files
@@ -293,7 +293,7 @@ fn picked_commits_are_a_change_on_their_base_commit() {
     old.diffs.insert(2, Patch(second.into()));
     let review = code(convert(&old, &*vcs).unwrap());
     // Round 1's files are the base's with its change, a change on the base
-    let one = &review.rounds()[0].version;
+    let one = &review.rounds()[0].content.version;
     assert_eq!(one.history_point(), Some(&commit("base")));
     let files = one.tree(&*vcs).unwrap();
     assert_eq!(
@@ -301,7 +301,7 @@ fn picked_commits_are_a_change_on_their_base_commit() {
         Some("one\nTWO\nthree\n")
     );
     // Round 2's files are round 1's with its change: the same files, now a change on `a`
-    let two = &review.rounds()[1].version;
+    let two = &review.rounds()[1].content.version;
     assert_eq!(two.history_point(), Some(&commit("a")));
     let files = two.tree(&*vcs).unwrap();
     assert_eq!(
@@ -470,6 +470,7 @@ fn anchor_of(review: &CodeReview, chain: &str) -> Anchor {
         .iter()
         .find(|c| c.id.0 == chain)
         .unwrap_or_else(|| panic!("no chain {chain}"))
+        .place
         .anchor
         .clone()
 }
@@ -571,6 +572,7 @@ fn each_anchor_is_where_blame_puts_its_line_or_live_by_its_text() {
             .iter()
             .find(|c| c.id.0 == id)
             .unwrap()
+            .place
             .snippet
             .as_ref()
             .map(|s| s.text().to_owned())
@@ -603,7 +605,7 @@ fn a_whole_file_never_committed_is_live() {
     old.diffs.insert(1, Patch(adds("docs/plan.md", "plan")));
     let review = code(convert(&old, &*vcs).unwrap());
     assert_eq!(
-        review.chains()[0].anchor,
+        review.chains()[0].place.anchor,
         Anchor::Live(LivePosition {
             path: ProjectPath::parse("docs/plan.md").unwrap(),
             line: LineNumber(1),
@@ -648,10 +650,14 @@ fn each_top_level_comment_is_a_chain_with_its_replies_and_its_resolution() {
     let ids: Vec<&str> = review.chains().iter().map(|c| c.id.0.as_str()).collect();
     assert_eq!(ids, ["t1", "t1-2", "t1-3", "t2"]);
     let first = &review.chains()[0];
-    assert_eq!(first.first.id.0, "c1");
-    assert_eq!(first.first.body.as_str(), "c1 says");
-    assert_eq!(first.first.state, CommentState::Published);
-    let replies: Vec<&str> = first.replies.iter().map(|c| c.id.0.as_str()).collect();
+    assert_eq!(first.first.content.id.0, "c1");
+    assert_eq!(first.first.content.body.as_str(), "c1 says");
+    assert_eq!(first.first.content.state, CommentState::Published);
+    let replies: Vec<&str> = first
+        .replies
+        .iter()
+        .map(|c| c.content.id.0.as_str())
+        .collect();
     assert_eq!(replies, ["c3", "c4", "c5"], "flattened, oldest first");
     assert_eq!(
         first.resolution,
@@ -673,20 +679,20 @@ fn each_top_level_comment_is_a_chain_with_its_replies_and_its_resolution() {
     assert!(
         review.chains()[..3]
             .iter()
-            .all(|c| c.anchor == origin("a", 2))
+            .all(|c| c.place.anchor == origin("a", 2))
     );
     let poked = &review.chains()[3];
-    assert_eq!(poked.first.kind, CommentKind::Poke);
+    assert_eq!(poked.first.content.kind, CommentKind::Poke);
     assert_eq!(
-        (poked.anchor.clone(), poked.resolution.clone()),
+        (poked.place.anchor.clone(), poked.resolution.clone()),
         (Anchor::Review, None)
     );
     assert_eq!(
-        poked.made_in,
+        poked.place.made_in,
         RoundNumber::new(3).unwrap(),
         "after round 3, at minute 3"
     );
-    assert_eq!(first.made_in, RoundNumber::FIRST);
+    assert_eq!(first.place.made_in, RoundNumber::FIRST);
 }
 
 /// A live review: its baseline, a committed line by its origin, a line not committed yet by its quoted text, a whole
@@ -726,7 +732,11 @@ fn a_live_review_keeps_its_baseline_and_its_lines_by_origin_or_text() {
     assert_eq!(review.baseline, commit("b"));
     assert_eq!(review.identity.reference.0, "CR-7");
     assert_eq!(review.data.status, Status::Live);
-    let anchors: Vec<Anchor> = review.chains.iter().map(|c| c.anchor.clone()).collect();
+    let anchors: Vec<Anchor> = review
+        .chains
+        .iter()
+        .map(|c| c.place.anchor.clone())
+        .collect();
     assert_eq!(
         anchors,
         [

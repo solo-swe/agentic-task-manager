@@ -27,7 +27,9 @@ pub use anchor::{
     working_anchor_at,
 };
 mod chain;
-pub use chain::{Chain, Comment, CommentKind, CommentState, Resolution};
+pub use chain::{
+    Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, Resolution,
+};
 mod review_data;
 pub use review_data::{ReviewData, ReviewTitle};
 mod identity;
@@ -152,37 +154,44 @@ impl fmt::Display for RoundNumber {
     }
 }
 
-/// One round of a review: its version of the code (the head of the task's work when it was made, for every round atm
-/// makes now), who made it (CR-520 c18: the round picker shows them) and its note (round 1's is the review's
-/// description). Nothing about its diff: where it starts is the round before's version.
+/// What a round says: its number, its version of the code (the head of the task's work when it was made, for every
+/// round atm makes now), who made it (CR-520 c18: the round picker shows them) and its note (round 1's is the review's
+/// description). Nothing about its diff: where it starts is the round before's version. What a round is given as to
+/// its store, which stamps the time it keeps it (CR-520 c31).
 #[derive(Debug, Clone)]
-pub struct Round {
+pub struct RoundContent {
     pub number: RoundNumber,
     pub version: Box<dyn CodeVersion>,
     pub note: Markdown,
     pub by: Actor,
-    pub at: Instant,
 }
 
 // By hand: a derived comparison can't compare a boxed trait object in place
-impl PartialEq for Round {
+impl PartialEq for RoundContent {
     fn eq(&self, other: &Self) -> bool {
         self.number == other.number
             && self.version.same_as(&*other.version)
             && self.note == other.note
             && self.by == other.by
-            && self.at == other.at
     }
 }
 
-impl Eq for Round {}
+impl Eq for RoundContent {}
+
+/// One round of a review, as its store keeps it: what it says, and when the store kept it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub content: RoundContent,
+    pub at: Instant,
+}
 
 impl Round {
     /// The change it stored, for a round of the working copy or of files (from before rounds were commits); none for a
     /// round at a commit, whose change is between commits.
     #[must_use]
     pub fn stored_change(&self) -> Option<&crate::model::Patch> {
-        self.version
+        self.content
+            .version
             .as_any()
             .downcast_ref::<DiffCodeVersion>()
             .map(|diff| &diff.patch)
@@ -296,10 +305,10 @@ impl CodeReview {
                 self.identity.reference, chain.id.0
             )));
         }
-        if self.rounds.get(chain.made_in.index()).is_none() {
+        if self.rounds.get(chain.place.made_in.index()).is_none() {
             return Err(Error::Refused(format!(
                 "{}: chain {} is made in round {}, which it hasn't",
-                self.identity.reference, chain.id.0, chain.made_in
+                self.identity.reference, chain.id.0, chain.place.made_in
             )));
         }
         self.chains.push(chain);
@@ -356,6 +365,16 @@ impl CodeReview {
         self.identity.reference = reference;
     }
 
+    /// Numbered `number` from now, and referred to as `CR-<number>`: the number its store gave it when it kept it.
+    pub fn renumber(&mut self, number: u32) {
+        self.identity = ReviewIdentity::numbered(self.identity.id.clone(), number);
+    }
+
+    /// Its chains, to change one in place (a store's edit of a comment's text).
+    pub(crate) fn chains_mut(&mut self) -> &mut [Chain] {
+        &mut self.chains
+    }
+
     #[must_use]
     pub fn baseline(&self) -> &dyn CodeVersion {
         &*self.baseline
@@ -402,10 +421,12 @@ impl CodeReview {
         }
         vcs.keep(&self.keep_name(number)?, &commit.rev())?;
         self.rounds.push(Round {
-            number,
-            version: Box::new(CommitCodeVersion { commit }),
-            note,
-            by,
+            content: RoundContent {
+                number,
+                version: Box::new(CommitCodeVersion { commit }),
+                note,
+                by,
+            },
             at,
         });
         // The round just added, at its number's place
@@ -419,10 +440,10 @@ impl CodeReview {
     /// `Refused` when its number isn't the review's next.
     pub fn restore_round(&mut self, round: Round) -> Result<()> {
         let next = self.next_round();
-        if round.number != next {
+        if round.content.number != next {
             return Err(Error::Refused(format!(
                 "{}: round {} read back where round {next} comes",
-                self.identity.reference, round.number
+                self.identity.reference, round.content.number
             )));
         }
         self.rounds.push(round);
@@ -481,7 +502,7 @@ impl CodeReview {
         }
         Ok(DiffRecipe::new(
             &self.start_of(n)?.tree(vcs)?,
-            &self.round(m)?.version.tree(vcs)?,
+            &self.round(m)?.content.version.tree(vcs)?,
             options,
         ))
     }
@@ -496,7 +517,7 @@ impl CodeReview {
         })?;
         Ok(DiffRecipe::new(
             &self.baseline.tree(vcs)?,
-            &last.version.tree(vcs)?,
+            &last.content.version.tree(vcs)?,
             options,
         ))
     }
@@ -509,17 +530,19 @@ impl CodeReview {
         round_keep(&self.identity.reference, n)
     }
 
-    fn next_round(&self) -> RoundNumber {
+    /// The number its next round takes: one after its last.
+    #[must_use]
+    pub fn next_round(&self) -> RoundNumber {
         self.rounds
             .last()
-            .map_or(RoundNumber::FIRST, |r| r.number.next())
+            .map_or(RoundNumber::FIRST, |r| r.content.number.next())
     }
 
     /// Where round `n` starts, for a round the review has or the next one.
     fn start(&self, n: RoundNumber) -> &dyn CodeVersion {
         match n.previous() {
             None => &*self.baseline,
-            Some(before) => &*self.rounds[before.index()].version,
+            Some(before) => &*self.rounds[before.index()].content.version,
         }
     }
 }

@@ -277,8 +277,8 @@ fn judge(
                     continue;
                 }
                 // Passed over for good: its own, an agent's, or in a review that has ended
-                if comment.author == *me
-                    || comment.author.is_agent()
+                if comment.content.author == *me
+                    || comment.content.author.is_agent()
                     || review.data().status.ended()
                 {
                     seen.insert(key);
@@ -289,6 +289,7 @@ fn judge(
                 if let Ownership::About(task) = about_my_work(&work, me, review, chain, comment) {
                     seen.insert(key);
                     let ordinal = comment
+                        .content
                         .id
                         .0
                         .get(1..)

@@ -82,17 +82,17 @@ fn the_first_round_starts_at_the_baseline_and_each_next_one_where_the_one_before
     assert_eq!(
         rounds
             .iter()
-            .map(|r| (r.number, r.version.commit().cloned()))
+            .map(|r| (r.content.number, r.content.version.commit().cloned()))
             .collect::<Vec<_>>(),
         [(n(1), Some(commit("a"))), (n(2), Some(commit("c")))]
     );
-    assert_eq!((rounds[0].by.clone(), rounds[0].at), made());
+    assert_eq!((rounds[0].content.by.clone(), rounds[0].at), made());
     assert_eq!(
         review.start_of(n(1)).unwrap().commit(),
         Some(&commit("base"))
     );
     assert_eq!(review.start_of(n(2)).unwrap().commit(), Some(&commit("a")));
-    assert_eq!(review.round(n(2)).unwrap().note.as_str(), "c");
+    assert_eq!(review.round(n(2)).unwrap().content.note.as_str(), "c");
 }
 
 /// Every refusal of a round, each writing nothing: a round with nothing in it (at its start's own commit), for round 1
@@ -254,8 +254,8 @@ fn a_rounds_note_is_kept_as_written() {
         let round = review
             .add_round(commit(commit_name), Markdown::new(note), made(), &*vcs)
             .unwrap();
-        assert_eq!(round.note.as_str(), note);
-        assert_eq!(round.note, Markdown::new(note.to_string()));
+        assert_eq!(round.content.note.as_str(), note);
+        assert_eq!(round.content.note, Markdown::new(note.to_string()));
     }
 }
 

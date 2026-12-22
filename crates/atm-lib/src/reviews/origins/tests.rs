@@ -402,8 +402,9 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     let mut store = crate::ReviewMemoryStore::default();
     let by = Actor::named("Hakan");
     let opened = |store: &mut crate::ReviewMemoryStore, status| {
-        store
-            .create_review(NewReview {
+        atm_review::records::keep_opened(
+            store,
+            &NewReview {
                 title: "t".into(),
                 summary: String::new(),
                 tasks: Vec::new(),
@@ -419,20 +420,17 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
                     by: by.clone(),
                     note: None,
                 },
-            })
-            .unwrap()
-            .id
+            },
+        )
+        .unwrap()
     };
-    let live_review = opened(&mut store, Status::Live);
-    let waiting = opened(&mut store, Status::Waiting);
-    for review in [&live_review, &waiting] {
-        store
-            .add_comment(review, live(2, Some("two")), "This?", &by)
-            .unwrap();
-        store
-            .add_comment(review, live(1, Some("gone")), "And?", &by)
-            .unwrap();
+    let live_header = opened(&mut store, Status::Live);
+    let waiting_header = opened(&mut store, Status::Waiting);
+    for header in [&live_header, &waiting_header] {
+        remark(&mut store, header, &live(2, Some("two")), "This?", &by);
+        remark(&mut store, header, &live(1, Some("gone")), "And?", &by);
     }
+    let (live_review, waiting) = (live_header.id, waiting_header.id);
     assert_eq!(reanchor_live(&mut store, &id("c1"), &*vcs).unwrap(), 1);
     let origins = |id: &ReviewId| -> Vec<String> {
         let found = store
@@ -454,6 +452,27 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     assert_eq!(reanchor_live(&mut store, &id("c2"), &*vcs).unwrap(), 0);
 }
 
+/// `by`'s remark `body` at the page's `anchor` in review `header` of `store`, a chain of its own
+fn remark(
+    store: &mut crate::ReviewMemoryStore,
+    header: &atm_common::review::ReviewHeader,
+    anchor: &Anchor,
+    body: &str,
+    by: &Actor,
+) {
+    use atm_review::ReviewStore;
+    let review = store.review(&header.reference).unwrap();
+    atm_review::records::start_chain(
+        store,
+        &review,
+        anchor,
+        atm_review::code_review::CommentKind::Remark,
+        body,
+        by,
+    )
+    .unwrap();
+}
+
 /// ATM-1131: a rewrite recorded moves each chain on a commit it maps to that line in the new commit; a chain on a
 /// commit it maps to nothing, or on one it didn't rewrite, keeps its origin (`Lost`, or as it was); recorded again,
 /// nothing moves twice
@@ -466,8 +485,9 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
     use atm_review::store::{NewReview, NewRound};
     let mut store = crate::ReviewMemoryStore::default();
     let by = Actor::named("Hakan");
-    let reviewed = store
-        .create_review(NewReview {
+    let reviewed = atm_review::records::keep_opened(
+        &mut store,
+        &NewReview {
             title: "t".into(),
             summary: String::new(),
             tasks: Vec::new(),
@@ -486,9 +506,9 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
                 by: by.clone(),
                 note: None,
             },
-        })
-        .unwrap()
-        .id;
+        },
+    )
+    .unwrap();
     let on = |commit: &str, line: u32| Anchor {
         origin: Some(BlameOrigin {
             commit: id(commit),
@@ -502,7 +522,7 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
         (on("base", 1), "Kept"),
         (anchor(1, Side::New, None, None), "On the review"),
     ] {
-        store.add_comment(&reviewed, anchor, body, &by).unwrap();
+        remark(&mut store, &reviewed, &anchor, body, &by);
     }
     // c1 rebased as c2, base dropped
     let rewrite = Rewrite {

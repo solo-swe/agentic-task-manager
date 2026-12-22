@@ -100,8 +100,8 @@ fn start_and_done_record_the_working_copys_user_as_the_person() {
 /// waits on a code review; a person's doesn't
 #[test]
 fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
+    use crate::reviews::Status;
     use crate::reviews::test_support::new_review;
-    use crate::reviews::{ReviewStore, Status};
     let tasks =
         json!([{"id": "T-1", "status": "in_progress"}, {"id": "T-2", "status": "in_progress"}]);
     let mut agent = project(&tasks, "claude:a");
@@ -123,10 +123,10 @@ fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
         "nothing changed"
     );
     // A review waiting on it, in the project's review store: the move is made
-    crate::reviews::store(&agent)
-        .unwrap()
-        .create_review(new_review(&["T-1"], Status::Waiting, Some("claude:a")))
-        .unwrap();
+    crate::reviews::test_support::open(
+        &agent,
+        &new_review(&["T-1"], Status::Waiting, Some("claude:a")),
+    );
     change_task_status(&mut agent, &review, &tid("T-1"), None).unwrap();
     assert_eq!(field(&agent, "T-1", "status"), json!("in_review"));
     // A person may ask without one

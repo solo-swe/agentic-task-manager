@@ -8,8 +8,9 @@ use atm_vcs::{LineNumber, LineOrigin};
 
 use super::*;
 use crate::code_review::{
-    CodeReview, CommitCodeVersion, CommitId, FileVersion, LivePosition, LiveReview, Markdown,
-    Resolution, ReviewData, ReviewIdentity, ReviewTitle, RoundNumber, Snippet,
+    ChainPlace, CodeReview, CommentContent, CommitCodeVersion, CommitId, FileVersion, LivePosition,
+    LiveReview, Markdown, Resolution, ReviewData, ReviewIdentity, ReviewTitle, RoundContent,
+    RoundNumber, Snippet,
 };
 
 fn at(minute: u32) -> Instant {
@@ -43,21 +44,32 @@ fn data(status: Status) -> ReviewData {
 
 fn comment(id: &str, minute: u32) -> Comment {
     Comment {
-        id: CommentId(id.into()),
-        kind: CommentKind::Remark,
-        author: ann(),
+        content: CommentContent {
+            id: CommentId(id.into()),
+            kind: CommentKind::Remark,
+            author: ann(),
+            body: Markdown::new(format!("{id} says")),
+            state: CommentState::Published,
+        },
         at: at(minute),
-        body: Markdown::new(format!("{id} says")),
-        state: CommentState::Published,
     }
+}
+
+/// `comment`, of `kind` and in `state`
+fn shaped(mut comment: Comment, kind: CommentKind, state: CommentState) -> Comment {
+    comment.content.kind = kind;
+    comment.content.state = state;
+    comment
 }
 
 fn chain(id: &str, anchor: Anchor, made_in: u32, first: Comment) -> Chain {
     Chain {
         id: ChainId(id.into()),
-        anchor,
-        made_in: RoundNumber::new(made_in).unwrap(),
-        snippet: None,
+        place: ChainPlace {
+            anchor,
+            made_in: RoundNumber::new(made_in).unwrap(),
+            snippet: None,
+        },
         first,
         replies: Vec::new(),
         resolution: None,
@@ -71,10 +83,12 @@ fn identity() -> ReviewIdentity {
 
 fn round(number: u32, version: Box<dyn CodeVersion>, note: &str) -> Round {
     Round {
-        number: RoundNumber::new(number).unwrap(),
-        version,
-        note: Markdown::new(note),
-        by: Actor::named("claude:1"),
+        content: RoundContent {
+            number: RoundNumber::new(number).unwrap(),
+            version,
+            note: Markdown::new(note),
+            by: Actor::named("claude:1"),
+        },
         at: at(number),
     }
 }
@@ -189,13 +203,10 @@ fn with_every_chain() -> CodeReview {
         1,
         comment("c1", 10),
     );
-    on_line.snippet = Some(Snippet::new("four\nfive"));
+    on_line.place.snippet = Some(Snippet::new("four\nfive"));
     on_line.replies = vec![
         comment("c2", 11),
-        Comment {
-            state: CommentState::Draft,
-            ..comment("c3", 12)
-        },
+        shaped(comment("c3", 12), CommentKind::Remark, CommentState::Draft),
     ];
     on_line.resolution = Some(Resolution {
         by: ann(),
@@ -224,19 +235,17 @@ fn with_every_chain() -> CodeReview {
         "t4",
         Anchor::Review,
         3,
-        Comment {
-            kind: CommentKind::Poke,
-            ..comment("c6", 16)
-        },
+        shaped(
+            comment("c6", 16),
+            CommentKind::Poke,
+            CommentState::Published,
+        ),
     );
     let drafted = chain(
         "t5",
         Anchor::Review,
         3,
-        Comment {
-            state: CommentState::Draft,
-            ..comment("c7", 17)
-        },
+        shaped(comment("c7", 17), CommentKind::Remark, CommentState::Draft),
     );
     for c in [on_line, live, file, poke, drafted] {
         code.add_chain(c).unwrap();

@@ -1,7 +1,7 @@
 //! Who a review is, and a review of either kind (CR-520 c21): what a store gives back when asked for a review by its
 //! reference, before the caller knows which kind it is.
 
-use atm_common::review::{CommentId, ReviewId, ReviewRef};
+use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef};
 
 use super::{Chain, CodeReview, Comment, CommentKind, CommentState, LiveReview, ReviewData, Round};
 
@@ -24,6 +24,22 @@ impl ReviewIdentity {
             reference: ReviewRef::numbered(number),
         }
     }
+
+    /// A new review's identity, `id`, its number (0 until then) and reference to be given by the store that keeps it.
+    #[must_use]
+    pub fn to_number(id: ReviewId) -> Self {
+        Self::numbered(id, 0)
+    }
+}
+
+/// The number after an ID's letter, up to the first character that isn't a digit (`t4` and `t4-2` are 4); 0 for none.
+fn ordinal(id: &str) -> u32 {
+    let digits: String = id
+        .chars()
+        .skip(1)
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().unwrap_or(0)
 }
 
 /// A review in ADR-018's model: a code review, or a live review of the working copy.
@@ -108,9 +124,34 @@ impl ReviewModel {
         self.chains().iter().find_map(|chain| {
             chain
                 .comments()
-                .find(|c| &c.id == id && c.state == CommentState::Published)
+                .find(|c| &c.content.id == id && c.content.state == CommentState::Published)
                 .map(|c| (chain, c))
         })
+    }
+
+    /// The ID its next comment takes: one past the highest of any chain's (`c8` after `c7`).
+    #[must_use]
+    pub fn next_comment_id(&self) -> CommentId {
+        let last = self
+            .chains()
+            .iter()
+            .flat_map(Chain::comments)
+            .map(|c| ordinal(&c.content.id.0))
+            .max()
+            .unwrap_or(0);
+        CommentId(format!("c{}", last + 1))
+    }
+
+    /// The ID its next chain takes: one past the highest (`t4` after `t3` and `t3-2`).
+    #[must_use]
+    pub fn next_chain_id(&self) -> ChainId {
+        let last = self
+            .chains()
+            .iter()
+            .map(|c| ordinal(&c.id.0))
+            .max()
+            .unwrap_or(0);
+        ChainId(format!("t{}", last + 1))
     }
 
     /// The first comments of its open chains: published remarks with no resolution (a poke has nothing to resolve; a
@@ -120,8 +161,8 @@ impl ReviewModel {
             .iter()
             .filter(|chain| {
                 chain.resolution.is_none()
-                    && chain.first.state == CommentState::Published
-                    && chain.first.kind == CommentKind::Remark
+                    && chain.first.content.state == CommentState::Published
+                    && chain.first.content.kind == CommentKind::Remark
             })
             .map(|chain| &chain.first)
     }

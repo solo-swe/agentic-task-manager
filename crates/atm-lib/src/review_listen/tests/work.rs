@@ -201,6 +201,6 @@ fn in_a_batch_review_a_comment_is_the_agents_by_file_by_task_named_or_by_its_own
         vec![comment("c2", "claude:me", "y")],
     );
     assert_eq!(about(&batch, &own), NO_TASK);
-    own.replies[0].state = CommentState::Draft;
+    own.replies[0].content.state = CommentState::Draft;
     assert_eq!(about(&batch, &own), NOT_MINE);
 }

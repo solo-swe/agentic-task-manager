@@ -68,7 +68,7 @@ impl Repo {
         let (first, rest) = ranges.split_first().unwrap();
         let first = self.range(first.0, first.1);
         reviews
-            .create(NewReview {
+            .create(&NewReview {
                 title: "Rounds".into(),
                 summary: String::new(),
                 tasks: Vec::new(),
@@ -81,7 +81,7 @@ impl Repo {
             .unwrap();
         for (from, to) in rest {
             reviews
-                .add_round(&ReviewRef::numbered(1), self.range(*from, *to).round)
+                .add_round(&ReviewRef::numbered(1), &self.range(*from, *to).round)
                 .unwrap();
         }
         let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
@@ -189,7 +189,7 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
     // Its base an older commit than round 2's head: still measured from round 2's result
     let working = from_working(&repo.vcs, &repo.commits[1], &Actor::from("claude:1")).unwrap();
     Reviews::new(&mut store)
-        .add_round(&ReviewRef::numbered(1), working)
+        .add_round(&ReviewRef::numbered(1), &working)
         .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
     let since = view(&repo, &store, &review, RoundStart::Round(2), 3);

@@ -71,7 +71,8 @@ pub fn header(model: &ReviewModel) -> ReviewHeader {
 
 /// A round as served: its kind from its version, a stored change's files from its patch.
 #[must_use]
-pub fn round(round: &Round, submodule: Option<String>) -> WireRound {
+pub fn round(kept: &Round, submodule: Option<String>) -> WireRound {
+    let round = &kept.content;
     let version: &dyn CodeVersion = &*round.version;
     let (kind, files) = match version.as_any().downcast_ref::<DiffCodeVersion>() {
         Some(diff) => (
@@ -100,7 +101,7 @@ pub fn round(round: &Round, submodule: Option<String>) -> WireRound {
         submodule,
         files,
         by: round.by.clone(),
-        at: round.at,
+        at: kept.at,
         note: Some(round.note.as_str().to_owned()).filter(|n| !n.is_empty()),
     }
 }
@@ -147,12 +148,13 @@ pub fn files_of(patch: &str) -> Vec<FileChange> {
     files
 }
 
-fn comment(comment: &Comment, top: Option<bool>) -> WireComment {
+fn comment(kept: &Comment, top: Option<bool>) -> WireComment {
+    let comment = &kept.content;
     let poke = comment.kind == CommentKind::Poke;
     WireComment {
         id: comment.id.clone(),
         author: comment.author.clone(),
-        at: comment.at,
+        at: kept.at,
         body: comment.body.as_str().to_owned(),
         // A first comment's box (a poke has none), a reply none
         resolved: top.filter(|_| !poke),
@@ -163,14 +165,14 @@ fn comment(comment: &Comment, top: Option<bool>) -> WireComment {
 
 /// A chain as served; none for one begun by a draft (its author's alone).
 fn chain(chain: &Chain, live: bool) -> Option<WireChain> {
-    if chain.first.state == CommentState::Draft {
+    if chain.first.content.state == CommentState::Draft {
         return None;
     }
     let mut first = comment(&chain.first, Some(chain.resolution.is_some()));
     first.replies = chain
         .replies
         .iter()
-        .filter(|r| r.state == CommentState::Published)
+        .filter(|r| r.content.state == CommentState::Published)
         .map(|r| comment(r, None))
         .collect();
     Some(WireChain {
@@ -183,8 +185,8 @@ fn chain(chain: &Chain, live: bool) -> Option<WireChain> {
 /// A chain's anchor as served: the round it was made in (none in a live review), and where it points.
 #[must_use]
 pub fn anchor(chain: &Chain, live: bool) -> WireAnchor {
-    let round = (!live).then(|| chain.made_in.get());
-    let snippet = chain.snippet.as_ref().map(|s| s.text().to_owned());
+    let round = (!live).then(|| chain.place.made_in.get());
+    let snippet = chain.place.snippet.as_ref().map(|s| s.text().to_owned());
     let spans = |first: u32| {
         let count = snippet.as_deref().map_or(1, |s| s.lines().count().max(1));
         (first, first + u32::try_from(count - 1).unwrap_or(0))
@@ -194,7 +196,7 @@ pub fn anchor(chain: &Chain, live: bool) -> WireAnchor {
         side: Side::New,
         ..WireAnchor::default()
     };
-    match &chain.anchor {
+    match &chain.place.anchor {
         Anchor::Line(origin) => WireAnchor {
             path: Some(origin.path.to_string()),
             lines: Some(spans(origin.line.0)),

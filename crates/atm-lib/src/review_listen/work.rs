@@ -111,7 +111,7 @@ pub(super) fn about_my_work(
 ) -> Ownership {
     use Ownership::{About, No};
     let covers = review.covers();
-    let path = chain.anchor.path().map(ProjectPath::as_str);
+    let path = chain.place.anchor.path().map(ProjectPath::as_str);
     let task_of_path = |path: Option<&str>| {
         path.and_then(|p| {
             work.tasks
@@ -164,11 +164,14 @@ pub(super) fn about_my_work(
     }
     if let Some(task) = mine
         .iter()
-        .find(|key| comment.body.as_str().contains(&key.to_string()))
+        .find(|key| comment.content.body.as_str().contains(&key.to_string()))
     {
         return About(Some((*task).clone()));
     }
-    let wrote_in = chain.published().iter().any(|(c, _)| c.author == *me);
+    let wrote_in = chain
+        .published()
+        .iter()
+        .any(|(c, _)| c.content.author == *me);
     if wrote_in { About(None) } else { No }
 }
 

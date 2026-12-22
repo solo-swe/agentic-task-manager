@@ -147,7 +147,7 @@ pub fn reanchor_live(
         }
         for chain in &review.chains {
             if let Some(origin) = live_origin(&review, &chain.anchor, commit, vcs)? {
-                store.set_origin(&review.header.id, &chain.id, origin)?;
+                store.set_anchor(&review.header.id, &chain.id, line_anchor(origin))?;
                 anchored += 1;
             }
         }
@@ -192,19 +192,23 @@ pub fn record_rewrite(
                 line: LineNumber(origin.line.get()),
             };
             if let Some(to) = rewrite.moved(&at)
-                && let Some(line) = NonZeroU32::new(to.line.0)
+                && to.line.0 != 0
             {
-                let origin = BlameOrigin {
-                    commit: to.commit,
-                    path: to.path,
-                    line,
-                };
-                store.set_origin(&review.header.id, &chain.id, origin)?;
+                store.set_anchor(&review.header.id, &chain.id, code_review::Anchor::Line(to))?;
                 moved += 1;
             }
         }
     }
     Ok(RewriteApplication { recording, moved })
+}
+
+/// A chain anchored to the line `origin` names: followed from it in every later round.
+fn line_anchor(origin: BlameOrigin) -> code_review::Anchor {
+    code_review::Anchor::Line(atm_vcs::LineOrigin {
+        commit: origin.commit,
+        path: origin.path,
+        line: LineNumber(origin.line.get()),
+    })
 }
 
 /// The origin `commit` gives a comment on the working copy's lines (`anchor`, with none yet, on the new side of a

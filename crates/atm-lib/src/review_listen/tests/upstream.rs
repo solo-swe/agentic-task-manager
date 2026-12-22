@@ -15,15 +15,12 @@ use atm_vcs::fake::FakeRepository;
 use atm_vcs::{Rev, Vcs};
 use serde_json::json;
 
-use atm_review::code_review::{
-    Anchor, Chain, Comment, CommentKind, CommentState, Markdown, ReviewModel, RoundNumber,
-};
-use atm_review::model::{ChainId, CommentId};
+use atm_review::code_review::ReviewModel;
 
 use super::super::upstream::{FETCH_EVERY, SharedBranch, fetch_due};
 use super::super::watch::upstream_look;
 use super::super::{Arrival, ReviewEvent};
-use super::{at, review_header};
+use super::{at, chain, comment, review_header};
 use crate::reviews::test_support::{
     AGENT, in_progress, model_of, new_review, project_keeping, project_on_keeping, tasks,
 };
@@ -72,23 +69,8 @@ fn hakan_says(review: &mut ReviewModel, body: &str) {
     let ReviewModel::Code(code) = review else {
         panic!("a code review")
     };
-    code.add_chain(Chain {
-        id: ChainId("t1".into()),
-        anchor: Anchor::Review,
-        made_in: RoundNumber::FIRST,
-        snippet: None,
-        first: Comment {
-            id: CommentId("c1".into()),
-            kind: CommentKind::Remark,
-            author: Actor::from("Hakan"),
-            at: at("2026-11-17T10:00:00Z"),
-            body: Markdown::new(body),
-            state: CommentState::Published,
-        },
-        replies: Vec::new(),
-        resolution: None,
-    })
-    .unwrap();
+    code.add_chain(chain(None, comment("c1", "Hakan", body), Vec::new()))
+        .unwrap();
 }
 
 /// CR-1 as this clone has it, waiting; as the shared branch has it, approved; CR-2 the same on both

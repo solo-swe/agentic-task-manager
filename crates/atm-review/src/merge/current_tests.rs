@@ -10,8 +10,8 @@ use atm_vcs::{LineNumber, LineOrigin};
 use super::{merge_comments, merge_review};
 use crate::code_review::ReviewModel;
 use crate::code_review::{
-    Anchor, Chain, Comment, CommentKind, CommentState, LivePosition, Markdown, Resolution,
-    RoundNumber, Snippet,
+    Anchor, Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, LivePosition,
+    Markdown, Resolution, RoundNumber, Snippet,
 };
 use crate::files::{comments_md, review_md};
 use crate::folder::format::{self, ReviewRecord, comments};
@@ -30,12 +30,14 @@ fn agent() -> Actor {
 
 fn comment(id: &str, author: &Actor, minute: u32, body: &str) -> Comment {
     Comment {
-        id: CommentId(id.into()),
-        kind: CommentKind::Remark,
-        author: author.clone(),
+        content: CommentContent {
+            id: CommentId(id.into()),
+            kind: CommentKind::Remark,
+            author: author.clone(),
+            body: Markdown::new(body),
+            state: CommentState::Published,
+        },
         at: at(minute),
-        body: Markdown::new(body),
-        state: CommentState::Published,
     }
 }
 
@@ -51,9 +53,11 @@ fn live_on(line: u32) -> Anchor {
 fn chain(id: &str, first: &str, minute: u32) -> Chain {
     Chain {
         id: ChainId(id.into()),
-        anchor: live_on(3),
-        made_in: RoundNumber::FIRST,
-        snippet: Some(Snippet::new("let a = 1;")),
+        place: ChainPlace {
+            anchor: live_on(3),
+            made_in: RoundNumber::FIRST,
+            snippet: Some(Snippet::new("let a = 1;")),
+        },
         first: comment(first, &ann(), minute, &format!("{first} says")),
         replies: Vec::new(),
         resolution: None,
@@ -71,7 +75,7 @@ fn merged(base: &[Chain], ours: &[Chain], theirs: &[Chain]) -> (Vec<Chain>, Vec<
 }
 
 fn ids(chain: &Chain) -> Vec<&str> {
-    chain.comments().map(|c| c.id.0.as_str()).collect()
+    chain.comments().map(|c| c.content.id.0.as_str()).collect()
 }
 
 #[test]
@@ -84,20 +88,18 @@ fn replies_both_branches_added_are_kept_the_others_renumbered_and_in_time_order(
     let (chains, conflicts) = merged(&[base], &[ours], &[theirs]);
     assert_eq!(conflicts, Vec::<String>::new());
     assert_eq!(ids(&chains[0]), ["c1", "c3", "c2"]);
-    assert_eq!(chains[0].replies[0].body.as_str(), "Theirs.");
+    assert_eq!(chains[0].replies[0].content.body.as_str(), "Theirs.");
 }
 
 #[test]
 fn a_chain_new_on_both_branches_under_one_id_is_kept_twice_under_two() {
     let ours = chain("t1", "c1", 1);
-    let theirs = Chain {
-        anchor: live_on(9),
-        ..chain("t1", "c1", 2)
-    };
+    let mut theirs = chain("t1", "c1", 2);
+    theirs.place.anchor = live_on(9);
     let (chains, _) = merged(&[], &[ours], &[theirs]);
     let named: Vec<(&str, Vec<&str>)> = chains.iter().map(|c| (c.id.0.as_str(), ids(c))).collect();
     assert_eq!(named, [("t1", vec!["c1"]), ("t2", vec!["c2"])]);
-    assert_eq!(chains[1].anchor, live_on(9));
+    assert_eq!(chains[1].place.anchor, live_on(9));
 }
 
 #[test]
@@ -163,17 +165,17 @@ fn a_text_edited_on_one_branch_is_taken_and_on_both_is_a_conflict_ours_kept() {
     let base = chain("t1", "c1", 1);
     let edited = |body: &str| {
         let mut edited = base.clone();
-        edited.first.body = Markdown::new(body);
+        edited.first.content.body = Markdown::new(body);
         edited
     };
     let once = std::slice::from_ref(&base);
     let (chains, conflicts) = merged(once, once, &[edited("Theirs.")]);
     assert_eq!(
-        (chains[0].first.body.as_str(), conflicts.len()),
+        (chains[0].first.content.body.as_str(), conflicts.len()),
         ("Theirs.", 0)
     );
     let (chains, conflicts) = merged(once, &[edited("Ours.")], &[edited("Theirs.")]);
-    assert_eq!(chains[0].first.body.as_str(), "Ours.");
+    assert_eq!(chains[0].first.content.body.as_str(), "Ours.");
     assert_eq!(
         conflicts,
         ["comments.md c1: its text changed on both branches (this branch's kept)"]
@@ -183,18 +185,18 @@ fn a_text_edited_on_one_branch_is_taken_and_on_both_is_a_conflict_ours_kept() {
 #[test]
 fn a_draft_published_on_one_branch_is_published_and_a_new_anchor_taken() {
     let mut base = chain("t1", "c1", 1);
-    base.first.state = CommentState::Draft;
+    base.first.content.state = CommentState::Draft;
     let mut theirs = base.clone();
-    theirs.first.state = CommentState::Published;
+    theirs.first.content.state = CommentState::Published;
     let origin = Anchor::Line(LineOrigin {
         commit: ObjectId::parse(&"a1".repeat(20)).unwrap(),
         path: ProjectPath::parse("src/a.rs").unwrap(),
         line: LineNumber(3),
     });
-    theirs.anchor = origin.clone();
+    theirs.place.anchor = origin.clone();
     let (chains, _) = merged(&[base.clone()], &[base], &[theirs]);
     assert_eq!(
-        (chains[0].first.state, &chains[0].anchor),
+        (chains[0].first.content.state, &chains[0].place.anchor),
         (CommentState::Published, &origin)
     );
 }
@@ -314,7 +316,8 @@ fn review_md(change: impl FnOnce(&mut ReviewRecord)) -> String {
         },
     };
     let id = ReviewId("0193a1b2-0000-7000-8000-000000000abc".into());
-    let mut record = ReviewRecord::opened(&new, id, 7, at(0)).unwrap();
+    let (review, first) = crate::records::opening(id, &new).unwrap();
+    let mut record = ReviewRecord::opened(review, first, 7, at(0)).unwrap();
     change(&mut record);
     format::write(&record).unwrap().review_md
 }

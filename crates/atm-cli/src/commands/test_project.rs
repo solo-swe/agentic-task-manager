@@ -265,9 +265,8 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
         ]),
     );
     let project = f.project().expect("the project");
-    reviews::store(project)
-        .expect("its reviews")
-        .create_review(NewReview {
+    reviews::Reviews::new(&mut reviews::store(project).expect("its reviews"))
+        .create(&NewReview {
             title: "The change".into(),
             summary: "What it does.".into(),
             tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],

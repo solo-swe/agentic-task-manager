@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::FileStore;
-use crate::model::{Actor, Patch, RoundKind, Status};
+use crate::model::{Actor, Patch, ReviewHeader, RoundKind, Status};
+use crate::records::keep_opened;
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
 use atm_common::test_dir::TestDir;
 
@@ -47,6 +48,11 @@ fn new_review(title: &str) -> NewReview {
     }
 }
 
+/// Review `title`, kept in `store`
+fn open(store: &mut FileStore, title: &str) -> ReviewHeader {
+    keep_opened(store, &new_review(title)).unwrap()
+}
+
 fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
@@ -69,9 +75,9 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
 
     let mut here = on_system_git(&main.join(".agentic-task-manager"));
     let mut there = on_system_git(&wt.join(".agentic-task-manager"));
-    assert_eq!(here.create_review(new_review("one")).unwrap().number, 1);
-    assert_eq!(there.create_review(new_review("two")).unwrap().number, 2);
-    assert_eq!(here.create_review(new_review("three")).unwrap().number, 3);
+    assert_eq!(open(&mut here, "one").number, 1);
+    assert_eq!(open(&mut there, "two").number, 2);
+    assert_eq!(open(&mut here, "three").number, 3);
 
     let found = here.listed(&ReviewFilter::default()).unwrap();
     let listed: Vec<(u32, Option<&str>)> = found
@@ -98,7 +104,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     git(&["init", "-q", "-b", "main"], &main);
     git(&["commit", "-q", "--allow-empty", "-m", "start"], &main);
     let mut store = on_system_git(&main.join(".agentic-task-manager"));
-    store.create_review(new_review("shared")).unwrap();
+    open(&mut store, "shared");
     git(&["add", "-A"], &main);
     git(&["commit", "-q", "-m", "review"], &main);
     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
@@ -130,8 +136,7 @@ fn the_commit_adding_a_review_is_found_in_the_worktree_holding_it() {
     let wt = dir.path().join("wt");
     let store = on_system_git(&main.join(".agentic-task-manager"));
     let mut there = on_system_git(&wt.join(".agentic-task-manager"));
-    let review =
-        crate::test_support::identity_of(&there.create_review(new_review("there")).unwrap());
+    let review = crate::test_support::identity_of(&open(&mut there, "there"));
     // Not committed yet: none
     assert_eq!(store.added_in(&review), None);
     git(&["add", "-A"], &wt);
@@ -156,7 +161,7 @@ fn a_subscription_is_told_when_a_review_changes() {
             let _ = sent.send(());
         }))
         .unwrap();
-    store.create_review(new_review("watched")).unwrap();
+    open(&mut store, "watched");
     received
         .recv_timeout(Duration::from_secs(10))
         .expect("told of the new review");

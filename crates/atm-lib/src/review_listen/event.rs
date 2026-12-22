@@ -94,17 +94,17 @@ impl HeardComment {
             review: review.reference.clone(),
             task: task.cloned(),
             chain: chain.id.clone(),
-            comment: comment.id.clone(),
-            kind: match comment.kind {
+            comment: comment.content.id.clone(),
+            kind: match comment.content.kind {
                 atm_review::code_review::CommentKind::Poke => CommentKind::Poke,
                 atm_review::code_review::CommentKind::Remark => CommentKind::Comment,
             },
-            reply_to: reply_to.map(|c| c.id.clone()),
-            author: comment.author.clone(),
+            reply_to: reply_to.map(|c| c.content.id.clone()),
+            author: comment.content.author.clone(),
             at: comment.at,
             path: place.path,
             lines: place.lines,
-            body: comment.body.as_str().to_owned(),
+            body: comment.content.body.as_str().to_owned(),
             arrival: Arrival::Here,
         }
     }

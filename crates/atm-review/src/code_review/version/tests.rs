@@ -10,8 +10,8 @@ use atm_vcs::{ChangeKind, DiffOptions, MockVersionControl};
 use super::super::test_support;
 use super::*;
 use crate::code_review::{
-    ChangeOwners, CodeReview, CommitOwners, Markdown, Round, RoundChange, RoundNumber, attribute,
-    changes,
+    ChangeOwners, CodeReview, CommitOwners, Markdown, Round, RoundChange, RoundContent,
+    RoundNumber, attribute, changes,
 };
 
 /// A change adding `new.rs`, as `git diff` writes one
@@ -53,10 +53,12 @@ fn n(number: u32) -> RoundNumber {
 
 fn round(number: u32, version: Box<dyn CodeVersion>) -> Round {
     Round {
-        number: n(number),
-        version,
-        note: Markdown::new("n"),
-        by: Actor::named("claude:7"),
+        content: RoundContent {
+            number: n(number),
+            version,
+            note: Markdown::new("n"),
+            by: Actor::named("claude:7"),
+        },
         at: Instant::parse("2026-12-21T10:00:00Z").unwrap(),
     }
 }

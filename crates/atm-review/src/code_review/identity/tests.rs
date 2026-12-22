@@ -7,8 +7,8 @@ use atm_vcs::fake::id;
 
 use super::super::test_support::{identity, waiting_data};
 use super::super::{
-    Anchor, Chain, CommentKind, CommentState, CommitId, LiveReview, Markdown, Resolution,
-    RoundNumber,
+    Anchor, Chain, ChainPlace, CommentContent, CommentKind, CommentState, CommitId, LiveReview,
+    Markdown, Resolution, RoundNumber,
 };
 use super::*;
 
@@ -16,12 +16,14 @@ const AT: &str = "2026-12-22T10:00:00Z";
 
 fn comment(id: &str, kind: CommentKind, state: CommentState) -> Comment {
     Comment {
-        id: CommentId(id.to_owned()),
-        kind,
-        author: Actor::named("Hakan Serce"),
+        content: CommentContent {
+            id: CommentId(id.to_owned()),
+            kind,
+            author: Actor::named("Hakan Serce"),
+            body: Markdown::new(id),
+            state,
+        },
         at: Instant::parse(AT).unwrap(),
-        body: Markdown::new(id),
-        state,
     }
 }
 
@@ -29,9 +31,11 @@ fn comment(id: &str, kind: CommentKind, state: CommentState) -> Comment {
 fn chain(id: &str, first: Comment, replies: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId(id.to_owned()),
-        anchor: Anchor::Review,
-        made_in: RoundNumber::FIRST,
-        snippet: None,
+        place: ChainPlace {
+            anchor: Anchor::Review,
+            made_in: RoundNumber::FIRST,
+            snippet: None,
+        },
         first,
         replies,
         resolution: None,
@@ -81,7 +85,7 @@ fn a_published_comment_is_found_with_its_chain_and_a_draft_never() {
     let found = |c: &str| {
         review
             .published_comment(&CommentId(c.into()))
-            .map(|(chain, comment)| (chain.id.0.clone(), comment.id.0.clone()))
+            .map(|(chain, comment)| (chain.id.0.clone(), comment.content.id.0.clone()))
     };
     assert_eq!(found("c1"), Some(("k1".into(), "c1".into())));
     assert_eq!(found("c2"), Some(("k1".into(), "c2".into())));
@@ -111,6 +115,32 @@ fn the_open_comments_are_the_first_of_each_unresolved_published_remark_chain() {
             Vec::new(),
         ),
     ]);
-    let open: Vec<&str> = review.open_comments().map(|c| c.id.0.as_str()).collect();
+    let open: Vec<&str> = review
+        .open_comments()
+        .map(|c| c.content.id.0.as_str())
+        .collect();
     assert_eq!(open, ["c1"]);
+}
+
+/// The next IDs follow the highest the review's chains hold, a reply's too; a review with none starts at 1
+#[test]
+fn the_next_chain_and_comment_ids_follow_the_highest_the_review_holds() {
+    let empty = live(Vec::new());
+    assert_eq!(empty.next_chain_id(), ChainId("t1".into()));
+    assert_eq!(empty.next_comment_id(), CommentId("c1".into()));
+    let review = live(vec![
+        chain("t1", published("c1"), vec![published("c7")]),
+        chain("t3-2", published("c2"), Vec::new()),
+    ]);
+    assert_eq!(review.next_chain_id(), ChainId("t4".into()));
+    assert_eq!(review.next_comment_id(), CommentId("c8".into()));
+}
+
+/// A review the opener numbers before its store does: number 0, referred to by its ID's number
+#[test]
+fn an_identity_to_number_has_its_id_and_no_number_yet() {
+    let id = ReviewId("r9".into());
+    let identity = ReviewIdentity::to_number(id.clone());
+    assert_eq!(identity.id, id);
+    assert_eq!(identity.number, 0);
 }

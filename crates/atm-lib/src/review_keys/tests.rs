@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use atm_review::code_review::ReviewModel;
 use atm_review::memory::MemoryStore as Reviews;
+use atm_review::records::keep_opened;
 use atm_review::{Actor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status};
 use atm_vcs::{MockVersionControl, Vcs};
 use serde_json::{Value, json};
@@ -90,7 +91,7 @@ fn new_review(kind: RoundKind, submodule: Option<&str>) -> NewReview {
 /// A store holding one review naming ATM-12, its first round `kind`, and that review
 fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewModel) {
     let mut store = Reviews::new();
-    let header = store.create_review(new_review(kind, None)).unwrap();
+    let header = keep_opened(&mut store, &new_review(kind, None)).unwrap();
     let review = store.review(&header.reference).unwrap();
     (Arc::new(Mutex::new(store)), review)
 }
@@ -98,7 +99,7 @@ fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewModel) {
 /// A review naming ATM-12, its first round `kind`, of `submodule` (none: of the project)
 fn review_of(kind: RoundKind, submodule: Option<&str>) -> ReviewModel {
     let mut memory = Reviews::new();
-    let header = memory.create_review(new_review(kind, submodule)).unwrap();
+    let header = keep_opened(&mut memory, &new_review(kind, submodule)).unwrap();
     memory.review(&header.reference).unwrap()
 }
 

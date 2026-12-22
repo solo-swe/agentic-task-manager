@@ -10,9 +10,9 @@ use serde_json::json;
 
 use super::super::test_support::{
     AGENT, HAKAN, LATER, NOW, as_actor, claim, in_progress, new_live, new_review, notes,
-    project_at, review, tasks,
+    project_at, remark_in, review, tasks,
 };
-use super::super::{Anchor, close, create, create_live, store};
+use super::super::{close, create, create_live, store};
 use super::{Adoption, adopt, adopt_orphaned};
 use crate::project::Project;
 use crate::review_listen::{ReviewEvent, ReviewListener, inbox};
@@ -114,21 +114,18 @@ fn adopting_from_a_worker_that_listens_is_allowed_said_and_told() {
 #[test]
 fn the_read_position_carries_over_so_the_taker_hears_what_came_since() {
     let agent = opened();
-    let id = review(&agent, "CR-1").header.id;
-    let hakan = Actor::from(HAKAN);
     // The agent's inbox reads from here, and the next session's
     assert_eq!(told(&agent, AGENT), Vec::new());
     assert_eq!(told(&agent, NEXT), Vec::new());
-    store(&agent)
-        .unwrap()
-        .add_comment(&id, Anchor::default(), "Read this one.", &hakan)
-        .unwrap();
+    remark_in(
+        &mut *store(&agent).unwrap(),
+        &cr(1),
+        "Read this one.",
+        HAKAN,
+    );
     // The agent reads the first comment, then the second comes while it doesn't
     assert_eq!(told(&agent, AGENT).len(), 1);
-    store(&agent)
-        .unwrap()
-        .add_comment(&id, Anchor::default(), "Not read yet.", &hakan)
-        .unwrap();
+    remark_in(&mut *store(&agent).unwrap(), &cr(1), "Not read yet.", HAKAN);
     let mut next = as_actor(agent, NEXT);
     adopt(&mut next, &cr(1)).unwrap();
     let bodies: Vec<String> = told(&next, NEXT)

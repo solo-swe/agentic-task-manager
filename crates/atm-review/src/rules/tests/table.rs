@@ -6,22 +6,29 @@ use super::*;
 fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let header = reviews.create(new_review(Status::Waiting)).unwrap();
+    let header = reviews.create(&new_review(Status::Waiting)).unwrap();
     assert_eq!(header.reference, cr(1));
     assert_eq!(header.number, 1);
-    assert!(reviews.create(new_review(Status::Approved)).is_err());
+    assert!(reviews.create(&new_review(Status::Approved)).is_err());
     let mut untitled = new_review(Status::Waiting);
     untitled.title = "  ".into();
-    assert!(reviews.create(untitled).is_err());
+    assert!(reviews.create(&untitled).is_err());
     assert_eq!(
-        reviews.create(new_review(Status::Draft)).unwrap().reference,
+        reviews
+            .create(&new_review(Status::Draft))
+            .unwrap()
+            .reference,
         cr(2)
     );
     let review = store.review(&cr(1)).unwrap();
     assert_eq!(review.rounds().len(), 1);
     // At a commit: its change is between commits, none stored
     assert_eq!(
-        review.rounds()[0].version.commit().map(ToString::to_string),
+        review.rounds()[0]
+            .content
+            .version
+            .commit()
+            .map(ToString::to_string),
         Some("b2".repeat(20))
     );
     assert!(crate::rounds::RoundDiffs::diff_of(&review, 1).is_err());
@@ -31,7 +38,7 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
 fn a_draft_goes_to_its_reviewers_by_its_author() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Draft)).unwrap();
+    reviews.create(&new_review(Status::Draft)).unwrap();
     assert!(
         reviews
             .submit(&cr(1), Verdict::Approve, None, None, &hakan())
@@ -47,7 +54,7 @@ fn a_draft_goes_to_its_reviewers_by_its_author() {
 fn closed_by_its_author_or_a_reviewer_with_the_reason_kept() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     assert!(
         reviews
             .close(&cr(1), "no", &Actor::from("someone else"))
@@ -67,7 +74,7 @@ fn closed_by_its_author_or_a_reviewer_with_the_reason_kept() {
 fn its_tasks_are_changed_by_its_author_or_a_reviewer() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     assert!(
         reviews
             .set_tasks(&cr(1), vec![], &Actor::from("someone else"))
@@ -164,7 +171,7 @@ fn only_draft_and_open_are_statuses_a_code_review_starts_in() {
         (Status::Closed, false),
     ] {
         let mut store = MemoryStore::new();
-        let created = Reviews::new(&mut store).create(new_review(status));
+        let created = Reviews::new(&mut store).create(&new_review(status));
         assert_eq!(created.is_ok(), starts, "{status:?}");
         if !starts {
             assert!(matches!(created, Err(Error::Invalid(_))), "{status:?}");
@@ -181,9 +188,9 @@ fn a_review_that_isnt_there_is_not_found_by_every_rule() {
     let c1 = CommentId("c1".into());
     let results = [
         reviews.ask_for_review(&missing, &agent()),
-        reviews.add_round(&missing, round(&agent())).map(|_| ()),
+        reviews.add_round(&missing, &round(&agent())).map(|_| ()),
         reviews
-            .comment(&missing, on("a.rs", 1), "x", &hakan())
+            .comment(&missing, &on("a.rs", 1), "x", &hakan())
             .map(|_| ()),
         reviews.reply(&missing, &c1, "x", &hakan()).map(|_| ()),
         reviews.edit(&missing, &c1, "x", &hakan()).map(|_| ()),
@@ -233,7 +240,7 @@ fn an_ended_review_takes_comments_replies_edits_resolving_and_pokes() {
         let reference = at(&mut store, ended);
         let mut reviews = Reviews::new(&mut store);
         let c1 = reviews
-            .comment(&reference, on("a.rs", 1), "A question after.", &hakan())
+            .comment(&reference, &on("a.rs", 1), "A question after.", &hakan())
             .unwrap()
             .comment;
         reviews
@@ -261,14 +268,16 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
         let reference = at(&mut store, ended);
         let mut reviews = Reviews::new(&mut store);
         reviews
-            .comment(&reference, on("a.rs", 1), "Kept.", &hakan())
+            .comment(&reference, &on("a.rs", 1), "Kept.", &hakan())
             .unwrap();
         assert!(is_refused(
-            &reviews.add_round(&reference, round(&someone())).map(|_| ())
+            &reviews
+                .add_round(&reference, &round(&someone()))
+                .map(|_| ())
         ));
         assert_eq!(
             reviews
-                .add_round(&reference, round(&agent()))
+                .add_round(&reference, &round(&agent()))
                 .unwrap()
                 .round
                 .number,
@@ -374,7 +383,7 @@ fn closing_without_a_reason_records_no_comment_and_a_draft_or_live_review_closes
 fn its_tasks_are_changed_by_its_author_too_even_to_none() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Draft)).unwrap();
+    reviews.create(&new_review(Status::Draft)).unwrap();
     reviews.set_tasks(&cr(1), Vec::new(), &agent()).unwrap();
     assert_eq!(
         served(reviews.store(), &cr(1)).unwrap().header.tasks,
@@ -392,7 +401,7 @@ fn its_tasks_are_changed_by_its_author_too_even_to_none() {
 fn its_summary_is_changed_by_its_author_while_it_is_open() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     let title = served(reviews.store(), &cr(1)).unwrap().header.title;
     reviews
         .edit_summary(&cr(1), "1. Do this.\n2. Then that.", &agent())
@@ -425,14 +434,14 @@ fn a_subscription_is_told_of_every_write_until_it_is_dropped() {
         }))
         .unwrap();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    reviews.create(&new_review(Status::Waiting)).unwrap();
     reviews
-        .comment(&cr(1), on("a.rs", 1), "One.", &hakan())
+        .comment(&cr(1), &on("a.rs", 1), "One.", &hakan())
         .unwrap();
     assert_eq!(told.load(Ordering::Relaxed), 2);
     drop(subscription);
     reviews
-        .comment(&cr(1), on("a.rs", 1), "Two.", &hakan())
+        .comment(&cr(1), &on("a.rs", 1), "Two.", &hakan())
         .unwrap();
     assert_eq!(told.load(Ordering::Relaxed), 2);
 }

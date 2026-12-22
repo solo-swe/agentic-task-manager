@@ -4,9 +4,7 @@
 
 use atm_common::test_dir::TestDir;
 use atm_common::{Clock, FixedClock};
-use atm_lib::reviews::{
-    self, Actor, Anchor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status,
-};
+use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, Reviews, RoundKind, Status};
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
@@ -23,9 +21,8 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
         {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT}
     ]);
     let (mut f, clock) = review_folder_on_clock(dir, tasks);
-    reviews::store(f.project().unwrap())
-        .unwrap()
-        .create_review(NewReview {
+    Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
+        .create(&NewReview {
             title: "The change".into(),
             summary: String::new(),
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
@@ -50,19 +47,13 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
 fn person_comments_meanwhile(f: &mut WorkingFolder, clock: &FixedClock, body: &str) {
     let project = f.project().unwrap();
     let given = project.review_store();
-    let id = reviews::store(project)
-        .unwrap()
-        .review(&reviews::ReviewRef("CR-1".into()))
-        .unwrap()
-        .identity()
-        .id
-        .clone();
     let body = body.to_string();
     clock.meanwhile(move || {
-        given
-            .lock()
-            .unwrap()
-            .add_comment(&id, Anchor::default(), &body, &Actor::from(PERSON))
+        let mut held = given.lock().unwrap();
+        let cr1 = reviews::ReviewRef("CR-1".into());
+        let whole = reviews::on_the_review(&held.review(&cr1).unwrap());
+        Reviews::new(&mut *held)
+            .comment(&cr1, &whole, &body, &Actor::from(PERSON))
             .unwrap();
     });
 }

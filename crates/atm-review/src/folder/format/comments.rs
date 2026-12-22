@@ -23,8 +23,8 @@ use atm_vcs::{LineNumber, LineOrigin};
 use serde::{Deserialize, Serialize};
 
 use crate::code_review::{
-    Anchor, Chain, Comment, CommentKind, CommentState, FileVersion, LivePosition, Markdown,
-    Resolution, RoundNumber, Snippet,
+    Anchor, Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, FileVersion,
+    LivePosition, Markdown, Resolution, RoundNumber, Snippet,
 };
 
 use super::commit_named;
@@ -167,7 +167,7 @@ fn counted(line: u32) -> Option<LineNumber> {
 
 fn meta_line(chain: &Chain) -> String {
     let json = serde_json::to_string(&Meta {
-        anchor: anchor_json(&chain.anchor),
+        anchor: anchor_json(&chain.place.anchor),
         resolved: chain.resolution.as_ref().map(|r| ResolutionJson {
             by: r.by.clone(),
             at: r.at,
@@ -188,7 +188,7 @@ fn read_meta(line: &str) -> Option<(Anchor, Option<Resolution>)> {
 }
 
 fn heading(chain: &Chain, live: bool) -> String {
-    let what = match &chain.anchor {
+    let what = match &chain.place.anchor {
         Anchor::Line(origin) => format!("{}:{}", origin.path, origin.line.0),
         Anchor::Live(position) => format!("{}:{}", position.path, position.line.0),
         Anchor::File(file) => file.path.to_string(),
@@ -197,7 +197,7 @@ fn heading(chain: &Chain, live: bool) -> String {
     let made_in = if live {
         LIVE.to_owned()
     } else {
-        format!("round {}", chain.made_in)
+        format!("round {}", chain.place.made_in)
     };
     format!("## {what}{SEP}{made_in}{SEP}{}", chain.id.0)
 }
@@ -293,6 +293,8 @@ fn unescape(line: &str) -> String {
 }
 
 fn write_comment(out: &mut Vec<String>, comment: &Comment, depth: usize, resolved: bool) {
+    let at = comment.at;
+    let comment = &comment.content;
     let indent = "  ".repeat(depth);
     let mark = match (comment.kind, depth) {
         (CommentKind::Poke, _) => POKE,
@@ -307,7 +309,7 @@ fn write_comment(out: &mut Vec<String>, comment: &Comment, depth: usize, resolve
     };
     out.push(format!(
         "{indent}- {mark}{draft}**{}**{SEP}{}{SEP}{}",
-        comment.author, comment.at, comment.id.0
+        comment.author, at, comment.id.0
     ));
     for line in comment.body.as_str().trim_end().lines() {
         out.push(if line.is_empty() {
@@ -350,7 +352,7 @@ pub fn write(chains: &[Chain], unread: &[UnreadableLine], live: bool) -> String 
         }
         out.push(heading(chain, live));
         out.push(meta_line(chain));
-        if let Some(snippet) = &chain.snippet {
+        if let Some(snippet) = &chain.place.snippet {
             for line in snippet.text().lines() {
                 out.push(if line.is_empty() {
                     ">".into()
@@ -387,15 +389,17 @@ impl PartialChain {
     /// The chain, if it has its first comment.
     fn finish(self) -> Option<Chain> {
         let mut comments = self.comments.into_iter().map(|(_, mut c, body)| {
-            c.body = Markdown::new(body.trim_end());
+            c.content.body = Markdown::new(body.trim_end());
             c
         });
         let first = comments.next()?;
         Some(Chain {
             id: self.id,
-            anchor: self.anchor,
-            made_in: self.made_in,
-            snippet: (!self.snippet.is_empty()).then(|| Snippet::new(&self.snippet.join("\n"))),
+            place: ChainPlace {
+                anchor: self.anchor,
+                made_in: self.made_in,
+                snippet: (!self.snippet.is_empty()).then(|| Snippet::new(&self.snippet.join("\n"))),
+            },
             first,
             replies: comments.collect(),
             resolution: self.resolution,
@@ -405,20 +409,22 @@ impl PartialChain {
 
 fn comment_of(line: &CommentLine) -> Option<Comment> {
     Some(Comment {
-        id: CommentId(line.id.to_owned()),
-        kind: if line.poke {
-            CommentKind::Poke
-        } else {
-            CommentKind::Remark
+        content: CommentContent {
+            id: CommentId(line.id.to_owned()),
+            kind: if line.poke {
+                CommentKind::Poke
+            } else {
+                CommentKind::Remark
+            },
+            author: Actor::from(line.author),
+            body: Markdown::new(String::new()),
+            state: if line.draft {
+                CommentState::Draft
+            } else {
+                CommentState::Published
+            },
         },
-        author: Actor::from(line.author),
         at: Instant::parse(line.at)?,
-        body: Markdown::new(String::new()),
-        state: if line.draft {
-            CommentState::Draft
-        } else {
-            CommentState::Published
-        },
     })
 }
 

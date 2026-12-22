@@ -3,6 +3,7 @@
 use atm_common::task::NoteText;
 use atm_common::{ObjectId, TaskHandle, TaskId};
 
+use atm_review::records;
 use atm_review::rounds::RangeRound;
 
 use crate::lifecycle::Event;
@@ -36,7 +37,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     // The review names its tasks by key, without the `~` of a provisional one (ATM-594): a reference atm resolves
     new.tasks = ids.iter().map(|id| key_of_id(project, id)).collect();
     let mut reviews = store(project)?;
-    let header = Reviews::new(&mut reviews).create(new)?;
+    let header = Reviews::new(&mut reviews).create(&new)?;
     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
     if let Some(maintenance) = project.store_maintenance() {
         let _ = maintenance.track_reviews();
@@ -73,7 +74,7 @@ pub fn create_live(project: &mut Project, mut new: NewLiveReview) -> Result<Revi
         new.author = agent_at_work(project);
     }
     let mut reviews = store(project)?;
-    let header = Reviews::new(&mut reviews).create_live(new)?;
+    let header = Reviews::new(&mut reviews).create_live(&new)?;
     if let Some(maintenance) = project.store_maintenance() {
         let _ = maintenance.track_reviews();
     }
@@ -154,7 +155,7 @@ fn round_added(
         }
     }
     let number = Reviews::new(&mut reviews)
-        .add_round(reference, round)?
+        .add_round(reference, &round)?
         .round
         .number;
     let after = super::served(project, &reviews.review(reference)?);
@@ -442,12 +443,9 @@ pub(crate) fn follow_task_decision(
     let mut reviews = store(project)?;
     for reference in waiting {
         let review = reviews.review(&reference)?;
-        let anchor = crate::reviews::on_the_review(&review);
-        let id = &review.identity().id;
         let body = format!("Its task {key} {what}{why}.");
-        let comment = reviews.add_comment(id, anchor, &body, &by)?.comment;
-        reviews.resolve(id, &comment, true, &by)?;
-        reviews.set_status(id, status, &by)?;
+        records::record(&mut *reviews, &review, &body, &by)?;
+        records::change_data(&mut *reviews, &review, |data| data.status = status)?;
     }
     Ok(())
 }
@@ -495,7 +493,8 @@ pub fn set_tasks(
         && let Some(agent) = agent_of_tasks(project, &added)
         && !data.reviewers.contains(&agent)
     {
-        reviews.set_author(&before.identity().id, &agent)?;
+        let named = reviews.review(reference)?;
+        records::change_data(&mut *reviews, &named, |data| data.author = Some(agent))?;
     }
     let header = atm_review::wire::header(&reviews.review(reference)?);
     for id in &taken_back {
