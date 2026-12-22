@@ -27,16 +27,23 @@ export async function token(): Promise<string | null> {
   }
 }
 
-/** One change: its REST method, its resource (under the project's `area`: its reviews, or its inbox, ATM-762), and its
- * command with the arguments past workspace and project */
+/** One change: its REST method, its resource (under the project's `area`: its reviews, its inbox, ATM-762, or its
+ * tasks, ATM-1171), and its command with the arguments past workspace and project */
 export interface Change {
   method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  area?: 'reviews' | 'inbox';
+  area?: 'reviews' | 'inbox' | 'tasks';
   resource: string;
   body: unknown;
   command: string;
   args: Record<string, unknown>;
 }
+
+/** What a change of each area changes, in a refusal's words */
+const AREA_NAMES: Record<NonNullable<Change['area']>, string> = {
+  reviews: 'a review',
+  inbox: 'the inbox',
+  tasks: 'a task',
+};
 
 /** `.` or `..` as an ID in a change's path (ATM-676, audit D7): the URL parser works it out, so the write would go to
  * another route */
@@ -78,7 +85,7 @@ export async function send(project: string, change: Change): Promise<ChangeResul
   if (!session)
     return {
       ok: false,
-      message: `This page wasn’t served by atm, so it can’t change ${area === 'inbox' ? 'the inbox' : 'a review'}.`,
+      message: `This page wasn’t served by atm, so it can’t change ${AREA_NAMES[area]}.`,
     };
   const options = {
     method: change.method,

@@ -46,6 +46,7 @@
     "allow-decide-inbox-item",
     "allow-reply-inbox-item",
     "allow-inbox-asked",
+    "allow-edit-task",
     "allow-project-timeline",
     "allow-timeline",
     "allow-customization",

@@ -1,0 +1,93 @@
+//! A task's definition edited from the details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171), for every
+//! collection: `PATCH …/projects/<p>/tasks/<key>` with the fields it changes, each whole (atm-lib's
+//! [`EditForm`](atm_lib::edit::EditForm)), never its status. One atm-lib call (`edit::edit_by_form`), as the user at
+//! the machine, so the collection's policy decides who edits and when; `serve_request` has checked the request first,
+//! as for a review change: the Host, the server's own Origin, the session token, a JSON body of at most 1 MB (I11).
+//! It answers the task as edited and the fields that changed. The task is read through the task routes.
+
+use atm_common::Task;
+use atm_common::json_text::to_json;
+use atm_lib::edit::{EditForm, edit_by_form};
+use axum::http::{Method, StatusCode};
+use axum::response::Response;
+use serde::Serialize;
+
+use super::{Projects, RequestBody, error_response, project_as_user, stamped};
+use crate::{send, send_error};
+
+/// What an edit answers.
+#[derive(Serialize)]
+struct EditAnswer {
+    task: Task,
+    /// The fields that changed, as the task file names them; none when nothing did
+    changed: Vec<&'static str>,
+}
+
+/// The project and the task a path names: `/api/v2/workspaces/<w>/projects/<p>/tasks/<key>`, each part not empty.
+fn task_of(path: &str) -> Option<(&str, &str, &str)> {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        [
+            "",
+            "api",
+            "v2",
+            "workspaces",
+            w,
+            "projects",
+            p,
+            "tasks",
+            key,
+        ] if !w.is_empty() && !p.is_empty() && !key.is_empty() => Some((w, p, key)),
+        _ => None,
+    }
+}
+
+/// Whether `path` is one task's (`/api/v2/workspaces/<w>/projects/<p>/tasks/<key>`), where a PATCH edits it.
+#[must_use]
+pub fn is_task_path(path: &str) -> bool {
+    task_of(path).is_some()
+}
+
+/// A task's edit: PATCH only; the project is opened only for it.
+#[must_use]
+pub fn serve_task_edit(
+    projects: &Projects,
+    method: &Method,
+    path: &str,
+    body: &RequestBody,
+) -> Response {
+    let Some((w, p, key)) = task_of(path) else {
+        return send_error(StatusCode::NOT_FOUND, "not found");
+    };
+    if method != Method::PATCH {
+        return send_error(StatusCode::METHOD_NOT_ALLOWED, "not with this method");
+    }
+    let (mut project, now) = match project_as_user(projects, w, p) {
+        Ok(opened) => opened,
+        Err(refused) => return *refused,
+    };
+    let edited = body.object_request::<EditForm>().and_then(|form| {
+        let task = project.working_task(key)?;
+        edit_by_form(&mut project, &task, &form)
+    });
+    match edited {
+        Ok(report) => send(
+            StatusCode::OK,
+            to_json(&stamped(
+                EditAnswer {
+                    task: report.task,
+                    changed: report.changed,
+                },
+                now,
+            ))
+            .into_bytes(),
+            "application/json",
+            None,
+            &[],
+        ),
+        Err(e) => error_response(&e),
+    }
+}
+
+#[cfg(test)]
+mod tests;

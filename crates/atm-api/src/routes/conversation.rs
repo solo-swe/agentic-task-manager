@@ -15,12 +15,11 @@ use atm_common::json_text::to_json;
 use atm_common::task::{CommentId, Thread};
 use atm_lib::Project;
 use atm_lib::changes::{CommentRequest, comment_on_task, resolve_task_thread, thread_of};
-use atm_lib::workspaces::{project_id, workspace_id};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use super::{Projects, RequestBody, error_response, now_in, stamped};
+use super::{Projects, RequestBody, error_response, project_as_user, stamped};
 use crate::{send, send_error};
 
 /// `POST …/resolution`'s body: nothing to say, as a person resolves.
@@ -125,18 +124,9 @@ pub fn serve_conversation_change(
         Ok(route) => route,
         Err((status, why)) => return send_error(status, why),
     };
-    let Some(workspace) = workspace_id(w)
-        .ok()
-        .and_then(|w| projects.workspaces.get(&w))
-    else {
-        return send_error(StatusCode::NOT_FOUND, "unknown workspace");
-    };
-    let now = now_in(&workspace);
-    // As the user at the machine, never an agent's identity
-    let member = project_id(p).and_then(|p| workspace.member(&p));
-    let mut project = match member.and_then(|m| m.project_as_user()) {
-        Ok(project) => project,
-        Err(e) => return error_response(&e),
+    let (mut project, now) = match project_as_user(projects, w, p) {
+        Ok(opened) => opened,
+        Err(refused) => return *refused,
     };
     let project = &mut project;
     answer(

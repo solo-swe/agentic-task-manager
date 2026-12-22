@@ -30,6 +30,8 @@
   import StageChip from '../ui/StageChip.svelte';
   import Icon from '../ui/Icon.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
+  import TaskEditor from './TaskEditor.svelte';
+  import { collectionOf, editable } from '../task-edit';
   import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
   import { inApp, v1FileUrl } from '../api/http';
   import { projectText } from '../project-documents';
@@ -203,6 +205,11 @@
     body.scrollTo({ top, behavior: scrollBehavior() });
   }
 
+  // The Edit mode (ATM-1171): the sections give way to the form; another task shown leaves it
+  const collection = $derived(collectionOf(dashboard.meta));
+  const canEdit = $derived(editable(task, archived, collection));
+  let editing = $state(false);
+
   // Another task opens at its top; the same task re-rendered (auto-refresh, a reload) keeps its scroll position
   let shownId: string | undefined;
   $effect(() => {
@@ -211,6 +218,7 @@
       shownId = id;
       spacer = 0;
       jumpTo = null;
+      editing = false;
       if (body) body.scrollTop = 0;
     }
   });
@@ -229,8 +237,13 @@
       <span class="detail-muted" id="detail-key"><TaskKey {task} /></span>
       {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
     </h3>
-    {#if actions || onclose}
+    {#if actions || onclose || canEdit}
       <div class="detail-head-actions">
+        {#if canEdit && !editing}
+          <button class="detail-edit" id="detail-edit" title="Edit the task" onclick={() => (editing = true)}>
+            <Icon name="pencil" size={14} /><span>Edit</span>
+          </button>
+        {/if}
         {@render actions?.()}
         {#if onclose}<button class="detail-close" aria-label="Close" onclick={onclose}>&times;</button>{/if}
       </div>
@@ -285,52 +298,56 @@
   <BranchChip {task} />
   <LabelChips {task} />
 </div>
-<div class="detail-main">
-  <nav class="detail-rail" id="detail-rail" aria-label="Sections">
-    {#each groups as g (g.id)}
-      <button
-        class="detail-rail-item"
-        class:active={active === g.id}
-        data-group={g.id}
-        aria-label={g.label}
-        aria-current={active === g.id ? 'true' : undefined}
-        title={g.label}
-        onclick={() => jump(g.id)}
+{#if editing}
+  <TaskEditor {task} {collection} onsaved={() => (editing = false)} oncancel={() => (editing = false)} />
+{:else}
+  <div class="detail-main">
+    <nav class="detail-rail" id="detail-rail" aria-label="Sections">
+      {#each groups as g (g.id)}
+        <button
+          class="detail-rail-item"
+          class:active={active === g.id}
+          data-group={g.id}
+          aria-label={g.label}
+          aria-current={active === g.id ? 'true' : undefined}
+          title={g.label}
+          onclick={() => jump(g.id)}
+        >
+          <span class="detail-rail-label">{g.label}</span>
+          <Icon name={g.icon} size={14} />
+        </button>
+      {/each}
+    </nav>
+    <div class="detail-scroll">
+      {#if above}
+        <button class="kanban-more top" aria-label="Scroll up: {above} more" onclick={() => page(-1)}
+          >▲ {above} more</button
+        >
+      {/if}
+      <!-- svelte-ignore a11y_no_static_element_interactions (a touch only takes over from a rail click's scroll) -->
+      <div
+        class="detail-body"
+        id="detail-body"
+        bind:this={body}
+        onscroll={update}
+        onscrollend={() => {
+          manual();
+          update();
+        }}
+        onwheel={manual}
+        ontouchstart={manual}
       >
-        <span class="detail-rail-label">{g.label}</span>
-        <Icon name={g.icon} size={14} />
-      </button>
-    {/each}
-  </nav>
-  <div class="detail-scroll">
-    {#if above}
-      <button class="kanban-more top" aria-label="Scroll up: {above} more" onclick={() => page(-1)}
-        >▲ {above} more</button
-      >
-    {/if}
-    <!-- svelte-ignore a11y_no_static_element_interactions (a touch only takes over from a rail click's scroll) -->
-    <div
-      class="detail-body"
-      id="detail-body"
-      bind:this={body}
-      onscroll={update}
-      onscrollend={() => {
-        manual();
-        update();
-      }}
-      onwheel={manual}
-      ontouchstart={manual}
-    >
-      {@render sections(task)}
-      {#if spacer}<div class="detail-spacer" style="height:{spacer}px"></div>{/if}
+        {@render sections(task)}
+        {#if spacer}<div class="detail-spacer" style="height:{spacer}px"></div>{/if}
+      </div>
+      {#if below}
+        <button class="kanban-more bottom" aria-label="Scroll down: {below} more" onclick={() => page(1)}
+          >▼ {below} more</button
+        >
+      {/if}
     </div>
-    {#if below}
-      <button class="kanban-more bottom" aria-label="Scroll down: {below} more" onclick={() => page(1)}
-        >▼ {below} more</button
-      >
-    {/if}
   </div>
-</div>
+{/if}
 
 {#snippet sections(task: Task)}
   <div class="detail-group" data-group="info">
@@ -703,6 +720,24 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+  }
+  /* Edit (ATM-1171): a quiet button beside the header's others */
+  .detail-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+  .detail-edit:hover {
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--text-muted) 60%, var(--border));
   }
   .detail-close {
     flex: none;

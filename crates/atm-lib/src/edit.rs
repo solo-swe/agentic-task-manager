@@ -776,15 +776,28 @@ pub fn edit_existing_task(
     task_id: &TaskId,
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
+    edit_with(project, task_id, |_| Ok(edit.clone()))
+}
+
+/// [`edit_existing_task`] with the edit `make` builds from the task as stored, in the same change: refused by the
+/// collection's policy (who edits, and when), and for what `make` refuses.
+pub(crate) fn edit_with(
+    project: &mut Project,
+    task_id: &TaskId,
+    make: impl Fn(&Task) -> Result<TaskEdit>,
+) -> Result<TaskEditReport> {
     let actor = project.actor().cloned();
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
-        let collection = Vocabulary::of_record(&work.record)?.collection;
+        let vocab = Vocabulary::of_record(&work.record)?;
+        let collection = vocab.collection;
         collection.require_person(collection.policy().edit, actor.as_ref(), "edit a task")?;
         let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
         let mut task = work.record.tasks()[at].clone();
-        let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
+        collection.require_editable(task.status().and_then(|s| vocab.kind_of_status(s)))?;
+        let edit = make(&task)?;
+        let changed = edit_task(work, &mut task, &edit, &mut archived, stamp)?;
         // The cycle check sees the task as edited
         let mut all: Vec<Task> = work.record.tasks().to_vec();
         all[at].clone_from(&task);
@@ -848,6 +861,9 @@ pub fn relabel(project: &mut Project, from: &Label, to: &Label) -> Result<Relabe
         Ok(RelabeledTasks { tasks, archived })
     })
 }
+
+mod form;
+pub use form::{EditForm, edit_by_form};
 
 #[cfg(test)]
 mod tests;

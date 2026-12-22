@@ -1,4 +1,4 @@
-use super::{AccessType, Collection, Feature};
+use super::{AccessType, Collection, EditWindow, Feature};
 use crate::Kind;
 
 #[test]
@@ -100,6 +100,34 @@ fn a_person_only_rule_refuses_an_agent_alone() {
             "only a person may edit an item in the inbox".into()
         ))
     );
+}
+
+/// The tasks are edited whatever their status; the inbox's items only while open (todo or active, or no status)
+#[test]
+fn a_finished_task_is_edited_only_where_the_window_is_always() {
+    assert_eq!(Collection::Tasks.policy().edit_window, EditWindow::Always);
+    assert_eq!(
+        Collection::Inbox.policy().edit_window,
+        EditWindow::WhileOpen
+    );
+    for kind in [
+        None,
+        Some(Kind::Todo),
+        Some(Kind::Active),
+        Some(Kind::Review),
+        Some(Kind::Blocked),
+    ] {
+        assert_eq!(Collection::Inbox.require_editable(kind), Ok(()), "{kind:?}");
+    }
+    for kind in [Kind::Done, Kind::Skipped] {
+        assert_eq!(Collection::Tasks.require_editable(Some(kind)), Ok(()));
+        assert_eq!(
+            Collection::Inbox.require_editable(Some(kind)),
+            Err(crate::Error::Refused(
+                "a task of the inbox is edited only while it is open".into()
+            ))
+        );
+    }
 }
 
 fn info_of(meta: serde_json::Value) -> crate::ProjectInfo {

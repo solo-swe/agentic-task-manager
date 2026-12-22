@@ -6,7 +6,7 @@
 //! - [`claims`]: its claims and worktrees; [`logo`]: its logo;
 //! - [`documents`]: its files for the document viewer (`documents?path=`, `files?path=`);
 //! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), [`inbox`]: its inbox (ATM-761), a task's
-//!   [`conversation`] (ATM-1169), the workspaces' changes in [`workspaces`] (ATM-841), and the user's
+//!   [`conversation`] (ATM-1169) and its [`edits`] (ATM-1171), the workspaces' changes in [`workspaces`] (ATM-841), and the user's
 //!   [`customization`] (ATM-903), the only routes that change anything, behind the same checks.
 //!
 //! The v1 routes (`/api/projects`, `/api/search`, `/api/v1/projects/<p>/…`, `/p/<p>/…`) are the same for the `default`
@@ -19,6 +19,7 @@ mod claims;
 mod conversation;
 mod customization;
 mod documents;
+mod edits;
 mod inbox;
 mod logo;
 mod query;
@@ -44,6 +45,7 @@ use super::{send, send_error};
 
 pub use conversation::{is_conversation_path, serve_conversation_change};
 pub use customization::{CUSTOMIZATION_PATH, serve_customization_change};
+pub use edits::{is_task_path, serve_task_edit};
 pub use inbox::{is_inbox_path, serve_inbox_change};
 use query::Query;
 pub use query::QueryString;
@@ -93,6 +95,30 @@ fn now_of(project: &Member) -> Instant {
 /// The time an answer about `workspace` is given at, by its clock.
 fn now_in(workspace: &Workspace) -> Instant {
     workspace.runtime().clock().now()
+}
+
+/// The project `p` of the workspace `w`, opened as the user at the machine (never an agent's identity), and the time
+/// its answer is given at; or the answer refusing it (an unknown workspace or project), boxed as the rare case.
+fn project_as_user(
+    projects: &Projects,
+    w: &str,
+    p: &str,
+) -> Result<(atm_lib::Project, Instant), Box<Response>> {
+    let Some(workspace) = workspace_id(w)
+        .ok()
+        .and_then(|w| projects.workspaces.get(&w))
+    else {
+        return Err(Box::new(send_error(
+            StatusCode::NOT_FOUND,
+            "unknown workspace",
+        )));
+    };
+    let now = now_in(&workspace);
+    project_id(p)
+        .and_then(|p| workspace.member(&p))
+        .and_then(|m| m.project_as_user())
+        .map(|project| (project, now))
+        .map_err(|e| Box::new(error_response(&e)))
 }
 
 /// A strong `ETag` from what a response depends on (several parts a tuple, written as a list).

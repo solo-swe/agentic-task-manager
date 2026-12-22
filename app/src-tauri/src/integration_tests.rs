@@ -1659,6 +1659,53 @@ fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page()
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
+/// ATM-1171: a task edited, as its REST route: written to the task file as the user; a field the form hasn't refused;
+/// a page from anywhere else can't call it
+#[test]
+fn the_edit_command_writes_the_task_as_the_user_and_only_from_the_apps_page() {
+    let home = a_state_with_a_project("task-edit");
+    let (_app, windows) = mock_app(&home, tauri::generate_handler![edit_task], &["main"]);
+    let window = &windows[0];
+    let edit = |form: Value| json!({"workspace": "work", "project": "abcd1234", "key": "T-1", "form": form});
+    let edited = call(
+        window,
+        "edit_task",
+        &edit(json!({"name": "Find the haystack", "labels": ["ui"]})),
+    )
+    .expect("edited");
+    assert_eq!(edited["changed"], json!(["name", "labels"]), "{edited}");
+    let stored: Value = serde_json::from_str(
+        &std::fs::read_to_string(home.join("project/.agentic-task-manager/tasks.json"))
+            .expect("tasks.json"),
+    )
+    .expect("JSON");
+    let task = &stored["tasks"][0];
+    assert_eq!(
+        (&task["name"], &task["labels"]),
+        (&json!("Find the haystack"), &json!(["ui"]))
+    );
+    assert!(
+        !task["updated_by"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("claude:"),
+        "as the user at the machine: {task}"
+    );
+    let error = call(window, "edit_task", &edit(json!({"status": "done"}))).expect_err("refused");
+    assert_eq!(error["kind"], json!("invalid"), "{error}");
+    for elsewhere in ELSEWHERE {
+        assert!(
+            tauri::test::get_ipc_response(
+                window,
+                ipc_request("edit_task", &edit(json!({"name": "x"})), elsewhere)
+            )
+            .is_err(),
+            "edit_task answered a page from {elsewhere}"
+        );
+    }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
 /// ATM-814: *Asked of you*, as its REST route: read only; no other project registered, nothing asked; an unknown
 /// project its error; a page from anywhere else can't call it
 #[test]

@@ -5,14 +5,15 @@
 //! module of their own: Tauri's command macros can't be defined at a library's root.)
 //!
 //! By area (ATM-711): [`state`] (what the commands share, their errors and filters), [`reads`] (the workspaces,
-//! projects, tasks, documents and files), [`reviews`] (the review and draft commands), [`inbox`] (the inbox's,
-//! ATM-761), [`workspaces`] (the workspaces' writes, ATM-840), [`customization`] (the user's, ATM-903), [`remote`]
+//! projects, tasks, documents and files), [`edits`] (a task's definition, ATM-1171), [`reviews`] (the review and draft
+//! commands), [`inbox`] (the inbox's, ATM-761), [`workspaces`] (the workspaces' writes, ATM-840), [`customization`] (the user's, ATM-903), [`remote`]
 //! (remote projects' requests and their machines' connections, ATM-1035), [`machines`] (the user's machines and
 //! their projects, ATM-1036) and [`windows`] (the subscriptions, the
 //! links and the agents' skills). Each is re-exported here, so every command keeps
 //! its path.
 
 mod customization;
+mod edits;
 mod inbox;
 mod machines;
 mod reads;
@@ -24,6 +25,7 @@ mod windows;
 pub mod workspaces;
 
 pub use customization::*;
+pub use edits::*;
 pub use inbox::*;
 pub use machines::*;
 pub use reads::*;

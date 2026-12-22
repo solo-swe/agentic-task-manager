@@ -26716,7 +26716,7 @@
       "description": "[The design](docs/inbox-as-tasks-design.md) §5 and §10.4: atm's first editing of tasks in the dashboard.\n\n## Change\n- **`PATCH …/projects/<id>/tasks/<key>`**, as `atm task edit` does, with the write routes' guards (I11: the Host check, the server's `Origin`, the session token, at most 1 MB, `deny_unknown_fields`, as the user); `docs/security-architecture.md` updated in the same change.\n- **The app's command** for it (I27).\n- **The details' Edit mode:** name, description (a Markdown editor with CompMD's preview), labels, priority and type where the collection has them, dependencies, related tasks, files. What may be edited, and by whom, is the collection's policy (an item's text while it is open, by a person).\n\n## Tests\nThe route's tests (each refusal), component tests of the Edit mode, an e2e spec editing a task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01bd5144f87c"
       ],
@@ -26729,9 +26729,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-22T10:31:33Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26742,7 +26742,13 @@
       "related": [
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
       ],
-      "number": 1171
+      "number": 1171,
+      "started_at": "2026-12-22T10:31:33Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01c165e798e7",

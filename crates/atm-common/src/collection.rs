@@ -41,14 +41,25 @@ pub enum AccessType {
     PersonOnly,
 }
 
+/// When a task's definition may change, by its status's kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditWindow {
+    /// Whatever its status, a finished task too.
+    Always,
+    /// While it is open: never once it is finished (done or skipped).
+    WhileOpen,
+}
+
 /// What applies to a collection (the design's §2.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Policy {
     features: &'static [Feature],
     /// Who adds a task to it here: an agent may still add to another project's inbox, recorded as `from_project`
     pub add: AccessType,
-    /// Who changes an open task's definition
+    /// Who changes a task's definition
     pub edit: AccessType,
+    /// When it may be changed
+    pub edit_window: EditWindow,
     /// Who takes a skipped task back
     pub restore: AccessType,
     /// Who writes in a task's conversation (docs/inbox-as-tasks-design.md §4.1): anyone in both, as an inbox item's
@@ -125,6 +136,7 @@ impl Collection {
                 features: EVERY_FEATURE,
                 add: AccessType::Anyone,
                 edit: AccessType::Anyone,
+                edit_window: EditWindow::Always,
                 restore: AccessType::Anyone,
                 comment: AccessType::Anyone,
             },
@@ -132,6 +144,7 @@ impl Collection {
                 features: &[],
                 add: AccessType::PersonOnly,
                 edit: AccessType::PersonOnly,
+                edit_window: EditWindow::WhileOpen,
                 restore: AccessType::PersonOnly,
                 comment: AccessType::Anyone,
             },
@@ -166,6 +179,21 @@ impl Collection {
         if allowed == AccessType::PersonOnly && who.is_some_and(crate::Actor::is_agent) {
             return Err(crate::Error::Refused(format!(
                 "only a person may {what} in the {}",
+                self.name()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Nothing when a task whose status is of `kind` may be edited, by the policy's window; otherwise the refusal.
+    ///
+    /// # Errors
+    /// `Refused` for a finished task of a collection edited only while open.
+    pub fn require_editable(self, kind: Option<crate::Kind>) -> Result<()> {
+        let finished = matches!(kind, Some(crate::Kind::Done | crate::Kind::Skipped));
+        if finished && self.policy().edit_window == EditWindow::WhileOpen {
+            return Err(crate::Error::Refused(format!(
+                "a task of the {} is edited only while it is open",
                 self.name()
             )));
         }

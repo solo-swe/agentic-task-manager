@@ -1199,7 +1199,7 @@ describe('serve', () => {
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, tasks' comments, the workspaces and the customization",
+        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, tasks and their comments, the workspaces and the customization',
       ]);
     atm(['service', 'stop'], root);
   });
@@ -1646,6 +1646,62 @@ describe('serve', () => {
         ['c1', user, false],
         ['c2', user, true],
       ],
+    );
+    atm(['service', 'stop'], root);
+  });
+
+  test('a task’s edit (ATM-1171): only from atm’s own page with its session token, as JSON; what changed is written', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({
+      meta: { id: 'abcd1234', project: 'Serve' },
+      tasks: [
+        { id: 'T-1', name: 'One', status: 'todo', labels: ['ui'] },
+        { id: 'T-2', name: 'Two', status: 'todo' },
+      ],
+    });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const page = await (await fetch(`${origin}/projects/abcd1234/list`)).text();
+    const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
+    assert.ok(token, 'the page has the session token');
+    const task = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks/T-1`;
+    const send = (method, url, body, headers = {}) =>
+      fetch(url, {
+        method,
+        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+    const stored = () => {
+      const shown = JSON.parse(atm(['task', 'details', 'T-1', '--json'], root).stdout);
+      return Array.isArray(shown) ? shown[0] : (shown.tasks?.[0] ?? shown);
+    };
+
+    // Without the token, with another, from another site, or as a form: refused, nothing written
+    const form = { name: 'One, better', labels: ['ui', 'api'], dependencies: ['T-2'] };
+    assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': '' })).status, 403);
+    assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
+    assert.equal((await send('PATCH', task, form, { Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await send('PATCH', task, 'name=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 415);
+    // A field it doesn't take (a status, a claim), a list, too large a body, a blank name, v1's path, another method
+    assert.equal((await send('PATCH', task, { status: 'done' })).status, 400);
+    assert.equal((await send('PATCH', task, { name: 'x', claimed_by: 'claude:x' })).status, 400);
+    assert.equal((await send('PATCH', task, ['x'])).status, 400);
+    assert.equal((await send('PATCH', task, { description: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal((await send('PATCH', task, { name: '  ' })).status, 400);
+    assert.equal((await send('PATCH', task, { dependencies: ['T-99'] })).status, 400);
+    assert.equal((await send('PATCH', `${origin}/api/v1/projects/abcd1234/tasks/T-1`, form)).status, 405);
+    assert.equal((await send('DELETE', task, {})).status, 405);
+    assert.deepEqual([stored().name, stored().labels], ['One', ['ui']], 'nothing refused was written');
+
+    // Taken: the name, the labels and the dependency, and nothing else of the task
+    const r = await send('PATCH', task, form);
+    assert.equal(r.status, 200, await r.clone().text());
+    const edited = stored();
+    assert.deepEqual(
+      [edited.name, edited.labels, edited.dependencies, edited.status],
+      ['One, better', ['ui', 'api'], ['T-2'], 'todo'],
     );
     atm(['service', 'stop'], root);
   });

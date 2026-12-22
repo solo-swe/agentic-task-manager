@@ -1,0 +1,155 @@
+import { fireEvent, render } from '@testing-library/svelte';
+import { flushSync, tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import TaskEditor from '../../src/lib/details/TaskEditor.svelte';
+import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
+import { dashboard } from '../../src/lib/state.svelte';
+import type { Task, TasksFile } from '../../src/lib/types';
+import standard from '../fixtures/standard.json';
+import { loadIntoDashboard } from './components.helpers';
+
+// The details' Edit mode (ATM-1171), rendered: its fields from the task, the form it sends (the API module stubbed:
+// its own tests and atm's routes have the rest), what it does with atm's answer, and the details' Edit button
+const fakes = vi.hoisted(() => ({
+  sent: [] as unknown[][],
+  answer: { ok: true, body: {} } as { ok: true; body: object } | { ok: false; message: string },
+}));
+vi.mock('../../src/lib/api/task-edits', () => ({
+  editTask: async (...args: unknown[]) => (fakes.sent.push(args), fakes.answer),
+}));
+vi.mock('../../src/lib/compmd', async (actual) => ({
+  ...(await actual()),
+  loadCompmd: (await import('./compmd.helpers')).realCompmd,
+}));
+
+const T5 = () => dashboard.taskMap.get('T-005') as Task;
+
+function editor(task: Task, collection: 'tasks' | 'inbox' = 'tasks') {
+  const onsaved = vi.fn();
+  const oncancel = vi.fn();
+  const result = render(TaskEditor, { task, collection, onsaved, oncancel });
+  const field = <T extends HTMLElement>(id: string) => result.container.querySelector<T>(`#${id}`)!;
+  return { ...result, onsaved, oncancel, field };
+}
+
+async function settled() {
+  for (let i = 0; i < 3; i++) await tick();
+}
+
+beforeEach(() => {
+  const tasks = standard.tasks.map((t) =>
+    t.id === 'T-005' ? { ...t, labels: ['ui'], files: ['src/a.ts'], dependencies: ['T-001'] } : t,
+  );
+  loadIntoDashboard({ ...standard, tasks } as TasksFile);
+  dashboard.projectId = 'fixture';
+  fakes.sent = [];
+  fakes.answer = { ok: true, body: {} };
+  vi.spyOn(dashboard.loader, 'reload').mockResolvedValue(undefined as never);
+});
+afterEach(() => {
+  dashboard.projectId = null;
+  vi.restoreAllMocks();
+});
+
+describe('TaskEditor', () => {
+  it('opens with the task’s fields, the name focused', () => {
+    const { field } = editor(T5());
+    const task = T5();
+    expect(field<HTMLInputElement>('edit-name').value).toBe(task.name);
+    expect(document.activeElement).toBe(field('edit-name'));
+    expect(field<HTMLTextAreaElement>('edit-description').value).toBe(task.description ?? '');
+    expect(field<HTMLSelectElement>('edit-type').value).toBe(task.type);
+    expect(field<HTMLInputElement>('edit-labels').value).toBe('ui');
+    expect(field<HTMLTextAreaElement>('edit-dependencies').value).toBe('T-001');
+    expect(field<HTMLTextAreaElement>('edit-files').value).toBe('src/a.ts');
+  });
+
+  it('saves only what changed, as the user’s edit of the task by its key, then refreshes and closes', async () => {
+    const { field, onsaved, oncancel } = editor(T5());
+    await fireEvent.input(field('edit-name'), { target: { value: 'A better name' } });
+    await fireEvent.input(field('edit-labels'), { target: { value: 'ui, api' } });
+    await fireEvent.click(field('edit-save'));
+    await settled();
+    expect(fakes.sent).toEqual([['fixture', 'T-005', { name: 'A better name', labels: ['ui', 'api'] }]]);
+    expect(dashboard.loader.reload).toHaveBeenCalled();
+    expect(onsaved).toHaveBeenCalledOnce();
+    expect(oncancel).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing when nothing changed, and closes', async () => {
+    const { field, onsaved } = editor(T5());
+    await fireEvent.click(field('edit-save'));
+    await settled();
+    expect(fakes.sent).toEqual([]);
+    expect(onsaved).toHaveBeenCalledOnce();
+  });
+
+  it('shows atm’s refusal and stays open with the draft', async () => {
+    fakes.answer = { ok: false, message: 'T-005 can’t depend on T-099, which doesn’t exist' };
+    const { field, onsaved, container } = editor(T5());
+    await fireEvent.input(field('edit-dependencies'), { target: { value: 'T-099' } });
+    await fireEvent.click(field('edit-save'));
+    await settled();
+    expect(container.querySelector('#edit-error')).toHaveTextContent('T-099, which doesn’t exist');
+    expect(onsaved).not.toHaveBeenCalled();
+    expect(field<HTMLTextAreaElement>('edit-dependencies').value).toBe('T-099');
+    expect(dashboard.loader.reload).not.toHaveBeenCalled();
+  });
+
+  it('can’t save without a name', async () => {
+    const { field } = editor(T5());
+    await fireEvent.input(field('edit-name'), { target: { value: '  ' } });
+    expect(field<HTMLButtonElement>('edit-save').disabled).toBe(true);
+  });
+
+  it('Cancel and Escape leave without saving', async () => {
+    const { field, oncancel } = editor(T5());
+    await fireEvent.click(field('edit-cancel'));
+    await fireEvent.keyDown(field('edit-name'), { key: 'Escape' });
+    expect(oncancel).toHaveBeenCalledTimes(2);
+    expect(fakes.sent).toEqual([]);
+  });
+
+  it('previews the description as written, and writes on', async () => {
+    const { field, container } = editor(T5());
+    await fireEvent.input(field('edit-description'), { target: { value: '# Heading\n\n**bold**' } });
+    await fireEvent.click(field('edit-description-preview'));
+    expect(container.querySelector('#edit-description')).toBeNull();
+    expect(container.querySelector('#edit-description-shown')).not.toBeNull();
+    await fireEvent.click(field('edit-description-write'));
+    expect(field<HTMLTextAreaElement>('edit-description').value).toBe('# Heading\n\n**bold**');
+  });
+
+  it('has no type or priority for an inbox item', () => {
+    const { container } = editor(T5(), 'inbox');
+    expect(container.querySelector('#edit-type')).toBeNull();
+    expect(container.querySelector('#edit-priority')).toBeNull();
+    expect(container.querySelector('#edit-labels')).not.toBeNull();
+  });
+});
+
+describe('the details’ Edit', () => {
+  it('opens the form in the sections’ place, and Cancel brings them back', async () => {
+    const { container } = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    flushSync();
+    expect(container.querySelector('#task-editor')).toBeNull();
+    await fireEvent.click(container.querySelector('#detail-edit')!);
+    expect(container.querySelector('#task-editor')).not.toBeNull();
+    expect(container.querySelector('#detail-body')).toBeNull();
+    expect(container.querySelector('#detail-edit')).toBeNull();
+    await fireEvent.click(container.querySelector('#edit-cancel')!);
+    expect(container.querySelector('#task-editor')).toBeNull();
+    expect(container.querySelector('#detail-body')).not.toBeNull();
+  });
+
+  it('leaves the form when another task is shown', async () => {
+    const { container } = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    flushSync();
+    await fireEvent.click(container.querySelector('#detail-edit')!);
+    dashboard.showDetail('T-001');
+    flushSync();
+    expect(container.querySelector('#task-editor')).toBeNull();
+  });
+});

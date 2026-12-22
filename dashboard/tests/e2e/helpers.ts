@@ -45,6 +45,8 @@ const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
 /** What is behind a file's lines (ATM-1133), a v2 route only */
 const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
+/** A task of a project, v2's, where the page's PATCH edits it (ATM-1171) */
+const TASK_EDIT = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)(?:\?.*)?$/;
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
@@ -653,6 +655,11 @@ export class TasksServer {
   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
   /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
   reviewChangesHeld: Promise<unknown> = Promise.resolve();
+
+  /** The tasks' edits the page sent (ATM-1171): the task's key, the form, the session token */
+  taskEdits: { key: string; body: Record<string, unknown>; session: string | undefined }[] = [];
+  /** What the next edit is answered with, when not atm's (a refusal); none: the edit is made on the served tasks */
+  taskEditRefusal: { status: number; error: string } | null = null;
 
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
@@ -1271,6 +1278,26 @@ export class TasksServer {
         contentType: 'application/json',
         body: JSON.stringify(this.reviewChangeAnswer.body),
       });
+    });
+    await this.page.route(TASK_EDIT, (route) => {
+      const request = route.request();
+      if (request.method() !== 'PATCH') return route.fallback();
+      const [, id, rawKey] = TASK_EDIT.exec(request.url())!;
+      const answer = (status: number, body: unknown) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (decodeURIComponent(id) !== this.projectId || this.body === null)
+        return answer(404, { error: 'unknown project' });
+      const key = decodeURIComponent(rawKey);
+      const body = request.postDataJSON() as Record<string, unknown>;
+      this.taskEdits.push({ key, body, session: request.headers()['x-atm-session'] });
+      if (this.taskEditRefusal) return answer(this.taskEditRefusal.status, { error: this.taskEditRefusal.error });
+      // atm's edit, played on the served tasks: each field sent, whole
+      const data = JSON.parse(this.body) as TasksData;
+      const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown> | undefined;
+      if (!task) return answer(404, { error: `no task ${key}` });
+      Object.assign(task, body);
+      this.use(data);
+      return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, changed: Object.keys(body) });
     });
     await this.page.route(INBOX, (route) => {
       const request = route.request();

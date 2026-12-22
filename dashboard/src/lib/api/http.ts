@@ -275,7 +275,7 @@ export async function request<T>(
 export function projectChangeUrl(
   workspace: string,
   project: string,
-  area: 'reviews' | 'inbox',
+  area: 'reviews' | 'inbox' | 'tasks',
   resource: string,
 ): string {
   return `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${resource}`;
