@@ -19465,7 +19465,7 @@
       "description": "A2c of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4). Today `atm_db::claims` is reached through the JSON store's `read_coordination`. Split it:\n- the task's **worker** and **heartbeat**, read through the `Store`;\n- a **local record** of working copies and each session's current task (ADR-013 C2, C3), kept as warnings naming the other session.\n\nA claim already informs and never refuses (ATM-1161), so this is a pure split: on the JSON store the worker stays in `tasks.json` and the heartbeat local, as now, and the rules read one fact any store gives, \"someone else is working on this task\". `working_copies` and `read_coordination` leave the `Store` trait.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -19474,7 +19474,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T09:22:38Z",
+      "updated_at": "2026-12-22T09:40:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19505,6 +19505,12 @@
           "kind": "answer",
           "text": "Split the local record as a 4th project part, LocalRecord (claims.json on json-git, memory in tests): working copies, each session’s task, completions, waits, decisions, hints? The Store gives one fact, worker(task): actor and heartbeat. A change writes both under one lock, store then local, nothing if either fails. → 1: the local record is a 4th project part, LocalRecord (claims.json on json-git, memory in tests). The Store gives worker(task), its actor and heartbeat. A change writes both under one lock, store then local, nothing if either fails.; Or move only the reads now, changes still writing the record through the store as today? → (no answer)",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T09:40:14Z",
+          "kind": "review",
+          "text": "CR-524: Claims in a local record of their own, a fourth project part",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-22T09:22:38Z",
@@ -19512,7 +19518,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "9e19234ec013d86c2f56d95ddb32199e1e17bbbb",
+      "code_reviews": [
+        {
+          "id": "01a29d1f-74fe-70ad-ac47-5e539e738512",
+          "ref": "CR-524"
+        }
+      ],
+      "review_requested_at": "2026-12-22T09:40:14Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945d4470fc5d",
