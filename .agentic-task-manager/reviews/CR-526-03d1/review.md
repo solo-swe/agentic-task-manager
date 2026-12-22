@@ -2,13 +2,13 @@
 id = "01a29d4e-17f8-70e7-b294-509102fc03d1"
 number = 526
 title = "Notes, the conversation, from and from_project on every task"
-status = "open"
+status = "approved"
 tasks = ["ATM-1169"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "19cc91498a4c77bd31969dbf540e317f0299aa1c"
 created = 2026-12-22T10:31:10Z
-updated = 2026-12-22T10:31:10Z
+updated = 2026-12-22T16:48:01Z
 +++
 
 The inbox's features on every task (docs/inbox-as-tasks-design.md §4, §10.2), ahead of ATM-1170's migration.
