@@ -113,7 +113,7 @@
     }
   },
   {
-    "name": "outside git: plain move of docs/tasks.json and its dashboard",
+    "name": "outside git: plain move of docs/tasks.json and its dashboard, from the project's root",
     "setup": {
       "files": {
         "docs/tasks.json": {
@@ -122,7 +122,6 @@
         "docs/tasks-dashboard.html": "old"
       }
     },
-    "cwd": "docs",
     "args": ["db", "migrate"],
     "expect": {
       "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",

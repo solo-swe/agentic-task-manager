@@ -561,8 +561,11 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 return Ok(0);
             }
             let project = folder.project()?;
-            let migration =
-                maintenance(project)?.migrate(Some(project.runtime().workspace_store()))?;
+            let migration = maintenance(project)?.migrate()?;
+            // Every skill runs migrate first: a project with task data joins its default workspace
+            if migration.tasks_exists {
+                project.join_default_workspace()?;
+            }
             // An older atm's reviews, once the task file is where this atm keeps it (CR-520 c15)
             let reviews = atm_lib::reviews::convert_older(project)?;
             let refused = reviews

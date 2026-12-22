@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::workspace_record::{AddedProject, RemovedProject};
-use atm_common::{Error, PathText, ProjectId, Result, WorkspaceId};
+use atm_common::{Error, PathText, ProjectAddress, ProjectId, Result, WorkspaceId};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, json};
@@ -63,24 +63,31 @@ impl Serialize for FolderAddition {
     }
 }
 
-/// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
-/// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
+/// The project's root for a folder the user picked (ATM-840), as its version control names it: the folder must be an
+/// absolute path to a folder, and the root's task folder neither a symlink nor leading outside the project (I6), as
+/// `atm db init` checks where it runs.
 fn project_folder(folder: &Path, git: &Git) -> Result<PathBuf> {
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(Error::Invalid(format!("{}: not a folder", folder.shown())));
     }
-    Ok(atm_db::folder::ProjectFolder::find(folder, git)?
-        .root()
-        .to_path_buf())
-}
-
-/// Whether the project at `root` has its task file, there or in its main worktree (as `git` says).
-fn has_task_file(root: &Path, git: &Git) -> bool {
-    let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
-    tasks(root).is_file() || tasks(&atm_db::folder::main_worktree(root, git)).is_file()
+    let root = atm_vcs::project_root(folder, git);
+    atm_db::folder::check_task_folder(&root, &root.join(atm_common::TASK_DIR))?;
+    Ok(root)
 }
 
 impl Workspaces {
+    /// Whether the project at `root` has task data, as its store says: there, or in its main worktree (as its version
+    /// control names it).
+    fn has_task_data(&self, root: &Path) -> bool {
+        let runtime = self.runtime();
+        let has_data = |folder: &Path| {
+            runtime
+                .open_project(&ProjectAddress::of_folder(folder), true)
+                .is_ok_and(|project| project.store().exists())
+        };
+        has_data(root) || has_data(&atm_vcs::main_worktree(root, runtime.git()))
+    }
+
     /// Remove project `project`, by its ID, from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
     ///
     /// # Errors
@@ -146,9 +153,8 @@ impl Workspaces {
     /// dashboard, the state folder's lock or the file.
     pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
         let to = self.workspace(id)?;
-        let git = self.runtime().git();
-        let root = project_folder(folder, git)?;
-        if !has_task_file(&root, git) {
+        let root = project_folder(folder, self.runtime().git())?;
+        if !self.has_task_data(&root) {
             return Ok(FolderAddition::NoProject(root));
         }
         to.add_project(Some(&folder.to_string_lossy()), folder)
@@ -164,9 +170,8 @@ impl Workspaces {
     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
     pub fn set_up_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<AddedProject> {
         let to = self.workspace(id)?;
-        let git = self.runtime().git();
-        let root = project_folder(folder, git)?;
-        let set_up = !has_task_file(&root, git);
+        let root = project_folder(folder, self.runtime().git())?;
+        let set_up = !self.has_task_data(&root);
         if set_up {
             let name = root
                 .file_name()

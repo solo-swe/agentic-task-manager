@@ -52,6 +52,8 @@ pub use places::CommitPlace;
 mod remote;
 mod rev;
 pub use rev::{Rev, is_object_id};
+mod working_copy;
+pub use working_copy::{main_worktree, project_root};
 
 /// After a command's options, before its revisions: git reads nothing after it as an option, a second guard beside
 /// [`Rev`]'s check (ATM-659).

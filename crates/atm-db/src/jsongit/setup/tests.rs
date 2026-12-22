@@ -13,7 +13,7 @@ use super::{
     ensure_archive_merge, ensure_inbox_merge, ensure_merge_driver, ensure_review_merge, in_git,
     is_tracked, launcher_command, rel, stage,
 };
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::{outside_git, scripted};
 
 #[test]
@@ -39,7 +39,7 @@ fn in_a_repository() -> ScriptedGit {
 
 fn paths_on(dir: &TestDir, script: &Arc<ScriptedGit>) -> Paths {
     std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
-    find_paths(dir.path(), &scripted(script)).unwrap()
+    paths_at(dir.path(), &scripted(script)).unwrap()
 }
 
 fn attributes(dir: &TestDir) -> String {
@@ -49,7 +49,7 @@ fn attributes(dir: &TestDir) -> String {
 #[test]
 fn outside_git_nothing_is_set_up() {
     let dir = TestDir::new();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     assert!(!in_git(&paths));
     for ensure in [
         ensure_merge_driver,

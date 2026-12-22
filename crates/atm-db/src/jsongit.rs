@@ -21,10 +21,12 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::json_text::to_json;
 use atm_common::timings::phase;
-use atm_common::{Collection, Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabulary};
+use atm_common::{
+    Collection, Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task, Vocabulary,
+};
 use serde_json::Value;
 
-use crate::git::checked_out_branch;
+use crate::git::{Git, checked_out_branch};
 use crate::interface::{Problems, Store, StoredData, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
@@ -34,6 +36,16 @@ use files::{
     read_task_text, tasks_of_text,
 };
 use paths::Paths;
+
+/// The project's root `config` says.
+///
+/// # Errors
+/// `Invalid` when it says none.
+fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
+    config.root().ok_or_else(|| {
+        Error::Invalid("the configuration of a store `json-git` says no root".into())
+    })
+}
 
 /// The task files of one project, read once (one atm command works on one snapshot of them).
 #[derive(Debug)]
@@ -75,6 +87,27 @@ impl JsonGitStore {
             tolerant: true,
             ..Self::new(paths)
         }
+    }
+
+    /// The store of `collection`'s task files of the project `config` says, its working copy running `git` (given by its
+    /// opener: the runtime's); with `tolerant`, a malformed task file is read as far as it can be (T-377). Nothing is
+    /// read until something is asked for.
+    ///
+    /// # Errors
+    /// A configuration that says no root; the task folder's checks and the store's own (run on every open, so a file
+    /// linked after the configuration was read is refused too).
+    pub fn open(
+        config: &ProjectConfig,
+        collection: Collection,
+        tolerant: bool,
+        git: &Git,
+    ) -> Result<Self> {
+        let paths = paths::paths_at(&root_of(config)?, git)?.of_collection(collection);
+        Ok(if tolerant {
+            Self::tolerant(paths)
+        } else {
+            Self::new(paths)
+        })
     }
 
     /// Where its files are.
@@ -398,7 +431,7 @@ impl Store for JsonGitStore {
     }
 
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
-        let paths = paths::find_paths(std::path::Path::new(folder), &self.paths.git)?;
+        let paths = paths::paths_at(std::path::Path::new(folder), &self.paths.git)?;
         Ok(Box::new(JsonGitStore::tolerant(paths)))
     }
 }

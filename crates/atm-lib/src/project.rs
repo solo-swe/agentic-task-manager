@@ -19,7 +19,10 @@ use atm_common::{
     ProjectConfig, Result,
 };
 use atm_db::working::ChangeData;
-use atm_db::{LocalRecord, Store, StoreStamp};
+use atm_db::{
+    JsonGitLocalRecord, JsonGitStore, LocalRecord, SidedbStore, Store, StoreKind, StoreStamp,
+};
+use atm_fs::git::Git;
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -44,6 +47,35 @@ pub(crate) struct ProjectParts {
     pub vcs: Option<Vcs>,
     /// Where its reviews are kept: shared by everything that reads or writes them.
     pub reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+}
+
+/// The task store `config` names ([`StoreKind`]), of the project at its root, opened on `collection` (ADR-019: each
+/// collection a store of its own) by that store's opener, given what it needs: the JSON-in-git store its working copy's
+/// `git` (the runtime's). With `tolerant`, a malformed task file is read as far as it can be (T-377).
+///
+/// # Errors
+/// A store atm doesn't know; what its opener refuses (no root, the task folder's checks, no clone for sidedb).
+fn open_store(
+    config: &ProjectConfig,
+    collection: Collection,
+    tolerant: bool,
+    git: &Git,
+) -> Result<Box<dyn Store>> {
+    // The inbox stays in its files beside a project's sidedb store until it is kept there too (ATM-1164)
+    Ok(match (StoreKind::of(config)?, collection) {
+        (StoreKind::Sidedb, Collection::Tasks) => Box::new(SidedbStore::open(config)?),
+        _ => Box::new(JsonGitStore::open(config, collection, tolerant, git)?),
+    })
+}
+
+/// The local record ([`LocalRecord`], ATM-1079) of the project `config` says: the claims store of the project's clone,
+/// as the JSON-in-git store keeps it, for every store until a task's worker syncs with it (A7).
+///
+/// # Errors
+/// A store atm doesn't know; what the opener refuses (no root, the task folder's checks).
+fn open_local_record(config: &ProjectConfig, git: &Git) -> Result<Arc<dyn LocalRecord>> {
+    StoreKind::of(config)?;
+    Ok(Arc::new(JsonGitLocalRecord::open(config, git)?))
 }
 
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
@@ -96,14 +128,14 @@ impl Project {
         tolerant: bool,
     ) -> Result<Self> {
         let parts = ProjectParts {
-            store: atm_db::open_store(&config, Collection::Tasks, tolerant, runtime.git())?,
-            other: Some(atm_db::open_store(
+            store: open_store(&config, Collection::Tasks, tolerant, runtime.git())?,
+            other: Some(open_store(
                 &config,
                 Collection::Inbox,
                 tolerant,
                 runtime.git(),
             )?),
-            local: atm_db::open_local_record(&config, runtime.git())?,
+            local: open_local_record(&config, runtime.git())?,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
                 &config,

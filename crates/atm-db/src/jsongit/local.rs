@@ -1,7 +1,9 @@
 //! The JSON-in-git store's local record ([`LocalRecord`], ATM-1079): its claims store (`claims.json` in the clone's git
 //! folder, shared by all its worktrees; outside git, in the task folder) and the clone's worktrees.
 
-use atm_common::{CoordinationRecord, FileStamp, Result, Revision};
+use atm_common::{CoordinationRecord, FileStamp, ProjectConfig, Result, Revision};
+
+use crate::git::Git;
 
 use super::claims::{claims_dir, claims_store_path, load_store, read_store, write_store};
 use super::lock::lock;
@@ -21,6 +23,18 @@ impl JsonGitLocalRecord {
     #[must_use]
     pub fn new(paths: Paths) -> Self {
         Self { paths }
+    }
+
+    /// The local record of the project `config` says, kept in its clone (the claims store), its working copy running
+    /// `git` (given by its opener: the runtime's).
+    ///
+    /// # Errors
+    /// A configuration that says no root; the task folder's checks and the store's own.
+    pub fn open(config: &ProjectConfig, git: &Git) -> Result<Self> {
+        Ok(Self::new(super::paths::paths_at(
+            &super::root_of(config)?,
+            git,
+        )?))
     }
 }
 

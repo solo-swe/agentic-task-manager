@@ -4,7 +4,7 @@
 mod folders;
 
 use super::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// A project that stores these settings of itself
 fn project(meta: Value) -> ProjectRecord {

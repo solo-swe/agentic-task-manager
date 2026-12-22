@@ -5,7 +5,7 @@ use atm_common::TASK_DIR;
 use serde_json::json;
 
 use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
@@ -13,7 +13,7 @@ fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     (dir, paths)
 }
 
@@ -35,7 +35,7 @@ fn a_task_file_is_read_and_checked_strictly_or_tolerantly() {
 #[test]
 fn no_task_file_says_how_to_make_one_and_one_not_json_isnt_a_task_file() {
     let dir = TestDir::new();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     assert!(
         load_tasks(&paths)
             .unwrap_err()

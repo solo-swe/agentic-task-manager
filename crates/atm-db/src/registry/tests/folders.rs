@@ -1,13 +1,13 @@
-//! Project folders in a test's own folder, added to, listed in, removed from and pruned out of a workspace kept in
-//! memory, and registered in `default`; the legacy registry an older atm writes, taken into a state folder's files.
+//! Projects, each given as the folder it is listed by and its record, added to, listed in, removed from and pruned out
+//! of a workspace kept in memory, and registered in `default`; the legacy registry an older atm writes, taken into a
+//! state folder's files.
 
 use atm_common::json_text::to_json;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::*;
+use super::project;
 use crate::MemoryWorkspaceStore;
-use crate::folder::ProjectFolder;
-use crate::test_support::outside_git;
 use crate::workspace_store::files::FileWorkspaceStore;
 use atm_common::test_dir::TestDir;
 
@@ -20,20 +20,14 @@ fn stored(entries: &[ProjectEntry]) -> Vec<Value> {
     entries.iter().map(|entry| json!(entry)).collect()
 }
 
-/// A project in `dir/<id>`, known by `id`: its folder
-fn a_project(dir: &Path, id: &str) -> String {
-    a_project_with(dir, id, &json!({"id": id, "project": id}))
+/// A made-up folder a project is listed by, absolute on every platform and never on the disk (ATM-994)
+fn folder(name: &str) -> PathBuf {
+    atm_common::test_path::absolute(&format!("w/{name}"))
 }
 
-fn a_project_with(dir: &Path, folder: &str, meta: &Value) -> String {
-    let folder = dir.join(folder);
-    std::fs::create_dir_all(folder.join(TASK_DIR)).unwrap();
-    std::fs::write(
-        folder.join(TASK_DIR).join(TASKS_FILE),
-        to_json(&json!({"meta": meta, "tasks": []})),
-    )
-    .unwrap();
-    folder.shown()
+/// The record of a project known by `id`
+fn known(id: &str) -> ProjectRecord {
+    project(json!({"id": id, "project": id}))
 }
 
 /// A store with `work` made, listing these entries
@@ -49,19 +43,15 @@ fn listed(store: &dyn WorkspaceStore, workspace: &str) -> Vec<Value> {
     stored(&store.projects(&w(workspace), Order::Display))
 }
 
+/// Each entry is marked missing as the judge given says (atm-lib's, opening its project)
 #[test]
-fn listing_marks_each_project_missing_or_not() {
-    let dir = TestDir::new();
-    let here = a_project(dir.path(), "here");
-    let gone = dir.path().join("gone").shown();
+fn listing_marks_each_project_missing_as_judged() {
     let store = work_listing(&[
-        json!({"id": "here", "path": here}),
-        json!({"id": "gone", "path": gone}),
-        // Another scheme's project is its scheme's to open: the registry, judging folders, never calls it missing
-        json!({"id": "elsewhere", "path": "memory:app"}),
-        json!({"id": "nowhere", "path": ""}),
+        json!({"id": "here", "path": folder("here").shown()}),
+        json!({"id": "gone", "path": folder("gone").shown()}),
     ]);
-    let list = json!(list_projects(&store, &w("work")).unwrap());
+    let gone = |entry: &ProjectEntry| entry.id().is_some_and(|id| id.as_str() == "gone");
+    let list = json!(list_projects(&store, &w("work"), &gone).unwrap());
     assert_eq!(list["damaged"], Value::Null);
     let missing: Vec<&Value> = list["projects"]
         .as_array()
@@ -69,32 +59,18 @@ fn listing_marks_each_project_missing_or_not() {
         .iter()
         .map(|p| &p["missing"])
         .collect();
-    assert_eq!(
-        missing,
-        [&json!(false), &json!(true), &json!(false), &json!(true)]
-    );
+    assert_eq!(missing, [&json!(false), &json!(true)]);
     assert!(matches!(
-        list_projects(&store, &w("nope")),
+        list_projects(&store, &w("nope"), &gone),
         Err(Error::NotFound(_))
     ));
 }
 
 #[test]
-fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
-    let dir = TestDir::new();
+fn adding_a_project_lists_it_once_by_its_folder() {
     let store = work_listing(&[]);
-    let path = a_project(dir.path(), "one");
-    let added = json!(
-        add_project(
-            &store,
-            &w("work"),
-            Some("one"),
-            dir.path(),
-            &outside_git(),
-            None
-        )
-        .unwrap()
-    );
+    let path = folder("one");
+    let added = json!(add_project(&store, &w("work"), &path, &known("one")).unwrap());
     assert_eq!(
         added.get("set_up"),
         None,
@@ -102,136 +78,67 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
     );
     assert_eq!(added["result"], json!("added"));
     assert_eq!(added["project"]["id"], json!("one"));
-    assert_eq!(added["project"]["path"], json!(path));
+    assert_eq!(added["project"]["path"], json!(path.shown()));
     assert_eq!(added["damaged"], Value::Null);
-    // Again, from inside it with no target: the same entry
-    let again = add_project(
-        &store,
-        &w("work"),
-        None,
-        &dir.path().join("one").join(TASK_DIR),
-        &outside_git(),
-        None,
-    )
-    .unwrap();
+    let again = add_project(&store, &w("work"), &path, &known("one")).unwrap();
     assert_eq!(again.result, Registration::Unchanged);
     assert_eq!(listed(&store, "work").len(), 1);
 }
 
 #[test]
-fn adding_refuses_what_is_not_a_listed_project_and_writes_nothing() {
-    let dir = TestDir::new();
+fn adding_refuses_a_project_that_opted_out_and_writes_nothing() {
     let store = work_listing(&[]);
-    std::fs::create_dir_all(dir.path().join("empty")).unwrap();
-    a_project_with(dir.path(), "out", &json!({"dashboard": {"listed": false}}));
-    a_project(dir.path(), "fine");
-    // (the target, the start of the message, the exit code)
-    for (target, message, code) in [
-        ("nowhere", "nowhere: not a directory", 2),
-        ("empty", "no tasks.json in ", 1),
-        ("out", "", 1),
-    ] {
-        let error = add_project(
-            &store,
-            &w("work"),
-            Some(target),
-            dir.path(),
-            &outside_git(),
-            None,
-        )
-        .unwrap_err();
-        assert!(error.to_string().starts_with(message), "{target}: {error}");
-        assert_eq!(error.code(), code, "{target}");
-    }
-    let error = add_project(
-        &store,
-        &w("work"),
-        Some("out"),
-        dir.path(),
-        &outside_git(),
-        None,
-    )
-    .unwrap_err();
+    let out = project(json!({"dashboard": {"listed": false}}));
+    let error = add_project(&store, &w("work"), &folder("out"), &out).unwrap_err();
     assert!(
         error.to_string().contains("opts out of the dashboard"),
         "{error}"
     );
+    assert_eq!(error.code(), 1);
     assert_eq!(
         listed(&store, "work"),
         Vec::<Value>::new(),
         "nothing was written"
     );
     assert!(matches!(
-        add_project(
-            &store,
-            &w("nope"),
-            Some("fine"),
-            dir.path(),
-            &outside_git(),
-            None
-        ),
+        add_project(&store, &w("nope"), &folder("fine"), &known("fine")),
         Err(Error::NotFound(_))
     ));
 }
 
+/// A project is removed by its ID, or by any of the readings of the target it is given (as a path, the folder its
+/// project is listed by); an unknown one is an error, and no target refused
 #[test]
-fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
-    let dir = TestDir::new();
+fn a_project_is_removed_by_its_id_or_a_reading_of_the_target_and_an_unknown_one_is_an_error() {
     let store = work_listing(&[]);
-    // `~` the home folder it is given
-    let home = Some(dir.path());
     for name in ["one", "two"] {
-        a_project(dir.path(), name);
-        let target = format!("~/{name}");
-        add_project(
-            &store,
-            &w("work"),
-            Some(&target),
-            &atm_common::test_path::absolute(""),
-            &outside_git(),
-            home,
-        )
-        .unwrap();
+        add_project(&store, &w("work"), &folder(name), &known(name)).unwrap();
     }
     assert_eq!(
-        remove_project(
-            &store,
-            &w("work"),
-            "one",
-            &atm_common::test_path::absolute(""),
-            &outside_git(),
-            None
-        )
-        .unwrap()
-        .removed
-        .id()
-        .map(ProjectId::as_str),
+        remove_project(&store, &w("work"), "one", &[])
+            .unwrap()
+            .removed
+            .id()
+            .map(ProjectId::as_str),
         Some("one")
     );
+    let two = [folder("elsewhere").shown(), folder("two").shown()];
     assert_eq!(
-        remove_project(
-            &store,
-            &w("work"),
-            "~/two",
-            &atm_common::test_path::absolute(""),
-            &outside_git(),
-            home
-        )
-        .unwrap()
-        .removed
-        .id()
-        .map(ProjectId::as_str),
+        remove_project(&store, &w("work"), "~/two", &two)
+            .unwrap()
+            .removed
+            .id()
+            .map(ProjectId::as_str),
         Some("two")
     );
     assert_eq!(listed(&store, "work"), Vec::<Value>::new());
-    let error =
-        remove_project(&store, &w("work"), "one", dir.path(), &outside_git(), None).unwrap_err();
+    let error = remove_project(&store, &w("work"), "one", &[]).unwrap_err();
     assert_eq!(
         error.to_string(),
         "no project one in the workspace work (see `atm workspace projects`)"
     );
     assert_eq!(
-        remove_project(&store, &w("work"), "", dir.path(), &outside_git(), None)
+        remove_project(&store, &w("work"), "", &[folder("one").shown()])
             .unwrap_err()
             .code(),
         2
@@ -239,35 +146,16 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
 }
 
 #[test]
-fn removing_by_path_finds_the_project_by_a_folder_inside_it() {
-    let dir = TestDir::new();
-    let path = a_project(dir.path(), "one");
-    // Listed under another ID, so only its path finds it
-    let store = work_listing(&[json!({"id": "x", "path": path})]);
-    let removed = remove_project(
-        &store,
-        &w("work"),
-        TASK_DIR,
-        &dir.path().join("one"),
-        &outside_git(),
-        None,
-    )
-    .unwrap();
-    assert_eq!(removed.removed.id().map(ProjectId::as_str), Some("x"));
-}
-
-#[test]
-fn pruning_removes_the_projects_whose_task_file_is_gone_and_keeps_the_rest() {
-    let dir = TestDir::new();
-    let here = a_project(dir.path(), "here");
-    let gone = dir.path().join("gone").shown();
+fn pruning_removes_the_projects_judged_missing_and_keeps_the_rest() {
+    let (here, gone) = (folder("here").shown(), folder("gone").shown());
     let entry = |id: &str, path: &str| json!({"id": id, "path": path});
     let store = work_listing(&[entry("gone", &gone), entry("here", &here)]);
-    let pruned = prune(&store, &w("work")).unwrap();
+    let missing = |e: &ProjectEntry| e.path() == gone;
+    let pruned = prune(&store, &w("work"), &missing).unwrap();
     assert_eq!(stored(&pruned.removed), [entry("gone", &gone)]);
     assert_eq!(listed(&store, "work"), [entry("here", &here)]);
     assert_eq!(
-        prune(&store, &w("work")).unwrap().removed,
+        prune(&store, &w("work"), &missing).unwrap().removed,
         [],
         "nothing more to prune"
     );
@@ -275,48 +163,38 @@ fn pruning_removes_the_projects_whose_task_file_is_gone_and_keeps_the_rest() {
 
 #[test]
 fn a_project_atm_meets_is_registered_in_default_once_and_its_id_read_back() {
-    let dir = TestDir::new();
     let store = MemoryWorkspaceStore::new();
-    let folder = a_project(dir.path(), "web");
-    let paths = ProjectFolder::find(Path::new(&folder), &outside_git()).unwrap();
+    let (path, web) = (folder("web"), known("web"));
     assert_eq!(
-        registered_id(&store, &paths),
+        registered_id(&store, &path, &web),
         ("web".to_string(), true),
         "before: its own ID"
     );
-    assert_eq!(register(&store, &paths, true).unwrap(), Some("added"));
-    assert_eq!(register(&store, &paths, false).unwrap(), Some("unchanged"));
-    assert_eq!(
-        register_if_needed(&store, &paths).unwrap(),
-        Some("unchanged")
-    );
+    assert!(!seen_lately(&store, &path));
+    assert_eq!(register(&store, &path, &web, true).unwrap(), "added");
+    assert_eq!(register(&store, &path, &web, false).unwrap(), "unchanged");
+    assert!(seen_lately(&store, &path));
     assert_eq!(listed(&store, "default").len(), 1);
     // Its ID taken by another project in default: it is given another, and read back as that
-    let other = a_project_with(dir.path(), "copy", &json!({"id": "web", "project": "copy"}));
-    let theirs = ProjectFolder::find(Path::new(&other), &outside_git()).unwrap();
-    assert_eq!(register(&store, &theirs, true).unwrap(), Some("added"));
-    let (given, listed_on_dashboard) = registered_id(&store, &theirs);
+    let (other, copy) = (
+        folder("copy"),
+        project(json!({"id": "web", "project": "copy"})),
+    );
+    assert_eq!(register(&store, &other, &copy, true).unwrap(), "added");
+    let (given, listed_on_dashboard) = registered_id(&store, &other, &copy);
     assert!(given.starts_with("web-") && listed_on_dashboard, "{given}");
 }
 
 #[test]
-fn a_folder_without_a_project_isnt_registered_and_one_that_opted_out_leaves_default() {
-    let dir = TestDir::new();
+fn a_project_that_opted_out_leaves_default() {
     let store = MemoryWorkspaceStore::new();
-    std::fs::create_dir_all(dir.path().join("plain").join(TASK_DIR)).unwrap();
-    let plain = ProjectFolder::find(&dir.path().join("plain"), &outside_git()).unwrap();
-    assert_eq!(register(&store, &plain, true).unwrap(), None);
-    let folder = a_project(dir.path(), "web");
-    let paths = ProjectFolder::find(Path::new(&folder), &outside_git()).unwrap();
-    register(&store, &paths, true).unwrap();
-    a_project_with(
-        dir.path(),
-        "web",
-        &json!({"id": "web", "dashboard": {"listed": false}}),
-    );
-    assert_eq!(register(&store, &paths, true).unwrap(), Some("removed"));
+    let path = folder("web");
+    register(&store, &path, &known("web"), true).unwrap();
+    let out = project(json!({"id": "web", "dashboard": {"listed": false}}));
+    assert_eq!(register(&store, &path, &out, true).unwrap(), "removed");
     assert_eq!(listed(&store, "default"), Vec::<Value>::new());
-    assert!(!registered_id(&store, &paths).1, "no longer listed");
+    assert!(!registered_id(&store, &path, &out).1, "no longer listed");
+    assert_eq!(register(&store, &path, &out, true).unwrap(), "unlisted");
 }
 
 #[test]
@@ -324,27 +202,33 @@ fn registering_without_waiting_skips_while_another_change_is_under_way() {
     let dir = TestDir::new();
     let home = dir.path().join("state");
     let store = FileWorkspaceStore::at(&home, None);
-    let folder = a_project(dir.path(), "web");
-    let paths = ProjectFolder::find(Path::new(&folder), &outside_git()).unwrap();
+    let (path, web) = (folder("web"), known("web"));
     std::fs::create_dir_all(&home).unwrap();
     let held = lock(&home, None).unwrap();
-    assert_eq!(register(&store, &paths, false).unwrap(), Some("busy"));
-    assert_eq!(register_if_needed(&store, &paths).unwrap(), Some("busy"));
+    assert_eq!(register(&store, &path, &web, false).unwrap(), "busy");
     drop(held);
-    assert_eq!(register_if_needed(&store, &paths).unwrap(), Some("added"));
+    assert_eq!(register(&store, &path, &web, false).unwrap(), "added");
+}
+
+/// A project in `dir/<name>`: a task folder there, whatever store keeps its tasks
+fn a_project_folder(dir: &Path, name: &str) -> String {
+    let folder = dir.join(name);
+    std::fs::create_dir_all(folder.join(TASK_DIR)).unwrap();
+    folder.shown()
 }
 
 /// T-501: an older atm keeps listing projects in `~/.agentic-task-manager` after its content moved; they join
-/// `default`, only added, only when that list changed, and a folder that's gone stays out
+/// `default` by the ID and name it gave them, only added, only when that list changed, and a folder that's gone (or
+/// holds no task folder) stays out
 #[test]
 fn projects_an_older_atm_listed_after_the_move_join_default() {
     let dir = TestDir::new();
     let (legacy, home) = (dir.path().join("legacy"), dir.path().join("state"));
     std::fs::create_dir_all(&legacy).unwrap();
     let (kept, theirs, other) = (
-        a_project(dir.path(), "kept"),
-        a_project(dir.path(), "theirs"),
-        a_project(dir.path(), "other"),
+        a_project_folder(dir.path(), "kept"),
+        a_project_folder(dir.path(), "theirs"),
+        a_project_folder(dir.path(), "other"),
     );
     let only_kept: WorkspaceRecord = serde_json::from_value(
         json!({"version": 1, "projects": [{"id": "kept", "name": "kept", "path": kept}]}),
@@ -352,10 +236,13 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
     .unwrap();
     write_record(&registry_file(&home), &only_kept).unwrap();
     let gone = dir.path().join("gone").shown();
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let plain = plain.shown();
     let older = |paths: &[&str]| {
         let projects: Vec<Value> = paths
             .iter()
-            .map(|p| json!({"id": "x", "path": p}))
+            .map(|p| json!({"id": "theirs", "name": "Theirs", "path": p}))
             .collect();
         std::fs::write(
             legacy.join(LEGACY_REGISTRY_FILE),
@@ -363,25 +250,17 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         )
         .unwrap();
     };
-    let listed_paths = || -> Vec<String> {
-        let stored = read_json(&registry_file(&home)).unwrap_or(Value::Null);
-        serde_json::from_value::<WorkspaceListing>(stored)
+    let listing = || -> Vec<ProjectEntry> {
+        std::fs::read_to_string(registry_file(&home))
+            .ok()
+            .and_then(|text| serde_json::from_str::<WorkspaceListing>(&text).ok())
             .unwrap_or_default()
             .projects()
-            .iter()
-            .map(|e| e.path().to_string())
-            .collect()
+            .to_vec()
     };
-    // A folder whose tasks.json holds no list of tasks isn't a project to add
-    let not_tasks = dir.path().join("not-tasks");
-    std::fs::create_dir_all(not_tasks.join(TASK_DIR)).unwrap();
-    std::fs::write(
-        not_tasks.join(TASK_DIR).join(TASKS_FILE),
-        r#"{"tasks": {}}"#,
-    )
-    .unwrap();
-    let not_tasks = not_tasks.shown();
-    older(&[&kept, &theirs, &gone, &not_tasks]);
+    let listed_paths =
+        || -> Vec<String> { listing().iter().map(|e| e.path().to_string()).collect() };
+    older(&[&kept, &theirs, &gone, &plain]);
     // While another change to the list is under way: left for the next read
     std::fs::create_dir_all(&home).unwrap();
     let held = lock(&home, None).unwrap();
@@ -395,6 +274,12 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         vec![theirs.clone()]
     );
     assert_eq!(listed_paths(), vec![kept.clone(), theirs.clone()]);
+    let adopted = &listing()[1];
+    assert_eq!(
+        (adopted.id().map(ProjectId::as_str), adopted.name()),
+        (Some("theirs"), Some("Theirs")),
+        "by the ID and name the older atm gave it"
+    );
     // Unchanged since: nothing is taken in again, so a project removed from `default` stays removed
     write_record(&registry_file(&home), &only_kept).unwrap();
     assert_eq!(
@@ -402,12 +287,18 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         Vec::<String>::new()
     );
     assert_eq!(listed_paths(), vec![kept.clone()]);
-    // The older atm lists another project: that one joins (and `theirs`, which it still lists)
+    // The older atm lists another project: that one joins (and `theirs`, which it still lists), each with an ID of its
+    // own
     older(&[&theirs, &other, "/a/folder/that/is/gone/too"]);
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
         vec![theirs.clone(), other.clone()]
     );
+    let ids: Vec<String> = listing()
+        .iter()
+        .filter_map(|e| e.id().map(|id| id.as_str().to_string()))
+        .collect();
+    assert!(ids[2].starts_with("theirs-"), "{ids:?}");
     // Changed, but listing only projects listed already: nothing added, nothing written
     older(&[&theirs]);
     assert_eq!(
@@ -434,15 +325,4 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         adopt_legacy_projects(&legacy, &home).unwrap(),
         Vec::<String>::new()
     );
-}
-
-/// `~` and `~/…` are in the home folder; another path, or one without a home folder, as it is
-#[test]
-fn a_tilde_is_the_home_folder() {
-    let home = || Some(Path::new("/home/ana"));
-    assert_eq!(expand_home_in("~", home()), Path::new("/home/ana"));
-    assert_eq!(expand_home_in("~/p", home()), Path::new("/home/ana/p"));
-    assert_eq!(expand_home_in("~ana/p", home()), Path::new("~ana/p"));
-    assert_eq!(expand_home_in("~/p", None), Path::new("~/p"));
-    assert_eq!(expand_home_in("/abs", home()), Path::new("/abs"));
 }

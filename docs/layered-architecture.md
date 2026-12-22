@@ -80,7 +80,11 @@ protocol over corridor (ATM-1032), a contract beside atm-common rather than a la
 in, an `AtmRuntime`, and opens a project through it by its address (`open_project`: a folder's, or a test's `memory:`
 one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
 `reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its
-parts by the factories `atm_db::open_store`, `atm_vcs::open` and `atm_review::open::open` (ATM-929). The project runs
+parts: its task store by the opener of the store its configuration names (`JsonGitStore::open`, `SidedbStore::open`;
+each store opens itself from the configuration, and only the JSON-in-git one knows git, ATM-1178), its version control
+and reviews by `atm_vcs::open` and `atm_review::open::open` (ATM-929). A folder's project root and main worktree are
+version control's to say (`atm_vcs::project_root`, `atm_vcs::main_worktree`), and the configuration is read at the
+root (`atm_db::project_config`), never by walking up. The project runs
 in a narrow `ProjectRuntime` (its clock, environment, the stores of what atm keeps for its user, and the projects its
 workspaces list); `project.store_maintenance()` has what only the JSON-in-git store has; `Workspaces` and `Workspace`
 are the lists of projects; `atm_lib::actor` works out who works.
@@ -154,8 +158,8 @@ flowchart TD
 - the Dashboard depends on the REST API, over HTTP only, and on the generated TS types;
 - the REST API, the CLI and other tools depend on atm-lib;
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
-  when a project is opened, by the factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`) that
-  `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
+  when a project is opened, by the openers (the configured store's own, `atm_vcs::open`, `atm_review::open::open`)
+  that `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
   runtime is built of by default (its processes, `SystemProcesses`, ATM-954; the git who runs atm is asked of,
   `Git::system()`, ATM-955), each a trait of atm-common's or atm-fs's;
 - the db and vcs implementations depend on their interfaces;

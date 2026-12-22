@@ -9,9 +9,8 @@ use atm_common::{Clock, PathText, Processes, Result};
 use serde::Serialize;
 
 use super::hooks::RewriteHook;
-use super::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+use super::paths::{DASHBOARD_FILE, Paths, legacy_files, paths_at};
 use super::setup::MergeDriverSetup;
-use crate::WorkspaceStore;
 use crate::git::Git;
 use crate::readme::{self, ReadmeState};
 
@@ -143,17 +142,17 @@ pub struct RenumberedTask {
 }
 
 impl StoreMaintenance {
-    /// The store's operations for the project at or above `folder`: on `clock`, among `processes` (what migrate's
-    /// cleanup asks and stops an old dashboard's server through), asking `git`.
+    /// The store's operations for the project at `root`: on `clock`, among `processes` (what migrate's cleanup asks and
+    /// stops an old dashboard's server through), asking `git`.
     #[must_use]
     pub fn new(
-        folder: &Path,
+        root: &Path,
         clock: Arc<dyn Clock>,
         processes: Arc<dyn Processes>,
         git: Git,
     ) -> Self {
         Self {
-            root: folder.to_path_buf(),
+            root: root.to_path_buf(),
             clock,
             processes,
             git,
@@ -161,7 +160,7 @@ impl StoreMaintenance {
     }
 
     fn paths(&self) -> Result<Paths> {
-        find_paths(&self.root, &self.git)
+        paths_at(&self.root, &self.git)
     }
 
     /// `atm project config`: where the task files are.
@@ -247,21 +246,15 @@ impl StoreMaintenance {
         super::setup::ensure_review_merge(&self.paths()?)
     }
 
-    /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the
-    /// workspaces `joining`, the project joins its default workspace too (every skill runs migrate first). Task IDs
+    /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. Task IDs
     /// are left as they are: giving them keys is `atm project key set` ([`StoreMaintenance::migrate_to_keys`]).
     ///
     /// # Errors
     /// The task folder's checks, a file that can't be moved, read or written.
-    pub fn migrate(&self, joining: Option<&dyn WorkspaceStore>) -> Result<Migration> {
+    pub fn migrate(&self) -> Result<Migration> {
         let paths = self.paths()?;
         let result = super::migrate::migrate(&paths, self.clock.now(), &*self.processes)?;
         let tasks_exists = paths.tasks.is_file();
-        if let Some(store) = joining
-            && tasks_exists
-        {
-            crate::registry::register(store, &paths.folder(), true)?;
-        }
         let lines = super::migrate::describe_migration(&result, &paths);
         Ok(Migration {
             result,

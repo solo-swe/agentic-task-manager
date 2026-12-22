@@ -91,7 +91,7 @@ fn a_task_folder_linked_elsewhere_is_refused_by_every_operation() {
     assert!(store.set_up().is_err());
     assert!(store.set_up_plan().is_err());
     assert!(store.track_reviews().is_err());
-    assert!(store.migrate(None).is_err());
+    assert!(store.migrate().is_err());
     assert!(store.migrate_to_keys().is_err());
     assert!(store.hold_lock_for_test(0.0).is_err());
 }
@@ -140,42 +140,17 @@ fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
     let dir = TestDir::new();
     let store = project(&dir);
     // Nothing to bring up to date
-    let nothing = store.migrate(None).unwrap();
+    let nothing = store.migrate().unwrap();
     assert!(!nothing.tasks_exists);
     // A task file an older atm left in docs/
     write_json(
         &dir.path().join("docs/tasks.json"),
         &json!({"meta": {}, "tasks": []}),
     );
-    let moved = store.migrate(None).unwrap();
+    let moved = store.migrate().unwrap();
     assert!(moved.tasks_exists);
     assert!(tasks_file(&dir).is_file() && !dir.path().join("docs/tasks.json").exists());
     assert_ne!(moved.lines, Vec::<String>::new(), "it says what it did");
-}
-
-/// Given the workspaces, a project with a task file joins the default one; one without stays out of it
-#[test]
-fn a_migration_given_the_workspaces_joins_the_default_one() {
-    use crate::WorkspaceStore;
-    let dir = TestDir::new();
-    let workspaces = crate::MemoryWorkspaceStore::new();
-    let store = project(&dir);
-    store.migrate(Some(&workspaces)).unwrap();
-    let listed = || {
-        workspaces
-            .projects(
-                &atm_common::WorkspaceId::default_workspace(),
-                atm_common::Order::Display,
-            )
-            .len()
-    };
-    assert_eq!(listed(), 0, "no task file: nothing to list");
-    write_json(
-        &tasks_file(&dir),
-        &json!({"meta": {"id": "p1"}, "tasks": []}),
-    );
-    store.migrate(Some(&workspaces)).unwrap();
-    assert_eq!(listed(), 1);
 }
 
 #[test]

@@ -9,7 +9,8 @@ use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
 use atm_common::{
-    Error, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+    Error, MachineGroup, Order, PathText, ProjectAddress, ProjectEntry, ProjectId, Result,
+    Revision, WorkspaceId,
 };
 use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
@@ -125,14 +126,12 @@ impl Workspace {
         remote_entries(&self.machine_groups(), &self.runtime().machines().list())
     }
 
-    /// Whether `entry`'s project isn't there to read now: a folder's, without a readable task file (looked at, not
-    /// opened); another scheme's, when it can't be opened.
+    /// Whether `entry`'s project isn't there to read now: it can't be opened at its address, or its store holds no task
+    /// data (whichever store it is: the project says, never a file looked at). Read tolerantly: data that is there but
+    /// malformed is a project to show what is wrong with, never one to prune.
     fn is_missing(&self, entry: &ProjectEntry) -> bool {
-        match entry.address() {
-            Ok(address) if address.folder().is_some() => registry::is_missing(entry),
-            Ok(_) => self.project(entry).is_err(),
-            Err(_) => true,
-        }
+        self.project_tolerant(entry)
+            .map_or(true, |project| !project.store().exists())
     }
 
     /// What its record is at: it changes when the list does.
@@ -249,28 +248,60 @@ impl Workspace {
     /// # Errors
     /// The store.
     pub fn list_projects(&self) -> Result<ProjectList> {
-        registry::list_projects(self.store(), &self.id)
+        registry::list_projects(self.store(), &self.id, &|entry| self.is_missing(entry))
+    }
+
+    /// The folder `target` names, from `cwd` (`~` the home folder its runtime's environment names).
+    fn target_folder(&self, target: &str, cwd: &Path) -> PathBuf {
+        let home = self.runtime.environment().home_folder();
+        atm_common::pathtext::normalize(&cwd.join(expand_home_in(target, home.as_deref())))
     }
 
     /// Add the project at `target` (a folder in it; `cwd` when none; `~` the home folder its runtime's environment
-    /// names).
+    /// names): the project whose root its version control names for the folder, listed by its main worktree, by what
+    /// its store says of it.
     ///
     /// # Errors
-    /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
+    /// Not a folder, no task data there, a project that opted out of the dashboard, the store.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
-        let home = self.runtime.environment().home_folder();
-        let git = self.runtime.git();
-        registry::add_project(self.store(), &self.id, target, cwd, git, home.as_deref())
+        let folder = match target.filter(|t| !t.is_empty()) {
+            Some(t) => self.target_folder(t, cwd),
+            None => cwd.to_path_buf(),
+        };
+        if !folder.is_dir() {
+            return Err(Error::Invalid(format!(
+                "{}: not a directory",
+                target.unwrap_or_default()
+            )));
+        }
+        let root = atm_vcs::project_root(&folder, self.runtime.git());
+        let project = self
+            .runtime
+            .open_project(&ProjectAddress::of_folder(&root), true)?;
+        let path = project.listed_folder().unwrap_or(root);
+        let record = project.store().record().map_err(|_| {
+            Error::failed(format!(
+                "no task data in {}. Run /atm-create-tasks there first.",
+                path.join(atm_common::TASK_DIR).shown()
+            ))
+        })?;
+        registry::add_project(self.store(), &self.id, &path, record)
     }
 
-    /// Remove the project with the ID or path `target` (`~` the home folder its runtime's environment names).
+    /// Remove the project with the ID or path `target` (`~` the home folder its runtime's environment names; a folder
+    /// in a project naming that project, by the folder it is listed by).
     ///
     /// # Errors
     /// No such project, the store.
     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
-        let home = self.runtime.environment().home_folder();
-        let git = self.runtime.git();
-        registry::remove_project(self.store(), &self.id, target, cwd, git, home.as_deref())
+        let mut named = vec![self.target_folder(target, cwd).shown()];
+        let folder = cwd.join(target);
+        if !target.is_empty() && folder.is_dir() {
+            let git = self.runtime.git();
+            let root = atm_vcs::project_root(&atm_common::home::absolute(&folder), git);
+            named.push(atm_vcs::main_worktree(&root, git).shown());
+        }
+        registry::remove_project(self.store(), &self.id, target, &named)
     }
 
     /// Move project `project` just before `before`, or last without one (ATM-904: the Projects section's order, the
@@ -301,6 +332,19 @@ impl Workspace {
     /// # Errors
     /// The store.
     pub fn prune(&self) -> Result<PrunedProjects> {
-        registry::prune(self.store(), &self.id)
+        registry::prune(self.store(), &self.id, &|entry| self.is_missing(entry))
     }
 }
+
+/// `~` and `~/…` in `home`; any other path, or without a home folder, as it is.
+fn expand_home_in(path: &str, home: Option<&Path>) -> PathBuf {
+    match (path.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            home.join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(path),
+    }
+}
+
+#[cfg(test)]
+mod tests;

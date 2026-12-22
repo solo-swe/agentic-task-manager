@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{item_uuid, rewrite_inbox};
 use crate::jsongit::files::read_json;
 use crate::jsongit::migrate::{describe_migration, migrate};
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::outside_git;
 
 const TASKS: &str = r#"{"meta": {"format": 2, "key": "ATM", "id": "p-1"}, "tasks": []}"#;
@@ -16,7 +16,7 @@ fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     (dir, paths)
 }
 

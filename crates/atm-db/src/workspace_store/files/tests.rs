@@ -54,12 +54,7 @@ fn each_workspace_is_a_file_named_by_its_id_and_default_is_the_registry() {
 fn default_takes_in_the_projects_of_the_legacy_folder_it_was_given() {
     let dir = TestDir::new();
     let project = dir.path().join("p");
-    put(
-        &project
-            .join(atm_common::TASK_DIR)
-            .join(atm_common::TASKS_FILE),
-        r#"{"tasks": []}"#,
-    );
+    std::fs::create_dir_all(project.join(atm_common::TASK_DIR)).unwrap();
     let legacy = dir.path().join("legacy");
     let listing =
         json!({"version": 1, "projects": [{"id": "p", "path": project.to_str().unwrap()}]});

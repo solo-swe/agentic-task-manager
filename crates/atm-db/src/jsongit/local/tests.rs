@@ -7,13 +7,13 @@ use atm_common::{Claim, CoordinationRecord, TASK_DIR, TaskId};
 
 use super::JsonGitLocalRecord;
 use crate::jsongit::claims::{claims_store_path, read_store};
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::local_record::LocalRecord;
 use crate::test_support::outside_git;
 
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
-    find_paths(dir.path(), &outside_git()).unwrap()
+    paths_at(dir.path(), &outside_git()).unwrap()
 }
 
 fn claimed(task: &str) -> (TaskId, Claim) {
@@ -67,7 +67,7 @@ fn in_a_repository_a_held_record_is_locked_in_the_common_git_folder() {
     );
     let paths = Paths {
         git: crate::test_support::scripted(&script),
-        ..find_paths(dir.path(), &outside_git()).unwrap()
+        ..paths_at(dir.path(), &outside_git()).unwrap()
     };
     let common = dir.path().join(".git").join("atm");
     std::fs::create_dir_all(&common).unwrap();

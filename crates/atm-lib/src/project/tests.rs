@@ -29,6 +29,67 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
     assert!(project.store_maintenance().is_none());
 }
 
+/// A project's task store is the one its configuration names, opened by that store's own opener: the JSON-in-git
+/// store's files for both collections by default; with `store = sidedb`, sidedb's for its tasks (refused outside a
+/// clone) and the inbox's files beside (ATM-1164); a store atm doesn't know, or a configuration with no root, refused,
+/// for the store and the local record alike
+#[test]
+fn a_projects_store_is_the_one_its_configuration_names() {
+    use atm_common::{Collection, ConfigValues, ProjectConfig};
+    let of = |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap());
+    let git = atm_fs::git::Git::of(
+        std::sync::Arc::new(atm_fs::git::scripted::ScriptedGit::new())
+            as Arc<dyn atm_fs::git::GitCommands>,
+    );
+    let dir = atm_common::test_dir::TestDir::new();
+    let task_dir = dir.path().join(atm_common::TASK_DIR);
+    std::fs::create_dir_all(&task_dir).unwrap();
+    std::fs::write(task_dir.join("tasks.json"), r#"{"tasks": [{"id": "T-1"}]}"#).unwrap();
+    let files = ProjectConfig::default().at(dir.path());
+    let tasks = super::open_store(&files, Collection::Tasks, false, &git).unwrap();
+    assert_eq!(tasks.list_tasks().unwrap().len(), 1);
+    let inbox = super::open_store(&files, Collection::Inbox, true, &git).unwrap();
+    assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
+    assert!(super::open_local_record(&files, &git).is_ok());
+    let sidedb = of(&[(STORE_KEY, "sidedb")]).at(dir.path());
+    let outside = super::open_store(&sidedb, Collection::Tasks, false, &git)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(outside.contains("the sidedb store"), "{outside}");
+    let beside = super::open_store(&sidedb, Collection::Inbox, true, &git).unwrap();
+    assert_eq!(
+        beside.list_tasks().unwrap().len(),
+        0,
+        "the inbox's own file, none yet"
+    );
+    assert!(super::open_local_record(&sidedb, &git).is_ok());
+    let unknown = of(&[(STORE_KEY, "cloud")]).at(dir.path());
+    let known = "the store \"cloud\" isn't one atm knows (json-git, sidedb)";
+    assert_eq!(
+        super::open_store(&unknown, Collection::Tasks, false, &git)
+            .err()
+            .unwrap()
+            .to_string(),
+        known
+    );
+    assert_eq!(
+        super::open_local_record(&unknown, &git)
+            .err()
+            .unwrap()
+            .to_string(),
+        known
+    );
+    let nowhere = ProjectConfig::default();
+    assert_eq!(
+        super::open_store(&nowhere, Collection::Tasks, false, &git)
+            .err()
+            .unwrap()
+            .to_string(),
+        "the configuration of a store `json-git` says no root"
+    );
+}
+
 /// A project in a folder is opened with its parts, its reviews' among them: one its review store refuses (a symlinked
 /// `reviews/`, I6) isn't opened
 #[cfg(unix)]

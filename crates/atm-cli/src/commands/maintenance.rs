@@ -330,7 +330,7 @@ fn serve_start(
     let mut listed = None;
     if !overview {
         // Opened again after the migration, which may have moved the task file
-        let migration = super::db::maintenance(&folder.open(cwd, false)?)?.migrate(None)?;
+        let migration = super::db::maintenance(&folder.open(cwd, false)?)?.migrate()?;
         for line in &migration.lines {
             if line != "Nothing to migrate." {
                 lines.push(line.clone());

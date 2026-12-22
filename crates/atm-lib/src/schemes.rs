@@ -38,8 +38,8 @@ pub trait ProjectScheme: Send + Sync {
     ) -> Result<Project>;
 }
 
-/// The projects in folders: the one at or above the folder, opened as its config file says ([`Project::open`]), its
-/// address its root's.
+/// The projects in folders: the one whose root its version control names for the folder (atm-vcs), opened as the
+/// config file at that root says ([`Project::open`]), its address its root's.
 pub struct FileScheme;
 
 impl ProjectScheme for FileScheme {
@@ -56,7 +56,7 @@ impl ProjectScheme for FileScheme {
         let folder = address
             .folder()
             .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
-        let config = atm_db::folder_config(&folder, runtime.git())?;
+        let config = atm_db::project_config(&atm_vcs::project_root(&folder, runtime.git()))?;
         let root = config.root().map(|root| ProjectAddress::of_folder(&root));
         Project::open(config, runtime, root, tolerant)
     }

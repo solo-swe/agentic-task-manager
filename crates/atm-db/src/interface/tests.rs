@@ -40,7 +40,7 @@ fn in_files(dir: &TestDir) -> JsonGitStore {
 
 /// The JSON store in `dir`, which has no task data yet.
 fn without_files(dir: &TestDir) -> JsonGitStore {
-    JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap())
+    JsonGitStore::new(paths::paths_at(dir.path(), &outside_git()).unwrap())
 }
 
 fn in_memory() -> MemoryStore {

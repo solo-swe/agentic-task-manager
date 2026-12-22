@@ -21,7 +21,7 @@ fn a_subscription_tells_a_change_in_the_task_file_and_the_claims_store_until_dro
     crate::git::Git::system()
         .ask(&["init", "-q"], dir.path())
         .expect("git");
-    let found = paths::find_paths(dir.path(), &crate::git::Git::system()).unwrap();
+    let found = paths::paths_at(dir.path(), &crate::git::Git::system()).unwrap();
     let store = JsonGitStore::new(found.clone());
     let local = JsonGitLocalRecord::new(found);
     let claims = claims::claims_store_path(store.paths());

@@ -3,10 +3,11 @@
 use std::fs;
 use std::path::Path;
 
-use atm_common::{TASK_DIR, TASKS_FILE};
+use atm_common::TASK_DIR;
+use atm_common::test_dir::TestDir;
+use atm_fs::git::Git;
 
 use super::project_root;
-use atm_common::test_dir::TestDir;
 
 /// ATM-583: in a submodule, the project is the superproject's, unless the submodule is an atm project itself
 #[test]
@@ -14,10 +15,7 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
     let run = |args: &[&str], cwd: &Path| {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
         all.extend_from_slice(args);
-        assert!(
-            atm_fs::git::Git::system().ask(&all, cwd).is_some(),
-            "git {args:?}"
-        );
+        assert!(Git::system().ask(&all, cwd).is_some(), "git {args:?}");
     };
     let sub = TestDir::new();
     run(&["init", "-q"], sub.path());
@@ -28,7 +26,7 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
     let root = atm_common::pathtext::real(project.path());
     run(&["init", "-q"], &root);
     fs::create_dir(root.join(TASK_DIR)).unwrap();
-    fs::write(root.join(TASK_DIR).join(TASKS_FILE), "{}\n").unwrap();
+    fs::write(root.join(TASK_DIR).join("config"), "vcs = git\n").unwrap();
     let source = sub.path().to_string_lossy().into_owned();
     run(
         &[
@@ -43,24 +41,19 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
         &root,
     );
     fs::create_dir(root.join("lib/deeper")).unwrap();
-    assert_eq!(
-        project_root(&root.join("lib"), &crate::git::Git::system()),
-        root
-    );
-    assert_eq!(
-        project_root(&root.join("lib/deeper"), &crate::git::Git::system()),
-        root
-    );
-    assert_eq!(project_root(&root, &crate::git::Git::system()), root);
+    let git = Git::system();
+    assert_eq!(project_root(&root.join("lib"), &git), root);
+    assert_eq!(project_root(&root.join("lib/deeper"), &git), root);
+    assert_eq!(project_root(&root, &git), root);
     // A submodule with a task folder of its own is a project of its own
     fs::create_dir(root.join("lib").join(TASK_DIR)).unwrap();
     assert_eq!(
-        project_root(&root.join("lib/deeper"), &crate::git::Git::system()),
+        project_root(&root.join("lib/deeper"), &git),
         root.join("lib")
     );
     // A repository nobody includes stays its own root, task folder or not
     assert_eq!(
-        project_root(sub.path(), &crate::git::Git::system()),
+        project_root(sub.path(), &git),
         atm_common::pathtext::real(sub.path())
     );
 }

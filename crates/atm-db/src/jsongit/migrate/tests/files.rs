@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::jsongit::files::read_json;
-use crate::jsongit::paths::find_paths;
+use crate::jsongit::paths::paths_at;
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeProcesses, TASK_DIR};
@@ -17,7 +17,7 @@ fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     (dir, paths)
 }
 
@@ -27,7 +27,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
     std::fs::create_dir(dir.path().join("docs")).unwrap();
     std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
     std::fs::write(dir.path().join("docs/tasks-dashboard.html"), "old").unwrap();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["moved"],
@@ -565,7 +565,7 @@ fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
     std::fs::write(dir.path().join("tasks.json"), r#"{"tasks": []}"#).unwrap();
     std::fs::write(dir.path().join("tasks-dashboard.html"), "old").unwrap();
     let git = repository(&["tasks.json", "tasks-dashboard.html"]);
-    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+    let paths = paths_at(dir.path(), &crate::test_support::scripted(&git)).unwrap();
     // The move is git's (the script moves nothing, so the migration ends there, with no task file to set up)
     let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
@@ -597,7 +597,7 @@ fn a_git_mv_that_fails_is_an_error() {
                 "tasks.json",
             ),
     );
-    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+    let paths = paths_at(dir.path(), &crate::test_support::scripted(&git)).unwrap();
     let refused = migrate(&paths, atm_common::Instant::now(), &none()).unwrap_err();
     assert_eq!(refused.to_string(), "git mv tasks.json failed");
     assert!(dir.path().join("tasks.json").is_file());
@@ -622,7 +622,7 @@ fn in_git_what_a_migration_writes_is_staged() {
     )
     .unwrap();
     let git = repository(&[]);
-    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+    let paths = paths_at(dir.path(), &crate::test_support::scripted(&git)).unwrap();
     let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["config_created"], json!({"staged": true}));
     let staged = index_changes(&git);
@@ -671,7 +671,7 @@ fn in_git_each_data_migration_stages_its_task_file() {
         std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
         std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
         let git = repository(&[]);
-        let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+        let paths = paths_at(dir.path(), &crate::test_support::scripted(&git)).unwrap();
         migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
         assert!(
             index_changes(&git)

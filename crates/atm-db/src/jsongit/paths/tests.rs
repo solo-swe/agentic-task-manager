@@ -1,30 +1,24 @@
-//! Where the JSON store's files are, in a test's own folders outside git: the task folder's files of the project
-//! found above where atm runs, and a task file left where an older atm kept it.
+//! Where the JSON store's files are, in a test's own folders outside git: the task folder's files of the project at its
+//! root, those files refused as symlinks, and a task file left where an older atm kept it.
 
 use std::fs;
 
-use atm_common::inbox::INBOX_FILE;
+use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
 use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
 
-use super::{LegacyTaskFile, find_paths, legacy_files};
+use super::{LegacyTaskFile, legacy_files, paths_at};
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
 #[test]
-fn the_files_are_in_the_task_folder_of_the_project_above_where_atm_runs() {
+fn the_files_are_in_the_task_folder_at_the_projects_root() {
     let project = TestDir::new();
     fs::create_dir_all(project.path().join(TASK_DIR)).unwrap();
-    let deep = project.path().join("a/b");
-    fs::create_dir_all(&deep).unwrap();
-    let paths = find_paths(&deep, &outside_git()).unwrap();
-    assert_eq!(
-        fs::canonicalize(&paths.root).unwrap(),
-        fs::canonicalize(project.path()).unwrap()
-    );
+    let paths = paths_at(project.path(), &outside_git()).unwrap();
+    assert_eq!(paths.root, project.path());
     assert_eq!(paths.tasks, paths.root.join(TASK_DIR).join(TASKS_FILE));
     assert_eq!(paths.archive(), paths.dir.join(ARCHIVE_FILE));
     assert_eq!(paths.inbox(), paths.dir.join(INBOX_FILE));
-    assert_eq!(paths.folder().root(), paths.root);
 }
 
 /// The task folder's checks hold for the store's files too
@@ -34,7 +28,35 @@ fn a_task_folder_linked_elsewhere_has_no_files() {
     let project = TestDir::new();
     let elsewhere = TestDir::new();
     std::os::unix::fs::symlink(elsewhere.path(), project.path().join(TASK_DIR)).unwrap();
-    assert!(find_paths(project.path(), &outside_git()).is_err());
+    assert!(paths_at(project.path(), &outside_git()).is_err());
+}
+
+/// Each file the store reads and writes there is refused as a symlink (F7, I6; the inbox's since ATM-759)
+#[cfg(unix)]
+#[test]
+fn a_store_file_linked_elsewhere_is_refused() {
+    use std::os::unix::fs::symlink;
+    let elsewhere = TestDir::new();
+    for name in [
+        TASKS_FILE,
+        ARCHIVE_FILE,
+        INBOX_FILE,
+        INBOX_ARCHIVE_FILE,
+        ".gitattributes",
+    ] {
+        let one = TestDir::new();
+        let dir = one.path().join(TASK_DIR);
+        fs::create_dir(&dir).unwrap();
+        symlink(elsewhere.path().join("x"), dir.join(name)).unwrap();
+        let error = paths_at(one.path(), &outside_git())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(name)
+                && error.ends_with("is a symlink; atm reads and writes only regular files there"),
+            "{name}: {error}"
+        );
+    }
 }
 
 #[test]

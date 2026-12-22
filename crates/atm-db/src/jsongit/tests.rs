@@ -23,7 +23,7 @@ fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
     let folder = dir.path().join(TASK_DIR);
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("tasks.json"), tasks).unwrap();
-    let store = JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap());
+    let store = JsonGitStore::new(paths::paths_at(dir.path(), &outside_git()).unwrap());
     (dir, store)
 }
 
@@ -271,7 +271,7 @@ fn after_a_failed_change_the_store_reads_the_file_again() {
 #[test]
 fn a_tolerant_store_reads_its_problems_again_after_a_change() {
     let (dir, _) = project_with("{\"tasks\": [{\"id\": \"T-1\", \"dependencies\": 3}]}");
-    let mut store = JsonGitStore::tolerant(paths::find_paths(dir.path(), &outside_git()).unwrap());
+    let mut store = JsonGitStore::tolerant(paths::paths_at(dir.path(), &outside_git()).unwrap());
     assert_eq!(store.problems().unwrap().tasks.len(), 1);
     std::fs::write(
         &store.paths().tasks,
@@ -331,7 +331,7 @@ fn a_task_moves_into_the_archive_and_back() {
 
 /// The project's store opened on the inbox collection (ADR-019): its files, `inbox.json` and `inbox-archive.json`
 fn inbox_of(dir: &TestDir) -> JsonGitStore {
-    let paths = paths::find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths::paths_at(dir.path(), &outside_git()).unwrap();
     JsonGitStore::new(paths.of_collection(atm_common::Collection::Inbox))
 }
 
@@ -441,7 +441,40 @@ fn a_file_holding_another_collection_is_refused() {
 #[test]
 fn an_error_reading_is_the_same_on_every_ask() {
     let dir = TestDir::new();
-    let store = JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap());
+    let store = JsonGitStore::new(paths::paths_at(dir.path(), &outside_git()).unwrap());
     let first = store.list_tasks().unwrap_err();
     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
+}
+
+/// Opened from a configuration, its git given by its opener: on the collection asked for (ADR-019: the inbox's is
+/// `inbox.json`, empty without one), strictly or tolerantly, and its local record the clone's claims store, empty while
+/// there is none; refused for a configuration that says no root
+#[test]
+fn the_store_opens_from_its_configuration_on_a_collection() {
+    use super::local::JsonGitLocalRecord;
+    use crate::LocalRecord;
+    use atm_common::{Collection, CoordinationRecord, ProjectConfig};
+    let (dir, _) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
+    let config = ProjectConfig::default().at(dir.path());
+    let tasks = JsonGitStore::open(&config, Collection::Tasks, false, &outside_git()).unwrap();
+    assert_eq!(tasks.list_tasks().unwrap().len(), 1);
+    let inbox = JsonGitStore::open(&config, Collection::Inbox, true, &outside_git()).unwrap();
+    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
+    assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
+    let local = JsonGitLocalRecord::open(&config, &outside_git()).unwrap();
+    assert_eq!(local.read(), CoordinationRecord::default());
+    let nowhere = ProjectConfig::default();
+    let no_root = "the configuration of a store `json-git` says no root";
+    assert_eq!(
+        JsonGitStore::open(&nowhere, Collection::Tasks, false, &outside_git())
+            .unwrap_err()
+            .to_string(),
+        no_root
+    );
+    assert_eq!(
+        JsonGitLocalRecord::open(&nowhere, &outside_git())
+            .unwrap_err()
+            .to_string(),
+        no_root
+    );
 }

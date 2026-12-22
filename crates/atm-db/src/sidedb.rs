@@ -24,19 +24,24 @@ pub mod schema;
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
 
-use atm_common::{Error, Kind, KindCounts, ProjectRecord, Result, Revision, Task, Vocabulary};
+use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
+use atm_common::{
+    Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR, Task,
+    Vocabulary,
+};
 use serde_json::{Value, json};
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
     Repository, RepositoryOptions, Scalar, Settings, Update,
 };
 
+use crate::folder::check_task_folder;
 use crate::interface::{Store, StoredSize};
 use crate::jsongit::lock;
-use crate::jsongit::paths::Paths;
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation};
@@ -193,8 +198,8 @@ fn import(db: &LoroSqliteDatabase, lines: &[Value]) -> Result<Vec<sidedb::ItemId
 pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     repo: R,
     database: DatabaseName,
-    /// The project's files (its root, its task folder): none for a store in memory
-    paths: Option<Paths>,
+    /// The project's root, its task folder in it: none for a store in memory
+    root: Option<PathBuf>,
     /// Who its writes are by, once atm's actor is known: the repository's own author until then (the clone's git user)
     author: Option<Author>,
     /// The replica's schedule the project's configuration sets: sidedb's own when none
@@ -213,26 +218,46 @@ impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbSto
 }
 
 impl SidedbStore<GitRepository> {
-    /// The sidedb store of the project at `paths`, in its clone's database `database`. Nothing is read until something
-    /// is asked for.
+    /// The sidedb store of the project `config` says, in its clone's database (`store.database`), its replica syncing
+    /// on the interval it sets (`store.sync_interval`). Nothing is read until something is asked for.
     ///
     /// # Errors
-    /// The clone's sidedb repository can't be opened.
-    pub fn open(paths: Paths, database: DatabaseName) -> Result<Self> {
-        let repo =
-            GitRepository::open(&RepositoryOptions::new(&paths.root)).map_err(|e| failed(&e))?;
-        Ok(Self::of(repo, database, Some(paths)))
+    /// A configuration that says no root; the task folder's checks; the clone's sidedb repository can't be opened.
+    pub fn open(config: &ProjectConfig) -> Result<Self> {
+        let root = config.root().ok_or_else(|| {
+            Error::Invalid("the configuration of a store `sidedb` says no root".into())
+        })?;
+        check_task_folder(&root, &root.join(TASK_DIR))?;
+        let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
+        let database = DatabaseName::of(config.get(STORE_DATABASE_KEY));
+        Ok(Self::of(repo, database, Some(root)).syncing_every(sync_interval(config)))
     }
 }
 
+/// The sync interval `config` sets (`store.sync_interval`): none when it sets none, or a value that isn't one, read as
+/// missing (`atm doctor` names it, [`sync_interval_problem`]).
+#[must_use]
+pub fn sync_interval(config: &ProjectConfig) -> Option<SyncInterval> {
+    SyncInterval::parse(config.get(STORE_SYNC_INTERVAL_KEY)?).ok()
+}
+
+/// What is wrong with the sync interval `config` sets, in `atm doctor`'s words; none when it sets none or a good one.
+#[must_use]
+pub fn sync_interval_problem(config: &ProjectConfig) -> Option<String> {
+    let text = config.get(STORE_SYNC_INTERVAL_KEY)?;
+    SyncInterval::parse(text)
+        .err()
+        .map(|e| format!("{STORE_SYNC_INTERVAL_KEY}: {e}"))
+}
+
 impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
-    /// The store of `database` in `repo`, for the project at `paths` (none: in no working copy).
+    /// The store of `database` in `repo`, for the project at `root` (none: in no working copy).
     #[must_use]
-    pub fn of(repo: R, database: DatabaseName, paths: Option<Paths>) -> Self {
+    pub fn of(repo: R, database: DatabaseName, root: Option<PathBuf>) -> Self {
         Self {
             repo,
             database,
-            paths,
+            root,
             author: None,
             interval: None,
             db: OnceCell::new(),
@@ -369,7 +394,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn here(&self) -> WorkLocation {
-        let root = self.paths.as_ref().map(|p| p.root.clone());
+        let root = self.root.clone();
         WorkLocation {
             worktree: root
                 .as_ref()
@@ -380,8 +405,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
 
     fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         // atm's read, change and write of the record, one at a time across processes, as the JSON store's
-        let _lock = match &self.paths {
-            Some(paths) if paths.dir.is_dir() => Some(lock::lock(&paths.dir, None)?),
+        let dir = self.root.as_ref().map(|root| root.join(TASK_DIR));
+        let _lock = match dir {
+            Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
             _ => None,
         };
         let mut snapshot = match self.loaded.take() {
@@ -442,7 +468,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
-        self.paths.as_ref().map(|p| p.root.as_path())
+        self.root.as_deref()
     }
 
     fn record(&self) -> Result<&ProjectRecord> {
@@ -486,9 +512,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     }
 
     fn branch(&self) -> Option<atm_common::BranchName> {
-        self.paths
-            .as_ref()
-            .and_then(|p| crate::git::checked_out_branch(&p.root))
+        self.root
+            .as_deref()
+            .and_then(crate::git::checked_out_branch)
     }
 
     /// Supported: a task's status is the same on every branch (ADR-017 §2).

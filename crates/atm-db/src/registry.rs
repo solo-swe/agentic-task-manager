@@ -1,9 +1,10 @@
-//! A project folder as a workspace lists it (ADR-003, ADR-013): the entry made from what the folder's project stores
-//! of itself, the project registered in `default` when atm meets it, a folder added, a project removed, those whose
-//! folder is gone pruned. The workspaces themselves are a [`WorkspaceStore`]'s; this module looks into the folders,
-//! which the store never does.
+//! A project in a folder as a workspace lists it (ADR-003, ADR-013): the entry made from what the project says of
+//! itself (its record, as its store gives it), the project registered in `default` when atm meets it, a folder added, a
+//! project removed, those missing pruned. The workspaces themselves are a [`WorkspaceStore`]'s.
 //!
-//! A linked git worktree registers its repository's main worktree.
+//! It knows no store and no version control: atm-lib opens the project and gives it the record and the folder the
+//! project is listed by (its main worktree, as its version control names it: a project met in any of its worktrees is
+//! listed once), and judges which entries are missing.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,18 +15,14 @@ use atm_common::workspace_record::{
 };
 use atm_common::{
     Error, Instant, Order, PathText, ProjectEntry, ProjectId, ProjectRecord, Result, TASK_DIR,
-    TASKS_FILE, WorkspaceId, WorkspaceListing, WorkspaceRecord,
+    WorkspaceId, WorkspaceListing, WorkspaceRecord,
 };
-use serde_json::Value;
 
-use crate::folder::ProjectFolder;
-use crate::git::Git;
-use crate::jsongit::files::read_json;
-use crate::jsongit::lock::lock;
 use crate::workspace_store::files::{
     LEGACY_REGISTRY_FILE, read_record, registry_file, write_record,
 };
 use crate::workspace_store::{WorkspaceChangeReport, WorkspaceStore};
+use atm_fs::lock::lock;
 
 /// Where the state folder notes the legacy registry it last took in: its size and modification time.
 pub const LEGACY_ADOPTED_FILE: &str = "legacy-adopted.txt";
@@ -34,9 +31,10 @@ pub const LEGACY_ADOPTED_FILE: &str = "legacy-adopted.txt";
 const SEEN_EVERY: Duration = Duration::from_hours(24);
 
 /// The projects an older atm listed in the legacy folder after its content moved (T-501), added to the `default`
-/// workspace of `home` when the legacy registry changed since it was last taken in. Only added, never removed, and
-/// only those with a readable tasks.json there (a missing folder stays out). Skipped while the state folder's lock is
-/// taken (the next read takes them in), so it never waits and never runs inside a locked change. The paths added.
+/// workspace of `home` when the legacy registry changed since it was last taken in, by the ID and name it gave them.
+/// Only added, never removed, and only those whose folder still holds a task folder (a missing folder stays out).
+/// Skipped while the state folder's lock is taken (the next read takes them in), so it never waits and never runs
+/// inside a locked change. The paths added.
 ///
 /// # Errors
 /// The `default` workspace's file can't be read or written.
@@ -58,23 +56,26 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     let Ok(held) = lock(home, Some(0.0)) else {
         return Ok(Vec::new());
     };
-    let theirs: WorkspaceListing = read_json(&source)
-        .and_then(|listing| serde_json::from_value(listing).ok())
+    let theirs: WorkspaceListing = std::fs::read_to_string(&source)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
     let file = registry_file(home);
     let (mut registry, _) = read_record(&file)?;
     let mut added = Vec::new();
     for entry in theirs.projects() {
         let path = entry.path();
-        if registry.position(path).is_some() {
+        if registry.position(path).is_some() || !Path::new(path).join(TASK_DIR).is_dir() {
             continue;
         }
-        let folder = Path::new(path);
-        if let Some(project) = stored_project(folder)
-            && update_entry(&mut registry, folder, &project) == Registration::Added
-        {
-            added.push(path.to_string());
-        }
+        let wanted = entry.id().map(ProjectId::as_str).unwrap_or_default();
+        let id = unique_id(&registry, path, wanted);
+        let name = entry
+            .name()
+            .filter(|n| !n.is_empty())
+            .map_or_else(|| folder_name(Path::new(path)), str::to_owned);
+        registry.add(ProjectEntry::new(&id, &name, path, Instant::now()));
+        added.push(path.to_string());
     }
     if !added.is_empty() {
         write_record(&file, &registry)?;
@@ -132,13 +133,11 @@ fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> ProjectId 
         .expect("an ID of at most 56 characters and 8 more is one")
 }
 
-/// What the project at `path` stores of itself, or none without a readable tasks.json (one with a list of tasks).
-fn stored_project(path: &Path) -> Option<ProjectRecord> {
-    let data = read_json(&path.join(TASK_DIR).join(TASKS_FILE))?;
-    if !data.get("tasks").is_some_and(Value::is_array) {
-        return None;
-    }
-    serde_json::from_value(data).ok()
+/// The name of the folder at `path`, the last part of it.
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// `meta.id`, else `p` and 7 hex characters of the path's SHA-1 (stable until `meta.id` is set).
@@ -153,27 +152,7 @@ fn project_name(project: &ProjectRecord, path: &Path) -> String {
     project
         .project_name()
         .filter(|p| !p.is_empty())
-        .map_or_else(
-            || {
-                path.file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            },
-            String::from,
-        )
-}
-
-/// Whether a project entry's folder has no readable task file now (the listings' `missing`, what `prune` removes). The
-/// registry judges folders only: a project at another scheme's address (ADR-013 §5) is that scheme's to open, so it is
-/// never missing here; an entry with no address is.
-#[must_use]
-pub fn is_missing(entry: &ProjectEntry) -> bool {
-    match entry.address() {
-        Ok(address) => address
-            .folder()
-            .is_some_and(|folder| stored_project(&folder).is_none()),
-        Err(_) => true,
-    }
+        .map_or_else(|| folder_name(path), String::from)
 }
 
 /// Whether the entry's `seen_at` is a day old (or unreadable): time to refresh it.
@@ -215,35 +194,26 @@ fn update_entry(
     Registration::Updated
 }
 
-/// The project in `folder`, by its main worktree, and what it stores of itself; none without a tasks.json.
-fn registered_folder(folder: &ProjectFolder) -> Option<(PathBuf, ProjectRecord)> {
-    let path = folder.main_worktree();
-    let project = stored_project(&path).or_else(|| stored_project(folder.root()))?;
-    Some((path, project))
-}
-
 fn damaged(report: &WorkspaceChangeReport) -> Option<String> {
     report.damaged.as_deref().map(PathText::shown)
 }
 
-/// List the project in `folder` in `store`'s `default` workspace (its main worktree). With `wait` false the store is
-/// tried once and the project is skipped if another change is under way (a hook never waits). Returns what the
-/// registry did, `busy` when skipped, or none when the project has no tasks.json.
+/// List the project listed by the folder `path` (its main worktree), whose record is `project`, in `store`'s `default`
+/// workspace. With `wait` false the store is tried once and the project is skipped if another change is under way (a
+/// hook never waits). Returns what the registry did, or `busy` when skipped.
 ///
 /// # Errors
 /// The store, when waiting.
 pub fn register(
     store: &dyn WorkspaceStore,
-    folder: &ProjectFolder,
+    path: &Path,
+    project: &ProjectRecord,
     wait: bool,
-) -> Result<Option<&'static str>> {
-    let Some((path, project)) = registered_folder(folder) else {
-        return Ok(None);
-    };
+) -> Result<&'static str> {
     let default = WorkspaceId::default_workspace();
     let mut result = Registration::Unchanged;
     let mut change = |record: &mut WorkspaceRecord| {
-        result = update_entry(record, &path, &project);
+        result = update_entry(record, path, project);
         Ok(!matches!(
             result,
             Registration::Unchanged | Registration::Unlisted
@@ -252,104 +222,60 @@ pub fn register(
     if wait {
         store.update(&default, &mut change)?;
     } else if store.try_update(&default, &mut change)?.is_none() {
-        return Ok(Some("busy"));
+        return Ok("busy");
     }
-    Ok(Some(result.name()))
+    Ok(result.name())
 }
 
-/// (id, listed) of the project in `folder` as `store`'s `default` workspace has it: the ID it gave the project
-/// (`meta.id`, or another when that one is taken), and whether it is listed on the dashboard.
+/// (id, listed) of the project listed by the folder `path`, whose record is `project`, as `store`'s `default`
+/// workspace has it: the ID it gave the project (`meta.id`, or another when that one is taken), and whether it is
+/// listed on the dashboard.
 #[must_use]
-pub fn registered_id(store: &dyn WorkspaceStore, folder: &ProjectFolder) -> (String, bool) {
-    let path = folder.main_worktree();
-    let project = stored_project(&path)
-        .or_else(|| stored_project(folder.root()))
-        .unwrap_or_default();
-    let key = text(&path);
+pub fn registered_id(
+    store: &dyn WorkspaceStore,
+    path: &Path,
+    project: &ProjectRecord,
+) -> (String, bool) {
+    let key = text(path);
     let given = store
         .projects(&WorkspaceId::default_workspace(), Order::Display)
         .into_iter()
         .find(|e| e.path() == key)
         .and_then(|e| e.id().map(|id| id.as_str().to_string()));
     (
-        given.unwrap_or_else(|| project_id(&project, &key)),
+        given.unwrap_or_else(|| project_id(project, &key)),
         project.on_dashboard(),
     )
 }
 
-/// A command's cheap path: one read of `default`, and registering (without waiting) only when the project isn't
-/// listed yet or was last seen a day ago.
-///
-/// # Errors
-/// The store, when it has to be written.
-pub fn register_if_needed(
-    store: &dyn WorkspaceStore,
-    folder: &ProjectFolder,
-) -> Result<Option<&'static str>> {
-    let path = text(&folder.main_worktree());
-    let entry = store
+/// Whether `store`'s `default` workspace lists the folder `path` and saw it less than a day ago: a command's cheap
+/// path, one read, registering only when it doesn't.
+#[must_use]
+pub fn seen_lately(store: &dyn WorkspaceStore, path: &Path) -> bool {
+    let key = text(path);
+    store
         .projects(&WorkspaceId::default_workspace(), Order::Display)
         .into_iter()
-        .find(|e| e.path() == path);
-    if entry.is_some_and(|e| !seen_long_ago(&e)) {
-        return Ok(Some("unchanged"));
-    }
-    register(store, folder, false)
+        .find(|e| e.path() == key)
+        .is_some_and(|e| !seen_long_ago(&e))
 }
 
-/// The main worktree folder of the project at `target` (a folder in it; here when none), and what it stores of
-/// itself.
-fn resolve_project(
-    target: Option<&str>,
-    cwd: &Path,
-    git: &Git,
-    home: Option<&Path>,
-) -> Result<(PathBuf, ProjectRecord)> {
-    let folder = match target.filter(|t| !t.is_empty()) {
-        Some(t) => atm_common::pathtext::normalize(&cwd.join(expand_home_in(t, home))),
-        None => cwd.to_path_buf(),
-    };
-    if !folder.is_dir() {
-        return Err(Error::Invalid(format!(
-            "{}: not a directory",
-            target.unwrap_or_default()
-        )));
-    }
-    let found = ProjectFolder::find(&folder, git)?;
-    let path = found.main_worktree();
-    let project = stored_project(&path)
-        .or_else(|| stored_project(found.root()))
-        .ok_or_else(|| {
-            Error::failed(format!(
-                "no tasks.json in {}. Run /atm-create-tasks there first.",
-                path.join(TASK_DIR).shown()
-            ))
-        })?;
-    Ok((path, project))
-}
-
-/// `~` and `~/…` in `home`; any other path, or without a home folder, as it is.
-fn expand_home_in(path: &str, home: Option<&Path>) -> PathBuf {
-    match (path.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            home.join(rest.trim_start_matches('/'))
-        }
-        _ => PathBuf::from(path),
-    }
-}
-
-/// `workspace`'s projects, each with whether it is missing (no readable tasks.json there now); a record that couldn't
-/// be read is replaced first.
+/// `workspace`'s projects, each with whether it is `missing` (not there to read now, as atm-lib judges by opening it);
+/// a record that couldn't be read is replaced first.
 ///
 /// # Errors
 /// No such workspace, the store.
-pub fn list_projects(store: &dyn WorkspaceStore, workspace: &WorkspaceId) -> Result<ProjectList> {
+pub fn list_projects(
+    store: &dyn WorkspaceStore,
+    workspace: &WorkspaceId,
+    missing: &dyn Fn(&ProjectEntry) -> bool,
+) -> Result<ProjectList> {
     let updated = store.update(workspace, &mut |_| Ok(false))?;
     let projects = store
         .projects(workspace, Order::Display)
         .into_iter()
         .map(|entry| ListedProject {
-            missing: is_missing(&entry),
+            missing: missing(&entry),
             entry,
         })
         .collect();
@@ -359,20 +285,17 @@ pub fn list_projects(store: &dyn WorkspaceStore, workspace: &WorkspaceId) -> Res
     })
 }
 
-/// Add the project at `target` (a folder in it; `cwd` when none; `~` the user's `home`) to `workspace`: what that did,
-/// and its entry.
+/// Add to `workspace` the project listed by the folder `path` (its main worktree), whose record is `stored`: what that
+/// did, and its entry.
 ///
 /// # Errors
-/// Not a folder, no tasks.json there, a project that opted out of the dashboard, no such workspace, the store.
+/// A project that opted out of the dashboard, no such workspace, the store.
 pub fn add_project(
     store: &dyn WorkspaceStore,
     workspace: &WorkspaceId,
-    target: Option<&str>,
-    cwd: &Path,
-    git: &Git,
-    home: Option<&Path>,
+    path: &Path,
+    stored: &ProjectRecord,
 ) -> Result<AddedProject> {
-    let (path, stored) = resolve_project(target, cwd, git, home)?;
     if !stored.on_dashboard() {
         return Err(Error::failed(format!(
             "{} opts out of the dashboard (meta.dashboard.listed is false)",
@@ -382,9 +305,9 @@ pub fn add_project(
     let mut result = Registration::Unchanged;
     let mut project = None;
     let updated = store.update(workspace, &mut |record| {
-        result = update_entry(record, &path, &stored);
+        result = update_entry(record, path, stored);
         project = record
-            .position(&text(&path))
+            .position(&text(path))
             .map(|at| record.projects()[at].clone());
         Ok(true)
     })?;
@@ -396,7 +319,9 @@ pub fn add_project(
     })
 }
 
-/// Remove the project with the ID or path `target` (`~` the user's `home`) from `workspace`: its entry.
+/// Remove from `workspace` the project `target` names (an ID or a path, as the user gave it), matched by its ID or its
+/// folder among `named` (atm-lib's readings of the target: as it is, as a path, and the folder its project is listed
+/// by): its entry.
 ///
 /// # Errors
 /// No target, no such project or workspace, the store.
@@ -404,28 +329,14 @@ pub fn remove_project(
     store: &dyn WorkspaceStore,
     workspace: &WorkspaceId,
     target: &str,
-    cwd: &Path,
-    git: &Git,
-    home: Option<&Path>,
+    named: &[String],
 ) -> Result<RemovedProject> {
     if target.is_empty() {
         return Err(Error::Invalid(
             "remove needs a project ID or path (see `atm workspace projects`)".into(),
         ));
     }
-    let mut candidates = vec![
-        target.to_string(),
-        text(&atm_common::pathtext::normalize(
-            &cwd.join(expand_home_in(target, home)),
-        )),
-    ];
-    let folder = cwd.join(target);
-    if folder.is_dir()
-        && let Ok(found) = ProjectFolder::find(&atm_common::home::absolute(&folder), git)
-    {
-        candidates.push(text(&found.main_worktree()));
-    }
-    let named = |value: &str| candidates.iter().any(|c| c == value);
+    let named = |value: &str| value == target || named.iter().any(|c| c == value);
     let mut removed = None;
     let updated = store.update(workspace, &mut |record| {
         let at = record
@@ -446,14 +357,18 @@ pub fn remove_project(
     })
 }
 
-/// Remove `workspace`'s projects whose task folder is gone: their entries.
+/// Remove `workspace`'s projects that are `missing` (as atm-lib judges by opening them): their entries.
 ///
 /// # Errors
 /// No such workspace, the store.
-pub fn prune(store: &dyn WorkspaceStore, workspace: &WorkspaceId) -> Result<PrunedProjects> {
+pub fn prune(
+    store: &dyn WorkspaceStore,
+    workspace: &WorkspaceId,
+    missing: &dyn Fn(&ProjectEntry) -> bool,
+) -> Result<PrunedProjects> {
     let mut gone = Vec::new();
     let updated = store.update(workspace, &mut |record| {
-        gone = record.take(is_missing);
+        gone = record.take(missing);
         Ok(!gone.is_empty())
     })?;
     Ok(PrunedProjects {

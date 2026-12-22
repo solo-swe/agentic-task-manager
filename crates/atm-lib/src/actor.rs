@@ -7,9 +7,8 @@
 use std::path::Path;
 
 use atm_common::{Actor, AgentId, Environment, Harness};
-use atm_db::folder::{main_worktree, project_root};
 use atm_fs::git::Git;
-use atm_vcs::GitVcs;
+use atm_vcs::{GitVcs, main_worktree, project_root};
 
 use crate::project::ProjectRuntime;
 

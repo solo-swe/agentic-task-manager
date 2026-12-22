@@ -81,6 +81,27 @@ fn the_file_scheme_opens_folders_only() {
     );
 }
 
+/// A folder in a project opens the project at its root, as its version control names it (here, outside git: the
+/// nearest folder with a task folder), configured by the config file there
+#[test]
+fn the_file_scheme_opens_the_project_at_the_folders_root() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let task_dir = dir.path().join(atm_common::TASK_DIR);
+    std::fs::create_dir_all(&task_dir).unwrap();
+    std::fs::write(
+        task_dir.join("config"),
+        "store = json-git\nfuture.key = x\n",
+    )
+    .unwrap();
+    let deep = dir.path().join("src/lib");
+    std::fs::create_dir_all(&deep).unwrap();
+    let project = FileScheme
+        .open(&ProjectAddress::of_folder(&deep), runtime(), false)
+        .unwrap();
+    assert_eq!(project.root(), Some(dir.path()));
+    assert_eq!(project.config().unknown_keys(), ["future.key"]);
+}
+
 #[test]
 fn a_memory_project_is_one_project_however_often_it_is_opened() {
     let project =

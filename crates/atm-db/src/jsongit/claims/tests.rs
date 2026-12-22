@@ -9,7 +9,7 @@ use super::{
     write_store,
 };
 use crate::jsongit::files::read_json;
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
@@ -19,7 +19,7 @@ fn claim_of(stored: serde_json::Value) -> Claim {
 
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
-    find_paths(dir.path(), &outside_git()).unwrap()
+    paths_at(dir.path(), &outside_git()).unwrap()
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn in_a_repository_the_store_is_in_the_common_git_folder() {
     );
     let paths = Paths {
         git: crate::test_support::scripted(&script),
-        ..find_paths(dir.path(), &outside_git()).unwrap()
+        ..paths_at(dir.path(), &outside_git()).unwrap()
     };
     let common = dir.path().join(".git").join("atm");
     assert_eq!(claims_store_path(&paths), common.join("claims.json"));

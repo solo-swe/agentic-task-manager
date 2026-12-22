@@ -38,10 +38,11 @@ pub use jsongit::maintenance::{
 pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
-pub use open::{StoreKind, folder_config, open_local_record, open_store};
+pub use open::{StoreKind, project_config};
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };
+pub use sidedb::SidedbStore;
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
 pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};

@@ -501,6 +501,34 @@ fn rename(store: &mut SidedbStore<InMemoryRepository>, n: usize, name: &str) {
         .unwrap();
 }
 
+/// Opened from a configuration (ADR-017): refused for one that says no root, and outside a git repository, where
+/// sidedb has no clone; its interval read as missing when it isn't one, which `atm doctor` names
+#[test]
+fn the_store_opens_from_its_configuration_in_a_clone() {
+    let of =
+        |pairs: &[(&str, &str)]| ProjectConfig::of(atm_common::ConfigValues::of(pairs).unwrap());
+    let sidedb = [("store", "sidedb")];
+    assert_eq!(
+        SidedbStore::open(&of(&sidedb)).unwrap_err().to_string(),
+        "the configuration of a store `sidedb` says no root"
+    );
+    let dir = atm_common::test_dir::TestDir::new();
+    let outside = SidedbStore::open(&of(&sidedb).at(dir.path()))
+        .unwrap_err()
+        .to_string();
+    assert!(outside.contains("the sidedb store"), "{outside}");
+    let odd = of(&[("store", "sidedb"), (STORE_SYNC_INTERVAL_KEY, "soon")]);
+    assert_eq!(sync_interval(&odd), None);
+    assert!(sync_interval_problem(&odd).is_some_and(|p| p.starts_with(STORE_SYNC_INTERVAL_KEY)));
+    let good = of(&[(STORE_SYNC_INTERVAL_KEY, "300")]);
+    assert_eq!(
+        sync_interval(&good).map(|i| i.duration().as_secs()),
+        Some(300)
+    );
+    assert_eq!(sync_interval_problem(&good), None);
+    assert_eq!(sync_interval_problem(&of(&[])), None);
+}
+
 /// ATM-1082: `store.sync_interval` is a whole number of seconds, no shorter than sidedb's shortest interval
 #[test]
 fn a_sync_interval_is_whole_seconds_no_shorter_than_sidedbs_shortest() {

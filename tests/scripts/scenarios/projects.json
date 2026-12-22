@@ -104,10 +104,10 @@
     "expect": { "stdoutIncludes": ["\"result\": \"added\"", "\"name\": \"plain\"", "\"id\": \"p"] }
   },
   {
-    "name": "workspace add-project refuses a folder without tasks.json",
+    "name": "workspace add-project refuses a folder without task data",
     "setup": { "files": { "empty/README.md": "nothing here\n" } },
     "args": ["workspace", "add-project", "default", "empty"],
-    "expect": { "exit": 1, "stderrIncludes": ["no tasks.json in", "Run /atm-create-tasks there first."] }
+    "expect": { "exit": 1, "stderrIncludes": ["no task data in", "Run /atm-create-tasks there first."] }
   },
   {
     "name": "workspace add-project refuses a project that opted out",

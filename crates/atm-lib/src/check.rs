@@ -236,7 +236,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         ));
     }
     // A sync interval atm can't use: read as none, so sidedb's own schedule runs instead
-    found.extend(atm_db::open::sync_interval_problem(project.config()));
+    found.extend(atm_db::sidedb::sync_interval_problem(project.config()));
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));

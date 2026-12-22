@@ -7,7 +7,7 @@ use atm_common::test_dir::TestDir;
 use atm_fs::git::scripted::ScriptedGit;
 
 use super::{HOOK, HookState, PREVIOUS_HOOK, hook_text, install_rewrite_hook, rewrite_hook};
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::{outside_git, scripted};
 
 /// git in a repository whose hooks are in `hooks` (relative to the root), a folder git tracks when `committed`
@@ -25,7 +25,7 @@ fn git_with_hooks(hooks: &str, committed: bool) -> ScriptedGit {
 
 fn paths_on(dir: &TestDir, git: ScriptedGit) -> Paths {
     std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
-    find_paths(dir.path(), &scripted(&Arc::new(git))).unwrap()
+    paths_at(dir.path(), &scripted(&Arc::new(git))).unwrap()
 }
 
 fn read(dir: &TestDir, path: &str) -> String {
@@ -35,7 +35,7 @@ fn read(dir: &TestDir, path: &str) -> String {
 #[test]
 fn outside_git_there_is_no_hook_to_install() {
     let dir = TestDir::new();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     assert_eq!(rewrite_hook(&paths), None);
     assert_eq!(install_rewrite_hook(&paths).unwrap(), None);
 }
