@@ -480,3 +480,99 @@
                                     **Your call:** this shape, or should the rules move onto the model too in this task (they decide on statuses, authors and anchors, all of which the model has)? That's the bigger change, but it leaves no wire type below atm-lib.
                                     - **Hakan Serce** · 2026-12-22T07:18:13Z · c20
                                       tell me more, what is a KeptReview, and also what are the differences of the current implementation compared to what we discussed above.
+                                      - **claude:1e915263** · 2026-12-22T07:20:26Z · c21
+                                        **What a KeptReview is.** It was my name for what the store would hand back on a read: the review in the model (a `CodeReview` or a `LiveReview`), plus two things the model doesn't hold:
+                                        - its **ID** (`ReviewId`): the identity that never changes. The REST shapes, the events and the watch carry it.
+                                        - its **reference** as the store gives it now (`CR-7`, or `CR-7.1` while two reviews share a number after a merge).
+
+                                        On reflection the name isn't needed. Both kinds already hold their reference, and the enum of the two exists already (`ReviewModel { Code, Live }`, today in the folder code). So I'd rather put the ID on the model, next to the reference, and have the store return that enum, renamed `ReviewKind`, or whatever you prefer. No extra wrapper.
+
+                                        It's one read and not c9's `code_review(ref)` / `live_review(ref)` because most callers don't know the kind before reading (`atm review show CR-7`, the page). `code_review(ref)` can still exist as a shortcut that refuses a live review.
+
+                                        **The model as it is in the code, against c9 to c18:**
+
+                                        ```mermaid
+                                        classDiagram
+                                          direction LR
+                                          class ReviewData {
+                                            title, summary, status
+                                            author: Option~Actor~
+                                            worker: Option~Takeover~
+                                            reviewers, created, updated
+                                          }
+                                          class CodeReview {
+                                            reference: ReviewRef
+                                            data: ReviewData
+                                            covers: Vec~TaskHandle~
+                                            references: Vec~TaskHandle~
+                                            submodule: Option~ProjectPath~
+                                            baseline: CodeVersion
+                                            rounds: Vec~Round~
+                                            chains: Vec~Chain~
+                                          }
+                                          class LiveReview {
+                                            reference, data
+                                            baseline: CommitId
+                                            chains: Vec~Chain~
+                                          }
+                                          class Round {
+                                            number, note, by, at
+                                            version: CodeVersion
+                                          }
+                                          class CodeVersion {
+                                            <<trait>>
+                                            tree(vcs) VersionTree
+                                            commit() Option~CommitId~
+                                            history_point() Option~CommitId~
+                                          }
+                                          class CommitCodeVersion { commit: CommitId }
+                                          class DiffCodeVersion {
+                                            base: Option~CommitId~
+                                            patch: Patch
+                                          }
+                                          class Anchor {
+                                            <<enum>>
+                                            Line(LineOrigin)
+                                            Live(LivePosition)
+                                            File(FileVersion)
+                                            Review
+                                          }
+                                          class Chain {
+                                            id, anchor, made_in, snippet
+                                            first, replies: Comment
+                                            resolution: Option~Resolution~
+                                          }
+                                          class Comment {
+                                            id, author, at, body
+                                            kind: Remark | Poke
+                                            state: Draft | Published
+                                          }
+                                          CodeReview *-- ReviewData
+                                          LiveReview *-- ReviewData
+                                          CodeReview *-- Round
+                                          CodeReview *-- Chain
+                                          LiveReview *-- Chain
+                                          Round --> CodeVersion
+                                          CodeVersion <|.. CommitCodeVersion
+                                          CodeVersion <|.. DiffCodeVersion
+                                          Chain --> Anchor
+                                          Chain *-- Comment
+                                        ```
+
+                                        **Where it follows what we agreed:** `ReviewData` (c8 point 1), covers apart from references (point 2), pokes as a comment kind (point 5), `Round` kept whole with `CodeVersion` a trait (c13), anchors with no new kind (c16), `Resolution { by, at }` taken from git when converting (c9 point 6), `by` on rounds and the submodule on the review (c18), and the one-time conversion in `atm db migrate` (c15).
+
+                                        **Where it differs, each for a reason found while building it:**
+                                        1. **`covers` and `references` hold `TaskHandle`, not `TaskKey`:** a key, or an ID in a project whose tasks have no keys. atm supports those projects.
+                                        2. **`ReviewData.author` is optional.** A live review a person opens has no author until the first round names one. That rule (`Reviews::add_round`) was already there.
+                                        3. **`CodeReview.baseline` is a `CodeVersion`, not a `CommitId`.** An old review of documents reviewed whole starts at no files, which no commit is. Every review atm opens now still starts at a commit (`CodeReview::new` takes a `CommitId`).
+                                        4. **`DiffCodeVersion.base` is optional**, for the same reason: a documents round was taken on no files.
+                                        5. **`CodeVersion`'s methods aren't c14's `file(path)`.** A version gives its files as one git object, `tree(vcs)`: its commit, or the tree its patch makes on its base. Every diff and attribution then runs between two trees with git's own diff, rather than file by file. `history_point()` is the commit a later round must come after.
+                                        6. **The trait carries plumbing an enum wouldn't** (`boxed`, `same_as`, `as_any`), so a round can still be cloned and compared. That's the cost c11 mentioned; it's hidden from callers.
+                                        7. **`submodule` is a `ProjectPath`**, where c18 said `SubmoduleFolder`. That type doesn't exist; I can add it if you want the name.
+
+                                        **What isn't there yet (the steps left):**
+                                        - **The store's interface still speaks the old shapes** (`Review`, `ReviewHeader`, `NewRound`, the old chains). Both stores hold the model inside and convert at the boundary, so the trait still has methods c9's doesn't: `set_status`, `set_tasks`, `set_author`, `take_over`, `set_baseline`, `edit_summary`, `edit_comment`, `list_comments`, `get_comment`, `first_round`, `round_diff`, `set_origin`. Moving the trait onto the model is the step c19 asked about.
+                                        - **The folder store keeps two things beside the model:** the ID and number, and the lines of `comments.md` it couldn't read, which are written back where they were. c19 moves the second into the store's problems (`atm doctor`), so what a read returns is the same for every store.
+                                        - **Drafts are still in atm-db's DraftStore**, though the model already has `Draft` comments. `round_diff` and the old chain types are still there too.
+
+                                        **So the question from c19, made concrete:** the trait as c9 has it, returning the model with the ID on it (no `KeptReview`), with atm-lib mapping it to the REST shapes. And either (a) the rules (`Reviews`: who may do what, the anchor check) keep reading the old shapes through that mapping for now, or (b) they move onto the model in this task too. I recommend (b) now that I've looked at what they read: statuses, authors, reviewers and anchors, all of which the model has. Then no old shape is left below atm-lib.
