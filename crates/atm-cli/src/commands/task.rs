@@ -105,8 +105,13 @@ pub enum TaskCommand {
     },
     /// Add a task with the next ID, or many from a JSON file.
     Add(add::AddArgs),
-    /// Add a note to a task (at most 500 characters).
+    /// Add a note to a task (at most 20,000 characters).
     Note(add::NoteArgs),
+    /// Write in a task's conversation: start a thread, or reply to one (--reply-to c3); --issue when it needs an
+    /// outcome, --no-issue when it no longer does.
+    Comment(conversation::CommentArgs),
+    /// Resolve an issue of a task's conversation: whoever started it, or a person.
+    Resolve(conversation::ResolveArgs),
     /// Change a task's definition (not its status: use `atm task state`).
     Edit(edit::EditArgs),
     /// Move a task to another state: in_progress, in_review, done, todo, blocked or skipped. A review's decision is
@@ -147,6 +152,8 @@ pub fn run(command: TaskCommand, ctx: Context, folder: &mut WorkingFolder) -> Re
         }
         TaskCommand::Add(args) => add::add(args, ctx, folder),
         TaskCommand::Note(args) => add::note(&args, ctx, folder),
+        TaskCommand::Comment(args) => conversation::comment(&args, ctx, folder),
+        TaskCommand::Resolve(args) => conversation::resolve(&args, ctx, folder),
         TaskCommand::Edit(args) => edit::edit(args, ctx, folder),
         TaskCommand::State(args) => state::run(&args, ctx, folder),
         TaskCommand::Delete {
@@ -367,6 +374,12 @@ struct ShownTask<'a> {
     /// Where its commit is (ATM-1165), derived, never stored
     #[serde(skip_serializing_if = "Option::is_none")]
     commit_location: Option<&'a CommitLocation>,
+    /// Its conversation's threads with their state (docs/inbox-as-tasks-design.md §4.1), derived from `comments`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    threads: Vec<atm_common::task::Thread>,
+    /// The tasks made from it, read from their `from` (§4.2)
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    made_into: &'a [String],
 }
 
 fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
@@ -379,6 +392,8 @@ fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<(
                 task: &v.task,
                 archived: v.archived,
                 commit_location: v.commit_location.as_ref(),
+                threads: v.task.threads(),
+                made_into: &v.made_into,
             })
             .collect();
         print_json(&tasks);
@@ -431,6 +446,16 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     if !view.duplicated_by.is_empty() {
         fields.push(("duplicated by", view.duplicated_by.clone()));
     }
+    // `from`, read from both ends (docs/inbox-as-tasks-design.md §4.2)
+    if !view.made_from.is_empty() {
+        fields.push(("made from", view.made_from.clone()));
+    }
+    if !view.made_into.is_empty() {
+        fields.push(("made into", view.made_into.clone()));
+    }
+    if let Some(project) = task.from_project() {
+        fields.push(("from project", vec![project.to_string()]));
+    }
     let listed = |items: Vec<&str>| items.into_iter().map(String::from).collect::<Vec<_>>();
     for (title, items) in [
         ("requirements", listed(task.requirements().collect())),
@@ -463,7 +488,58 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
         lines.extend(table.lines());
     }
     lines.extend(description_and_notes(task));
+    lines.extend(conversation(task));
     lines.join("\n")
+}
+
+/// Its conversation's threads, each with its state, then its comments (docs/inbox-as-tasks-design.md §4.1).
+fn conversation(task: &atm_common::Task) -> Vec<String> {
+    use crate::output::{DIM, HEADING, paint, width, wrap};
+    let threads = task.threads();
+    if threads.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![String::new(), paint(HEADING, "  conversation")];
+    for thread in &threads {
+        let state = match (thread.issue, thread.open, thread.waiting_on) {
+            (false, _, _) => "discussion".to_string(),
+            (true, true, Some(atm_common::task::WaitingOn::Requester)) => {
+                "open issue, waiting on the requester".to_string()
+            }
+            (true, true, _) => "open issue".to_string(),
+            (true, false, _) => format!(
+                "resolved{}",
+                thread
+                    .resolved_by
+                    .as_deref()
+                    .map_or_else(String::new, |by| format!(" by {by}"))
+            ),
+        };
+        lines.push(format!("    {}  {}", thread.id, paint(DIM, &state)));
+        for comment in &thread.comments {
+            let at = comment
+                .at()
+                .map_or_else(|| "None".into(), |at| at.to_string());
+            let by = comment
+                .by()
+                .filter(|b| !b.is_empty())
+                .map_or_else(String::new, |b| format!("  {b}"));
+            let from = comment
+                .from_project()
+                .map_or_else(String::new, |p| format!(" (from {p})"));
+            let id = comment
+                .id()
+                .map_or("None", atm_common::task::CommentId::as_str);
+            lines.push(format!(
+                "      {id}  {}",
+                paint(DIM, &format!("{at}{by}{from}"))
+            ));
+            for line in comment.text().unwrap_or("None").lines() {
+                lines.extend(wrap(&format!("        {line}"), width()));
+            }
+        }
+    }
+    lines
 }
 
 /// Where its work is, in a line (ATM-1165): on a branch or in the base, its pull request as recorded, its release.
@@ -604,6 +680,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
 }
 
 mod add;
+mod conversation;
 mod edit;
 mod review;
 pub(crate) mod state;

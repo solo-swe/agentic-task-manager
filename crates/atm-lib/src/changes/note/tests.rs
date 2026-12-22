@@ -41,6 +41,7 @@ fn a_note_on_an_unknown_or_archived_task_or_too_long_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(archived.contains("archive"), "{archived}");
-    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(500)).is_ok());
-    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(501)).is_err());
+    let limit = atm_common::task::MAX_NOTE;
+    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(limit)).is_ok());
+    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(limit + 1)).is_err());
 }

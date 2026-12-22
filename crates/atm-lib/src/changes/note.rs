@@ -7,7 +7,7 @@ use atm_db::working::ChangeData;
 use super::{archived_tasks, snapshot};
 use crate::project::Project;
 
-/// A note on a task, whatever its status (DM-4), at most 500 characters, as the project's actor. Returns the task.
+/// A note on a task, whatever its status (DM-4), at most 20,000 characters, as the project's actor. Returns the task.
 ///
 /// # Errors
 /// An unknown task (it says when the task is archived), a note too long, a store error.

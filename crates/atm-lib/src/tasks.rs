@@ -40,6 +40,9 @@ pub struct TaskDetails {
     pub related: Vec<String>,
     /// The tasks that duplicate it, named the same way.
     pub duplicated_by: Vec<String>,
+    /// What it was made from (`from`: inbox items, tasks), then the tasks made from it, each named the same way.
+    pub made_from: Vec<String>,
+    pub made_into: Vec<String>,
     /// Where its commit is (ATM-1165): none without one, or one this repository doesn't have.
     pub commit_location: Option<crate::commit_location::CommitLocation>,
 }
@@ -54,6 +57,9 @@ pub struct Backlinks<'a> {
     required: Links<'a>,
     related: Links<'a>,
     duplicated: Links<'a>,
+    /// By what their `from` names (docs/inbox-as-tasks-design.md §4.2): what was made of a task is read from here,
+    /// never stored on it
+    made: Links<'a>,
 }
 
 impl<'a> Backlinks<'a> {
@@ -64,6 +70,7 @@ impl<'a> Backlinks<'a> {
             required: HashMap::new(),
             related: HashMap::new(),
             duplicated: HashMap::new(),
+            made: HashMap::new(),
         };
         for (at, t) in tasks.iter().enumerate() {
             let Some(id) = t.id() else { continue };
@@ -75,6 +82,11 @@ impl<'a> Backlinks<'a> {
             }
             if let Some(original) = t.duplicate_of() {
                 links.duplicated.entry(original).or_default().push((at, id));
+            }
+            for source in t.sources() {
+                if let atm_common::Source::Task(from) = source {
+                    links.made.entry(from).or_default().push((at, id));
+                }
             }
         }
         links
@@ -114,6 +126,13 @@ impl<'a> Backlinks<'a> {
     pub fn duplicated_by(&self, task: &Task) -> Vec<TaskId> {
         task.id()
             .map_or_else(Vec::new, |id| Self::named(&self.duplicated, id))
+    }
+
+    /// The tasks made from `task`: those whose `from` names it (an inbox item's tasks, a split task's parts).
+    #[must_use]
+    pub fn made_from(&self, task: &Task) -> Vec<TaskId> {
+        task.id()
+            .map_or_else(Vec::new, |id| Self::named(&self.made, id))
     }
 }
 
@@ -160,11 +179,7 @@ pub fn view_task(
         .map(ToString::to_string)
         .chain(links.related_by(task).iter().map(ToString::to_string))
         .collect();
-    let duplicated_by = links
-        .duplicated_by(task)
-        .iter()
-        .map(ToString::to_string)
-        .collect();
+    let named = |ids: Vec<TaskId>| ids.iter().map(ToString::to_string).collect();
     Ok(TaskDetails {
         task: task.clone(),
         archived: is_archived,
@@ -172,7 +187,9 @@ pub fn view_task(
         started_by: task.worker().cloned(),
         dependencies,
         related,
-        duplicated_by,
+        duplicated_by: named(links.duplicated_by(task)),
+        made_from: task.sources().map(ToString::to_string).collect(),
+        made_into: named(links.made_from(task)),
         commit_location: None,
     })
 }
@@ -219,6 +236,8 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             }
             view.related = view.related.iter().map(|r| label(r)).collect();
             view.duplicated_by = view.duplicated_by.iter().map(|r| label(r)).collect();
+            view.made_from = view.made_from.iter().map(|r| label(r)).collect();
+            view.made_into = view.made_into.iter().map(|r| label(r)).collect();
             view.task = atm_common::keys::with_key(record, &view.task);
         }
         views.push(view);

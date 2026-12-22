@@ -51,6 +51,9 @@ pub struct Policy {
     pub edit: AccessType,
     /// Who takes a skipped task back
     pub restore: AccessType,
+    /// Who writes in a task's conversation (docs/inbox-as-tasks-design.md §4.1): anyone in both, as an inbox item's
+    /// thread has always been (an agent writes in one only in a triage session with the user: the triage skill's rule)
+    pub comment: AccessType,
 }
 
 const EVERY_FEATURE: &[Feature] = &[
@@ -123,12 +126,14 @@ impl Collection {
                 add: AccessType::Anyone,
                 edit: AccessType::Anyone,
                 restore: AccessType::Anyone,
+                comment: AccessType::Anyone,
             },
             Self::Inbox => Policy {
                 features: &[],
                 add: AccessType::PersonOnly,
                 edit: AccessType::PersonOnly,
                 restore: AccessType::PersonOnly,
+                comment: AccessType::Anyone,
             },
         }
     }

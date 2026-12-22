@@ -170,8 +170,8 @@ While you work:
   questions.
 - **You have to stop before it's finished**: `atm task state $TASK_ID todo --note '<what is done, what is left>'`. The note is a
   `handoff` for whoever takes the task next.
-- **Something worth remembering** that isn't the outcome: `atm task note $TASK_ID '<text>'` (notes are at most 500
-  characters; put longer text in a file in the repository).
+- **Something worth remembering** that isn't the outcome: `atm task note $TASK_ID '<text>'` (notes are at most
+  20,000 characters; put longer text in a file in the repository).
 
 Notes, questions, answers and reasons (`--note`, `--question`, `--answer`, `--reason`, `atm task note`) show on the
 dashboard as Markdown, short, without headings: `atm docs tasks` says how task text renders and links files.

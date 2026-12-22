@@ -7,7 +7,7 @@ use super::{
     Task, TaskResolution,
 };
 use crate::coordination::WaitingEntry;
-use crate::ids::{CommitSha, ItemId, TaskReference};
+use crate::ids::{CommitSha, ProjectReference, Source, TaskReference};
 use crate::json_record::Layout;
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Actor, Instant, Person, PullRequestRef, StatusId};
@@ -295,11 +295,21 @@ impl Task {
         }
     }
 
-    /// It came from the inbox item `item`: named in `from`, once.
-    pub fn record_source(&mut self, item: &ItemId) {
-        if !self.sources().any(|source| source == item) {
-            push(&mut self.sources, &mut self.layout, "from", item.clone());
+    /// It was made from `source` (an inbox item, a task): named in `from`, once.
+    pub fn record_source(&mut self, source: &Source) {
+        if !self.sources().any(|known| known == source) {
+            push(&mut self.sources, &mut self.layout, "from", source.clone());
         }
+    }
+
+    /// It was left here by another project's agent, from `project` (ATM-772).
+    pub fn record_from_project(&mut self, project: &ProjectReference) {
+        Self::put(
+            &mut self.from_project,
+            &mut self.layout,
+            "from_project",
+            project.clone(),
+        );
     }
 
     /// It waits for its sprint's end-of-sprint review.

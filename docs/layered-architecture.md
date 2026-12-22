@@ -542,7 +542,9 @@ ready, the archive hint, `stranded`, the claims that expired, and `view`, the ta
 | `skip_task` | `id`, `reason`, `resolution?`, `duplicate_of?` | not needed: skipped | `skip` |
 | `fail_task` | `id`, `reason?` | in progress back to to do, with a failure note | `fail` |
 | `release_task` | `id`, `note?` | in progress back to to do, with a handoff note | `release` |
-| `add_task_note` | `id`, `text` | adds a note (at most 500 characters); returns the task | `note` |
+| `add_task_note` | `id`, `text` | adds a note (at most 20,000 characters); returns the task | `note` |
+| `comment_on_task` | `id`, `CommentRequest {text, reply_to?, issue?, from_project?}` | a comment in its conversation (ATM-1169), by the collection's `comment` rule; returns the task and the comment's ID | `comment` |
+| `resolve_task_thread` | `id`, `thread` | resolves an open issue: whoever started it or a person; returns the task | `resolve` |
 
 **Tasks: definitions and queries**
 

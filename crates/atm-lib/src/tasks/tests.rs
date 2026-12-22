@@ -116,8 +116,12 @@ fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
         task(json!({"id": uuid(3), "number": 3})),
         task(json!({"id": uuid(4), "number": 4, "duplicate_of": uuid(1)})),
     ];
+    let mut list = list;
+    list.push(task(
+        json!({"id": uuid(5), "number": 5, "from": [uuid(1), "IN-7"]}),
+    ));
     let archive = vec![task(json!({"id": uuid(2), "number": 2, "status": "done"}))];
-    let meta = json!({"format": 2, "key": "ATM", "next_number": 5});
+    let meta = json!({"format": 2, "key": "ATM", "next_number": 6});
     let store = MemoryStore::new(list, archive, meta.as_object().unwrap()).unwrap();
     let p = MemoryRuntime::of(store).open("p1");
     let view = &show_tasks(&p, &ids(&[&uuid(1)])).unwrap()[0];
@@ -125,7 +129,29 @@ fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
     assert_eq!(dependencies, ["ATM-2", uuid(9).as_str()]);
     assert_eq!(view.related, ["ATM-3"]);
     assert_eq!(view.duplicated_by, ["ATM-4"]);
+    assert_eq!(view.made_into, ["ATM-5"]);
     assert_eq!(json!(view.task)["key"], "ATM-1");
+    let made = &show_tasks(&p, &ids(&[&uuid(5)])).unwrap()[0];
+    assert_eq!(made.made_from, ["ATM-1", "IN-7"]);
+}
+
+/// `from` read from both ends (docs/inbox-as-tasks-design.md §4.2): what a task was made from is its own, what was
+/// made from it is read from the others; an inbox item's ID is shown as it is
+#[test]
+fn what_a_task_was_made_from_and_what_was_made_from_it() {
+    let p = project(
+        json!([
+            {"id": "T-1"},
+            {"id": "T-2", "from": ["T-1", "IN-3"]},
+            {"id": "T-3", "from": ["T-1", "T-3"]}
+        ]),
+        json!([]),
+    );
+    let views = show_tasks(&p, &ids(&["T-1", "T-2", "T-3"])).unwrap();
+    assert_eq!(views[0].made_into, ["T-2", "T-3"]);
+    assert_eq!(views[0].made_from, Vec::<String>::new());
+    assert_eq!(views[1].made_from, ["T-1", "IN-3"]);
+    assert_eq!(views[2].made_into, Vec::<String>::new(), "never itself");
 }
 
 #[test]

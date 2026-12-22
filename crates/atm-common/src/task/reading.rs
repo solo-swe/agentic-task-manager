@@ -7,8 +7,8 @@ use super::{
     SprintReviewState, Task, TaskResolution,
 };
 use crate::ids::{
-    CommitSha, ComponentId, ItemId, Label, PriorityId, ProjectPath, ReleaseId, TaskAlias, TaskKey,
-    TaskReference, TypeId,
+    CommitSha, ComponentId, Label, PriorityId, ProjectPath, ProjectReference, ReleaseId, Source,
+    TaskAlias, TaskKey, TaskReference, TypeId,
 };
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Actor, Instant, Person, PullRequestRef};
@@ -242,9 +242,15 @@ impl Task {
         entries(self.related.as_ref())
     }
 
-    /// The inbox items it was made from (`IN-<n>`).
-    pub fn sources(&self) -> std::slice::Iter<'_, ItemId> {
+    /// What it was made from: inbox items (`IN-<n>`) and tasks.
+    pub fn sources(&self) -> std::slice::Iter<'_, Source> {
         entries(self.sources.as_ref())
+    }
+
+    /// The project that left it here, when another project's agent did (ATM-772).
+    #[must_use]
+    pub fn from_project(&self) -> Option<&ProjectReference> {
+        self.from_project.as_ref()
     }
 
     /// The questions a blocked task asks.

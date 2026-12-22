@@ -578,7 +578,7 @@ pub fn inject(
         let item = item.clone();
         for task in work.tasks().iter_mut() {
             if task.id().is_some_and(|t| ids.contains(t)) {
-                task.record_source(&item_name);
+                task.record_source(&atm_common::Source::Item(item_name.clone()));
             }
         }
         Ok(item)

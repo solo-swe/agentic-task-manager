@@ -1,4 +1,4 @@
-//! A task's notes: each with when, its kind, its text and who wrote it; at most 500 characters, as each question and
+//! A task's notes: each with when, its kind, its text and who wrote it; at most 20,000 characters, as each question and
 //! answer is; a block's answers in one note, however long.
 
 use serde_json::{Value, json};
@@ -58,7 +58,7 @@ fn notes_say_who_wrote_them() {
 
 /// A note's text, a question and an answer: at the limit, kept; past it, refused with how long it is
 #[test]
-fn a_note_a_question_and_an_answer_are_at_most_500_characters() {
+fn a_note_a_question_and_an_answer_are_at_most_20000_characters() {
     let at_limit = "é".repeat(MAX_NOTE);
     let past = "a".repeat(MAX_NOTE + 1);
     assert_eq!(
@@ -87,7 +87,7 @@ fn a_note_a_question_and_an_answer_are_at_most_500_characters() {
         assert!(
             error
                 .to_string()
-                .starts_with("a note is at most 500 characters (this one has 501)"),
+                .starts_with("a note is at most 20000 characters (this one has 20001)"),
             "{error}"
         );
     }

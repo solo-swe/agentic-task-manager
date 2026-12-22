@@ -6,6 +6,7 @@
 //! them, as the task file has always had them.
 
 mod code_review_link;
+mod conversation;
 mod editing;
 mod history_entry;
 mod mentions;
@@ -15,6 +16,9 @@ mod values;
 mod writing;
 
 pub use code_review_link::CodeReviewLink;
+pub use conversation::{
+    Comment, CommentId, CommentText, MAX_COMMENT, NewComment, Thread, WaitingOn, may_resolve,
+};
 pub use history_entry::HistoryEntry;
 pub use notes::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
 pub use values::{
@@ -26,8 +30,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Number;
 
 use crate::ids::{
-    CommitSha, ComponentId, ItemId, Label, PriorityId, ProjectPath, ReleaseId, SprintId, StatusId,
-    TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
+    CommitSha, ComponentId, Label, PriorityId, ProjectPath, ProjectReference, ReleaseId, Source,
+    SprintId, StatusId, TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
 };
 use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
 use crate::{Actor, Instant, Person, PullRequestRef};
@@ -358,14 +362,28 @@ pub struct Task {
         skip_serializing_if = "Option::is_none"
     )]
     duplicate_of: Option<TaskReference>,
-    /// The inbox items it was made from (`IN-<n>`).
+    /// What it was made from: inbox items, other tasks (§4.2 of docs/inbox-as-tasks-design.md).
     #[serde(
         rename = "from",
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    sources: Option<Vec<ItemId>>,
+    sources: Option<Vec<Source>>,
+    /// The project that left it here (`atm inbox add --project`, ATM-772): another project's agent.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    from_project: Option<ProjectReference>,
+    /// Its conversation (§4.1): the comments of its threads, in the order they were written.
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    comments: Option<Vec<Comment>>,
     #[serde(skip)]
     layout: Layout,
 }

@@ -88,7 +88,7 @@ pub use error::{Error, Result};
 pub use field_change::FieldChange;
 pub use ids::{
     BranchName, CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId,
-    PriorityId, ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId,
+    PriorityId, ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, Source,
     SprintId, StatusId, TagName, TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
     WorktreePath,
 };

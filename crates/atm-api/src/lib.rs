@@ -250,6 +250,8 @@ async fn serve_checked_review_change(
                 )
             } else if routes::is_inbox_path(&path) {
                 routes::serve_inbox_change(&served.projects, &method, &path, &body)
+            } else if routes::is_conversation_path(&path) {
+                routes::serve_conversation_change(&served.projects, &method, &path, &body)
             } else if routes::is_workspaces_path(&path) {
                 routes::serve_workspace_change(&served.projects, &method, &path, &body)
             } else {
@@ -346,11 +348,12 @@ fn send_conditional(
     send(StatusCode::OK, body(), content_type, Some(etag), headers)
 }
 
-/// Whether `path` takes changes: a project's reviews, its inbox (ATM-761), the workspaces (ATM-841) and the
-/// customization (ATM-903). Every other path is read-only.
+/// Whether `path` takes changes: a project's reviews, its inbox (ATM-761), a task's conversation (ATM-1169), the
+/// workspaces (ATM-841) and the customization (ATM-903). Every other path is read-only.
 fn takes_changes(path: &str) -> bool {
     routes::is_reviews_path(path)
         || routes::is_inbox_path(path)
+        || routes::is_conversation_path(path)
         || routes::is_workspaces_path(path)
         || path == routes::CUSTOMIZATION_PATH
 }
@@ -388,12 +391,12 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     let changes_reviews = changes_something(&method) && takes_changes(request.uri().path());
     if method != Method::GET && method != Method::HEAD && !changes_reviews {
         // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
-        // every path but a project's reviews, its inbox (ATM-761), the workspaces (ATM-841) and the customization
-        // (ATM-903) is read-only
+        // every path but a project's reviews, its inbox (ATM-761), its tasks' conversations (ATM-1169), the workspaces
+        // (ATM-841) and the customization (ATM-903) is read-only
         return send_error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the \
-             customization",
+            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, tasks' comments, the \
+             workspaces and the customization",
         );
     }
     let host = request

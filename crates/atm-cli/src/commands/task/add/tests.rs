@@ -344,7 +344,7 @@ fn a_note_s_dry_run_and_refusals_write_nothing() {
     );
     // An unknown task is refused by the dry run too
     assert!(task(&mut f, &["note", "T-9", "x"], DRY).is_err());
-    let long = "x".repeat(501);
+    let long = "x".repeat(20_001);
     assert!(task(&mut f, &["note", "T-1", &long], TEXT).is_err());
     assert_eq!(printed(), "");
     assert_eq!(stored(&mut f)[0].get("notes"), None);

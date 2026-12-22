@@ -13,8 +13,8 @@ fn the_project_tasks_have_every_feature_and_anyone_may_change_them() {
         assert!(policy.has(feature), "{feature:?}");
     }
     assert_eq!(
-        [policy.add, policy.edit, policy.restore],
-        [AccessType::Anyone; 3]
+        [policy.add, policy.edit, policy.restore, policy.comment],
+        [AccessType::Anyone; 4]
     );
     assert_eq!(Collection::Tasks.key_infix(), None);
     assert_eq!(Collection::Tasks.fixed_statuses(), None);
@@ -35,6 +35,11 @@ fn the_inbox_has_no_claims_sprints_reviews_or_types_and_only_a_person_changes_it
     assert_eq!(
         [policy.add, policy.edit, policy.restore],
         [AccessType::PersonOnly; 3]
+    );
+    assert_eq!(
+        policy.comment,
+        AccessType::Anyone,
+        "an item's thread, as it has always been"
     );
     assert_eq!(Collection::Inbox.key_infix(), Some("IN"));
     let statuses: Vec<(String, String, Kind)> = Collection::Inbox

@@ -33,7 +33,7 @@ pub struct Change {
 }
 
 /// A comment's text: given, or from a file.
-#[derive(Debug, Args, Default)]
+#[derive(Debug, Args, Default, Clone)]
 pub struct Body {
     /// The text (Markdown)
     #[arg(long, conflicts_with = "body_file")]
@@ -64,7 +64,8 @@ pub enum ReviewCommand {
     Listen(listen::ListenCommand),
 }
 
-fn text_of(body: Body, cwd: &Path) -> Result<String> {
+/// The text `body` gives, read from its file when it names one; refused when there is none, or it is blank.
+pub(crate) fn text_of(body: Body, cwd: &Path) -> Result<String> {
     let text = match (body.body, body.body_file) {
         (Some(text), _) => text,
         (None, Some(file)) => crate::option_file::read_option_file(cwd, "body-file", &file)?,

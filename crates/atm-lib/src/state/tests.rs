@@ -1420,7 +1420,7 @@ fn every_text_is_at_most_a_note_long_and_a_refusal_changes_nothing() {
         let error = run(&mut t, command, &options, None).unwrap_err();
         assert_eq!(error.code(), 2, "{}", command.name());
         assert!(
-            error.to_string().starts_with("a note is at most 500"),
+            error.to_string().starts_with("a note is at most 20000"),
             "{error}"
         );
         assert_eq!(t, before, "{}", command.name());
@@ -1476,7 +1476,7 @@ fn a_note_atm_words_too_long_is_refused_after_the_kind_and_the_guards() {
         None,
     )
     .unwrap_err();
-    assert!(error.to_string().starts_with("a note is at most 500"));
+    assert!(error.to_string().starts_with("a note is at most 20000"));
     assert_eq!(error.code(), 2);
 }
 

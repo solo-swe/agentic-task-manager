@@ -127,8 +127,17 @@
     "duplicate_of": { "type": "string", "description": "The task this one duplicates (with the duplicate resolution)" },
     "from": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^IN-[1-9][0-9]*$" },
-      "description": "The inbox items this task was made from (docs/inbox-design.md §2, ATM-759): IN-<n>, each linking back to it"
+      "items": { "type": "string" },
+      "description": "What this task was made from (docs/inbox-as-tasks-design.md §4.2, ATM-1169): tasks (UUIDs as dependencies are), read from both ends, or the inbox items of before (IN-<n>, docs/inbox-design.md §2)"
+    },
+    "from_project": {
+      "type": "string",
+      "description": "The project that left it, when another project's agent or person did (docs/inbox-as-tasks-design.md §4.3)"
+    },
+    "comments": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Comment" },
+      "description": "Its conversation, oldest first (docs/inbox-as-tasks-design.md §4.1, ATM-1169): threads, each a first comment and its replies; never edited or deleted"
     }
   },
   "$defs": {
@@ -139,7 +148,22 @@
         "at": { "type": "string", "description": "ISO 8601 UTC" },
         "by": { "type": "string", "description": "Who wrote it" },
         "kind": { "type": "string", "description": "handoff, outcome, review, rejection, failure, answer or note" },
-        "text": { "type": "string", "description": "Markdown, at most 500 characters" }
+        "text": { "type": "string", "description": "Markdown, at most 20,000 characters" }
+      }
+    },
+    "Comment": {
+      "type": "object",
+      "description": "One entry of a task's conversation: a thread's first comment (no reply_to), a reply, or a resolution (resolved, no text). A thread is an issue while its latest `issue` says so and no resolution follows",
+      "required": ["id", "at"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^c[1-9][0-9]*$", "description": "c<n>, the task's own numbering" },
+        "at": { "type": "string", "description": "ISO 8601 UTC" },
+        "by": { "type": "string", "description": "Who wrote it" },
+        "reply_to": { "type": "string", "description": "The thread it is in: its first comment's ID" },
+        "text": { "type": "string", "description": "Markdown, at most 20,000 characters" },
+        "issue": { "type": "boolean", "description": "Ticked: the thread needs an outcome; unticked: it no longer does" },
+        "resolved": { "type": "boolean", "description": "The thread's issue resolved, by whoever started it or a person" },
+        "from_project": { "type": "string", "description": "The project its writer is in, when another" }
       }
     },
     "Person": {

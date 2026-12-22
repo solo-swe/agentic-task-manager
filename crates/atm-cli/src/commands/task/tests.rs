@@ -179,6 +179,8 @@ fn view(task: Value) -> TaskDetails {
         dependencies: Vec::new(),
         related: Vec::new(),
         duplicated_by: Vec::new(),
+        made_from: Vec::new(),
+        made_into: Vec::new(),
         commit_location: None,
     }
 }
@@ -235,6 +237,57 @@ fn a_tasks_work_is_shown_by_branch_base_pull_request_and_release() {
 
 fn render(v: &TaskDetails) -> String {
     render_task(v, &Palette::default())
+}
+
+/// What it was made from and into, the project that left it, and its conversation: each thread with its state, then
+/// its comments
+#[test]
+fn a_tasks_sources_and_conversation_are_shown_in_its_details() {
+    let mut shown = view(json!({
+        "id": "T-2", "name": "Two", "created_by": "Hakan", "from_project": "abcd1234",
+        "comments": [
+            {"id": "c1", "at": "2026-05-01T08:00:00Z", "by": "claude:a", "text": "Which?", "issue": true},
+            {"id": "c2", "at": "2026-05-01T08:01:00Z", "by": "Hakan", "reply_to": "c1", "text": "This\none"},
+            {"id": "c3", "at": "2026-05-01T08:02:00Z", "by": "Hakan", "text": "Mine", "issue": true},
+            {"id": "c4", "at": "2026-05-01T08:03:00Z", "by": "Hakan", "reply_to": "c3", "resolved": true},
+            {"id": "c5", "at": "2026-05-01T08:04:00Z", "by": "Hakan", "text": "FYI", "from_project": "ATM"},
+            {"id": "c6", "at": "2026-05-01T08:05:00Z", "by": "Hakan", "text": "Open, mine", "issue": true}
+        ]
+    }));
+    shown.made_from = vec!["IN-3".into()];
+    shown.made_into = vec!["T-5".into()];
+    let text = render(&shown);
+    for line in [
+        "made from     IN-3",
+        "made into     T-5",
+        "from project  abcd1234",
+    ] {
+        assert!(text.contains(line), "{line}\n{text}");
+    }
+    let conversation = text.split("  conversation\n").nth(1).unwrap();
+    assert_eq!(
+        conversation,
+        [
+            "    c1  open issue, waiting on the requester",
+            "      c1  2026-05-01T08:00:00Z  claude:a",
+            "        Which?",
+            "      c2  2026-05-01T08:01:00Z  Hakan",
+            "        This",
+            "        one",
+            "    c3  resolved by Hakan",
+            "      c3  2026-05-01T08:02:00Z  Hakan",
+            "        Mine",
+            "    c5  discussion",
+            "      c5  2026-05-01T08:04:00Z  Hakan (from ATM)",
+            "        FYI",
+            "    c6  open issue",
+            "      c6  2026-05-01T08:05:00Z  Hakan",
+            "        Open, mine",
+        ]
+        .join("\n")
+    );
+    // None: no section
+    assert!(!render(&view(json!({"id": "T-1"}))).contains("conversation"));
 }
 
 #[test]

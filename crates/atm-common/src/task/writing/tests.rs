@@ -7,8 +7,8 @@ use crate::coordination::WaitingEntry;
 use crate::review::{ReviewId, ReviewRef};
 use crate::task::{CodeReviewLink, MAX_NOTE, Question};
 use crate::{
-    Actor, BlockedOn, CommitSha, Instant, ItemId, Outcome, ReviewState, Task, TaskReference,
-    TaskResolution, Vocabulary,
+    Actor, BlockedOn, CommitSha, Instant, Outcome, ProjectReference, ReviewState, Source, Task,
+    TaskReference, TaskResolution, Vocabulary,
 };
 
 fn sha(text: &str) -> CommitSha {
@@ -271,16 +271,32 @@ fn a_pull_request_link_moves_with_the_repository() {
 }
 
 #[test]
-fn an_inbox_item_it_came_from_is_named_once() {
-    let item = |id: &str| ItemId::parse(id).unwrap();
+fn what_it_came_from_is_named_once_an_item_or_a_task() {
+    let source = |id: &str| Source::parse(id).unwrap();
     let mut t = task(json!({}));
-    t.record_source(&item("IN-3"));
-    t.record_source(&item("IN-4"));
-    t.record_source(&item("IN-3"));
-    assert_eq!(json!(t), json!({"from": ["IN-3", "IN-4"]}));
+    t.record_source(&source("IN-3"));
+    t.record_source(&source("IN-4"));
+    t.record_source(&source("IN-3"));
+    let split = "01a00000-0000-7000-8000-000000000001";
+    t.record_source(&source(split));
+    t.record_source(&source(&format!("abcd1234:{split}")));
+    assert_eq!(
+        json!(t),
+        json!({"from": ["IN-3", "IN-4", split, format!("abcd1234:{split}")]})
+    );
+    let kinds: Vec<bool> = t.sources().map(|s| matches!(s, Source::Item(_))).collect();
+    assert_eq!(kinds, [true, true, false, false]);
     let mut odd = task(json!({"from": "IN-1"}));
-    odd.record_source(&item("IN-3"));
+    odd.record_source(&source("IN-3"));
     assert_eq!(json!(odd), json!({"from": ["IN-3"]}));
+}
+
+#[test]
+fn the_project_that_left_it_is_recorded() {
+    let mut t = task(json!({"id": "T-1"}));
+    t.record_from_project(&ProjectReference::parse("abcd1234").unwrap());
+    assert_eq!(json!(t), json!({"id": "T-1", "from_project": "abcd1234"}));
+    assert_eq!(t.from_project().unwrap().as_str(), "abcd1234");
 }
 
 #[test]

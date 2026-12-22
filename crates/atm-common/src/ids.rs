@@ -710,6 +710,40 @@ impl PartialEq<TaskId> for TaskReference {
 
 text_form!(TaskReference);
 
+/// What a task was made from (`from`, docs/inbox-as-tasks-design.md §4.2): an item of the inbox as it is kept until
+/// its move into a collection (`IN-<n>`), or a task, this project's or another's: an item of the `inbox` collection, a
+/// task split into others. Read from both ends: what was made of a task are the tasks whose `from` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// An inbox item, by today's ID (`IN-12`).
+    Item(ItemId),
+    /// A task, by reference as a dependency names one.
+    Task(TaskReference),
+}
+
+impl Source {
+    /// `source` as an inbox item's ID when it is `IN-<n>`, else as a task's reference.
+    ///
+    /// # Errors
+    /// `Invalid` when it is neither.
+    pub fn parse(source: &str) -> crate::Result<Self> {
+        ItemId::parse(source)
+            .map(Self::Item)
+            .or_else(|_| TaskReference::parse(source).map(Self::Task))
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Item(item) => fmt::Display::fmt(item, f),
+            Self::Task(task) => fmt::Display::fmt(task, f),
+        }
+    }
+}
+
+text_form!(Source);
+
 /// Whether a task file may hold this task ID.
 #[must_use]
 pub fn valid_task_id(value: &str) -> bool {

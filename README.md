@@ -664,7 +664,9 @@ against the project's vocabularies and keeps the timestamps and actors right.
 | `created_by`, `updated_by`, `started_by`, `completed_by` | string                   | ❌       | Who did it: an agent (`claude:e5ea9db0`) or a person (the git user name). `started_by` replaces the older `agent`        |
 | `review_requested_at`                                    | string                   | ❌       | When the task asked for a review (`atm task state <id> in_review`); its work ended there                                                    |
 | `waiting_on`, `questions`, `blocked_at`                  | string, string[], string | ❌       | A blocked task: who decides (`user` or `agent`), the open questions, since when                                          |
-| `notes`                                                  | object[]                 | ❌       | `{at, by, kind, text}`: handoffs, outcomes, review requests, rejections, failures, answers (at most 500 characters each) |
+| `notes`                                                  | object[]                 | ❌       | `{at, by, kind, text}`: handoffs, outcomes, review requests, rejections, failures, answers (at most 20,000 characters each) |
+| `comments`                                               | object[]                 | ❌       | The task's conversation (`atm task comment`, `atm task resolve`): threads of comments, each thread a discussion or an issue to resolve |
+| `from`, `from_project`                                   | string[], string         | ❌       | What the task was made from (tasks, or inbox items of before), shown on both ends, and the project that left it           |
 | `commit`                                                 | string                   | ❌       | The SHA of the task's commit (`atm vcs commit`)                                                                              |
 | `pr`, `merged_at`                                        | object, string           | ❌       | The pull request that contains the task (`{number, url}`) and when it was merged                                         |
 

@@ -1194,12 +1194,12 @@ describe('serve', () => {
     assert.deepEqual(await get('/tasks.json'), [404, 'not found']);
     assert.deepEqual(await get('/tasks-dashboard.html'), [404, 'not found']);
     assert.deepEqual(await get('/p/'), [404, 'not found']);
-    // Every path but a project's reviews, its inbox and the workspaces is read-only (ATM-572, ATM-761, ATM-841): a
-    // POST, PUT or DELETE anywhere else is refused
+    // Every path but a project's reviews, its inbox, its tasks' comments and the workspaces is read-only (ATM-572,
+    // ATM-761, ATM-1169, ATM-841): a POST, PUT or DELETE anywhere else is refused
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the customization',
+        "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, tasks' comments, the workspaces and the customization",
       ]);
     atm(['service', 'stop'], root);
   });
@@ -1588,6 +1588,65 @@ describe('serve', () => {
     // Too large a body
     assert.equal((await send('POST', inbox, { text: 'x'.repeat(1_100_000) })).status, 413);
     assert.equal(items().length, 1, 'nothing refused was written');
+    atm(['service', 'stop'], root);
+  });
+
+  test('a task’s conversation (ATM-1169): commented and resolved only from atm’s own page with its session token, as JSON; as the user', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({
+      meta: { id: 'abcd1234', project: 'Serve' },
+      tasks: [{ id: 'T-1', name: 'One', status: 'todo' }],
+    });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const page = await (await fetch(`${origin}/projects/abcd1234/list`)).text();
+    const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
+    assert.ok(token, 'the page has the session token');
+    const comments = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks/T-1/comments`;
+    const send = (method, url, body, headers = {}) =>
+      fetch(url, {
+        method,
+        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+    const stored = () => JSON.parse(atm(['task', 'details', 'T-1', '--json'], root).stdout);
+    const conversation = () => {
+      const shown = stored();
+      return (Array.isArray(shown) ? shown[0] : (shown.tasks?.[0] ?? shown)).comments ?? [];
+    };
+    const user = git(['config', 'user.name'], root).trim();
+
+    // Without the token, with another, from another site, or as a form: refused, nothing written
+    const question = { text: 'Which **way**?', issue: true };
+    assert.equal((await send('POST', comments, question, { 'X-Atm-Session': '' })).status, 403);
+    assert.equal((await send('POST', comments, question, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
+    assert.equal((await send('POST', comments, question, { Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await send('POST', comments, 'text=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 415);
+    // A field it doesn't take (another author, another project), a list, too large a body, v1's path
+    assert.equal((await send('POST', comments, { text: 'x', by: 'claude:x' })).status, 400);
+    assert.equal((await send('POST', comments, { text: 'x', from_project: 'LFB' })).status, 400);
+    assert.equal((await send('POST', comments, ['x'])).status, 400);
+    assert.equal((await send('POST', comments, { text: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/tasks/T-1/comments`, question)).status, 405);
+    assert.deepEqual(conversation(), [], 'nothing refused was written');
+
+    // As the user at the machine, whatever agent's environment started the server
+    let r = await send('POST', comments, question);
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.deepEqual([(await r.json()).thread.id], ['c1']);
+    r = await send('POST', `${comments}/c1/resolution`, {});
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal((await r.json()).thread.open, false);
+    assert.equal((await send('POST', `${comments}/c1/resolution`, {}, { 'X-Atm-Session': '' })).status, 403);
+    assert.deepEqual(
+      conversation().map((c) => [c.id, c.by, c.resolved ?? false]),
+      [
+        ['c1', user, false],
+        ['c2', user, true],
+      ],
+    );
     atm(['service', 'stop'], root);
   });
 

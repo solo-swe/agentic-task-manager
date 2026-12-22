@@ -12,8 +12,9 @@ use crate::error::{Error, Result};
 use crate::json_record::{Layout, json_record, lenient};
 use crate::{Actor, Instant};
 
-/// The longest note: anything longer belongs in a file in the repository.
-pub const MAX_NOTE: usize = 500;
+/// The longest note, as a description or a comment may be (docs/inbox-as-tasks-design.md §4.1: it was 500, which cut
+/// handoffs short): anything longer belongs in a file in the repository.
+pub const MAX_NOTE: usize = 20_000;
 
 /// What a note says of the task, as the task file's schema lists them (`notes[].kind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
