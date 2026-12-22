@@ -38,17 +38,12 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
         // corridor's socket beside the port, for the app's remote projects (ATM-1033); a server without it still serves
         #[cfg(unix)]
         let socket = crate::corridor_link::open_beside(runtime, &served, OpenSocket::open);
-        // The background sync (ADR-017 §6): each project on sidedb's change feed, which syncs when one is due; the
-        // pages learn of changes from their reads' ETags as before
-        let quiet: atm_lib::OnChange = Arc::new(|| {});
-        let following = atm_lib::sync::follow_listed(runtime, &quiet);
         let stop = StopSignal::listen().map_err(|e| e.to_string())?;
         let kept = record.keep(&served.record(&program_serving(), Instant::now()));
         kept.map_err(|e| e.to_string())?;
         stop.received().await;
         // Its own record only: a newer server's is left alone
         record.forget(std::process::id());
-        drop(following);
         #[cfg(unix)]
         OpenSocket::close(socket);
         Ok(())

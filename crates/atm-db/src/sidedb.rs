@@ -11,7 +11,7 @@
 //!
 //! Each write is recorded by atm's actor ([`Store::write_as`]), or the clone's git user when there is none.
 //!
-//! It syncs on the replica's schedule (`store.sync_interval`), after a write when one is due, and at once on `atm sync`;
+//! It syncs on sidedb's own schedule (every interval, soon after a write), whose interval `store.sync_interval` sets;
 //! keys two clones gave alike while apart are settled before the next change ([`renumber`]).
 //!
 //! Until each has its task: no archive (ATM-1083), the inbox collection in its files beside (ATM-1164), the merge's resolve
@@ -31,10 +31,10 @@ use atm_common::{Error, Kind, KindCounts, ProjectRecord, Result, Revision, Task,
 use serde_json::{Value, json};
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
-    Repository, RepositoryOptions, Scalar, Settings, SyncOptions, Update,
+    Repository, RepositoryOptions, Scalar, Settings, Update,
 };
 
-use crate::interface::{Store, StoredSize, SyncSummary};
+use crate::interface::{Store, StoredSize};
 use crate::jsongit::lock;
 use crate::jsongit::paths::Paths;
 use crate::stamp::StoreStamp;
@@ -269,43 +269,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
     }
 
-    /// Push and pull now if a sync is due: after a write, which makes one due soon. Offline, or with no remote, the
-    /// write stays local and sidedb's sync status says why; the command goes on.
-    fn sync_if_due(db: &LoroSqliteDatabase) {
-        let _ = db.sync(&SyncOptions::new().if_due());
-    }
-
-    /// Push and pull now (`atm sync`). A clone that doesn't hold the database yet gets it from the remote, if the
-    /// remote has it. What the store read is read again afterwards, keys that clash after the pull settled.
-    fn sync_now(&mut self) -> Result<SyncSummary> {
-        let summary = self.sync_database();
-        self.db = OnceCell::new();
-        self.loaded = OnceCell::new();
-        let summary = summary?;
-        self.apply(&mut |_| Ok(()))?;
-        Ok(summary)
-    }
-
-    fn sync_database(&self) -> Result<SyncSummary> {
-        let options = SyncOptions::new();
-        let report = match self.db() {
-            Some(db) => db.sync(&options).map_err(|e| failed(&e))?,
-            None => self
-                .repo
-                .sync(&options)
-                .map_err(|e| failed(&e))?
-                .find(|(name, _)| name == self.database.as_str())
-                .ok_or_else(|| self.no_data())?
-                .1
-                .map_err(|e| failed(&e))?,
-        };
-        Ok(SyncSummary {
-            pulled: report.pulled.len(),
-            pushed: report.pushed.len(),
-            unsettled: report.concurrent_writes.len(),
-        })
-    }
-
     fn no_data(&self) -> Error {
         Error::failed(format!(
             "no task data: the sidedb store has no database {:?} yet (atm db init creates it)",
@@ -444,7 +407,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
         if work.record != snapshot.record {
             Self::write(db, &snapshot, &work.record)?;
-            Self::sync_if_due(db);
         }
         snapshot.refresh(db)?;
         let _ = self.loaded.set(Ok(snapshot));
@@ -544,11 +506,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     fn write_as(&mut self, author: &atm_common::Actor) {
         self.author = Some(Author::new(author.to_string()));
         self.db = OnceCell::new();
-    }
-
-    /// sidedb's sync of the database, at once.
-    fn sync(&mut self) -> Option<Result<SyncSummary>> {
-        Some(self.sync_now())
     }
 
     /// Each sprint item's aggregates, one by status kind, kept by sidedb as its tasks change.

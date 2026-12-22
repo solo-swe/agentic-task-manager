@@ -47,7 +47,6 @@ pub mod state;
 pub mod stats;
 pub mod status;
 pub mod summary;
-pub mod sync;
 pub mod task_branches;
 pub mod tasks;
 pub mod timeline;

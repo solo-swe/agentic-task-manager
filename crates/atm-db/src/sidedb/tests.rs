@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use sidedb::{
     ChangesQuery, Database, Event, EventQuery, Events, InMemoryRepository, Items, Query, Scalar,
+    SyncOptions,
 };
 
 use super::*;
@@ -517,69 +518,13 @@ fn a_sync_interval_is_whole_seconds_no_shorter_than_sidedbs_shortest() {
     }
 }
 
-/// ATM-1082: `atm sync` pushes a clone's changes and pulls another's; a clone that hasn't the database gets it
-#[test]
-fn a_sync_carries_changes_between_clones_and_brings_a_new_clone_its_database() {
-    let first = InMemoryRepository::new();
-    let second = first.replica();
-    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
-    here.create(&document()).unwrap();
-    let pushed = here.sync().unwrap().unwrap();
-    assert!(pushed.pushed > 0, "{pushed:?}");
-    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
-    let pulled = there.sync().unwrap().unwrap();
-    assert!(pulled.pulled > 0, "{pulled:?}");
-    assert_eq!(
-        there.list_tasks().unwrap().len(),
-        3,
-        "read again after the sync"
-    );
-    // A change made here is there after both sync
-    rename(&mut here, 0, "Renamed here");
-    here.sync().unwrap().unwrap();
-    there.sync().unwrap().unwrap();
-    assert_eq!(there.list_tasks().unwrap()[0].name(), Some("Renamed here"));
-}
-
-/// The fields of the clashes the change feed of `store` reports after `since`
-fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
-    let mut found = Vec::new();
-    for update in store
-        .db()
-        .unwrap()
-        .changes(&ChangesQuery::new().since(since))
-        .unwrap()
-    {
-        if let Update::Clash { clash, .. } = update.unwrap() {
-            found.push(clash.field);
-        }
+/// Sync the clone of `store` as sidedb does, outside atm (its schedule, or `sidedb sync`), then read it again
+fn sync(store: &mut SidedbStore<InMemoryRepository>) {
+    for (name, report) in store.repo.sync(&SyncOptions::new()).unwrap() {
+        report.unwrap_or_else(|e| panic!("{name}: {e}"));
     }
-    found
-}
-
-/// ATM-1082: a field both clones wrote apart, which no rule settles, is the merge's pick on both, and a clash in the
-/// change feed of the clone whose sync met it
-#[test]
-fn a_field_written_apart_with_no_rule_is_a_clash_in_the_feed() {
-    let first = InMemoryRepository::new();
-    let second = first.replica();
-    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
-    here.create(&document()).unwrap();
-    here.sync().unwrap().unwrap();
-    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
-    there.sync().unwrap().unwrap();
-    let before = there.latest_cursor().unwrap();
-    rename(&mut here, 1, "Here's name");
-    here.sync().unwrap().unwrap();
-    rename(&mut there, 1, "There's name");
-    there.sync().unwrap().unwrap();
-    here.sync().unwrap().unwrap();
-    assert_eq!(
-        here.list_tasks().unwrap()[1].name(),
-        there.list_tasks().unwrap()[1].name(),
-        "the merge's pick, the same on both"
-    );
-    assert_eq!(clashes(&there, before), ["name"]);
+    store.db = OnceCell::new();
+    store.loaded = OnceCell::new();
 }
 
 /// Task `uuid_tail` added to `store` as number 4, as a clone that hasn't seen the other's task 4 gives it
@@ -617,23 +562,28 @@ fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
     found
 }
 
-/// ATM-1082 (ADR-009): two clones that gave number 4 to two tasks apart settle it alike after syncing: the task with
-/// the higher item ID takes the next free number, keeping its old key
+/// ATM-1082 (ADR-009): two clones that gave number 4 to two tasks apart settle it alike at their next change after a
+/// sync: the task with the higher item ID takes the next free number, keeping its old key
 #[test]
-fn keys_given_alike_on_two_clones_are_settled_alike_after_a_sync() {
+fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     let first = InMemoryRepository::new();
     let second = first.replica();
     let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
     here.create(&document()).unwrap();
-    here.sync().unwrap().unwrap();
+    sync(&mut here);
     let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
-    there.sync().unwrap().unwrap();
+    sync(&mut there);
     add_fourth(&mut here, "0a", "here's fourth");
-    here.sync().unwrap().unwrap();
+    sync(&mut here);
     add_fourth(&mut there, "0b", "there's fourth");
-    there.sync().unwrap().unwrap();
-    here.sync().unwrap().unwrap();
-    there.sync().unwrap().unwrap();
+    sync(&mut there);
+    sync(&mut here);
+    // Each settles it before its next change, alike, and the two settlements merge as one
+    rename(&mut here, 0, "Changed here");
+    rename(&mut there, 1, "Changed there");
+    sync(&mut here);
+    sync(&mut there);
+    sync(&mut here);
     let settled = keyed(&there);
     assert_eq!(settled, keyed(&here), "the same on both");
     let fourths: Vec<_> = settled
@@ -645,15 +595,6 @@ fn keys_given_alike_on_two_clones_are_settled_alike_after_a_sync() {
     assert!(numbers.contains(&4) && numbers.contains(&5), "{settled:?}");
     let moved = fourths.iter().find(|(_, n, _)| *n == 5).unwrap();
     assert_eq!(moved.2, json!(["ATM-4"]), "its old key kept");
-}
-
-/// ATM-1082: a sync of a database neither the clone nor its remote has is refused, saying how to make one
-#[test]
-fn a_sync_with_no_database_anywhere_is_refused() {
-    let first = InMemoryRepository::new();
-    let mut there = SidedbStore::of(first.replica(), DatabaseName::of(None), None);
-    let refused = there.sync().unwrap().unwrap_err().to_string();
-    assert!(refused.contains("atm db init"), "{refused}");
 }
 
 /// ATM-1082: the configured interval is the replica's schedule, set when the database is opened; the store works the

@@ -17,7 +17,6 @@ pub mod project;
 pub mod release;
 pub mod review;
 pub mod sprint;
-pub mod sync;
 pub mod task;
 #[cfg(test)]
 pub(crate) mod test_project;

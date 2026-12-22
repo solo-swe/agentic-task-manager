@@ -18,15 +18,10 @@ use atm_common::{
 };
 use serde_json::Value;
 
-use atm_common::project_config::STORE_DATABASE_KEY;
-
-use crate::Store;
 use crate::folder::ProjectFolder;
 use crate::git::Git;
 use crate::jsongit::files::read_json;
 use crate::jsongit::lock::lock;
-use crate::open::StoreKind;
-use crate::sidedb::{DatabaseName, SidedbStore};
 use crate::workspace_store::files::{
     LEGACY_REGISTRY_FILE, read_record, registry_file, write_record,
 };
@@ -139,25 +134,11 @@ fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> ProjectId 
 
 /// What the project at `path` stores of itself, or none without a readable tasks.json (one with a list of tasks).
 fn stored_project(path: &Path) -> Option<ProjectRecord> {
-    let Some(data) = read_json(&path.join(TASK_DIR).join(TASKS_FILE)) else {
-        return stored_on_sidedb(path);
-    };
+    let data = read_json(&path.join(TASK_DIR).join(TASKS_FILE))?;
     if !data.get("tasks").is_some_and(Value::is_array) {
         return None;
     }
     serde_json::from_value(data).ok()
-}
-
-/// The record of the project at `path` whose config keeps its tasks on sidedb (ATM-1082: so its workspaces list it,
-/// and the service follows it); none for another store, or a database not created yet.
-fn stored_on_sidedb(path: &Path) -> Option<ProjectRecord> {
-    let config = crate::open::read_config(&path.join(TASK_DIR)).ok()?;
-    if !matches!(StoreKind::of(&config), Ok(StoreKind::Sidedb)) {
-        return None;
-    }
-    let repo = sidedb::GitRepository::open(&sidedb::RepositoryOptions::new(path)).ok()?;
-    let name = DatabaseName::of(config.get(STORE_DATABASE_KEY));
-    SidedbStore::of(repo, name, None).record().ok().cloned()
 }
 
 /// `meta.id`, else `p` and 7 hex characters of the path's SHA-1 (stable until `meta.id` is set).
