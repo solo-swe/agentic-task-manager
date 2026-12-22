@@ -615,3 +615,13 @@
                                                 c19's question on how the converted own-commit rounds should read is still open too.
 
                                                 Say "as proposed", or change any of the three, and I'll do 4c. It's the last step: after it, `create_review` and the other writes take `CodeReview`, `Round`, `Chain` and `Comment`, and the old `Review`, `ReviewHeader` and `NewRound` types go.
+                                                - **Hakan Serce** · 2026-12-22T16:57:56Z · c26
+                                                  Can we give clock to store while creating it so Reviews dont have to deal with clocks? Other than that let's continue and finish
+                                                  - **claude:1e915263** · 2026-12-22T16:58:22Z · c27
+                                                    Yes. The store gets the clock when it is opened, like the runtime's other parts: `FileStore::open(dir, clock)`, `MemoryStore::new(clock)`, and the items store the same when A6 comes. The store stamps the time on each round, comment and resolution it keeps, and the review's `updated`. `Reviews` holds no clock, and the values it hands the store carry no time. atm-lib passes the runtime's clock when it opens the store, and tests pass a fixed one.
+
+                                                    IDs and the extra writes go ahead as proposed in c25. For c19's converted own-commit rounds, I'll keep them reading as they do today. Tell me if you want that changed.
+
+                                                    I'll start 4c as soon as the current round of CR-527 is in. I'll reply here when it's done.
+                                                    - **Hakan Serce** · 2026-12-22T16:59:58Z · c28
+                                                      Ok

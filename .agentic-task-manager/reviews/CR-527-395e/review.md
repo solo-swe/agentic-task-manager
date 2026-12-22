@@ -8,7 +8,7 @@ author = "claude:1e915263"
 reviewers = []
 baseline = "7c9fd26fec3915b5dd88614f42bb6dbf2c535ea4"
 created = 2026-12-22T10:48:23Z
-updated = 2026-12-22T16:53:09Z
+updated = 2026-12-22T16:59:52Z
 +++
 
 Task editing in the dashboard, for both collections (ATM-1171).

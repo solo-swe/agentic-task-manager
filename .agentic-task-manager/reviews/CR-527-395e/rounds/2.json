@@ -1,0 +1,11 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commit",
+    "commit": "ba17815fcd03aad479fd5e74fcfea8d4c82a113f",
+    "version": 1
+  },
+  "note": "Round 2, for c1: `edit_by_form` and its comparison are gone.\n\n- **atm-lib:** `edit/form.rs` is now `edit/request.rs`. `TaskEditRequest` holds what `atm task edit` takes, as text: name, description, type and priority, plus add and remove lists for labels, dependencies, related and files. It is read with `deny_unknown_fields`. `TaskEditRequest::edit(project)` reads it into the existing `TaskEdit` the way the CLI reads its options:\n  - each value is parsed;\n  - the tasks it adds are resolved;\n  - one it takes away that names no task is taken away as written;\n  - a blank name is refused.\n\n  `edit_by_request` passes the result to `edit_existing_task`. `edit_with` is gone too: `edit_existing_task` checks the collection's policy itself.\n- **Route and app command:** both use `edit_by_request`. The app command's argument is now `edit` (it was `form`).\n- **Dashboard:** `requestOf` (it was `formOf`) works out each list's additions and removals against what the form showed, so a save never removes what someone else added in the meantime. A list's order no longer counts as an edit. The e2e fixture now applies additions and removals.\n- **Tests:**\n  - the lib tests gain a case for that: only what the request names is taken away;\n  - a whole `labels` field is now refused (atm-lib test, serve.test.mjs);\n  - the route, app, unit, component and e2e tests send the new shape.\n- **Docs:** I11's body, I27, and the `edit_by_request` row in layered-architecture.md.\n\nChecks:\n- nextest: 3645 passed; clippy: clean;\n- dashboard Vitest: 4471 passed; svelte-check and ESLint: clean;\n- serve.test.mjs: 59 passed;\n- Playwright task-edit and detail: 37 passed.\n\nWorth a look: `crates/atm-lib/src/edit/request.rs` and `dashboard/src/lib/task-edit.ts` `requestOf`.",
+  "by": "claude:1e915263",
+  "at": "2026-12-22T16:59:52Z"
+}

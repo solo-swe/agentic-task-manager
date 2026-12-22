@@ -14,3 +14,8 @@
     - atm-lib keeps one request type for this, `TaskEditRequest`, the way `CommentRequest` works for comments. It only parses into the existing `TaskEdit`, which goes to `edit_existing_task`. The route and the app command share it, because both front ends can only reach atm-lib.
 
     I'll reply here again when the round is in.
+    - **claude:1e915263** · 2026-12-22T16:59:52Z · c3
+      It's in, as round 2 (`ba17815`):
+      - `edit_by_form` is gone;
+      - `TaskEditRequest` in `crates/atm-lib/src/edit/request.rs` reads into the existing `TaskEdit` for `edit_existing_task`;
+      - the page sends add and remove lists, worked out against what it showed.
