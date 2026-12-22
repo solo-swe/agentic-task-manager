@@ -39,7 +39,7 @@ base64 = "0.23"
 # @compmd/sandbox's (dashboard/package.json): they are released together
 tauri-plugin-compmd = "=1.2.0"
 # CompMD's serving contract, which atm serve answers its bundle with as the plugin does in the app (ADR-006)
-compmd-host = "=1.2.0"
+compmd-host = "=1.2.1"
 clap = { version = "4.5", features = ["derive"] }
 # Shell completion with atm's own values (task IDs, sprints, …), its dynamic engine (T-451, approved)
 clap_complete = { version = "4.5", features = ["unstable-dynamic"] }
