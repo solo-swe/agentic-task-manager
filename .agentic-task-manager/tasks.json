@@ -19465,7 +19465,7 @@
       "description": "A2c of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4). Today `atm_db::claims` is reached through the JSON store's `read_coordination`. Split it:\n- the task's **worker** and **heartbeat**, read through the `Store`;\n- a **local record** of working copies and each session's current task (ADR-013 C2, C3), kept as warnings naming the other session.\n\nA claim already informs and never refuses (ATM-1161), so this is a pure split: on the JSON store the worker stays in `tasks.json` and the heartbeat local, as now, and the rules read one fact any store gives, \"someone else is working on this task\". `working_copies` and `read_coordination` leave the `Store` trait.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -19474,7 +19474,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T09:40:14Z",
+      "updated_at": "2026-12-22T16:44:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19511,6 +19511,18 @@
           "kind": "review",
           "text": "CR-524: Claims in a local record of their own, a fourth project part",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T16:44:08Z",
+          "kind": "note",
+          "text": "Approved: in CR-524 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T16:44:19Z",
+          "kind": "outcome",
+          "text": "Approved in CR-524: claims split into the worker and heartbeat, kept in a local record of their own, a fourth project part.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-22T09:22:38Z",
@@ -19527,7 +19539,19 @@
         }
       ],
       "review_requested_at": "2026-12-22T09:40:14Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-22T09:40:14Z",
+          "to": "2026-12-22T16:44:08Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-22T16:44:19Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945d4470fc5d",
