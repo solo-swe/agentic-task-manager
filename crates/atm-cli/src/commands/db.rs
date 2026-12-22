@@ -8,6 +8,7 @@ use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
 use atm_lib::maintenance::{HookState, ReadmeState};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
+use atm_lib::reviews::ReviewConversion;
 use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
 use clap::Subcommand;
 use serde::Serialize;
@@ -18,7 +19,7 @@ use super::{Context, WorkingFolder, joined, print_json};
 /// The task files' maintenance commands.
 #[derive(Debug, Subcommand)]
 pub enum DbCommand {
-    /// Move tasks.json into .agentic-task-manager/ and set up the folder.
+    /// Move tasks.json into .agentic-task-manager/, set up the folder, and convert an older atm's code reviews.
     Migrate,
     /// git's merge driver for tasks.json and the reviews' files (git runs it; `db init` registers it).
     #[command(hide = true)]
@@ -513,7 +514,38 @@ fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
     lines
 }
 
-/// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits).
+/// What `db migrate` says of the reviews it converted, one line each.
+fn conversion_lines(reviews: &[ReviewConversion]) -> Vec<String> {
+    reviews
+        .iter()
+        .map(|r| match r {
+            ReviewConversion::Converted(review) => {
+                format!("converted review {review} to this atm's format")
+            }
+            ReviewConversion::Refused { review, reason } => {
+                format!("left review {review} as it was: {reason}")
+            }
+        })
+        .collect()
+}
+
+/// `db migrate --json`'s `reviews`: those converted, and those left as they were with why.
+fn conversions_json(reviews: &[ReviewConversion]) -> Value {
+    let mut converted = Vec::new();
+    let mut refused = Vec::new();
+    for r in reviews {
+        match r {
+            ReviewConversion::Converted(review) => converted.push(Value::from(review.as_str())),
+            ReviewConversion::Refused { review, reason } => {
+                refused.push(serde_json::json!({ "review": review, "reason": reason }));
+            }
+        }
+    }
+    serde_json::json!({ "converted": converted, "refused": refused })
+}
+
+/// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits, or `migrate` left a review
+/// it couldn't convert).
 ///
 /// # Errors
 /// What the store refuses.
@@ -524,21 +556,28 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
             if ctx.dry_run {
                 say!(
                     folder,
-                    "[dry-run] would move tasks.json into .agentic-task-manager/ and set up the folder"
+                    "[dry-run] would move tasks.json into .agentic-task-manager/, set up the folder and convert an older atm's code reviews"
                 );
                 return Ok(0);
             }
             let project = folder.project()?;
             let migration =
                 maintenance(project)?.migrate(Some(project.runtime().workspace_store()))?;
+            // An older atm's reviews, once the task file is where this atm keeps it (CR-520 c15)
+            let reviews = atm_lib::reviews::convert_older(project)?;
+            let refused = reviews
+                .iter()
+                .any(|r| matches!(r, ReviewConversion::Refused { .. }));
             if ctx.json {
-                print_json(&Value::Object(migration.result));
+                let mut result = migration.result;
+                result.insert("reviews".into(), conversions_json(&reviews));
+                print_json(&Value::Object(result));
             } else {
-                for line in &migration.lines {
+                for line in migration.lines.iter().chain(&conversion_lines(&reviews)) {
                     say!(project, "{line}");
                 }
             }
-            Ok(0)
+            Ok(u8::from(refused))
         }
         DbCommand::MergeDriver {
             base,

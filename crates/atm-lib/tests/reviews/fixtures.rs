@@ -74,10 +74,10 @@ pub fn reopen(root: &Path, actor: &str) -> Project {
 
 pub fn round() -> NewRound {
     NewRound {
-        // Commits as atm records them, full IDs (ATM-659)
-        kind: RoundKind::Range {
+        // A change stored on its base, a full ID as atm records it (ATM-659): a commit round's commit would have to be
+        // one the repository has, to be kept (ADR-018 §7)
+        kind: RoundKind::Working {
             base: "a".repeat(40),
-            head: "b".repeat(40),
         },
         submodule: None,
         files: Vec::new(),

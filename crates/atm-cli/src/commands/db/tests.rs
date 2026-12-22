@@ -533,7 +533,40 @@ fn migrate_moves_a_folders_old_task_file_in_and_says_so() {
     let again: Value =
         serde_json::from_str(&db(&mut project_folder_in(&dir), &["migrate"], JSON).unwrap())
             .unwrap();
-    assert!(again.is_object(), "{again}");
+    // Not in git: none of an older atm's reviews to convert, said as such
+    assert_eq!(
+        again["reviews"],
+        json!({"converted": [], "refused": []}),
+        "{again}"
+    );
+}
+
+/// What `db migrate` says of each review it converted or left, as text and as JSON
+#[test]
+fn migrate_names_each_review_it_converted_and_each_it_left_with_why() {
+    use atm_lib::reviews::ReviewConversion;
+    let reviews = [
+        ReviewConversion::Converted("CR-1-abcd".into()),
+        ReviewConversion::Refused {
+            review: "CR-2-beef".into(),
+            reason: "round 1's diff is missing".into(),
+        },
+    ];
+    assert_eq!(
+        super::conversion_lines(&reviews),
+        [
+            "converted review CR-1-abcd to this atm's format",
+            "left review CR-2-beef as it was: round 1's diff is missing",
+        ]
+    );
+    assert_eq!(
+        super::conversions_json(&reviews),
+        json!({
+            "converted": ["CR-1-abcd"],
+            "refused": [{"review": "CR-2-beef", "reason": "round 1's diff is missing"}],
+        })
+    );
+    assert_eq!(super::conversion_lines(&[]), Vec::<String>::new());
 }
 
 #[test]
@@ -546,7 +579,7 @@ fn migrating_needs_task_files_and_a_dry_run_says_what_it_would_do() {
     );
     assert_eq!(
         db(&mut nowhere(), &["migrate"], DRY).unwrap(),
-        "[dry-run] would move tasks.json into .agentic-task-manager/ and set up the folder\n"
+        "[dry-run] would move tasks.json into .agentic-task-manager/, set up the folder and convert an older atm's code reviews\n"
     );
 }
 

@@ -34,19 +34,19 @@ fn dir() -> Dir {
 
 fn round() -> NewRound {
     NewRound {
-        kind: RoundKind::Range {
-            // Commits as atm records them, full IDs (ATM-659)
+        // A change stored on its base, a full ID as atm records it (ATM-659): a commit round's commit would have to be
+        // one the repository has, to be kept (ADR-018 §7)
+        kind: RoundKind::Working {
             base: "a".repeat(40),
-            head: "b".repeat(40),
         },
         submodule: None,
-        // The file the drafts are on: a comment is on one of its round's files (ATM-658)
+        // The file the drafts are on: a comment is on one of its round's files (ATM-658), read from its change
         files: vec![atm_review::model::FileChange {
             path: "src/a.rs".into(),
             status: reviews::FileStatus::Modified,
             binary: false,
         }],
-        patch: Patch(String::new()),
+        patch: Patch("diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n".into()),
         by: "claude:1".into(),
         note: None,
     }
@@ -123,6 +123,8 @@ fn on_lines(body: &str) -> NewDraft {
     NewDraft {
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
+        // Its two lines: a chain spans as many lines as it quotes (ADR-018)
+        quote: Some("let a = 1;\nlet b = 2;".into()),
         body: body.into(),
         ..NewDraft::default()
     }
@@ -185,7 +187,7 @@ fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
             path: Some("src/a.rs".into()),
             lines: Some((3, 4)),
             side: Side::New,
-            quote: None,
+            quote: Some("let a = 1;\nlet b = 2;".into()),
             round: Some(1),
         }
     );

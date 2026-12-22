@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use atm_common::home::write_text_atomic;
-use atm_common::review::{CommentId, Patch};
+use atm_common::review::{CommentId, Patch, Review, Round};
 use atm_common::{Actor, Error, PathText, ProjectPath, Result};
 use atm_vcs::{Rev, VersionControl};
 
@@ -15,15 +15,8 @@ use super::convert::{self, LegacyReview};
 use super::format::{self, ReviewRecord};
 use super::{COMMENTS_FILE, FileStore, REVIEW_FILE, ROUNDS_DIR, io, is_symlink, read_file};
 use crate::code_review::Resolution;
-
-/// What migrating one review folder did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FolderMigration {
-    /// Converted and written in ADR-018's format: the folder's name.
-    Converted(String),
-    /// Left as it was, and why.
-    Refused { folder: String, reason: String },
-}
+use crate::files::{comments_md, review_md};
+use crate::store::ReviewConversion;
 
 /// The `[x]` top-level comments of an older atm's `comments.md`, by the line each is on (0-based): the line whose blame
 /// says who checked the box.
@@ -47,7 +40,7 @@ impl FileStore {
     ///
     /// # Errors
     /// The reviews' folder can't be listed.
-    pub fn migrate_folders(&self, vcs: &dyn VersionControl) -> Result<Vec<FolderMigration>> {
+    pub fn migrate_folders(&self, vcs: &dyn VersionControl) -> Result<Vec<ReviewConversion>> {
         let mut names = self.folder_names()?;
         names.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         let mut done = Vec::new();
@@ -58,9 +51,9 @@ impl FileStore {
                 continue;
             }
             done.push(match self.migrate_folder(&folder, vcs) {
-                Ok(()) => FolderMigration::Converted(name),
-                Err(e) => FolderMigration::Refused {
-                    folder: name,
+                Ok(()) => ReviewConversion::Converted(name),
+                Err(e) => ReviewConversion::Refused {
+                    review: name,
                     reason: e.to_string(),
                 },
             });
@@ -71,7 +64,7 @@ impl FileStore {
     /// One folder, under its lock: read as an older atm wrote it, converted, its files written in this format.
     fn migrate_folder(&self, folder: &Path, vcs: &dyn VersionControl) -> Result<()> {
         let _lock = atm_fs::lock::lock(folder, None)?;
-        let held = Self::read_review(folder)?;
+        let review = Self::read_legacy(folder)?;
         let legacy = LegacyReview {
             diffs: Self::stored_diffs(folder)?,
             resolutions: self.resolutions(folder, vcs),
@@ -79,9 +72,9 @@ impl FileStore {
                 by: vcs
                     .user()
                     .map_or_else(|| Actor::named("atm"), |p| Actor::named(p.name())),
-                at: held.review.header.updated,
+                at: review.header.updated,
             },
-            review: held.review,
+            review,
         };
         let record = ReviewRecord {
             id: legacy.review.header.id.clone(),
@@ -111,6 +104,65 @@ impl FileStore {
         write_text_atomic(&comments_path, &text.comments_md).map_err(io(&comments_path))?;
         let review_path = folder.join(REVIEW_FILE);
         write_text_atomic(&review_path, &text.review_md).map_err(io(&review_path))
+    }
+
+    /// A folder as an older atm wrote it: its header, summary, comments and rounds, in the shapes it kept them in.
+    fn read_legacy(folder: &Path) -> Result<Review> {
+        if is_symlink(folder) {
+            return Err(Error::Refused(format!(
+                "{} is a symlink; atm reads reviews only from real folders",
+                folder.shown()
+            )));
+        }
+        let text = read_file(&folder.join(REVIEW_FILE))?
+            .ok_or_else(|| Error::failed(format!("{} has no {REVIEW_FILE}", folder.shown())))?;
+        let (header, summary) = review_md::read(&text)
+            .map_err(|e| Error::failed(format!("{}: {e}", folder.join(REVIEW_FILE).shown())))?;
+        let comments =
+            comments_md::read(&read_file(&folder.join(COMMENTS_FILE))?.unwrap_or_default());
+        let rounds_dir = folder.join(ROUNDS_DIR);
+        if is_symlink(&rounds_dir) {
+            return Err(Error::Refused(format!(
+                "{} is a symlink",
+                rounds_dir.shown()
+            )));
+        }
+        let mut rounds: Vec<Round> = Vec::new();
+        for entry in std::fs::read_dir(&rounds_dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(number) = name
+                .strip_suffix(".json")
+                .and_then(|n| n.parse::<u32>().ok())
+            {
+                let text = read_file(&entry.path())?.unwrap_or_default();
+                let round: Round = serde_json::from_str(&text)
+                    .map_err(|e| Error::failed(format!("{}: {e}", entry.path().shown())))?;
+                if round.number != number {
+                    return Err(Error::failed(format!(
+                        "{} says it is round {}",
+                        entry.path().shown(),
+                        round.number
+                    )));
+                }
+                // Its commits reach git: full IDs only, never a name git could read as an option (ATM-659)
+                round
+                    .kind
+                    .check()
+                    .map_err(|e| Error::failed(format!("{}: {e}", entry.path().shown())))?;
+                rounds.push(round);
+            }
+        }
+        rounds.sort_by_key(|r| r.number);
+        Ok(Review {
+            header,
+            summary,
+            chains: comments.chains,
+            rounds,
+        })
     }
 
     /// The diffs an older atm stored beside its rounds (`rounds/N.diff`), by round number.

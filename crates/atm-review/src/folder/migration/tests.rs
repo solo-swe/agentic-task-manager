@@ -213,7 +213,7 @@ fn an_older_folder_is_converted_once_with_who_checked_each_box() {
     let store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
     assert_eq!(
         store.migrate_folders(&*vcs).unwrap(),
-        [FolderMigration::Converted(FOLDER.into())]
+        [ReviewConversion::Converted(FOLDER.into())]
     );
     let record = read_back(&folder);
     let ReviewModel::Code(code) = &record.review else {
@@ -268,6 +268,46 @@ fn an_older_folder_is_converted_once_with_who_checked_each_box() {
     );
 }
 
+/// An earlier atm wrote a provisional task's key with its mark (`~ATM-1`, ATM-594): converted, the review covers the
+/// key itself
+#[test]
+fn a_task_named_with_an_earlier_atms_mark_is_covered_by_its_key() {
+    let dir = TestDir::new();
+    let folder = old_folder(
+        dir.path(),
+        FOLDER,
+        &header(7, "00abcd"),
+        "",
+        &[(
+            round(
+                1,
+                RoundKind::Working {
+                    base: id("a").to_string(),
+                },
+            ),
+            Some(ADDS),
+        )],
+    );
+    let review_md = folder.join("review.md");
+    let text = std::fs::read_to_string(&review_md).unwrap();
+    assert!(text.contains("tasks = [\"ATM-1\"]"), "{text}");
+    std::fs::write(
+        &review_md,
+        text.replace("tasks = [\"ATM-1\"]", "tasks = [\"~ATM-1\"]"),
+    )
+    .unwrap();
+    let vcs = repository("", "").handle();
+    let store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
+    assert_eq!(
+        store.migrate_folders(&*vcs).unwrap(),
+        [ReviewConversion::Converted(FOLDER.into())]
+    );
+    let ReviewModel::Code(code) = read_back(&folder).review else {
+        panic!("a code review");
+    };
+    assert_eq!(code.covers, [TaskHandle::parse("ATM-1").unwrap()]);
+}
+
 /// A folder that can't be converted is left as it was, said why; the others are converted all the same
 #[test]
 fn a_folder_that_cant_be_converted_is_left_as_it_was() {
@@ -301,9 +341,9 @@ fn a_folder_that_cant_be_converted_is_left_as_it_was() {
     assert_eq!(
         store.migrate_folders(&*vcs).unwrap(),
         [
-            FolderMigration::Converted(FOLDER.into()),
-            FolderMigration::Refused {
-                folder: "CR-8-beef".into(),
+            ReviewConversion::Converted(FOLDER.into()),
+            ReviewConversion::Refused {
+                review: "CR-8-beef".into(),
                 reason: "CR-8 can't be converted: round 1's diff (rounds/1.diff) is missing".into(),
             },
         ]

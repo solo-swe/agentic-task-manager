@@ -50,6 +50,55 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
     }
 }
 
+/// CR-520 c15: `atm db migrate` has the project's review store convert what an older atm kept, in its history, and
+/// says what it did with each; a project without history has none of an older atm's to convert, its store not asked
+#[test]
+fn an_older_atms_reviews_are_converted_by_the_projects_store_in_its_history() {
+    use super::{ReviewConversion, convert_older};
+    let done = vec![
+        ReviewConversion::Converted("CR-1-abcd".into()),
+        ReviewConversion::Refused {
+            review: "CR-2-beef".into(),
+            reason: "its diff is missing".into(),
+        },
+    ];
+    let mut reviews = atm_review::MockReviewStore::new();
+    let answer = done.clone();
+    reviews
+        .expect_convert_older()
+        .times(1)
+        .returning(move |_| Ok(answer.clone()));
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::new(Mutex::new(reviews)))
+        .with_vcs("p1", atm_vcs::fake::FakeRepository::default().handle())
+        .open("p1");
+    assert_eq!(convert_older(&project).unwrap(), done);
+
+    let mut untouched = atm_review::MockReviewStore::new();
+    untouched.expect_convert_older().never();
+    let without_history = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::new(Mutex::new(untouched)))
+        .open("p1");
+    assert_eq!(convert_older(&without_history).unwrap(), []);
+}
+
+/// A store that can't list its reviews fails the migration, said why
+#[test]
+fn a_store_that_cant_list_its_reviews_fails_the_conversion() {
+    let mut reviews = atm_review::MockReviewStore::new();
+    reviews
+        .expect_convert_older()
+        .returning(|_| Err(atm_common::Error::failed("reviews/ can't be read")));
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::new(Mutex::new(reviews)))
+        .with_vcs("p1", atm_vcs::fake::FakeRepository::default().handle())
+        .open("p1");
+    assert_eq!(
+        super::convert_older(&project).unwrap_err().to_string(),
+        "reviews/ can't be read"
+    );
+}
+
 #[test]
 fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     let own: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(Reviews::new()));

@@ -205,6 +205,20 @@ pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
     }
 }
 
+/// [`new_review`], its first round the working copy's change on `aaaa…`: for a project in a folder, whose store
+/// would keep a commit round's commit, which a fixture's isn't (ADR-018 §7)
+pub(crate) fn new_review_of_changes(
+    tasks: &[&str],
+    status: Status,
+    author: Option<&str>,
+) -> NewReview {
+    let mut review = new_review(tasks, status, author);
+    review.first.kind = RoundKind::Working {
+        base: "a".repeat(40),
+    };
+    review
+}
+
 /// A live review titled "As it is", opened by `author`, of the working copy against `1111…` (ATM-1123): no round, no
 /// task, no reviewer named
 pub(crate) fn new_live(author: &str) -> NewLiveReview {

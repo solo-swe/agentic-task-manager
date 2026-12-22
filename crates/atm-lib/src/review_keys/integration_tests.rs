@@ -60,25 +60,28 @@ fn review_of_files(store: &mut FileStore) -> ReviewHeader {
 }
 /// A review naming ATM-12, its first round `kind`
 fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
-    store
-        .create_review(NewReview {
-            title: "Files".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
-            author: Some(Actor::from("claude:a")),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by: Actor::from("claude:a"),
-                note: None,
-            },
-        })
-        .unwrap()
+    try_review(store, kind).unwrap()
+}
+
+/// A review naming ATM-12, its first round `kind`, or why the store refused it
+fn try_review(store: &mut FileStore, kind: RoundKind) -> atm_common::Result<ReviewHeader> {
+    store.create_review(NewReview {
+        title: "Files".into(),
+        summary: String::new(),
+        tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
+        author: Some(Actor::from("claude:a")),
+        reviewers: Vec::new(),
+        baseline: None,
+        status: Status::Waiting,
+        first: NewRound {
+            kind,
+            submodule: None,
+            files: Vec::new(),
+            patch: Patch::default(),
+            by: Actor::from("claude:a"),
+            note: None,
+        },
+    })
 }
 
 /// A clash moved A off 12 (ATM-13 now, ATM-12 its alias); B holds 12. A review committed while A held 12 means A
@@ -143,8 +146,8 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     );
 }
 
-/// A round's commit is read only when its file names a full SHA: `HEAD` (or an option) written there is never given
-/// to git, so a review not committed yet still can't tell, and keeps today's rule
+/// A round's commit is a full SHA: `HEAD` (or an option) is refused as the round is kept (ATM-659: never given to
+/// git), and a round by its SHA is read
 #[test]
 fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
     let dir = dir();
@@ -160,25 +163,24 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         .with_git(atm_db::git::Git::system());
     let project = opened(root);
     for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
-        let header = review(
+        let refused = try_review(
             &mut store,
             RoundKind::Range {
                 base: head.into(),
                 head: head.into(),
             },
-        );
-        assert_eq!(
-            task_of(
-                &project,
-                Some(&store),
-                &header,
-                &atm_common::TaskHandle::parse("ATM-12").unwrap()
-            )
-            .unwrap(),
-            B,
-            "{head}"
+        )
+        .unwrap_err();
+        assert!(
+            refused.to_string().contains("isn't a commit's full ID"),
+            "{head}: {refused}"
         );
     }
+    assert_eq!(
+        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+        0,
+        "none kept"
+    );
     // The same commit by its SHA is read: A held 12 there
     let sha = atm_db::git::Git::system()
         .ask(&["rev-parse", "HEAD"], root)

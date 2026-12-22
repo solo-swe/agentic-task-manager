@@ -186,6 +186,9 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     ) -> Option<Review> {
         self.store.as_committed(vcs, review, base, tip)
     }
+    fn convert_older(&mut self, vcs: &Vcs) -> Result<Vec<super::ReviewConversion>> {
+        self.store.convert_older(vcs)
+    }
 }
 
 #[cfg(test)]

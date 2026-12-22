@@ -95,7 +95,7 @@ fn merge_versions_on(
         read(theirs)?,
     );
     let (text, conflicts) = if name == Some("comments.md") {
-        atm_review::merge::merge_comments(&b, &o, &t)
+        atm_review::merge::merge_comments(&b, &o, &t)?
     } else {
         (atm_review::merge::merge_review(&b, &o, &t)?, Vec::new())
     };

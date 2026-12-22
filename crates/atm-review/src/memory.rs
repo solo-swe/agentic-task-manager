@@ -362,6 +362,10 @@ impl ReviewStore for MemoryStore {
     fn revision(&self) -> atm_common::Revision {
         atm_common::Revision::counted(self.changes)
     }
+    /// Memory holds only what this atm made
+    fn convert_older(&mut self, _: &atm_vcs::Vcs) -> Result<Vec<crate::store::ReviewConversion>> {
+        Ok(Vec::new())
+    }
 }
 
 #[cfg(test)]

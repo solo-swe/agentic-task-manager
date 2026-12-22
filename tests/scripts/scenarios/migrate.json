@@ -76,7 +76,8 @@
         "with_user_from_label": 0,
         "interactive_label_moved": 0,
         "key_final_dropped": 0,
-        "renumbered": []
+        "renumbered": [],
+        "reviews": { "converted": [], "refused": [] }
       }
     }
   },
@@ -262,7 +263,8 @@
         "with_user_from_label": 0,
         "interactive_label_moved": 0,
         "key_final_dropped": 0,
-        "renumbered": []
+        "renumbered": [],
+        "reviews": { "converted": [], "refused": [] }
       },
       "files": {
         ".agentic-task-manager/.server.json": false,

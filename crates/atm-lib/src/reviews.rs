@@ -43,6 +43,26 @@ pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
     })
 }
 
+/// Converts every review an older atm kept into this atm's format, once (`atm db migrate`, CR-520 c15): what was done
+/// with each. Who resolved an older review's comment is read from the history, so a project without version control
+/// has none of an older atm's reviews to convert.
+///
+/// # Errors
+/// When its reviews can't be listed; one that can't be converted is [`ReviewConversion::Refused`], the others
+/// converted all the same.
+pub fn convert_older(project: &Project) -> Result<Vec<ReviewConversion>> {
+    let Some(vcs) = project.vcs() else {
+        return Ok(Vec::new());
+    };
+    let store = project.review_store();
+    let mut held = store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    held.convert_older(&vcs)
+}
+
+pub use atm_review::store::ReviewConversion;
+
 mod adoption;
 mod annotations;
 mod approvals;

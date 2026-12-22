@@ -327,7 +327,12 @@ fn a_live_review_reads_back_as_it_was_written() {
     let text = write(&written).unwrap();
     assert_eq!(text.rounds, []);
     assert!(text.comments_md.starts_with("## f.rs:2 · live · t1\n"));
+    assert!(text.review_md.contains("\nkind = \"live\"\n"));
     assert_eq!(read(&text).unwrap(), written);
+    // Closed, it is still a live review: its kind is the header's, not its status'
+    let mut closed = written.clone();
+    closed.data_mut().status = Status::Closed;
+    assert_eq!(read(&write(&closed).unwrap()).unwrap(), closed);
 }
 
 #[test]
@@ -378,6 +383,11 @@ fn what_cant_be_known_is_refused() {
     let old = "+++\nid = \"x\"\nnumber = 7\ntitle = \"T\"\nstatus = \"open\"\ntasks = []\nreviewers = []\ncreated = 2026-12-01T10:00:00Z\nupdated = 2026-12-01T10:00:00Z\n+++\n";
     assert!(!is_current(old));
     assert!(!is_current("no header"));
+    // An older atm's is told from one that is only broken, which isn't converted but named as it is
+    assert!(is_older(old));
+    assert!(!is_older("no header"));
+    assert!(!is_older("+++\nnot = toml = here\n+++\n"));
+    assert!(!is_older(&old.replace("+++\nid", "+++\nformat = 2\nid")));
     let round = |json: &str| round_json(1, json, None);
     let by = r#""note":"","by":"claude:1","at":"2026-12-01T10:00:00Z","version":1"#;
     let chain_in_round_2 = "## (the review) · round 2 · t1\n<!-- chain {\"anchor\":\"review\"} -->\n- [ ] **Ann** · 2026-12-01T10:00:00Z · c1\n";
@@ -404,7 +414,7 @@ fn what_cant_be_known_is_refused() {
             "review.md: \"HEAD\" isn't a commit's full ID",
         ),
         (
-            folder(&header("").replace("\"open\"", "\"live\""), "", Vec::new()),
+            folder(&header("kind = \"live\"\n"), "", Vec::new()),
             "a live review needs its baseline",
         ),
         (
@@ -427,6 +437,37 @@ fn what_cant_be_known_is_refused() {
             .to_string()
             .contains("it is of format 3, not 2")
     );
+}
+
+/// The header as the merge driver takes it: its fields and summary, written back in atm's order; refused when it
+/// isn't of this format, or its fields aren't a header's
+#[test]
+fn a_headers_fields_are_read_and_written_back_in_atms_order() {
+    let text = "+++\nformat = 2\nid = \"x\"\nnumber = 7\ntitle = \"T\"\nstatus = \"open\"\ncovers = []\nreviewers = []\ncreated = 2026-12-01T10:00:00Z\nupdated = 2026-12-01T10:00:00Z\n+++\n\nThe summary.\n";
+    let (fields, summary) = header_fields(text).unwrap();
+    assert_eq!(with_fields(fields, &summary).unwrap(), text);
+    // In another order, as a person may have written it: written back in atm's
+    let text = format!("{}\nThe summary.\n", header("covers = []\n"));
+    let (mut fields, summary) = header_fields(&text).unwrap();
+    assert_eq!(summary, "The summary.");
+    assert_eq!(updated_of(&fields), Some(at(0)));
+    let written = with_fields(fields.clone(), &summary).unwrap();
+    assert!(
+        written.contains("status = \"open\"\ncovers = []\nreviewers = []\n"),
+        "{written}"
+    );
+    let format_3 = header("").replace("format = 2", "format = 3");
+    assert!(
+        header_fields(&format_3)
+            .unwrap_err()
+            .to_string()
+            .contains("it is of format 3, not 2")
+    );
+    assert!(header_fields("no header").is_err());
+    assert!(header_fields("+++\nnot = toml = here\n+++\n").is_err());
+    fields.insert("number".into(), toml::Value::String("seven".into()));
+    assert_eq!(updated_of(&fields), None);
+    assert!(with_fields(fields, "").is_err());
 }
 
 /// What atm can't read in `comments.md` is kept where it was and written back there: text at the top, a heading

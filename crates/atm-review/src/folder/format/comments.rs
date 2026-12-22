@@ -318,6 +318,21 @@ fn write_comment(out: &mut Vec<String>, comment: &Comment, depth: usize, resolve
     }
 }
 
+/// Whether `text` is a `comments.md` of this format, or empty (as either format writes a review with no chain): an
+/// older atm's has no hidden line.
+#[must_use]
+pub fn is_current(text: &str) -> bool {
+    text.trim().is_empty() || text.lines().any(|line| line.starts_with(META_START))
+}
+
+/// Whether `text` is a live review's `comments.md`: its chains' headings name no round.
+#[must_use]
+pub fn is_live(text: &str) -> bool {
+    text.lines()
+        .filter(|line| line.starts_with("## "))
+        .any(|line| line.rsplit(SEP).nth(1) == Some(LIVE))
+}
+
 /// The file's text: `chains` (of a live review's, `live`), and the lines kept from what couldn't be read.
 #[must_use]
 pub fn write(chains: &[Chain], unread: &[UnreadableLine], live: bool) -> String {

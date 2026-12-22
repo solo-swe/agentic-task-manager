@@ -79,23 +79,21 @@ describe('a provisional task key in reviews (ATM-594)', () => {
     }
   });
 
-  test('a review an earlier atm wrote with ~KEY reads as the key; doctor names a decision its task never got', () => {
+  // An earlier atm's `~ATM-12` in a review is converted to the key by `atm db migrate` (its unit test,
+  // migration::tests::a_task_named_with_an_earlier_atms_mark_is_covered_by_its_key)
+  test('a review approved while its task still waits: doctor names the decision its task never got', () => {
     const root = keyed();
     try {
       commitFile(root, 'a.txt', 'one\ntwo\n', 'the change');
       ok(['review', 'create', '--title', 'Two', '--task', 'ATM-12', '--range', 'HEAD~1..HEAD'], root, AGENT);
-      // As an earlier atm left it: the task with its mark, the review approved, the task still waiting
+      // As an earlier atm left it: the review approved, the task still waiting
       const folder = fs
         .readdirSync(path.join(root, '.agentic-task-manager/reviews'))
         .find((f) => f.startsWith('CR-1-'));
       const file = path.join(root, '.agentic-task-manager/reviews', folder, 'review.md');
-      fs.writeFileSync(
-        file,
-        fs
-          .readFileSync(file, 'utf8')
-          .replace('tasks = ["ATM-12"]', 'tasks = ["~ATM-12"]')
-          .replace('status = "open"', 'status = "approved"'),
-      );
+      const text = fs.readFileSync(file, 'utf8');
+      assert.match(text, /status = "open"/);
+      fs.writeFileSync(file, text.replace('status = "open"', 'status = "approved"'));
       assert.deepEqual(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header.tasks, ['ATM-12']);
       const doctor = atm(['doctor'], root, HAKAN);
       assert.match(

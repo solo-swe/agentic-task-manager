@@ -396,6 +396,23 @@ pub trait ReviewStore {
         let _ = (vcs, review, base, tip);
         None
     }
+
+    /// Bring every review an older atm kept into this atm's format (`atm db migrate`, CR-520 c15), who did what read
+    /// from the history `vcs` holds: what was done with each, those in this format already left out. A store that
+    /// holds nothing an older atm wrote converts nothing.
+    ///
+    /// # Errors
+    /// When the reviews can't be listed; a review that can't be converted is [`ReviewConversion::Refused`].
+    fn convert_older(&mut self, vcs: &Vcs) -> Result<Vec<ReviewConversion>>;
+}
+
+/// What converting one review an older atm wrote did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewConversion {
+    /// Written in this atm's format: where the store keeps it (a folder's name).
+    Converted(String),
+    /// Left as it was, and why.
+    Refused { review: String, reason: String },
 }
 
 mod repository;

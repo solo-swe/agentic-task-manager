@@ -212,6 +212,13 @@ macro_rules! held_store {
                 let $this = self;
                 $get.as_committed(vcs, review, base, tip)
             }
+            fn convert_older(
+                &mut self,
+                vcs: &atm_vcs::Vcs,
+            ) -> Result<Vec<super::ReviewConversion>> {
+                let $this = self;
+                $get_mut.convert_older(vcs)
+            }
         }
     };
 }

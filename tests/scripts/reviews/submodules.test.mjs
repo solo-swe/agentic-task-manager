@@ -77,12 +77,13 @@ describe('reviews in a project with submodules (ATM-583)', () => {
       assert.match(between, /\+zero/);
       assert.doesNotMatch(between, /\+two/);
 
-      // A round of the project's own after one of the submodule's: shown, but the two don't compare
+      // A round of the project's own after the submodule's: refused, a review being of one repository (ADR-018: its
+      // submodule is the review's), and nothing written
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'in the project');
-      ok(['review', 'round', 'CR-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
-      const refused = atm(['review', 'show', 'CR-1', '--round', '3', '--against', '2'], root, HAKAN);
-      assert.equal(refused.code, 2, refused.stderr);
-      assert.match(refused.stderr, /round 2 is of the submodule lib and round 3 of the project/);
+      const refused = atm(['review', 'round', 'CR-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      assert.equal(refused.code, 1, refused.stderr);
+      assert.match(refused.stderr, /a round in another repository than its others' can't be compared with them/);
+      assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().rounds.length, 2);
     } finally {
       removeDir(root);
       removeDir(sub);

@@ -85,7 +85,11 @@ describe('atm review', () => {
       const folder = fs.readdirSync(reviews).find((f) => f.startsWith('CR-1-'));
       const comments = fs.readFileSync(path.join(reviews, folder, 'comments.md'), 'utf8');
       const made = git(['rev-parse', 'HEAD~1'], root);
-      assert.match(comments, new RegExp(`<!-- origin ${made} a\\.txt:2 -->`));
+      // Anchored on the line where it was made (ADR-018): its commit, path and line, in the chain's hidden line
+      assert.ok(
+        comments.includes(`<!-- chain {"anchor":{"line":{"commit":"${made}","path":"a.txt","line":2}}} -->`),
+        comments,
+      );
       // A line added above it: one down
       commitFile(root, 'a.txt', 'zero\none\nTWO\nthree\n', 'fix(T-1): a line above');
       round();

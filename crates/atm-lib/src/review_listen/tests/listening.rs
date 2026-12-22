@@ -429,7 +429,9 @@ fn a_watch_on_a_project_in_a_folder_reads_its_tasks_again() {
         .with_state_dir(state.path())
         .listing_folder("default", "p1", dir.path());
     let mut p = runtime.open("p1").with_actor(Some(AGENT.into()));
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    let review =
+        crate::reviews::test_support::new_review_of_changes(&["T-1"], Status::Waiting, Some(AGENT));
+    create(&mut p, review).unwrap();
     let p = commented(p, "Why?");
     let once = WatchOptions {
         once: true,

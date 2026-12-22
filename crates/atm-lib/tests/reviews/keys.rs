@@ -25,7 +25,7 @@ fn a_review_names_a_provisional_task_by_its_key_and_its_decision_reaches_it() {
             .join("review.md"),
     )
     .unwrap();
-    assert!(text.contains("tasks = [\"ATM-12\", \"ATM-11\"]"), "{text}");
+    assert!(text.contains("covers = [\"ATM-12\", \"ATM-11\"]"), "{text}");
     assert_eq!(task(&project, PROVISIONAL)["status"], "in_review");
     // The approval reaches both
     let mut hakan = reopen(&dir.0, "Hakan");

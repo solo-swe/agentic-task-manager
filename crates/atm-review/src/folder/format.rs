@@ -2,7 +2,8 @@
 //! writes them).
 //!
 //! - `review.md`: the header between `+++` lines (`format = 2` marks it this model's, which `atm db migrate` writes
-//!   when it converts a folder of an older atm, [`super::convert`]), then the summary.
+//!   when it converts a folder of an older atm, [`super::convert`]; `kind = "live"` a live review's, whatever its
+//!   status), then the summary.
 //! - `rounds/N.json`: `{ "commit": "<sha>", "note": …, "by": …, "at": …, "version": 1 }`, or for a round that stored
 //!   its change (a review converted from an older atm) `"base"` (none for files reviewed whole) in place of `"commit"`,
 //!   the change beside it in `rounds/N.diff`.
@@ -56,10 +57,32 @@ pub struct FolderText {
     pub rounds: Vec<RoundFile>,
 }
 
+/// What kind of review a folder holds: told by the header, never by its status (a live review closed is still live).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReviewKind {
+    #[default]
+    Code,
+    Live,
+}
+
+impl ReviewKind {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
+    fn is_code(&self) -> bool {
+        *self == Self::Code
+    }
+}
+
 /// `review.md`'s header as written: the dates as TOML dates.
 #[derive(Serialize, Deserialize)]
 struct Header {
     format: u32,
+    /// A code review's is left out
+    #[serde(default, skip_serializing_if = "ReviewKind::is_code")]
+    kind: ReviewKind,
     id: String,
     number: u32,
     title: String,
@@ -173,8 +196,9 @@ fn baseline_written(baseline: &dyn CodeVersion) -> Result<Option<String>> {
 }
 
 fn header_of(record: &ReviewRecord) -> Result<Header> {
-    let (data, covers, references, submodule, baseline) = match &record.review {
+    let (kind, data, covers, references, submodule, baseline) = match &record.review {
         ReviewModel::Code(code) => (
+            ReviewKind::Code,
             &code.data,
             tasks(&code.covers),
             tasks(&code.references),
@@ -182,6 +206,7 @@ fn header_of(record: &ReviewRecord) -> Result<Header> {
             baseline_written(code.baseline())?,
         ),
         ReviewModel::Live(live) => (
+            ReviewKind::Live,
             &live.data,
             Vec::new(),
             Vec::new(),
@@ -191,6 +216,7 @@ fn header_of(record: &ReviewRecord) -> Result<Header> {
     };
     Ok(Header {
         format: FORMAT,
+        kind,
         id: record.id.0.clone(),
         number: record.number,
         title: data.title.as_str().to_owned(),
@@ -262,18 +288,62 @@ pub fn write(record: &ReviewRecord) -> Result<FolderText> {
         ),
         ReviewModel::Live(live) => (&live.data.summary, live.chains.as_slice(), Vec::new()),
     };
-    let summary = summary.as_str().trim_end();
-    let review_md = if summary.is_empty() {
-        format!("+++\n{toml}+++\n")
-    } else {
-        format!("+++\n{toml}+++\n\n{summary}\n")
-    };
     let live = matches!(record.review, ReviewModel::Live(_));
     Ok(FolderText {
-        review_md,
+        review_md: review_text(&toml, summary.as_str()),
         comments_md: comments::write(chains, &record.unread, live),
         rounds,
     })
+}
+
+/// `review.md`: its header's TOML between `+++` lines, then the summary, if any.
+fn review_text(toml: &str, summary: &str) -> String {
+    let summary = summary.trim_end();
+    if summary.is_empty() {
+        format!("+++\n{toml}+++\n")
+    } else {
+        format!("+++\n{toml}+++\n\n{summary}\n")
+    }
+}
+
+/// A header's fields as this format's header, or why they aren't one.
+fn header_from(fields: toml::Table) -> Result<Header> {
+    toml::Value::Table(fields)
+        .try_into()
+        .map_err(|e: toml::de::Error| invalid(&e.to_string()))
+}
+
+/// `review.md`'s header as its fields, and its summary: what the merge driver merges field by field.
+///
+/// # Errors
+/// `Invalid` when the text has no header of this format.
+pub(crate) fn header_fields(text: &str) -> Result<(toml::Table, String)> {
+    let (toml, summary) = split_header(text)?;
+    let fields: toml::Table = toml::from_str(&toml).map_err(|e| invalid(&e.to_string()))?;
+    let header = header_from(fields.clone())?;
+    if header.format != FORMAT {
+        return Err(invalid(&format!(
+            "it is of format {}, not {FORMAT}",
+            header.format
+        )));
+    }
+    Ok((fields, summary))
+}
+
+/// When the review whose header has `fields` last changed; none when they aren't a header.
+pub(crate) fn updated_of(fields: &toml::Table) -> Option<Instant> {
+    let header = header_from(fields.clone()).ok()?;
+    instant(&header.updated, "update time").ok()
+}
+
+/// `review.md`'s text from its header's fields and its summary, the fields in the order atm writes them.
+///
+/// # Errors
+/// `Invalid` when the fields aren't a header of this format.
+pub(crate) fn with_fields(fields: toml::Table, summary: &str) -> Result<String> {
+    let toml = toml::to_string(&header_from(fields)?)
+        .map_err(|e| Error::failed(format!("the review's header: {e}")))?;
+    Ok(review_text(&toml, summary))
 }
 
 /// Whether `review.md`'s text is of this format: an older atm's is converted first (`atm db migrate`).
@@ -284,6 +354,16 @@ pub fn is_current(review_md: &str) -> bool {
         .and_then(|(toml, _)| toml::from_str::<toml::Table>(&toml).ok())
         .and_then(|table| table.get("format").and_then(toml::Value::as_integer))
         == Some(i64::from(FORMAT))
+}
+
+/// Whether `review.md` is an older atm's: a header that reads, with no `format` (`atm db migrate` converts it). A file
+/// that is neither this nor the current format is broken, and [`read`] says how.
+#[must_use]
+pub fn is_older(review_md: &str) -> bool {
+    split_header(review_md)
+        .ok()
+        .and_then(|(toml, _)| toml::from_str::<toml::Table>(&toml).ok())
+        .is_some_and(|table| !table.contains_key("format"))
 }
 
 /// The header's TOML and the summary.
@@ -388,7 +468,7 @@ pub fn read(text: &FolderText) -> Result<ReviewRecord> {
         .map(|b| commit_named(b, "review.md"))
         .transpose()?;
     let file = comments::read(&text.comments_md);
-    let review = if status == Status::Live {
+    let review = if header.kind == ReviewKind::Live {
         let baseline = baseline.ok_or_else(|| invalid("a live review needs its baseline"))?;
         ReviewModel::Live(LiveReview {
             reference,
