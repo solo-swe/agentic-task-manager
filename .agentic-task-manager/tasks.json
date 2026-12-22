@@ -26636,7 +26636,7 @@
       "description": "[The design](docs/inbox-as-tasks-design.md) §4 and §10.2: what the inbox had, as features of every task.\n\n## Change\n- **Notes:** a flat list as today, their limit raised from 500 to **20,000** characters.\n- **The conversation:** threads as a review's chains without the code anchor. A thread is a discussion or an **issue** (the *Issue* box when starting it; a reply can tick or untick it, the latest counting). An issue is open until resolved: by whoever started it or a person; an agent never resolves a person's issue. **Waiting on** is derived: an open issue started by someone other than the requester (`created_by`) waits on the requester; discussions never make anyone wait. Who may write is the collection's policy. No edit, no delete.\n- **`from`** as a list of task references (another project's too), read from both ends: an item's tasks are the tasks whose `from` names it, never stored on the item.\n- **`from_project`** as a task field, for collections whose policy lets another project add.\n- **CLI:** `atm task comment <key> [--reply-to <thread>] [--issue|--no-issue]`, `atm task resolve <key> <thread>`, `--json`; `atm task details` shows the threads.\n- **Routes:** `POST …/tasks/<key>/comments` and its resolve, behind the write routes' guards (I11), and `docs/security-architecture.md` updated in the same change.\n\n## Tests\nUnit tests of each rule (who writes, who resolves, waiting on, the limits), the routes' tests, and a CLI scenario.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01bd5144f87c"
       ],
@@ -26650,7 +26650,7 @@
         "docs/agent/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-22T10:31:10Z",
+      "updated_at": "2026-12-22T16:48:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26678,15 +26678,39 @@
         }
       ],
       "review_requested_at": "2026-12-22T10:31:10Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-22T10:31:10Z",
           "kind": "review",
           "text": "CR-526: Notes, the conversation, from and from_project on every task",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T16:48:01Z",
+          "kind": "note",
+          "text": "Approved: in CR-526 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T16:48:10Z",
+          "kind": "outcome",
+          "text": "Approved in CR-526: notes up to 20,000 characters, the conversation (atm task comment and resolve, and its REST routes), from and from_project on every task.",
+          "by": "claude:1e915263"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-22T10:31:10Z",
+          "to": "2026-12-22T16:48:01Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-22T16:48:10Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01bf2f7d3b9f",
@@ -26700,7 +26724,7 @@
       "description": "[The design](docs/inbox-as-tasks-design.md) §6, §7 and §10.3.\n\n## Change\n- **`atm db migrate`** rewrites `inbox.json` and `inbox-archive.json` as task files of `inbox`, item by item as §3 says, numbers and keys kept; replies as notes and threads (a question an issue thread, its answers replies, resolved when answered); an item's `tasks` as `from` on those tasks; staged, not committed. The files' `version` goes up, so an older atm refuses them.\n- **`atm inbox …`** (`add`, `edit`, `list`, `show`, `discard`, `inject`, `restore`, `reply`) as wrappers of the task commands with `--collection inbox`; `atm task …` takes `--collection`.\n- **The task routes serve the collection** (`…/tasks?collection=inbox`, an item by its key); the inbox's own routes go, and the app's commands follow (I27).\n- **What goes:** atm-common's `inbox` module, atm-db's inbox merge driver, `Store::inbox` and `ChangeData`'s inbox copies, atm-lib's `inbox.rs` rules, the inbox routes, most of `atm inbox`'s code.\n- `atm project status` keeps its inbox line.\n- **The triage skill** checked (its commands keep their names), `docs/agent/` and `docs/security-architecture.md` updated; the agent sandbox applies before the release PR, as the skill's input changes shape.\n\n## Tests\nThe migration on a copy of this repository's inbox (nothing lost, keys kept), the inbox's CLI scenarios unchanged in what they print, the routes' tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01bd5144f87c",
         "01a29606-e8d7-74f6-b361-01beb77a4cc0"
@@ -26713,9 +26737,9 @@
         "tests/scripts/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-21T00:36:04Z",
+      "updated_at": "2026-12-22T16:48:14Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -26726,7 +26750,13 @@
       "related": [
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
       ],
-      "number": 1170
+      "number": 1170,
+      "started_at": "2026-12-22T16:48:14Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01c058c59a3a",
