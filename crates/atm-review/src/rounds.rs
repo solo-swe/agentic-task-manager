@@ -10,7 +10,7 @@
 use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
-use crate::code_review::{ReviewModel, RoundNumber, round_keep};
+use crate::code_review::{CodeReview, ReviewModel, RoundNumber, round_keep};
 use crate::model::{
     Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewRef, Round, RoundKind,
 };
@@ -144,6 +144,22 @@ pub fn repository(vcs: &Vcs, round: &Round) -> Result<Vcs> {
             Error::NotFound(format!(
                 "round {} is of the submodule {folder}, which isn't checked out here (git submodule update --init {folder})",
                 round.number
+            ))
+        }),
+    }
+}
+
+/// The repository `review`'s commits are in: the project's, or the submodule's it was opened in, checked out here.
+///
+/// # Errors
+/// `NotFound` for a submodule that isn't checked out.
+pub fn review_repository(vcs: &Vcs, review: &CodeReview) -> Result<Vcs> {
+    match &review.submodule {
+        None => Ok(vcs.clone()),
+        Some(folder) => vcs.submodule_at(folder.as_str()).ok_or_else(|| {
+            Error::NotFound(format!(
+                "{} is of the submodule {folder}, which isn't checked out here (git submodule update --init {folder})",
+                review.identity().reference
             ))
         }),
     }

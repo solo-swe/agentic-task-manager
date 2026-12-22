@@ -3,12 +3,12 @@
 //! dismisses an approval only on a new push. While it counts, the task is done from where it is.
 
 use super::{
-    Error, Kind, Project, Result, Review, ReviewFilter, ReviewRef, RoundKind, Status,
-    change_task_status, key_of_id, kind_of, naming, rounds, store,
+    Error, Kind, Project, Result, ReviewFilter, ReviewRef, Status, change_task_status, key_of_id,
+    kind_of, naming, rounds, store,
 };
 use atm_common::task::NoteText;
 use atm_common::{ReviewState, TaskId};
-use atm_review::rounds::RoundDiffs;
+use atm_review::code_review::{CodeReview, DiffCodeVersion, ReviewModel};
 use atm_vcs::{Rev, Vcs};
 
 /// The approval of a task's latest review (the newest review naming it), when that review is approved: by that review.
@@ -42,33 +42,31 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         return Ok(None);
     };
     let reference = latest.identity().reference.clone();
-    let review = super::served(project, &latest);
+    let last = latest.rounds().last();
+    let stored = last.and_then(|r| r.version.as_any().downcast_ref::<DiffCodeVersion>());
     // A live review's approval (its last round the working copy's), from an atm before ATM-1123: it finishes no task
-    if let Some(RoundKind::Working { .. }) = review.rounds.last().map(|last| &last.kind) {
+    if stored.is_some_and(|change| change.base.is_some()) {
         return Ok(None);
     }
-    let (Some(last), Some(vcs)) = (
-        review.rounds.last(),
-        project.vcs().filter(|v| v.in_repository()),
-    ) else {
+    let (ReviewModel::Code(code), Some(_), Some(vcs)) =
+        (&latest, last, project.vcs().filter(|v| v.in_repository()))
+    else {
         return Ok(Some(TaskApproval::Current(reference)));
     };
-    let repo = rounds::repository(&vcs, last)?;
+    let repo = rounds::review_repository(&vcs, code)?;
     // Rounds of files: those files still what was approved; rounds of commits: no commit on the task they don't hold
-    let current = if last.kind == RoundKind::Files {
-        let paths = last
-            .files
+    let current = if let Some(files) = stored {
+        let paths = atm_review::wire::files_of(&files.patch.0)
             .iter()
             .map(|f| atm_common::ProjectPath::parse(&f.path))
             .collect::<Result<Vec<_>>>()?;
-        rounds::from_files(&repo, &paths, &project.review_actor())?.patch
-            == latest.diff_of(last.number)?
+        rounds::from_files(&repo, &paths, &project.review_actor())?.patch == files.patch
     } else {
         let recorded = project
             .store()
             .get_task(id)?
             .and_then(|t| t.commit().map(ToString::to_string));
-        recorded.is_none_or(|sha| reviewed(&repo, &review, &sha))
+        recorded.is_none_or(|sha| reviewed(&repo, code, &sha))
     };
     Ok(Some(if current {
         TaskApproval::Current(reference)
@@ -77,9 +75,9 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     }))
 }
 
-/// Whether commit `sha` is one `review`'s rounds of commits hold: a range's or a commit round's head or a commit in
-/// it (a commit round's from where the round before ended, or its baseline), or one of a round of own commits'.
-fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
+/// Whether commit `sha` is one `review`'s rounds at commits hold: a round's commit or one before it, from where the
+/// round before is in history (or the review's baseline).
+fn reviewed(repo: &Vcs, review: &CodeReview, sha: &str) -> bool {
     let same = |other: &str| other.starts_with(sha) || sha.starts_with(other);
     let holds = |base: &str, head: &str| {
         same(head)
@@ -90,23 +88,15 @@ fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
     };
     // Where the next commit round starts: the review's baseline for its first, then where in history the round before
     // is (a working tree's round: the commit its change is on)
-    let mut before: Option<&str> = review
-        .header
-        .baseline
-        .as_ref()
-        .map(atm_common::ObjectId::as_str);
-    review.rounds.iter().any(|round| {
-        let held = match &round.kind {
-            RoundKind::Range { base, head } => holds(base, head),
-            RoundKind::Commit { commit, .. } => {
-                before.map_or_else(|| same(commit), |start| holds(start, commit))
-            }
-            RoundKind::Commits { head, commits, .. } => {
-                same(head) || commits.iter().any(|c| same(c))
-            }
-            RoundKind::Working { .. } | RoundKind::Files => false,
-        };
-        before = round.kind.history_point();
+    let mut before: Option<String> = review.baseline().commit().map(ToString::to_string);
+    review.rounds().iter().any(|round| {
+        let held = round.version.commit().is_some_and(|commit| {
+            let commit = commit.to_string();
+            before
+                .as_deref()
+                .map_or_else(|| same(&commit), |start| holds(start, &commit))
+        });
+        before = round.version.history_point().map(ToString::to_string);
         held
     })
 }

@@ -183,6 +183,36 @@ fn a_round_is_in_the_projects_repository_or_the_submodule_it_names() {
     );
 }
 
+/// A review's commits are in the project's repository, or in the submodule it was opened in
+#[test]
+fn a_review_is_in_the_projects_repository_or_its_submodules() {
+    use crate::code_review::{CodeReview, CommitId};
+    let mut vcs = FakeRepository::default();
+    let mut lib = FakeRepository::default();
+    lib.shown_folder = Some("lib".into());
+    vcs.submodules.push(("lib".into(), Some(lib)));
+    let mut review = CodeReview::new(
+        crate::code_review::test_support::identity("CR-7"),
+        crate::code_review::test_support::waiting_data(),
+        Vec::new(),
+        CommitId::new(id("base")),
+    );
+    let in_folder = |review: &CodeReview| {
+        super::super::review_repository(&vcs.handle(), review).map(|repo| repo.shown_folder())
+    };
+    assert_eq!(in_folder(&review), Ok(None));
+    review.submodule = Some(atm_common::ProjectPath::parse("lib").unwrap());
+    assert_eq!(in_folder(&review), Ok(Some("lib".to_owned())));
+    review.submodule = Some(atm_common::ProjectPath::parse("vendor").unwrap());
+    assert_eq!(
+        in_folder(&review),
+        Err(Error::NotFound(
+            "CR-7 is of the submodule vendor, which isn't checked out here (git submodule update --init vendor)"
+                .into()
+        ))
+    );
+}
+
 #[test]
 fn a_range_round_is_a_commit_round_listing_its_files_without_atms_folder() {
     let vcs = history().handle();

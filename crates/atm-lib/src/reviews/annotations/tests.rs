@@ -1,16 +1,17 @@
 //! ATM-1133: the indexes an annotation reads, from reviews as they are kept: each round's commits and each chain's
 //! anchor, case by case; then a line and a file annotated in a project in memory, on atm-vcs's fake repository.
 
-use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
-use atm_common::review::{
-    Anchor, BlameOrigin, Chain, ChainId, Comment, CommentId, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
-};
+use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef, Status};
 use atm_common::{Actor, Error, Instant};
 use atm_review::MockReviewStore;
-use atm_review::code_review::{LineVersion, Owner};
+use atm_review::code_review::{
+    Anchor, Chain, CodeReview, CodeVersion, Comment, CommentKind, CommitCodeVersion,
+    DiffCodeVersion, LineVersion, LivePosition, LiveReview, Markdown, Owner, ReviewData,
+    ReviewIdentity, ReviewTitle, Round, RoundNumber,
+};
+use atm_vcs::LineOrigin;
 use atm_vcs::fake::{FakeRepository, id};
 use serde_json::json;
 
@@ -21,49 +22,68 @@ fn sha(name: &str) -> String {
     id(name).to_string()
 }
 
-fn round(number: u32, kind: RoundKind) -> Round {
-    Round {
-        number,
-        kind,
-        submodule: None,
-        files: Vec::new(),
-        by: Actor::named("claude:1234abcd"),
-        at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
-        note: None,
+fn at() -> Instant {
+    Instant::parse("2026-12-19T10:00:00Z").unwrap()
+}
+
+fn commit(name: &str) -> CommitId {
+    CommitId::new(id(name))
+}
+
+/// The code at commit `name`
+fn at_commit(name: &str) -> Box<dyn CodeVersion> {
+    Box::new(CommitCodeVersion {
+        commit: commit(name),
+    })
+}
+
+/// A change stored on commit `base`, or on no files
+fn stored(base: Option<&str>) -> Box<dyn CodeVersion> {
+    Box::new(DiffCodeVersion {
+        base: base.map(commit),
+        patch: atm_review::Patch::default(),
+    })
+}
+
+fn identity() -> ReviewIdentity {
+    ReviewIdentity::numbered(ReviewId("r".into()), 1)
+}
+
+fn data() -> ReviewData {
+    ReviewData {
+        title: ReviewTitle::new("t"),
+        summary: Markdown::new(""),
+        status: Status::Waiting,
+        author: None,
+        worker: None,
+        reviewers: Vec::new(),
+        created: at(),
+        updated: at(),
     }
 }
 
-fn commit_round(number: u32, name: &str) -> Round {
-    round(
-        number,
-        RoundKind::Commit {
-            commit: sha(name),
-            version: NonZeroU32::MIN,
-        },
-    )
-}
-
-fn review(baseline: Option<&str>, rounds: Vec<Round>, chains: Vec<Chain>) -> Review {
-    let at = Instant::parse("2026-12-19T10:00:00Z").unwrap();
-    Review {
-        header: ReviewHeader {
-            id: ReviewId("r".into()),
-            reference: ReviewRef("CR-1".into()),
-            number: 1,
-            title: "t".into(),
-            status: Status::Waiting,
-            tasks: Vec::new(),
-            author: None,
-            worker: None,
-            reviewers: Vec::new(),
-            baseline: baseline.map(id),
-            created: at,
-            updated: at,
-        },
-        summary: String::new(),
-        chains,
-        rounds,
+/// CR-1 ("t"), its work starting at `baseline`, its rounds at `versions` in order, with `chains` (made in round 1)
+fn review(
+    baseline: Box<dyn CodeVersion>,
+    versions: Vec<Box<dyn CodeVersion>>,
+    chains: Vec<Chain>,
+) -> CodeReview {
+    let mut review = CodeReview::starting_at(identity(), data(), Vec::new(), baseline);
+    for (number, version) in (1..).zip(versions) {
+        review
+            .restore_round(Round {
+                number: RoundNumber::new(number).unwrap(),
+                version,
+                note: Markdown::new(""),
+                by: Actor::named("claude:1234abcd"),
+                at: at(),
+            })
+            .unwrap();
     }
+    for chain in chains {
+        review.add_chain(chain).unwrap();
+    }
+    review
 }
 
 const NAMES: &[&str] = &["base", "c1", "c2", "c3", "x"];
@@ -90,80 +110,90 @@ fn span_row(span: &RoundSpan) -> String {
     format!("{}.{} {commits}", span.round.review.0, span.round.round)
 }
 
-#[test]
-fn each_round_holds_its_commits_in_the_projects_repository() {
-    let mut lib = commit_round(7, "x");
-    lib.submodule = Some("lib".into());
-    let rounds = vec![
-        round(
-            1,
-            RoundKind::Range {
-                base: sha("base"),
-                head: sha("c1"),
-            },
-        ),
-        // the review's own commits of a range that held other work's: those alone, an odd one left out
-        round(
-            2,
-            RoundKind::Commits {
-                base: sha("c1"),
-                head: sha("c2"),
-                commits: vec![sha("c2"), "not a commit".into()],
-            },
-        ),
-        // a commit round: from where the round before ended
-        commit_round(3, "c3"),
-        // of no commit: none
-        round(4, RoundKind::Working { base: sha("c3") }),
-        round(5, RoundKind::Files),
-        // a submodule's commits aren't the project's
-        lib,
-        // a commit atm can't read as one
-        round(
-            8,
-            RoundKind::Range {
-                base: sha("c3"),
-                head: "HEAD".into(),
-            },
-        ),
-    ];
-    let rows: Vec<String> = round_spans(&review(Some("base"), rounds, Vec::new()))
+fn spans(review: CodeReview) -> Vec<String> {
+    round_spans(&ReviewModel::Code(review))
         .iter()
         .map(span_row)
-        .collect();
-    assert_eq!(rows, ["CR-1.1 base..c1", "CR-1.2 [c2]", "CR-1.3 c2..c3"]);
+        .collect()
 }
 
-/// A commit review's first round starts at its baseline; with none, it holds nothing atm can say
+#[test]
+fn each_round_at_a_commit_holds_the_commits_from_where_it_starts() {
+    let rounds = vec![
+        at_commit("c1"),
+        // from where the round before ended
+        at_commit("c2"),
+        // of no commit: none, nor the round at a commit after it, which starts at no commit
+        stored(Some("c2")),
+        at_commit("c3"),
+        stored(None),
+    ];
+    assert_eq!(
+        spans(review(at_commit("base"), rounds, Vec::new())),
+        ["CR-1.1 base..c1", "CR-1.2 c1..c2"]
+    );
+    // A submodule's commits aren't the project's
+    let mut of_lib = review(at_commit("base"), vec![at_commit("c1")], Vec::new());
+    of_lib.submodule = Some(ProjectPath::parse("lib").unwrap());
+    assert_eq!(spans(of_lib), Vec::<String>::new());
+    // A live review has no rounds
+    let live = ReviewModel::Live(LiveReview {
+        identity: identity(),
+        data: data(),
+        baseline: commit("base"),
+        chains: Vec::new(),
+    });
+    assert_eq!(round_spans(&live), Vec::new());
+}
+
+/// A commit review's first round starts at its baseline; an old review of files reviewed whole starts at none, and
+/// holds nothing atm can say
 #[test]
 fn a_first_commit_round_starts_at_the_baseline() {
-    let first = |baseline| {
-        round_spans(&review(baseline, vec![commit_round(1, "c1")], Vec::new()))
-            .iter()
-            .map(span_row)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(first(Some("base")), ["CR-1.1 base..c1"]);
-    assert_eq!(first(None), Vec::<String>::new());
+    let first = |baseline| spans(review(baseline, vec![at_commit("c1")], Vec::new()));
+    assert_eq!(first(at_commit("base")), ["CR-1.1 base..c1"]);
+    assert_eq!(first(stored(None)), Vec::<String>::new());
 }
 
+/// Hakan's published remark, `body`
+fn comment(body: &str) -> Comment {
+    Comment {
+        id: CommentId("c1".into()),
+        kind: CommentKind::Remark,
+        author: Actor::named("Hakan Serce"),
+        at: at(),
+        body: Markdown::new(body),
+        state: CommentState::Published,
+    }
+}
+
+/// Chain `id` on `anchor`, made in round 1, begun by an empty remark
 fn chain(id: &str, anchor: Anchor) -> Chain {
     Chain {
         id: ChainId(id.into()),
         anchor,
-        comments: Vec::new(),
+        made_in: RoundNumber::FIRST,
+        snippet: None,
+        first: comment(""),
+        replies: Vec::new(),
+        resolution: None,
     }
 }
 
-fn anchor(round: Option<u32>, path: Option<&str>, side: Side, lines: Option<(u32, u32)>) -> Anchor {
-    Anchor {
-        round,
-        path: path.map(str::to_owned),
-        side,
-        lines,
-        quote: Some("the line\nand the next".into()),
-        origin: None,
-    }
+fn on_line(commit: &str, path: &str, line: u32) -> Anchor {
+    Anchor::Line(LineOrigin {
+        commit: id(commit),
+        path: ProjectPath::parse(path).unwrap(),
+        line: LineNumber(line),
+    })
+}
+
+fn live_line(path: &str, line: u32, content: &str) -> Anchor {
+    Anchor::Live(LivePosition {
+        path: ProjectPath::parse(path).unwrap(),
+        line: LineNumber(line),
+        content: content.into(),
+    })
 }
 
 fn anchor_row(chain: &AnchoredChain) -> String {
@@ -177,41 +207,26 @@ fn anchor_row(chain: &AnchoredChain) -> String {
 }
 
 #[test]
-fn each_chain_points_where_its_anchor_says_and_one_no_commit_has_points_nowhere() {
-    let mut on_origin = anchor(Some(1), Some("a.md"), Side::New, Some((2, 3)));
-    on_origin.origin = Some(BlameOrigin {
-        commit: id("base"),
-        path: ProjectPath::parse("a.md").unwrap(),
-        line: NonZeroU32::new(2).unwrap(),
-    });
-    let mut no_quote = anchor(None, Some("b.md"), Side::New, Some((4, 4)));
-    no_quote.quote = None;
+fn each_published_chain_points_where_its_anchor_says_and_a_code_reviews_uncommitted_line_nowhere() {
+    let mut draft = chain("c5", Anchor::Review);
+    draft.first.state = CommentState::Draft;
     let chains = vec![
-        chain("c1", on_origin),
-        chain("c2", anchor(None, None, Side::New, None)),
-        // a whole file: at the commit its round shows that side at; a live review's, at its baseline
-        chain("c3", anchor(Some(1), Some("a.md"), Side::New, None)),
-        chain("c4", anchor(Some(1), Some("a.md"), Side::Old, None)),
-        chain("c5", anchor(None, Some("a.md"), Side::New, None)),
-        // a live review's line not committed yet: its line and its first line of text
-        chain("c6", anchor(None, Some("b.md"), Side::New, Some((4, 5)))),
-        chain("c7", no_quote),
-        // lines with no origin: made before 0.52.0, on the old side of the working copy, or on a round it hasn't
-        chain("c8", anchor(Some(1), Some("a.md"), Side::New, Some((1, 1)))),
-        chain("c9", anchor(None, Some("a.md"), Side::Old, Some((1, 1)))),
-        chain("c10", anchor(Some(9), Some("a.md"), Side::New, None)),
-        // a path no project has, and no line 0
-        chain("c11", anchor(None, Some("/abs"), Side::New, None)),
-        chain("c12", anchor(None, Some("b.md"), Side::New, Some((0, 0)))),
+        chain("c1", on_line("base", "a.md", 2)),
+        chain("c2", Anchor::Review),
+        chain(
+            "c3",
+            Anchor::File(FileVersion {
+                commit: commit("c1"),
+                path: ProjectPath::parse("a.md").unwrap(),
+            }),
+        ),
+        // lines with no origin: made before 0.52.0, or on the old side of the working copy
+        chain("c4", live_line("a.md", 1, "1")),
+        // a draft is its author's alone
+        draft,
     ];
-    let rounds = vec![round(
-        1,
-        RoundKind::Range {
-            base: sha("base"),
-            head: sha("c1"),
-        },
-    )];
-    let rows: Vec<String> = anchored_chains(&review(Some("x"), rounds, chains))
+    let code = review(at_commit("x"), vec![at_commit("c1")], chains);
+    let rows: Vec<String> = anchored_chains(&ReviewModel::Code(code))
         .iter()
         .map(anchor_row)
         .collect();
@@ -221,19 +236,17 @@ fn each_chain_points_where_its_anchor_says_and_one_no_commit_has_points_nowhere(
             "CR-1 c1: line base:a.md:2",
             "CR-1 c2: review",
             "CR-1 c3: file c1:a.md",
-            "CR-1 c4: file base:a.md",
-            "CR-1 c5: file x:a.md",
-            "CR-1 c6: live b.md:4 \"the line\"",
-            "CR-1 c7: live b.md:4 \"\"",
         ]
     );
-    // A live review with no baseline: a whole file's chain has no commit
-    let live = review(
-        None,
-        Vec::new(),
-        vec![chain("c1", anchor(None, Some("a.md"), Side::New, None))],
-    );
-    assert_eq!(anchored_chains(&live), Vec::new());
+    // A live review's line not committed yet: its line and its text
+    let live = ReviewModel::Live(LiveReview {
+        identity: identity(),
+        data: data(),
+        baseline: commit("x"),
+        chains: vec![chain("c6", live_line("b.md", 4, "the line"))],
+    });
+    let rows: Vec<String> = anchored_chains(&live).iter().map(anchor_row).collect();
+    assert_eq!(rows, ["CR-1 c6: live b.md:4 \"the line\""]);
 }
 
 /// `base` adds a.md (1 2); ATM-1's `c1` changes line 2
@@ -244,51 +257,16 @@ fn history() -> FakeRepository {
     repo
 }
 
-fn comment(body: &str) -> Comment {
-    Comment {
-        id: CommentId("c1".into()),
-        author: Actor::named("Hakan Serce"),
-        at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
-        body: body.into(),
-        resolved: Some(false),
-        poke: false,
-        replies: Vec::new(),
-    }
-}
-
 /// A project on the fake repository whose task ATM-1 is named "The first" and whose reviews are CR-1 ("t"), of
 /// `base..c1`, with a chain on line 2 as `c1` wrote it, `said` its comment's text
 fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
-    let mut on_line = anchor(Some(1), Some("a.md"), Side::New, Some((2, 2)));
-    on_line.origin = Some(BlameOrigin {
-        commit: id("c1"),
-        path: ProjectPath::parse("a.md").unwrap(),
-        line: NonZeroU32::new(2).unwrap(),
-    });
-    let mut on_it = chain("c1", on_line);
-    on_it.comments = vec![comment(said)];
-    let written = review(
-        Some("base"),
-        vec![round(
-            1,
-            RoundKind::Range {
-                base: sha("base"),
-                head: sha("c1"),
-            },
-        )],
+    let mut on_it = chain("c1", on_line("c1", "a.md", 2));
+    on_it.first = comment(said);
+    let model = ReviewModel::Code(review(
+        at_commit("base"),
+        vec![at_commit("c1")],
         vec![on_it],
-    );
-    // In the model, as the folder store's converter reads it
-    let legacy = atm_review::folder::convert::LegacyReview {
-        review: written,
-        diffs: std::collections::BTreeMap::new(),
-        resolutions: std::collections::HashMap::new(),
-        fallback: atm_review::code_review::Resolution {
-            by: Actor::named("Hakan Serce"),
-            at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
-        },
-    };
-    let model = atm_review::folder::convert::convert(&legacy, &*repo.handle()).unwrap();
+    ));
     let mut store = MockReviewStore::new();
     store
         .expect_list()
@@ -424,8 +402,8 @@ fn a_comment_is_named_by_its_first_line_cut_at_the_limit() {
     }
 }
 
-/// A task the project hasn't is named by its key alone; a chain with no comment, or in a review the store doesn't list,
-/// isn't named
+/// A task the project hasn't is named by its key alone; a chain in a review the store doesn't list isn't named, nor is
+/// the review
 #[test]
 fn what_the_project_hasnt_is_left_unnamed() {
     let repo = history();
@@ -440,16 +418,16 @@ fn what_the_project_hasnt_is_left_unnamed() {
     assert_eq!(got.tasks.len(), 1);
     assert_eq!(got.tasks[0].name, None);
     assert_eq!((got.reviews.len(), got.comments.len()), (0, 0));
-    // An empty chain on the line: listed on it, its comment unnamed
-    let empty = reviewed_saying(&repo, "");
-    let mut indexes = CodeIndexes::of(&empty, &*repo.handle()).unwrap();
-    indexes.served[0].chains[0].comments.clear();
+    // A chain on the line indexed, its review no longer listed: on the line, unnamed
+    let gone = reviewed(&repo);
+    let mut indexes = CodeIndexes::of(&gone, &*repo.handle()).unwrap();
+    indexes.listed.clear();
     let line =
         code_review::annotate(&shown("c1"), two, &indexes.annotator(&*repo.handle())).unwrap();
-    let named = indexes.named(&empty, line);
+    let named = indexes.named(&gone, line);
     assert_eq!(named.lines[0].chains.len(), 1);
     assert_eq!(named.comments, Vec::new());
-    assert_eq!(named.reviews.len(), 1);
+    assert_eq!(named.reviews, Vec::new());
 }
 
 /// A command's file: its path as the project shows it, at the commit its revision names, else the working copy's

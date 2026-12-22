@@ -2,20 +2,17 @@
 //! from the reviews as they are kept (each round's commits, each chain's anchor) and the history rewrites recorded
 //! beside them, with the commits the tasks recorded. Nothing is stored for it.
 
-use std::num::NonZeroU32;
-
 use atm_common::review::ChainId;
 use atm_common::{ObjectId, ProjectPath, TaskKey};
 use atm_review::code_review::{
-    self, AnchoredChain, Annotator, ChainIndex, ChainRef, CommitId, CommitOwners, FileAnnotation,
-    FileVersion, LineAnnotation, LivePosition, Owner, ReviewIndex, RoundCommits, RoundNumber,
+    self, AnchoredChain, Annotator, ChainIndex, ChainRef, CommentState, CommitId, CommitOwners,
+    FileAnnotation, FileVersion, LineAnnotation, Owner, ReviewIndex, ReviewModel, RoundCommits,
     RoundRef, RoundSpan, ShownFile,
 };
-use atm_vcs::{LineNumber, LineOrigin, LineRange, Rev, VersionControl};
+use atm_vcs::{LineNumber, LineRange, Rev, VersionControl};
 use serde::Serialize;
 
-use super::origins::shown_at;
-use super::{Error, Project, Result, Review, ReviewRef, RoundKind, Side};
+use super::{Error, Project, Result, ReviewRef};
 
 /// The most lines annotated in full at once: each is a walk of its history (`git log -L`), so a file's lines at a
 /// glance are [`annotate_whole_file`]'s, one blame.
@@ -182,24 +179,20 @@ struct CodeIndexes {
     owners: CommitOwners,
     reviews: ReviewIndex,
     chains: ChainIndex,
-    served: Vec<Review>,
+    listed: Vec<ReviewModel>,
 }
 
 impl CodeIndexes {
     fn of(project: &Project, vcs: &dyn VersionControl) -> Result<Self> {
         let store = super::store(project)?;
-        let served: Vec<Review> = store
-            .list(&super::ReviewFilter::default())?
-            .iter()
-            .map(|review| super::served(project, review))
-            .collect();
-        let rounds: Vec<RoundSpan> = served.iter().flat_map(round_spans).collect();
-        let chains = served.iter().flat_map(anchored_chains);
+        let listed = store.list(&super::ReviewFilter::default())?;
+        let rounds: Vec<RoundSpan> = listed.iter().flat_map(round_spans).collect();
+        let chains = listed.iter().flat_map(anchored_chains);
         Ok(Self {
             owners: crate::review_pages::commit_owners(project),
             reviews: ReviewIndex::build(&rounds, vcs, &store.rewrites()?),
             chains: ChainIndex::build(chains),
-            served,
+            listed,
         })
     }
 
@@ -233,9 +226,9 @@ impl CodeIndexes {
             }
         }
         let review = |reference: &ReviewRef| {
-            self.served
+            self.listed
                 .iter()
-                .find(|r| r.header.reference == *reference)
+                .find(|r| r.identity().reference == *reference)
         };
         let tasks = keys
             .into_iter()
@@ -249,7 +242,7 @@ impl CodeIndexes {
             .filter_map(|reference| {
                 Some(LineReview {
                     review: reference.clone(),
-                    title: review(reference)?.header.title.clone(),
+                    title: review(reference)?.data().title.as_str().to_owned(),
                 })
             })
             .collect();
@@ -257,16 +250,15 @@ impl CodeIndexes {
             .into_iter()
             .filter_map(|at| {
                 let chain = review(&at.review)?
-                    .chains
+                    .chains()
                     .iter()
-                    .find(|c| c.id == at.chain)?;
-                let first = chain.comments.first()?;
+                    .find(|c| c.id == at.chain && c.first.state == CommentState::Published)?;
                 Some(LineComment {
                     review: at.review.clone(),
                     chain: at.chain.clone(),
-                    author: first.author.to_string(),
-                    excerpt: excerpt(&first.body),
-                    resolved: first.resolved,
+                    author: chain.first.author.to_string(),
+                    excerpt: excerpt(chain.first.body.as_str()),
+                    resolved: Some(chain.resolution.is_some()),
                 })
             })
             .collect();
@@ -309,87 +301,50 @@ fn excerpt(body: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// The commits each of `review`'s rounds holds, in its own repository: a round of a submodule's commits, of the working
-/// copy or of files reviewed whole holds none of the project's.
-fn round_spans(review: &Review) -> Vec<RoundSpan> {
-    let commit = |text: &str| ObjectId::parse(text).ok().map(CommitId::new);
-    review
-        .rounds
+/// The commits each of `review`'s rounds at a commit holds, from where it starts (the round before's commit, or the
+/// review's baseline): a round of the working copy or of files holds none, nor does a round starting after one, nor a
+/// review of a submodule's commits, which aren't the project's.
+fn round_spans(review: &ReviewModel) -> Vec<RoundSpan> {
+    let ReviewModel::Code(code) = review else {
+        return Vec::new();
+    };
+    if code.submodule.is_some() {
+        return Vec::new();
+    }
+    code.rounds()
         .iter()
-        .filter(|round| round.submodule.is_none())
         .filter_map(|round| {
-            let commits = match &round.kind {
-                RoundKind::Commits { commits, .. } => {
-                    RoundCommits::Listed(commits.iter().filter_map(|c| commit(c)).collect())
-                }
-                kind => RoundCommits::Range {
-                    start: CommitId::new(shown_at(review, round, Side::Old)?),
-                    end: commit(kind.end_commit()?)?,
-                },
-            };
+            let start = code.start_of(round.number).ok()?.commit()?;
             Some(RoundSpan {
                 round: RoundRef {
-                    review: review.header.reference.clone(),
-                    round: RoundNumber::new(round.number)?,
+                    review: code.identity().reference.clone(),
+                    round: round.number,
                 },
-                commits,
+                commits: RoundCommits::Range {
+                    start: start.clone(),
+                    end: round.version.commit()?.clone(),
+                },
             })
         })
         .collect()
 }
 
-/// `review`'s chains, each where it points: its first line's blame origin; a live review's line not committed yet, by
-/// its line in the working copy and its text; a whole file, at the commit it was made on (the review's baseline for a
-/// live review's); the whole review. A chain on lines with no origin (one made before 0.52.0, or on the old side of a
-/// working round) points at no line any commit has, and isn't listed.
-fn anchored_chains(review: &Review) -> Vec<AnchoredChain> {
+/// `review`'s published chains, each where its anchor points: its first line's blame origin; a live review's line not
+/// committed yet; a whole file at a commit; the whole review. A code review's chain on lines with no origin (one made
+/// before 0.52.0, or on the old side of a working round) points at no line any commit has, and isn't listed.
+fn anchored_chains(review: &ReviewModel) -> Vec<AnchoredChain> {
+    let live = matches!(review, ReviewModel::Live(_));
     review
-        .chains
+        .chains()
         .iter()
-        .filter_map(|chain| {
-            let anchor = &chain.anchor;
-            let at = match (&anchor.origin, &anchor.path, anchor.lines) {
-                (Some(origin), _, _) => code_review::Anchor::Line(LineOrigin {
-                    commit: origin.commit.clone(),
-                    path: origin.path.clone(),
-                    line: LineNumber(origin.line.get()),
-                }),
-                (None, None, _) => code_review::Anchor::Review,
-                (None, Some(path), None) => {
-                    let commit = match anchor.round {
-                        Some(made_on) => review
-                            .rounds
-                            .iter()
-                            .find(|r| r.number == made_on)
-                            .and_then(|round| shown_at(review, round, anchor.side)),
-                        None => review.header.baseline.clone(),
-                    }?;
-                    code_review::Anchor::File(FileVersion {
-                        commit: CommitId::new(commit),
-                        path: ProjectPath::parse(path).ok()?,
-                    })
-                }
-                (None, Some(path), Some((first, _))) => {
-                    let live = anchor.round.is_none() && anchor.side == Side::New;
-                    code_review::Anchor::Live(LivePosition {
-                        path: ProjectPath::parse(path).ok().filter(|_| live)?,
-                        line: LineNumber(NonZeroU32::new(first)?.get()),
-                        content: anchor
-                            .quote
-                            .as_deref()
-                            .and_then(|quote| quote.lines().next())
-                            .unwrap_or_default()
-                            .to_owned(),
-                    })
-                }
-            };
-            Some(AnchoredChain {
-                chain: ChainRef {
-                    review: review.header.reference.clone(),
-                    chain: chain.id.clone(),
-                },
-                anchor: at,
-            })
+        .filter(|chain| chain.first.state == CommentState::Published)
+        .filter(|chain| live || !matches!(chain.anchor, code_review::Anchor::Live(_)))
+        .map(|chain| AnchoredChain {
+            chain: ChainRef {
+                review: review.identity().reference.clone(),
+                chain: chain.id.clone(),
+            },
+            anchor: chain.anchor.clone(),
         })
         .collect()
 }

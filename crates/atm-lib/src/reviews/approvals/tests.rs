@@ -172,11 +172,25 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     ));
     // Round 2: from round 1's head, which the mock's range answers for
     let (p, now) = approved(range(), None, AGENT);
-    let mut review = crate::reviews::read(&p, &ReviewRef("CR-1".into())).unwrap();
-    let mut second = review.rounds[0].clone();
-    second.number = 2;
-    second.kind = commit(LATER);
-    review.rounds.push(second);
+    let mut reviews = crate::reviews::store(&p).unwrap();
+    let cr1 = ReviewRef("CR-1".into());
+    let id = reviews.review(&cr1).unwrap().identity().id.clone();
+    reviews
+        .add_round(
+            &id,
+            atm_review::NewRound {
+                kind: commit(LATER),
+                submodule: None,
+                files: Vec::new(),
+                patch: atm_review::Patch::default(),
+                by: atm_common::Actor::from(AGENT),
+                note: None,
+            },
+        )
+        .unwrap();
+    let atm_review::code_review::ReviewModel::Code(review) = reviews.review(&cr1).unwrap() else {
+        panic!("a code review")
+    };
     let repo = repository(&now);
     assert!(super::reviewed(&repo, &review, LATER));
     assert!(super::reviewed(&repo, &review, INSIDE));
