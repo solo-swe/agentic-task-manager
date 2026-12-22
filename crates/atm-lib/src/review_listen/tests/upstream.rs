@@ -23,7 +23,7 @@ use atm_review::model::{ChainId, CommentId};
 use super::super::upstream::{FETCH_EVERY, SharedBranch, fetch_due};
 use super::super::watch::upstream_look;
 use super::super::{Arrival, ReviewEvent};
-use super::{at, review};
+use super::{at, review_header};
 use crate::reviews::test_support::{
     AGENT, in_progress, model_of, new_review, project_keeping, project_on_keeping, tasks,
 };
@@ -93,13 +93,13 @@ fn hakan_says(review: &mut ReviewModel, body: &str) {
 
 /// CR-1 as this clone has it, waiting; as the shared branch has it, approved; CR-2 the same on both
 fn reviews_both_ways() -> (ReviewModel, ReviewModel, ReviewModel) {
-    let mut waiting = review(Status::Waiting, &["T-1"]).header;
+    let mut waiting = review_header(Status::Waiting, &["T-1"]);
     waiting.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0001".into());
     let waiting = model_of(&waiting);
     let mut approved = waiting.clone();
     approved.data_mut().status = Status::Approved;
     approved.data_mut().updated = at("2026-05-01T09:00:00Z");
-    let mut other = review(Status::Waiting, &["T-2"]).header;
+    let mut other = review_header(Status::Waiting, &["T-2"]);
     other.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0002".into());
     other.number = 2;
     other.reference = atm_review::model::ReviewRef("CR-2".into());
@@ -269,8 +269,7 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
     assert!(shared.tells(&heard[0]), "anything else as heard");
     // Told here, a decision isn't marked
     let here = serde_json::to_value(ReviewEvent::Decision(super::super::HeardDecision::of(
-        &atm_review::wire::header(&there),
-        None,
+        &there, None,
     )))
     .unwrap();
     assert!(here.get("upstream").is_none());

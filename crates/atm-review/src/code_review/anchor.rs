@@ -80,6 +80,19 @@ pub enum Anchor {
     Review,
 }
 
+impl Anchor {
+    /// The file it points into, by the path it has where the anchor names it; none for the whole review.
+    #[must_use]
+    pub fn path(&self) -> Option<&ProjectPath> {
+        match self {
+            Self::Line(origin) => Some(&origin.path),
+            Self::Live(position) => Some(&position.path),
+            Self::File(file) => Some(&file.path),
+            Self::Review => None,
+        }
+    }
+}
+
 /// The anchor of a comment made on `lines` of a file as shown (a round's commit, the path the file has there): the
 /// first line's blame origin, whatever commit last changed it, renames followed back. A line nobody changed in the
 /// review's range is anchored the same way, to a commit older than its baseline. The snippet is kept with it.

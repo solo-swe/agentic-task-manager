@@ -8,13 +8,12 @@ use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 use super::upstream::SharedBranch;
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
-    Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent,
-    ReviewFilter, ReviewStore, Status, about_my_work, channel, decided, decision_about_my_work,
+    Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, ReviewEvent, ReviewFilter,
+    ReviewModel, ReviewStore, Status, about_my_work, channel, decided, decision_about_my_work,
     keyed_now, old_seen_key, reviews, save_cursor, seen_key, starting_point, take_key, watch_key,
-    watches, with_parents, work_of,
+    watches, work_of,
 };
 use atm_common::review_watch::WatchReader;
-use atm_review::code_review::ReviewModel;
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
 /// every review, the tasks and git's working copy):
@@ -262,28 +261,25 @@ fn judge(
     let work = work_of(now, me);
     drop(working);
     let _judging = atm_common::timings::phase("review look: judge the comments");
-    // As they are told: in atm's shapes, each naming its tasks by their keys now
-    let reviews: Vec<Review> = listed
+    // Each naming its tasks by their keys now
+    let reviews: Vec<ReviewModel> = listed
         .iter()
-        .map(|model| {
-            let mut review = atm_review::wire::review(model);
-            review.header = keyed_now(now, store, model);
-            review
-        })
+        .map(|review| keyed_now(now, store, review))
         .collect();
     // Told in the order they were written, oldest first, whichever review they are in
     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
     for review in &reviews {
-        for chain in &review.chains {
-            for (comment, parent) in with_parents(chain) {
-                let key = seen_key(&review.header, comment);
-                if seen.contains(&key) || seen.contains(&old_seen_key(&review.header, comment)) {
+        let identity = review.identity();
+        for chain in review.chains() {
+            for (comment, answered) in chain.published() {
+                let key = seen_key(identity, comment);
+                if seen.contains(&key) || seen.contains(&old_seen_key(identity, comment)) {
                     continue;
                 }
                 // Passed over for good: its own, an agent's, or in a review that has ended
                 if comment.author == *me
                     || comment.author.is_agent()
-                    || review.header.status.ended()
+                    || review.data().status.ended()
                 {
                     seen.insert(key);
                     continue;
@@ -301,7 +297,7 @@ fn judge(
                     news.push((
                         comment.at,
                         ordinal,
-                        HeardComment::of(&review.header, chain, comment, parent, task.as_ref()),
+                        HeardComment::of(identity, chain, comment, answered, task.as_ref()),
                     ));
                 }
             }
@@ -313,9 +309,8 @@ fn judge(
         .map(|(_, _, heard)| ReviewEvent::Comment(heard))
         .collect();
     for review in &reviews {
-        let header = &review.header;
-        let status = header.status;
-        let id = header.id.0.clone();
+        let status = review.data().status;
+        let id = review.identity().id.0.clone();
         if statuses.get(&id) == Some(&status) {
             continue;
         }
@@ -324,10 +319,10 @@ fn judge(
             continue;
         }
         // A decision is kept as seen once told; one not about the agent's work yet is judged again (R5)
-        if let Ownership::About(task) = decision_about_my_work(&work, me, header) {
+        if let Ownership::About(task) = decision_about_my_work(&work, me, review) {
             statuses.insert(id, status);
             told.push(ReviewEvent::Decision(HeardDecision::of(
-                header,
+                review,
                 task.as_ref(),
             )));
         }
@@ -335,18 +330,15 @@ fn judge(
     // Taken from the agent (ATM-1156): told once, whatever its work, so it stops answering the review
     for review in &reviews {
         let Some(take) = review
-            .header
+            .data()
             .worker
             .as_ref()
             .filter(|t| t.from.as_ref() == Some(me) && t.by != *me)
         else {
             continue;
         };
-        if seen.insert(take_key(&review.header, take)) {
-            told.push(ReviewEvent::Takeover(HeardTakeover::of(
-                &review.header,
-                take,
-            )));
+        if seen.insert(take_key(review.identity(), take)) {
+            told.push(ReviewEvent::Takeover(HeardTakeover::of(review, take)));
         }
     }
     told

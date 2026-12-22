@@ -263,6 +263,28 @@ fn a_whole_file_or_the_whole_review_is_an_anchor_of_its_own() {
     assert_eq!(anchor_row(&Anchor::Review), "review");
 }
 
+/// Each anchor's file, by the path the anchor names it with; the whole review has none
+#[test]
+fn an_anchor_points_into_the_file_it_names_and_the_whole_review_into_none() {
+    let live = Anchor::Live(LivePosition {
+        path: path("new.md"),
+        line: LineNumber(2),
+        content: "x".into(),
+    });
+    for (anchor, expected) in [
+        (Anchor::Line(origin("c1", "a.md", 3)), Some("a.md")),
+        (live, Some("new.md")),
+        (Anchor::File(shown("mv", "b.md")), Some("b.md")),
+        (Anchor::Review, None),
+    ] {
+        assert_eq!(
+            anchor.path().map(ProjectPath::as_str),
+            expected,
+            "{anchor:?}"
+        );
+    }
+}
+
 #[test]
 fn an_anchored_line_is_found_in_a_later_commit_moved_renamed_or_outdated_by_what_changed_it() {
     let vcs = history().handle();

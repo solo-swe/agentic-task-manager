@@ -170,6 +170,33 @@ fn a_chains_comments_are_its_first_then_its_replies_oldest_first() {
     assert_eq!(ids, ["t1c", "r1", "r2"]);
 }
 
+/// What everyone sees of a chain: its first comment answering none, each published reply answering it; nothing of a
+/// chain begun by a draft
+#[test]
+fn a_chains_published_comments_each_answer_its_first_and_a_drafts_chain_has_none() {
+    let mut thread = chain("t1", &ana(), CommentState::Published, false);
+    thread
+        .replies
+        .push(comment("r1", &hakan(), CommentState::Published));
+    thread
+        .replies
+        .push(comment("r2", &ana(), CommentState::Draft));
+    thread
+        .replies
+        .push(comment("r3", &ana(), CommentState::Published));
+    let pairs: Vec<(&str, Option<&str>)> = thread
+        .published()
+        .into_iter()
+        .map(|(c, answered)| (c.id.0.as_str(), answered.map(|a| a.id.0.as_str())))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("t1c", None), ("r1", Some("t1c")), ("r3", Some("t1c"))]
+    );
+    let draft = chain("t2", &ana(), CommentState::Draft, false);
+    assert_eq!(draft.published(), []);
+}
+
 #[test]
 fn only_its_author_publishes_a_draft_and_publishing_a_published_comment_changes_nothing() {
     let mut thread = chain("t1", &ana(), CommentState::Draft, false);

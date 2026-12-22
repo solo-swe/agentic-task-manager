@@ -6,8 +6,8 @@ use atm_common::review_watch::{WatchCursor, WatchReader};
 use atm_db::{WatchKey, WatchStore};
 
 use super::{
-    Actor, Comment, HashMap, HashSet, Path, Project, Result, ReviewHeader, ReviewStore, Status,
-    Takeover, sha256_hex,
+    Actor, Chain, Comment, HashMap, HashSet, Path, Project, Result, ReviewIdentity, ReviewStore,
+    Status, Takeover, sha256_hex,
 };
 
 /// Whose watch: `me`'s, on `project`.
@@ -25,14 +25,14 @@ pub(super) fn watches(project: &Project) -> &dyn WatchStore {
 
 /// A comment as the cursor knows it (ATM-663, R6): its review, its author, its time and a hash of its text, never its
 /// number, which a merge renumbers when two clones gave the same one (a comment renumbered isn't told again).
-pub(super) fn seen_key(review: &ReviewHeader, comment: &Comment) -> String {
-    let text = &sha256_hex(comment.body.as_bytes())[..16];
+pub(super) fn seen_key(review: &ReviewIdentity, comment: &Comment) -> String {
+    let text = &sha256_hex(comment.body.as_str().as_bytes())[..16];
     format!("{}/{}/{}/{text}", review.id.0, comment.author, comment.at)
 }
 
 /// A take as the cursor knows it (ATM-1156): its review, its taker and its time. Under the review's own prefix, so it
 /// carries over with the review's comments.
-pub(super) fn take_key(review: &ReviewHeader, take: &Takeover) -> String {
+pub(super) fn take_key(review: &ReviewIdentity, take: &Takeover) -> String {
     format!("{}/taken/{}/{}", review.id.0, take.by, take.at)
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn carry_cursor(
 }
 
 /// The key older watches wrote (`review/cN`): still read, so a cursor from before ATM-663 tells nothing again.
-pub(super) fn old_seen_key(review: &ReviewHeader, comment: &Comment) -> String {
+pub(super) fn old_seen_key(review: &ReviewIdentity, comment: &Comment) -> String {
     format!("{}/{}", review.id.0, comment.id.0)
 }
 
@@ -135,27 +135,29 @@ pub(super) fn starting_point(
     let mut seen = HashSet::new();
     let mut statuses = HashMap::new();
     // Every review in one read (ATM-708: a read per review read them all each time, a hundred reviews ten thousand
-    // times a look), as a watch tells them: comments and statuses, never a round's files
-    let listed = store.list(&atm_review::ReviewFilter::default())?;
-    for review in listed.iter().map(atm_review::wire::review) {
+    // times a look)
+    for review in store.list(&atm_review::ReviewFilter::default())? {
+        let (identity, data) = (review.identity(), review.data());
         seen.extend(
             review
-                .comments()
+                .chains()
+                .iter()
+                .flat_map(Chain::published)
+                .map(|(c, _)| c)
                 .filter(|c| since.is_none_or(|s| c.at < s))
-                .map(|c| seen_key(&review.header, c)),
+                .map(|c| seen_key(identity, c)),
         );
         // A take from before then is passed over (ATM-1156); one since is told to whom it was taken from
-        if let Some(take) = review
-            .header
+        if let Some(take) = data
             .worker
             .as_ref()
             .filter(|t| since.is_none_or(|s| t.at < s))
         {
-            seen.insert(take_key(&review.header, take));
+            seen.insert(take_key(identity, take));
         }
         // Decided since then: left out, so it is told
-        if since.is_none_or(|s| review.header.updated < s) {
-            statuses.insert(review.header.id.0.clone(), review.header.status);
+        if since.is_none_or(|s| data.updated < s) {
+            statuses.insert(identity.id.0.clone(), data.status);
         }
     }
     if since.is_none() {

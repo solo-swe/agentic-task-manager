@@ -1,59 +1,67 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::reviews::{Actor, Anchor, CommentId, ReviewId};
+use crate::reviews::test_support::model_of;
+use crate::reviews::{Actor, CommentId, ReviewId};
 use atm_common::Instant;
+use atm_review::code_review::{Anchor, CommentKind, CommentState, Markdown, RoundNumber, Snippet};
 use atm_review::model::ChainId;
 /// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
-fn comment(id: &str, author: &str, body: &str, replies: Vec<Comment>) -> Comment {
+/// `author`'s published remark `id`
+fn comment(id: &str, author: &str, body: &str) -> Comment {
     Comment {
         id: CommentId(id.into()),
+        kind: CommentKind::Remark,
         author: Actor::from(author),
         at: at("2026-11-17T10:00:00Z"),
-        body: body.into(),
-        resolved: None,
-        poke: false,
-        replies,
+        body: Markdown::new(body),
+        state: CommentState::Published,
     }
 }
-fn chain(path: Option<&str>, comments: Vec<Comment>) -> Chain {
+/// Chain `t1`, begun by `first`, with `replies`: on lines 3-4 of `path`, or on the whole review
+fn chain(path: Option<&str>, first: Comment, replies: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId("t1".into()),
-        anchor: Anchor {
-            round: Some(1),
-            path: path.map(String::from),
-            lines: path.map(|_| (3, 4)),
-            ..Anchor::default()
-        },
-        comments,
+        anchor: path.map_or(Anchor::Review, |p| {
+            Anchor::Line(atm_vcs::LineOrigin {
+                commit: atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
+                path: atm_common::ProjectPath::parse(p).unwrap(),
+                line: atm_vcs::LineNumber(3),
+            })
+        }),
+        made_in: RoundNumber::FIRST,
+        snippet: path.map(|_| Snippet::new("three\nfour")),
+        first,
+        replies,
+        resolution: None,
     }
 }
-fn review(status: Status, tasks: &[&str]) -> Review {
-    Review {
-        header: ReviewHeader {
-            id: ReviewId("r".into()),
-            reference: ReviewRef("CR-1".into()),
-            number: 1,
-            title: "T".into(),
-            status,
-            tasks: tasks
-                .iter()
-                .map(|t| atm_common::TaskHandle::parse(t).unwrap())
-                .collect(),
-            author: Some(Actor::from("claude:me")),
-            worker: None,
-            reviewers: Vec::new(),
-            baseline: None,
-            created: Instant::EPOCH,
-            updated: Instant::EPOCH,
-        },
-        summary: String::new(),
-        chains: Vec::new(),
-        rounds: Vec::new(),
+/// The header CR-1 has, the agent's, of `tasks`
+fn review_header(status: Status, tasks: &[&str]) -> ReviewHeader {
+    ReviewHeader {
+        id: ReviewId("r".into()),
+        reference: ReviewRef("CR-1".into()),
+        number: 1,
+        title: "T".into(),
+        status,
+        tasks: tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+            .collect(),
+        author: Some(Actor::from("claude:me")),
+        worker: None,
+        reviewers: Vec::new(),
+        baseline: None,
+        created: Instant::EPOCH,
+        updated: Instant::EPOCH,
     }
+}
+/// CR-1, the agent's, of `tasks`, with no chain
+fn review(status: Status, tasks: &[&str]) -> ReviewModel {
+    model_of(&review_header(status, tasks))
 }
 fn files(list: &[&str]) -> Vec<String> {
     list.iter().map(|f| (*f).to_string()).collect()
@@ -82,9 +90,14 @@ fn work() -> Work {
 }
 /// Whether the chain's first comment is the agent's, in words: `not mine`, `no task` (the agent's, about none of
 /// its tasks), or the task's key.
-fn about(review: &Review, chain: &Chain) -> String {
-    let c = &chain.comments[0];
-    match about_my_work(&work(), &Actor::from("claude:me"), review, chain, c) {
+fn about(review: &ReviewModel, chain: &Chain) -> String {
+    match about_my_work(
+        &work(),
+        &Actor::from("claude:me"),
+        review,
+        chain,
+        &chain.first,
+    ) {
         Ownership::No => NOT_MINE.into(),
         Ownership::About(task) => task.map_or_else(|| NO_TASK.into(), |t| t.to_string()),
     }
@@ -92,18 +105,19 @@ fn about(review: &Review, chain: &Chain) -> String {
 const NOT_MINE: &str = "not mine";
 const NO_TASK: &str = "no task";
 fn by_hakan(path: Option<&str>, body: &str) -> Chain {
-    chain(path, vec![comment("c1", "Hakan", body, Vec::new())])
+    chain(path, comment("c1", "Hakan", body), Vec::new())
 }
 fn whole_review() -> Chain {
-    chain(None, Vec::new())
+    by_hakan(None, "")
 }
-fn header(n: u32, status: Status, author: &str, tasks: &[&str], updated: &str) -> ReviewHeader {
-    let mut h = review(status, tasks).header;
+/// CR-`n`, `author`'s, of `tasks`, last changed at `updated`
+fn numbered(n: u32, status: Status, author: &str, tasks: &[&str], updated: &str) -> ReviewModel {
+    let mut h = review_header(status, tasks);
     h.number = n;
     h.reference = ReviewRef(format!("CR-{n}"));
     h.author = Some(Actor::from(author));
     h.updated = at(updated);
-    h
+    model_of(&h)
 }
 
 mod cursor;

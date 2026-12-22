@@ -6,32 +6,31 @@ use super::*;
 /// (the first of its own the review names), or none for its own review of no task of its
 #[test]
 fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_task() {
-    let mut theirs = review(Status::Approved, &["ATM-3"]).header;
-    theirs.author = Some(Actor::from("claude:other"));
-    for (header, expected) in [
+    let theirs = |tasks: &[&str]| {
+        let mut header = review_header(Status::Approved, tasks);
+        header.author = Some(Actor::from("claude:other"));
+        model_of(&header)
+    };
+    for (decided_review, expected) in [
+        (review(Status::Approved, &["ATM-2"]), Some(Some("ATM-2"))),
         (
-            review(Status::Approved, &["ATM-2"]).header,
-            Some(Some("ATM-2")),
-        ),
-        (
-            review(Status::Approved, &["ATM-3", "ATM-1"]).header,
+            review(Status::Approved, &["ATM-3", "ATM-1"]),
             Some(Some("ATM-1")),
         ),
-        (review(Status::Closed, &[]).header, Some(None)),
-        (theirs.clone(), None),
-        (
-            ReviewHeader {
-                tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
-                ..theirs
-            },
-            Some(Some("ATM-1")),
-        ),
+        (review(Status::Closed, &[]), Some(None)),
+        (theirs(&["ATM-3"]), None),
+        (theirs(&["ATM-1"]), Some(Some("ATM-1"))),
     ] {
-        let got = match decision_about_my_work(&work(), &Actor::from("claude:me"), &header) {
+        let got = match decision_about_my_work(&work(), &Actor::from("claude:me"), &decided_review)
+        {
             Ownership::No => None,
             Ownership::About(task) => Some(task.map(|t| t.to_string())),
         };
-        assert_eq!(got, expected.map(|t| t.map(String::from)), "{header:?}");
+        assert_eq!(
+            got,
+            expected.map(|t| t.map(String::from)),
+            "{decided_review:?}"
+        );
     }
 }
 
@@ -41,25 +40,26 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
 fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
     let taken = |worker: &str, tasks: &[&str]| {
         let mut r = review(Status::Waiting, tasks);
-        r.header.worker = Some(r.header.taken_by(&Actor::from(worker), r.header.updated));
+        let take = r.data().taken_by(&Actor::from(worker), r.data().updated);
+        r.data_mut().worker = Some(take);
         r
     };
     // Taken over by the agent: a task it never held (ATM-3) is about that task
     let mine = taken("claude:me", &["ATM-3"]);
     assert_eq!(about(&mine, &by_hakan(Some("src/x.rs"), "x")), "ATM-3");
-    let decided = |header: &ReviewHeader| match decision_about_my_work(
+    let decided = |review: &ReviewModel| match decision_about_my_work(
         &work(),
         &Actor::from("claude:me"),
-        header,
+        review,
     ) {
         Ownership::No => None,
         Ownership::About(task) => Some(task.map(|t| t.to_string())),
     };
-    assert_eq!(decided(&mine.header), Some(Some("ATM-3".into())));
+    assert_eq!(decided(&mine), Some(Some("ATM-3".into())));
     // Taken by another: not the agent's, though it held ATM-1 and opened the review
     let theirs = taken("claude:other", &["ATM-1"]);
     assert_eq!(about(&theirs, &by_hakan(Some("src/a.rs"), "x")), NOT_MINE);
-    assert_eq!(decided(&theirs.header), None);
+    assert_eq!(decided(&theirs), None);
 }
 
 /// The agent's work as atm's records have it: the task it holds, each task it has held with its declared files and its
@@ -194,15 +194,13 @@ fn in_a_batch_review_a_comment_is_the_agents_by_file_by_task_named_or_by_its_own
             "{path:?} {body}"
         );
     }
-    // a chain it wrote in is its, about no task
-    let own = chain(
+    // a chain it wrote in is its, about no task; a draft of its isn't written yet
+    let mut own = chain(
         Some("other.rs"),
-        vec![comment(
-            "c1",
-            "Hakan",
-            "x",
-            vec![comment("c2", "claude:me", "y", Vec::new())],
-        )],
+        comment("c1", "Hakan", "x"),
+        vec![comment("c2", "claude:me", "y")],
     );
     assert_eq!(about(&batch, &own), NO_TASK);
+    own.replies[0].state = CommentState::Draft;
+    assert_eq!(about(&batch, &own), NOT_MINE);
 }

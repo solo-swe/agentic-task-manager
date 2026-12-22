@@ -81,27 +81,27 @@ fn a_watch_cursor_is_merged_with_what_another_watch_kept_meanwhile() {
 #[test]
 fn a_comment_is_known_by_its_author_time_and_text_not_its_number() {
     let review = review(Status::Waiting, &["T-1"]);
-    let first = comment("c3", "Hakan Serce", "Why?", vec![]);
-    let renumbered = comment("c7", "Hakan Serce", "Why?", vec![]);
+    let identity = review.identity();
+    let first = comment("c3", "Hakan Serce", "Why?");
+    let renumbered = comment("c7", "Hakan Serce", "Why?");
+    assert_eq!(seen_key(identity, &first), seen_key(identity, &renumbered));
+    // As every atm before the review model wrote it: a cursor kept then still matches
     assert_eq!(
-        seen_key(&review.header, &first),
-        seen_key(&review.header, &renumbered)
+        seen_key(identity, &first),
+        format!(
+            "r/Hakan Serce/2026-11-17T10:00:00Z/{}",
+            &atm_common::sha256::sha256_hex(b"Why?")[..16]
+        )
     );
-    let other = comment("c3", "Hakan Serce", "Why not?", vec![]);
+    let other = comment("c3", "Hakan Serce", "Why not?");
+    assert_ne!(seen_key(identity, &first), seen_key(identity, &other));
+    let by_someone_else = comment("c3", "Ana", "Why?");
     assert_ne!(
-        seen_key(&review.header, &first),
-        seen_key(&review.header, &other)
-    );
-    let by_someone_else = comment("c3", "Ana", "Why?", vec![]);
-    assert_ne!(
-        seen_key(&review.header, &first),
-        seen_key(&review.header, &by_someone_else)
+        seen_key(identity, &first),
+        seen_key(identity, &by_someone_else)
     );
     // The key an older watch wrote is its number's
-    assert_eq!(
-        old_seen_key(&review.header, &first),
-        format!("{}/c3", review.header.id.0)
-    );
+    assert_eq!(old_seen_key(identity, &first), "r/c3");
 }
 
 #[test]

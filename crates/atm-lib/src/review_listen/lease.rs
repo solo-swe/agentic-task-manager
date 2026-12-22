@@ -8,7 +8,7 @@ use atm_common::{Instant, TaskHandle};
 use atm_db::{WatchKey, WatchStore};
 
 use super::{
-    Actor, HashSet, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, keyed_now, reviews,
+    Actor, HashSet, Project, Result, ReviewFilter, ReviewModel, ReviewStore, keyed_now, reviews,
     watch_key, watches,
 };
 
@@ -71,34 +71,38 @@ pub fn listens(project: &Project, who: &Actor) -> bool {
     watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
 }
 
-/// Whether `me` answers `header`'s review (ATM-1155): its worker once its task was taken; before that, its author or
-/// whoever worked one of its tasks (`mine`, ATM-600).
-pub(super) fn answered_by(header: &ReviewHeader, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
-    match header.worker() {
-        Some(worker) => worker == me,
-        None => header.author.as_ref() == Some(me) || header.tasks.iter().any(|t| mine.contains(t)),
+/// Whether `me` answers `review` (its tasks keyed as they are now; ATM-1155): its worker once its task was taken;
+/// before that, its author or whoever worked one of its tasks (`mine`, ATM-600).
+pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
+    let data = review.data();
+    match &data.worker {
+        Some(take) => take.by == *me,
+        None => {
+            data.author.as_ref() == Some(me) || review.covers().iter().any(|t| mine.contains(t))
+        }
     }
 }
 
-/// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch`.
+/// The open reviews of `me`'s work among `listed`, and those of them changed after `last_watch`.
 pub(super) fn open_and_changed(
-    headers: &[ReviewHeader],
+    listed: &[ReviewModel],
     mine: &HashSet<TaskHandle>,
     me: &Actor,
     last_watch: Option<Instant>,
 ) -> (Vec<ReviewRef>, Vec<ReviewRef>) {
-    let mut open: Vec<&ReviewHeader> = headers
+    let mut open: Vec<&ReviewModel> = listed
         .iter()
-        .filter(|h| h.status.in_play())
-        .filter(|h| answered_by(h, mine, me))
+        .filter(|r| r.data().status.in_play())
+        .filter(|r| answered_by(r, mine, me))
         .collect();
-    open.sort_by_key(|h| h.number);
+    open.sort_by_key(|r| r.identity().number);
+    let reference = |r: &&ReviewModel| r.identity().reference.clone();
     let changed = open
         .iter()
-        .filter(|h| last_watch.is_some_and(|at| h.updated > at))
-        .map(|h| h.reference.clone())
+        .filter(|r| last_watch.is_some_and(|at| r.data().updated > at))
+        .map(reference)
         .collect();
-    (open.iter().map(|h| h.reference.clone()).collect(), changed)
+    (open.iter().map(reference).collect(), changed)
 }
 
 /// Whether `me`'s reviews are watched now, and if not, what is open and what changed since its last watch. Cheap
@@ -120,8 +124,8 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         });
     }
     let store = reviews::store(project)?;
-    // As a watch tells them (ATM-642)
-    let headers: Vec<ReviewHeader> = store
+    // As a watch judges them (ATM-642)
+    let listed: Vec<ReviewModel> = store
         .list(&ReviewFilter::default())?
         .iter()
         .map(|review| keyed_now(project, &*store, review))
@@ -137,7 +141,7 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let last_watch = watches(project)
         .cursor(&key, WatchReader::Watch)
         .and_then(|c| c.written);
-    let (open, since_last_watch) = open_and_changed(&headers, &mine, me, last_watch);
+    let (open, since_last_watch) = open_and_changed(&listed, &mine, me, last_watch);
     Ok(WatchState {
         running: false,
         open,

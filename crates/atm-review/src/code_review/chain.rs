@@ -68,6 +68,23 @@ impl Chain {
         std::iter::once(&self.first).chain(&self.replies)
     }
 
+    /// Its comments everyone sees, each with the one it answers: the first with none, each published reply with the
+    /// first. None while the first is a draft: the chain is its author's alone until it is published.
+    #[must_use]
+    pub fn published(&self) -> Vec<(&Comment, Option<&Comment>)> {
+        if self.first.state == CommentState::Draft {
+            return Vec::new();
+        }
+        std::iter::once((&self.first, None))
+            .chain(
+                self.replies
+                    .iter()
+                    .filter(|r| r.state == CommentState::Published)
+                    .map(|r| (r, Some(&self.first))),
+            )
+            .collect()
+    }
+
     /// Publishes `comment`, a draft of `by`'s: shown to everyone from then on. Publishing a published comment changes
     /// nothing.
     ///

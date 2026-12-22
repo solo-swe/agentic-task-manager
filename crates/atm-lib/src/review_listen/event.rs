@@ -5,7 +5,7 @@ use atm_common::review::{ChainId, CommentId, ReviewRef};
 use atm_common::{Instant, TaskHandle};
 use serde::Serialize;
 
-use super::{Chain, Comment, ReviewHeader, Status};
+use super::{Chain, Comment, ReviewHeader, ReviewIdentity, ReviewModel, Status};
 use crate::reviews::Actor;
 
 /// How a comment was made.
@@ -80,29 +80,31 @@ pub struct HeardComment {
 }
 
 impl HeardComment {
+    /// `comment` of `chain` in review `review`, answering `reply_to`, about the agent's `task`: where it was made as
+    /// atm serves its chain's anchor.
     pub(super) fn of(
-        review: &ReviewHeader,
+        review: &ReviewIdentity,
         chain: &Chain,
         comment: &Comment,
         reply_to: Option<&Comment>,
         task: Option<&TaskHandle>,
     ) -> Self {
+        let place = atm_review::wire::anchor(chain, false);
         Self {
             review: review.reference.clone(),
             task: task.cloned(),
             chain: chain.id.clone(),
             comment: comment.id.clone(),
-            kind: if comment.poke {
-                CommentKind::Poke
-            } else {
-                CommentKind::Comment
+            kind: match comment.kind {
+                atm_review::code_review::CommentKind::Poke => CommentKind::Poke,
+                atm_review::code_review::CommentKind::Remark => CommentKind::Comment,
             },
             reply_to: reply_to.map(|c| c.id.clone()),
             author: comment.author.clone(),
             at: comment.at,
-            path: chain.anchor.path.clone(),
-            lines: chain.anchor.lines,
-            body: comment.body.clone(),
+            path: place.path,
+            lines: place.lines,
+            body: comment.body.as_str().to_owned(),
             arrival: Arrival::Here,
         }
     }
@@ -155,13 +157,14 @@ pub struct HeardDecision {
 }
 
 impl HeardDecision {
-    pub(super) fn of(review: &ReviewHeader, task: Option<&TaskHandle>) -> Self {
+    pub(super) fn of(review: &ReviewModel, task: Option<&TaskHandle>) -> Self {
+        let data = review.data();
         Self {
-            review: review.reference.clone(),
+            review: review.identity().reference.clone(),
             task: task.cloned(),
-            decision: review.status,
-            at: review.updated,
-            title: review.title.clone(),
+            decision: data.status,
+            at: data.updated,
+            title: data.title.as_str().to_owned(),
             arrival: Arrival::Here,
         }
     }
@@ -184,13 +187,13 @@ pub struct HeardTakeover {
 }
 
 impl HeardTakeover {
-    pub(super) fn of(review: &ReviewHeader, take: &super::Takeover) -> Self {
+    pub(super) fn of(review: &ReviewModel, take: &super::Takeover) -> Self {
         Self {
-            review: review.reference.clone(),
-            task: review.tasks.first().cloned(),
+            review: review.identity().reference.clone(),
+            task: review.covers().first().cloned(),
             taken_by: take.by.clone(),
             at: take.at,
-            title: review.title.clone(),
+            title: review.data().title.as_str().to_owned(),
         }
     }
 }

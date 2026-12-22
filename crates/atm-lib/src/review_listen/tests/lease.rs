@@ -59,43 +59,43 @@ fn a_watch_holds_its_lease_while_it_runs_and_drops_it_when_it_ends() {
 fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_changed_ones_after_its_last_watch()
  {
     let at = Instant::parse("2026-11-19T05:00:00Z").unwrap();
-    let headers = [
-        header(4, Status::Waiting, "claude:me", &[], "2026-11-19T05:30:00Z"),
-        header(
+    let listed = [
+        numbered(4, Status::Waiting, "claude:me", &[], "2026-11-19T05:30:00Z"),
+        numbered(
             2,
             Status::ChangesRequested,
             "Hakan",
             &["ATM-1"],
             "2026-11-19T04:00:00Z",
         ),
-        header(3, Status::Live, "claude:me", &[], "2026-11-19T05:00:00Z"),
-        header(
+        numbered(3, Status::Live, "claude:me", &[], "2026-11-19T05:00:00Z"),
+        numbered(
             5,
             Status::Waiting,
             "claude:other",
             &["ATM-9"],
             "2026-11-19T06:00:00Z",
         ),
-        header(
+        numbered(
             6,
             Status::Approved,
             "claude:me",
             &["ATM-1"],
             "2026-11-19T06:00:00Z",
         ),
-        header(7, Status::Closed, "claude:me", &[], "2026-11-19T06:00:00Z"),
-        header(8, Status::Draft, "claude:me", &[], "2026-11-19T06:00:00Z"),
+        numbered(7, Status::Closed, "claude:me", &[], "2026-11-19T06:00:00Z"),
+        numbered(8, Status::Draft, "claude:me", &[], "2026-11-19T06:00:00Z"),
     ];
     let mine: HashSet<TaskHandle> = [TaskHandle::parse("ATM-1").unwrap()].into();
-    let (open, changed) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), Some(at));
+    let (open, changed) = open_and_changed(&listed, &mine, &Actor::from("claude:me"), Some(at));
     assert_eq!(open, refs(&["CR-2", "CR-3", "CR-4"]));
     // Changed after the last watch only: CR-3 at that very time was told
     assert_eq!(changed, refs(&["CR-4"]));
     // Before any watch, nothing counts as changed since one
-    let (_, none) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);
+    let (_, none) = open_and_changed(&listed, &mine, &Actor::from("claude:me"), None);
     assert_eq!(none, Vec::<ReviewRef>::new());
     let (theirs, _) = open_and_changed(
-        &headers,
+        &listed,
         &HashSet::new(),
         &Actor::from("claude:other"),
         Some(at),
@@ -107,19 +107,22 @@ fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_chang
 /// worked its task
 #[test]
 fn a_taken_review_is_open_for_its_worker_and_no_longer_for_the_session_before() {
-    let mut taken = header(
+    let mut taken = numbered(
         2,
         Status::Waiting,
         "claude:me",
         &["ATM-1"],
         "2026-11-19T05:00:00Z",
     );
-    taken.worker = Some(taken.taken_by(&Actor::from("claude:next"), taken.updated));
-    let headers = vec![taken];
+    let take = taken
+        .data()
+        .taken_by(&Actor::from("claude:next"), taken.data().updated);
+    taken.data_mut().worker = Some(take);
+    let listed = vec![taken];
     let mine: HashSet<TaskHandle> = [TaskHandle::parse("ATM-1").unwrap()].into();
-    let (before, _) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);
+    let (before, _) = open_and_changed(&listed, &mine, &Actor::from("claude:me"), None);
     assert!(before.is_empty(), "{before:?}");
-    let (next, _) = open_and_changed(&headers, &HashSet::new(), &Actor::from("claude:next"), None);
+    let (next, _) = open_and_changed(&listed, &HashSet::new(), &Actor::from("claude:next"), None);
     assert_eq!(next, refs(&["CR-2"]));
 }
 

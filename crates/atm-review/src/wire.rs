@@ -181,7 +181,8 @@ fn chain(chain: &Chain, live: bool) -> Option<WireChain> {
 }
 
 /// A chain's anchor as served: the round it was made in (none in a live review), and where it points.
-fn anchor(chain: &Chain, live: bool) -> WireAnchor {
+#[must_use]
+pub fn anchor(chain: &Chain, live: bool) -> WireAnchor {
     let round = (!live).then(|| chain.made_in.get());
     let snippet = chain.snippet.as_ref().map(|s| s.text().to_owned());
     let spans = |first: u32| {
