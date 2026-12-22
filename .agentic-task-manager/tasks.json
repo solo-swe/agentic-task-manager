@@ -19649,7 +19649,7 @@
         "docs/inbox-as-tasks-design.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T17:07:00Z",
+      "updated_at": "2026-12-22T17:26:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19687,7 +19687,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "6a01faa21546983b93d213782c73ee99c6569429",
+      "commit": "ccd3828c2ee747cd182b28cb999adc039363c334",
       "code_reviews": [
         {
           "id": "01a29d3a-06bd-71b9-b91d-34e41e588736",

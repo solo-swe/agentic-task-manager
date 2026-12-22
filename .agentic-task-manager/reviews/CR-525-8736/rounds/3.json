@@ -1,0 +1,11 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "commit",
+    "commit": "ccd3828c2ee747cd182b28cb999adc039363c334",
+    "version": 1
+  },
+  "note": "The sidedb store now keeps typed items (c5, c7).\n\n- **Typed items:** each item the store holds is what it is (`ProjectItem`): the project's `ProjectInfo`, a status entry, a `Sprint`, a `Release`, or a `Task` with its links, each decoded from sidedb's item against the schema. `StoredItem`, `ItemShape` and the JSON maps are gone. The record the rules read is assembled from the typed values.\n- **Writes per item, option 1 of c8:** a change compares each typed value with the one the store holds (`==`). Only the items that differ are encoded and diffed field by field; links are checked per task.\n- **Derived fields:** when the store's own fields of a task change without the task changing (a new key, a status's kind), those fields are written, and nothing else of the task.\n- **atm-common:** `ProjectInfo` gained `status_entries`, `sprint_entries`, `release_entries` and `without_listed`, which the store needs to keep the lists apart.\n\nWhat to look at:\n- `crates/atm-db/src/sidedb/record.rs`: `decode`, `ProjectItems::record` and `ProjectItems::plan`;\n- the new test that a new key rewrites only the tasks' keys.\n\nOption 2 of c8 (a tracked `ChangeData` API across atm-lib) is not done. I'll do it if you prefer it to the comparison.",
+  "by": "claude:1e915263",
+  "at": "2026-12-22T17:26:54Z"
+}
