@@ -2,13 +2,13 @@
 id = "01a29d5d-d9d6-755d-a86c-460b1788395e"
 number = 527
 title = "Task editing in the dashboard, for both collections"
-status = "open"
+status = "approved"
 tasks = ["ATM-1171"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "7c9fd26fec3915b5dd88614f42bb6dbf2c535ea4"
 created = 2026-12-22T10:48:23Z
-updated = 2026-12-22T16:59:52Z
+updated = 2026-12-22T17:05:14Z
 +++
 
 Task editing in the dashboard, for both collections (ATM-1171).

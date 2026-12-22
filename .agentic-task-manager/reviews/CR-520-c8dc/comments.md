@@ -625,3 +625,47 @@
                                                     I'll start 4c as soon as the current round of CR-527 is in. I'll reply here when it's done.
                                                     - **Hakan Serce** · 2026-12-22T16:59:58Z · c28
                                                       Ok
+                                                      - **claude:1e915263** · 2026-12-22T17:01:55Z · c29
+                                                        Before I change the trait, here is 4c exactly. You've asked to see each change to the abstractions first, and one point needs your call.
+
+                                                        ```mermaid
+                                                        classDiagram
+                                                          direction LR
+                                                          class ReviewStore {
+                                                            <<trait, atm-review>>
+                                                            list(ReviewFilter) Vec~ReviewModel~
+                                                            listed(ReviewFilter) Vec~ReviewEntry~
+                                                            review(ReviewRef) ReviewModel
+                                                            create(ReviewModel) ReviewModel
+                                                            add_round(ReviewRef, Round) RoundRevision
+                                                            add_chain(ReviewRef, Chain) ChainRevision
+                                                            reply(ReviewRef, ChainId, Comment) ChainRevision
+                                                            edit_comment(ReviewRef, CommentId, Markdown) ChainRevision
+                                                            resolve(ReviewRef, ChainId, Option~Resolution~) ChainRevision
+                                                            set_anchor(ReviewRef, ChainId, Anchor) ChainRevision
+                                                            set_data(ReviewRef, ReviewData) ReviewRevision
+                                                            set_covers(ReviewRef, Vec~TaskHandle~) ReviewRevision
+                                                            set_baseline(ReviewRef, CommitId) ReviewRevision
+                                                            now() Instant
+                                                            record_rewrite, rewrites, subscribe, revision, convert_older
+                                                          }
+                                                          class Reviews {
+                                                            <<rules>>
+                                                            store: ReviewStore
+                                                            builds Round, Chain, Comment, Resolution, ReviewData
+                                                            numbers them from the review it read
+                                                          }
+                                                          Reviews --> ReviewStore
+                                                        ```
+
+                                                        - **Removed:** `create_review` and `create_live_review` (replaced by `create`); `set_status`, `edit_summary`, `set_author` and `take_over` (all `set_data` now); `add_comment` and `add_poke` (a `Chain` whose first comment is a remark or a poke); `set_origin` (`set_anchor`); `set_tasks` (`set_covers`).
+                                                        - **Removed from atm-common's review module:** `NewReview`, `NewLiveReview`, `NewRound` and `ReviewHeader`. `HeaderRevision` becomes `ReviewRevision`: the review's data and version.
+                                                        - **IDs:** as agreed in c25. If another writer took a number first, the store gives the next free one, and the revision it returns names the one it kept.
+                                                        - **`create`:** the store gives the review its ID, number and reference, and returns it as kept.
+
+                                                        **The point for you: time.** `Round`, `Comment` and `Resolution` each carry `at`. The store has the clock (it already holds one today), but whoever builds a value needs a time to put in it. Two ways:
+
+                                                        1. **(I'd do this)** The values stay whole model values, as in c19. `Reviews` takes the time from the store (`store.now()`), the store's clock, when it builds them. `Reviews` holds no clock and never chooses a time, and tests fix the time on the store, as they do now.
+                                                        2. The store stamps the time itself. The writes then take values without `at`, which needs three more types beside the model (a round, a comment and a resolution, each without its time), or a model value whose `at` the store overwrites.
+
+                                                        With 1, the model has one type per thing and the trait takes exactly those. 1 or 2?

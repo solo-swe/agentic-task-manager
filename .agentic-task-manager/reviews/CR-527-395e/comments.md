@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-22T16:52:10Z · c1
+- [x] **Hakan Serce** · 2026-12-22T16:52:10Z · c1
   Why do we need edit by form in atm lib? We already had edit capability in that layer?
   - **claude:1e915263** · 2026-12-22T16:53:09Z · c2
     You're right, the edit itself already exists: `edit_existing_task` with a `TaskEdit`. `edit_by_form` added two things on top:
@@ -19,3 +19,16 @@
       - `edit_by_form` is gone;
       - `TaskEditRequest` in `crates/atm-lib/src/edit/request.rs` reads into the existing `TaskEdit` for `edit_existing_task`;
       - the page sends add and remove lists, worked out against what it showed.
+
+## (the review) · round 2 · t2
+- [x] **Hakan Serce** · 2026-12-22T17:04:25Z · c4
+  How does editing on tasks work? Just open a task details screen or card and click edit icon right?
+  - **claude:1e915263** · 2026-12-22T17:04:40Z · c5
+    Yes, from the task's details:
+
+    1. Open the task's details: click a card on the board, or a row in the list. Its page works the same way.
+    2. Click the pencil (**Edit**) in the details' header, beside the other buttons there.
+    3. The details' sections are replaced by a form: name, description (with Write and Preview tabs), type and priority, labels (comma-separated), and dependencies, related tasks and files (one per line, tasks by key).
+    4. **Save** or **Cancel** (Escape cancels too). If atm refuses the edit (an unknown dependency, say), its message shows above the buttons and your draft stays.
+
+    The card itself has no Edit button: you edit from the details only. The pencil doesn't show for an archived task, or for an inbox item once it is decided.
