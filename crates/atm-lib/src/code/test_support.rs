@@ -32,9 +32,9 @@ pub(super) fn project(
         list(&archived),
         meta.as_object().unwrap_or(&Map::new()),
     )
-    .unwrap()
-    .with_claims(json!({ "claims": claims }).as_object().unwrap());
+    .unwrap();
     MemoryRuntime::of(store)
+        .with_claims("p1", json!({ "claims": claims }).as_object().unwrap())
         .at_iso(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))

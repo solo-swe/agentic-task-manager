@@ -7,14 +7,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use super::{Listeners, MemoryStore, lock};
 use crate::interface::Store;
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkingCopy};
+use crate::working::ChangeData;
 
 /// One project's task data in memory, the same for every open of it.
 #[derive(Clone)]
@@ -100,10 +100,6 @@ impl Store for MemoryStoreOpening {
         self.snapshot.record()
     }
 
-    fn read_coordination(&self) -> CoordinationRecord {
-        self.snapshot.read_coordination()
-    }
-
     fn stored_size(&self) -> crate::interface::StoredSize {
         self.snapshot.stored_size()
     }
@@ -133,10 +129,6 @@ impl Store for MemoryStoreOpening {
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         Ok(self.shared.listeners.add(on_change))
-    }
-
-    fn working_copies(&self) -> Vec<WorkingCopy> {
-        self.snapshot.working_copies()
     }
 
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {

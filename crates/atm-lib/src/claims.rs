@@ -124,7 +124,7 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    if due(&project.store().read_coordination(), agent, now).is_empty() {
+    if due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
     project.change(|work: &mut ChangeData| {

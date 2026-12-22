@@ -10,6 +10,7 @@ pub mod draft_store;
 pub mod folder;
 pub mod interface;
 pub mod jsongit;
+pub mod local_record;
 pub mod logo;
 pub mod machine_store;
 pub mod memory;
@@ -30,13 +31,15 @@ pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
 pub use interface::{Store, StoredSize, TaskBranchSupport};
 pub use jsongit::JsonGitStore;
 pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};
+pub use jsongit::local::JsonGitLocalRecord;
 pub use jsongit::maintenance::{
     KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
     TaskPaths, merge_store_file,
 };
+pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
-pub use memory::{MemoryStore, SharedMemoryStore};
-pub use open::{StoreKind, folder_config, open_store};
+pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
+pub use open::{StoreKind, folder_config, open_local_record, open_store};
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };

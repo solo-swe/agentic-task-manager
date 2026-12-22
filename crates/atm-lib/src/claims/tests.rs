@@ -36,9 +36,9 @@ fn project(claims: Value, actor: &str) -> Project {
         Vec::new(),
         &Map::new(),
     )
-    .unwrap()
-    .with_claims(json!({ "claims": claims }).as_object().unwrap());
+    .unwrap();
     MemoryRuntime::of(store)
+        .with_claims("p1", json!({ "claims": claims }).as_object().unwrap())
         .at(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))
@@ -61,10 +61,10 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
         renewed.claim.lease_expires_at(),
         Some(at("2026-05-01T10:00:00Z"))
     );
-    // The renewal is written to the store, as it is returned
+    // The renewal is written to the local record, as it is returned
     assert_eq!(
-        p.store()
-            .read_coordination()
+        p.local_record()
+            .read()
             .claim(&atm_common::TaskId::parse("T-1").unwrap()),
         Some(renewed.claim.clone())
     );

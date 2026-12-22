@@ -672,9 +672,12 @@ fn only_live_claims_are_work_in_progress_oldest_first() {
         Vec::new(),
         &Map::new(),
     )
-    .unwrap()
-    .with_claims(claims.as_object().unwrap());
-    let s = served(&in_memory(store)).unwrap();
+    .unwrap();
+    let project = MemoryRuntime::of(store)
+        .with_claims("p1", claims.as_object().unwrap())
+        .at(NOW)
+        .open("p1");
+    let s = served(&project).unwrap();
     assert_eq!(s["agents_working"], json!(2));
     assert_eq!(
         s["working"],

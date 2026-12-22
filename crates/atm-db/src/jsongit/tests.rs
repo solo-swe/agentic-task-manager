@@ -6,7 +6,7 @@ use atm_common::TASK_DIR;
 use atm_common::inbox::{Inbox, InboxItem};
 use serde_json::json;
 
-use super::{JsonGitStore, claims, paths};
+use super::{JsonGitStore, paths};
 use crate::Store;
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
@@ -163,10 +163,6 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     store
         .change(&mut |work| {
             work.tasks().push(task(json!({"id": "T-2"})));
-            work.coordination.set_claim(
-                &atm_common::TaskId::parse("T-2").unwrap(),
-                &serde_json::from_value(json!({"task": "T-2"})).unwrap(),
-            );
             Ok(())
         })
         .unwrap();
@@ -175,12 +171,6 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     assert_eq!(
         text,
         "{\n  \"tasks\": [\n    {\n      \"id\": \"T-1\"\n    },\n    {\n      \"id\": \"T-2\"\n    }\n  ]\n}\n"
-    );
-    assert_eq!(
-        claims::read_store(store.paths())
-            .claim(&atm_common::TaskId::parse("T-2").unwrap())
-            .and_then(|c| c.task().map(ToString::to_string)),
-        Some("T-2".to_string())
     );
     assert!(
         !store.paths().dir.join(".lock").exists(),
@@ -304,28 +294,6 @@ fn a_tolerant_store_reads_its_problems_again_after_a_change() {
     assert!(store.problems().unwrap().tasks.is_empty());
 }
 
-/// ATM-674, audit R9: a claims store that can't be read stops a change before anything is written
-#[test]
-fn a_change_with_an_unreadable_claims_store_fails_and_writes_nothing() {
-    let tasks = "{\"tasks\":[{\"id\":\"T-1\"}]}";
-    let (_dir, mut store) = project_with(tasks);
-    let file = claims::claims_store_path(store.paths());
-    std::fs::write(&file, "{\"claims\": {").unwrap();
-    let mut ran = false;
-    let result = store.change(&mut |work| {
-        ran = true;
-        work.tasks().push(task(json!({"id": "T-2"})));
-        Ok(())
-    });
-    assert!(result.unwrap_err().to_string().contains("can't be read"));
-    assert!(!ran, "the change never ran");
-    assert_eq!(
-        std::fs::read_to_string(&store.paths().tasks).unwrap(),
-        tasks
-    );
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"claims\": {");
-}
-
 #[test]
 fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
     let (_dir, mut store) = project_with("{\"tasks\":[{\"id\":\"T-1\"}]}");
@@ -333,10 +301,6 @@ fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
     assert_eq!(
         std::fs::read_to_string(&store.paths().tasks).unwrap(),
         "{\"tasks\":[{\"id\":\"T-1\"}]}"
-    );
-    assert!(
-        !claims::claims_store_path(store.paths()).exists(),
-        "an unchanged claims store isn't written"
     );
 }
 

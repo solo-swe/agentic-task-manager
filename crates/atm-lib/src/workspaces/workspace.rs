@@ -226,7 +226,7 @@ impl Workspace {
             if let Ok(project) = self.project(&entry) {
                 // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
                 let shown = self.on_shown_change(&entry, Arc::clone(&on_change));
-                parts.push(project.store().subscribe(shown)?);
+                parts.push(project.subscribe(shown)?);
                 // Its reviews too, when it has some (ATM-606: what waits on the user is in its summary); a project
                 // without a reviews folder isn't given one
                 let has_reviews = project

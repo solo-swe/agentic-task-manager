@@ -53,10 +53,10 @@ fn facts_or_nothing<S: Serializer>(
     }
 }
 
-/// The project's working copies, main first; none for a store without them.
+/// The project's working copies, main first, as its local record lists them; none where there are none.
 #[must_use]
 pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
-    project.store().working_copies()
+    project.local_record().working_copies()
 }
 
 /// The tasks of the working copy at `folder` as views, each worked out on that copy's own data: what `atm loop next`
@@ -129,15 +129,16 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
 fn copies(project: &Project) -> Vec<WorktreeCopy> {
     let store = project.store();
     // A decision still to be applied where its task waits: that copy's task is stale until it is
-    let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = store
-        .read_coordination()
+    let local = project.local_record();
+    let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = local
+        .read()
         .resolutions()
         .into_iter()
         .map(|(id, r)| (r.worktree().cloned(), id))
         .collect();
     let mut listed = Vec::new();
     let mut main: HashMap<TaskId, Task> = HashMap::new();
-    for copy in store.working_copies() {
+    for copy in local.working_copies() {
         let tasks = store.copy_tasks(&copy.path);
         if copy.main {
             for t in tasks {

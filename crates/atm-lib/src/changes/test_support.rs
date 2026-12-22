@@ -52,9 +52,9 @@ pub(super) fn project_with(
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap()
-    .with_claims(store_records.as_object().unwrap())
     .with_here(&format!("/wt/{branch}"), branch);
     MemoryRuntime::of(store)
+        .with_claims("p1", store_records.as_object().unwrap())
         .at(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))
@@ -72,11 +72,11 @@ pub(super) fn project_of_user(tasks: &Value, actor: &str, user: Option<Person>) 
         json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}});
     let store = MemoryStore::new(tasks_of(tasks), Vec::new(), &Map::new())
         .unwrap()
-        .with_claims(records.as_object().unwrap())
         .with_here("/wt/main", "main");
     let mut repository = FakeRepository::default();
     repository.user = user;
     MemoryRuntime::of(store)
+        .with_claims("p1", records.as_object().unwrap())
         .with_vcs("p1", repository.handle())
         .at(NOW)
         .open("p1")
@@ -103,9 +103,10 @@ pub(super) fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Valu
     })
 }
 
-/// One of the clone's records (`claims`, `completed`, `waiting`, `resolved`, `hints`) as the project's store has it
+/// One of the clone's records (`claims`, `completed`, `waiting`, `resolved`, `hints`) as the project's local record has
+/// it
 pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
-    json!(p.store().read_coordination())
+    json!(p.local_record().read())
         .get(section)
         .and_then(Value::as_object)
         .cloned()

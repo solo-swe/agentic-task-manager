@@ -30,13 +30,10 @@ fn project(tasks: Value, archived: Value, claims: Value) -> Project {
     let meta: Value = serde_json::from_str(META).unwrap();
     let mut store = Map::new();
     store.insert("claims".into(), claims);
-    MemoryRuntime::of(
-        MemoryStore::new(list(tasks), list(archived), &object(meta))
-            .unwrap()
-            .with_claims(&store),
-    )
-    .open("p1")
-    .with_actor(Some("Hakan Serce".into()))
+    MemoryRuntime::of(MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap())
+        .with_claims("p1", &store)
+        .open("p1")
+        .with_actor(Some("Hakan Serce".into()))
 }
 
 fn t(n: u64, status: &str, more: Value) -> Value {

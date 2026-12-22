@@ -316,13 +316,23 @@ together. The reads are per entity where atm-lib needs only one kind (`get_setti
 copies), `subscribe` (live changes, below). Only atm-lib reaches a project's store (in the Rust port, the front ends
 don't depend on atm-db at all).
 
+**The local record is a part of its own (ATM-1079, ADR-017 §4):** what stays on the machine whatever keeps the tasks.
+That is the clone's working copies, the claims taken in them, and what was finished, waits or was decided in one copy
+and isn't merged yet. It also holds the hints' dates. atm-db's `LocalRecord` trait gives `read`, `working_copies`,
+`revision`, `subscribe`, and `hold` and `write` for a change. The JSON store's is its claims store (`JsonGitLocalRecord`);
+the memory scheme's is `MemoryLocalRecord`. `Project::change` holds it inside the store's change, after the store's lock
+(the lock order stays the task folder's, then the claims store's), hands it to the rules as `ChangeData::coordination`,
+and writes it once the store has written. Nothing is written when the rules fail or either part can't be read. The
+store no longer reads, writes, stamps or watches the claims: `Project::stamp` and `Project::subscribe` add the local
+record's to the store's.
+
 **Live changes are the store's (T-555, ADR-008 §5):** `Store::subscribe(on_change)` hands out a `Subscription` that
 calls `on_change` (on the store's own thread) when the project's data changes, until it is dropped. How the store
-hears of a change is its own: the JSON-in-git store watches its folders (the task folder, the claims store, the
-working copies' task folders) with `notify`, debounced; the memory store is told by its own writes; a store that
+hears of a change is its own: the JSON-in-git store watches its folders (the task folder, the working copies' task
+folders) with `notify`, debounced, and its local record the claims store's; the memory store is told by its own writes; a store that
 can't push polls its stamp (atm-db's `poll_stamp`). The registry has the same for its workspaces' files
 (`registry::subscribe`). atm-lib merges them: a workspace's subscription is its list's and its projects' stores'
-(`Workspace::subscribe`), a project's its store's (`Member::subscribe`). Nothing above atm-db names a folder to watch;
+(`Workspace::subscribe`), a project's its store's and its local record's (`Project::subscribe`, `Member::subscribe`). Nothing above atm-db names a folder to watch;
 the app subscribes through atm-lib.
 
 `TaskFilter` names only stored fields (IDs, status, sprint or backlog, type, priority, label, component, release,
@@ -338,7 +348,7 @@ needs them: the JSON-in-git store's merge driver (`atm db merge-driver`, which g
 such things; atm-lib's rules never call them. The commands about them reach them through
 `project.store_maintenance()` (atm-lib's `maintenance` module, ADR-003 §4; it was `boot/jsongit.py`, then the
 atm-boot crate, until T-492), which is none for a store without them; the worktrees' copies went into the interface
-after all (`working_copies`, `copy_tasks`, §11.2).
+after all (`copy_tasks`, §11.2; their list is the local record's `working_copies` since ATM-1079).
 
 ### 3.3 Do we need transactions?
 

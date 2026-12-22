@@ -32,14 +32,14 @@ pub struct WorkingCopy {
 pub struct ChangeData {
     /// The project's record: its settings and its working tasks.
     pub record: ProjectRecord,
-    /// The coordination record the clone's working copies share, to read and change in place.
+    /// The project's local record ([`crate::LocalRecord`]), to read and change in place: the project holds it for the
+    /// change and writes it after the store; empty until then.
     pub coordination: CoordinationRecord,
     here: WorkLocation,
     size: atm_common::ByteCount,
     load_archive: Box<dyn Fn() -> Result<Value>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
-    coordination_before: CoordinationRecord,
     archive_first: bool,
     deferred: Option<Error>,
     /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
@@ -86,26 +86,23 @@ fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
 }
 
 impl ChangeData {
-    /// The working copy of a change: the record and coordination record as read, where it runs, the task data's size,
-    /// and how to read the archive's record (only when the change asks for it).
+    /// The working copy of a change: the record as read, where it runs, the task data's size, and how to read the
+    /// archive's record (only when the change asks for it).
     #[must_use]
     pub fn new(
         record: ProjectRecord,
-        coordination: CoordinationRecord,
         here: WorkLocation,
         size: atm_common::ByteCount,
         archive: Box<dyn Fn() -> Result<Value>>,
     ) -> Self {
-        let coordination_before = coordination.clone();
         Self {
             record,
-            coordination,
+            coordination: CoordinationRecord::default(),
             here,
             size,
             load_archive: archive,
             archive: None,
             before_archive: None,
-            coordination_before,
             archive_first: false,
             deferred: None,
             inbox: InboxCopy::new(no_inbox()),
@@ -223,12 +220,6 @@ impl ChangeData {
             .filter(|a| Some(*a) != self.before_archive.as_ref())
     }
 
-    /// Whether the coordination record changed (keys in another order are no change).
-    #[must_use]
-    pub fn coordination_changed(&self) -> bool {
-        self.coordination != self.coordination_before
-    }
-
     /// Report `error` once the change is written (a lease that expired is written as expired, then reported).
     pub fn defer(&mut self, error: Error) {
         self.deferred = Some(error);
@@ -249,7 +240,6 @@ mod tests {
     fn working() -> ChangeData {
         ChangeData::new(
             serde_json::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
-            CoordinationRecord::default(),
             WorkLocation {
                 worktree: None,
                 branch: None,
@@ -257,21 +247,6 @@ mod tests {
             atm_common::ByteCount::new(10),
             Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
         )
-    }
-
-    #[test]
-    fn what_changed_in_the_coordination_is_known() {
-        let mut w = working();
-        assert!(!w.coordination_changed());
-        w.coordination.set_hint("archive", "2026-05-01");
-        assert!(w.coordination_changed());
-        w.coordination = CoordinationRecord::default();
-        assert!(!w.coordination_changed(), "changed back");
-        w.coordination.set_claim(
-            &atm_common::TaskId::parse("T-1").unwrap(),
-            &atm_common::Claim::default(),
-        );
-        assert!(w.coordination_changed());
     }
 
     #[test]

@@ -65,9 +65,10 @@ pub fn folder_with_records_among(
 ) -> (WorkingFolder<'static>, Arc<FakeProcesses>) {
     let store = MemoryStore::new(tasks(list), Vec::new(), &Map::new())
         .expect("a store")
-        .with_claims(&object(records))
         .with_here("/wt/main", "main");
-    let runtime = runtime_of(store).among(processes);
+    let runtime = runtime_of(store)
+        .with_claims("p1", &object(records))
+        .among(processes);
     let processes = Arc::clone(runtime.processes());
     (in_memory(nowhere_folder(), &runtime), processes)
 }

@@ -72,14 +72,6 @@ fn listed(store: &dyn Store) -> Vec<String> {
     ids(&store.list_tasks().unwrap())
 }
 
-fn claimed(store: &dyn Store) -> Vec<String> {
-    store
-        .read_coordination()
-        .claimed()
-        .map(|id| id.to_string())
-        .collect()
-}
-
 fn inbox_ids(store: &dyn Store, archived: bool) -> Vec<String> {
     let inbox = store.inbox(archived).unwrap();
     inbox
@@ -157,7 +149,6 @@ fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut dyn Stor
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
     assert_eq!(store.record().unwrap().project_name(), Some("Contract"));
     assert_eq!(store.record().unwrap().tasks().len(), 2);
-    assert_eq!(claimed(store), Vec::<String>::new());
     assert_eq!(inbox_ids(store, false), Vec::<String>::new());
     assert_eq!(inbox_ids(store, true), Vec::<String>::new());
 }
@@ -166,17 +157,12 @@ fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
     store
         .change(&mut |work| {
             work.tasks().push(task("T-3"));
-            work.coordination.set_claim(
-                &atm_common::TaskId::parse("T-3").unwrap(),
-                &Claim::default(),
-            );
             Ok(())
         })
         .unwrap();
     assert_eq!(listed(store), ["T-1", "T-2", "T-3"]);
     assert!(store.get_task(&tid("T-3")).unwrap().is_some());
     assert_eq!(store.record().unwrap().tasks().len(), 3);
-    assert_eq!(claimed(store), ["T-3"]);
 }
 
 fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
@@ -184,17 +170,12 @@ fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
     let error = store
         .change(&mut |work| {
             work.tasks().push(task("T-3"));
-            work.coordination.set_claim(
-                &atm_common::TaskId::parse("T-3").unwrap(),
-                &Claim::default(),
-            );
             work.inbox()?.add(discarded(1));
             Err(Error::failed("no"))
         })
         .unwrap_err();
     assert_eq!(error, Error::failed("no"));
     assert_eq!(listed(store), ["T-1", "T-2"]);
-    assert_eq!(claimed(store), Vec::<String>::new());
     assert_eq!(inbox_ids(store, false), Vec::<String>::new());
     assert_eq!(store.stamp(), before, "nothing written");
 }
@@ -219,26 +200,19 @@ fn a_change_that_changes_nothing_moves_no_part(store: &mut dyn Store) {
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }
 
-/// What depends on one part (the claims' `ETag`, a page's tasks) isn't moved by another's write
+/// What depends on one part (a page's tasks, a summary's inbox) isn't moved by another's write. The claims are the
+/// local record's (ATM-1079): a store stamps none, and a change it is handed doesn't keep them
 fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
     let first = store.stamp();
     assert!(first.has_tasks());
+    assert_eq!(first.claims, None);
     store
         .change(&mut |work| {
-            work.coordination.set_claim(
-                &atm_common::TaskId::parse("T-2").unwrap(),
-                &Claim::default(),
-            );
+            work.coordination.set_claim(&tid("T-2"), &Claim::default());
             Ok(())
         })
         .unwrap();
-    let claimed = store.stamp();
-    assert_ne!(claimed.claims, first.claims, "a claim moves the claims");
-    assert_eq!(
-        (&claimed.tasks, &claimed.archive, &claimed.inbox),
-        (&first.tasks, &first.archive, &first.inbox),
-        "and nothing else"
-    );
+    assert_eq!(store.stamp(), first, "a claim is no part of the store");
     store
         .change(&mut |work| {
             work.tasks().push(task("T-3"));
@@ -246,11 +220,11 @@ fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
         })
         .unwrap();
     let added = store.stamp();
-    assert_ne!(added.tasks, claimed.tasks, "a task moves the tasks");
-    assert!(added.size > claimed.size, "and the size");
+    assert_ne!(added.tasks, first.tasks, "a task moves the tasks");
+    assert!(added.size > first.size, "and the size");
     assert_eq!(
         (&added.claims, &added.archive, &added.inbox),
-        (&claimed.claims, &claimed.archive, &claimed.inbox)
+        (&first.claims, &first.archive, &first.inbox)
     );
     store
         .change(&mut |work| {

@@ -1,5 +1,5 @@
-//! A project: its parts (its store, its version control, its review store), its configuration, the atm it runs in, and
-//! the actor working on it.
+//! A project: its parts (its store, its local record, its version control, its review store), its configuration, the
+//! atm it runs in, and the actor working on it.
 //!
 //! Built of its parts (ADR-003 §4, ATM-929): opened from its configuration ([`Project::open`]: atm-db's, atm-vcs's and
 //! atm-review's factories each build the part its key names), or given them ([`Project::of_parts`]: the memory
@@ -13,12 +13,13 @@ mod runtime;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{
     Actor, Clock, Collection, Environment, Error, Instant, Processes, ProjectAddress,
     ProjectConfig, Result,
 };
-use atm_db::Store;
 use atm_db::working::ChangeData;
+use atm_db::{LocalRecord, Store, StoreStamp};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -35,6 +36,9 @@ pub(crate) struct ProjectParts {
     /// Its task store opened on the `inbox` collection (ADR-019): what a person noted for later. None for a copy of
     /// the project on another working copy's tasks, which are all it is read for.
     pub inbox: Option<Box<dyn Store>>,
+    /// What stays on the machine (ADR-017 §4, ATM-1079): the clone's working copies and the claims taken in them,
+    /// shared with a copy of the project on another working copy's tasks.
+    pub local: Arc<dyn LocalRecord>,
     /// Its version control: none for a project outside one.
     pub vcs: Option<Vcs>,
     /// Where its reviews are kept: shared by everything that reads or writes them.
@@ -95,6 +99,7 @@ impl Project {
                 tolerant,
                 runtime.git(),
             )?),
+            local: atm_db::open_local_record(&config, runtime.git())?,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
                 &config,
@@ -105,13 +110,14 @@ impl Project {
         Ok(Self::of_parts(parts, config, runtime, address))
     }
 
-    /// The same project on `store`, another working copy's task data: run in the same atm, its reviews the same, its
-    /// place none (it isn't where its runtime found it).
+    /// The same project on `store`, another working copy's task data: run in the same atm, its local record and reviews
+    /// the same, its place none (it isn't where its runtime found it).
     #[must_use]
     pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
         let parts = ProjectParts {
             store,
             inbox: None,
+            local: Arc::clone(&self.parts.local),
             vcs: None,
             reviews: Arc::clone(&self.parts.reviews),
         };
@@ -240,18 +246,60 @@ impl Project {
         self.parts.store.as_mut()
     }
 
-    /// Change the task data under its lock, as the store's `change` does, and give back what `change` returned
-    /// (ATM-681): nothing is written when it fails, and an error it deferred comes back after the writes, instead of
-    /// its value.
+    /// Its local record (ATM-1079): the clone's working copies, and who works on what in them.
+    #[must_use]
+    pub fn local_record(&self) -> &dyn LocalRecord {
+        self.parts.local.as_ref()
+    }
+
+    /// What its data is made of now, by part, for the REST API's `ETag`s: its store's stamp, and its local record's
+    /// revision as the claims'.
+    #[must_use]
+    pub fn stamp(&self) -> StoreStamp {
+        StoreStamp {
+            claims: self.parts.local.revision(),
+            ..self.parts.store.stamp()
+        }
+    }
+
+    /// Be told when its task data or its local record changes, until the [`Subscription`] is dropped.
     ///
     /// # Errors
-    /// As the store's `change`: the lock, the files, `change`'s own error or the one it deferred.
+    /// When either can't be watched.
+    pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+        let tasks = self.parts.store.subscribe(Arc::clone(&on_change))?;
+        let local = self.parts.local.subscribe(on_change)?;
+        Ok(Subscription::merged(vec![tasks, local]))
+    }
+
+    /// Change the task data and the local record together, and give back what `change` returned (ATM-681). The store's
+    /// lock is taken first, then the local record's; the store writes first, then the local record. Nothing is
+    /// written when `change` fails, or either part can't be read; an error it deferred comes back after the writes,
+    /// instead of its value.
+    ///
+    /// # Errors
+    /// As the store's `change` and the local record's: the locks, the files, `change`'s own error or the one it
+    /// deferred.
     pub fn change<T>(&mut self, mut change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
+        let local = Arc::clone(&self.parts.local);
         let mut out = None;
+        let mut held = None;
+        let mut deferred = None;
         self.parts.store.change(&mut |work: &mut ChangeData| {
-            out = Some(change(work)?);
+            let mut record = local.hold()?;
+            work.coordination = std::mem::take(&mut record.record);
+            let result = change(work);
+            record.record = std::mem::take(&mut work.coordination);
+            out = Some(result?);
+            held = Some(record);
+            // Reported once both parts are written
+            deferred = work.take_deferred();
             Ok(())
         })?;
+        held.map_or(Ok(()), |record| local.write(record))?;
+        if let Some(error) = deferred {
+            return Err(error);
+        }
         // The store runs a change once, so a store that returned without running it isn't one atm knows
         let skipped = "the task data wasn't changed: the store didn't run the change";
         out.ok_or_else(|| Error::failed(skipped))

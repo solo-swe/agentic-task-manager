@@ -24,10 +24,10 @@ fn project(meta: Value, tasks: Value, claims: Value) -> Project {
             .collect(),
         other => panic!("not a list: {other}"),
     };
-    let store = MemoryStore::new(list, Vec::new(), &object(meta))
-        .unwrap()
-        .with_claims(&object(claims));
-    MemoryRuntime::of(store).open("p1")
+    let store = MemoryStore::new(list, Vec::new(), &object(meta)).unwrap();
+    MemoryRuntime::of(store)
+        .with_claims("p1", &object(claims))
+        .open("p1")
 }
 
 fn store(claims: Value, waiting: Value) -> Value {

@@ -1,10 +1,11 @@
 //! The JSON-in-git store (docs/layered-architecture.md §3): the task files in the project's `.agentic-task-manager/`
-//! folder, committed with the code, and the claims store.
+//! folder, committed with the code; and its local record, the claims store ([`local`]).
 
 pub mod claims;
 pub mod files;
 pub mod hooks;
 pub mod inbox_merge;
+pub mod local;
 // atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;
 pub mod maintenance;
@@ -29,8 +30,7 @@ use crate::git::checked_out_branch;
 use crate::interface::{Problems, Store, StoredData, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkLocation, WorkingCopy};
-use claims::{claims_store_path, locked_with_claims, read_store, write_store};
+use crate::working::{ChangeData, WorkLocation};
 use files::{
     TaskFile, archive_document, last_with_id, load_archive, load_tasks_tolerant, read_json,
     read_task_text, tasks_of_text,
@@ -181,17 +181,17 @@ impl JsonGitStore {
 }
 
 impl JsonGitStore {
-    /// Run `change` on the task data under the task folder's lock (and the claims store's), as every atm write
-    /// always has: read `tasks.json` and the claims store, let `change` change them, write what changed. If `change`
-    /// fails, nothing is written. A move into the archive writes the archive first; anything else `tasks.json` first
-    /// (DM-5.2). An error the change deferred is returned after the writes.
+    /// Run `change` on the task data under the task folder's lock, as every atm write always has: read `tasks.json`,
+    /// let `change` change it, write what changed. If `change` fails, nothing is written. A move into the archive
+    /// writes the archive first; anything else `tasks.json` first (DM-5.2). An error the change deferred is returned
+    /// after the writes.
     ///
     /// # Errors
     /// The lock can't be taken, the files can't be read or written, or `change` fails.
     pub fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let _applied = phase("store: the whole change");
         let locking = phase("store: lock");
-        let _locks = locked_with_claims(&self.paths)?;
+        let _lock = lock::lock(&self.paths.dir, None)?;
         drop(locking);
         // The file as it is under the lock: the command's snapshot when nothing changed it since, else read again
         let loading = phase("store: tasks.json under the lock");
@@ -204,7 +204,7 @@ impl JsonGitStore {
         };
         let record = read.clone();
         drop(loading);
-        let reading = phase("store: claims and the working copy");
+        let reading = phase("store: the working copy");
         let size = atm_common::ByteCount::of_file(&self.paths.tasks);
         let root = self.paths.root.clone();
         let here = WorkLocation {
@@ -213,10 +213,8 @@ impl JsonGitStore {
         };
         let paths = self.paths.clone();
         let (inbox, inbox_archive) = (self.paths.inbox(), self.paths.inbox_archive());
-        // Strictly (ATM-674, R9): a store that can't be read would be written back empty, its claims lost
         let mut work = ChangeData::new(
             record,
-            claims::load_store(&self.paths)?,
             here,
             size,
             Box::new(move || archive_document(&paths)),
@@ -250,9 +248,6 @@ impl JsonGitStore {
             self.write_archive(archive)?;
         }
         self.write_inbox(&work)?;
-        if work.coordination_changed() {
-            write_store(&self.paths, &work.coordination)?;
-        }
         // The store's snapshot is what it wrote, which what the command shows next reads without reading the file
         // again; a tolerant store reads it again, to say what is wrong with it
         self.loaded = OnceCell::new();
@@ -298,10 +293,6 @@ impl Store for JsonGitStore {
 
     fn record(&self) -> Result<&ProjectRecord> {
         Ok(&self.loaded()?.record)
-    }
-
-    fn read_coordination(&self) -> atm_common::CoordinationRecord {
-        read_store(&self.paths)
     }
 
     /// Its two files' sizes: `tasks.json` and the archive (a missing one, nothing).
@@ -400,16 +391,12 @@ impl Store for JsonGitStore {
         StoreStamp {
             tasks: tasks.map(Revision::of_file),
             archive: revision(&self.paths.archive()),
-            claims: revision(&claims_store_path(&self.paths)),
+            claims: None,
             head: revision(&self.paths.root.join(".git").join("HEAD")),
             copies,
             inbox: revision(&self.paths.inbox()),
             size: atm_common::ByteCount::new(tasks.map_or(0, |t| t.size)),
         }
-    }
-
-    fn working_copies(&self) -> Vec<WorkingCopy> {
-        worktrees::worktrees(&self.paths.root)
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
@@ -438,14 +425,11 @@ impl Store for JsonGitStore {
 }
 
 impl JsonGitStore {
-    /// The folders whose files change when the project's data does: the task folder, the claims store's, and each
-    /// working copy's task folder (those that are there; watched without their subfolders).
+    /// The folders whose files change when the project's task data does: the task folder and each working copy's
+    /// (those that are there; watched without their subfolders). The claims store is its local record's to watch.
     fn watched_folders(&self) -> Vec<std::path::PathBuf> {
         let relative = self.relative_tasks();
-        let mut folders = vec![
-            self.paths.dir.clone(),
-            crate::jsongit::claims::claims_dir(&self.paths),
-        ];
+        let mut folders = vec![self.paths.dir.clone()];
         for tree in worktrees::worktrees(&self.paths.root) {
             if let Some(dir) = std::path::Path::new(&tree.path).join(&relative).parent() {
                 folders.push(dir.to_path_buf());

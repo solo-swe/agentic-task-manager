@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use atm_common::project_config::STORE_KEY;
 use atm_common::{Collection, Error, ProjectAddress, ProjectConfig, Result};
-use atm_db::{MemoryStore, SharedMemoryStore};
+use atm_db::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
+use serde_json::{Map, Value};
 
 use super::ProjectScheme;
 use crate::Project;
@@ -18,12 +19,14 @@ use crate::project::{ProjectParts, ProjectRuntime};
 /// The scheme of a project in memory: `memory:<name>`.
 pub const MEMORY_SCHEME: &str = "memory";
 
-/// A project in memory: its task data, its reviews, and the version control it was given, if any.
+/// A project in memory: its task data, its local record, its reviews, and the version control it was given, if any.
 #[derive(Clone)]
 pub struct MemoryProject {
     tasks: SharedMemoryStore,
     /// Its `inbox` collection (ADR-019): empty unless it was given one.
     inbox: SharedMemoryStore,
+    /// Listing its task data's working copies, holding no claims unless it was given some.
+    local: MemoryLocalRecord,
     /// Its review store: the one it was given, else one of its own, made when it is first opened, stamped by the
     /// clock of the runtime that opened it, and kept for every open after.
     reviews: Arc<OnceLock<Arc<Mutex<dyn ReviewStore + Send>>>>,
@@ -31,16 +34,24 @@ pub struct MemoryProject {
 }
 
 impl MemoryProject {
-    /// A project holding `tasks`, its reviews in a review store in memory of its own (none yet), without version
-    /// control.
+    /// A project holding `tasks`, its local record listing their working copies, its reviews in a review store in
+    /// memory of its own (none yet), without version control.
     #[must_use]
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
+            local: MemoryLocalRecord::default().with_copies(tasks.working_copies()),
             tasks: SharedMemoryStore::new(tasks),
             inbox: SharedMemoryStore::new(MemoryStore::empty_collection(Collection::Inbox)),
             reviews: Arc::new(OnceLock::new()),
             vcs: None,
         }
+    }
+
+    /// The same, its local record holding what a claims store's file holding `stored` would give.
+    #[must_use]
+    pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
+        self.local = self.local.with_claims(stored);
+        self
     }
 
     /// The same, keeping its reviews in `reviews`.
@@ -64,6 +75,7 @@ impl MemoryProject {
         let parts = ProjectParts {
             store: self.tasks.open(),
             inbox: Some(self.inbox.open()),
+            local: Arc::new(self.local.clone()),
             vcs: self.vcs.clone(),
             reviews: Arc::clone(self.reviews.get_or_init(|| {
                 Arc::new(Mutex::new(

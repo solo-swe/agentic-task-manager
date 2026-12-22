@@ -206,7 +206,7 @@ fn a_command_renews_its_callers_due_claims() {
         }}),
     );
     renew_own_claims(&mut folder);
-    let claims = folder.project().unwrap().store().read_coordination();
+    let claims = folder.project().unwrap().local_record().read();
     let renewed = |task: &str| {
         claims
             .claim(&atm_common::TaskId::parse(task).unwrap())

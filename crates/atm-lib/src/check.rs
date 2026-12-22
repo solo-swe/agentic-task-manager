@@ -251,7 +251,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         }
         Err(e) => found.push(e.to_string()),
     }
-    let coordination = project.store().read_coordination();
+    let coordination = project.local_record().read();
     required::check_coordination(&coordination, &mut found);
     malformed::check_coordination(&coordination, &mut found);
     malformed::check_workspace_entries(project, &mut found);

@@ -4,15 +4,17 @@
 //! `.agentic-task-manager/`, a linked worktree's main copy) is the JSON-in-git store's own business, so it happens here.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
 use atm_common::{Collection, ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
-use crate::Store;
 use crate::folder::check_task_folder;
 use crate::git::Git;
 use crate::jsongit::JsonGitStore;
+use crate::jsongit::local::JsonGitLocalRecord;
 use crate::jsongit::paths::find_paths;
+use crate::{LocalRecord, Store};
 
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
 /// any store is chosen, the same for everyone working on the project.
@@ -137,6 +139,24 @@ pub fn open_store(
             } else {
                 Box::new(JsonGitStore::new(paths))
             })
+        }
+    }
+}
+
+/// The local record ([`LocalRecord`], ATM-1079) of the project `config` says, kept where its store keeps it: for
+/// `json-git`, the claims store of the project's clone. Its working copy runs `git`.
+///
+/// # Errors
+/// As [`open_store`]: a store atm doesn't know, no root, the task folder's checks.
+pub fn open_local_record(config: &ProjectConfig, git: &Git) -> Result<Arc<dyn LocalRecord>> {
+    match StoreKind::of(config)? {
+        StoreKind::JsonGit => {
+            let root = config.root().ok_or_else(|| {
+                Error::Invalid("a json-git store's configuration says no root".into())
+            })?;
+            let paths = find_paths(&root, git)?;
+            check_task_folder(&paths.root, &paths.dir)?;
+            Ok(Arc::new(JsonGitLocalRecord::new(paths)))
         }
     }
 }

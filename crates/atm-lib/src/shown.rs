@@ -11,11 +11,11 @@ use atm_db::StoreStamp;
 
 use crate::project::Project;
 
-/// What the page shows of a project, cheap to read: its store's stamp, but the claims store by what it holds, the
+/// What the page shows of a project, cheap to read: its store's stamp, and its local record by what it holds, the
 /// leases' ends and renewals left out ([`CoordinationRecord::without_leases`]), as the page doesn't show them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShownStamp {
-    /// The store's stamp, without the claims store's
+    /// The store's stamp, which has no claims (they are the local record's)
     pub store: StoreStamp,
     pub claims: CoordinationRecord,
 }
@@ -24,11 +24,8 @@ pub struct ShownStamp {
 #[must_use]
 pub fn shown_stamp(project: &Project) -> ShownStamp {
     ShownStamp {
-        store: StoreStamp {
-            claims: None,
-            ..project.store().stamp()
-        },
-        claims: project.store().read_coordination().without_leases(),
+        store: project.store().stamp(),
+        claims: project.local_record().read().without_leases(),
     }
 }
 

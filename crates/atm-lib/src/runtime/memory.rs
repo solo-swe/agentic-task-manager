@@ -251,6 +251,22 @@ impl MemoryRuntime {
         self
     }
 
+    /// The same, the project `id` of `default` holding in its local record what a claims store's file holding `stored`
+    /// would give.
+    ///
+    /// # Panics
+    /// `default` lists no project `id` in memory.
+    #[must_use]
+    pub fn with_claims(
+        mut self,
+        id: &str,
+        stored: &serde_json::Map<String, serde_json::Value>,
+    ) -> Self {
+        let project = self.memory_project_mut("default", id);
+        *project = project.clone().with_claims(stored);
+        self
+    }
+
     /// The same, the project `id` of `default` on `vcs`.
     ///
     /// # Panics

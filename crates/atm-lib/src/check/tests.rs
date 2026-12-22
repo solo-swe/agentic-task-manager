@@ -304,9 +304,10 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     let claims = json!({"claims": {"T-1": {"agent": 5}}, "resolved": {"T-2": {"by": "x"}}});
     let store = atm_db::MemoryStore::new(vec![], vec![], &Map::new())
         .unwrap()
-        .with_inbox(inbox, atm_common::inbox::Inbox::empty())
-        .with_claims(claims.as_object().unwrap());
-    let project = crate::runtime::MemoryRuntime::of(store).open("p1");
+        .with_inbox(inbox, atm_common::inbox::Inbox::empty());
+    let project = crate::runtime::MemoryRuntime::of(store)
+        .with_claims("p1", claims.as_object().unwrap())
+        .open("p1");
     let report = check_project(&project, false).unwrap();
     assert_eq!(
         report.errors,

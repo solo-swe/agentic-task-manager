@@ -544,7 +544,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     };
 
     let current = project.now();
-    let claims = store.read_coordination();
+    let claims = project.local_record().read();
     let mut live: Vec<Claim> = claims
         .claims()
         .into_iter()

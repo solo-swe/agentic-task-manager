@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, TaskId, Vocabulary};
+use atm_common::{Error, ProjectRecord, Result, Task, TaskId, Vocabulary};
 use serde_json::Value;
 
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkingCopy};
+use crate::working::ChangeData;
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
@@ -52,10 +52,6 @@ pub trait Store {
     /// # Errors
     /// When the task data can't be read.
     fn record(&self) -> Result<&ProjectRecord>;
-
-    /// The coordination record the clone's working copies share, read without the lock (its file is replaced
-    /// atomically).
-    fn read_coordination(&self) -> CoordinationRecord;
 
     /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
@@ -121,7 +117,7 @@ pub trait Store {
     /// store without files has none.
     fn stamp(&self) -> StoreStamp;
 
-    /// Be told when the project's data changes (its tasks, claims or working copies), until the [`Subscription`] is
+    /// Be told when the project's task data changes (its tasks, or a working copy's), until the [`Subscription`] is
     /// dropped. How is the store's own business, and every store must do one or the other: push (the JSON store
     /// watches its files; the memory store is told by its own writes) or poll (a store that can't push, with its own
     /// interval; [`crate::poll_stamp`] helps). What subscribes can't tell which. `on_change` runs on the store's own
@@ -130,9 +126,6 @@ pub trait Store {
     /// # Errors
     /// When the store can't be watched (or polled).
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
-
-    /// The project's working copies, main first; none for a store without them.
-    fn working_copies(&self) -> Vec<WorkingCopy>;
 
     /// The tasks in the working copy at `folder`, as its task file has them (entries that aren't tasks, or have no
     /// ID, left out).

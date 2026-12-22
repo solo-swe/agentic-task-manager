@@ -4,18 +4,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{
-    CoordinationRecord, ProjectInfo, ProjectRecord, Result, Revision, Task, Vocabulary,
-};
+use atm_common::{ProjectInfo, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
 use crate::stamp::{CopyStamp, StoreStamp};
 
+mod local;
 mod shared;
 
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
+pub use local::MemoryLocalRecord;
 pub use shared::SharedMemoryStore;
 
 /// Task data held in memory.
@@ -23,7 +23,6 @@ pub use shared::SharedMemoryStore;
 pub struct MemoryStore {
     record: ProjectRecord,
     archive: Vec<Task>,
-    coordination: CoordinationRecord,
     vocabulary: Vocabulary,
     listeners: Listeners,
     here: WorkLocation,
@@ -46,7 +45,6 @@ pub struct MemoryStore {
 struct PartWrites {
     tasks: u64,
     archive: u64,
-    claims: u64,
     inbox: u64,
 }
 
@@ -105,6 +103,11 @@ impl Listeners {
         })
     }
 
+    /// The same subscribers, to tell once the lock their owner is under is let go (a clone has none).
+    pub(crate) fn clone_shared(&self) -> Self {
+        Self(Arc::clone(&self.0), Arc::clone(&self.1))
+    }
+
     /// Tell each one, on the writer's thread, without holding the list's lock.
     pub(crate) fn tell(&self) {
         let callbacks: Vec<OnChange> = lock(&self.0).iter().map(|(_, c)| Arc::clone(c)).collect();
@@ -122,12 +125,10 @@ impl MemoryStore {
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
         let info: ProjectInfo = serde_json::from_value(Value::Object(meta.clone()))
             .map_err(|e| atm_common::Error::failed(e.to_string()))?;
-        let coordination = CoordinationRecord::default();
         Ok(Self {
             vocabulary: Vocabulary::of_info(&info)?,
             record: ProjectRecord::of(info, tasks),
             archive,
-            coordination,
             listeners: Listeners::default(),
             here: WorkLocation {
                 worktree: None,
@@ -188,8 +189,8 @@ impl MemoryStore {
     }
 
     /// The same store, as the working copy in this folder, on this branch: so a test can play one worktree of a clone
-    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy;
-    /// a folder or a branch that isn't one is none.
+    /// whose local record ([`MemoryLocalRecord::with_claims`]) another worktree wrote (T-202). Without it, the store is
+    /// in no working copy; a folder or a branch that isn't one is none.
     #[must_use]
     pub fn with_here(mut self, worktree: &str, branch: &str) -> Self {
         self.here = WorkLocation {
@@ -227,12 +228,30 @@ impl MemoryStore {
             .map(|c| &c.store)
     }
 
-    /// The same store with the claims store a file holding `stored` would give.
+    /// The clone's working copies, main first (this one, then those `with_copy` added); none when it has no other:
+    /// what the memory scheme's local record lists.
     #[must_use]
-    pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
-        self.coordination =
-            serde_json::from_value(Value::Object(stored.clone())).unwrap_or_default();
-        self
+    pub fn working_copies(&self) -> Vec<WorkingCopy> {
+        if self.copies.is_empty() {
+            return Vec::new();
+        }
+        let main = WorkingCopy {
+            path: self
+                .here
+                .worktree
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            branch: self.here.branch.clone(),
+            main: true,
+        };
+        std::iter::once(main)
+            .chain(self.copies.iter().map(|c| WorkingCopy {
+                path: c.folder.clone(),
+                branch: c.branch.clone(),
+                main: false,
+            }))
+            .collect()
     }
 
     fn tasks(&self) -> impl Iterator<Item = &Task> {
@@ -297,33 +316,6 @@ impl Store for MemoryStore {
         Ok(&self.record)
     }
 
-    fn read_coordination(&self) -> CoordinationRecord {
-        self.coordination.clone()
-    }
-
-    fn working_copies(&self) -> Vec<WorkingCopy> {
-        if self.copies.is_empty() {
-            return Vec::new();
-        }
-        let main = WorkingCopy {
-            path: self
-                .here
-                .worktree
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default(),
-            branch: self.here.branch.clone(),
-            main: true,
-        };
-        std::iter::once(main)
-            .chain(self.copies.iter().map(|c| WorkingCopy {
-                path: c.folder.clone(),
-                branch: c.branch.clone(),
-                main: false,
-            }))
-            .collect()
-    }
-
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.copy_at(folder)
             .map(|s| s.tasks().cloned().collect())
@@ -353,7 +345,6 @@ impl Store for MemoryStore {
         let (inbox, inbox_archive) = (self.inbox.clone(), self.inbox_archive.clone());
         let mut work = ChangeData::new(
             self.record.clone(),
-            self.coordination.clone(),
             self.here.clone(),
             atm_common::ByteCount::default(),
             Box::new(move || Ok(archive.clone())),
@@ -380,10 +371,6 @@ impl Store for MemoryStore {
             self.record = std::mem::take(&mut work.record);
             self.writes.tasks += 1;
         }
-        if work.coordination != self.coordination {
-            self.coordination = std::mem::take(&mut work.coordination);
-            self.writes.claims += 1;
-        }
         self.listeners.tell();
         work.take_deferred().map_or(Ok(()), Err)
     }
@@ -408,7 +395,7 @@ impl Store for MemoryStore {
         StoreStamp {
             tasks: Some(Revision::counted(self.writes.tasks)),
             archive: Some(Revision::counted(self.writes.archive)),
-            claims: Some(Revision::counted(self.writes.claims)),
+            claims: None,
             head: None,
             copies,
             inbox: Some(Revision::counted(self.writes.inbox)),
@@ -433,8 +420,9 @@ mod tests {
         assert_eq!(store.stored_size(), crate::interface::StoredSize::default());
     }
 
-    /// Each part's revision moves with that part's writes only, so what depends on one part (the claims' `ETag`) isn't
-    /// moved by another's; a store without data has none, and its size is its working tasks'.
+    /// Each part's revision moves with that part's writes only, so what depends on one part (a page's tasks) isn't
+    /// moved by another's; a store without data has none, and its size is its working tasks'. The claims are the local
+    /// record's ([`MemoryLocalRecord`]).
     #[test]
     fn each_parts_revision_moves_with_its_own_writes_only() {
         assert_eq!(MemoryStore::without_data().stamp(), StoreStamp::default());
@@ -448,7 +436,7 @@ mod tests {
                 first.claims.clone(),
                 first.inbox.clone()
             ),
-            (at(0), at(0), at(0), at(0))
+            (at(0), at(0), None, at(0))
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
         let stored = atm_common::json_text::to_json(store.record().unwrap());
@@ -461,26 +449,12 @@ mod tests {
         );
         store
             .change(&mut |work| {
-                work.coordination.set_claim(
-                    &atm_common::TaskId::parse("T-1").unwrap(),
-                    &atm_common::Claim::default(),
-                );
-                Ok(())
-            })
-            .unwrap();
-        let claimed = store.stamp();
-        assert_eq!(
-            (claimed.tasks.clone(), claimed.claims.clone()),
-            (at(0), at(1))
-        );
-        store
-            .change(&mut |work| {
                 work.tasks().push(task(json!({"id": "T-1"})));
                 Ok(())
             })
             .unwrap();
         let added = store.stamp();
-        assert_eq!((added.tasks, added.claims), (at(1), at(1)));
+        assert_eq!((added.tasks, added.claims), (at(1), None));
         assert!(added.size > first.size);
         let mut created = MemoryStore::without_data();
         created.create(&json!({"tasks": []})).unwrap();

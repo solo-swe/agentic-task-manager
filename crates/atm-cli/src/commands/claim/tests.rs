@@ -317,8 +317,8 @@ fn the_hook_renews_only_its_agents_due_claims() {
     let renewed = |f: &mut WorkingFolder, task: &str| {
         f.project()
             .unwrap()
-            .store()
-            .read_coordination()
+            .local_record()
+            .read()
             .claim(&TaskId::parse(task).unwrap())
             .and_then(|c| c.renewed_at().map(|at| at.to_string()))
     };
@@ -345,8 +345,8 @@ fn the_hooks_heartbeat_renews_for_the_session_its_input_names() {
         f.elsewhere(f.path())
             .project()
             .unwrap()
-            .store()
-            .read_coordination()
+            .local_record()
+            .read()
             .claim(&TaskId::parse(task).unwrap())
             .is_some_and(|c| c.renewed_at().is_some())
     };

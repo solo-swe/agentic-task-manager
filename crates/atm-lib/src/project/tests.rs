@@ -122,6 +122,99 @@ fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
     assert!(project.store_mut().get_task(&id("T-2")).unwrap().is_none());
 }
 
+/// ATM-1079: a change writes the local record with the task data, its claims moving the project's stamp; a failed
+/// change writes neither, and an error the change deferred comes back once both are written
+#[test]
+fn a_change_writes_the_local_record_with_the_tasks_or_neither() {
+    let mut project = bare();
+    let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
+    let task =
+        |text: &str| serde_json::from_value::<atm_common::Task>(json!({"id": text})).unwrap();
+    let before = project.stamp();
+    project
+        .change(|work| {
+            work.tasks().push(task("T-1"));
+            work.coordination
+                .set_claim(&id("T-1"), &atm_common::Claim::default());
+            Ok(())
+        })
+        .unwrap();
+    assert!(project.local_record().read().claim(&id("T-1")).is_some());
+    assert!(project.store().get_task(&id("T-1")).unwrap().is_some());
+    let claimed = project.stamp();
+    assert_ne!(claimed.claims, before.claims, "a claim moves the claims");
+    let refused = project.change(|work| -> atm_common::Result<()> {
+        work.tasks().push(task("T-2"));
+        work.coordination
+            .set_claim(&id("T-2"), &atm_common::Claim::default());
+        Err(Error::Invalid("no".into()))
+    });
+    assert_eq!(refused, Err(Error::Invalid("no".into())));
+    assert!(project.local_record().read().claim(&id("T-2")).is_none());
+    assert_eq!(project.stamp(), claimed, "nothing written");
+    let deferred = project.change(|work| {
+        work.tasks().push(task("T-3"));
+        work.coordination
+            .set_claim(&id("T-3"), &atm_common::Claim::default());
+        work.defer(Error::Invalid("later".into()));
+        Ok(())
+    });
+    assert_eq!(deferred, Err(Error::Invalid("later".into())));
+    assert!(project.store().get_task(&id("T-3")).unwrap().is_some());
+    assert!(project.local_record().read().claim(&id("T-3")).is_some());
+}
+
+/// ATM-674: a local record that is there and can't be read stops a change before anything is written
+#[test]
+fn a_change_with_an_unreadable_local_record_writes_nothing() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let task_dir = dir.path().join(atm_common::TASK_DIR);
+    std::fs::create_dir_all(&task_dir).unwrap();
+    let tasks = "{\"tasks\": [{\"id\": \"T-1\"}]}";
+    std::fs::write(task_dir.join("tasks.json"), tasks).unwrap();
+    // Outside git, the claims store is in the task folder
+    std::fs::write(task_dir.join("claims-store.json"), "[]").unwrap();
+    let runtime = Arc::new(MemoryRuntime::default().runtime());
+    let config = atm_common::ProjectConfig::default().at(dir.path());
+    let mut project = Project::open(config, runtime, None, false).unwrap();
+    let mut ran = false;
+    let refused = project.change(|work| {
+        ran = true;
+        work.tasks()
+            .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-2"})).unwrap());
+        Ok(())
+    });
+    assert!(refused.unwrap_err().to_string().contains("can't be read"));
+    assert!(!ran, "the change never ran");
+    assert_eq!(
+        std::fs::read_to_string(task_dir.join("tasks.json")).unwrap(),
+        tasks
+    );
+}
+
+/// A project's subscription is told of its local record's changes as of its tasks', until dropped
+#[test]
+fn a_projects_subscription_is_told_of_its_local_records_changes() {
+    let mut project = bare();
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&told);
+    let subscription = project
+        .subscribe(Arc::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }))
+        .unwrap();
+    let id = atm_common::TaskId::parse("T-1").unwrap();
+    project
+        .change(|work| {
+            work.coordination
+                .set_claim(&id, &atm_common::Claim::default());
+            Ok(())
+        })
+        .unwrap();
+    assert!(told.load(std::sync::atomic::Ordering::Relaxed) >= 1);
+    drop(subscription);
+}
+
 /// A project holds both collections (ADR-019), each a store of its own: a change to the inbox is the inbox's alone, and
 /// a copy of the project on another working copy's tasks has no inbox
 #[test]

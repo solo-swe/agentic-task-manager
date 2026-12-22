@@ -86,6 +86,13 @@ fn in_memory(store: MemoryStore) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
 
+/// A project without tasks whose local record holds what a claims store's file holding `stored` would give
+fn claiming(stored: &Value) -> Project {
+    MemoryRuntime::of(MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap())
+        .with_claims("p1", stored.as_object().unwrap())
+        .open("p1")
+}
+
 fn project(tasks: Value) -> Project {
     project_with(json!({}), tasks, json!([]))
 }
@@ -136,11 +143,7 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
         "c": {"agent": "no task"},
         "d": {"task": 7}
     }});
-    let p = in_memory(
-        MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
-            .unwrap()
-            .with_claims(store.as_object().unwrap()),
-    );
+    let p = claiming(&store);
     let claims = list_claims(&p);
     let tasks: Vec<Option<&str>> = claims
         .iter()
@@ -161,11 +164,7 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
         "c": {"task": "T-3", "lease_expires_at": "2026-11-01T12:00:00Z"},
         "d": {"task": "T-4", "agent": "claude:d"}
     }});
-    let p = in_memory(
-        MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
-            .unwrap()
-            .with_claims(store.as_object().unwrap()),
-    );
+    let p = claiming(&store);
     let at = |iso: &str| atm_common::Instant::parse(iso).unwrap();
     let held = |now: atm_common::Instant| -> Vec<Value> {
         held_claims(&p, now)

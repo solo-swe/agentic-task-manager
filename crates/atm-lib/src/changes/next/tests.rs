@@ -135,17 +135,14 @@ fn a_task_done_in_another_worktree_is_not_handed_out_here_before_the_branches_me
     let task = serde_json::from_value::<Task>(json!({"id": "T-1", "status": "todo"})).unwrap();
     let store = MemoryStore::new(vec![task], Vec::new(), &Map::new())
         .unwrap()
-        .with_claims(
-            json!({
-                "claims": {}, "waiting": {}, "resolved": {}, "hints": {},
-                "completed": {"T-1": {"task": "T-1", "agent": "alice", "branch": "main", "worktree": "/wt/main",
-                                      "completed_at": "2026-11-17T10:00:00Z"}}
-            })
-            .as_object()
-            .unwrap(),
-        )
         .with_here("/wt/agent-2", "agent-2");
+    let records = json!({
+        "claims": {}, "waiting": {}, "resolved": {}, "hints": {},
+        "completed": {"T-1": {"task": "T-1", "agent": "alice", "branch": "main", "worktree": "/wt/main",
+                              "completed_at": "2026-11-17T10:00:00Z"}}
+    });
     let mut bob = MemoryRuntime::of(store)
+        .with_claims("p1", records.as_object().unwrap())
         .open("p1")
         .with_actor(Some("bob".into()));
     let next = next_task_for(&mut bob, &Selection::default(), false, true, None).unwrap();

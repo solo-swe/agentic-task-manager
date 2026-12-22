@@ -90,7 +90,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let vocab = store.vocabulary()?;
     let record = store.record()?;
     let all = store.list_tasks()?;
-    let claims = store.read_coordination();
+    let claims = project.local_record().read();
     let atm_db::StoredSize {
         working: file_bytes,
         archive: archive_bytes,

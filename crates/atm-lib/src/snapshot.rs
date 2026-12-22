@@ -119,7 +119,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
 /// What the project's data is made of now, by part, for the REST API's `ETag`s.
 #[must_use]
 pub fn project_stamp(project: &Project) -> atm_db::StoreStamp {
-    project.store().stamp()
+    project.stamp()
 }
 
 #[cfg(test)]

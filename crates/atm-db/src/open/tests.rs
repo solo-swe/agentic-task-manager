@@ -6,8 +6,8 @@ use atm_common::project_config::{STORE_KEY, VCS_KEY};
 use atm_common::{Collection, ConfigValues, Error, ProjectConfig, TASK_DIR};
 
 use super::{
-    CONFIG_FILE, StoreKind, config_path, default_config_text, folder_config, open_store,
-    read_config,
+    CONFIG_FILE, StoreKind, config_path, default_config_text, folder_config, open_local_record,
+    open_store, read_config,
 };
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
@@ -163,4 +163,28 @@ fn a_store_is_built_of_its_configuration_or_refused() {
         ["json-git"],
         "the names a configuration gives"
     );
+}
+
+/// The local record a configuration names (ATM-1079): refused as its store is, and the JSON store's claims store at a
+/// folder, empty while there is none
+#[test]
+fn a_local_record_is_built_of_its_configuration_or_refused() {
+    let refused = |config: &ProjectConfig| {
+        open_local_record(config, &outside_git())
+            .err()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        refused(&of(&[(STORE_KEY, "cloud")])),
+        "the store \"cloud\" isn't one atm knows (json-git)"
+    );
+    assert_eq!(
+        refused(&ProjectConfig::default()),
+        "a json-git store's configuration says no root"
+    );
+    let dir = TestDir::new();
+    let config = folder_config(dir.path(), &outside_git()).unwrap();
+    let local = open_local_record(&config, &outside_git()).unwrap();
+    assert_eq!(local.read(), atm_common::CoordinationRecord::default());
 }

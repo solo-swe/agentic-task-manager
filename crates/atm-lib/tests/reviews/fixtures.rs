@@ -125,9 +125,8 @@ pub fn project_of(root: &Path, actor: &str, tasks: &Value, claims: &Value) -> Pr
 /// in to do, with its "lease expired" note.
 pub fn lapse(project: &mut Project, id: &str) {
     project
-        .store_mut()
-        .change(&mut |work| {
-            // The store as its file has it, its lease's end moved: no command of atm's moves it back
+        .change(|work| {
+            // The local record as its file has it, its lease's end moved: no command of atm's moves it back
             let mut stored = json!(work.coordination);
             if stored["claims"].get(id).is_some() {
                 stored["claims"][id]["lease_expires_at"] = LAPSED.into();

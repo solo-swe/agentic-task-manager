@@ -50,12 +50,11 @@ fn listing_project(tasks: &Value, claims: &Value, runtime: MemoryRuntime) -> Mem
         .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
     let meta = json!({"project": "Reviews", "review": "blocker"});
-    let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap())
-        .unwrap()
-        .with_claims(json!({"claims": claims}).as_object().unwrap());
+    let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap();
     let clock: Arc<dyn Clock> = Arc::clone(runtime.clock()) as Arc<dyn Clock>;
     runtime
         .listing("default", "p1", store)
+        .with_claims("p1", json!({"claims": claims}).as_object().unwrap())
         .with_reviews("p1", Arc::new(Mutex::new(Reviews::new().with_clock(clock))))
 }
 

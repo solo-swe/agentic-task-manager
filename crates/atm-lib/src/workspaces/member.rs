@@ -278,7 +278,7 @@ impl Member {
             move || runtime.open_project(&address, false).ok(),
             on_change,
         );
-        self.project()?.store().subscribe(shown)
+        self.project()?.subscribe(shown)
     }
 
     /// Be told when its working copy changes as a live review shows it (ATM-607), until the subscription is dropped.

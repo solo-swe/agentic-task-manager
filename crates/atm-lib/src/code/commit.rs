@@ -89,7 +89,7 @@ pub fn folder_changes(
     cwd: &std::path::Path,
 ) -> Result<Vec<ProjectPath>> {
     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
-    for claim in project.store().read_coordination().claims() {
+    for claim in project.local_record().read().claims() {
         // An entry with nothing in it (one that isn't an object), or on a task no ID can name, is nobody's claim
         let Some(owner_task) = claim.task() else {
             continue;
