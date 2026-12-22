@@ -15,7 +15,14 @@
                 "end": "2026-11-09T09:00:00Z"
               }
             ],
-            "releases": [{ "id": "1.0", "name": "1.0", "state": "released", "released_at": "2026-11-09T10:00:00Z" }]
+            "releases": [
+              {
+                "id": "1.0",
+                "name": "1.0",
+                "state": "released",
+                "released_at": "2026-11-09T10:00:00Z"
+              }
+            ]
           },
           "tasks": [
             {
@@ -32,19 +39,31 @@
               "started_at": "2026-11-03T10:00:00Z",
               "completed_at": "2026-11-04T10:00:00Z"
             },
-            { "id": "T-3", "name": "Going", "status": "in_progress", "started_at": "2026-11-05T10:00:00Z" }
+            {
+              "id": "T-3",
+              "name": "Going",
+              "status": "in_progress",
+              "started_at": "2026-11-05T10:00:00Z"
+            }
           ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "TIM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "A note",
-              "state": "created",
+              "id": "b4afeb04-46d3-83dc-a19f-29b079cfbc0d",
+              "name": "A note",
+              "number": 1,
+              "description": "A note",
+              "status": "created",
               "created_at": "2026-11-06T08:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-06T08:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -61,7 +80,10 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "project": "Time", "key": "TIM" },
+          "meta": {
+            "project": "Time",
+            "key": "TIM"
+          },
           "tasks": [
             {
               "id": "T-1",
@@ -92,8 +114,18 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "project": "Time", "key": "TIM" },
-          "tasks": [{ "id": "T-1", "name": "A", "status": "in_progress", "started_at": "2026-11-03T10:00:00Z" }]
+          "meta": {
+            "project": "Time",
+            "key": "TIM"
+          },
+          "tasks": [
+            {
+              "id": "T-1",
+              "name": "A",
+              "status": "in_progress",
+              "started_at": "2026-11-03T10:00:00Z"
+            }
+          ]
         }
       }
     },
@@ -106,7 +138,14 @@
         "bucket": null,
         "sprints": [],
         "releases": [],
-        "tasks": [{ "at": "2026-11-03T10:00:00Z", "kind": "started", "key": "T-1", "name": "A" }],
+        "tasks": [
+          {
+            "at": "2026-11-03T10:00:00Z",
+            "kind": "started",
+            "key": "T-1",
+            "name": "A"
+          }
+        ],
         "reviews": [],
         "inbox": []
       }
@@ -115,7 +154,14 @@
   {
     "name": "project timeline: a window with nothing in it says so (ATM-816)",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "Time"
+          },
+          "tasks": []
+        }
+      }
     },
     "args": ["project", "timeline", "--from", "2026-11-01", "--to", "2026-11-02"],
     "expect": {
@@ -126,25 +172,55 @@
   {
     "name": "project timeline: a date that isn't one is refused (ATM-816)",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "Time"
+          },
+          "tasks": []
+        }
+      }
     },
     "args": ["project", "timeline", "--from", "yesterday"],
-    "expect": { "exit": 2, "stderrIncludes": ["a date is YYYY-MM-DD, or a time in ISO 8601"] }
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["a date is YYYY-MM-DD, or a time in ISO 8601"]
+    }
   },
   {
     "name": "project timeline: a window that ends before it starts, or a bucket that isn't one, is refused (ATM-816)",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "Time"
+          },
+          "tasks": []
+        }
+      }
     },
     "args": ["project", "timeline", "--from", "2026-11-30", "--to", "2026-11-01", "--bucket", "month"],
-    "expect": { "exit": 2, "stderrIncludes": ["starts before it ends"] }
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["starts before it ends"]
+    }
   },
   {
     "name": "project timeline --bucket: day or week only (ATM-816)",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "Time" }, "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "project": "Time"
+          },
+          "tasks": []
+        }
+      }
     },
     "args": ["project", "timeline", "--bucket", "month"],
-    "expect": { "exit": 2, "stderrIncludes": ["a bucket is day or week"] }
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["a bucket is day or week"]
+    }
   }
 ]

@@ -307,12 +307,11 @@ fn an_injected_items_tasks_are_shown_with_their_states() {
     );
 }
 
-/// A task an injected item became that is gone is said not found, in its line and in full; a reply of no kind
-/// (an older atm's) is shown without one
+/// An injected item with no task made from it left lists none; a reply of no kind (an older atm's) is shown as the
+/// note it was carried over as
 #[test]
-fn a_task_gone_is_said_not_found_and_a_reply_of_no_kind_is_shown() {
+fn an_injected_item_without_tasks_and_a_reply_of_no_kind_are_shown() {
     let mut injected = item("IN-1", "injected", "Faster search");
-    injected["tasks"] = json!(["T-9"]);
     injected["decided_at"] = json!("2026-01-01T10:00:00Z");
     injected["decided_by"] = json!(PERSON);
     injected["replies"] =
@@ -320,14 +319,13 @@ fn a_task_gone_is_said_not_found_and_a_reply_of_no_kind_is_shown() {
     let mut f = folder_with_inbox(json!([]), json!([injected]), json!({}));
     let listed = inbox(&mut f, &["list", "--state", "injected"], TEXT).unwrap();
     assert!(
-        listed.starts_with("IN-1  injected  Faster search → T-9 (not found) · 1 reply\n"),
+        listed.starts_with("IN-1  injected  Faster search →  · 1 reply\n"),
         "{listed}"
     );
     let shown = inbox(&mut f, &["show", "IN-1"], TEXT).unwrap();
-    assert!(shown.contains("\n  T-9  not found\n"), "{shown}");
     assert!(
         shown.contains(&format!(
-            "\n  r1   · {PERSON} · 2026-01-01T11:00:00Z\n      Seen\n"
+            "\n  r1  note · {PERSON} · 2026-01-01T11:00:00Z\n      Seen\n"
         )),
         "{shown}"
     );

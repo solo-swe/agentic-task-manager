@@ -2,26 +2,38 @@
   {
     "name": "inbox add: a person notes something; it is IN-1, open, by them",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
-    "env": { "ATM_AGENT": "Ana", "ATM_NOW": "2026-11-24T09:00:00Z" },
+    "env": {
+      "ATM_AGENT": "Ana",
+      "ATM_NOW": "2026-11-24T09:00:00Z"
+    },
     "args": ["inbox", "add", "Fix the sidebar's **scope**\n\nIt forgets the project."],
     "expect": {
       "stdout": "IN-1: added · Fix the sidebar's **scope**\n",
       "files": {
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
-            {
-              "id": "IN-1",
-              "text": "Fix the sidebar's **scope**\n\nIt forgets the project.",
-              "state": "created",
-              "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana",
-              "updated_at": "2026-11-24T09:00:00Z"
-            }
-          ]
+          "$subset": {
+            "meta": {
+              "collection": "inbox",
+              "next_number": 2
+            },
+            "tasks": [
+              {
+                "number": 1,
+                "name": "Fix the sidebar's **scope**",
+                "description": "Fix the sidebar's **scope**\n\nIt forgets the project.",
+                "status": "created",
+                "created_at": "2026-11-24T09:00:00Z",
+                "created_by": "Ana",
+                "updated_at": "2026-11-24T09:00:00Z"
+              }
+            ]
+          }
         }
       }
     }
@@ -30,24 +42,37 @@
     "name": "inbox items are named with the project's key, and found by it or by IN-n; the file keeps IN-n (ATM-831)",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "meta": { "key": "ATM" }, "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "key": "ATM"
+          },
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "An idea",
-              "state": "created",
+              "id": "17e58ba2-f93f-824b-9fac-9c92d1d57740",
+              "name": "An idea",
+              "number": 1,
+              "description": "An idea",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "updated_at": "2026-11-24T09:00:00Z"
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "show", "atm-in-1", "--json"],
     "expect": {
       "stdoutIncludes": ["\"key\": \"ATM-IN-1\"", "\"id\": \"IN-1\""]
@@ -57,24 +82,37 @@
     "name": "inbox: a move by the item's name, which it reports (ATM-831)",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "meta": { "key": "ATM" }, "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "key": "ATM"
+          },
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "An idea",
-              "state": "created",
+              "id": "17e58ba2-f93f-824b-9fac-9c92d1d57740",
+              "name": "An idea",
+              "number": 1,
+              "description": "An idea",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "updated_at": "2026-11-24T09:00:00Z"
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "discard", "ATM-IN-1", "--reason", "Not now"],
     "expect": {
       "stdoutIncludes": ["ATM-IN-1: "],
@@ -84,9 +122,18 @@
   {
     "name": "inbox: another project's key names no item of this one's (ATM-831)",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "key": "ATM" }, "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "meta": {
+            "key": "ATM"
+          },
+          "tasks": []
+        }
+      }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "discard", "CMD-IN-1", "--reason", "x"],
     "expect": {
       "exit": 2,
@@ -97,11 +144,15 @@
     "name": "inbox add from a file, as JSON",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         "note.md": "From a file\n"
       }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "add", "--text-file", "note.md", "--json"],
     "expect": {
       "stdoutIncludes": ["\"id\": \"IN-1\"", "\"text\": \"From a file\"", "\"state\": \"created\""]
@@ -110,14 +161,22 @@
   {
     "name": "inbox add refuses an agent: the inbox is the user's input",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "add", "Something"],
     "expect": {
       "exit": 1,
       "stderrIncludes": ["only a person adds to its project's inbox"],
-      "files": { ".agentic-task-manager/inbox.json": false }
+      "files": {
+        ".agentic-task-manager/inbox.json": false
+      }
     }
   },
   {
@@ -125,35 +184,49 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         }
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:abc", "ATM_NOW": "2026-11-24T09:00:00Z" },
+    "env": {
+      "ATM_AGENT": "claude:abc",
+      "ATM_NOW": "2026-11-24T09:00:00Z"
+    },
     "args": ["inbox", "add", "--project", "atm", "Your API answers 500 on an empty body\n\nSeen from LFB's client."],
     "expect": {
       "stdout": "ATM-IN-1: added to ATM's inbox · Your API answers 500 on an empty body\n",
       "files": {
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
-            {
-              "id": "IN-1",
-              "text": "Your API answers 500 on an empty body\n\nSeen from LFB's client.",
-              "state": "created",
-              "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "claude:abc",
-              "updated_at": "2026-11-24T09:00:00Z",
-              "from_project": "LFB"
-            }
-          ]
+          "$subset": {
+            "meta": {
+              "collection": "inbox",
+              "next_number": 2
+            },
+            "tasks": [
+              {
+                "number": 1,
+                "name": "Your API answers 500 on an empty body",
+                "description": "Your API answers 500 on an empty body\n\nSeen from LFB's client.",
+                "status": "created",
+                "created_at": "2026-11-24T09:00:00Z",
+                "created_by": "claude:abc",
+                "updated_at": "2026-11-24T09:00:00Z",
+                "from_project": "LFB"
+              }
+            ]
+          }
         },
         ".agentic-task-manager/inbox.json": false
       }
@@ -164,18 +237,26 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         },
         "note.md": "A finding\n"
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "add", "--project", "atm00001", "--text-file", "note.md", "--json"],
     "expect": {
       "stdoutIncludes": [
@@ -191,15 +272,24 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         },
         "elsewhere/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "els00001", "key": "ELS" },
+          "meta": {
+            "id": "els00001",
+            "key": "ELS"
+          },
           "tasks": []
         }
       },
@@ -208,7 +298,9 @@
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project"]
       ]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "add", "--project", "ELS", "A finding"],
     "expect": {
       "exit": 1,
@@ -225,11 +317,17 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         }
       },
@@ -238,12 +336,16 @@
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project"]
       ]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "add", "--project", "LFB", "A finding"],
     "expect": {
       "exit": 1,
       "stderrIncludes": ["no registered project \"LFB\"", "registered: ATM"],
-      "files": { ".agentic-task-manager/inbox.json": false }
+      "files": {
+        ".agentic-task-manager/inbox.json": false
+      }
     }
   },
   {
@@ -251,21 +353,31 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         }
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "add", "--project", "ATM", "A finding", "--dry-run"],
     "expect": {
       "stdoutIncludes": ["add an item to ATM's inbox, from LFB"],
-      "files": { "atm/.agentic-task-manager/inbox.json": false }
+      "files": {
+        "atm/.agentic-task-manager/inbox.json": false
+      }
     }
   },
   {
@@ -273,47 +385,69 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": [
-            { "id": "T-001", "name": "Answer 400 on an empty body", "status": "done" },
-            { "id": "T-002", "name": "Say so in the API docs", "status": "in_progress" }
+            {
+              "id": "T-001",
+              "name": "Answer 400 on an empty body",
+              "status": "done",
+              "from": ["IN-1"]
+            },
+            {
+              "id": "T-002",
+              "name": "Say so in the API docs",
+              "status": "in_progress",
+              "from": ["IN-1"]
+            }
           ]
         },
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Your API answers 500 on an empty body",
-              "state": "injected",
-              "tasks": ["T-001", "T-002", "T-009"],
+              "id": "6339fabe-2ee4-8b21-8104-25e926cc3349",
+              "name": "Your API answers 500 on an empty body",
+              "number": 1,
+              "description": "Your API answers 500 on an empty body",
+              "status": "injected",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "claude:abc",
               "updated_at": "2026-11-24T10:00:00Z",
+              "created_by": "claude:abc",
+              "updated_by": "claude:abc",
               "from_project": "LFB",
-              "decided_at": "2026-11-24T10:00:00Z",
-              "decided_by": "Ana"
+              "completed_at": "2026-11-24T10:00:00Z",
+              "completed_by": "Ana"
             }
           ]
         }
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "show", "IN-1", "--project", "ATM"],
     "expect": {
       "stdoutIncludes": [
-        "IN-1  injected  Your API answers 500 on an empty body → T-001 (done), T-002 (in_progress), T-009 (not found)",
+        "IN-1  injected  Your API answers 500 on an empty body → T-001 (done), T-002 (in_progress)",
         "  created 2026-11-24T09:00:00Z by claude:abc, from LFB",
         "  decided 2026-11-24T10:00:00Z by Ana",
         "  T-001  done  Answer 400 on an empty body",
-        "  T-002  in_progress  Say so in the API docs",
-        "  T-009  not found"
+        "  T-002  in_progress  Say so in the API docs"
       ]
     }
   },
@@ -322,35 +456,55 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
-          "tasks": [{ "id": "T-001", "name": "Answer 400 on an empty body", "status": "done" }]
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
+          "tasks": [
+            {
+              "id": "T-001",
+              "name": "Answer 400 on an empty body",
+              "status": "done",
+              "from": ["IN-1"]
+            }
+          ]
         },
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Your API answers 500 on an empty body",
-              "state": "injected",
-              "tasks": ["T-001"],
+              "id": "6339fabe-2ee4-8b21-8104-25e926cc3349",
+              "name": "Your API answers 500 on an empty body",
+              "number": 1,
+              "description": "Your API answers 500 on an empty body",
+              "status": "injected",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "claude:abc",
               "updated_at": "2026-11-24T10:00:00Z",
+              "created_by": "claude:abc",
+              "updated_by": "claude:abc",
               "from_project": "LFB",
-              "decided_at": "2026-11-24T10:00:00Z",
-              "decided_by": "Ana"
+              "completed_at": "2026-11-24T10:00:00Z",
+              "completed_by": "Ana"
             }
           ]
         }
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "show", "atm:in-1", "--json"],
     "expect": {
       "stdoutIncludes": ["\"task_states\"", "\"key\": \"T-001\"", "\"kind\": \"done\"", "\"found\": true"]
@@ -361,7 +515,10 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         }
       }
@@ -377,49 +534,69 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 4,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 4,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Mine",
-              "state": "created",
+              "id": "6339fabe-2ee4-8b21-8104-25e926cc3349",
+              "name": "Mine",
+              "number": 1,
+              "description": "Mine",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "claude:abc",
-              "updated_at": "2026-11-24T09:00:00Z",
+              "updated_by": "claude:abc",
               "from_project": "LFB"
             },
             {
-              "id": "IN-2",
-              "text": "Another agent's",
-              "state": "created",
+              "id": "9d71a10f-5035-87a9-b524-8c1d0b2f9994",
+              "name": "Another agent's",
+              "number": 2,
+              "description": "Another agent's",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "claude:xyz",
-              "updated_at": "2026-11-24T09:00:00Z",
+              "updated_by": "claude:xyz",
               "from_project": "LFB"
             },
             {
-              "id": "IN-3",
-              "text": "Its user's own",
-              "state": "created",
+              "id": "c93be7f4-0f63-8177-9bdb-9fc6ca4f6f0e",
+              "name": "Its user's own",
+              "number": 3,
+              "description": "Its user's own",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "updated_at": "2026-11-24T09:00:00Z"
+              "updated_by": "Ana"
             }
           ]
         }
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "list", "--project", "ATM", "--mine"],
     "expect": {
       "stdout": "ATM-IN-1  created  Mine\n3 items in the inbox: 3 open, 0 discarded, 0 injected\n"
@@ -430,12 +607,17 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         }
       }
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "list", "--project", "ATM"],
     "expect": {
       "exit": 1,
@@ -445,47 +627,77 @@
   {
     "name": "inbox add refuses no text, and empty text",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "add", "   "],
     "expect": {
       "exit": 2,
-      "files": { ".agentic-task-manager/inbox.json": false }
+      "files": {
+        ".agentic-task-manager/inbox.json": false
+      }
     }
   },
   {
     "name": "inbox list: the open items, newest first, and the counts",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 4,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 4
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "First\nmore",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "First",
+              "number": 1,
+              "description": "First\nmore",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
-            },
-            {
-              "id": "IN-2",
-              "text": "Second",
-              "state": "discarded",
-              "reason": "Done already",
-              "created_at": "2026-11-24T09:01:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-11-24T09:05:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana"
             },
             {
-              "id": "IN-3",
-              "text": "Third",
-              "state": "created",
+              "id": "fab1cf8d-5862-8b3a-8888-e1b503be57ef",
+              "name": "Second",
+              "number": 2,
+              "description": "Second",
+              "status": "discarded",
+              "created_at": "2026-11-24T09:01:00Z",
+              "updated_at": "2026-11-24T09:01:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana",
+              "skipped_at": "2026-11-24T09:05:00Z",
+              "notes": [
+                {
+                  "at": "2026-11-24T09:05:00Z",
+                  "kind": "outcome",
+                  "text": "Done already",
+                  "by": "Ana"
+                }
+              ]
+            },
+            {
+              "id": "99639cc0-9dd8-864f-9165-960ba2351b18",
+              "name": "Third",
+              "number": 3,
+              "description": "Third",
+              "status": "created",
               "created_at": "2026-11-24T09:02:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:02:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -500,39 +712,63 @@
     "name": "inbox list --state discarded says why; --json gives the items and counts",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 3,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 3
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "First",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "First",
+              "number": 1,
+              "description": "First",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             },
             {
-              "id": "IN-2",
-              "text": "Second",
-              "state": "discarded",
-              "reason": "Done already",
+              "id": "fab1cf8d-5862-8b3a-8888-e1b503be57ef",
+              "name": "Second",
+              "number": 2,
+              "description": "Second",
+              "status": "discarded",
               "created_at": "2026-11-24T09:01:00Z",
+              "updated_at": "2026-11-24T09:01:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-11-24T09:05:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana",
+              "skipped_at": "2026-11-24T09:05:00Z",
+              "notes": [
+                {
+                  "at": "2026-11-24T09:05:00Z",
+                  "kind": "outcome",
+                  "text": "Done already",
+                  "by": "Ana"
+                }
+              ]
             }
           ]
         }
       }
     },
     "args": ["inbox", "list", "--state", "discarded"],
-    "expect": { "stdoutIncludes": ["IN-2  discarded  Second · Done already\n"] }
+    "expect": {
+      "stdoutIncludes": ["IN-2  discarded  Second · Done already\n"]
+    }
   },
   {
     "name": "inbox list on a project without an inbox: none, as JSON",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
     "args": ["inbox", "list", "--json"],
     "expect": {
@@ -549,17 +785,25 @@
     "name": "inbox show: the item in full",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Title line\nand more",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "Title line",
+              "number": 1,
+              "description": "Title line\nand more",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -573,52 +817,77 @@
   {
     "name": "inbox show refuses an item that doesn't exist, and what is no item",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
     "args": ["inbox", "show", "IN-9"],
-    "expect": { "exit": 1, "stderrIncludes": ["no inbox item IN-9"] }
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": ["no inbox item IN-9"]
+    }
   },
   {
     "name": "inbox discard, saying why: an agent may, on the user's word",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Old idea",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "Old idea",
+              "number": 1,
+              "description": "Old idea",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "claude:abc", "ATM_NOW": "2026-11-24T10:00:00Z" },
+    "env": {
+      "ATM_AGENT": "claude:abc",
+      "ATM_NOW": "2026-11-24T10:00:00Z"
+    },
     "args": ["inbox", "discard", "IN-1", "--reason", "The themes cover it"],
     "expect": {
       "stdout": "IN-1: discarded · The themes cover it\n",
       "files": {
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
-            {
-              "id": "IN-1",
-              "text": "Old idea",
-              "state": "discarded",
-              "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana",
-              "reason": "The themes cover it",
-              "decided_at": "2026-11-24T10:00:00Z",
-              "decided_by": "claude:abc",
-              "updated_at": "2026-11-24T10:00:00Z"
-            }
-          ]
+          "$subset": {
+            "tasks": [
+              {
+                "number": 1,
+                "description": "Old idea",
+                "status": "discarded",
+                "created_at": "2026-11-24T09:00:00Z",
+                "created_by": "Ana",
+                "skipped_at": "2026-11-24T10:00:00Z",
+                "updated_at": "2026-11-24T10:00:00Z",
+                "updated_by": "claude:abc",
+                "notes": [
+                  {
+                    "at": "2026-11-24T10:00:00Z",
+                    "kind": "outcome",
+                    "text": "The themes cover it",
+                    "by": "claude:abc"
+                  }
+                ]
+              }
+            ]
+          }
         }
       }
     }
@@ -626,36 +895,53 @@
   {
     "name": "inbox discard needs a reason",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
     "args": ["inbox", "discard", "IN-1"],
-    "expect": { "exit": 2, "stderrIncludes": ["--reason"] }
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["--reason"]
+    }
   },
   {
     "name": "inbox discard refuses an item no longer open",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "injected",
-              "tasks": ["T-001"],
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "injected",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-11-24T09:05:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana",
+              "completed_at": "2026-11-24T09:05:00Z",
+              "completed_by": "Ana"
             }
           ]
         }
       }
     },
     "args": ["inbox", "discard", "IN-1", "--reason", "x"],
-    "expect": { "exit": 1, "stderrIncludes": ["IN-1 is injected"] }
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": ["IN-1 is injected"]
+    }
   },
   {
     "name": "inbox inject: the item names its tasks, and each task names the item",
@@ -663,46 +949,74 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [
-            { "id": "T-001", "status": "todo" },
-            { "id": "T-002", "status": "todo" }
+            {
+              "id": "T-001",
+              "status": "todo"
+            },
+            {
+              "id": "T-002",
+              "status": "todo"
+            }
           ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Two things",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "Two things",
+              "number": 1,
+              "description": "Two things",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "claude:abc", "ATM_NOW": "2026-11-24T10:00:00Z" },
+    "env": {
+      "ATM_AGENT": "claude:abc",
+      "ATM_NOW": "2026-11-24T10:00:00Z"
+    },
     "args": ["inbox", "inject", "IN-1", "--task", "T-001", "--task", "T-002"],
     "expect": {
       "stdout": "IN-1: injected → T-001, T-002\n",
       "files": {
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
-            {
-              "id": "IN-1",
-              "text": "Two things",
-              "state": "injected",
-              "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana",
-              "tasks": ["T-001", "T-002"],
-              "decided_at": "2026-11-24T10:00:00Z",
-              "decided_by": "claude:abc",
-              "updated_at": "2026-11-24T10:00:00Z"
-            }
-          ]
+          "$subset": {
+            "tasks": [
+              {
+                "number": 1,
+                "description": "Two things",
+                "status": "injected",
+                "created_at": "2026-11-24T09:00:00Z",
+                "created_by": "Ana",
+                "completed_at": "2026-11-24T10:00:00Z",
+                "completed_by": "claude:abc",
+                "updated_at": "2026-11-24T10:00:00Z"
+              }
+            ]
+          }
+        },
+        ".agentic-task-manager/tasks.json": {
+          "$subset": {
+            "tasks": [
+              {
+                "id": "T-001",
+                "from": ["IN-1"]
+              },
+              {
+                "id": "T-002",
+                "from": ["IN-1"]
+              }
+            ]
+          }
         }
       }
     }
@@ -712,18 +1026,29 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "tasks": [{ "id": "T-001", "status": "todo" }]
+          "tasks": [
+            {
+              "id": "T-001",
+              "status": "todo"
+            }
+          ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -735,15 +1060,21 @@
       "stderrIncludes": ["T-009"],
       "files": {
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -755,18 +1086,30 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "tasks": [{ "id": "T-001", "name": "Made", "status": "todo" }]
+          "tasks": [
+            {
+              "id": "T-001",
+              "name": "Made",
+              "status": "todo"
+            }
+          ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -774,40 +1117,65 @@
       "commands": [["sh", "-c", "\"$ATM\" inbox inject IN-1 --task T-001"]]
     },
     "args": ["task", "details", "T-001", "--json"],
-    "expect": { "stdoutIncludes": ["\"from\": [\n      \"IN-1\"\n    ]"] }
+    "expect": {
+      "stdoutIncludes": ["\"from\": [\n      \"IN-1\"\n    ]"]
+    }
   },
   {
     "name": "inbox inject needs a task",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
     "args": ["inbox", "inject", "IN-1"],
-    "expect": { "exit": 2, "stderrIncludes": ["--task"] }
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["--task"]
+    }
   },
   {
     "name": "inbox restore: a person brings a discarded item back, its reason gone",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "discarded",
-              "reason": "Not now",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "discarded",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-11-24T09:05:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana",
+              "skipped_at": "2026-11-24T09:05:00Z",
+              "notes": [
+                {
+                  "at": "2026-11-24T09:05:00Z",
+                  "kind": "outcome",
+                  "text": "Not now",
+                  "by": "Ana"
+                }
+              ]
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "restore", "IN-1", "--json"],
     "expect": {
       "stdoutIncludes": ["\"state\": \"created\"", "\"updated_by\": \"Ana\""]
@@ -817,23 +1185,33 @@
     "name": "inbox restore and edit refuse an agent",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "claude:abc" },
+    "env": {
+      "ATM_AGENT": "claude:abc"
+    },
     "args": ["inbox", "edit", "IN-1", "y"],
     "expect": {
       "exit": 1,
@@ -844,23 +1222,33 @@
     "name": "inbox edit: a person changes an open item's text",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "x",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "x",
+              "number": 1,
+              "description": "x",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "edit", "IN-1", "Better words", "--json"],
     "expect": {
       "stdoutIncludes": ["\"text\": \"Better words\"", "\"updated_by\": \"Ana\""]
@@ -869,65 +1257,103 @@
   {
     "name": "inbox add --dry-run says what it would do and writes nothing",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "add", "x", "--dry-run"],
     "expect": {
       "stdout": "[dry-run] would add an item to the inbox\n",
-      "files": { ".agentic-task-manager/inbox.json": false }
+      "files": {
+        ".agentic-task-manager/inbox.json": false
+      }
     }
   },
   {
     "name": "db archive moves the inbox's items decided long ago, never an open one; unarchive brings one back",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 4,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 4
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "open, old",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "open, old",
+              "number": 1,
+              "description": "open, old",
+              "status": "created",
               "created_at": "2026-01-01T09:00:00Z",
-              "created_by": "Ana"
-            },
-            {
-              "id": "IN-2",
-              "text": "decided, old",
-              "state": "discarded",
-              "reason": "no",
-              "created_at": "2026-01-01T09:00:00Z",
+              "updated_at": "2026-01-01T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-01-02T09:00:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana"
             },
             {
-              "id": "IN-3",
-              "text": "decided, today",
-              "state": "discarded",
-              "reason": "no",
+              "id": "fab1cf8d-5862-8b3a-8888-e1b503be57ef",
+              "name": "decided, old",
+              "number": 2,
+              "description": "decided, old",
+              "status": "discarded",
+              "created_at": "2026-01-01T09:00:00Z",
+              "updated_at": "2026-01-01T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana",
+              "skipped_at": "2026-01-02T09:00:00Z",
+              "notes": [
+                {
+                  "at": "2026-01-02T09:00:00Z",
+                  "kind": "outcome",
+                  "text": "no",
+                  "by": "Ana"
+                }
+              ]
+            },
+            {
+              "id": "99639cc0-9dd8-864f-9165-960ba2351b18",
+              "name": "decided, today",
+              "number": 3,
+              "description": "decided, today",
+              "status": "discarded",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-11-24T09:00:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana",
+              "skipped_at": "2026-11-24T09:00:00Z",
+              "notes": [
+                {
+                  "at": "2026-11-24T09:00:00Z",
+                  "kind": "outcome",
+                  "text": "no",
+                  "by": "Ana"
+                }
+              ]
             }
           ]
         }
       },
       "commands": [["sh", "-c", "ATM_NOW=2026-11-24T12:00:00Z \"$ATM\" db archive"]]
     },
-    "env": { "ATM_NOW": "2026-11-24T12:00:00Z" },
+    "env": {
+      "ATM_NOW": "2026-11-24T12:00:00Z"
+    },
     "args": ["db", "unarchive", "IN-2"],
     "expect": {
       "stdoutIncludes": ["Brought back IN-2 from the archive."],
       "files": {
         ".agentic-task-manager/inbox-archive.json": {
-          "version": 1,
-          "next": 1,
-          "items": []
+          "$subset": {
+            "tasks": []
+          }
         }
       }
     }
@@ -936,27 +1362,45 @@
     "name": "an inbox item archived: list --archived reads it there, and the open one stays",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 3,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 3
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "open, old",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "open, old",
+              "number": 1,
+              "description": "open, old",
+              "status": "created",
               "created_at": "2026-01-01T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-01-01T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             },
             {
-              "id": "IN-2",
-              "text": "decided, old",
-              "state": "discarded",
-              "reason": "no",
+              "id": "fab1cf8d-5862-8b3a-8888-e1b503be57ef",
+              "name": "decided, old",
+              "number": 2,
+              "description": "decided, old",
+              "status": "discarded",
               "created_at": "2026-01-01T09:00:00Z",
+              "updated_at": "2026-01-01T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-01-02T09:00:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana",
+              "skipped_at": "2026-01-02T09:00:00Z",
+              "notes": [
+                {
+                  "at": "2026-01-02T09:00:00Z",
+                  "kind": "outcome",
+                  "text": "no",
+                  "by": "Ana"
+                }
+              ]
             }
           ]
         }
@@ -972,34 +1416,53 @@
     "name": "db archive says which inbox items it moved",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "decided, old",
-              "state": "discarded",
-              "reason": "no",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "decided, old",
+              "number": 1,
+              "description": "decided, old",
+              "status": "discarded",
               "created_at": "2026-01-01T09:00:00Z",
+              "updated_at": "2026-01-01T09:00:00Z",
               "created_by": "Ana",
-              "decided_at": "2026-01-02T09:00:00Z",
-              "decided_by": "Ana"
+              "updated_by": "Ana",
+              "skipped_at": "2026-01-02T09:00:00Z",
+              "notes": [
+                {
+                  "at": "2026-01-02T09:00:00Z",
+                  "kind": "outcome",
+                  "text": "no",
+                  "by": "Ana"
+                }
+              ]
             }
           ]
         }
       }
     },
-    "env": { "ATM_NOW": "2026-11-24T12:00:00Z" },
+    "env": {
+      "ATM_NOW": "2026-11-24T12:00:00Z"
+    },
     "args": ["db", "archive", "--json"],
     "expect": {
       "stdoutIncludes": ["\"inbox_moved\": [\n    \"IN-1\"\n  ]"],
       "files": {
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": []
+          "$subset": {
+            "meta": {
+              "next_number": 2
+            },
+            "tasks": []
+          }
         }
       }
     }
@@ -1009,60 +1472,92 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "tasks": [{ "id": "T-001", "status": "todo" }]
+          "tasks": [
+            {
+              "id": "T-001",
+              "status": "todo"
+            }
+          ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 3,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 3
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "a",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "a",
+              "number": 1,
+              "description": "a",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             },
             {
-              "id": "IN-2",
-              "text": "b",
-              "state": "created",
+              "id": "fab1cf8d-5862-8b3a-8888-e1b503be57ef",
+              "name": "b",
+              "number": 2,
+              "description": "b",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
     "args": ["project", "status"],
-    "expect": { "stdoutIncludes": ["Inbox: 2 open (/atm-triage-inbox)"] }
+    "expect": {
+      "stdoutIncludes": ["Inbox: 2 open (/atm-triage-inbox)"]
+    }
   },
   {
     "name": "project status: no inbox line without open items",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "tasks": [{ "id": "T-001", "status": "todo" }]
+          "tasks": [
+            {
+              "id": "T-001",
+              "status": "todo"
+            }
+          ]
         }
       }
     },
     "args": ["project", "status", "--json"],
-    "expect": { "stdoutIncludes": ["\"inbox_open\": 0"] }
+    "expect": {
+      "stdoutIncludes": ["\"inbox_open\": 0"]
+    }
   },
   {
     "name": "inbox reply (ATM-810): an agent asks, the requester answers; show prints the thread, the question answered",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Filter the board by project",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "Filter the board by project",
+              "number": 1,
+              "description": "Filter the board by project",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -1089,35 +1584,32 @@
       ],
       "files": {
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
-            {
-              "id": "IN-1",
-              "text": "Filter the board by project",
-              "state": "created",
-              "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana",
-              "replies": [
-                {
-                  "id": "r1",
-                  "kind": "question",
-                  "by": "claude:abc",
-                  "at": "2026-11-24T10:00:00Z",
-                  "body": "Per browser or per project?"
-                },
-                {
-                  "id": "r2",
-                  "kind": "answer",
-                  "by": "Ana",
-                  "at": "2026-11-24T11:00:00Z",
-                  "body": "Per browser.",
-                  "answers": "r1"
-                }
-              ],
-              "updated_at": "2026-11-24T11:00:00Z"
-            }
-          ]
+          "$subset": {
+            "tasks": [
+              {
+                "number": 1,
+                "status": "created",
+                "comments": [
+                  {
+                    "id": "c1",
+                    "at": "2026-11-24T10:00:00Z",
+                    "by": "claude:abc",
+                    "text": "Per browser or per project?",
+                    "issue": true
+                  },
+                  {
+                    "id": "c2",
+                    "at": "2026-11-24T11:00:00Z",
+                    "by": "Ana",
+                    "reply_to": "c1",
+                    "text": "Per browser.",
+                    "issue": false
+                  }
+                ],
+                "updated_at": "2026-11-24T11:00:00Z"
+              }
+            ]
+          }
         }
       }
     }
@@ -1126,19 +1618,33 @@
     "name": "inbox reply: an open question shows on list and show, and --json says it is open",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "An idea",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "An idea",
+              "number": 1,
+              "description": "An idea",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "replies": [
-                { "id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "Which?" }
+              "updated_by": "Ana",
+              "comments": [
+                {
+                  "id": "c1",
+                  "at": "2026-11-24T10:00:00Z",
+                  "by": "claude:abc",
+                  "text": "Which?",
+                  "issue": true
+                }
               ]
             }
           ]
@@ -1154,19 +1660,33 @@
     "name": "inbox list marks an item whose question waits on its requester",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "An idea",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "An idea",
+              "number": 1,
+              "description": "An idea",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "replies": [
-                { "id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "Which?" }
+              "updated_by": "Ana",
+              "comments": [
+                {
+                  "id": "c1",
+                  "at": "2026-11-24T10:00:00Z",
+                  "by": "claude:abc",
+                  "text": "Which?",
+                  "issue": true
+                }
               ]
             }
           ]
@@ -1174,32 +1694,53 @@
       }
     },
     "args": ["inbox", "list"],
-    "expect": { "stdoutIncludes": ["IN-1  created  An idea · 1 question waiting on the requester"] }
+    "expect": {
+      "stdoutIncludes": ["IN-1  created  An idea · 1 question waiting on the requester"]
+    }
   },
   {
     "name": "inbox reply refuses: another agent answering here, a question on a decided item, an answer to no question",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 3,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 3
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "a",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "a",
+              "number": 1,
+              "description": "a",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "replies": [{ "id": "r1", "kind": "question", "by": "Ana", "at": "2026-11-24T10:00:00Z", "body": "?" }]
+              "updated_by": "Ana",
+              "comments": [
+                {
+                  "id": "c1",
+                  "at": "2026-11-24T10:00:00Z",
+                  "by": "Ana",
+                  "text": "?",
+                  "issue": true
+                }
+              ]
             },
             {
-              "id": "IN-2",
-              "text": "b",
-              "state": "discarded",
-              "reason": "duplicate",
+              "id": "fab1cf8d-5862-8b3a-8888-e1b503be57ef",
+              "name": "b",
+              "number": 2,
+              "description": "b",
+              "status": "discarded",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
@@ -1217,42 +1758,71 @@
         ]
       ]
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "reply", "IN-1", "--answer", "r7", "--body", "x"],
-    "expect": { "exit": 1, "stderrIncludes": ["IN-1 has no question r7"] }
+    "expect": {
+      "exit": 1,
+      "stderrIncludes": ["IN-1 has no question r7"]
+    }
   },
   {
     "name": "inbox reply needs one kind, and a body",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": []
+        }
+      }
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["inbox", "reply", "IN-1", "--note"],
-    "expect": { "exit": 2, "stderrIncludes": ["give the reply's text"] }
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["give the reply's text"]
+    }
   },
   {
     "name": "inbox inject --note: the decision in the item's thread",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "tasks": [{ "id": "T-001", "name": "Made", "status": "todo" }]
+          "tasks": [
+            {
+              "id": "T-001",
+              "name": "Made",
+              "status": "todo"
+            }
+          ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "an idea",
-              "state": "created",
+              "id": "33cd9336-2702-87ad-a6e1-3fd68faac915",
+              "name": "an idea",
+              "number": 1,
+              "description": "an idea",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "Ana"
+              "updated_at": "2026-11-24T09:00:00Z",
+              "created_by": "Ana",
+              "updated_by": "Ana"
             }
           ]
         }
       }
     },
-    "env": { "ATM_AGENT": "claude:abc", "ATM_NOW": "2026-11-24T12:00:00Z" },
+    "env": {
+      "ATM_AGENT": "claude:abc",
+      "ATM_NOW": "2026-11-24T12:00:00Z"
+    },
     "args": ["inbox", "inject", "IN-1", "--task", "T-001", "--note", "One task for now.", "--json"],
     "expect": {
       "stdoutIncludes": [
@@ -1268,26 +1838,45 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "Your API answers 500",
-              "state": "created",
+              "id": "6339fabe-2ee4-8b21-8104-25e926cc3349",
+              "name": "Your API answers 500",
+              "number": 1,
+              "description": "Your API answers 500",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "claude:abc",
+              "updated_by": "claude:abc",
               "from_project": "LFB",
-              "replies": [
-                { "id": "r1", "kind": "question", "by": "Hakan", "at": "2026-11-24T10:00:00Z", "body": "Which route?" }
+              "comments": [
+                {
+                  "id": "c1",
+                  "at": "2026-11-24T10:00:00Z",
+                  "by": "Hakan",
+                  "text": "Which route?",
+                  "issue": true
+                }
               ]
             }
           ]
@@ -1295,37 +1884,42 @@
       },
       "commands": [["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace add-project default atm"]]
     },
-    "env": { "ATM_AGENT": "claude:def", "ATM_NOW": "2026-11-24T11:00:00Z" },
+    "env": {
+      "ATM_AGENT": "claude:def",
+      "ATM_NOW": "2026-11-24T11:00:00Z"
+    },
     "args": ["inbox", "reply", "ATM:IN-1", "--answer", "r1", "--body", "POST /v1/items"],
     "expect": {
       "stdout": "IN-1: r2 answers r1\n",
       "files": {
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
-            {
-              "id": "IN-1",
-              "text": "Your API answers 500",
-              "state": "created",
-              "created_at": "2026-11-24T09:00:00Z",
-              "created_by": "claude:abc",
-              "from_project": "LFB",
-              "replies": [
-                { "id": "r1", "kind": "question", "by": "Hakan", "at": "2026-11-24T10:00:00Z", "body": "Which route?" },
-                {
-                  "id": "r2",
-                  "kind": "answer",
-                  "by": "claude:def",
-                  "at": "2026-11-24T11:00:00Z",
-                  "body": "POST /v1/items",
-                  "answers": "r1",
-                  "from_project": "LFB"
-                }
-              ],
-              "updated_at": "2026-11-24T11:00:00Z"
-            }
-          ]
+          "$subset": {
+            "tasks": [
+              {
+                "number": 1,
+                "from_project": "LFB",
+                "comments": [
+                  {
+                    "id": "c1",
+                    "at": "2026-11-24T10:00:00Z",
+                    "by": "Hakan",
+                    "text": "Which route?",
+                    "issue": true
+                  },
+                  {
+                    "id": "c2",
+                    "at": "2026-11-24T11:00:00Z",
+                    "by": "claude:def",
+                    "reply_to": "c1",
+                    "text": "POST /v1/items",
+                    "issue": false,
+                    "from_project": "LFB"
+                  }
+                ],
+                "updated_at": "2026-11-24T11:00:00Z"
+              }
+            ]
+          }
         }
       }
     }
@@ -1335,41 +1929,80 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "id": "lfb00001", "key": "LFB" },
-          "tasks": [{ "id": "T-001", "status": "todo" }]
+          "meta": {
+            "id": "lfb00001",
+            "key": "LFB"
+          },
+          "tasks": [
+            {
+              "id": "T-001",
+              "status": "todo"
+            }
+          ]
         },
         ".agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "LFB"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "mine",
-              "state": "created",
+              "id": "e3443586-feb1-8de3-826a-3d0b21404c84",
+              "name": "mine",
+              "number": 1,
+              "description": "mine",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "Ana",
-              "replies": [
-                { "id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "?" }
+              "updated_by": "Ana",
+              "comments": [
+                {
+                  "id": "c1",
+                  "at": "2026-11-24T10:00:00Z",
+                  "by": "claude:abc",
+                  "text": "?",
+                  "issue": true
+                }
               ]
             }
           ]
         },
         "atm/.agentic-task-manager/tasks.json": {
-          "meta": { "id": "atm00001", "key": "ATM" },
+          "meta": {
+            "id": "atm00001",
+            "key": "ATM"
+          },
           "tasks": []
         },
         "atm/.agentic-task-manager/inbox.json": {
-          "version": 1,
-          "next": 2,
-          "items": [
+          "meta": {
+            "collection": "inbox",
+            "next_number": 2,
+            "key": "ATM"
+          },
+          "tasks": [
             {
-              "id": "IN-1",
-              "text": "left by LFB",
-              "state": "created",
+              "id": "6339fabe-2ee4-8b21-8104-25e926cc3349",
+              "name": "left by LFB",
+              "number": 1,
+              "description": "left by LFB",
+              "status": "created",
               "created_at": "2026-11-24T09:00:00Z",
+              "updated_at": "2026-11-24T09:00:00Z",
               "created_by": "claude:abc",
+              "updated_by": "claude:abc",
               "from_project": "LFB",
-              "replies": [{ "id": "r1", "kind": "question", "by": "Hakan", "at": "2026-11-24T10:00:00Z", "body": "?" }]
+              "comments": [
+                {
+                  "id": "c1",
+                  "at": "2026-11-24T10:00:00Z",
+                  "by": "Hakan",
+                  "text": "?",
+                  "issue": true
+                }
+              ]
             }
           ]
         }
@@ -1389,7 +2022,13 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "tasks": [{ "id": "T-001", "status": "in_progress", "name": "Work" }]
+          "tasks": [
+            {
+              "id": "T-001",
+              "status": "in_progress",
+              "name": "Work"
+            }
+          ]
         },
         "src.txt": "one\n"
       },
@@ -1397,8 +2036,12 @@
       "commit": true,
       "commands": [["sh", "-c", "ATM_AGENT=Ana \"$ATM\" inbox add Noted"]]
     },
-    "env": { "ATM_AGENT": "Ana" },
+    "env": {
+      "ATM_AGENT": "Ana"
+    },
     "args": ["vcs", "commit", "T-001", "--file", "src.txt", "--json"],
-    "expect": { "stdoutIncludes": ["\".agentic-task-manager/inbox.json\""] }
+    "expect": {
+      "stdoutIncludes": ["\".agentic-task-manager/inbox.json\""]
+    }
   }
 ]

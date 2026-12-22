@@ -10,13 +10,13 @@
 //! | `state` | `status`: `created`, `injected` (done), `discarded` (skipped) |
 //! | `reason` | an `outcome` note, by who discarded it |
 //! | `decided_*` | `completed_*` (injected), `skipped_at` and the outcome note's author (discarded) |
-//! | a note | a note |
+//! | a note | a thread of the conversation, a discussion (not ticked *Issue*) |
 //! | a question | a thread of the conversation, ticked *Issue* |
 //! | an answer | a reply in its question's thread, unticking *Issue*: the question is answered |
 //! | `tasks` | not stored: the tasks whose `from` names the item |
 //!
-//! In the item shown, a comment `c3` is the reply `r3`; the notes are numbered after the conversation's comments, and
-//! the replies are in the order they were written.
+//! Every reply a comment keeps its number and its place: the comment `c3` is the reply `r3`. A task's own notes of
+//! the kind note (`atm task note` on an item) show as notes too, numbered after the comments.
 
 use super::{InboxItem, ReplyRecord};
 use crate::inbox::{InboxState, ReplyKind};
@@ -35,7 +35,8 @@ pub fn name_of(text: &str) -> &str {
 
 impl InboxItem {
     /// The task of the `inbox` collection this item is, with the UUID `id`: what `atm db migrate` writes for it.
-    /// A reply without a body, or an answer to no question of the item, is left out.
+    /// A reply without a time has the item's last change's, one of no kind is a note; one without a body, or a time
+    /// where the item has none, or an answer to no question of the item, is left out.
     #[must_use]
     pub fn to_task(&self, id: &TaskId) -> Task {
         let mut task = Task::draft(name_of(self.text()));
@@ -70,21 +71,19 @@ impl InboxItem {
         task
     }
 
-    /// Its thread as the task's notes and conversation: each note a note, each question a thread ticked *Issue*, each
+    /// Its thread as the task's conversation: each note a discussion, each question a thread ticked *Issue*, each
     /// answer a reply in its question's thread that unticks it.
     fn replies_onto(&self, task: &mut Task) {
         let mut threads: Vec<(ReplyId, CommentId)> = Vec::new();
         for reply in self.replies() {
-            let (Some(kind), Some(body), Some(at)) = (reply.kind, &reply.body, reply.at) else {
+            // A reply without a time was written when the item last changed, at the latest
+            let at = reply.at.or(self.updated_at).or(self.created_at);
+            let (Some(body), Some(at)) = (&reply.body, at) else {
                 continue;
             };
+            // One of no kind (an older atm's) said something all the same
+            let kind = reply.kind.unwrap_or(ReplyKind::Note);
             let by = reply.by.as_ref();
-            if kind == ReplyKind::Note {
-                if let Ok(text) = NoteText::try_from(body.as_str()) {
-                    task.add_note(NoteKind::Note, &text, by, at);
-                }
-                continue;
-            }
             let thread = match kind {
                 ReplyKind::Answer => {
                     let asked = reply.answers.as_ref();
@@ -100,7 +99,7 @@ impl InboxItem {
             };
             let added = task.add_comment(NewComment {
                 text,
-                issue: Some(thread.is_none()),
+                issue: issue_of(kind),
                 reply_to: thread,
                 by,
                 at,
@@ -155,9 +154,20 @@ impl InboxItem {
     }
 }
 
-/// A task's notes and conversation as an item's thread, in the order written: a comment `c3` the reply `r3` (a
-/// question when it starts a thread ticked *Issue*, an answer when it replies in one, a note otherwise), each note a
-/// note numbered after the comments.
+/// What a reply of `kind` ticks as a comment: a question starts an issue, an answer unticks it (the question is
+/// answered), a note says nothing of it (a discussion).
+#[must_use]
+pub fn issue_of(kind: ReplyKind) -> Option<bool> {
+    match kind {
+        ReplyKind::Note => None,
+        ReplyKind::Question => Some(true),
+        ReplyKind::Answer => Some(false),
+    }
+}
+
+/// A task's conversation and notes as an item's thread, in the order written: a comment `c3` the reply `r3` (a
+/// question when it starts a thread ticked *Issue*, an answer when it replies in one, a note otherwise), each of its
+/// own notes of the kind note a note numbered after the comments.
 fn replies_of(task: &Task) -> Vec<ReplyRecord> {
     // A question is a thread ticked Issue when it was started; its answer may untick it
     let questions: Vec<&CommentId> = task

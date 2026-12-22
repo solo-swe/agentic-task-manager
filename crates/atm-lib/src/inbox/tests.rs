@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use atm_common::inbox::Inbox;
 use atm_common::{Instant, ProjectReference, Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
@@ -42,6 +43,17 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
 /// The inbox a stored value is
 fn read(stored: Value) -> Inbox {
     Inbox::read(stored).expect("an inbox")
+}
+
+/// The inbox collection's tasks, as it stores them
+fn stored_items(project: &Project) -> Vec<Value> {
+    let store = project.collection_store(Collection::Inbox).unwrap();
+    store
+        .list_tasks()
+        .unwrap()
+        .iter()
+        .map(|t| json!(t))
+        .collect()
 }
 
 fn empty_inbox() -> Value {
@@ -172,7 +184,7 @@ fn asked_in(name: &str, there: (&str, &str), there_key: Option<&str>, inbox: &In
         &project_named(name),
         (&uid, &there_name),
         there_key.as_ref(),
-        inbox,
+        inbox.items(),
     )
     .iter()
     .map(|asked| json!(asked))
@@ -193,9 +205,18 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     assert_eq!(add(&mut p, "Another", None).unwrap()["id"], "IN-2");
     // Its own project's: no origin
     assert!(first.get("from_project").is_none());
-    let stored = json!(p.store().inbox(false).unwrap());
-    assert_eq!(stored["next"], 3);
-    assert_eq!(stored["version"], 1);
+    // Each a task of the inbox collection, named by its text's first line
+    let stored = stored_items(&p);
+    assert_eq!(
+        stored
+            .iter()
+            .map(|t| (&t["number"], &t["name"], &t["status"]))
+            .collect::<Vec<_>>(),
+        [
+            (&json!(1), &json!("An idea"), &json!("created")),
+            (&json!(2), &json!("Another"), &json!("created"))
+        ]
+    );
 }
 
 /// ATM-831: in a project with a key, its items are named with it (`ATM-IN-1`), and found by that name or `IN-1`;
@@ -219,11 +240,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         (&added["id"], &added["key"]),
         (&json!("IN-1"), &json!("ATM-IN-1"))
     );
-    assert!(
-        json!(p.store().inbox(false).unwrap())["items"][0]
-            .get("key")
-            .is_none()
-    );
+    assert!(stored_items(&p)[0].get("key").is_none());
     for name in ["ATM-IN-1", "atm-in-1", "IN-1"] {
         assert_eq!(show(&p, name).unwrap()["key"], "ATM-IN-1", "{name}");
     }
@@ -270,11 +287,7 @@ fn an_agent_can_t_add_to_the_inbox() {
     let error = add(&mut p, "From an agent", None).unwrap_err();
     assert!(matches!(error, Error::Refused(_)), "{error}");
     assert!(error.to_string().contains(AGENT));
-    assert_eq!(
-        json!(p.store().inbox(false).unwrap())["items"],
-        json!([]),
-        "nothing added"
-    );
+    assert_eq!(stored_items(&p), Vec::<Value>::new(), "nothing added");
 }
 
 /// ATM-772: from another project an agent may add: a finding for this project's user, recorded with its origin and
@@ -288,15 +301,13 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(item["created_by"], AGENT);
     assert_eq!(item["from_project"], "LFB");
     assert_eq!(item["text"], "A finding in your API\nDetails.");
-    // Kept as given out, but for its name, which is derived (ATM-831)
-    let stored = p.store().inbox(false).unwrap();
-    assert!(json!(stored)["items"][0].get("key").is_none());
-    let mut named = json!(stored.items()[0]);
-    named["key"] = json!(atm_common::inbox::item_key(
-        None,
-        stored.items()[0].number()
-    ));
-    assert_eq!(named, item);
+    // Its task records who added it and its origin; its name is derived (ATM-831)
+    let stored = stored_items(&p);
+    assert!(stored[0].get("key").is_none());
+    assert_eq!(
+        (&stored[0]["created_by"], &stored[0]["from_project"]),
+        (&json!(AGENT), &json!("LFB"))
+    );
     // A person of another project too, recorded the same way
     let mut q = empty(PERSON);
     let by_person = add(&mut q, "Seen from elsewhere", Some("LFB")).unwrap();
@@ -309,13 +320,7 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
         add(&mut p, "x", Some("  ")),
         Err(Error::Invalid(_))
     ));
-    assert_eq!(
-        json!(p.store().inbox(false).unwrap())["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(stored_items(&p).len(), 1);
 }
 
 /// What another project names this one by: its key, else its ID; neither refused
@@ -545,8 +550,8 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     assert_eq!(injected["state"], "injected");
     assert_eq!(
         injected["tasks"],
-        json!(["T-2", "T-1"]),
-        "each once, as named"
+        json!(["T-1", "T-2"]),
+        "each once, read from their from, in the project's order"
     );
     assert_eq!(injected["decided_by"], AGENT);
     for id in ["T-1", "T-2"] {
@@ -670,33 +675,36 @@ fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
 /// task's sprint when it is in one
 #[test]
 fn an_injected_item_is_read_with_what_its_tasks_are_now() {
-    let mut injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
-    injected["tasks"] = json!(["T-1", "T-2", "T-0", "T-5", "T-9"]);
+    let injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
+    // Its tasks are those whose `from` names it, archived ones too
     let store = MemoryStore::new(
         vec![
-            task(json!({"id": "T-1", "name": "One", "status": "in_progress", "sprint": "S1"})),
-            task(json!({"id": "T-2", "name": "Two", "status": "todo", "sprint": ""})),
+            task(
+                json!({"id": "T-1", "name": "One", "status": "in_progress", "sprint": "S1", "from": ["IN-1"]}),
+            ),
+            task(json!({"id": "T-2", "name": "Two", "status": "todo", "sprint": "", "from": ["IN-1"]})),
+            task(json!({"id": "T-3", "name": "Other", "status": "todo", "from": ["IN-2"]})),
         ],
         vec![
-            task(json!({"id": "T-0", "name": "Old", "status": "done", "sprint": "S0"})),
-            task(json!({"id": "T-5", "name": "Dropped", "status": "skipped"})),
+            task(json!({"id": "T-0", "name": "Old", "status": "done", "sprint": "S0", "from": ["IN-1"]})),
+            task(json!({"id": "T-5", "name": "Dropped", "status": "skipped", "from": ["IN-1"]})),
         ],
         &serde_json::Map::new(),
     )
     .unwrap()
     .with_inbox(
-        read(inbox(&[injected, item("IN-2", "created", None)])),
+        read(inbox(&[
+            injected,
+            item("IN-2", "injected", Some("2026-11-24T10:00:00Z")),
+            item("IN-3", "created", None),
+        ])),
         Inbox::empty(),
     );
     let p = MemoryRuntime::of(store)
         .open("p1")
         .with_actor(Some(AGENT.into()));
     let shown = show(&p, "IN-1").unwrap();
-    assert_eq!(
-        shown["tasks"],
-        json!(["T-1", "T-2", "T-0", "T-5", "T-9"]),
-        "kept as keys"
-    );
+    assert_eq!(shown["tasks"], json!(["T-1", "T-2", "T-0", "T-5"]));
     assert_eq!(
         shown["task_states"],
         json!([
@@ -707,14 +715,15 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
             {"key": "T-0", "found": true, "name": "Old", "status": "done", "kind": "done", "archived": true,
              "sprint": "S0"},
             {"key": "T-5", "found": true, "name": "Dropped", "status": "skipped", "kind": "skipped", "archived": true},
-            {"key": "T-9", "found": false},
         ])
     );
     // The listing's answer has them too; an item of no tasks none
     let all = list(&p, Listing::All, false).unwrap();
-    assert_eq!(json!(all.items[1])["task_states"], shown["task_states"]);
+    assert_eq!(json!(all.items[2])["task_states"], shown["task_states"]);
     assert_eq!(all.items[0].task_states, None);
-    assert!(show(&p, "IN-2").unwrap().get("task_states").is_none());
+    assert!(show(&p, "IN-3").unwrap().get("task_states").is_none());
+    // Another item's task is its own
+    assert_eq!(show(&p, "IN-2").unwrap()["tasks"], json!(["T-3"]));
 }
 
 /// ATM-773: `--mine`, the items one actor added from one project (another's inbox), or its own project's
@@ -814,9 +823,7 @@ fn unarchiving_brings_items_back_as_they_were_and_refuses_one_the_archive_doesn_
     assert_eq!(unarchive(&mut p, &refs(&["in-2"])).unwrap(), ["IN-2"]);
     assert_eq!(show(&p, "IN-2").unwrap()["state"], "discarded");
     assert_eq!(ids(&list(&p, Listing::All, false).unwrap()), ["IN-2"]);
-    // Past IN-3, still in the archive
-    assert_eq!(json!(p.store().inbox(false).unwrap())["next"], 4);
-    // The next item is numbered past both
+    // The next item is numbered past both, IN-3 still in the archive
     assert_eq!(add(&mut p, "new", None).unwrap()["id"], "IN-4");
 }
 
@@ -929,9 +936,22 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     assert_eq!(shown["open_questions"], json!([]));
     assert_eq!(shown["waiting_on_requester"], false);
     assert_eq!(shown["replies"][1]["open"], false);
-    // Stored without what is derived
-    let stored = json!(requester.store().inbox(false).unwrap().items()[0]);
-    assert!(stored.get("open_questions").is_none() && stored["replies"][1].get("open").is_none());
+    // Stored as its task's conversation, without what is derived
+    let stored = &stored_items(&requester)[0];
+    assert_eq!(
+        stored["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (&c["id"], &c["issue"]))
+            .collect::<Vec<_>>(),
+        [
+            (&json!("c1"), &Value::Null),
+            (&json!("c2"), &json!(true)),
+            (&json!("c3"), &json!(false))
+        ]
+    );
+    assert!(stored.get("open_questions").is_none() && stored.get("replies").is_none());
     assert_eq!(listed_open(&requester), ["IN-1"]);
 }
 
@@ -1115,19 +1135,14 @@ fn who_may_reply_and_when_as_the_design_says() {
     }
 }
 
-/// The project's one item moved to `state`, as a decision would leave it
+/// The project's one item moved to `state` by its decision
 fn set_state(p: &mut Project, state: &str) {
-    let at = atm_common::Instant::parse("2026-11-24T10:00:00Z").unwrap();
-    let person = atm_common::Actor::named(PERSON);
-    p.change(|work| {
-        let item = work.inbox()?.item_mut(1).expect("the one item");
-        match state {
-            "discarded" => item.discard("no", &person, at),
-            "injected" => item.inject(&[TaskHandle::parse("T-1")?], &person, at),
-            other => panic!("no decision leaves an item {other}"),
-        }
-        Ok(())
-    })
+    let item = item_reference("IN-1").unwrap();
+    match state {
+        "discarded" => super::discard(p, &item, "no").map(drop),
+        "injected" => super::inject(p, &item, &[tid("T-1")], None).map(drop),
+        other => panic!("no decision leaves an item {other}"),
+    }
     .unwrap();
 }
 

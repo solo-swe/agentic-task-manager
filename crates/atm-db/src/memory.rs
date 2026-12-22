@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{ProjectInfo, ProjectRecord, Result, Revision, Task, Vocabulary};
+use atm_common::{ProjectInfo, ProjectRecord, Result, Revision, Task, TaskId, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
@@ -214,6 +214,35 @@ impl MemoryStore {
         self.inbox = inbox;
         self.inbox_archive = archive;
         self
+    }
+
+    /// The inbox it was given ([`MemoryStore::with_inbox`]) as the `inbox` collection holds it (ADR-019): each item a
+    /// task ([`atm_common::inbox::InboxItem::to_task`]), the archive's archived, numbered on past both, with the
+    /// project's key. What a project in memory opens as its inbox, as `atm db migrate` rewrites a project's inbox
+    /// files (ATM-1170).
+    ///
+    /// # Panics
+    /// Never: a collection's own settings always work.
+    #[must_use]
+    pub fn inbox_collection(&self) -> Self {
+        let tasks = |inbox: &Inbox| -> Vec<Task> {
+            let task = |item: &atm_common::inbox::InboxItem| item.to_task(&TaskId::new_uuid());
+            inbox.items().iter().map(task).collect()
+        };
+        let mut meta = serde_json::json!({
+            "collection": atm_common::Collection::Inbox,
+            "format": 2,
+            "next_number": self.inbox.next_number().max(self.inbox_archive.next_number()),
+        });
+        if let Some(key) = self.record.key() {
+            meta["key"] = serde_json::json!(key.as_str());
+        }
+        Self::new(
+            tasks(&self.inbox),
+            tasks(&self.inbox_archive),
+            meta.as_object().expect("an object"),
+        )
+        .expect("a collection's own settings work")
     }
 
     /// The same store, as the working copy in this folder, on this branch: so a test can play one worktree of a clone

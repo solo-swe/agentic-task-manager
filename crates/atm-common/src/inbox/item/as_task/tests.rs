@@ -152,10 +152,10 @@ fn an_injected_item_is_done_and_shows_the_tasks_made_from_it() {
     assert!(none.get("tasks").is_none(), "{none}");
 }
 
-/// Replies: a note a note; a question a thread ticked Issue, its answer a reply that unticks it; shown, the question
-/// is answered, and the replies are numbered by the comments, the notes after them
+/// Replies: a note a discussion; a question a thread ticked Issue, its answer a reply that unticks it; shown, the
+/// question is answered, and each reply is the comment of its number, in its place
 #[test]
-fn replies_are_notes_and_threads_and_show_as_the_thread_again() {
+fn replies_are_threads_of_the_conversation_and_show_as_the_thread_again() {
     let asked = item(json!({
         "id": "IN-1", "text": "x", "state": "created", "created_by": "Ana",
         "replies": [
@@ -171,26 +171,36 @@ fn replies_are_notes_and_threads_and_show_as_the_thread_again() {
         stored_task["comments"],
         json!([
             {"id": "c1", "at": "2026-11-24T10:00:00Z", "by": "claude:abc", "text": "Which page?", "issue": true},
-            {"id": "c2", "at": "2026-11-24T12:00:00Z", "by": "Ana", "reply_to": "c1", "text": "The board",
+            {"id": "c2", "at": "2026-11-24T11:00:00Z", "by": "claude:abc", "text": "Looks like ATM-12"},
+            {"id": "c3", "at": "2026-11-24T12:00:00Z", "by": "Ana", "reply_to": "c1", "text": "The board",
              "issue": false, "from_project": "CMD"},
         ])
     );
-    assert_eq!(
-        stored_task["notes"],
-        json!([{"at": "2026-11-24T11:00:00Z", "kind": "note", "text": "Looks like ATM-12", "by": "claude:abc"}])
-    );
+    assert!(stored_task.get("notes").is_none(), "{stored_task}");
     assert!(task.threads().iter().all(|t| !t.open), "answered");
     let shown = InboxItem::of_task(&task, Vec::new());
+    assert_eq!(stored(&shown)["replies"], stored(&asked)["replies"]);
+    assert!(shown.open_questions().is_empty() && !shown.waits_on_requester());
+}
+
+/// A task's own note of the kind note (`atm task note` on an item) shows as a note, numbered after the comments
+#[test]
+fn a_tasks_own_note_shows_as_a_note_after_the_comments() {
+    let asked = item(json!({
+        "id": "IN-1", "text": "x", "state": "created",
+        "replies": [{"id": "r1", "kind": "question", "by": "Bo", "at": "2026-11-24T10:00:00Z", "body": "?"}],
+    }));
+    let mut task = task_of(&asked);
+    let text = crate::task::NoteText::try_from("noted").unwrap();
+    let at = crate::Instant::parse("2026-11-24T09:00:00Z").unwrap();
+    task.add_note(NoteKind::Note, &text, None, at);
     assert_eq!(
-        stored(&shown)["replies"],
+        stored(&InboxItem::of_task(&task, Vec::new()))["replies"],
         json!([
-            {"id": "r1", "kind": "question", "by": "claude:abc", "at": "2026-11-24T10:00:00Z", "body": "Which page?"},
-            {"id": "r3", "kind": "note", "by": "claude:abc", "at": "2026-11-24T11:00:00Z", "body": "Looks like ATM-12"},
-            {"id": "r2", "kind": "answer", "by": "Ana", "at": "2026-11-24T12:00:00Z", "body": "The board",
-             "answers": "r1", "from_project": "CMD"},
+            {"id": "r2", "kind": "note", "at": "2026-11-24T09:00:00Z", "body": "noted"},
+            {"id": "r1", "kind": "question", "by": "Bo", "at": "2026-11-24T10:00:00Z", "body": "?"},
         ])
     );
-    assert!(shown.open_questions().is_empty() && !shown.waits_on_requester());
 }
 
 /// A question no answer names is an open issue, and the item shown waits on its requester
@@ -205,7 +215,8 @@ fn an_unanswered_question_is_an_open_issue_and_the_item_waits_on_its_requester()
     assert!(InboxItem::of_task(&task, Vec::new()).waits_on_requester());
 }
 
-/// What can't be carried over is left out: a reply without a body or a time, an answer to no question of the item
+/// What can't be carried over is left out: a reply without a body, or a time where the item has none, an answer to
+/// no question of the item
 #[test]
 fn a_reply_that_cant_be_carried_over_is_left_out() {
     let odd = item(json!({
@@ -218,7 +229,26 @@ fn a_reply_that_cant_be_carried_over_is_left_out() {
         ],
     }));
     let task = task_of(&odd);
-    assert_eq!(task.comments().count(), 0);
-    let notes: Vec<_> = task.notes().filter_map(|n| n.text()).collect();
-    assert_eq!(notes, ["kept"]);
+    let kept: Vec<_> = task.comments().filter_map(|c| c.text()).collect();
+    assert_eq!(kept, ["kept"]);
+}
+
+/// A reply without a time was written when its item last changed, at the latest; one of no kind (an older atm's) is
+/// a note
+#[test]
+fn a_reply_without_a_time_or_a_kind_is_carried_over() {
+    let undated = item(json!({
+        "id": "IN-1", "text": "x", "state": "created", "created_at": "2026-11-24T09:00:00Z",
+        "updated_at": "2026-11-25T09:00:00Z",
+        "replies": [{"id": "r1", "kind": "question", "body": "?"}, {"id": "r2", "body": "seen"}],
+    }));
+    let task = task_of(&undated);
+    let at = task.comments().next().and_then(crate::task::Comment::at);
+    assert_eq!(
+        at.map(|a| a.to_string()).as_deref(),
+        Some("2026-11-25T09:00:00Z")
+    );
+    let shown = stored(&InboxItem::of_task(&task, Vec::new()));
+    assert_eq!(shown["replies"][1]["kind"], "note");
+    assert_eq!(shown["replies"][1]["body"], "seen");
 }

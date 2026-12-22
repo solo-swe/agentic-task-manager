@@ -235,15 +235,52 @@ impl Project {
     /// `Refused` for another collection than its own in a copy of the project on another working copy's tasks, which
     /// has none.
     pub fn on_collection(mut self, collection: Collection) -> Result<Self> {
+        self.switch_to(collection)?;
+        Ok(self)
+    }
+
+    /// `work` done as the project works on `collection`, then back on its own collection, whatever `work` gave: what
+    /// one collection's rules do in the other (an injection writes the tasks' `from`, then its item).
+    ///
+    /// # Errors
+    /// As [`Project::on_collection`], or `work`'s own.
+    pub fn working_on<T>(
+        &mut self,
+        collection: Collection,
+        work: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let own = self.collection;
+        self.switch_to(collection)?;
+        let done = work(self);
+        self.switch_to(own)?;
+        done
+    }
+
+    /// The store of `collection`: its own, or its other collection's.
+    ///
+    /// # Errors
+    /// As [`Project::on_collection`].
+    pub fn collection_store(&self, collection: Collection) -> Result<&dyn Store> {
         if collection == self.collection {
-            return Ok(self);
+            return Ok(self.store());
         }
-        let Some(other) = self.parts.other.take() else {
+        self.parts
+            .other
+            .as_deref()
+            .ok_or_else(|| Error::Refused(NO_OTHER_COLLECTION.into()))
+    }
+
+    /// It works on `collection` from now on: its store and its other collection's change places.
+    fn switch_to(&mut self, collection: Collection) -> Result<()> {
+        if collection == self.collection {
+            return Ok(());
+        }
+        let Some(other) = self.parts.other.as_mut() else {
             return Err(Error::Refused(NO_OTHER_COLLECTION.into()));
         };
-        self.parts.other = Some(std::mem::replace(&mut self.parts.store, other));
+        std::mem::swap(&mut self.parts.store, other);
         self.collection = collection;
-        Ok(self)
+        Ok(())
     }
 
     /// Its store, to change.

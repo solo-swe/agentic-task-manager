@@ -501,11 +501,8 @@ pub fn timeline(
     let vocabulary = store.vocabulary()?;
     let working = store.list_tasks()?;
     let archive = store.list_archived()?;
-    let mut inbox: Vec<InboxItem> = Vec::new();
+    let inbox: Vec<InboxItem> = crate::inbox::every_item(project)?;
     let key = crate::inbox::key_of(project)?;
-    for archived in [false, true] {
-        inbox.extend(store.inbox(archived)?.items().iter().cloned());
-    }
     let reviews = crate::reviews::store(project)
         .and_then(|s| s.list(&crate::reviews::ReviewFilter::default()))
         .map(|all| {

@@ -3,7 +3,7 @@
 // and every test stops what it started.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -1623,7 +1623,10 @@ describe('serve', () => {
     assert.equal((await send('POST', comments, question, { 'X-Atm-Session': '' })).status, 403);
     assert.equal((await send('POST', comments, question, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
     assert.equal((await send('POST', comments, question, { Origin: 'https://evil.example' })).status, 403);
-    assert.equal((await send('POST', comments, 'text=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 415);
+    assert.equal(
+      (await send('POST', comments, 'text=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status,
+      415,
+    );
     // A field it doesn't take (another author, another project), a list, too large a body, v1's path
     assert.equal((await send('POST', comments, { text: 'x', by: 'claude:x' })).status, 400);
     assert.equal((await send('POST', comments, { text: 'x', from_project: 'LFB' })).status, 400);
@@ -1683,7 +1686,10 @@ describe('serve', () => {
     assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': '' })).status, 403);
     assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
     assert.equal((await send('PATCH', task, form, { Origin: 'https://evil.example' })).status, 403);
-    assert.equal((await send('PATCH', task, 'name=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 415);
+    assert.equal(
+      (await send('PATCH', task, 'name=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status,
+      415,
+    );
     // A field it doesn't take (a status, a claim, a whole list), a list, too large a body, a blank name, v1's path,
     // another method
     assert.equal((await send('PATCH', task, { status: 'done' })).status, 400);
@@ -1871,41 +1877,25 @@ describe('serve', () => {
       meta: { id: 'atm00001', key: 'ATM', project: 'Other' },
       tasks: [],
     });
-    const question = {
-      id: 'r1',
-      kind: 'question',
-      by: 'Hakan',
-      at: '2026-11-24T10:00:00Z',
-      body: 'Which route?',
-    };
-    const item = (id, from, replies) => ({
-      id,
-      text: `${id} text`,
-      state: 'created',
+    // The inbox collection's items (ADR-019): a question is a comment ticked Issue, its answer a reply unticking it
+    const question = { id: 'c1', at: '2026-11-24T10:00:00Z', by: 'Hakan', text: 'Which route?', issue: true };
+    const answer = { ...question, id: 'c2', reply_to: 'c1', text: 'This one', issue: false };
+    const item = (number, from, comments) => ({
+      id: randomUUID(),
+      number,
+      name: `IN-${number} text`,
+      description: `IN-${number} text`,
+      status: 'created',
       created_at: '2026-11-24T09:00:00Z',
       created_by: 'claude:abc',
       ...(from ? { from_project: from } : {}),
-      replies,
+      comments,
     });
     fs.writeFileSync(
       path.join(other, '.agentic-task-manager', 'inbox.json'),
       JSON.stringify({
-        version: 1,
-        next: 4,
-        items: [
-          item('IN-1', 'LFB', [question]),
-          item('IN-2', 'LFB', [
-            question,
-            {
-              ...question,
-              id: 'r2',
-              kind: 'answer',
-              answers: 'r1',
-              body: 'This one',
-            },
-          ]),
-          item('IN-3', null, [question]),
-        ],
+        meta: { collection: 'inbox', format: 2, next_number: 4, key: 'ATM' },
+        tasks: [item(1, 'LFB', [question]), item(2, 'LFB', [question, answer]), item(3, null, [question])],
       }),
     );
     const port = ports();

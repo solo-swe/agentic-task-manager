@@ -19,12 +19,16 @@ use atm_common::ids::ProjectKey;
 use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task, TaskId,
-    Vocabulary, WorkspaceId,
+    Collection, ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task,
+    TaskId, Vocabulary, WorkspaceId,
 };
 
 use crate::edit::find_cycle;
 use crate::project::Project;
+
+/// `atm doctor`'s error for an inbox still in its own file (ATM-1170).
+pub const INBOX_TO_MIGRATE: &str = "the inbox is still in its own file (inbox.json, items): atm db migrate \
+                                    rewrites it as the inbox collection's tasks, and atm reads none of it until then";
 
 /// What `atm doctor` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,12 +248,19 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
-    match project.store().inbox(false) {
-        Ok(inbox) => {
-            required::check_inbox(&inbox, &mut found);
-            malformed::check_inbox(&inbox, &mut found);
-        }
-        Err(e) => found.push(e.to_string()),
+    // The inbox collection (ADR-019): its file is read as the tasks' is
+    let inbox = project.collection_store(Collection::Inbox);
+    if let Err(e) = inbox.and_then(|store| store.list_tasks().map(drop)) {
+        found.push(e.to_string());
+    }
+    // The inbox's own file, until `atm db migrate` rewrites it as the inbox collection's (ATM-1170): what it holds
+    // is checked still, and atm reads none of it
+    if let Ok(inbox) = project.store().inbox(false)
+        && !inbox.items().is_empty()
+    {
+        found.push(INBOX_TO_MIGRATE.into());
+        required::check_inbox(&inbox, &mut found);
+        malformed::check_inbox(&inbox, &mut found);
     }
     let coordination = project.local_record().read();
     required::check_coordination(&coordination, &mut found);

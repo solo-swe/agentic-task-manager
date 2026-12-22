@@ -1,8 +1,10 @@
 //! `atm db migrate`, the JSON-in-git store's migrations of old layouts:
 //! move a legacy `tasks.json` into the task folder and set the folder up (`.gitignore`, merge driver), clean up after
 //! per-project dashboards (0.10.0-0.14.0: the dashboard now comes from the plugin, served by `atm service` for all
-//! projects), and bring old task data up to date (finish times, phases to sprints, `with: user`). Never commits.
+//! projects), and bring old task data up to date (finish times, phases to sprints, `with: user`, the inbox's own file
+//! rewritten as the inbox collection's tasks: ADR-019, ATM-1170). Never commits.
 
+mod inbox;
 mod keys;
 
 use std::path::Path;
@@ -694,6 +696,7 @@ pub fn migrate(
         "interactive_label_moved": 0,
         "key_final_dropped": 0,
         "renumbered": [],
+        "inbox_rewritten": null,
     })
     .as_object()
     .cloned()
@@ -760,6 +763,7 @@ pub fn migrate(
     );
     result.insert("key_final_dropped".into(), json!(drop_key_final(paths)?));
     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
+    result.insert("inbox_rewritten".into(), json!(migrate_inbox(paths)?));
     // An unreadable file: the command the skill runs next reports the problem
     let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
         let size = atm_common::ByteCount::of_file(&paths.tasks);
@@ -769,6 +773,23 @@ pub fn migrate(
         result.insert("suggest".into(), json!({"archive": hint}));
     }
     Ok(result)
+}
+
+/// The inbox's own files rewritten as the inbox collection's task files ([`inbox::rewrite_inbox`], ATM-1170), staged
+/// in git: how many items they held, none when neither was in the inbox's own shape.
+fn migrate_inbox(paths: &Paths) -> Result<Option<usize>> {
+    let rewritten = {
+        let _lock = lock(&paths.dir, None)?;
+        inbox::rewrite_inbox(paths)?
+    };
+    let Some((files, count)) = rewritten else {
+        return Ok(None);
+    };
+    if in_git(paths) {
+        let files: Vec<&Path> = files.iter().map(std::path::PathBuf::as_path).collect();
+        stage(paths, &files);
+    }
+    Ok(Some(count))
 }
 
 /// "1 task" or "N tasks".
@@ -886,6 +907,17 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         let tasks = some_tasks(plain);
         lines.push(format!(
             "Task keys are plain now (ADR-009): dropped key_final from {tasks} (staged, not committed)."
+        ));
+    }
+    if let Some(items) = r.get("inbox_rewritten").and_then(Value::as_u64) {
+        let items = if items == 1 {
+            "1 item".to_string()
+        } else {
+            format!("{items} items")
+        };
+        lines.push(format!(
+            "The inbox is the inbox collection's tasks now: rewrote inbox.json and its archive, {items}, numbers \
+             kept (staged, not committed)."
         ));
     }
     for moved in r

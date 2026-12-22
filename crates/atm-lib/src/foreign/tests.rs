@@ -5,7 +5,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use atm_common::inbox::Inbox;
 use atm_common::test_dir::TestDir;
 use atm_common::{ProjectReference, StatusId, TASK_DIR, TaskId, TaskKey, WorkspaceId};
 use atm_db::MemoryStore;
@@ -426,38 +425,6 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
         waits_for(&a),
         json!({"id": shown, "status": "missing", "name": "", "reference": shown})
     );
-}
-
-/// ATM-773: an inbox item's task in another registered project, read back as that project has it now, with its name
-#[test]
-fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
-    let item = json!({"id": "IN-1", "text": "x", "state": "injected", "tasks": ["ATM-1", "ATM-7"],
-        "created_at": "2026-11-24T09:00:00Z", "created_by": "Hakan", "updated_at": "2026-11-24T09:00:00Z"});
-    let with_inbox = store(
-        &json!({"id": "a-id", "format": 2, "key": "LFB", "next_number": 1}),
-        Vec::new(),
-    )
-    .with_inbox(
-        Inbox::read(json!({"version": 1, "next": 2, "items": [item]})).unwrap(),
-        Inbox::empty(),
-    );
-    let runtime = MemoryRuntime::of(with_inbox)
-        .listing("default", "atm", b())
-        .runtime();
-    let a = open(&runtime, "default.p1");
-    let in_1 = atm_common::inbox::ItemReference::parse("IN-1").unwrap();
-    let states = |a: &Project| json!(crate::inbox::show(a, &in_1).unwrap())["task_states"].clone();
-    assert_eq!(
-        states(&a),
-        json!([
-            {"key": "ATM-1", "found": true, "project": "atm", "name": "the API", "status": "in_progress",
-             "kind": "active", "archived": false},
-            {"key": "ATM-7", "found": false},
-        ])
-    );
-    // As it is there now
-    set_b(&runtime, "done");
-    assert_eq!(states(&a)[0]["kind"], json!("done"));
 }
 
 /// Another project's task by its UUID alone, or by its key there; never the asking project's own

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use atm_common::project_config::STORE_KEY;
-use atm_common::{Collection, Error, ProjectAddress, ProjectConfig, Result};
+use atm_common::{Error, ProjectAddress, ProjectConfig, Result};
 use atm_db::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
@@ -34,14 +34,15 @@ pub struct MemoryProject {
 }
 
 impl MemoryProject {
-    /// A project holding `tasks`, its local record listing their working copies, its reviews in a review store in
-    /// memory of its own (none yet), without version control.
+    /// A project holding `tasks`, its inbox collection the inbox they were given ([`MemoryStore::inbox_collection`]),
+    /// its local record listing their working copies, its reviews in a review store in memory of its own (none yet),
+    /// without version control.
     #[must_use]
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
             local: MemoryLocalRecord::default().with_copies(tasks.working_copies()),
+            inbox: SharedMemoryStore::new(tasks.inbox_collection()),
             tasks: SharedMemoryStore::new(tasks),
-            inbox: SharedMemoryStore::new(MemoryStore::empty_collection(Collection::Inbox)),
             reviews: Arc::new(OnceLock::new()),
             vcs: None,
         }

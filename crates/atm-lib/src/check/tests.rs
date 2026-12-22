@@ -294,6 +294,7 @@ fn the_settings_the_vocabulary_cant_use_are_named_first() {
     );
 }
 
+/// An inbox still in its own file is to be migrated (ATM-1170), and what it holds is checked still
 #[test]
 fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 3, "items": [
@@ -312,6 +313,7 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     assert_eq!(
         report.errors,
         [
+            super::INBOX_TO_MIGRATE.to_owned(),
             "the inbox's IN-2: needs a 'text' (a non-empty string)".to_owned(),
             unread("the inbox's IN-1", "created_at", "5"),
             "the coordination record's decision on T-2: needs a 'command' (a non-empty string)"
@@ -322,6 +324,8 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     assert_eq!(report.warnings, Vec::<String>::new());
 }
 
+/// The inbox collection's file that atm can't read is an error; one in the inbox's own shape reads as an empty
+/// collection, and is no error unless it holds items
 #[test]
 fn an_inbox_atm_cant_read_is_an_error() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -329,21 +333,26 @@ fn an_inbox_atm_cant_read_is_an_error() {
         &format!("{}/tasks.json", atm_common::TASK_DIR),
         r#"{"meta": {}, "tasks": []}"#,
     );
-    let inbox = dir.with_file(
-        &format!("{}/inbox.json", atm_common::TASK_DIR),
-        r#"{"version": 9, "next": 1, "items": []}"#,
-    );
-    let project = crate::runtime::MemoryRuntime::default()
-        .with_state_dir(dir.path())
-        .runtime()
-        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
-        .unwrap();
+    let inbox = format!("{}/inbox.json", atm_common::TASK_DIR);
+    let errors = |text: &str| {
+        dir.with_file(&inbox, text);
+        let project = crate::runtime::MemoryRuntime::default()
+            .with_state_dir(dir.path())
+            .runtime()
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .unwrap();
+        check_project(&project, false).unwrap().errors
+    };
+    let unreadable = errors("not JSON");
+    assert_eq!(unreadable.len(), 1, "{unreadable:?}");
+    assert!(unreadable[0].contains("inbox.json"), "{unreadable:?}");
     assert_eq!(
-        check_project(&project, false).unwrap().errors,
-        [format!(
-            "{}: the inbox: version 9, which this atm doesn't know",
-            atm_common::PathText::shown(&inbox)
-        )]
+        errors(r#"{"version": 1, "next": 1, "items": []}"#),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        errors(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#),
+        Vec::<String>::new()
     );
 }
 

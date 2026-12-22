@@ -77,6 +77,7 @@
         "interactive_label_moved": 0,
         "key_final_dropped": 0,
         "renumbered": [],
+        "inbox_rewritten": null,
         "reviews": { "converted": [], "refused": [] }
       }
     }
@@ -264,6 +265,7 @@
         "interactive_label_moved": 0,
         "key_final_dropped": 0,
         "renumbered": [],
+        "inbox_rewritten": null,
         "reviews": { "converted": [], "refused": [] }
       },
       "files": {
