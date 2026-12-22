@@ -13,6 +13,38 @@ fn text(info: &ProjectInfo) -> String {
     serde_json::to_string(info).unwrap()
 }
 
+/// What a store keeping its lists apart reads: each entry in its place (none for one that isn't one), and the rest
+#[test]
+fn the_listed_entries_read_in_their_places_and_the_rest_without_them() {
+    let settings = info(json!({
+        "key": "ATM",
+        "statuses": [{"id": "todo", "kind": "todo"}, 3],
+        "sprints": [{"id": "S1"}, {"goal": "no id"}],
+        "releases": [{"id": "v1"}],
+        "review": "async"
+    }));
+    let statuses: Vec<Option<&str>> = settings
+        .status_entries()
+        .map(|e| e.and_then(|e| e.id()))
+        .collect();
+    assert_eq!(statuses, [Some("todo"), None]);
+    let sprints: Vec<Option<&str>> = settings
+        .sprint_entries()
+        .map(|s| s.map(|s| s.id().as_str()))
+        .collect();
+    assert_eq!(sprints, [Some("S1"), None]);
+    let releases: Vec<Option<&str>> = settings
+        .release_entries()
+        .map(|r| r.map(|r| r.id().as_str()))
+        .collect();
+    assert_eq!(releases, [Some("v1")]);
+    assert_eq!(
+        text(&settings.without_listed()),
+        r#"{"key":"ATM","review":"async"}"#
+    );
+    assert_eq!(info(json!({})).sprint_entries().count(), 0);
+}
+
 #[test]
 fn settings_are_written_back_byte_for_byte() {
     for stored in [

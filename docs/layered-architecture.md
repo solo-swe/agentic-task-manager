@@ -340,8 +340,11 @@ the clone's sidedb repository (the database `store.database` names, `atm` by def
 `SidedbStore`. Its kinds are one `project` (the meta's settings), one item per status, sprint and release (their order
 a `place` field), and one per task, whose fields are the task schema's properties (the description a text, so it
 merges as one) and whose dependencies are `depends_on` links. What the schema doesn't know is kept in an `extra` map.
-A change is the same `change(fn)` on the whole record. The store then writes only the items it changed, as one import
-of sidedb ops, and links the tasks it created in a second import. It refuses a change to the archive: the sidedb store
+The store holds each item as what it is (`ProjectItem`: a `Task`, a `Sprint`, a `Release`, a status entry, the
+project's `ProjectInfo`), decoded from its item against the schema, and assembles the record the rules read from
+those. A change is the same `change(fn)` on the whole record. The store then compares each typed value with the one it
+holds and encodes only those that differ, writing their fields as one import of sidedb ops, and links the tasks it
+created in a second import. It refuses a change to the archive: the sidedb store
 keeps none (ATM-1083). The store reads its feed since its last cursor to stay current. `stamp` is that cursor, and
 `subscribe` follows the feed on a thread of its own. The inbox stays the files beside the config (ATM-1164), and the
 local record stays the claims store. `atm db init` sets nothing up in git for it: no merge driver and no rewrite hook,

@@ -358,6 +358,32 @@ impl ProjectInfo {
     pub fn phases(&self) -> impl Iterator<Item = &LegacyPhase> {
         self.phases.iter().flatten().flatten()
     }
+
+    /// The statuses' entries, in the file's order: none for one that isn't an object.
+    pub fn status_entries(&self) -> impl Iterator<Item = Option<&TermEntry>> {
+        self.statuses.iter().flatten().map(Option::as_ref)
+    }
+
+    /// The sprints' entries, in the file's order: none for one that isn't a sprint.
+    pub fn sprint_entries(&self) -> impl Iterator<Item = Option<&Sprint>> {
+        self.sprints.iter().flatten().map(Option::as_ref)
+    }
+
+    /// The releases' entries, in the file's order: none for one that isn't a release.
+    pub fn release_entries(&self) -> impl Iterator<Item = Option<&Release>> {
+        self.releases.iter().flatten().map(Option::as_ref)
+    }
+
+    /// The same settings without their statuses, sprints and releases: what a store that keeps each of those on its
+    /// own (the sidedb store's items) keeps as the project's.
+    #[must_use]
+    pub fn without_listed(&self) -> Self {
+        let mut rest = self.clone();
+        for listed in ["statuses", "sprints", "releases"] {
+            rest.remove(listed);
+        }
+        rest
+    }
 }
 
 #[cfg(test)]

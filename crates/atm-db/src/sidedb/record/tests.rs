@@ -1,5 +1,6 @@
-//! The record and its items, without sidedb: the items a record is kept as, the writes a change needs (fields set and
-//! unset, links made and taken away, items created and deleted), and the record assembled again.
+//! The record and its items, without sidedb: the items a record is kept as, each decoded as what it is, the record
+//! assembled from them again, and the writes a change needs (only the items whose value changed: fields set and unset,
+//! links made and taken away, items created and deleted).
 
 use std::collections::HashMap;
 
@@ -13,64 +14,85 @@ fn record(document: Value) -> ProjectRecord {
     serde_json::from_value(document).unwrap()
 }
 
-fn item_id(n: u128) -> ItemId {
+fn item_id(n: usize) -> ItemId {
     format!("01900000-0000-7000-8000-{n:012}").parse().unwrap()
 }
 
-fn link_id(n: u128) -> LinkId {
+fn link_id(n: usize) -> LinkId {
     format!("01900000-0000-7000-9000-{n:012}").parse().unwrap()
 }
 
-/// The items `shapes` describe, as if stored, numbered from 1 in order
-fn stored_as(shapes: &[ItemShape]) -> Vec<StoredItem> {
-    let ids: HashMap<&ItemName, ItemId> = shapes
-        .iter()
-        .enumerate()
-        .map(|(n, s)| (&s.name, item_id(n as u128 + 1)))
-        .collect();
-    shapes
-        .iter()
-        .enumerate()
-        .map(|(n, s)| StoredItem {
-            id: item_id(n as u128 + 1),
-            kind: s.name.kind.to_string(),
-            fields: s.fields.clone(),
-            links: s
-                .links
-                .iter()
+/// `test` given `record` with its vocabulary.
+fn in_context<T>(record: &ProjectRecord, test: impl FnOnce(RecordContext) -> T) -> T {
+    let vocabulary = Vocabulary::of_record(record).unwrap();
+    test(RecordContext {
+        record,
+        vocabulary: &vocabulary,
+    })
+}
+
+/// The items `record` is kept as, as if stored and read back, numbered from 1 in the record's order
+fn stored(record: &ProjectRecord) -> ProjectItems {
+    in_context(record, |context| {
+        let wanted = record_items(record).unwrap();
+        let ids: HashMap<&ItemName, ItemId> = wanted
+            .iter()
+            .enumerate()
+            .map(|(n, (name, _))| (name, item_id(n + 1)))
+            .collect();
+        let mut items = ProjectItems::default();
+        for (n, (name, item)) in wanted.iter().enumerate() {
+            let links = item
+                .links()
+                .into_iter()
                 .enumerate()
                 .filter_map(|(l, (rel, target))| {
-                    ids.get(target).map(|t| StoredLink {
-                        id: link_id((n * 10 + l) as u128),
-                        rel: (*rel).to_string(),
+                    ids.get(&target).map(|t| StoredLink {
+                        id: link_id(n * 10 + l),
+                        rel: rel.to_string(),
                         target: *t,
                     })
                 })
-                .collect(),
-        })
-        .collect()
+                .collect();
+            items.put(ids[name], decode(name.kind, &item.fields(context), links));
+        }
+        items
+    })
 }
 
-fn shapes_of(record: &ProjectRecord) -> Vec<ItemShape> {
-    shapes(record, &Vocabulary::of_record(record).unwrap()).unwrap()
+/// What `items`, written for `before`, need to hold `after`
+fn plan_of(items: &ProjectItems, before: &ProjectRecord, after: &ProjectRecord) -> WritePlan {
+    in_context(before, |stored| {
+        in_context(after, |after| items.plan(stored, after).unwrap())
+    })
 }
 
 fn base() -> Value {
     json!({
         "meta": {"key": "ATM", "format": 2, "sprints": [{"id": "S1"}, {"id": "S2", "odd": 1}]},
         "tasks": [
-            {"id": "T-1", "name": "one", "status": "done", "sprint": "S1"},
-            {"id": "T-2", "name": "two", "status": "todo", "dependencies": ["T-1", "T-9", "p1:T-1"], "extra_field": "x"}
+            {"id": "T-1", "number": 1, "name": "one", "status": "done", "sprint": "S1"},
+            {"id": "T-2", "number": 2, "name": "two", "status": "todo", "dependencies": ["T-1", "T-9", "p1:T-1"], "extra_field": "x"}
         ]
     })
 }
 
+fn ops_of(line: &Value) -> Vec<&str> {
+    line["ops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|op| op["op"].as_str().unwrap())
+        .collect()
+}
+
 #[test]
 fn a_record_is_kept_as_its_project_its_listed_entries_and_its_tasks() {
-    let shapes = shapes_of(&record(base()));
-    let names: Vec<(&str, &str)> = shapes
+    let record = record(base());
+    let items = record_items(&record).unwrap();
+    let names: Vec<(&str, &str)> = items
         .iter()
-        .map(|s| (s.name.kind, s.name.id.as_str()))
+        .map(|(name, _)| (name.kind, name.id.as_str()))
         .collect();
     assert_eq!(
         names,
@@ -82,34 +104,38 @@ fn a_record_is_kept_as_its_project_its_listed_entries_and_its_tasks() {
             ("task", "T-2")
         ]
     );
-    let two = &shapes[4];
-    assert_eq!(two.fields["status_kind"], "todo");
-    assert_eq!(two.fields["collection"], "tasks");
-    assert_eq!(two.fields[EXTRA], json!({"extra_field": "x"}));
+    in_context(&record, |context| {
+        let two = items[4].1.fields(context);
+        assert_eq!(two["status_kind"], "todo");
+        assert_eq!(two["key"], "ATM-2");
+        assert_eq!(two["collection"], "tasks");
+        assert_eq!(two[EXTRA], json!({"extra_field": "x"}));
+        let s2 = items[2].1.fields(context);
+        assert_eq!((&s2[PLACE], &s2[EXTRA]), (&json!(1), &json!({"odd": 1})));
+    });
     assert_eq!(
-        two.links,
+        items[4].1.links(),
         [
             ("depends_on", ItemName::of(TASK, "T-1")),
             ("depends_on", ItemName::of(TASK, "T-9"))
         ],
         "another project's dependency isn't linked"
     );
-    assert_eq!(shapes[3].links, [("in", ItemName::of("sprint", "S1"))]);
-    assert_eq!(shapes[2].fields[PLACE], 1);
-    assert_eq!(shapes[2].fields[EXTRA], json!({"odd": 1}));
+    assert_eq!(items[3].1.links(), [("in", ItemName::of("sprint", "S1"))]);
 }
 
 #[test]
-fn the_items_assemble_into_the_record_again() {
+fn the_items_decode_as_what_they_are_and_assemble_into_the_record_again() {
     let record = record(base());
-    let stored = stored_as(&shapes_of(&record));
-    let assembled = assemble(&stored).unwrap();
+    let items = stored(&record);
+    assert!(matches!(items.task(&item_id(5)), Some(t) if t.name() == Some("two")));
+    assert_eq!(items.task(&item_id(2)), None, "a sprint is no task");
     assert_eq!(
-        serde_json::to_value(&assembled).unwrap(),
+        serde_json::to_value(items.record()).unwrap(),
         serde_json::to_value(&record).unwrap()
     );
     assert!(
-        plan(&stored.iter().collect::<Vec<_>>(), &shapes_of(&record)).is_empty(),
+        plan_of(&items, &record, &record).is_empty(),
         "nothing to write"
     );
 }
@@ -117,7 +143,7 @@ fn the_items_assemble_into_the_record_again() {
 #[test]
 fn a_record_is_written_as_the_creates_it_needs_its_links_to_new_items_later() {
     let record = record(base());
-    let plan = plan(&[], &shapes_of(&record));
+    let plan = plan_of(&ProjectItems::default(), &ProjectRecord::new(), &record);
     assert_eq!(plan.lines.len(), 5);
     assert_eq!(plan.created.len(), 5);
     assert!(plan.lines.iter().all(|l| l.get("create").is_some()));
@@ -137,24 +163,16 @@ fn a_record_is_written_as_the_creates_it_needs_its_links_to_new_items_later() {
         ],
         "T-9 isn't there: no link"
     );
-    let description = shapes_of(&self::record(
-        json!({"meta": {}, "tasks": [{"id": "T-1", "description": "d"}]}),
-    ));
-    let lines = super::plan(&[], &description).lines;
-    assert!(
-        lines[1]["ops"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|op| op["op"] == "set_text"),
-        "{lines:?}"
-    );
+    let described = self::record(json!({"meta": {}, "tasks": [{"id": "T-1", "description": "d"}]}));
+    let lines = plan_of(&ProjectItems::default(), &ProjectRecord::new(), &described).lines;
+    assert!(ops_of(&lines[1]).contains(&"set_text"), "{lines:?}");
 }
 
+/// Only the items whose value changed are written: here the task changed and the task deleted
 #[test]
-fn a_change_sets_unsets_links_unlinks_and_deletes_what_it_changed() {
+fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() {
     let before = record(base());
-    let stored = stored_as(&shapes_of(&before));
+    let items = stored(&before);
     let mut after = serde_json::to_value(&before).unwrap();
     after["tasks"][1]["name"] = json!("renamed");
     after["tasks"][1]
@@ -164,24 +182,13 @@ fn a_change_sets_unsets_links_unlinks_and_deletes_what_it_changed() {
     after["tasks"][1]["dependencies"] = json!([]);
     after["tasks"][1]["sprint"] = json!("S2");
     after["tasks"].as_array_mut().unwrap().remove(0);
-    let plan = plan(
-        &stored.iter().collect::<Vec<_>>(),
-        &shapes_of(&record(after)),
-    );
+    let plan = plan_of(&items, &before, &record(after));
     assert!(plan.created.is_empty() && plan.later_links.is_empty());
-    let two = plan
-        .lines
-        .iter()
-        .find(|l| l["update"] == item_id(5).to_string())
-        .unwrap();
-    let ops: Vec<&str> = two["ops"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|op| op["op"].as_str().unwrap())
-        .collect();
+    assert_eq!(plan.lines.len(), 2, "{:?}", plan.lines);
+    let two = &plan.lines[0];
+    assert_eq!(two["update"], item_id(5).to_string());
     assert_eq!(
-        ops,
+        ops_of(two),
         ["set", "set", "set", "unset", "link", "unlink"],
         "{two}"
     );
@@ -189,12 +196,33 @@ fn a_change_sets_unsets_links_unlinks_and_deletes_what_it_changed() {
         two["ops"][3]["field"], EXTRA,
         "its unknown field gone, so its extra"
     );
-    let deleted = plan
+    assert_eq!(plan.lines[1]["update"], item_id(4).to_string());
+    assert_eq!(plan.lines[1]["ops"], json!([{"op": "delete"}]));
+}
+
+/// A task's own value unchanged, but the fields the store works out for it changed (a new key): each task's key is
+/// written, and nothing else of it
+#[test]
+fn a_new_key_rewrites_each_tasks_key_and_nothing_else_of_it() {
+    let before = record(base());
+    let items = stored(&before);
+    let mut after = serde_json::to_value(&before).unwrap();
+    after["meta"]["key"] = json!("NEW");
+    let plan = plan_of(&items, &before, &record(after));
+    let keys: Vec<(&Value, Vec<&str>)> = plan
         .lines
         .iter()
-        .find(|l| l["update"] == item_id(4).to_string())
-        .unwrap();
-    assert_eq!(deleted["ops"], json!([{"op": "delete"}]));
+        .map(|l| (&l["update"], ops_of(l)))
+        .collect();
+    assert_eq!(keys.len(), 3, "the project and its two tasks: {keys:?}");
+    assert_eq!(
+        plan.lines[1]["ops"],
+        json!([{"op": "set", "field": "key", "value": "NEW-1"}])
+    );
+    assert_eq!(
+        plan.lines[2]["ops"],
+        json!([{"op": "set", "field": "key", "value": "NEW-2"}])
+    );
 }
 
 #[test]
@@ -226,34 +254,48 @@ fn later_links_name_their_items_once_created() {
 }
 
 #[test]
-fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_deleted() {
-    let odd = StoredItem {
-        id: item_id(1),
-        kind: "widget".into(),
-        fields: Map::new(),
-        links: Vec::new(),
-    };
-    let nameless = StoredItem {
-        kind: "task".into(),
-        id: item_id(2),
-        ..odd.clone()
-    };
-    let plan = plan(&[&odd, &nameless], &[]);
-    assert_eq!(plan.lines.len(), 2);
-    assert!(names([&odd, &nameless]).is_empty());
+fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted() {
+    assert_eq!(decode("widget", &Map::new(), Vec::new()), None);
+    assert_eq!(decode("task", &Map::new(), Vec::new()), None);
+    assert_eq!(decode("sprint", &Map::new(), Vec::new()), None);
+    let mut items = ProjectItems::default();
+    items.put(item_id(1), None);
+    items.put(item_id(2), decode("task", &Map::new(), Vec::new()));
+    assert!(items.names().is_empty());
+    let empty = ProjectRecord::new();
+    let plan = plan_of(&items, &empty, &empty);
+    let deleted: Vec<&Value> = plan
+        .lines
+        .iter()
+        .filter(|l| l["ops"] == json!([{"op": "delete"}]))
+        .map(|l| &l["update"])
+        .collect();
+    assert_eq!(
+        deleted,
+        [
+            &json!(item_id(1).to_string()),
+            &json!(item_id(2).to_string())
+        ]
+    );
+    items.remove(&item_id(1));
+    items.clear();
+    assert_eq!(items, ProjectItems::default());
 }
 
 #[test]
 fn entries_and_tasks_the_store_cant_key_are_refused() {
-    let refused = |document: Value| {
-        let record = record(document);
-        shapes(&record, &Vocabulary::default())
-            .unwrap_err()
-            .to_string()
-    };
+    let refused = |document: Value| record_items(&record(document)).unwrap_err().to_string();
     assert!(
         refused(json!({"meta": {"sprints": [{"goal": "x"}]}, "tasks": []}))
-            .contains("without an id")
+            .contains("sprints holds an entry without an id")
+    );
+    assert!(
+        refused(json!({"meta": {"statuses": [{"label": "x"}]}, "tasks": []}))
+            .contains("statuses holds an entry without an id")
+    );
+    assert!(
+        refused(json!({"meta": {"releases": [3]}, "tasks": []}))
+            .contains("releases holds an entry without an id")
     );
     assert!(refused(json!({"meta": {}, "tasks": [{"name": "x"}]})).contains("without an id"));
     assert!(
@@ -261,16 +303,39 @@ fn entries_and_tasks_the_store_cant_key_are_refused() {
     );
 }
 
+/// A malformed value reads as missing, as a task file's: the item is still the project's settings
 #[test]
-fn items_that_make_no_record_are_refused() {
-    let project = StoredItem {
-        id: item_id(1),
-        kind: "project".into(),
-        fields: [("format".to_string(), json!("not a number"))]
-            .into_iter()
-            .collect(),
-        links: Vec::new(),
+fn a_malformed_value_reads_as_missing() {
+    let fields: Map<String, Value> = [("format".to_string(), json!("not a number"))]
+        .into_iter()
+        .collect();
+    let Some(ProjectItem::Project(info)) = decode("project", &fields, Vec::new()) else {
+        panic!("a project item");
     };
-    // A malformed value reads as missing, as a task file's: the record still assembles
-    assert!(assemble([&project]).is_ok());
+    assert_eq!(ProjectRecord::of(*info, Vec::new()).format(), None);
+}
+
+/// Statuses are items of their collection, in their places, and come back as the record's statuses
+#[test]
+fn statuses_are_kept_in_their_places_with_their_collection() {
+    let record = record(json!({
+        "meta": {"statuses": [
+            {"id": "open", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shut", "kind": "done"}
+        ]},
+        "tasks": [{"id": "T-1", "status": "shut"}]
+    }));
+    let items = stored(&record);
+    assert_eq!(
+        serde_json::to_value(items.record()).unwrap(),
+        serde_json::to_value(&record).unwrap()
+    );
+    in_context(&record, |context| {
+        let shut = record_items(&record).unwrap()[3].1.fields(context);
+        assert_eq!(
+            (&shut[PLACE], &shut[COLLECTION]),
+            (&json!(2), &json!("tasks"))
+        );
+        let task = record_items(&record).unwrap()[4].1.fields(context);
+        assert_eq!(task["status_kind"], "done");
+    });
 }

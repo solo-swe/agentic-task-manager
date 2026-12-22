@@ -2,10 +2,12 @@
 //! (`store = sidedb`, `store.database`), synced through a ref of its own (`refs/sidedb/db/<name>`), never in the working
 //! tree. One status per task, the same in every working copy and branch.
 //!
-//! The rules read the record they always have: the store assembles it from the items ([`record::assemble`]) and writes
-//! a changed one back as the item writes it needs ([`record::plan`]), in one import. The items are read once from the
-//! change feed, and again only from where it was left (its cursor), which is also the store's revision and what its
-//! subscription follows. Its schema is built from atm's JSON Schemas ([`schema`]).
+//! The store keeps each item as what it is (a task, a sprint, a release, a status, the project's settings:
+//! [`record::ProjectItem`]). The rules read the record they always have, assembled from those
+//! ([`record::ProjectItems::record`]). A changed record is written back item by item, in one import: only the items
+//! whose value changed ([`record::ProjectItems::plan`]). The items are read once from the change feed, and again only
+//! from where it was left (its cursor), which is also the store's revision and what its subscription follows. Its
+//! schema is built from atm's JSON Schemas ([`schema`]).
 //!
 //! Until each has its task: no archive (ATM-1083), the inbox kept in its files beside (ATM-1164), the merge's resolve
 //! rules (ATM-1082), writes made as the clone's git user, not atm's actor (A7).
@@ -33,7 +35,7 @@ use crate::jsongit::{files, lock};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation};
-use record::{StoredItem, StoredLink};
+use record::{ProjectItems, RecordContext};
 
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
 pub const DEFAULT_DATABASE: &str = "atm";
@@ -72,7 +74,7 @@ fn failed(e: &sidedb::Error) -> Error {
 /// The items as the store last read them from the change feed, the record they make, and where the feed was left.
 #[derive(Debug)]
 struct ItemSnapshot {
-    items: BTreeMap<sidedb::ItemId, StoredItem>,
+    items: ProjectItems,
     cursor: Option<Cursor>,
     record: ProjectRecord,
     vocabulary: Vocabulary,
@@ -81,10 +83,18 @@ struct ItemSnapshot {
 impl ItemSnapshot {
     fn empty() -> Self {
         Self {
-            items: BTreeMap::new(),
+            items: ProjectItems::default(),
             cursor: None,
             record: ProjectRecord::new(),
             vocabulary: Vocabulary::default(),
+        }
+    }
+
+    /// The record it holds, with its vocabulary.
+    fn context(&self) -> RecordContext<'_> {
+        RecordContext {
+            record: &self.record,
+            vocabulary: &self.vocabulary,
         }
     }
 
@@ -104,7 +114,7 @@ impl ItemSnapshot {
                     if item.is_deleted() {
                         self.items.remove(&item.id());
                     } else {
-                        self.items.insert(item.id(), stored(&item));
+                        self.items.put(item.id(), record::decode_item(&item));
                     }
                 }
                 Update::Removed { id, .. } => {
@@ -119,30 +129,10 @@ impl ItemSnapshot {
             }
         }
         if changed {
-            self.record = record::assemble(self.items.values())?;
+            self.record = self.items.record();
             self.vocabulary = Vocabulary::of_record(&self.record)?;
         }
         Ok(())
-    }
-}
-
-/// An item as the store keeps it read.
-fn stored(item: &sidedb::Item) -> StoredItem {
-    StoredItem {
-        id: item.id(),
-        kind: item.kind().as_str().to_string(),
-        fields: item
-            .fields()
-            .map(|(name, value)| (name.to_string(), convert::field_json(value)))
-            .collect(),
-        links: item
-            .links()
-            .map(|(id, link)| StoredLink {
-                id,
-                rel: link.rel.clone(),
-                target: link.target,
-            })
-            .collect(),
     }
 }
 
@@ -246,14 +236,16 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         record: &ProjectRecord,
     ) -> Result<()> {
         let vocabulary = Vocabulary::of_record(record)?;
-        let shapes = record::shapes(record, &vocabulary)?;
-        let stored: Vec<&StoredItem> = snapshot.items.values().collect();
-        let plan = record::plan(&stored, &shapes);
+        let after = RecordContext {
+            record,
+            vocabulary: &vocabulary,
+        };
+        let plan = snapshot.items.plan(snapshot.context(), after)?;
         if plan.is_empty() {
             return Ok(());
         }
         let ids = import(db, &plan.lines)?;
-        let mut names = record::names(stored);
+        let mut names = snapshot.items.names();
         for (line, name) in &plan.created {
             if let Some(id) = ids.get(*line) {
                 names.insert(name.clone(), *id);
@@ -273,8 +265,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .map_err(|e| failed(&e))?;
         Ok(ids
             .iter()
-            .filter_map(|id| snapshot.items.get(id)?.fields.get("id")?.as_str())
-            .filter_map(|id| atm_common::TaskId::parse(id).ok())
+            .filter_map(|id| snapshot.items.task(id)?.id().cloned())
             .collect())
     }
 
