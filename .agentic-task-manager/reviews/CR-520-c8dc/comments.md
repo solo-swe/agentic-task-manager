@@ -478,3 +478,5 @@
                                     - **Size:** about 150 reads in atm-review (the rules, the store contract, most tests) and 60 in atm-lib and the front ends, plus the writes and the tests that mock the store with wire reviews. I'd do it as reads, then writes, then listing, each green.
 
                                     **Your call:** this shape, or should the rules move onto the model too in this task (they decide on statuses, authors and anchors, all of which the model has)? That's the bigger change, but it leaves no wire type below atm-lib.
+                                    - **Hakan Serce** · 2026-12-22T07:18:13Z · c20
+                                      tell me more, what is a KeptReview, and also what are the differences of the current implementation compared to what we discussed above.
