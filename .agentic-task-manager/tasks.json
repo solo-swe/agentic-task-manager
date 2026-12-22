@@ -19615,7 +19615,7 @@
       "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §5 and §6 decide it, on sidedb 0.3's API. Syncing is sidedb's: atm adds no scheduler, transport, sync call or sync command of its own (Hakan, 2026-12-22).\n\n- **The schedule is the replica's `Settings`** (every interval, soon after a write, backing off while the remote fails), set with `Database::update`, kept per replica, never synced. `store.sync_interval` in the project's config sets the interval; `atm doctor` names a value atm can't use. A due sync runs inside any call and in each followed change feed (the dashboard's, the review watches'). Someone who wants to sync by hand uses sidedb's own tool (`sidedb sync`).\n- **The status as `{id, kind}`** on sidedb, its separate `status_kind` field gone, so the merge's rule reads the kinds.\n- **The status's resolve rule in the schema** (`KindSchema::resolve`, CEL over the concurrent values, written by the sync that finds the clash): the further kind along wins (todo, active, review, done); two statuses of one kind, or done against skipped, give null. One rule, never changed by the project's statuses. Other single-value fields: no rule.\n- **Unsettled clashes stay sidedb's:** `Update::Clash` in the change feed; atm keeps no conflicts model of its own (ATM-1087 shows them from the feed).\n- **Keys given alike on two clones** (ADR-009): before the next change, the task with the higher item ID takes the next free number, its old key kept as an alias. atm's own code: sidedb's resolve rules see one field of one item, and nothing in sidedb is unique across items.\n- **Offline:** writes stay local, and sidedb's sync status says when the last sync worked and what the remote said (ATM-1087 shows it).\n\nMoved out: the `worker` rule to ATM-1085 (with its field); listing a project on sidedb in the workspaces to ATM-1178 (the registry knows no store).\n\n## Done when\n- Two clones' concurrent status changes merge by kind, the same on both.\n- Keys two clones gave alike are settled the same on both.\n- Offline, commands go on, and the change goes out once back online.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19625,7 +19625,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T23:23:53Z",
+      "updated_at": "2026-12-22T23:30:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19654,6 +19654,18 @@
           "at": "2026-12-22T23:23:53Z",
           "kind": "review",
           "text": "CR-531: Sync on sidedb’s schedule, the status rule by kind, key renumbering",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T23:29:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-531 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T23:30:15Z",
+          "kind": "outcome",
+          "text": "Approved in CR-531: sync on sidedb’s schedule, the status rule by kind, key renumbering",
           "by": "claude:1e915263"
         }
       ],
@@ -19684,7 +19696,19 @@
         }
       ],
       "review_requested_at": "2026-12-22T23:23:53Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-22T23:23:53Z",
+          "to": "2026-12-22T23:29:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-22T23:30:15Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9460e0c9c2e7",
@@ -19697,7 +19721,7 @@
       "description": "A5 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Smaller than first planned: sidedb trims its own history, so there is no `atm db compact`.\n\n- On a project on sidedb, `atm db archive` and `unarchive` say the project needs none: finished tasks stay, and lists come from the index.\n- The `suggest.archive` hint is gone for it.\n\n## Done when\nA project on sidedb has no archive file, and the archive commands say why.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19706,7 +19730,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T22:40:29Z",
+      "updated_at": "2026-12-22T23:30:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19731,15 +19755,39 @@
         }
       ],
       "review_requested_at": "2026-12-22T22:40:29Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-22T22:40:29Z",
           "kind": "review",
           "text": "CR-530: The archive commands on sidedb say it needs none",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T23:29:30Z",
+          "kind": "note",
+          "text": "Approved: in CR-530 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T23:30:15Z",
+          "kind": "outcome",
+          "text": "Approved in CR-530: the archive commands on sidedb say it needs none",
+          "by": "claude:1e915263"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-22T22:40:29Z",
+          "to": "2026-12-22T23:29:30Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-22T23:30:15Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946183121dff",
