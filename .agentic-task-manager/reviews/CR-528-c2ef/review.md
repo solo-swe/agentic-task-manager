@@ -2,13 +2,13 @@
 id = "01a29ef8-26af-7044-9e18-5ea49b4fc2ef"
 number = 528
 title = "The inbox moved into its collection"
-status = "open"
+status = "approved"
 tasks = ["ATM-1170"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "09b3f3d34ec44ca4ff8e6f97fbb25cecfd71bce9"
 created = 2026-12-22T18:16:32Z
-updated = 2026-12-22T18:16:32Z
+updated = 2026-12-22T21:09:03Z
 +++
 
 The inbox moved into its collection (ADR-019, docs/inbox-as-tasks-design.md §6, §7 and §10.3). `inbox.json` and `inbox-archive.json` are now task files of the `inbox` collection. An item is a task, and `atm inbox …` works on that task.
