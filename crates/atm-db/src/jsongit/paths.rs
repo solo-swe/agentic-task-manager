@@ -56,12 +56,6 @@ impl Paths {
         self.dir.join(INBOX_FILE)
     }
 
-    /// The inbox's archive, `<dir>/inbox-archive.json`.
-    #[must_use]
-    pub fn inbox_archive(&self) -> PathBuf {
-        self.dir.join(INBOX_ARCHIVE_FILE)
-    }
-
     /// The project's folder the files are in.
     #[must_use]
     pub fn folder(&self) -> ProjectFolder {

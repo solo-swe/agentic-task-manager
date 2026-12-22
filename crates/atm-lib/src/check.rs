@@ -26,10 +26,6 @@ use atm_common::{
 use crate::edit::find_cycle;
 use crate::project::Project;
 
-/// `atm doctor`'s error for an inbox still in its own file (ATM-1170).
-pub const INBOX_TO_MIGRATE: &str = "the inbox is still in its own file (inbox.json, items): atm db migrate \
-                                    rewrites it as the inbox collection's tasks, and atm reads none of it until then";
-
 /// What `atm doctor` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DoctorReport {
@@ -248,19 +244,12 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
-    // The inbox collection (ADR-019): its file is read as the tasks' is
+    // The inbox collection (ADR-019): its file read as the tasks' is, and what its store finds wrong with it (a file
+    // still in the inbox's own shape, which `atm db migrate` rewrites)
     let inbox = project.collection_store(Collection::Inbox);
-    if let Err(e) = inbox.and_then(|store| store.list_tasks().map(drop)) {
-        found.push(e.to_string());
-    }
-    // The inbox's own file, until `atm db migrate` rewrites it as the inbox collection's (ATM-1170): what it holds
-    // is checked still, and atm reads none of it
-    if let Ok(inbox) = project.store().inbox(false)
-        && !inbox.items().is_empty()
-    {
-        found.push(INBOX_TO_MIGRATE.into());
-        required::check_inbox(&inbox, &mut found);
-        malformed::check_inbox(&inbox, &mut found);
+    match inbox.and_then(|store| store.list_tasks().and_then(|_| store.problems())) {
+        Ok(problems) => found.extend(problems.file),
+        Err(e) => found.push(e.to_string()),
     }
     let coordination = project.local_record().read();
     required::check_coordination(&coordination, &mut found);

@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use atm_common::inbox::Inbox;
 use atm_common::{Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
 use serde_json::Value;
 
@@ -56,13 +55,6 @@ pub trait Store {
     /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
     fn stored_size(&self) -> StoredSize;
-
-    /// The inbox (ATM-759), or its archive with `archived`, as stored now: an empty one when there is none. A change
-    /// reads and writes it through [`ChangeData::inbox`] instead.
-    ///
-    /// # Errors
-    /// When it exists but can't be read.
-    fn inbox(&self, archived: bool) -> Result<Inbox>;
 
     /// Run `change` on the task data under the store's isolation, and write what it changed; nothing when it fails.
     /// The store's snapshot is read again afterwards.

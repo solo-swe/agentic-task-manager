@@ -2243,6 +2243,23 @@ rounds. New command: `atm review adopt CR-7 | --orphaned`, reading no path or UR
   on an upstream line. Tests: atm-vcs `remote/tests.rs`, `review_listen/tests/upstream.rs`, the page tests,
   `ReviewHeader.component.test.ts`, `tests/scripts/reviews/upstream.test.mjs`.
 
+**The inbox is a collection of tasks (ATM-1170, ADR-019, docs/inbox-as-tasks-design.md).** `inbox.json` and
+`inbox-archive.json` keep their names and become task files of the `inbox` collection: an item is a task (its text the
+description, its replies the comments of its conversation, `IN-3` its number), read and written by the same store as
+`tasks.json`, through its lock and never through a symlink (I6). No new route, command or file.
+- **One merge:** the inbox's own merge (`inbox_merge.rs`) is gone; the merge driver merges the inbox's files as task
+  files, task by task (I9: git's `%P` still only picks the merge by name, and for an inbox file which base-branch files
+  the clashing numbers are read from, `inbox.json` and `inbox-archive.json`; never opened otherwise).
+- **The old shape is never written over:** an inbox still in its own shape (`items`) is read as an empty collection,
+  a change that would write it is refused, and `atm doctor` names it as an error until `atm db migrate` rewrites it,
+  item by item, numbers and keys kept (`migrate/inbox.rs`, its tests, `scenarios/migrate.json`).
+- **The fields stay data (I1):** an item's text and replies are the task's description and comments, read with the
+  same lenient reading as every task; the triage skill's rules are unchanged. A task's `from` names the item it came
+  from, as before.
+- **Tests:** atm-db `jsongit/tests.rs` (`an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over`),
+  atm-lib `check/tests.rs` (`an_inbox_atm_cant_read_is_an_error`), `maintenance/tests.rs`, `inbox/tests.rs`, and
+  `tests/scripts/scenarios/inbox.json`.
+
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:
 

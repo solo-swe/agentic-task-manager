@@ -9,7 +9,7 @@
 //! from where it was left (its cursor), which is also the store's revision and what its subscription follows. Its
 //! schema is built from atm's JSON Schemas ([`schema`]).
 //!
-//! Until each has its task: no archive (ATM-1083), the inbox kept in its files beside (ATM-1164), the merge's resolve
+//! Until each has its task: no archive (ATM-1083), the inbox collection in its files beside (ATM-1164), the merge's resolve
 //! rules (ATM-1082), writes made as the clone's git user, not atm's actor (A7).
 
 pub mod convert;
@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
 
-use atm_common::inbox::Inbox;
 use atm_common::{Error, Kind, KindCounts, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::{Value, json};
 use sidedb::{
@@ -30,8 +29,8 @@ use sidedb::{
 };
 
 use crate::interface::{Store, StoredSize};
+use crate::jsongit::lock;
 use crate::jsongit::paths::Paths;
-use crate::jsongit::{files, lock};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation};
@@ -319,26 +318,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         };
         let db = self.db().ok_or_else(|| self.no_data())?;
         snapshot.refresh(db)?;
-        let paths = self.paths.clone();
-        let inbox_paths = paths.clone();
         let mut work = ChangeData::new(
             snapshot.record.clone(),
             self.here(),
             atm_common::ByteCount::default(),
             Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
-        )
-        .with_inbox(
-            Box::new(move || {
-                paths
-                    .as_ref()
-                    .map_or_else(|| Ok(Inbox::empty()), |p| files::stored_inbox(&p.inbox()))
-            }),
-            Box::new(move || {
-                inbox_paths.as_ref().map_or_else(
-                    || Ok(Inbox::empty()),
-                    |p| files::stored_inbox(&p.inbox_archive()),
-                )
-            }),
         );
         change(&mut work)?;
         if work.changed_archive().is_some() {
@@ -348,9 +332,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
         if work.record != snapshot.record {
             Self::write(db, &snapshot, &work.record)?;
-        }
-        if let Some(paths) = &self.paths {
-            crate::jsongit::write_inbox(paths, &work)?;
         }
         snapshot.refresh(db)?;
         let _ = self.loaded.set(Ok(snapshot));
@@ -391,17 +372,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     /// Nothing measured: the database's size is sidedb's, and no archive hint applies.
     fn stored_size(&self) -> StoredSize {
         StoredSize::default()
-    }
-
-    fn inbox(&self, archived: bool) -> Result<Inbox> {
-        match &self.paths {
-            Some(paths) => files::stored_inbox(&if archived {
-                paths.inbox_archive()
-            } else {
-                paths.inbox()
-            }),
-            None => Ok(Inbox::empty()),
-        }
     }
 
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {

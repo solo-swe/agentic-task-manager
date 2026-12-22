@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
+use atm_common::inbox::INBOX_FILE;
 use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
 
 use super::{LegacyTaskFile, find_paths, legacy_files};
@@ -24,7 +24,6 @@ fn the_files_are_in_the_task_folder_of_the_project_above_where_atm_runs() {
     assert_eq!(paths.tasks, paths.root.join(TASK_DIR).join(TASKS_FILE));
     assert_eq!(paths.archive(), paths.dir.join(ARCHIVE_FILE));
     assert_eq!(paths.inbox(), paths.dir.join(INBOX_FILE));
-    assert_eq!(paths.inbox_archive(), paths.dir.join(INBOX_ARCHIVE_FILE));
     assert_eq!(paths.folder().root(), paths.root);
 }
 

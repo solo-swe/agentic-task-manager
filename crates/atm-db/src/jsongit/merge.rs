@@ -11,7 +11,7 @@ use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, file_format, task_key};
 use atm_common::json_text::{as_text, to_json};
 use atm_common::quote::quoted_value;
-use atm_common::{Error, Progress, Result, Vocabulary};
+use atm_common::{Collection, Error, Progress, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
@@ -451,6 +451,27 @@ fn project_key(document: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
+/// The collection a side holds (`meta.collection`, ADR-019): the project's tasks when it names none atm knows.
+fn collection_of(document: &Value) -> Collection {
+    document
+        .get("meta")
+        .and_then(|m| m.get("collection"))
+        .and_then(|c| serde_json::from_value(c.clone()).ok())
+        .unwrap_or(Collection::Tasks)
+}
+
+/// What a merged side's keys start with, before the number: the project's key, then the collection's infix
+/// (`ATM-IN`), either alone when the other is missing.
+fn key_prefix(document: &Value) -> String {
+    let key = project_key(document).filter(|k| !k.is_empty());
+    match (key, collection_of(document).key_infix()) {
+        (Some(key), Some(infix)) => format!("{key}-{infix}"),
+        (Some(key), None) => key.to_owned(),
+        (None, Some(infix)) => infix.to_owned(),
+        (None, None) => String::new(),
+    }
+}
+
 /// The three versions in one format (ADR-007 §6): when a side is in the keys format, every side still in the old one
 /// (the common ancestor too) is migrated first, as the first migration does it, so a branch made before the
 /// migration merges task by task (a migrated task's UUID is the same wherever it was migrated).
@@ -642,8 +663,9 @@ pub fn merge_task_files_with(
                 .any(|(id, _)| c.starts_with(&format!("{id}: ")))
         });
     }
-    if keys_format(&merged) {
-        let key = project_key(&merged).unwrap_or_default().to_string();
+    // A collection with keys of its own numbers its tasks in every format (the inbox's IN-3, ADR-019)
+    if keys_format(&merged) || collection_of(&merged).key_infix().is_some() {
+        let key = key_prefix(&merged);
         let stored = |d: &Value| {
             d.get("meta")
                 .and_then(|m| m.get("next_number"))

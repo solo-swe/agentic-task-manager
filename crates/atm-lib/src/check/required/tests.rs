@@ -1,11 +1,10 @@
-//! The fields a record can't do without: a task's ID, name, type and status, an inbox item's text and a decision's
-//! command, each an error when missing or empty, and left to the typed report when atm can't read it.
+//! The fields a record can't do without: a task's ID, name, type and status and a decision's command, each an error
+//! when missing or empty, and left to the typed report when atm can't read it.
 
-use atm_common::inbox::Inbox;
 use atm_common::{CoordinationRecord, Task};
 use serde_json::{Value, json};
 
-use super::{check_coordination, check_inbox, check_task};
+use super::{check_coordination, check_task};
 
 fn errors_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
     let mut errors = Vec::new();
@@ -54,24 +53,6 @@ fn a_task_needs_a_non_empty_id_name_type_and_status() {
     for (stored, expected) in cases {
         assert_eq!(task_said(&stored), expected, "{stored}");
     }
-}
-
-#[test]
-fn an_inbox_item_needs_a_non_empty_text() {
-    let inbox = Inbox::read(json!({"version": 1, "next": 5, "items": [
-        {"id": "IN-1", "state": "created", "text": "a"},
-        {"id": "IN-2", "state": "created"},
-        {"id": "IN-3", "state": "discarded", "text": ""},
-        {"id": "IN-4", "state": "created", "text": 5}
-    ]}))
-    .unwrap();
-    assert_eq!(
-        errors_of(|errors| check_inbox(&inbox, errors)),
-        [
-            "the inbox's IN-2: needs a 'text' (a non-empty string)",
-            "the inbox's IN-3: needs a 'text' (a non-empty string)",
-        ]
-    );
 }
 
 /// A claim, completion or wait needs nothing but its task, which keys it

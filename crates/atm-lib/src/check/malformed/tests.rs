@@ -1,16 +1,15 @@
 //! The fields atm couldn't read, named by record, each an error: the settings (once, whether the vocabulary can use
-//! them or not), sprints, releases and components, the task list, a task, the inbox, the coordination record and this
-//! project's workspace entries. An optional field that holds an empty text has no value, and isn't named.
+//! them or not), sprints, releases and components, the task list, a task, the coordination record and this project's
+//! workspace entries. An optional field that holds an empty text has no value, and isn't named.
 
-use atm_common::inbox::Inbox;
 use atm_common::test_dir::TestDir;
 use atm_common::{CoordinationRecord, ProjectAddress, ProjectInfo, TASK_DIR, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use super::super::test_support::{record, typed_task};
 use super::{
-    check_coordination, check_inbox, check_settings, check_task, check_task_list,
-    check_unusable_settings, check_workspace_entries,
+    check_coordination, check_settings, check_task, check_task_list, check_unusable_settings,
+    check_workspace_entries,
 };
 use crate::runtime::MemoryRuntime;
 
@@ -188,29 +187,6 @@ fn a_task_names_every_malformed_field_but_an_empty_text() {
     assert_eq!(
         errors_of(|errors| check_task("task #2 in the archive", &archived, errors)),
         [said("task #2 in the archive", "updated_at", "'x'")]
-    );
-}
-
-#[test]
-fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
-    let inbox = Inbox::read(json!({"version": 1, "next": "x", "items": [
-        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5, "replies": [{"id": "r1", "at": "soon"}, 7]},
-        {"id": "IN-2", "state": "created", "text": "b", "tasks": ["T-1", 2], "decided_at": ""}
-    ]}))
-    .unwrap();
-    assert_eq!(
-        errors_of(|errors| check_inbox(&inbox, errors)),
-        [
-            said("the inbox", "next", "'x'"),
-            said("the inbox's IN-1", "created_at", "5"),
-            said("the inbox's IN-1", "replies", "7"),
-            said("the inbox's IN-1, reply 1", "at", "'soon'"),
-            said("the inbox's IN-2", "tasks", "2"),
-        ]
-    );
-    assert_eq!(
-        errors_of(|errors| check_inbox(&Inbox::empty(), errors)),
-        Vec::<String>::new()
     );
 }
 

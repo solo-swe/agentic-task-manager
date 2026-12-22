@@ -285,11 +285,13 @@ annotation "Has the focus: start typing at once" target="text" position=right
 ## 7. Migration
 
 - **`atm db migrate`** rewrites `inbox.json` and `inbox-archive.json` as task files of the `inbox` collection, item by
-  item as §3 says, numbers and keys kept; replies as notes and threads (a question an issue thread, its answers replies, the
-  issue resolved when answered; a note a note); `tasks` as `from` on those tasks. It is staged, not committed, as its
-  other moves are.
-- **An older atm meets the new files:** the files' `version` goes up, so an older atm refuses them with "upgrade atm"
-  rather than misreading them (decided, §11: refusing is enough). Machines of one project upgrade together, once.
+  item as §3 says, numbers and keys kept; every reply a comment of the conversation, so `rN` stays `cN` (a question an
+  issue thread, its answers replies to it, a note a thread with no issue); `tasks` as `from` on those tasks. It is
+  staged, not committed, as its other moves are. Until it runs, the inbox collection reads the old file as empty, never
+  writes over it, and `atm doctor` names it (ATM-1170).
+- **An older atm meets the new files:** they have no `items` list, so an older atm refuses them ("the inbox: no list
+  of items") rather than misreading them (decided, §11: refusing is enough). Machines of one project upgrade together,
+  once.
 - **sidedb:** `atm db convert` (ATM-1086) writes both collections; nothing inbox-specific.
 - **What goes:** `atm-common`'s `inbox` module (`InboxItem`, the record and view types, about 870 lines), atm-db's
   inbox merge driver (`inbox_merge.rs`, 420), `Store::inbox` and `ChangeData`'s inbox copies, atm-lib's `inbox.rs` as

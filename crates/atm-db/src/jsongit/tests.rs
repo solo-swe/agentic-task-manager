@@ -3,7 +3,6 @@
 //! inbox it can't read, and a read error the same on every ask. What every store promises is `interface::tests`.
 
 use atm_common::TASK_DIR;
-use atm_common::inbox::{Inbox, InboxItem};
 use serde_json::json;
 
 use super::{JsonGitStore, paths};
@@ -304,47 +303,6 @@ fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
     );
 }
 
-/// ATM-759: the inbox is read only when a change asks for it and written only when it changed; an item moved into
-/// its archive is written there first; a store reads either back
-#[test]
-fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
-    let (_dir, mut store) = project_with("{\"tasks\": []}");
-    store
-        .change(&mut |work| {
-            work.tasks().push(task(json!({"id": "T-1"})));
-            Ok(())
-        })
-        .unwrap();
-    assert!(
-        !store.paths().inbox().exists(),
-        "a change that didn't touch it writes none"
-    );
-    assert_eq!(store.inbox(false).unwrap(), Inbox::empty());
-    store
-        .change(&mut |work| {
-            let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
-            let ada = atm_common::Actor::named("Ada");
-            let mut item = InboxItem::new(1, "x", &ada, at, None);
-            item.discard("no", &ada, at);
-            work.inbox()?.add(item);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(store.inbox(false).unwrap().items()[0].number(), 1);
-    // Moved into the archive: in it, and out of the inbox
-    store
-        .change(&mut |work| {
-            let moving = work.inbox()?.take(|_| true);
-            work.moving_into_inbox_archive();
-            work.inbox_archive()?.take_in(moving);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(store.inbox(false).unwrap().items(), []);
-    assert_eq!(store.inbox(true).unwrap().items()[0].number(), 1);
-    assert!(store.paths().inbox_archive().is_file());
-}
-
 /// DM-5.2: a task moved into the archive is written there first, one moved out of it into the tasks first; either
 /// way each file holds it where it now is
 #[test]
@@ -369,42 +327,6 @@ fn a_task_moves_into_the_archive_and_back() {
         .unwrap();
     assert!(store.get_task(&tid("T-1")).unwrap().is_some());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
-}
-
-#[test]
-fn an_inbox_that_isnt_one_is_refused_and_a_change_that_asks_for_it_writes_nothing() {
-    let (_dir, mut store) = project_with("{\"tasks\": []}");
-    std::fs::write(
-        store.paths().inbox(),
-        "{\"items\": [{\"id\": \"T-1\", \"state\": \"created\"}]}",
-    )
-    .unwrap();
-    assert!(
-        store
-            .inbox(false)
-            .unwrap_err()
-            .to_string()
-            .contains("no item ID")
-    );
-    let error = store
-        .change(&mut |work| {
-            work.tasks().push(task(json!({"id": "T-9"})));
-            work.inbox().map(|_| ())
-        })
-        .unwrap_err();
-    assert!(error.to_string().contains("inbox.json"), "{error}");
-    assert!(
-        store.get_task(&tid("T-9")).unwrap().is_none(),
-        "nothing written"
-    );
-    std::fs::write(store.paths().inbox(), "not json").unwrap();
-    assert!(
-        store
-            .inbox(false)
-            .unwrap_err()
-            .to_string()
-            .contains("not valid JSON")
-    );
 }
 
 /// The project's store opened on the inbox collection (ADR-019): its files, `inbox.json` and `inbox-archive.json`
@@ -458,15 +380,27 @@ fn without_an_inbox_file_the_inbox_is_empty_and_its_first_change_writes_it_as_a_
     );
 }
 
-/// `inbox.json` in the inbox's own shape (until it is migrated): read as an empty collection, never written over
+/// `inbox.json` in the inbox's own shape (until it is migrated): read as an empty collection, said to be migrated
+/// (`atm doctor`), never written over
 #[test]
 fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
-    let (dir, _store) = project_with(TASKS_WITH_KEY);
+    let (dir, tasks) = project_with(TASKS_WITH_KEY);
     let file = dir.path().join(TASK_DIR).join("inbox.json");
     let old = r#"{"version": 1, "next": 2, "items": [{"number": 1, "text": "x"}]}"#;
     std::fs::write(&file, old).unwrap();
     let mut inbox = inbox_of(&dir);
     assert_eq!(inbox.list_tasks().unwrap().len(), 0);
+    let problems = inbox.problems().unwrap().file;
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("atm db migrate rewrites it"),
+        "{problems:?}"
+    );
+    assert_eq!(
+        tasks.problems().unwrap().file,
+        Vec::<String>::new(),
+        "the inbox collection's own problem, not the tasks'"
+    );
     inbox.change(&mut |_| Ok(())).unwrap();
     let error = inbox
         .change(&mut |work| {

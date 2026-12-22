@@ -4,10 +4,9 @@
 //! it or not (atm's own reading still reads it as absent). An optional field that holds an empty text has no value,
 //! which is fine, so it isn't named; a required field missing or empty is [`super::required`]'s.
 
-use atm_common::inbox::Inbox;
 use atm_common::quote::quoted;
 use atm_common::{
-    CoordinationRecord, ItemId, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
+    CoordinationRecord, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
     SettingsPlace, Task, Vocabulary,
 };
 
@@ -117,18 +116,6 @@ pub(super) fn check_task_list(record: &ProjectRecord, errors: &mut Vec<String>) 
 /// A task's fields, the task named `record`: a working task's or an archived one's.
 pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
     report(record, &task.malformed_fields(), errors);
-}
-
-/// The inbox, its items and their replies.
-pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
-    report("the inbox", &inbox.malformed_fields(), errors);
-    for item in inbox.items() {
-        let record = format!("the inbox's {}", ItemId::numbered(item.number()));
-        report(&record, &item.malformed_fields(), errors);
-        for (at, field) in item.malformed_reply_fields() {
-            report(&format!("{record}, reply {at}"), [&field], errors);
-        }
-    }
 }
 
 /// How doctor names the coordination record's entry in `section` (as the file names it) on `task`.

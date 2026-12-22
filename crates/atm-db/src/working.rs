@@ -2,7 +2,6 @@
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
 //! still takes the whole project record has moved, the copy is the whole record.
 
-use atm_common::inbox::Inbox;
 use atm_common::{
     BranchName, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
 };
@@ -42,47 +41,6 @@ pub struct ChangeData {
     before_archive: Option<ProjectRecord>,
     archive_first: bool,
     deferred: Option<Error>,
-    /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
-    inbox: InboxCopy,
-    inbox_archive: InboxCopy,
-    inbox_archive_first: bool,
-}
-
-/// A change's copy of an inbox: read only if the change asks for it, and written by the store only if it changed.
-struct InboxCopy {
-    load: Box<dyn Fn() -> Result<Inbox>>,
-    inbox: Option<Inbox>,
-    before: Option<Inbox>,
-}
-
-impl InboxCopy {
-    fn new(load: Box<dyn Fn() -> Result<Inbox>>) -> Self {
-        Self {
-            load,
-            inbox: None,
-            before: None,
-        }
-    }
-
-    fn get(&mut self) -> Result<&mut Inbox> {
-        if self.inbox.is_none() {
-            let inbox = (self.load)()?;
-            self.before = Some(inbox.clone());
-            self.inbox = Some(inbox);
-        }
-        Ok(self.inbox.as_mut().expect("the inbox was read just above"))
-    }
-
-    fn changed(&self) -> Option<&Inbox> {
-        self.inbox
-            .as_ref()
-            .filter(|v| Some(*v) != self.before.as_ref())
-    }
-}
-
-/// An empty inbox, for a store that has none (the memory store, until it is given one)
-fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
-    Box::new(|| Ok(Inbox::empty()))
 }
 
 impl ChangeData {
@@ -105,62 +63,7 @@ impl ChangeData {
             before_archive: None,
             archive_first: false,
             deferred: None,
-            inbox: InboxCopy::new(no_inbox()),
-            inbox_archive: InboxCopy::new(no_inbox()),
-            inbox_archive_first: false,
         }
-    }
-
-    /// The same, reading the inbox and its archive with `inbox` and `archive` (only when the change asks for them).
-    #[must_use]
-    pub fn with_inbox(
-        mut self,
-        inbox: Box<dyn Fn() -> Result<Inbox>>,
-        archive: Box<dyn Fn() -> Result<Inbox>>,
-    ) -> Self {
-        self.inbox = InboxCopy::new(inbox);
-        self.inbox_archive = InboxCopy::new(archive);
-        self
-    }
-
-    /// The inbox, to read and change in place; read on first use.
-    ///
-    /// # Errors
-    /// When the inbox exists but can't be read.
-    pub fn inbox(&mut self) -> Result<&mut Inbox> {
-        self.inbox.get()
-    }
-
-    /// The inbox's archive, the same way.
-    ///
-    /// # Errors
-    /// When it exists but can't be read.
-    pub fn inbox_archive(&mut self) -> Result<&mut Inbox> {
-        self.inbox_archive.get()
-    }
-
-    /// This change moves items into the inbox's archive: it is written first, so a crash between the two writes
-    /// leaves an item in both, never in neither (as the tasks' archive, DM-5.2).
-    pub fn moving_into_inbox_archive(&mut self) {
-        self.inbox_archive_first = true;
-    }
-
-    /// Whether the inbox's archive goes first.
-    #[must_use]
-    pub fn inbox_archive_first(&self) -> bool {
-        self.inbox_archive_first
-    }
-
-    /// The inbox, when it was asked for and changed: the store writes it then, and only then.
-    #[must_use]
-    pub fn changed_inbox(&self) -> Option<&Inbox> {
-        self.inbox.changed()
-    }
-
-    /// The inbox's archive, the same way.
-    #[must_use]
-    pub fn changed_inbox_archive(&self) -> Option<&Inbox> {
-        self.inbox_archive.changed()
     }
 
     /// The working tasks, to read and change in place.
@@ -273,39 +176,6 @@ mod tests {
         );
         refused.load_archive = Box::new(|| Err(Error::failed("unreadable")));
         assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));
-    }
-
-    #[test]
-    fn the_inbox_and_its_archive_are_read_only_when_asked_and_written_only_when_changed() {
-        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
-        let counted = std::rc::Rc::clone(&reads);
-        let mut w = working().with_inbox(
-            Box::new(move || {
-                counted.set(counted.get() + 1);
-                Inbox::read(
-                    json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}),
-                )
-            }),
-            Box::new(|| Err(Error::failed("unreadable"))),
-        );
-        assert!(w.changed_inbox().is_none() && w.changed_inbox_archive().is_none());
-        assert_eq!(reads.get(), 0, "nothing read until asked");
-        w.inbox().unwrap();
-        w.inbox().unwrap();
-        assert_eq!(reads.get(), 1, "read once");
-        assert!(w.changed_inbox().is_none(), "read, not changed");
-        w.inbox().unwrap().set_next_number(3);
-        assert_eq!(w.changed_inbox().unwrap().next_number(), 3);
-        assert!(
-            w.inbox_archive().is_err(),
-            "an archive that can't be read is an error"
-        );
-        assert!(!w.inbox_archive_first());
-        w.moving_into_inbox_archive();
-        assert!(w.inbox_archive_first());
-        // Without one given, an empty inbox
-        let mut plain = working();
-        assert_eq!(plain.inbox().unwrap(), &Inbox::empty());
     }
 
     #[test]

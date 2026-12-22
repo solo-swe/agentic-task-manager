@@ -6,7 +6,6 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::inbox::Inbox;
 use atm_common::{ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
@@ -102,10 +101,6 @@ impl Store for MemoryStoreOpening {
 
     fn stored_size(&self) -> crate::interface::StoredSize {
         self.snapshot.stored_size()
-    }
-
-    fn inbox(&self, archived: bool) -> Result<Inbox> {
-        self.snapshot.inbox(archived)
     }
 
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {

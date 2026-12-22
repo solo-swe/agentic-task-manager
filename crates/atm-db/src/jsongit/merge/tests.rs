@@ -249,6 +249,43 @@ fn keyed_tasks_migrated_from_ids_can_t_be_told_apart_by_age_theirs_moves() {
     assert_eq!(numbers(&merged), [("f1".into(), 5), ("e2".into(), 6)]);
 }
 
+/// The inbox collection (ADR-019) numbers its items in every format: a clash moves the newer, its old key (`ATM-IN-5`,
+/// or `IN-5` in a project without a key) kept as an alias
+#[test]
+fn an_inbox_clash_moves_the_newer_item_with_or_without_the_projects_key() {
+    for (meta, old, new) in [
+        (
+            json!({"collection": "inbox", "format": 2, "key": "ATM"}),
+            "ATM-IN-5",
+            "ATM-IN-6",
+        ),
+        (json!({"collection": "inbox"}), "IN-5", "IN-6"),
+    ] {
+        let inbox = |tasks: Value| json!({"meta": meta, "tasks": tasks});
+        let (merged, conflicts) = merge_task_files(
+            &inbox(json!([])),
+            &inbox(json!([{"id": B, "number": 5}])),
+            &inbox(json!([{"id": C, "number": 5}])),
+        );
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        assert_eq!(numbers(&merged), [("b2".into(), 5), ("c3".into(), 6)]);
+        assert_eq!(merged["tasks"][1]["aliases"], json!([old]));
+        assert_eq!(
+            merged["meta"]["renumbered"],
+            json!([{"from": old, "to": new}])
+        );
+        assert_eq!(merged["meta"]["collection"], "inbox");
+    }
+    // The project's tasks in the old format aren't numbered: nothing moves
+    let old = |tasks: Value| json!({"meta": {}, "tasks": tasks});
+    let (merged, _) = merge_task_files(
+        &old(json!([])),
+        &old(json!([{"id": B, "number": 5}])),
+        &old(json!([{"id": C, "number": 5}])),
+    );
+    assert_eq!(merged["meta"].get("renumbered"), None);
+}
+
 /// Several clashes in one merge each move once, each to its own next number, all recorded
 #[test]
 fn keyed_several_clashes_in_one_merge_each_take_a_number_of_their_own() {

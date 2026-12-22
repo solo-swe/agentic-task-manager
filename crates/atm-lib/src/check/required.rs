@@ -1,11 +1,10 @@
 //! The fields a record can't do without (CR-298): one missing or empty (an empty text) is an error. One that holds a
 //! value atm can't read is named by the typed report ([`super::malformed`]), so it isn't named again here. The other
 //! records' required fields are checked where they are read: the vocabularies' entries, sprints, releases and
-//! components need their IDs ([`atm_common::Vocabulary::of_info_lenient`]), an inbox item its ID and state
-//! ([`atm_common::inbox::Inbox::read`]) and a workspace's entry its address.
+//! components need their IDs ([`atm_common::Vocabulary::of_info_lenient`]) and a workspace's entry its address. An
+//! inbox item is a task of the inbox collection (ADR-019).
 
-use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, ItemId, MalformedField, StatusId, Task, TaskId, TypeId};
+use atm_common::{CoordinationRecord, MalformedField, StatusId, Task, TaskId, TypeId};
 
 use super::malformed::coordination_entry;
 
@@ -40,18 +39,6 @@ pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
     for ((name, named), value) in TASK_FIELDS.into_iter().zip(given) {
         if lacks(value, name, &malformed) {
             errors.push(format!("{record}: needs {named} (a non-empty string)"));
-        }
-    }
-}
-
-/// Each inbox item's text: what was noted, which the item is. Its ID and state are the inbox's to refuse.
-pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
-    for item in inbox.items() {
-        if lacks(Some(item.text()), "text", &item.malformed_fields()) {
-            errors.push(format!(
-                "the inbox's {}: needs a 'text' (a non-empty string)",
-                ItemId::numbered(item.number())
-            ));
         }
     }
 }

@@ -7,7 +7,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::pathtext::PathText;
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeProcesses, FixedClock, Instant, TASK_DIR};
 use serde_json::{Value, json};
@@ -235,18 +234,14 @@ fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::
     paths
 }
 
-fn never_asked() -> Vec<String> {
-    panic!("the base branch is asked only for a task file")
-}
-
-/// A task file, by name or from a driver that names none, merged task by task, the base branch asked once
+/// A task file, the tasks' or a collection's (the inbox's, ADR-019), merged task by task, the base branch asked once
 #[test]
 fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
-    let doc = |tasks: Value| json!({"meta": {}, "tasks": tasks}).to_string();
     let one = json!({"id": "T-1", "name": "One", "status": "todo"});
     let two = json!({"id": "T-2", "name": "Two", "status": "todo"});
     let three = json!({"id": "T-3", "name": "Three", "status": "todo"});
-    for name in [None, Some("tasks.json")] {
+    for meta in [json!({}), json!({"collection": "inbox"})] {
+        let doc = |tasks: Value| json!({"meta": meta, "tasks": tasks}).to_string();
         let dir = TestDir::new();
         let [base, ours, theirs] = versions(
             &dir,
@@ -255,7 +250,7 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
             &doc(json!([one, three])),
         );
         let asked = Cell::new(0);
-        let conflicts = merge_store_file(&base, &ours, &theirs, name, || {
+        let conflicts = merge_store_file(&base, &ours, &theirs, || {
             asked.set(asked.get() + 1);
             Vec::new()
         })
@@ -263,7 +258,7 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
         assert_eq!(
             (conflicts, asked.get()),
             (Vec::<String>::new(), 1),
-            "{name:?}"
+            "{meta}"
         );
         let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
         let ids: Vec<&str> = merged["tasks"]
@@ -272,7 +267,12 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
             .iter()
             .map(|t| t["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["T-1", "T-2", "T-3"], "{name:?}");
+        assert_eq!(ids, ["T-1", "T-2", "T-3"], "{meta}");
+        assert_eq!(
+            merged["meta"].get("collection"),
+            meta.get("collection"),
+            "its collection kept"
+        );
     }
 }
 
@@ -291,59 +291,11 @@ fn a_number_clash_moves_the_task_not_on_the_base_branch() {
         &keyed(json!([{"id": B, "number": 5}])),
         &keyed(json!([{"id": C, "number": 5}])),
     );
-    merge_store_file(&base, &ours, &theirs, None, || vec![C.to_string()]).unwrap();
+    merge_store_file(&base, &ours, &theirs, || vec![C.to_string()]).unwrap();
     let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
     assert_eq!(
         merged["tasks"][0]["number"],
         json!(6),
         "B, not on the base branch"
-    );
-}
-
-#[test]
-fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
-    let dir = TestDir::new();
-    let empty_inbox = serde_json::to_value(atm_common::inbox::Inbox::empty()).unwrap();
-    let empty = empty_inbox.to_string();
-    let [base, ours, theirs] = versions(&dir, "", &empty, &empty);
-    let conflicts =
-        merge_store_file(&base, &ours, &theirs, Some("inbox.json"), never_asked).unwrap();
-    assert_eq!(conflicts, Vec::<String>::new());
-    let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
-    assert_eq!(merged, empty_inbox);
-    // A version that isn't JSON is refused, naming it
-    fs::write(&theirs, "not json").unwrap();
-    let refused = merge_store_file(
-        &base,
-        &ours,
-        &theirs,
-        Some("inbox-archive.json"),
-        never_asked,
-    )
-    .unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with(&format!("{}: ", theirs.shown())),
-        "named as atm shows a path (ATM-995): {refused}"
-    );
-}
-
-/// A merged inbox that can't be written over ours is refused, naming it
-#[test]
-fn a_merged_inbox_that_cant_be_written_is_refused() {
-    let dir = TestDir::new();
-    let empty = serde_json::to_value(atm_common::inbox::Inbox::empty())
-        .unwrap()
-        .to_string();
-    let [base, _, theirs] = versions(&dir, &empty, &empty, &empty);
-    let ours = dir.path().join("missing").join("ours");
-    let refused =
-        merge_store_file(&base, &ours, &theirs, Some("inbox.json"), never_asked).unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with(&format!("{}: ", ours.shown())),
-        "{refused}"
     );
 }

@@ -4,7 +4,6 @@
 pub mod claims;
 pub mod files;
 pub mod hooks;
-pub mod inbox_merge;
 pub mod local;
 // atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;
@@ -20,10 +19,9 @@ use std::cell::OnceCell;
 use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
-use atm_common::inbox::Inbox;
 use atm_common::json_text::to_json;
 use atm_common::timings::phase;
-use atm_common::{Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabulary};
+use atm_common::{Collection, Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
@@ -155,32 +153,6 @@ impl JsonGitStore {
     }
 }
 
-/// The inbox and its archive in the task folder at `paths`, those a change changed (ATM-759): the archive first when
-/// items move into it, so a crash between the two writes leaves an item in both, never in neither; the inbox first
-/// otherwise. Once there is an inbox, atm's merge driver merges it item by item. The sidedb store's too, until its
-/// inbox is items (ATM-1164).
-pub(crate) fn write_inbox(paths: &Paths, work: &ChangeData) -> Result<()> {
-    let write = |file: std::path::PathBuf, inbox: &Inbox| {
-        write_text_atomic(&file, &(to_json(inbox) + "\n"))
-            .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
-    };
-    let mut files = [
-        (paths.inbox(), work.changed_inbox()),
-        (paths.inbox_archive(), work.changed_inbox_archive()),
-    ];
-    if files.iter().all(|(_, changed)| changed.is_none()) {
-        return Ok(());
-    }
-    if work.inbox_archive_first() {
-        files.reverse();
-    }
-    for (file, changed) in files {
-        changed.map_or(Ok(()), |inbox| write(file, inbox))?;
-    }
-    setup::ensure_inbox_merge(paths)?;
-    Ok(())
-}
-
 impl JsonGitStore {
     /// Run `change` on the task data under the task folder's lock, as every atm write always has: read `tasks.json`,
     /// let `change` change it, write what changed. If `change` fails, nothing is written. A move into the archive
@@ -213,16 +185,11 @@ impl JsonGitStore {
             branch: checked_out_branch(&root),
         };
         let paths = self.paths.clone();
-        let (inbox, inbox_archive) = (self.paths.inbox(), self.paths.inbox_archive());
         let mut work = ChangeData::new(
             record,
             here,
             size,
             Box::new(move || archive_document(&paths)),
-        )
-        .with_inbox(
-            Box::new(move || files::stored_inbox(&inbox)),
-            Box::new(move || files::stored_inbox(&inbox_archive)),
         );
         drop(reading);
         let changing = phase("store: the change's rules");
@@ -248,7 +215,13 @@ impl JsonGitStore {
         if !first && let Some(archive) = &archive {
             self.write_archive(archive)?;
         }
-        write_inbox(&self.paths, &work)?;
+        // The inbox collection's files merge task by task, as the tasks' do, by atm's driver: set up when it is first
+        // written, so projects without an inbox see no change
+        if self.paths.collection == Collection::Inbox
+            && (stored.as_deref() != Some(text.as_str()) || archive.is_some())
+        {
+            setup::ensure_inbox_merge(&self.paths)?;
+        }
         // The store's snapshot is what it wrote, which what the command shows next reads without reading the file
         // again; a tolerant store reads it again, to say what is wrong with it
         self.loaded = OnceCell::new();
@@ -308,14 +281,6 @@ impl Store for JsonGitStore {
         self.apply(change)
     }
 
-    fn inbox(&self, archived: bool) -> Result<Inbox> {
-        files::stored_inbox(&if archived {
-            self.paths.inbox_archive()
-        } else {
-            self.paths.inbox()
-        })
-    }
-
     fn exists(&self) -> bool {
         self.paths.tasks.is_file()
     }
@@ -361,8 +326,21 @@ impl Store for JsonGitStore {
         })
     }
 
+    /// What its read left out, and for the inbox collection a file still in the inbox's own shape, which it reads as
+    /// empty until `atm db migrate` rewrites it (ADR-019).
     fn problems(&self) -> Result<Problems> {
-        self.read().map(|snapshot| snapshot.problems.clone())
+        let mut problems = self.read().map(|snapshot| snapshot.problems.clone())?;
+        if files::in_inbox_shape(&self.paths) {
+            problems.file.insert(
+                0,
+                format!(
+                    "{} is still the inbox's own file (items): atm db migrate rewrites it as the inbox collection's \
+                     tasks, and atm reads none of it until then",
+                    self.paths.tasks.shown()
+                ),
+            );
+        }
+        Ok(problems)
     }
 
     fn branch(&self) -> Option<atm_common::BranchName> {

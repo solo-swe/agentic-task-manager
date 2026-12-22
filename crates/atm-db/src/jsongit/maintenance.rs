@@ -323,42 +323,18 @@ impl StoreMaintenance {
     }
 }
 
-/// The merge driver on one of the store's files (`name`, the file's name, none from a driver registered before the
-/// inbox): the inbox or its archive item by item (ATM-759), else a task file task by task, a number clash moving the
-/// task not among `on_base`'s UUIDs (ADR-009, asked only for a task file). The result is written over `ours`;
+/// The merge driver on one of the store's task files, a collection's or its archive (the inbox's too, ADR-019): task
+/// by task, a number clash moving the task not among `on_base`'s UUIDs (ADR-009). The result is written over `ours`;
 /// returns the conflicts (this branch's version was kept for each).
 ///
 /// # Errors
-/// A version that isn't task data or an inbox, or a result that can't be written.
+/// A version that isn't task data, or a result that can't be written.
 pub fn merge_store_file(
     base: &Path,
     ours: &Path,
     theirs: &Path,
-    name: Option<&str>,
     on_base: impl FnOnce() -> Vec<String>,
 ) -> Result<Vec<String>> {
-    if matches!(
-        name,
-        Some(atm_common::inbox::INBOX_FILE | atm_common::inbox::INBOX_ARCHIVE_FILE)
-    ) {
-        let read = |p: &Path| -> Result<serde_json::Value> {
-            let text = std::fs::read_to_string(p).unwrap_or_default();
-            if text.trim().is_empty() {
-                return Ok(serde_json::json!(atm_common::inbox::Inbox::empty()));
-            }
-            serde_json::from_str(&text)
-                .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.shown())))
-        };
-        // A number given on both branches is renumbered, not a conflict: the item says so (`renumbered_from`)
-        let (merged, _renumbered) =
-            super::inbox_merge::merge_inbox(&read(base)?, &read(ours)?, &read(theirs)?);
-        atm_common::home::write_text_atomic(
-            ours,
-            &(atm_common::json_text::to_json(&merged) + "\n"),
-        )
-        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.shown())))?;
-        return Ok(Vec::new());
-    }
     let on_base = on_base();
     super::merge::merge_files_with(base, ours, theirs, &|id| {
         on_base.iter().any(|known| known == id)

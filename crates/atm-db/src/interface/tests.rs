@@ -4,7 +4,6 @@
 //! writes, `memory::tests` and `memory::shared::tests`), as are the JSON store's files, lock and tolerant reads
 //! (`jsongit::tests`).
 
-use atm_common::inbox::InboxItem;
 use atm_common::{Claim, Error, TASK_DIR, Task, TaskId};
 use serde_json::{Value, json};
 
@@ -72,24 +71,6 @@ fn listed(store: &dyn Store) -> Vec<String> {
     ids(&store.list_tasks().unwrap())
 }
 
-fn inbox_ids(store: &dyn Store, archived: bool) -> Vec<String> {
-    let inbox = store.inbox(archived).unwrap();
-    inbox
-        .items()
-        .iter()
-        .filter_map(|i| i.id().map(ToString::to_string))
-        .collect()
-}
-
-/// A discarded item, so it may be moved into the inbox's archive.
-fn discarded(number: u64) -> InboxItem {
-    let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
-    let ada = atm_common::Actor::named("Ada");
-    let mut item = InboxItem::new(number, "x", &ada, at, None);
-    item.discard("no", &ada, at);
-    item
-}
-
 /// Each case, on each store holding the same data (`held`); and each `empty` case on each store without data yet.
 macro_rules! on_every_store {
     (held: [$($case:ident),* $(,)?], empty: [$($first:ident),* $(,)?] $(,)?) => {
@@ -128,7 +109,6 @@ on_every_store!(
         a_change_that_changes_nothing_moves_no_part,
         each_parts_revision_moves_with_its_own_writes_only,
         a_task_moved_into_the_archive_is_read_there,
-        the_inbox_and_its_archive_are_kept_and_read_back,
         a_store_with_data_is_not_created_again,
     ],
     empty: [the_first_data_is_created_once],
@@ -149,8 +129,6 @@ fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut dyn Stor
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
     assert_eq!(store.record().unwrap().project_name(), Some("Contract"));
     assert_eq!(store.record().unwrap().tasks().len(), 2);
-    assert_eq!(inbox_ids(store, false), Vec::<String>::new());
-    assert_eq!(inbox_ids(store, true), Vec::<String>::new());
 }
 
 fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
@@ -170,13 +148,11 @@ fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
     let error = store
         .change(&mut |work| {
             work.tasks().push(task("T-3"));
-            work.inbox()?.add(discarded(1));
             Err(Error::failed("no"))
         })
         .unwrap_err();
     assert_eq!(error, Error::failed("no"));
     assert_eq!(listed(store), ["T-1", "T-2"]);
-    assert_eq!(inbox_ids(store, false), Vec::<String>::new());
     assert_eq!(store.stamp(), before, "nothing written");
 }
 
@@ -201,7 +177,8 @@ fn a_change_that_changes_nothing_moves_no_part(store: &mut dyn Store) {
 }
 
 /// What depends on one part (a page's tasks, a summary's inbox) isn't moved by another's write. The claims are the
-/// local record's (ATM-1079): a store stamps none, and a change it is handed doesn't keep them
+/// local record's (ATM-1079): a store stamps none, and a change it is handed doesn't keep them. The inbox is a
+/// collection's store of its own (ADR-019), so no change here moves it
 fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
     let first = store.stamp();
     assert!(first.has_tasks());
@@ -226,18 +203,6 @@ fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
         (&added.claims, &added.archive, &added.inbox),
         (&first.claims, &first.archive, &first.inbox)
     );
-    store
-        .change(&mut |work| {
-            work.inbox()?.add(discarded(1));
-            Ok(())
-        })
-        .unwrap();
-    let noted = store.stamp();
-    assert_ne!(noted.inbox, added.inbox, "an inbox item moves the inbox");
-    assert_eq!(
-        (&noted.tasks, &noted.claims, &noted.archive),
-        (&added.tasks, &added.claims, &added.archive)
-    );
 }
 
 fn a_task_moved_into_the_archive_is_read_there(store: &mut dyn Store) {
@@ -257,28 +222,6 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut dyn Store) {
     let after = store.stamp();
     assert_ne!(after.archive, before.archive);
     assert_ne!(after.tasks, before.tasks);
-}
-
-fn the_inbox_and_its_archive_are_kept_and_read_back(store: &mut dyn Store) {
-    store
-        .change(&mut |work| {
-            work.inbox()?.add(discarded(1));
-            work.inbox()?.add(discarded(2));
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(inbox_ids(store, false), ["IN-1", "IN-2"]);
-    // Moved into the archive: in it, and out of the inbox
-    store
-        .change(&mut |work| {
-            let moving = work.inbox()?.take(|item| item.number() == 1);
-            work.moving_into_inbox_archive();
-            work.inbox_archive()?.take_in(moving);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(inbox_ids(store, false), ["IN-2"]);
-    assert_eq!(inbox_ids(store, true), ["IN-1"]);
 }
 
 fn a_store_with_data_is_not_created_again(store: &mut dyn Store) {

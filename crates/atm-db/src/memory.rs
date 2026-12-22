@@ -26,7 +26,8 @@ pub struct MemoryStore {
     vocabulary: Vocabulary,
     listeners: Listeners,
     here: WorkLocation,
-    /// The inbox and its archive (ATM-759)
+    /// The inbox and its archive a test seeds in the inbox's own shape, which the project opens as its inbox
+    /// collection ([`MemoryStore::inbox_collection`])
     inbox: Inbox,
     inbox_archive: Inbox,
     /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
@@ -55,7 +56,6 @@ struct DerivedData {
 struct PartWrites {
     tasks: u64,
     archive: u64,
-    inbox: u64,
 }
 
 /// Another working copy of the clone a memory store plays the main one of.
@@ -208,7 +208,8 @@ impl MemoryStore {
         .expect("a collection's own settings work")
     }
 
-    /// The same store with this inbox and inbox archive (ATM-759).
+    /// The same store with this inbox and inbox archive, in the inbox's own shape: what its project opens as the
+    /// inbox collection ([`MemoryStore::inbox_collection`]).
     #[must_use]
     pub fn with_inbox(mut self, inbox: Inbox, archive: Inbox) -> Self {
         self.inbox = inbox;
@@ -389,39 +390,18 @@ impl Store for MemoryStore {
         crate::interface::StoredSize::default()
     }
 
-    fn inbox(&self, archived: bool) -> Result<Inbox> {
-        Ok(if archived {
-            self.inbox_archive.clone()
-        } else {
-            self.inbox.clone()
-        })
-    }
-
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let archive = json!({"meta": {}, "tasks": self.archive});
-        let (inbox, inbox_archive) = (self.inbox.clone(), self.inbox_archive.clone());
         let mut work = ChangeData::new(
             self.record.clone(),
             self.here.clone(),
             atm_common::ByteCount::default(),
             Box::new(move || Ok(archive.clone())),
-        )
-        .with_inbox(
-            Box::new(move || Ok(inbox.clone())),
-            Box::new(move || Ok(inbox_archive.clone())),
         );
         change(&mut work)?;
         if let Some(archive) = work.changed_archive() {
             self.archive = archive.tasks().to_vec();
             self.writes.archive += 1;
-        }
-        if let Some(inbox) = work.changed_inbox() {
-            self.inbox = inbox.clone();
-            self.writes.inbox += 1;
-        }
-        if let Some(archive) = work.changed_inbox_archive() {
-            self.inbox_archive = archive.clone();
-            self.writes.inbox += 1;
         }
         self.vocabulary = Vocabulary::of_record(&work.record)?;
         if work.record != self.record {
@@ -466,7 +446,8 @@ impl Store for MemoryStore {
             claims: None,
             head: None,
             copies,
-            inbox: Some(Revision::counted(self.writes.inbox)),
+            // Its inbox is a store of its own (the inbox collection's), stamped there
+            inbox: None,
             size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
         }
     }
@@ -490,7 +471,7 @@ mod tests {
 
     /// Each part's revision moves with that part's writes only, so what depends on one part (a page's tasks) isn't
     /// moved by another's; a store without data has none, and its size is its working tasks'. The claims are the local
-    /// record's ([`MemoryLocalRecord`]).
+    /// record's ([`MemoryLocalRecord`]), the inbox a store of its own (ADR-019).
     #[test]
     fn each_parts_revision_moves_with_its_own_writes_only() {
         assert_eq!(MemoryStore::without_data().stamp(), StoreStamp::default());
@@ -504,7 +485,7 @@ mod tests {
                 first.claims.clone(),
                 first.inbox.clone()
             ),
-            (at(0), at(0), None, at(0))
+            (at(0), at(0), None, None)
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
         let stored = atm_common::json_text::to_json(store.record().unwrap());

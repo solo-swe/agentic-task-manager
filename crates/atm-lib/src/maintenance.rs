@@ -15,11 +15,23 @@ use atm_common::{PathText, Result};
 
 use crate::project::ProjectRuntime;
 
+/// The task file and archive of the collection whose file git merges, `path` (ADR-019): the inbox's for one of its
+/// files, the tasks' otherwise (and for a driver registered before reviews, which names no path).
+fn collection_files(path: Option<&str>) -> [&'static str; 2] {
+    use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
+    let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
+    if matches!(name, Some(n) if n == INBOX_FILE || n == INBOX_ARCHIVE_FILE) {
+        [INBOX_FILE, INBOX_ARCHIVE_FILE]
+    } else {
+        [atm_common::TASKS_FILE, atm_common::ARCHIVE_FILE]
+    }
+}
+
 /// The task UUIDs on the project's base branch (`meta.workflow.base` of this branch's file, else the remote's default
-/// branch), as `origin/<base>` has them in its task file and archive (ADR-009: a clash moves the task that isn't
-/// there), asked of `git` in `here`, where git runs the merge driver (the working copy's top); none when git has no
-/// such branch here.
-fn tasks_on_base_branch(ours: &Path, here: &Path, git: Git) -> Vec<String> {
+/// branch), as `origin/<base>` has them in the collection's `files`, its task file and archive (ADR-009: a clash
+/// moves the task that isn't there), asked of `git` in `here`, where git runs the merge driver (the working copy's
+/// top); none when git has no such branch here.
+fn tasks_on_base_branch(ours: &Path, files: [&str; 2], here: &Path, git: Git) -> Vec<String> {
     let vcs = atm_vcs::GitVcs::with_git(here, git);
     let document = std::fs::read_to_string(ours)
         .ok()
@@ -30,7 +42,7 @@ fn tasks_on_base_branch(ours: &Path, here: &Path, git: Git) -> Vec<String> {
         .and_then(serde_json::Value::as_str)
         .and_then(|base| atm_common::BranchName::parse(base).ok())
         .unwrap_or_else(|| vcs.default_base());
-    ["tasks.json", "tasks-archive.json"]
+    files
         .iter()
         .flat_map(|file| {
             let relative = format!("{}/{file}", atm_common::TASK_DIR);
@@ -68,7 +80,7 @@ pub fn merge_versions(
     runtime: &dyn ProjectRuntime,
 ) -> Result<Vec<String>> {
     merge_versions_on(base, ours, theirs, path, || {
-        tasks_on_base_branch(ours, here, runtime.git().clone())
+        tasks_on_base_branch(ours, collection_files(path), here, runtime.git().clone())
     })
 }
 
@@ -82,7 +94,7 @@ fn merge_versions_on(
 ) -> Result<Vec<String>> {
     let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
     if !matches!(name, Some("comments.md" | "review.md")) {
-        return atm_db::merge_store_file(base, ours, theirs, name, on_base);
+        return atm_db::merge_store_file(base, ours, theirs, on_base);
     }
     let read = |p: &Path| {
         std::fs::read_to_string(p)

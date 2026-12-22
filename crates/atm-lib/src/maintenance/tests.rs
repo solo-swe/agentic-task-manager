@@ -1,6 +1,6 @@
-//! The merge driver routing each file git merges to its merge, in a test's own folder: a task file and the inbox to
-//! the store's (the base branch asked only for a task file), a review's files to the review merge; and the task IDs
-//! read from the base branch's task file.
+//! The merge driver routing each file git merges to its merge, in a test's own folder: a task file, the inbox's too,
+//! to the store's, a review's files to the review merge (the base branch never asked); and the task IDs read from the
+//! base branch's files of the collection merged.
 
 use atm_common::pathtext::PathText;
 use serde_json::{Value, json};
@@ -53,24 +53,44 @@ fn a_task_file_goes_to_the_stores_merge_asking_the_base_branch_once() {
     }
 }
 
-/// The inbox, by its path's last part, goes to the store's merge without asking the base branch
+/// The inbox collection's files (ADR-019) are task files: merged task by task, their collection kept
 #[test]
-fn the_inbox_goes_to_the_stores_merge_by_its_name() {
+fn the_inbox_is_merged_as_the_task_file_it_is() {
     let dir = TestDir::new();
-    let empty_inbox = serde_json::to_value(atm_common::inbox::Inbox::empty()).unwrap();
-    let empty = empty_inbox.to_string();
-    let [base, ours, theirs] = versions(&dir, "", &empty, &empty);
-    let conflicts = merge_versions_on(
-        &base,
-        &ours,
-        &theirs,
-        Some(".agentic-task-manager/inbox.json"),
-        never_asked,
-    )
-    .unwrap();
+    let doc = |tasks: Value| json!({"meta": {"collection": "inbox"}, "tasks": tasks}).to_string();
+    let one =
+        json!({"id": "01a29606-e8d7-74f6-b361-01bd5144f871", "number": 1, "status": "created"});
+    let two =
+        json!({"id": "01a29606-e8d7-74f6-b361-01bd5144f872", "number": 2, "status": "created"});
+    let [base, ours, theirs] = versions(
+        &dir,
+        &doc(json!([])),
+        &doc(json!([one])),
+        &doc(json!([two])),
+    );
+    let path = Some(".agentic-task-manager/inbox.json");
+    let conflicts = merge_versions_on(&base, &ours, &theirs, path, Vec::new).unwrap();
     assert_eq!(conflicts, Vec::<String>::new());
     let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
-    assert_eq!(merged, empty_inbox);
+    assert_eq!(merged["meta"]["collection"], "inbox");
+    assert_eq!(merged["tasks"].as_array().unwrap().len(), 2);
+}
+
+/// The base branch is asked for the IDs in the files of the collection merged: the inbox's for one of its files
+#[test]
+fn the_base_branch_is_asked_for_the_merged_collections_files() {
+    let tasks = ["tasks.json", "tasks-archive.json"];
+    let inbox = ["inbox.json", "inbox-archive.json"];
+    for (path, files) in [
+        (None, tasks),
+        (Some(".agentic-task-manager/tasks.json"), tasks),
+        (Some("tasks-archive.json"), tasks),
+        (Some(".agentic-task-manager/inbox.json"), inbox),
+        (Some("inbox-archive.json"), inbox),
+        (Some("x/inbox.json.bak"), tasks),
+    ] {
+        assert_eq!(super::collection_files(path), files, "{path:?}");
+    }
 }
 
 /// The base branch's task IDs, read from its task file's text: none from a file that isn't JSON, or none at all

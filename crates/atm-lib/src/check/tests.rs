@@ -294,18 +294,10 @@ fn the_settings_the_vocabulary_cant_use_are_named_first() {
     );
 }
 
-/// An inbox still in its own file is to be migrated (ATM-1170), and what it holds is checked still
 #[test]
-fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
-    let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 3, "items": [
-        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5},
-        {"id": "IN-2", "state": "created"}
-    ]}))
-    .unwrap();
+fn a_projects_coordination_record_is_checked_with_it() {
     let claims = json!({"claims": {"T-1": {"agent": 5}}, "resolved": {"T-2": {"by": "x"}}});
-    let store = atm_db::MemoryStore::new(vec![], vec![], &Map::new())
-        .unwrap()
-        .with_inbox(inbox, atm_common::inbox::Inbox::empty());
+    let store = atm_db::MemoryStore::new(vec![], vec![], &Map::new()).unwrap();
     let project = crate::runtime::MemoryRuntime::of(store)
         .with_claims("p1", claims.as_object().unwrap())
         .open("p1");
@@ -313,9 +305,6 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     assert_eq!(
         report.errors,
         [
-            super::INBOX_TO_MIGRATE.to_owned(),
-            "the inbox's IN-2: needs a 'text' (a non-empty string)".to_owned(),
-            unread("the inbox's IN-1", "created_at", "5"),
             "the coordination record's decision on T-2: needs a 'command' (a non-empty string)"
                 .to_owned(),
             unread("the coordination record's claim on T-1", "agent", "5"),
@@ -324,8 +313,8 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     assert_eq!(report.warnings, Vec::<String>::new());
 }
 
-/// The inbox collection's file that atm can't read is an error; one in the inbox's own shape reads as an empty
-/// collection, and is no error unless it holds items
+/// The inbox collection's file that atm can't read is an error, and so is one still in the inbox's own shape (read as
+/// an empty collection, which `atm db migrate` rewrites, ATM-1170)
 #[test]
 fn an_inbox_atm_cant_read_is_an_error() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -346,10 +335,9 @@ fn an_inbox_atm_cant_read_is_an_error() {
     let unreadable = errors("not JSON");
     assert_eq!(unreadable.len(), 1, "{unreadable:?}");
     assert!(unreadable[0].contains("inbox.json"), "{unreadable:?}");
-    assert_eq!(
-        errors(r#"{"version": 1, "next": 1, "items": []}"#),
-        Vec::<String>::new()
-    );
+    let old = errors(r#"{"version": 1, "next": 2, "items": [{"id": "IN-1"}]}"#);
+    assert_eq!(old.len(), 1, "{old:?}");
+    assert!(old[0].contains("atm db migrate rewrites it"), "{old:?}");
     assert_eq!(
         errors(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#),
         Vec::<String>::new()
