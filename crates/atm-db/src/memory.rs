@@ -39,7 +39,7 @@ pub struct MemoryStore {
     /// store that keeps the shared branch only
     task_branches: crate::TaskBranchSupport,
     /// What it derives and keeps itself ([`Store::ready_tasks`], [`Store::sprint_counts`]): none, unless a test plays a
-    /// store that does (the items store)
+    /// store that does (the sidedb store)
     derived: DerivedData,
 }
 

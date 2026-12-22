@@ -92,7 +92,7 @@ fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(
-        refused.contains("config: the store \"cloud\" isn't one atm knows (json-git, items)"),
+        refused.contains("config: the store \"cloud\" isn't one atm knows (json-git, sidedb)"),
         "{refused}"
     );
     for bad in ["not a line", "store = a\nstore = b", "Store = x"] {
@@ -139,7 +139,7 @@ fn a_store_is_built_of_its_configuration_or_refused() {
     .unwrap();
     assert_eq!(
         unknown.to_string(),
-        "the store \"cloud\" isn't one atm knows (json-git, items)"
+        "the store \"cloud\" isn't one atm knows (json-git, sidedb)"
     );
     let nowhere = open_store(
         &ProjectConfig::default(),
@@ -160,25 +160,25 @@ fn a_store_is_built_of_its_configuration_or_refused() {
     assert!(store.record().is_err(), "no task file there");
     assert_eq!(
         StoreKind::ALL.map(StoreKind::name),
-        ["json-git", "items"],
+        ["json-git", "sidedb"],
         "the names a configuration gives"
     );
 }
 
-/// `store = items` opens the items store on the clone's database (ADR-017), its inbox the files beside, and its
+/// `store = sidedb` opens the sidedb store on the clone's database (ADR-017), its inbox the files beside, and its
 /// claims the local record the JSON store's are; refused outside a git repository, where sidedb has no clone
 #[test]
-fn an_items_store_is_opened_in_its_clone_and_its_inbox_beside() {
+fn a_sidedb_store_is_opened_in_its_clone_and_its_inbox_beside() {
     let dir = TestDir::new();
-    let task_dir = with_config(&dir, "store = items\nstore.database = tasks\n");
+    let task_dir = with_config(&dir, "store = sidedb\nstore.database = tasks\n");
     let config = read_config(&task_dir).unwrap().at(dir.path());
-    assert_eq!(StoreKind::of(&config).unwrap(), StoreKind::Items);
+    assert_eq!(StoreKind::of(&config).unwrap(), StoreKind::Sidedb);
     assert_eq!(config.unknown_keys(), Vec::<String>::new());
     let outside = open_store(&config, Collection::Tasks, false, &outside_git())
         .err()
         .unwrap()
         .to_string();
-    assert!(outside.contains("the items store"), "{outside}");
+    assert!(outside.contains("the sidedb store"), "{outside}");
     let inbox = open_store(&config, Collection::Inbox, true, &outside_git()).unwrap();
     assert_eq!(
         inbox.list_tasks().unwrap().len(),
@@ -187,7 +187,7 @@ fn an_items_store_is_opened_in_its_clone_and_its_inbox_beside() {
     );
     assert!(open_local_record(&config, &outside_git()).is_ok());
     let nowhere = open_store(
-        &of(&[(STORE_KEY, "items")]),
+        &of(&[(STORE_KEY, "sidedb")]),
         Collection::Tasks,
         false,
         &outside_git(),
@@ -196,7 +196,7 @@ fn an_items_store_is_opened_in_its_clone_and_its_inbox_beside() {
     .unwrap();
     assert_eq!(
         nowhere.to_string(),
-        "the configuration of a store `items` says no root"
+        "the configuration of a store `sidedb` says no root"
     );
 }
 
@@ -212,7 +212,7 @@ fn a_local_record_is_built_of_its_configuration_or_refused() {
     };
     assert_eq!(
         refused(&of(&[(STORE_KEY, "cloud")])),
-        "the store \"cloud\" isn't one atm knows (json-git, items)"
+        "the store \"cloud\" isn't one atm knows (json-git, sidedb)"
     );
     assert_eq!(
         refused(&ProjectConfig::default()),

@@ -157,7 +157,7 @@ impl JsonGitStore {
 
 /// The inbox and its archive in the task folder at `paths`, those a change changed (ATM-759): the archive first when
 /// items move into it, so a crash between the two writes leaves an item in both, never in neither; the inbox first
-/// otherwise. Once there is an inbox, atm's merge driver merges it item by item. The items store's too, until its
+/// otherwise. Once there is an inbox, atm's merge driver merges it item by item. The sidedb store's too, until its
 /// inbox is items (ATM-1164).
 pub(crate) fn write_inbox(paths: &Paths, work: &ChangeData) -> Result<()> {
     let write = |file: std::path::PathBuf, inbox: &Inbox| {

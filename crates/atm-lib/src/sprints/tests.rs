@@ -842,7 +842,7 @@ fn the_sprint_list_counts_tasks_by_kind_with_the_archive_and_hides_closed_sprint
     assert!(!listed.has_sprints && listed.sprints.is_empty());
 }
 
-/// A store that keeps its sprints' counts (the items store's aggregates, ATM-1081) gives them; a sprint it keeps none
+/// A store that keeps its sprints' counts (the sidedb store's aggregates, ATM-1081) gives them; a sprint it keeps none
 /// for has none
 #[test]
 fn the_sprint_list_takes_the_counts_a_store_keeps() {

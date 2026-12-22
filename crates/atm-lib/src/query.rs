@@ -84,7 +84,7 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
     let archived = |id: &TaskId| archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
-    // The store's own answer, when it derives one (the items store's query): only its tasks are judged by the rule
+    // The store's own answer, when it derives one (the sidedb store's query): only its tasks are judged by the rule
     let candidates: Option<HashSet<TaskId>> = store
         .ready_tasks()
         .transpose()?

@@ -154,7 +154,7 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
     assert_eq!(meta(&p)["project"], "New", "a refusal writes nothing");
 }
 
-/// A store without task files (the items store, ADR-017) has nothing set up in git, whether the project is in git or
+/// A store without task files (the sidedb store, ADR-017) has nothing set up in git, whether the project is in git or
 /// not; a project without a folder has no README to write or plan
 #[test]
 fn a_store_without_task_files_sets_nothing_up_in_git() {

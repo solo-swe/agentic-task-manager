@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! store = json-git
-//! # store = items, and store.database = atm (ADR-017)
+//! # store = sidedb, and store.database = atm (ADR-017)
 //! vcs = git
 //! reviews = folder
 //! ```
@@ -16,7 +16,7 @@ use crate::ConfigValues;
 
 /// The key naming the project's store.
 pub const STORE_KEY: &str = "store";
-/// The key naming the sidedb database an `items` store keeps the project in (ADR-017 §2): `atm` when left out.
+/// The key naming the sidedb database a `sidedb` store keeps the project in (ADR-017 §2): `atm` when left out.
 pub const STORE_DATABASE_KEY: &str = "store.database";
 /// The key naming the project's version control.
 pub const VCS_KEY: &str = "vcs";

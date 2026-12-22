@@ -196,7 +196,7 @@ enum Readme {
     Written,
 }
 
-/// What `atm db init` sets up for a project whose store keeps no task files (the items store, ADR-017): nothing in
+/// What `atm db init` sets up for a project whose store keeps no task files (the sidedb store, ADR-017): nothing in
 /// git (no merge driver, no rewrite hook for a task file), and the task folder's README beside its config once the
 /// project has task data.
 ///

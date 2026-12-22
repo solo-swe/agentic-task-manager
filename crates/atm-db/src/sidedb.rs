@@ -1,5 +1,5 @@
-//! The items store (ADR-017, ATM-1081): a project's tasks as sidedb items, in a database of the clone
-//! (`store = items`, `store.database`), synced through a ref of its own (`refs/sidedb/db/<name>`), never in the working
+//! The sidedb store (ADR-017, ATM-1081): a project's tasks as sidedb items, in a database of the clone
+//! (`store = sidedb`, `store.database`), synced through a ref of its own (`refs/sidedb/db/<name>`), never in the working
 //! tree. One status per task, the same in every working copy and branch.
 //!
 //! The rules read the record they always have: the store assembles it from the items ([`record::assemble`]) and writes
@@ -66,7 +66,7 @@ impl DatabaseName {
 
 /// sidedb's error as atm's.
 fn failed(e: &sidedb::Error) -> Error {
-    Error::failed(format!("the items store: {e}"))
+    Error::failed(format!("the sidedb store: {e}"))
 }
 
 /// The items as the store last read them from the change feed, the record they make, and where the feed was left.
@@ -158,7 +158,7 @@ fn import(db: &LoroSqliteDatabase, lines: &[Value]) -> Result<Vec<sidedb::ItemId
 }
 
 /// A project's task data as items of one database in a sidedb repository (a clone's, or one in memory for tests).
-pub struct ItemsStore<R: Repository<Database = LoroSqliteDatabase>> {
+pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     repo: R,
     database: DatabaseName,
     /// The project's files (its root, its task folder): none for a store in memory
@@ -167,16 +167,16 @@ pub struct ItemsStore<R: Repository<Database = LoroSqliteDatabase>> {
     loaded: OnceCell<Result<ItemSnapshot>>,
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for ItemsStore<R> {
+impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbStore<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ItemsStore")
+        f.debug_struct("SidedbStore")
             .field("database", &self.database)
             .finish_non_exhaustive()
     }
 }
 
-impl ItemsStore<GitRepository> {
-    /// The items store of the project at `paths`, in its clone's database `database`. Nothing is read until something
+impl SidedbStore<GitRepository> {
+    /// The sidedb store of the project at `paths`, in its clone's database `database`. Nothing is read until something
     /// is asked for.
     ///
     /// # Errors
@@ -188,7 +188,7 @@ impl ItemsStore<GitRepository> {
     }
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> ItemsStore<R> {
+impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     /// The store of `database` in `repo`, for the project at `paths` (none: in no working copy).
     #[must_use]
     pub fn of(repo: R, database: DatabaseName, paths: Option<Paths>) -> Self {
@@ -210,7 +210,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ItemsStore<R> {
 
     fn no_data(&self) -> Error {
         Error::failed(format!(
-            "no task data: the items store has no database {:?} yet (atm db init creates it)",
+            "no task data: the sidedb store has no database {:?} yet (atm db init creates it)",
             self.database.as_str()
         ))
     }
@@ -352,7 +352,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ItemsStore<R> {
         change(&mut work)?;
         if work.changed_archive().is_some() {
             return Err(Error::failed(
-                "a project whose tasks are items keeps no archive: its lists come from the items",
+                "a project whose tasks are in sidedb keeps no archive: its lists come from the items",
             ));
         }
         if work.record != snapshot.record {
@@ -367,7 +367,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ItemsStore<R> {
     }
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> Store for ItemsStore<R> {
+impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     fn vocabulary(&self) -> Result<&Vocabulary> {
         Ok(&self.read()?.vocabulary)
     }
@@ -380,7 +380,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for ItemsStore<R> {
         Ok(self.read()?.record.task(id))
     }
 
-    /// None: a project on items keeps no archive (ADR-017 §2).
+    /// None: a project on sidedb keeps no archive (ADR-017 §2).
     fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(None)
     }
@@ -424,7 +424,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for ItemsStore<R> {
     fn create(&mut self, document: &Value) -> Result<()> {
         if self.exists() {
             return Err(Error::failed(format!(
-                "the items store has a database {:?} already",
+                "the sidedb store has a database {:?} already",
                 self.database.as_str()
             )));
         }
@@ -479,7 +479,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for ItemsStore<R> {
         let start = self.latest_cursor();
         let (stop, stopped) = channel::<()>();
         std::thread::Builder::new()
-            .name("atm-items-feed".into())
+            .name("atm-sidedb-feed".into())
             .spawn(move || follow(&db, start, &on_change, &stopped))
             .map_err(|e| Error::failed(format!("following the items' changes: {e}")))?;
         Ok(Subscription::new(stop))
@@ -494,7 +494,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for ItemsStore<R> {
 
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
         Err(Error::failed(format!(
-            "{folder}: a project whose tasks are items has one task list for every working copy"
+            "{folder}: a project whose tasks are in sidedb has one task list for every working copy"
         )))
     }
 }

@@ -1,4 +1,4 @@
-// The items store (ADR-017, ATM-1081): a project whose config says `store = items` keeps its tasks as sidedb items in
+// The sidedb store (ADR-017, ATM-1081): a project whose config says `store = sidedb` keeps its tasks as sidedb items in
 // its clone, never in the working tree. Run as users do: set up, tasks added, started, finished and listed, each command
 // a process of its own reading what the one before wrote.
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { makeProject, removeDir, runAtm } from './helpers.mjs';
 
-const AGENT = { ATM_AGENT: 'claude:items01' };
+const AGENT = { ATM_AGENT: 'claude:sidedb01' };
 
 function atm(root, args) {
   const r = runAtm(args, root, AGENT);
@@ -17,10 +17,10 @@ function atm(root, args) {
 
 const json = (root, args) => JSON.parse(atm(root, [...args, '--json']));
 
-test('a project on items: set up, its tasks added, worked and listed, and no task file in the working tree', () => {
+test('a project on sidedb: set up, its tasks added, worked and listed, and no task file in the working tree', () => {
   const root = makeProject({
     files: {
-      '.agentic-task-manager/config': 'store = items\nvcs = git\nreviews = folder\n',
+      '.agentic-task-manager/config': 'store = sidedb\nvcs = git\nreviews = folder\n',
       'meta.json': { project: 'Demo', key: 'DEM', review: 'none' },
     },
     git: true,

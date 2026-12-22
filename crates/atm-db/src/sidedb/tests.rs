@@ -1,4 +1,4 @@
-//! The items store on a repository in memory: its task data read and written through the `Store` trait, what sidedb
+//! The sidedb store on a repository in memory: its task data read and written through the `Store` trait, what sidedb
 //! derives of it (ready tasks, a sprint's counts), its revision and its subscription.
 
 use std::time::Duration;
@@ -35,8 +35,8 @@ fn document() -> Value {
     })
 }
 
-fn store_of(document: &Value) -> ItemsStore<InMemoryRepository> {
-    let mut store = ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+fn store_of(document: &Value) -> SidedbStore<InMemoryRepository> {
+    let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
     store.create(document).unwrap();
     store
 }
@@ -46,7 +46,7 @@ fn id(n: u8) -> atm_common::TaskId {
 }
 
 /// What a store holds, read again by a store of its own on the same database
-fn read_again(store: &ItemsStore<InMemoryRepository>) -> Value {
+fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
     let db = store.db().unwrap();
     let mut snapshot = ItemSnapshot::empty();
     snapshot.refresh(db).unwrap();
@@ -125,7 +125,7 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
 /// With no database yet, neither answer has data to give
 #[test]
 fn ready_tasks_and_counts_are_refused_without_a_database() {
-    let store = ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    let store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
     assert!(store.ready_tasks().unwrap().is_err());
     assert!(store.sprint_counts().unwrap().is_err());
 }
@@ -277,17 +277,17 @@ fn a_task_without_an_id_or_twice_is_refused_and_nothing_written() {
         json!([{"id": "T-1"}, {"id": "T-1"}]),
     ] {
         let mut store =
-            ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(Some("x")), None);
+            SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(Some("x")), None);
         let refused = store
             .create(&json!({"meta": {}, "tasks": tasks}))
             .unwrap_err();
-        assert!(refused.to_string().contains("items store"), "{refused}");
+        assert!(refused.to_string().contains("sidedb store"), "{refused}");
     }
 }
 
 #[test]
 fn a_store_without_its_database_has_no_data_until_created() {
-    let mut store = ItemsStore::of(InMemoryRepository::new(), DatabaseName::of(Some(" ")), None);
+    let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(Some(" ")), None);
     assert!(!store.exists());
     assert_eq!(store.database.as_str(), "atm");
     let none = store.record().unwrap_err().to_string();

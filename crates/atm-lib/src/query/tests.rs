@@ -444,7 +444,7 @@ fn ready_and_blocked_follow_the_dependencies() {
     );
 }
 
-/// A store that derives its ready tasks (the items store's query, ATM-1081) names the candidates: only those are
+/// A store that derives its ready tasks (the sidedb store's query, ATM-1081) names the candidates: only those are
 /// ready, and only if the rule agrees (another project's or a missing dependency is the rule's to judge)
 #[test]
 fn a_store_deriving_its_ready_tasks_names_the_candidates_the_rule_judges() {

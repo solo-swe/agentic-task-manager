@@ -28,7 +28,7 @@ impl KindCounts {
         self.0[place(kind)] += 1;
     }
 
-    /// `count` more tasks of `kind`: counts a store kept itself (the items store's aggregates).
+    /// `count` more tasks of `kind`: counts a store kept itself (the sidedb store's aggregates).
     pub fn add_count(&mut self, kind: Kind, count: usize) {
         self.0[place(kind)] += count;
     }

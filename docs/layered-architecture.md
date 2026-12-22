@@ -335,19 +335,19 @@ can't push polls its stamp (atm-db's `poll_stamp`). The registry has the same fo
 (`Workspace::subscribe`), a project's its store's and its local record's (`Project::subscribe`, `Member::subscribe`). Nothing above atm-db names a folder to watch;
 the app subscribes through atm-lib.
 
-**The items store (ATM-1081, ADR-017):** `store = items` in the project's config keeps the tasks as sidedb items in
+**The sidedb store (ATM-1081, ADR-017):** `store = sidedb` in the project's config keeps the tasks as sidedb items in
 the clone's sidedb repository (the database `store.database` names, `atm` by default), never in the working tree: atm-db's
-`ItemsStore`. Its kinds are one `project` (the meta's settings), one item per status, sprint and release (their order
+`SidedbStore`. Its kinds are one `project` (the meta's settings), one item per status, sprint and release (their order
 a `place` field), and one per task, whose fields are the task schema's properties (the description a text, so it
 merges as one) and whose dependencies are `depends_on` links. What the schema doesn't know is kept in an `extra` map.
 A change is the same `change(fn)` on the whole record. The store then writes only the items it changed, as one import
-of sidedb ops, and links the tasks it created in a second import. It refuses a change to the archive: the items store
+of sidedb ops, and links the tasks it created in a second import. It refuses a change to the archive: the sidedb store
 keeps none (ATM-1083). The store reads its feed since its last cursor to stay current. `stamp` is that cursor, and
 `subscribe` follows the feed on a thread of its own. The inbox stays the files beside the config (ATM-1164), and the
 local record stays the claims store. `atm db init` sets nothing up in git for it: no merge driver and no rewrite hook,
 as there is no task file (`store_maintenance()` is none).
 
-**What a store derives itself:** `Store::ready_tasks` and `Store::sprint_counts` are none by default. The items store
+**What a store derives itself:** `Store::ready_tasks` and `Store::sprint_counts` are none by default. The sidedb store
 answers them from sidedb: its `ready` derived field (CEL, over the `depends_on` neighbors), queried, and each sprint
 item's aggregates, one per status kind. atm-lib takes them when given. The ready rule still judges the candidates it
 names, because a dependency in another project or a missing one is the rule's to decide.

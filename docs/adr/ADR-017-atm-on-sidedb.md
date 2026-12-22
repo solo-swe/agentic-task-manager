@@ -41,10 +41,10 @@ tree, and its claims in the clone's git folder:
 
 ### 1. sidedb is a store atm offers, chosen per project and per store
 
-- A project's **task store** and **review store** (ADR-013's parts) each get a new kind, `items`, implemented over
-  sidedb: `store = items` and `reviews = items` in the project's config, set separately. Both in one database when both
+- A project's **task store** and **review store** (ADR-013's parts) each get a new kind, `sidedb`, implemented over
+  sidedb: `store = sidedb` and `reviews = sidedb` in the project's config, set separately. Both in one database when both
   are on sidedb, as a review's `about` link to its task needs them together.
-- **The inbox goes with the task store,** as ADR-013 §1.1 has it: on a project whose `store` is `items`, its items
+- **The inbox goes with the task store,** as ADR-013 §1.1 has it: on a project whose `store` is `sidedb`, its items
   and their threads are `inbox_item`s in the same database (§3), linked to the tasks they became, and `inbox.json`
   and `inbox-archive.json` go. The `InboxStore` trait stays as it is, its rules apart from the tasks'.
 - **Today's stores stay** supported: `json-git` for tasks and the review folders. Nothing is retired by this ADR.
@@ -55,7 +55,7 @@ tree, and its claims in the clone's git folder:
   sidedb's items, queries and writes, and assembles what the rules read (`ProjectRecord`, `ChangeData`) from the index
   and the documents a rule touches. The JSON store's leaks are closed first (A2a to A2d), so nothing above the store
   knows files.
-- **`atm db convert --to items`** and **`--to json-git`** move a project both ways with nothing lost (A8), its inbox
+- **`atm db convert --to sidedb`** and **`--to json-git`** move a project both ways with nothing lost (A8), its inbox
   with its tasks.
 
 ### 2. Where the data lives

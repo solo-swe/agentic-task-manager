@@ -300,8 +300,8 @@ annotation "Has the focus: start typing at once" target="text" position=right
 
 - **ATM-1081** (the task store on sidedb): the schema's `task` kind has the indexed `collection` field, and statuses
   are items of their collection.
-- **ATM-1164** (the inbox on sidedb): rewritten (decided, §11) as a check that the `inbox` collection works on items
-  (its CLI scenarios on `store = items`, the conversation and `from` as links).
+- **ATM-1164** (the inbox on sidedb): rewritten (decided, §11) as a check that the `inbox` collection works on sidedb
+  (its CLI scenarios on `store = sidedb`, the conversation and `from` as links).
 - **ATM-1086** (convert): carries both collections, with nothing inbox-specific.
 - **ATM-1166** (search): searches a collection, so the inbox's search comes with the tasks'.
 - **ADR-017 §1:** "the inbox goes with the task store" holds by construction: it is in the task store.
@@ -339,7 +339,7 @@ In order, each green on its own:
    screenshots.
 6. **The quick add (§5.1):** the dialog and its key in the dashboard, the last project remembered; in the app, the
    global shortcut (Tauri's global-shortcut plugin, once its dependency is approved).
-7. **ATM-1164 rewritten** to the `inbox` collection on items.
+7. **ATM-1164 rewritten** to the `inbox` collection on sidedb.
 
 ## 11. Decisions
 

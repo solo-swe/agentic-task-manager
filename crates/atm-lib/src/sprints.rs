@@ -159,7 +159,7 @@ pub struct SprintOverview {
     pub review_pending: usize,
 }
 
-/// The sprints with their tasks' counts: those the store keeps (`kept`, the items store's aggregates), else counted
+/// The sprints with their tasks' counts: those the store keeps (`kept`, the sidedb store's aggregates), else counted
 /// from `tasks`.
 fn sprint_overview(
     vocab: &Vocabulary,

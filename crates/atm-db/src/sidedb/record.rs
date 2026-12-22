@@ -206,7 +206,7 @@ pub fn shapes(record: &ProjectRecord, vocab: &Vocabulary) -> Result<Vec<ItemShap
                 .and_then(|object| Some((object, object.get("id")?.as_str()?)));
             let Some((object, id)) = keyed else {
                 return Err(Error::Invalid(format!(
-                    "the meta's {} holds an entry without an id, which the items store can't keep",
+                    "the meta's {} holds an entry without an id, which the sidedb store can't keep",
                     schema::meta_list(kind)
                 )));
             };
@@ -226,11 +226,11 @@ pub fn shapes(record: &ProjectRecord, vocab: &Vocabulary) -> Result<Vec<ItemShap
     let mut seen = BTreeSet::new();
     for task in record.tasks() {
         let id = task.id().ok_or_else(|| {
-            Error::Invalid("a task without an id, which the items store can't keep".into())
+            Error::Invalid("a task without an id, which the sidedb store can't keep".into())
         })?;
         if !seen.insert(id.to_string()) {
             return Err(Error::Invalid(format!(
-                "two tasks with the id {id}, which the items store keeps once"
+                "two tasks with the id {id}, which the sidedb store keeps once"
             )));
         }
         let object = serde_json::to_value(task)

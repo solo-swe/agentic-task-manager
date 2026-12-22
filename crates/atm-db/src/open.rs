@@ -11,10 +11,10 @@ use atm_common::{Collection, ConfigValues, Error, PathText, ProjectConfig, Resul
 
 use crate::folder::check_task_folder;
 use crate::git::Git;
-use crate::items::{DatabaseName, ItemsStore};
 use crate::jsongit::JsonGitStore;
 use crate::jsongit::local::JsonGitLocalRecord;
 use crate::jsongit::paths::{Paths, find_paths};
+use crate::sidedb::{DatabaseName, SidedbStore};
 use crate::{LocalRecord, Store};
 
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
@@ -28,20 +28,20 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 pub enum StoreKind {
     /// The task files in the project's folder, carried by git (`json-git`): the default.
     JsonGit,
-    /// sidedb's items in a database of the clone, synced through a ref of their own (`items`, ADR-017).
-    Items,
+    /// sidedb's items in a database of the clone, synced through a ref of their own (`sidedb`, ADR-017).
+    Sidedb,
 }
 
 impl StoreKind {
     /// Every kind, by name.
-    pub const ALL: [Self; 2] = [Self::JsonGit, Self::Items];
+    pub const ALL: [Self; 2] = [Self::JsonGit, Self::Sidedb];
 
     /// Its name in a configuration.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::JsonGit => "json-git",
-            Self::Items => "items",
+            Self::Sidedb => "sidedb",
         }
     }
 
@@ -133,9 +133,9 @@ pub fn open_store(
 ) -> Result<Box<dyn Store>> {
     let kind = StoreKind::of(config)?;
     let paths = folder_paths(config, kind, git)?.of_collection(collection);
-    // The inbox stays in its files beside a project's items until it is items too (ATM-1164)
+    // The inbox stays in its files beside a project's sidedb store until it is kept there too (ATM-1164)
     Ok(match (kind, collection) {
-        (StoreKind::Items, Collection::Tasks) => Box::new(ItemsStore::open(
+        (StoreKind::Sidedb, Collection::Tasks) => Box::new(SidedbStore::open(
             paths,
             DatabaseName::of(config.get(STORE_DATABASE_KEY)),
         )?),
@@ -163,7 +163,7 @@ fn folder_paths(config: &ProjectConfig, kind: StoreKind, git: &Git) -> Result<Pa
 /// # Errors
 /// As [`open_store`]: a store atm doesn't know, no root, the task folder's checks.
 pub fn open_local_record(config: &ProjectConfig, git: &Git) -> Result<Arc<dyn LocalRecord>> {
-    // The items store's claims stay on the machine as the JSON store's do, until a task's worker syncs with it (A7)
+    // The sidedb store's claims stay on the machine as the JSON store's do, until a task's worker syncs with it (A7)
     let kind = StoreKind::of(config)?;
     Ok(Arc::new(JsonGitLocalRecord::new(folder_paths(
         config, kind, git,
