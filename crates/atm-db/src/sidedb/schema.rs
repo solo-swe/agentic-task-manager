@@ -1,7 +1,9 @@
 //! atm's data model as sidedb's schema (ADR-017 §3), built from atm's JSON Schemas (atm-common's `data_schemas`, the
 //! one source): each property of a task, of the meta, of a sprint, a release and a status is a field of its kind. The
-//! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`STATUS_KIND`], [`KEY`], [`COLLECTION`],
-//! [`OPEN_ISSUES`], [`EVENT_TIMES`]), which are never part of what atm reads back. A change to the data model is a lens from the version before.
+//! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`KEY`], [`COLLECTION`], [`OPEN_ISSUES`],
+//! [`EVENT_TIMES`]), which are never part of what atm reads back, and holds a task's status with its kind
+//! ([`TASK_STATUS`]), for its rules and the merge's ([`status_rule`]). A change to the data model is a lens from the
+//! version before.
 
 use atm_common::data_schemas::{META_SCHEMA, TASK_SCHEMA};
 use serde_json::Value;
@@ -25,8 +27,9 @@ pub const LISTED: [&str; 3] = [STATUS, SPRINT, RELEASE];
 pub const EXTRA: &str = "extra";
 /// An item's place among its kind's (statuses, sprints and releases are listed in order).
 pub const PLACE: &str = "place";
-/// A task's status kind, held with its status (ADR-017 §3), for the rules sidedb derives.
-pub const STATUS_KIND: &str = "status_kind";
+/// A task's status, held as `{id, kind}` (ADR-017 §3, design §2.1): its kind beside its ID, so the rules sidedb derives
+/// and the merge's rule read the kind, whatever the project names its statuses. atm reads back the ID alone.
+pub const TASK_STATUS: &str = "status";
 /// A task's key (the project's key prefix and its number), to find it by.
 pub const KEY: &str = "key";
 /// The collection an item is of (ADR-019, the inbox as a task store §8): `tasks`, or `inbox`.
@@ -41,7 +44,7 @@ pub const DEPENDS_ON: &str = "depends_on";
 pub const IN: &str = "in";
 
 /// The fields the store writes beside a task's own.
-pub const TASK_STORE_FIELDS: [&str; 5] = [STATUS_KIND, KEY, COLLECTION, OPEN_ISSUES, EVENT_TIMES];
+pub const TASK_STORE_FIELDS: [&str; 4] = [KEY, COLLECTION, OPEN_ISSUES, EVENT_TIMES];
 
 /// The meta's properties that are items of their own.
 const META_LISTS: [&str; 3] = ["statuses", "sprints", "releases"];
@@ -68,21 +71,41 @@ const FINISHED: &str = "['done', 'skipped']";
 
 /// A task is ready when it is to do and every task it depends on (that the project has) is done (atm-common's rule,
 /// for the tasks the store links).
-pub const READY: &str = "has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
+pub const READY: &str = "has(item.fields.status) && has(item.fields.status.kind) && \
+    item.fields.status.kind == 'todo' && \
     !neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
-    !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done'))";
+    !(has(n.item.fields.status) && has(n.item.fields.status.kind) && n.item.fields.status.kind == 'done'))";
 
 /// A task waits when it is to do and a task it depends on isn't done.
-pub const WAITING: &str = "has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
+pub const WAITING: &str = "has(item.fields.status) && has(item.fields.status.kind) && \
+    item.fields.status.kind == 'todo' && \
     neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
-    !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done'))";
+    !(has(n.item.fields.status) && has(n.item.fields.status.kind) && n.item.fields.status.kind == 'done'))";
 
 /// A task is blocked when its status is of the blocked kind, or it is to do and waits on a task it depends on (atm's
 /// `--blocked` filter).
-pub const BLOCKED: &str = "(has(item.fields.status_kind) && item.fields.status_kind == 'blocked') || \
-    (has(item.fields.status_kind) && item.fields.status_kind == 'todo' && \
+pub const BLOCKED: &str = "has(item.fields.status) && has(item.fields.status.kind) && \
+    (item.fields.status.kind == 'blocked' || (item.fields.status.kind == 'todo' && \
     neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
-    !(has(n.item.fields.status_kind) && n.item.fields.status_kind == 'done')))";
+    !(has(n.item.fields.status) && has(n.item.fields.status.kind) && n.item.fields.status.kind == 'done'))))";
+
+/// How far along each status kind is, for the merge's rule: a finish (done or skipped) is furthest. The blocked kind
+/// has no place: blocked against anything is a person's to settle (ADR-012 §6).
+const KIND_RANKS: &str = "{'todo': 0, 'active': 1, 'review': 2, 'done': 3, 'skipped': 3}";
+
+/// The merge's rule for a task's status written on two replicas apart (ADR-012 §6, design §2.3): the further kind along
+/// wins. Null, for a person to settle, when a value's kind has no rank (blocked, or none) or the furthest values differ
+/// (two statuses of one kind, done against skipped). The same expression in every project: it reads kinds, never the
+/// project's statuses.
+#[must_use]
+pub fn status_rule() -> String {
+    let ranked = format!("has(v.kind) && v.kind in {KIND_RANKS}");
+    let furthest =
+        format!("values.filter(v, values.all(w, {KIND_RANKS}[w.kind] <= {KIND_RANKS}[v.kind]))");
+    format!(
+        "values.all(v, {ranked}) && {furthest}.all(t, t.id == {furthest}[0].id) ? {furthest}[0] : null"
+    )
+}
 
 /// The times of a task's events, each in milliseconds since the Unix epoch, by the event's name: what sidedb's event
 /// rules read, as CEL can't read a time from text (it has no `timestamp()` there).
@@ -202,6 +225,7 @@ fn task_kind() -> KindSchema {
         kind = kind.search(field);
     }
     kind = kind
+        .resolve(TASK_STATUS, status_rule())
         .link(DEPENDS_ON, [TASK])
         .link(IN, [SPRINT])
         .derived("ready", READY)
@@ -221,7 +245,7 @@ fn sprint_count(kinds: &[&str]) -> Aggregate {
     }
     let listed: Vec<String> = kinds.iter().map(|k| format!("'{k}'")).collect();
     count.when(format!(
-        "has(item.fields.status_kind) && item.fields.status_kind in [{}]",
+        "has(item.fields.status) && has(item.fields.status.kind) && item.fields.status.kind in [{}]",
         listed.join(", ")
     ))
 }
@@ -243,7 +267,8 @@ fn sprint_kind() -> KindSchema {
         .aggregate(
             "open",
             Aggregate::count(TASK, IN).when(format!(
-                "!(has(item.fields.status_kind) && item.fields.status_kind in {FINISHED})"
+                "!(has(item.fields.status) && has(item.fields.status.kind) && \
+                 item.fields.status.kind in {FINISHED})"
             )),
         )
 }

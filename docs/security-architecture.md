@@ -2285,10 +2285,13 @@ the syncing is sidedb's own: atm adds no sync command and starts none itself.
   (`store.sync_interval`, whole seconds, no shorter than sidedb's shortest; a bad value is read as none and named by
   `atm doctor`). Offline, a write stays local and the command goes on. What pulled items say is data, as task text
   is (I1).
+- **The status's merge rule** is atm's own CEL, built into its schema from a constant (`sidedb/schema.rs`
+  `status_rule`), never from task text or the project's statuses: the status is held as `{id, kind}` and the further
+  kind along wins; anything else is left for a person. It only chooses among the values written.
 - **Keys given alike on two clones** (ADR-009): the task with the higher item ID takes the next free number before
   the next change, its old key kept as an alias (`sidedb/renumber.rs`); every clone settles it alike.
-- **Tests:** atm-db `sidedb/tests.rs` (keys settled alike on two in-memory clones, the interval),
-  `sidedb/renumber/tests.rs`, atm-lib `check/tests.rs`.
+- **Tests:** atm-db `sidedb/tests.rs` (the status rule's cases and keys settled alike, on two in-memory clones; the
+  interval), `sidedb/record/tests.rs`, `sidedb/renumber/tests.rs`, atm-lib `check/tests.rs`.
 
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:

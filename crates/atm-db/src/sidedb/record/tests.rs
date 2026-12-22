@@ -106,7 +106,7 @@ fn a_record_is_kept_as_its_project_its_listed_entries_and_its_tasks() {
     );
     in_context(&record, |context| {
         let two = items[4].1.fields(context);
-        assert_eq!(two["status_kind"], "todo");
+        assert_eq!(two["status"], json!({"id": "todo", "kind": "todo"}));
         assert_eq!(two["key"], "ATM-2");
         assert_eq!(two["collection"], "tasks");
         assert_eq!(two[EXTRA], json!({"extra_field": "x"}));
@@ -336,6 +336,21 @@ fn statuses_are_kept_in_their_places_with_their_collection() {
             (&json!(2), &json!("tasks"))
         );
         let task = record_items(&record).unwrap()[4].1.fields(context);
-        assert_eq!(task["status_kind"], "done");
+        assert_eq!(task["status"], json!({"id": "shut", "kind": "done"}));
+    });
+}
+
+/// A task whose status the vocabulary doesn't know is held with its ID alone, and read back as it was
+#[test]
+fn a_status_the_vocabulary_doesnt_know_is_held_without_a_kind() {
+    let record = record(json!({"tasks": [{"id": "T-1", "status": "nowhere"}]}));
+    let items = stored(&record);
+    assert_eq!(
+        serde_json::to_value(items.record()).unwrap()["tasks"],
+        json!([{"id": "T-1", "status": "nowhere"}])
+    );
+    in_context(&record, |context| {
+        let task = record_items(&record).unwrap()[1].1.fields(context);
+        assert_eq!(task["status"], json!({"id": "nowhere"}));
     });
 }

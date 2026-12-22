@@ -25,7 +25,7 @@ use sidedb::{ItemId, LinkId};
 use super::convert::{field_json, scalar_of};
 use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
-    RELEASE, SPRINT, STATUS, STATUS_KIND, TASK,
+    RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
 };
 
 /// The fields each kind's schema names, read from atm's JSON Schemas once.
@@ -115,6 +115,19 @@ fn typed<T: DeserializeOwned>(fields: &Map<String, Value>, known: &[String]) -> 
     serde_json::from_value(Value::Object(object)).ok()
 }
 
+/// A task's fields with its status as atm reads it: the ID of the `{id, kind}` the store holds ([`TASK_STATUS`]).
+fn with_status_id(fields: &Map<String, Value>) -> Map<String, Value> {
+    let mut fields = fields.clone();
+    if let Some(id) = fields
+        .get(TASK_STATUS)
+        .and_then(|status| status.get("id"))
+        .cloned()
+    {
+        fields.insert(TASK_STATUS.into(), id);
+    }
+    fields
+}
+
 /// An item of `kind`, from its fields as JSON and its links, as what it is. None for a kind atm doesn't know, or an
 /// entry or a task without an ID: the next write deletes it.
 #[must_use]
@@ -139,7 +152,7 @@ pub fn decode(
             entry: typed(fields, &RELEASE_FIELDS)?,
         }),
         TASK => ProjectItem::Task(Box::new(TaskItem {
-            task: typed(fields, &TASK_FIELDS)?,
+            task: typed(&with_status_id(fields), &TASK_FIELDS)?,
             links,
         })),
         _ => return None,
@@ -209,14 +222,16 @@ pub struct RecordContext<'a> {
 }
 
 impl RecordContext<'_> {
-    /// The store's own fields of `task`: its status kind, its key, its collection, its open issues and its events'
-    /// times.
+    /// What the store writes of `task` beyond its own fields: its status with its kind ([`TASK_STATUS`], in place of
+    /// the status alone), its key, its collection, its open issues and its events' times.
     fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Value>); 5] {
         [
             (
-                STATUS_KIND,
-                task.kind(self.vocabulary)
-                    .map(|kind| Value::from(kind.as_str())),
+                TASK_STATUS,
+                task.status().map(|id| match task.kind(self.vocabulary) {
+                    Some(kind) => json!({"id": id.as_str(), "kind": kind.as_str()}),
+                    None => json!({"id": id.as_str()}),
+                }),
             ),
             (
                 KEY,

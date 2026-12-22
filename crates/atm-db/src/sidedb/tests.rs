@@ -122,9 +122,9 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
     assert_eq!(first["description"], "Done *first*");
     assert_eq!(first["odd"], json!([1, 2]));
     assert_eq!(
-        first.get("status_kind"),
-        None,
-        "the store's own fields aren't the task's"
+        (first.get("key"), &first["status"]),
+        (None, &json!("done")),
+        "the store's own fields aren't the task's, and its status reads back as its ID"
     );
     assert_eq!(read_again(&store), record);
     assert_eq!(store.vocabulary().unwrap().statuses.len(), 3);
@@ -525,6 +525,96 @@ fn sync(store: &mut SidedbStore<InMemoryRepository>) {
     }
     store.db = OnceCell::new();
     store.loaded = OnceCell::new();
+}
+
+/// The fields of the clashes no rule settled, in the change feed of `store` after `since`
+fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
+    let mut found = Vec::new();
+    for update in store
+        .db()
+        .unwrap()
+        .changes(&ChangesQuery::new().since(since))
+        .unwrap()
+    {
+        if let Update::Clash { clash, .. } = update.unwrap() {
+            found.push(clash.field);
+        }
+    }
+    found
+}
+
+/// A project of one task, its statuses one of each kind and two of the review kind
+fn all_kinds() -> Value {
+    json!({
+        "meta": {"statuses": [
+            {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"},
+            {"id": "awaiting_user", "kind": "review"}, {"id": "awaiting_agent", "kind": "review"},
+            {"id": "blocked", "kind": "blocked"}, {"id": "done", "kind": "done"}, {"id": "skipped", "kind": "skipped"}
+        ]},
+        "tasks": [{"id": "01a00000-0000-7000-8000-000000000001", "name": "one", "type": "feature", "status": "todo"}]
+    })
+}
+
+/// The only task's status on `store` set to `status`
+fn set_status(store: &mut SidedbStore<InMemoryRepository>, status: &str) {
+    store
+        .change(&mut |work| {
+            let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
+            value["status"] = json!(status);
+            work.tasks()[0] = serde_json::from_value(value).unwrap();
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn status_of(store: &SidedbStore<InMemoryRepository>) -> String {
+    store.list_tasks().unwrap()[0].status().unwrap().to_string()
+}
+
+/// ATM-1082 (ADR-012 §6, design §2.3): a status two clones set apart is settled by the schema's rule, the further kind
+/// along winning, the same on both and no clash told; two statuses of one kind, done against skipped, or blocked
+/// against anything, are a clash for a person, the merge's pick the same on both
+#[test]
+fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
+    // (here, there, the status both keep, or none for a clash)
+    let cases = [
+        ("doing", "todo", Some("doing")),
+        ("doing", "awaiting_user", Some("awaiting_user")),
+        ("done", "awaiting_agent", Some("done")),
+        ("doing", "skipped", Some("skipped")),
+        ("done", "skipped", None),
+        ("awaiting_user", "awaiting_agent", None),
+        ("blocked", "doing", None),
+        ("done", "blocked", None),
+    ];
+    for (mine, theirs, kept) in cases {
+        let first = InMemoryRepository::new();
+        let second = first.replica();
+        let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+        here.create(&all_kinds()).unwrap();
+        sync(&mut here);
+        let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+        sync(&mut there);
+        let before = there.latest_cursor().unwrap();
+        set_status(&mut here, mine);
+        sync(&mut here);
+        set_status(&mut there, theirs);
+        sync(&mut there);
+        sync(&mut here);
+        let case = format!("{mine} against {theirs}");
+        assert_eq!(
+            status_of(&here),
+            status_of(&there),
+            "{case}: the same on both"
+        );
+        match kept {
+            Some(kept) => {
+                assert_eq!(status_of(&here), kept, "{case}");
+                assert_eq!(clashes(&there, before), Vec::<String>::new(), "{case}");
+            }
+            None => assert_eq!(clashes(&there, before), ["status"], "{case}"),
+        }
+    }
 }
 
 /// Task `uuid_tail` added to `store` as number 4, as a clone that hasn't seen the other's task 4 gives it
