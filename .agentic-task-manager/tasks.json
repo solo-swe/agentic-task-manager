@@ -19837,7 +19837,7 @@
       "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4), on ATM-974's model. On today's store a claim already informs and never refuses, and taking a task takes it over (ATM-1161); this task is the sidedb side.\n\n- The task's **owner**, **worker** (`{who, since}`) and **heartbeat** are its own fields, synced with it.\n- The loop skips a task with a live worker on another machine, after a sync; a session or a person takes it over in one step, recorded in its history, the old worker told at its next command.\n- **The `worker` resolve rule in the schema** (moved here from ATM-1082, with the field): two takes made apart are a concurrent write on `worker`, settled by `KindSchema::resolve` in CEL: the earliest `since` wins. The other session sees at its next command that the worker isn't itself.\n- A running review watch renews the worker's heartbeat with a listening flag, so another machine sees within a minute whether a review's worker listens (ATM-974's design §2.4, §5 step 6).\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945cd135f3b9",
         "01a27c0e-cab4-7358-9a87-945f2a6d5530",
@@ -19848,7 +19848,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T23:49:53Z",
+      "updated_at": "2026-12-22T23:51:24Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19872,7 +19872,14 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Where does atm-lib read who works on a task? My proposal: one Store method, worker(task), giving who, since and heartbeat. json-git fills it from started_by and the local claim’s lease, as today. sidedb fills it from the task item’s fields, written from the claim on each change. The loop and the take-over notice read it beside the local claims. Or should worker and heartbeat be fields of the common Task model instead? Then json-git would have to keep the heartbeat out of tasks.json.",
+        "Owner: add it now as a task field with no behavior yet, or leave it to the task that implements ADR-012’s assignment?",
+        "Heartbeat on sidedb: write it into the task item at each claim renewal (every 10 minutes per active task, synced on sidedb’s schedule), and from the review watch with a listening flag? Or should it be written less often?"
+      ],
+      "blocked_at": "2026-12-22T23:51:24Z"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94638375c2a6",
