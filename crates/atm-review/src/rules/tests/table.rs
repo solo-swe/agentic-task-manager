@@ -17,12 +17,14 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
         reviews.create(new_review(Status::Draft)).unwrap().reference,
         cr(2)
     );
-    let review = served(&store, &cr(1)).unwrap();
-    assert_eq!(review.rounds.len(), 1);
+    let review = store.review(&cr(1)).unwrap();
+    assert_eq!(review.rounds().len(), 1);
+    // At a commit: its change is between commits, none stored
     assert_eq!(
-        store.round_diff(&review.header.id, 1).unwrap(),
-        round(&agent()).patch
+        review.rounds()[0].version.commit().map(ToString::to_string),
+        Some("b2".repeat(20))
     );
+    assert!(crate::rounds::RoundDiffs::diff_of(&review, 1).is_err());
 }
 
 #[test]

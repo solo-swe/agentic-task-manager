@@ -408,21 +408,6 @@ impl ReviewRecord {
         Ok(found.first.id.clone())
     }
 
-    /// The change round `number` stored, for a round from before rounds were commits; none for a commit round (its
-    /// change is derived) or a round it hasn't.
-    #[must_use]
-    pub fn stored_change(&self, number: u32) -> Option<Patch> {
-        let ReviewModel::Code(code) = &self.review else {
-            return None;
-        };
-        let round = code.round(RoundNumber::new(number)?).ok()?;
-        round
-            .version
-            .as_any()
-            .downcast_ref::<DiffCodeVersion>()
-            .map(|diff| diff.patch.clone())
-    }
-
     /// The tasks it decides from now.
     ///
     /// # Errors

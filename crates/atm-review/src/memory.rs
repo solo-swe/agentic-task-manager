@@ -1,7 +1,6 @@
 //! A review store in memory, for tests: everything a store keeps, nothing kept past it. Numbers go up from 1, and a
 //! write tells its subscriptions (as atm-db's memory store does).
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +10,7 @@ use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle
 use crate::code_review::{CommentKind, Markdown, ReviewModel, ReviewTitle, Rewrite};
 use crate::folder::format::ReviewRecord;
 use crate::model::{
-    Actor, Anchor, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
+    Actor, Anchor, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
 };
 use crate::store::{
     ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore,
@@ -25,7 +24,6 @@ type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 /// system's (ATM-987).
 pub struct MemoryStore {
     reviews: Vec<ReviewRecord>,
-    patches: HashMap<(ReviewId, u32), Patch>,
     /// The history rewrites recorded, by name
     rewrites: Vec<Rewrite>,
     listeners: Listeners,
@@ -39,7 +37,6 @@ impl Default for MemoryStore {
     fn default() -> Self {
         Self {
             reviews: Vec::new(),
-            patches: HashMap::new(),
             rewrites: Vec::new(),
             listeners: Listeners::default(),
             next_listener: AtomicU64::new(0),
@@ -182,8 +179,6 @@ impl ReviewStore for MemoryStore {
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
         let record =
             ReviewRecord::opened(&new, ReviewId::new(), self.next_number(), self.clock.now())?;
-        self.patches
-            .insert((record.review.identity().id.clone(), 1), new.first.patch);
         Ok(self.keep(record))
     }
 
@@ -237,21 +232,8 @@ impl ReviewStore for MemoryStore {
     }
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
-        let (number, review) = self.edit(id, |record, at| record.add_round(&round, at))?;
-        self.patches.insert((id.clone(), number), round.patch);
+        let (_, review) = self.edit(id, |record, at| record.add_round(&round, at))?;
         RoundRevision::of_last(&review)
-    }
-
-    fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        // A round that stored its change has it; a commit round's is the one it was given
-        let stored = self
-            .reviews
-            .iter()
-            .find(|r| &r.review.identity().id == id)
-            .and_then(|r| r.stored_change(round));
-        stored
-            .or_else(|| self.patches.get(&(id.clone(), round)).cloned())
-            .ok_or_else(|| Error::NotFound(format!("no round {round}")))
     }
 
     fn add_comment(

@@ -10,8 +10,8 @@ use atm_vcs::Vcs;
 use crate::code_review::{ReviewIdentity, ReviewModel, Rewrite};
 
 use crate::model::{
-    Actor, Anchor, Chain, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round,
-    Status, Takeover,
+    Actor, Anchor, Chain, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Round, Status,
+    Takeover,
 };
 
 pub use crate::model::{
@@ -231,12 +231,6 @@ pub trait ReviewStore {
     /// # Errors
     /// No such review, or it can't be written.
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision>;
-
-    /// A round's diff.
-    ///
-    /// # Errors
-    /// No such review or round.
-    fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch>;
 
     /// Start a chain with a top-level comment (open); the comment, its chain and the review's version.
     ///

@@ -9,6 +9,7 @@ use crate::code_review::{
 use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, ReviewId, ReviewRef, RoundKind, Status,
 };
+use crate::rounds::RoundDiffs;
 use crate::store::{
     CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore, ReviewVersion,
     RewriteRecording,
@@ -232,14 +233,10 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
             Some("Why and what.")
         )
     );
-    assert_eq!(
-        store.round_diff(&first.id, 1).unwrap().0,
-        "diff --git a/x b/x\n+one\n"
-    );
-    assert!(matches!(
-        store.round_diff(&first.id, 2),
-        Err(Error::NotFound(_))
-    ));
+    // Its stored change, kept as given
+    let kept = store.review(&first.reference).unwrap();
+    assert_eq!(kept.diff_of(1).unwrap().0, "diff --git a/x b/x\n+one\n");
+    assert!(matches!(kept.diff_of(2), Err(Error::NotFound(_))));
     // Found by its ID as well as its reference
     assert_eq!(
         served(&*store, &ReviewRef(second.id.0.clone()))
@@ -382,7 +379,15 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         review.rounds.iter().map(|r| r.number).collect::<Vec<_>>(),
         [1, 2, 3]
     );
-    assert_eq!(store.round_diff(&id, 3).unwrap().0, "+three\n");
+    assert_eq!(
+        store
+            .review(&ReviewRef(id.0.clone()))
+            .unwrap()
+            .diff_of(3)
+            .unwrap()
+            .0,
+        "+three\n"
+    );
     // An empty task list is kept as empty
     store.set_tasks(&id, Vec::new()).unwrap();
     assert_eq!(
@@ -583,7 +588,6 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
                 .map(|_| ()),
         ),
         ("add_round", store.add_round(&id, round("")).map(|_| ())),
-        ("round_diff", store.round_diff(&id, 1).map(|_| ())),
         ("review", store.review(&ReviewRef(id.0.clone())).map(|_| ())),
         (
             "add_comment",

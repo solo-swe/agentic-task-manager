@@ -60,7 +60,7 @@ fn history() -> FakeRepository {
 struct FakeDiffs(HashMap<u32, Patch>);
 
 impl RoundDiffs for FakeDiffs {
-    fn diff_of(&self, _: &ReviewId, round: u32) -> Result<Patch> {
+    fn diff_of(&self, round: u32) -> Result<Patch> {
         self.0
             .get(&round)
             .cloned()
@@ -778,7 +778,7 @@ impl CountedDiffs {
 }
 
 impl RoundDiffs for CountedDiffs {
-    fn diff_of(&self, _: &ReviewId, round: u32) -> Result<Patch> {
+    fn diff_of(&self, round: u32) -> Result<Patch> {
         *self.reads.borrow_mut().entry(round).or_default() += 1;
         self.diffs
             .get(&round)
@@ -786,11 +786,11 @@ impl RoundDiffs for CountedDiffs {
             .ok_or_else(|| Error::NotFound(format!("no round {round}")))
     }
 
-    fn kept_tree(&self, _: &ReviewId, round: u32) -> Option<Rev> {
+    fn kept_tree(&self, round: u32) -> Option<Rev> {
         self.kept.borrow().get(&round).cloned()
     }
 
-    fn keep_tree(&self, _: &ReviewId, round: u32, tree: &Rev) {
+    fn keep_tree(&self, round: u32, tree: &Rev) {
         self.kept.borrow_mut().insert(round, tree.clone());
     }
 }
@@ -899,7 +899,7 @@ fn a_kept_tree_is_taken_as_it_is_and_one_rebuilt_is_kept() {
 struct NoKeeping(CountedDiffs);
 
 impl RoundDiffs for NoKeeping {
-    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        self.0.diff_of(id, round)
+    fn diff_of(&self, round: u32) -> Result<Patch> {
+        self.0.diff_of(round)
     }
 }

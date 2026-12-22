@@ -228,7 +228,7 @@ fn each_kind_of_first_round_is_a_version_and_the_review_starts_where_it_does() {
             "{label}"
         );
         assert_eq!(
-            record.stored_change(1),
+            stored_change(&record, 1),
             stored.then(|| Patch(PATCH.into())),
             "{label}"
         );
@@ -316,7 +316,7 @@ fn a_live_review_has_no_round_or_task_and_its_baseline_moves() {
         record.add_round(&round(commit_round("b")), at()),
         Err(Error::Refused(_))
     ));
-    assert_eq!(record.stored_change(1), None);
+    assert_eq!(stored_change(&record, 1), None);
     assert!(matches!(
         record.set_covers(vec![TaskHandle::parse("T-1").unwrap()]),
         Err(Error::Refused(_))
@@ -596,14 +596,25 @@ fn a_chain_is_anchored_to_its_blame_origin() {
     }
 }
 
+/// The change round `number` of `record`'s review stored, as comparing its rounds reads it
+fn stored_change(record: &ReviewRecord, number: u32) -> Option<Patch> {
+    crate::rounds::RoundDiffs::diff_of(&record.review, number).ok()
+}
+
 /// A stored change is a round's from before rounds were commits; a commit round's is derived, and a round the review
 /// hasn't has none
 #[test]
 fn only_a_stored_rounds_change_is_kept() {
     let mut record = opened(RoundKind::Working { base: sha("a") }, None);
     record.add_round(&round(commit_round("b")), at()).unwrap();
-    assert_eq!(record.stored_change(1), Some(Patch(PATCH.into())));
+    assert_eq!(stored_change(&record, 1), Some(Patch(PATCH.into())));
     for number in [0, 2, 3] {
-        assert_eq!(record.stored_change(number), None, "{number}");
+        assert_eq!(stored_change(&record, number), None, "{number}");
     }
+    assert_eq!(
+        crate::rounds::RoundDiffs::diff_of(&record.review, 2),
+        Err(Error::NotFound(
+            "CR-7 has no stored change for round 2".into()
+        ))
+    );
 }

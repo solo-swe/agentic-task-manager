@@ -29,7 +29,7 @@ use crate::code_review::{
     CommentKind, Markdown, ReviewIdentity, ReviewModel, ReviewTitle, Rewrite, RoundNumber,
 };
 use crate::model::{
-    Actor, Anchor, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
+    Actor, Anchor, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
 };
 use crate::store::{
     ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewEntry, ReviewFilter,
@@ -928,14 +928,6 @@ impl ReviewStore for FileStore {
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
         let (_, review) = self.change(id, |record, at| record.add_round(&round, at))?;
         RoundRevision::of_last(&review)
-    }
-
-    // A round that stored its change has it; a commit round's is derived from its commits, by whoever shows it
-    fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        self.by_id(id)?
-            .record
-            .stored_change(round)
-            .ok_or_else(|| Error::NotFound(format!("no stored diff for round {round}")))
     }
 
     fn add_comment(

@@ -8,6 +8,7 @@ use super::{
 };
 use atm_common::task::NoteText;
 use atm_common::{ReviewState, TaskId};
+use atm_review::rounds::RoundDiffs;
 use atm_vcs::{Rev, Vcs};
 
 /// The approval of a task's latest review (the newest review naming it), when that review is approved: by that review.
@@ -61,7 +62,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
             .map(|f| atm_common::ProjectPath::parse(&f.path))
             .collect::<Result<Vec<_>>>()?;
         rounds::from_files(&repo, &paths, &project.review_actor())?.patch
-            == reviews.round_diff(&latest.identity().id, last.number)?
+            == latest.diff_of(last.number)?
     } else {
         let recorded = project
             .store()

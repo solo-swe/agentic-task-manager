@@ -162,6 +162,11 @@ fn current(store: &MemoryStore) -> Review {
     crate::test_support::served(store, &ReviewRef::numbered(1)).unwrap()
 }
 
+/// CR-1's rounds, as `store` holds them
+fn rounds_of(store: &MemoryStore) -> crate::code_review::ReviewModel {
+    crate::store::ReviewStore::review(store, &ReviewRef::numbered(1)).unwrap()
+}
+
 /// The lines a patch adds, without its `+++` headers
 fn added(patch: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = patch
@@ -173,7 +178,7 @@ fn added(patch: &str) -> Vec<&str> {
 }
 
 fn view(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> String {
-    between(&repo.vcs, store, &current(store), since, to)
+    between(&repo.vcs, &rounds_of(store), &current(store), since, to)
         .unwrap()
         .diff
         .patch
@@ -208,10 +213,16 @@ fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_be
         }
     );
     // B's commit is in it: its file in the view (a commit round's files are derived, never listed), and its line
-    let view_files = between(&repo.vcs, &store, &review, RoundStart::Round(1), 2)
-        .unwrap()
-        .diff
-        .files;
+    let view_files = between(
+        &repo.vcs,
+        &rounds_of(&store),
+        &review,
+        RoundStart::Round(1),
+        2,
+    )
+    .unwrap()
+    .diff
+    .files;
     let files: Vec<&str> = view_files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["a.rs", "b.rs"]);
     assert_eq!(
@@ -266,7 +277,7 @@ fn with_screenshots() -> Repo {
 
 /// What round `number`'s tree has at `path`
 fn in_round(repo: &Repo, store: &MemoryStore, number: u32, path: &str) -> Option<String> {
-    let tree = round_tree(&repo.vcs, store, &current(store), number).unwrap();
+    let tree = round_tree(&repo.vcs, &rounds_of(store), &current(store), number).unwrap();
     repo.vcs.file_in(&tree, path)
 }
 
@@ -290,9 +301,15 @@ fn a_round_of_own_commits_carries_the_binary_files_they_change() {
         Some("PNG\0old")
     );
     // And in the view since round 1
-    let since = between(&repo.vcs, &store, &current(&store), RoundStart::Round(1), 2)
-        .unwrap()
-        .diff;
+    let since = between(
+        &repo.vcs,
+        &rounds_of(&store),
+        &current(&store),
+        RoundStart::Round(1),
+        2,
+    )
+    .unwrap()
+    .diff;
     let mut paths: Vec<&str> = since.files.iter().map(|f| f.path.as_str()).collect();
     paths.sort_unstable();
     assert_eq!(paths, ["a.rs", "added.png", "shot.png"]);

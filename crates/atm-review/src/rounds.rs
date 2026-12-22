@@ -10,42 +10,52 @@
 use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
-use crate::code_review::{RoundNumber, round_keep};
+use crate::code_review::{ReviewModel, RoundNumber, round_keep};
 use crate::model::{
-    Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewId, ReviewRef, Round, RoundKind,
+    Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewRef, Round, RoundKind,
 };
-use crate::store::{NewRound, ReviewStore};
+use crate::store::NewRound;
 
-/// What comparing rounds reads: a round's diff. A store's rounds, or those and one not stored: a live review's
-/// working copy now, shown before it is a checkpoint (ATM-576).
+/// What comparing a review's rounds reads: a round's diff. Its rounds as the review holds them, or those and one not
+/// stored: a live review's working copy now, shown before it is a checkpoint (ATM-576).
 pub trait RoundDiffs {
     /// Round `round`'s diff.
     ///
     /// # Errors
-    /// No such round, or the store's.
-    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch>;
+    /// No such round, or one that stored no change (a round at a commit).
+    fn diff_of(&self, round: u32) -> Result<Patch>;
 
     /// Round `round`'s tree, when [`round_tree`] rebuilt it before and it was kept (ATM-1134); none otherwise.
-    fn kept_tree(&self, _id: &ReviewId, _round: u32) -> Option<Rev> {
+    fn kept_tree(&self, _round: u32) -> Option<Rev> {
         None
     }
 
     /// Keeps round `round`'s tree, once [`round_tree`] rebuilt it, so it isn't rebuilt again while it is kept.
-    fn keep_tree(&self, _id: &ReviewId, _round: u32, _tree: &Rev) {}
+    fn keep_tree(&self, _round: u32, _tree: &Rev) {}
 }
 
-impl<T: ReviewStore + ?Sized> RoundDiffs for T {
-    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        self.round_diff(id, round)
+impl RoundDiffs for ReviewModel {
+    fn diff_of(&self, round: u32) -> Result<Patch> {
+        self.rounds()
+            .iter()
+            .find(|r| r.number.get() == round)
+            .and_then(crate::code_review::Round::stored_change)
+            .cloned()
+            .ok_or_else(|| {
+                Error::NotFound(format!(
+                    "{} has no stored change for round {round}",
+                    self.identity().reference
+                ))
+            })
     }
 }
 
-/// Rounds read through `S`, each round's tree rebuilt at most once while this lives (ATM-1134): a view and its
-/// chains' places ask for the same rounds' trees over and over, and a round of own commits is rebuilt from every round
-/// before it.
+/// A review's rounds read through `S`, each round's tree rebuilt at most once while this lives (ATM-1134): a view and
+/// its chains' places ask for the same rounds' trees over and over, and a round of own commits is rebuilt from every
+/// round before it.
 pub struct RoundTrees<'a, S: RoundDiffs + ?Sized> {
     rounds: &'a S,
-    trees: std::cell::RefCell<std::collections::BTreeMap<(ReviewId, u32), Rev>>,
+    trees: std::cell::RefCell<std::collections::BTreeMap<u32, Rev>>,
 }
 
 impl<'a, S: RoundDiffs + ?Sized> RoundTrees<'a, S> {
@@ -60,20 +70,18 @@ impl<'a, S: RoundDiffs + ?Sized> RoundTrees<'a, S> {
 }
 
 impl<S: RoundDiffs + ?Sized> RoundDiffs for RoundTrees<'_, S> {
-    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        self.rounds.diff_of(id, round)
+    fn diff_of(&self, round: u32) -> Result<Patch> {
+        self.rounds.diff_of(round)
     }
 
-    fn kept_tree(&self, id: &ReviewId, round: u32) -> Option<Rev> {
-        let kept = self.trees.borrow().get(&(id.clone(), round)).cloned();
-        kept.or_else(|| self.rounds.kept_tree(id, round))
+    fn kept_tree(&self, round: u32) -> Option<Rev> {
+        let kept = self.trees.borrow().get(&round).cloned();
+        kept.or_else(|| self.rounds.kept_tree(round))
     }
 
-    fn keep_tree(&self, id: &ReviewId, round: u32, tree: &Rev) {
-        self.trees
-            .borrow_mut()
-            .insert((id.clone(), round), tree.clone());
-        self.rounds.keep_tree(id, round, tree);
+    fn keep_tree(&self, round: u32, tree: &Rev) {
+        self.trees.borrow_mut().insert(round, tree.clone());
+        self.rounds.keep_tree(round, tree);
     }
 }
 
@@ -305,11 +313,11 @@ pub fn round_tree<S: RoundDiffs + ?Sized>(
     review: &Review,
     number: u32,
 ) -> Result<Rev> {
-    if let Some(kept) = store.kept_tree(&review.header.id, number) {
+    if let Some(kept) = store.kept_tree(number) {
         return Ok(kept);
     }
     let tree = rebuilt_tree(vcs, store, review, number)?;
-    store.keep_tree(&review.header.id, number, &tree);
+    store.keep_tree(number, &tree);
     Ok(tree)
 }
 
@@ -328,10 +336,10 @@ fn rebuilt_tree<S: RoundDiffs + ?Sized>(
             return tree(vcs, round, &Patch::default());
         }
         RoundKind::Working { .. } | RoundKind::Files => {
-            return tree(vcs, round, &store.diff_of(&review.header.id, number)?);
+            return tree(vcs, round, &store.diff_of(number)?);
         }
     };
-    let patch = store.diff_of(&review.header.id, number)?;
+    let patch = store.diff_of(number)?;
     let before = review
         .rounds
         .iter()

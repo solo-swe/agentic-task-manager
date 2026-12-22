@@ -11,9 +11,7 @@ use super::{
     RoundRevision, UnreadableReview,
 };
 use crate::code_review::{ReviewIdentity, ReviewModel};
-use crate::model::{
-    Actor, Anchor, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, Status, Takeover,
-};
+use crate::model::{Actor, Anchor, CommentId, ReviewHeader, ReviewId, ReviewRef, Status, Takeover};
 
 /// The shared store, locked for one call; a lock a panic left behind is still the store's.
 fn locked<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
@@ -92,10 +90,6 @@ macro_rules! held_store {
             fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
                 let $this = self;
                 $get_mut.add_round(id, round)
-            }
-            fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-                let $this = self;
-                $get.round_diff(id, round)
             }
             fn add_comment(
                 &mut self,

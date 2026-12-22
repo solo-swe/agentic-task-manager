@@ -16,19 +16,19 @@ use super::{
     drafts_of, me, needs, reviews, reviews_stamp, rounds, shown_with,
 };
 
-/// A store's rounds, and a live review's working copy now as the round after them, not stored (ATM-1123)
+/// A review's rounds, and a live review's working copy now as the round after them, not stored (ATM-1123)
 pub(super) struct RoundSequence<'a> {
-    store: &'a dyn ReviewStore,
+    review: &'a ReviewModel,
     number: u32,
     patch: Patch,
 }
 
 impl RoundDiffs for RoundSequence<'_> {
-    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
+    fn diff_of(&self, round: u32) -> Result<Patch> {
         if round == self.number {
             Ok(self.patch.clone())
         } else {
-            self.store.round_diff(id, round)
+            self.review.diff_of(round)
         }
     }
 }
@@ -248,15 +248,15 @@ pub struct ChainStanding {
 /// # Errors
 /// No such review, or one with no rounds; the project isn't in git.
 pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<ChainStanding>> {
-    let store = reviews::store(project)?;
-    let review = reviews::served(project, &store.review(reference)?);
+    let model = reviews::store(project)?.review(reference)?;
+    let review = reviews::served(project, &model);
     let latest = review
         .rounds
         .last()
         .map(|r| r.number)
         .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
     let vcs = reviews::vcs(project)?;
-    let diffs = rounds::RoundTrees::new(&store);
+    let diffs = rounds::RoundTrees::new(&model);
     Ok(review
         .chains
         .iter()
@@ -346,15 +346,15 @@ pub fn unsaved_live_stamp(project: &Project, base: Option<&str>) -> Result<Optio
 /// # Errors
 /// The project isn't in git, `base` isn't a commit here, or git fails.
 pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<ReviewPage> {
-    let mut review = atm_review::wire::review(&unsaved_live_review(project, base)?);
+    let model = unsaved_live_review(project, base)?;
+    let mut review = atm_review::wire::review(&model);
     let vcs = reviews::vcs(project)?;
-    let store = reviews::store(project)?;
     let me = me(project);
     let new = working_copy(project, &vcs, &review)?;
     let (unstored, patch) = rounds::unstored(1, new, project.now());
     review.rounds.push(unstored);
     let diffs = RoundSequence {
-        store: &*store,
+        review: &model,
         number: 1,
         patch,
     };
@@ -408,8 +408,7 @@ pub fn review_page(
     against: Option<u32>,
 ) -> Result<ReviewPage> {
     let reading = atm_common::timings::phase("review page: read the review");
-    let store = reviews::store(project)?;
-    let model = store.review(reference)?;
+    let model = reviews::store(project)?.review(reference)?;
     let mut review = reviews::served(project, &model);
     drop(reading);
     let stored = review.rounds.clone();
@@ -441,7 +440,7 @@ pub fn review_page(
             let (unstored, patch) = rounds::unstored(number, new, project.now());
             review.rounds.push(unstored);
             let diffs = RoundSequence {
-                store: &*store,
+                review: &model,
                 number,
                 patch,
             };
@@ -449,7 +448,7 @@ pub fn review_page(
         }
         None => shown_with(
             &vcs,
-            &store,
+            &model,
             &review,
             (round.unwrap_or(latest), against),
             &drafts,

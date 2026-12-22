@@ -15,7 +15,7 @@ use atm_common::review_draft::{Draft, DraftId, Place};
 struct NoDiffs;
 
 impl RoundDiffs for NoDiffs {
-    fn diff_of(&self, _: &ReviewId, _: u32) -> Result<Patch> {
+    fn diff_of(&self, _: u32) -> Result<Patch> {
         Ok(Patch::default())
     }
 }

@@ -177,6 +177,18 @@ impl PartialEq for Round {
 
 impl Eq for Round {}
 
+impl Round {
+    /// The change it stored, for a round of the working copy or of files (from before rounds were commits); none for a
+    /// round at a commit, whose change is between commits.
+    #[must_use]
+    pub fn stored_change(&self) -> Option<&crate::model::Patch> {
+        self.version
+            .as_any()
+            .downcast_ref::<DiffCodeVersion>()
+            .map(|diff| &diff.patch)
+    }
+}
+
 /// The name round `n` of review `reference` keeps its commit under: `rounds/<review>/<n>` (in git,
 /// `refs/atm/rounds/CR-7/2`).
 ///

@@ -297,6 +297,7 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
         })
         .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
+    let rounds = store.review(&ReviewRef::numbered(1)).unwrap();
     // None of these asks the repository: a mock with nothing expected fails any call
     let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
     let on = |path: Option<&str>, lines| Anchor {
@@ -310,15 +311,15 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
         (on(Some("a.rs"), None), 3, Placement::Whole),
         (on(Some("a.rs"), Some((4, 6))), 1, Placement::At((4, 6))),
     ] {
-        assert_eq!(place(&vcs, &store, &review, &anchor, to).unwrap(), placed);
+        assert_eq!(place(&vcs, &rounds, &review, &anchor, to).unwrap(), placed);
     }
     // A round the review hasn't
     assert!(matches!(
-        place(&vcs, &store, &review, &on(Some("a.rs"), Some((1, 1))), 2),
+        place(&vcs, &rounds, &review, &on(Some("a.rs"), Some((1, 1))), 2),
         Err(atm_common::Error::NotFound(_))
     ));
     assert!(matches!(
-        compare(&vcs, &store, &review, 1, 2),
+        compare(&vcs, &rounds, &review, 1, 2),
         Err(atm_common::Error::NotFound(_))
     ));
 }

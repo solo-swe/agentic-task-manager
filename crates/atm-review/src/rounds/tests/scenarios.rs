@@ -34,7 +34,7 @@ struct Scenario {
 }
 
 impl RoundDiffs for Scenario {
-    fn diff_of(&self, _: &ReviewId, round: u32) -> Result<Patch> {
+    fn diff_of(&self, round: u32) -> Result<Patch> {
         self.diffs
             .get(&round)
             .cloned()

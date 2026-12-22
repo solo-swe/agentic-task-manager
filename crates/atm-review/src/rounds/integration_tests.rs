@@ -78,7 +78,8 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
         )
         .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let between = compare(&vcs, &store, &review, 1, 2).unwrap();
+    let rounds = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
+    let between = compare(&vcs, &rounds, &review, 1, 2).unwrap();
     assert!(
         between.0.contains("+// one") && between.0.contains("+let shell = shell_pid();"),
         "{}",
@@ -91,11 +92,11 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
 
     // `fn b` untouched: moved down two lines; `let shell = 1;` rewritten: drifted
     assert_eq!(
-        place(&vcs, &store, &review, &on((2, 2), "fn b() {}"), 2).unwrap(),
+        place(&vcs, &rounds, &review, &on((2, 2), "fn b() {}"), 2).unwrap(),
         Placement::At((4, 4))
     );
     assert_eq!(
-        place(&vcs, &store, &review, &on((3, 3), "let shell = 1;"), 2).unwrap(),
+        place(&vcs, &rounds, &review, &on((3, 3), "let shell = 1;"), 2).unwrap(),
         Placement::Drifted {
             last: (5, 5),
             made_on: 1,
@@ -353,7 +354,8 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
         )
         .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let between = compare(&vcs, &store, &review, 1, 2).unwrap();
+    let rounds = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
+    let between = compare(&vcs, &rounds, &review, 1, 2).unwrap();
     // The one line that changed, and nothing about the file round 2 didn't name
     assert!(
         between.0.contains("-Old step.") && between.0.contains("+New step."),
@@ -432,16 +434,17 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
         )
         .unwrap();
     let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
+    let rounds = store.review(&ReviewRef::numbered(1)).unwrap();
     // Rebuilt from nothing: the named files only
     let rebuilt = tree(
         &vcs,
         &review.rounds[0],
-        &store.round_diff(&review.header.id, 1).unwrap(),
+        &super::RoundDiffs::diff_of(&rounds, 1).unwrap(),
     )
     .unwrap();
     assert!(vcs.file_in(&rebuilt, "docs/plan.md").is_some());
     assert_eq!(vcs.file_in(&rebuilt, "a.rs"), None);
-    let between = compare(&vcs, &store, &review, 1, 2).unwrap();
+    let between = compare(&vcs, &rounds, &review, 1, 2).unwrap();
     assert!(
         between.0.contains("-Old step.") && between.0.contains("+New step."),
         "{}",
@@ -457,7 +460,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
         ..Anchor::default()
     };
     assert_eq!(
-        place(&vcs, &store, &review, &kept, 2).unwrap(),
+        place(&vcs, &rounds, &review, &kept, 2).unwrap(),
         Placement::At((4, 4))
     );
 }

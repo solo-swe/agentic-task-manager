@@ -101,8 +101,13 @@ impl Repo {
     }
 }
 
+/// CR-1's rounds, as `store` holds them
+fn rounds_of(store: &MemoryStore) -> crate::code_review::ReviewModel {
+    crate::store::ReviewStore::review(store, &ReviewRef::numbered(1)).unwrap()
+}
+
 fn view(repo: &Repo, store: &MemoryStore, review: &Review, since: RoundStart, to: u32) -> String {
-    between(&repo.vcs, store, review, since, to)
+    between(&repo.vcs, &rounds_of(store), review, since, to)
         .unwrap()
         .diff
         .patch
@@ -141,9 +146,18 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
                     "{how}: since({m}, {n})"
                 );
                 // whole(N) = whole(M) + since(M, N): they meet at round M's tree, and end at round N's
-                let whole_m = between(&repo.vcs, &store, &review, RoundStart::Base, m).unwrap();
-                let since = between(&repo.vcs, &store, &review, RoundStart::Round(m), n).unwrap();
-                let whole_n = between(&repo.vcs, &store, &review, RoundStart::Base, n).unwrap();
+                let whole_m =
+                    between(&repo.vcs, &rounds_of(&store), &review, RoundStart::Base, m).unwrap();
+                let since = between(
+                    &repo.vcs,
+                    &rounds_of(&store),
+                    &review,
+                    RoundStart::Round(m),
+                    n,
+                )
+                .unwrap();
+                let whole_n =
+                    between(&repo.vcs, &rounds_of(&store), &review, RoundStart::Base, n).unwrap();
                 assert_eq!(
                     whole_m.after, since.before,
                     "{how}: whole({m}) ends where since({m}, {n}) starts"
@@ -254,12 +268,18 @@ fn a_view_starts_before_its_round() {
     let (store, review) = repo.review(&[(0, 1), (1, 2)]);
     for m in [2, 3] {
         assert!(matches!(
-            between(&repo.vcs, &store, &review, RoundStart::Round(m), 2),
+            between(
+                &repo.vcs,
+                &rounds_of(&store),
+                &review,
+                RoundStart::Round(m),
+                2
+            ),
             Err(atm_common::Error::Invalid(_))
         ));
     }
     assert!(matches!(
-        between(&repo.vcs, &store, &review, RoundStart::Base, 3),
+        between(&repo.vcs, &rounds_of(&store), &review, RoundStart::Base, 3),
         Err(atm_common::Error::NotFound(_))
     ));
 }

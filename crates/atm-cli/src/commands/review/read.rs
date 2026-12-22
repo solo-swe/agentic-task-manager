@@ -152,8 +152,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             against,
         } => {
             let project = folder.project_as(None)?;
-            let store = reviews::store(project)?;
-            let model = store.review(&reference(&review))?;
+            let model = reviews::store(project)?.review(&reference(&review))?;
             let live = reviews::is_live_review(&model);
             let found = reviews::served(project, &model);
             if let Some(round) = round {
@@ -174,7 +173,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     // round M
                     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
                     // Each round's tree rebuilt once: round M's is on the way to round N's (ATM-1134)
-                    let trees = rounds::RoundTrees::new(&store);
+                    let trees = rounds::RoundTrees::new(&model);
                     let view = rounds::between(&vcs, &trees, &found, since, round)?;
                     // Whose each file's lines are (ATM-1129): known for a view between commits of a review of
                     // tasks
