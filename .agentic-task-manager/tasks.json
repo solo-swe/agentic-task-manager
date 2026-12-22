@@ -19615,7 +19615,7 @@
       "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §5 and §6 decide it, on sidedb 0.3's API ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 3). sidedb owns the schedule: no scheduler, transport or policy object of atm's.\n\n- **The schedule is the replica's `Settings`,** set with `Database::update` (a minute by default, soon after a write, backing off while the remote fails), kept per replica, never synced. `store.sync_interval` in the project's config sets it.\n- **The service is the background sync:** `atm service` follows each project's change feed (`changes(since cursor).follow()`), which syncs when one is due.\n- **A command** syncs with `sync(&SyncOptions::new().if_due())` after its write. Since any call can run a due sync (a read too), a command run while the service is up may wait for one (about 0.05 s for a push on Linux), as ADR-017 §6 has it; a handle that never syncs on its own is a proposal to sidedb, not filed (the 0.2 spike's *For sidedb* 3). `atm sync` syncs at once (`sync`), one command for both stores.\n- **The merge's rules as resolve rules in the schema** (`Lens::resolve(kind, field, expression)`, CEL over the concurrent values), written by the sync that finds the clash:\n  - `status`: the further kind along wins (todo, active, review, done), read from the values' kinds; two statuses of one kind, or done against skipped, give null.\n  - `worker`: the earliest `since` wins (the worker is `{who, since}`).\n  - other single-value fields: no rule.\n- **Unsettled clashes become `conflicts` entries:** read as `Update::Clash` from the change feed, wherever atm reads it, keyed by item, field and the revisions that wrote each value, so one clash reported twice makes one entry.\n- **Offline:** writes stay local, and sidedb's sync status says when the last sync worked and what the remote said (ATM-1087 shows it).\n- ADR-009's renumbering of clashing keys after a pull: the task with the higher item ID takes the next free number.\n\n## Done when\n- Two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness.\n- A change made on one machine is seen on the other within the interval, with no command run there.\n- Offline, commands go on, and the change goes out once back online.\n- A clash no rule settles shows once as a conflict on both machines.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19625,9 +19625,9 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-20T20:52:20Z",
+      "updated_at": "2026-12-22T22:13:28Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -19635,7 +19635,13 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1082
+      "number": 1082,
+      "started_at": "2026-12-22T22:13:28Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9460e0c9c2e7",
