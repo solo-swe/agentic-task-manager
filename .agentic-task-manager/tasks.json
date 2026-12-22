@@ -26706,14 +26706,14 @@
       "description": "Hakan (2026-12-21): scrolling **up** in a review's middle (content) section, after a while the view jumps back down to a seemingly random position. Seen in several places; reproduced on a long **rendered Markdown** document in the **Unified** layout.\n\n## Look into\n- What moves the scroll position without the reader: content above the viewport changing height as it renders (CompMD blocks, Mermaid, images, lazily rendered files or chunks measured late), a scroll-anchoring or restore step (the update toast, a live update, a re-render of the file list), or a `scrollIntoView` / focus call reacting to the scroll.\n- Whether it is the browser's own scroll anchoring (`overflow-anchor`) fighting a height change above, and whether it happens in WebKit (the app) as well as Chromium.\n- Root-cause it; don't paper over it with a timer.\n\n## Done when\nScrolling up through a long rendered Markdown document in the Unified layout never jumps, in Chromium and WebKit, with an e2e spec (tagged `@webkit`) that scrolls up through such a document and checks the position only ever moves as the reader scrolls.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/",
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-21T00:50:22Z",
-      "updated_at": "2026-12-22T06:42:20Z",
+      "updated_at": "2026-12-22T06:47:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26738,7 +26738,6 @@
         }
       ],
       "review_requested_at": "2026-12-21T01:09:07Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-21T01:09:07Z",
@@ -26751,8 +26750,33 @@
           "kind": "note",
           "text": "CR-521 taken over by claude:1e915263 from claude:04883633",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-22T06:46:53Z",
+          "kind": "note",
+          "text": "Approved: in CR-521 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-22T06:47:20Z",
+          "kind": "outcome",
+          "text": "Approved in CR-521.",
+          "by": "claude:1e915263"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-21T01:09:07Z",
+          "to": "2026-12-22T06:46:53Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-22T06:47:20Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

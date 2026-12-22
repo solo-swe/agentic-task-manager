@@ -2,7 +2,7 @@
 id = "01a29625-2a94-75b8-ac19-0bd5c4f03150"
 number = 521
 title = "A review pane jumps down while scrolling up"
-status = "open"
+status = "approved"
 tasks = ["ATM-1174"]
 author = "claude:04883633"
 worker = "claude:1e915263"
@@ -11,7 +11,7 @@ taken_at = 2026-12-22T06:42:20Z
 reviewers = []
 baseline = "d37b44b81a2a7940f80a2e227c18a6f9234100ce"
 created = 2026-12-21T01:09:07Z
-updated = 2026-12-22T06:42:20Z
+updated = 2026-12-22T06:46:53Z
 +++
 
 Scrolling up through long rendered documents, the review's pane jumped back down. In WebKit, the app's engine, it went to the end of the review, again every time it got to the same place.
