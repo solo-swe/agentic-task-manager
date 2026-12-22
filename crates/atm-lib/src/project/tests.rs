@@ -215,35 +215,40 @@ fn a_projects_subscription_is_told_of_its_local_records_changes() {
     drop(subscription);
 }
 
-/// A project holds both collections (ADR-019), each a store of its own: a change to the inbox is the inbox's alone, and
-/// a copy of the project on another working copy's tasks has no inbox
+/// A project holds both collections (ADR-019), each a store of its own, and works on one at a time: a change on the
+/// inbox is the inbox's alone, it goes back to its tasks as they were, and a copy of the project on another working
+/// copy's tasks has no other collection
 #[test]
-fn a_projects_inbox_is_a_store_of_its_own_and_a_copy_on_other_tasks_has_none() {
-    let mut project = bare();
+fn a_project_works_on_one_collection_at_a_time_and_a_copy_on_other_tasks_has_only_its_own() {
+    use atm_common::Collection;
+    let project = bare();
+    assert_eq!(project.collection(), Collection::Tasks);
     let id = atm_common::TaskId::parse("T-1").unwrap();
-    project
-        .inbox_mut()
-        .unwrap()
-        .change(&mut |work| {
+    let mut inbox = project.on_collection(Collection::Inbox).unwrap();
+    assert_eq!(inbox.collection(), Collection::Inbox);
+    inbox
+        .change(|work| {
             work.tasks()
                 .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
             Ok(())
         })
         .unwrap();
-    let inbox = project.inbox().unwrap();
     assert_eq!(
-        inbox.vocabulary().unwrap().collection,
-        atm_common::Collection::Inbox
+        inbox.store().vocabulary().unwrap().collection,
+        Collection::Inbox
     );
-    assert!(inbox.get_task(&id).unwrap().is_some());
-    assert!(project.store().get_task(&id).unwrap().is_none());
+    assert!(inbox.store().get_task(&id).unwrap().is_some());
+    let same = inbox.on_collection(Collection::Inbox).unwrap();
+    assert!(same.store().get_task(&id).unwrap().is_some());
+    let tasks_again = same.on_collection(Collection::Tasks).unwrap();
+    assert!(tasks_again.store().get_task(&id).unwrap().is_none());
     assert_eq!(
-        project.store().vocabulary().unwrap().collection,
-        atm_common::Collection::Tasks
+        tasks_again.store().vocabulary().unwrap().collection,
+        Collection::Tasks
     );
-    let copy = project.on_store(Box::new(tasks()));
-    let none = Error::Refused(super::NO_INBOX.into());
-    assert_eq!(copy.inbox().err(), Some(none.clone()));
-    let mut copy = copy;
-    assert_eq!(copy.inbox_mut().err(), Some(none));
+    let copy = tasks_again.on_store(Box::new(tasks()));
+    assert_eq!(
+        copy.on_collection(Collection::Inbox).err(),
+        Some(Error::Refused(super::NO_OTHER_COLLECTION.into()))
+    );
 }

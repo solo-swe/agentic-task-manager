@@ -2,8 +2,8 @@
 
 use atm_common::task::NoteKind;
 use atm_common::{
-    Instant, Kind, Label, PriorityId, PullRequestRef, Result, SprintId, StatusId, Task, TaskId,
-    TaskKey, TypeId,
+    Collection, Instant, Kind, Label, PriorityId, PullRequestRef, Result, SprintId, StatusId, Task,
+    TaskId, TaskKey, TypeId,
 };
 use atm_lib::commit_location::CommitLocation;
 use atm_lib::query::{Filters, task_dependencies, task_views};
@@ -133,6 +133,40 @@ pub enum TaskCommand {
         #[arg(long)]
         agent: Option<String>,
     },
+}
+
+/// `atm task`: a task command, on one collection of the project (ADR-019).
+#[derive(Debug, Args)]
+pub struct TaskGroup {
+    /// The collection it works on: tasks (the project's work, the default) or inbox (what a person noted for later)
+    #[arg(long, global = true, value_parser = collection_named)]
+    collection: Option<Collection>,
+    #[command(subcommand)]
+    command: TaskCommand,
+}
+
+impl TaskGroup {
+    /// Whether it is `atm task list`, whose `--agent` is a filter.
+    #[must_use]
+    pub fn is_list(&self) -> bool {
+        matches!(self.command, TaskCommand::List(_))
+    }
+
+    /// Run its command in `folder`, on the collection it names.
+    ///
+    /// # Errors
+    /// As [`run`], and the inbox named in a copy of the project that has none.
+    pub fn run(self, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+        if let Some(collection) = self.collection {
+            folder.on_collection(collection)?;
+        }
+        run(self.command, ctx, folder)
+    }
+}
+
+/// `--collection`'s value, as [`Collection::named`] reads it.
+fn collection_named(name: &str) -> std::result::Result<Collection, String> {
+    Collection::named(name).map_err(|e| e.to_string())
 }
 
 /// Run a task command in `folder`.

@@ -74,7 +74,7 @@ impl MemoryProject {
     pub fn open(&self, runtime: Arc<dyn ProjectRuntime>, address: ProjectAddress) -> Project {
         let parts = ProjectParts {
             store: self.tasks.open(),
-            inbox: Some(self.inbox.open()),
+            other: Some(self.inbox.open()),
             local: Arc::new(self.local.clone()),
             vcs: self.vcs.clone(),
             reviews: Arc::clone(self.reviews.get_or_init(|| {

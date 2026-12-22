@@ -28,7 +28,7 @@ use crate::commands::{
     release::ReleaseCommand,
     review::ReviewCommand,
     sprint::SprintCommand,
-    task::TaskCommand,
+    task::TaskGroup,
     vcs::VcsCommand,
     workspace::WorkspaceCommand,
 };
@@ -73,8 +73,7 @@ pub struct Cli {
 #[allow(clippy::large_enum_variant)] // reason: the command line is parsed once per process, so its size doesn't matter
 enum Command {
     /// Task lifecycle commands
-    #[command(subcommand)]
-    Task(TaskCommand),
+    Task(TaskGroup),
     /// The work loop
     #[command(subcommand)]
     Loop(LoopCommand),
@@ -190,7 +189,7 @@ impl Command {
     /// Whether its `--agent` is a filter, not who runs it (ATM-679, audit C13): `task list --agent`, the old name of
     /// `--started-by`. Its caller is the one running it, whose claims it renews.
     fn agent_is_a_filter(&self) -> bool {
-        matches!(self, Command::Task(commands::task::TaskCommand::List(_)))
+        matches!(self, Command::Task(group) if group.is_list())
     }
 
     /// Whether running it renews the caller's own claims (T-439): not the commands that work on no project, nor the
@@ -456,7 +455,7 @@ fn dispatch(
     folder: &mut commands::WorkingFolder,
 ) -> Result<u8, Error> {
     match command {
-        Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
+        Command::Task(group) => group.run(ctx, folder).map(|()| 0),
         Command::Status => commands::project::glance(ctx, folder).map(|()| 0),
         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),

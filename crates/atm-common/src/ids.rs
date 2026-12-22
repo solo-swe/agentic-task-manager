@@ -557,37 +557,56 @@ text_id!(SprintId);
 text_id!(ProjectUid);
 text_id!(ProjectKey);
 
-/// A task's key, as people read it (ADR-007 §1): its project's key and its number there, `ATM-527` (no padding).
-/// Worked out, never stored: a served task carries it beside its ID.
+/// A task's key, as people read it (ADR-007 §1): its project's key, its collection's infix (none for the project's
+/// tasks, `IN` for its inbox: ADR-019) and its number there, `ATM-527` or `ATM-IN-56` (no padding). Worked out, never
+/// stored: a served task carries it beside its ID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TaskKey {
     project: ProjectKey,
+    collection: crate::Collection,
     number: u64,
 }
 
 impl TaskKey {
-    /// The key of task `number` of the project whose key is `project`.
+    /// The key of task `number` of the project whose key is `project`, in its `tasks` collection.
     #[must_use]
     pub fn new(project: &ProjectKey, number: u64) -> Self {
+        Self::in_collection(project, crate::Collection::Tasks, number)
+    }
+
+    /// The key of task `number` of `collection`, in the project whose key is `project`.
+    #[must_use]
+    pub fn in_collection(project: &ProjectKey, collection: crate::Collection, number: u64) -> Self {
         Self {
             project: project.clone(),
+            collection,
             number,
         }
     }
 
-    /// `key` as a task's key: a project's key, `-`, and the number as atm writes it (no padding, from 1).
+    /// `key` as a task's key: a project's key, `-`, its collection's infix and `-` for a collection that has one, and
+    /// the number as atm writes it (no padding, from 1).
     ///
     /// # Errors
     /// `Invalid` for anything else.
     pub fn parse(key: &str) -> crate::Result<Self> {
-        let parsed = key.rsplit_once('-').and_then(|(project, digits)| {
+        let parsed = key.rsplit_once('-').and_then(|(prefix, digits)| {
             let number: u64 = digits.parse().ok()?;
+            // A project's key has no `-`, so one left in the prefix comes before a collection's infix
+            let (project, collection) = match prefix.rsplit_once('-') {
+                Some((project, infix)) => (project, crate::Collection::of_key_infix(infix)?),
+                None => (prefix, crate::Collection::Tasks),
+            };
             let project = ProjectKey::parse(project).ok()?;
-            (number.to_string() == digits).then_some(Self { project, number })
+            (number.to_string() == digits).then_some(Self {
+                project,
+                collection,
+                number,
+            })
         });
         parsed.ok_or_else(|| {
             crate::Error::Invalid(format!(
-                "{} isn't a task's key: a project's key and a number (ATM-527)",
+                "{} isn't a task's key: a project's key and a number (ATM-527, ATM-IN-56)",
                 crate::quote::quoted(key)
             ))
         })
@@ -599,6 +618,12 @@ impl TaskKey {
         &self.project
     }
 
+    /// The collection the task is in.
+    #[must_use]
+    pub fn collection(&self) -> crate::Collection {
+        self.collection
+    }
+
     /// The task's number in it.
     #[must_use]
     pub fn number(&self) -> u64 {
@@ -608,7 +633,10 @@ impl TaskKey {
 
 impl fmt::Display for TaskKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.pad(&format!("{}-{}", self.project, self.number))
+        match self.collection.key_infix() {
+            Some(infix) => f.pad(&format!("{}-{infix}-{}", self.project, self.number)),
+            None => f.pad(&format!("{}-{}", self.project, self.number)),
+        }
     }
 }
 
@@ -1466,6 +1494,33 @@ mod tests {
             "ATM-1"
         );
         for bad in ["ATM-05", "ATM-", "T-1", "ATM-x", "ATM", ""] {
+            assert!(TaskKey::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// ADR-019: a collection with an infix puts it between the project's key and the number
+    #[test]
+    fn an_inbox_tasks_key_has_its_collections_infix() {
+        let key = TaskKey::parse("ATM-IN-56").unwrap();
+        assert_eq!(
+            (key.project().as_str(), key.collection(), key.number()),
+            ("ATM", crate::Collection::Inbox, 56)
+        );
+        assert_eq!(key.to_string(), "ATM-IN-56");
+        assert_eq!(
+            TaskKey::parse("atm-in-3").unwrap().collection(),
+            crate::Collection::Inbox
+        );
+        assert_eq!(
+            TaskKey::parse("ATM-527").unwrap().collection(),
+            crate::Collection::Tasks
+        );
+        let atm = ProjectKey::parse("ATM").unwrap();
+        assert_eq!(
+            TaskKey::in_collection(&atm, crate::Collection::Inbox, 1).to_string(),
+            "ATM-IN-1"
+        );
+        for bad in ["ATM-XX-5", "ATM-IN-", "IN-5", "ATM-IN-05", "A-B-IN-5"] {
             assert!(TaskKey::parse(bad).is_err(), "{bad}");
         }
     }

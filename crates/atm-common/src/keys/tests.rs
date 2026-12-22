@@ -42,6 +42,37 @@ fn not_found(reference: &str) -> String {
     e.to_string()
 }
 
+/// ADR-019: the inbox's tasks are keyed with its infix (`ATM-IN-5`), found by it, by an earlier prefix with it, or by
+/// the infix alone as an older atm named an inbox item (`IN-5`); a tasks key isn't one of them
+#[test]
+fn an_inbox_task_is_keyed_and_found_with_its_infix() {
+    let record = record_from(json!({
+        "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "collection": "inbox"},
+        "tasks": [{"id": A, "number": 5}]
+    }));
+    assert_eq!(
+        key_of(&record, &record.tasks()[0]).unwrap().to_string(),
+        "ATM-IN-5"
+    );
+    let via = |reference: &str| {
+        resolve(&record, &[] as &[Task], reference)
+            .map(|f| f.via)
+            .map_err(|e| e.to_string())
+    };
+    assert_eq!(via("ATM-IN-5"), Ok(MatchKind::Key));
+    assert_eq!(via("atm-in-5"), Ok(MatchKind::Key));
+    assert_eq!(via("IN-5"), Ok(MatchKind::Key));
+    assert_eq!(via("T-IN-5"), Ok(MatchKind::EarlierPrefix));
+    assert_eq!(
+        via("ATM-5"),
+        Err("no task 'ATM-5': ATM isn't this project's key (ATM-IN) nor one it had".into())
+    );
+    assert_eq!(
+        via("ATM-IN-9"),
+        Err("no task 'ATM-IN-9' in this project".into())
+    );
+}
+
 #[test]
 fn a_key_any_case_an_earlier_prefix_an_alias_or_the_uuid_finds_its_task() {
     assert_eq!(found("ATM-527"), (A.into(), false, MatchKind::Key));

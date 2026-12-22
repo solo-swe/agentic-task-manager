@@ -23,13 +23,32 @@ pub fn number_of(task: &Task) -> Option<u64> {
     task.number()
 }
 
-/// A task's key (`ATM-527`) in a keys-format record; None in a legacy one, or for a task without a number.
+/// A task's key (`ATM-527`, `ATM-IN-56` in the inbox) in a keys-format record; None in a legacy one, or for a task
+/// without a number.
 #[must_use]
 pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<TaskKey> {
     if !keys_format(record) {
         return None;
     }
-    Some(TaskKey::new(record.key()?, number_of(task)?))
+    Some(TaskKey::in_collection(
+        record.key()?,
+        record.collection(),
+        number_of(task)?,
+    ))
+}
+
+/// Whether `prefix` is what a key of `record`'s collection has before its number, with the project's key `key`:
+/// `ATM` in the tasks, `ATM-IN` in the inbox, or there the infix alone (`IN-56`, as an older atm named an inbox item).
+fn is_prefix(record: &ProjectRecord, prefix: &str, key: &str) -> bool {
+    match record.collection().key_infix() {
+        None => prefix.eq_ignore_ascii_case(key),
+        Some(infix) => {
+            prefix.eq_ignore_ascii_case(infix)
+                || prefix.rsplit_once('-').is_some_and(|(project, own)| {
+                    project.eq_ignore_ascii_case(key) && own.eq_ignore_ascii_case(infix)
+                })
+        }
+    }
 }
 
 /// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
@@ -232,8 +251,13 @@ pub fn resolve<'a, A: Borrow<Task>>(
         )?
         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
-    let is_key = |prefix: &str| record.key().is_some_and(|key| key.is_named(prefix));
+    let is_key = |prefix: &str| {
+        record
+            .key()
+            .is_some_and(|key| is_prefix(record, prefix, key.as_str()))
+    };
     let history: Vec<&str> = record.key_history().collect();
+    let was_key = |prefix: &str| history.iter().any(|h| is_prefix(record, prefix, h));
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);
@@ -246,7 +270,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
         {
             return Ok(found);
         }
-        if history.iter().any(|h| prefix.eq_ignore_ascii_case(h))
+        if was_key(prefix)
             && let Some(found) = one(
                 &matching(record, archive, &has_number),
                 reference,
@@ -265,10 +289,12 @@ pub fn resolve<'a, A: Borrow<Task>>(
         return Ok(found);
     }
     let key = record.key().map(ProjectKey::as_str).unwrap_or_default();
+    let key = match record.collection().key_infix() {
+        Some(infix) => format!("{key}-{infix}"),
+        None => key.to_string(),
+    };
     Err(Error::NotFound(match parsed {
-        Some((prefix, _))
-            if !is_key(prefix) && !history.iter().any(|h| prefix.eq_ignore_ascii_case(h)) =>
-        {
+        Some((prefix, _)) if !is_key(prefix) && !was_key(prefix) => {
             format!(
                 "no task {}: {prefix} isn't this project's key ({key}) nor one it had",
                 quoted(reference)

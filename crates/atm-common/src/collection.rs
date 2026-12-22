@@ -209,6 +209,16 @@ impl Collection {
         }
     }
 
+    /// The collection whose keys add `infix` (any case); none for text no collection adds.
+    #[must_use]
+    pub fn of_key_infix(infix: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|collection| {
+            collection
+                .key_infix()
+                .is_some_and(|own| own.eq_ignore_ascii_case(infix))
+        })
+    }
+
     /// Its statuses when they are fixed, in order, each with its label and kind; none for `tasks`, whose statuses are
     /// the project's vocabulary.
     ///

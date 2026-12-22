@@ -61,6 +61,8 @@ pub struct WorkingFolder<'a> {
     /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
     address: atm_common::ProjectAddress,
     project: Option<atm_lib::Project>,
+    /// The collection of its project the command works on (ADR-019): `tasks` unless it names another (`--collection`)
+    collection: atm_common::Collection,
     /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
     /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
     runner: Option<atm_common::Actor>,
@@ -83,6 +85,7 @@ impl<'a> WorkingFolder<'a> {
             runtime,
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
+            collection: atm_common::Collection::Tasks,
             runner: None,
             input: std::cell::OnceCell::new(),
         }
@@ -102,6 +105,7 @@ impl<'a> WorkingFolder<'a> {
                 .address()
                 .unwrap_or_else(|| atm_common::ProjectAddress::of_folder(path)),
             runner: project.actor().cloned(),
+            collection: project.collection(),
             project: Some(project),
             input: std::cell::OnceCell::new(),
         }
@@ -120,6 +124,7 @@ impl<'a> WorkingFolder<'a> {
             runtime: Ok(runtime),
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
+            collection: atm_common::Collection::Tasks,
             runner,
             input: std::cell::OnceCell::new(),
         }
@@ -153,15 +158,36 @@ impl<'a> WorkingFolder<'a> {
             .open_project(&atm_common::ProjectAddress::of_folder(folder), tolerant)
     }
 
+    /// The command works on `collection` of its project (`--collection`): the project, once opened, is on it.
+    ///
+    /// # Errors
+    /// Its project, already open, has no other collection (a copy of it on another working copy's tasks).
+    pub fn on_collection(&mut self, collection: atm_common::Collection) -> atm_common::Result<()> {
+        if let Some(project) = self.project.take() {
+            self.project = Some(project.on_collection(collection)?);
+        }
+        self.collection = collection;
+        Ok(())
+    }
+
+    /// Its project as it was opened, or opened now (with `tolerant`, a task file with problems read as the dashboard
+    /// does), on the collection the command works on.
+    fn opened(&mut self, tolerant: bool) -> atm_common::Result<atm_lib::Project> {
+        match self.project.take() {
+            Some(project) => Ok(project),
+            None => self
+                .runtime()?
+                .open_project(&self.address, tolerant)?
+                .on_collection(self.collection),
+        }
+    }
+
     /// Its project, opened now if it wasn't yet.
     ///
     /// # Errors
     /// A folder that holds no project, or one whose task file can't be read.
     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = match self.project.take() {
-            Some(project) => project,
-            None => self.runtime()?.open_project(&self.address, false)?,
-        };
+        let project = self.opened(false)?;
         Ok(self.project.insert(project))
     }
 
@@ -171,10 +197,7 @@ impl<'a> WorkingFolder<'a> {
     /// # Errors
     /// A folder that holds no project, or one whose task file can't be read at all.
     pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = match self.project.take() {
-            Some(project) => project,
-            None => self.runtime()?.open_project(&self.address, true)?,
-        };
+        let project = self.opened(true)?;
         Ok(self.project.insert(project))
     }
 
@@ -217,6 +240,7 @@ impl<'a> WorkingFolder<'a> {
                 atm_common::ProjectAddress::of_folder(path)
             },
             project: None,
+            collection: self.collection,
             runner: self.runner.clone().filter(|_| here),
             input: self.input.clone(),
         }
@@ -244,10 +268,7 @@ impl<'a> WorkingFolder<'a> {
     /// # Errors
     /// A folder that holds no project, or one whose task file can't be read.
     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = match self.project.take() {
-            Some(project) => project,
-            None => self.runtime()?.open_project(&self.address, false)?,
-        };
+        let project = self.opened(false)?;
         let actor = self.actor(agent)?;
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }

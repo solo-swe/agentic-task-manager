@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::super::test_project::{
     DRY, JSON, TEXT, archived_tasks, command, folder, printed, stored_tasks,
 };
-use super::{TaskCommand, TaskRow, count_line, render_task, run};
+use super::{TaskCommand, TaskGroup, TaskRow, count_line, render_task, run};
 use crate::commands::WorkingFolder;
 use crate::output::Palette;
 
@@ -58,6 +58,50 @@ fn the_list_is_a_line_a_task_and_their_count_by_status_or_says_none_match() {
     );
     let out = task(&mut f, &["list"], TEXT);
     assert!(out.starts_with("None  todo"), "{out}");
+}
+
+/// `atm task [--collection C] …` as clap reads it after `atm`.
+fn group(words: &[&str]) -> Result<TaskGroup, String> {
+    #[derive(clap::Parser)]
+    struct Line {
+        #[command(flatten)]
+        group: TaskGroup,
+    }
+    <Line as clap::Parser>::try_parse_from(std::iter::once("task").chain(words.iter().copied()))
+        .map(|line| line.group)
+        .map_err(|e| e.to_string())
+}
+
+/// ADR-019: `--collection inbox`, before or after the command's name, runs it on the inbox's tasks, as the inbox's
+/// policy allows (an agent adds none); without it, on the project's tasks; a collection there isn't is refused
+#[test]
+fn a_task_command_runs_on_the_collection_it_names() {
+    let mut f = three();
+    for words in [
+        ["--collection", "inbox", "list"],
+        ["list", "--collection", "inbox"],
+    ] {
+        let mut on_inbox = three();
+        group(&words).unwrap().run(TEXT, &mut on_inbox).unwrap();
+        assert_eq!(printed(), "No tasks match.\n", "{words:?}");
+    }
+    group(&["list"]).unwrap().run(TEXT, &mut f).unwrap();
+    assert_eq!(printed().lines().last(), Some("3 tasks: 1 done, 2 todo"));
+    let refused = group(&["--collection", "inbox", "add", "--name", "Later"])
+        .unwrap()
+        .run(TEXT, &mut f)
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "only a person may add a task in the inbox"
+    );
+    let unknown = group(&["--collection", "ideas", "list"]).unwrap_err();
+    assert!(
+        unknown.contains("\"ideas\" isn't a collection (tasks, inbox)"),
+        "{unknown}"
+    );
+    assert!(group(&["list"]).unwrap().is_list());
+    assert!(!group(&["deps", "T-1"]).unwrap().is_list());
 }
 
 #[test]

@@ -25,17 +25,18 @@ use atm_vcs::Vcs;
 
 pub use runtime::{ListedWorkspace, ProjectRuntime};
 
-/// Why a copy of the project on another working copy's tasks has no inbox.
-const NO_INBOX: &str = "a copy of the project on another working copy's tasks has no inbox";
+/// Why a copy of the project on another working copy's tasks has no other collection.
+const NO_OTHER_COLLECTION: &str =
+    "a copy of the project on another working copy's tasks has no other collection";
 
 /// What a project is made of: built by its scheme (from its configuration by the crates' factories, or given by the
 /// memory scheme) and held whole by the [`Project`].
 pub(crate) struct ProjectParts {
-    /// Where its tasks are kept: its task store opened on the `tasks` collection.
+    /// Its task store opened on the collection it works on: the `tasks` collection when it is built.
     pub store: Box<dyn Store>,
-    /// Its task store opened on the `inbox` collection (ADR-019): what a person noted for later. None for a copy of
-    /// the project on another working copy's tasks, which are all it is read for.
-    pub inbox: Option<Box<dyn Store>>,
+    /// Its task store opened on the other collection (ADR-019): the `inbox`, what a person noted for later, when it is
+    /// built. None for a copy of the project on another working copy's tasks, which are all it is read for.
+    pub other: Option<Box<dyn Store>>,
     /// What stays on the machine (ADR-017 §4, ATM-1079): the clone's working copies and the claims taken in them,
     /// shared with a copy of the project on another working copy's tasks.
     pub local: Arc<dyn LocalRecord>,
@@ -49,6 +50,8 @@ pub(crate) struct ProjectParts {
 /// runtime's clock's time.
 pub struct Project {
     parts: ProjectParts,
+    /// The collection it works on (ADR-019): `parts.store` is opened on it, `parts.other` on the other one
+    collection: Collection,
     actor: Option<Actor>,
     /// The atm it runs in: its clock, environment and state folder, and the other projects its workspaces list
     runtime: Arc<dyn ProjectRuntime>,
@@ -71,6 +74,7 @@ impl Project {
     ) -> Self {
         Self {
             parts,
+            collection: Collection::Tasks,
             actor: None,
             runtime,
             address,
@@ -93,7 +97,7 @@ impl Project {
     ) -> Result<Self> {
         let parts = ProjectParts {
             store: atm_db::open_store(&config, Collection::Tasks, tolerant, runtime.git())?,
-            inbox: Some(atm_db::open_store(
+            other: Some(atm_db::open_store(
                 &config,
                 Collection::Inbox,
                 tolerant,
@@ -116,7 +120,7 @@ impl Project {
     pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
         let parts = ProjectParts {
             store,
-            inbox: None,
+            other: None,
             local: Arc::clone(&self.parts.local),
             vcs: None,
             reviews: Arc::clone(&self.parts.reviews),
@@ -212,33 +216,34 @@ impl Project {
             .unwrap_or_else(|| Actor::User("someone".into()))
     }
 
-    /// Its store: its tasks, the `tasks` collection.
+    /// Its store, on the collection it works on: its tasks, unless it was opened [on another](Self::on_collection).
     #[must_use]
     pub fn store(&self) -> &dyn Store {
         self.parts.store.as_ref()
     }
 
-    /// Its task store's `inbox` collection (ADR-019), a store of its own: its vocabulary's policy says what applies to
-    /// it.
-    ///
-    /// # Errors
-    /// `Refused` for a copy of the project on another working copy's tasks, which has none.
-    pub fn inbox(&self) -> Result<&dyn Store> {
-        self.parts
-            .inbox
-            .as_deref()
-            .ok_or_else(|| Error::Refused(NO_INBOX.into()))
+    /// The collection it works on (ADR-019): what [`Project::store`] and [`Project::change`] read and write.
+    #[must_use]
+    pub fn collection(&self) -> Collection {
+        self.collection
     }
 
-    /// Its `inbox` collection, to change.
+    /// The same project, working on `collection`: every command then reads and changes that collection's tasks, as its
+    /// vocabulary's policy allows (the inbox's: a person adds and edits, no sprints or claims).
     ///
     /// # Errors
-    /// As [`Project::inbox`].
-    pub fn inbox_mut(&mut self) -> Result<&mut dyn Store> {
-        match self.parts.inbox.as_mut() {
-            Some(inbox) => Ok(inbox.as_mut()),
-            None => Err(Error::Refused(NO_INBOX.into())),
+    /// `Refused` for another collection than its own in a copy of the project on another working copy's tasks, which
+    /// has none.
+    pub fn on_collection(mut self, collection: Collection) -> Result<Self> {
+        if collection == self.collection {
+            return Ok(self);
         }
+        let Some(other) = self.parts.other.take() else {
+            return Err(Error::Refused(NO_OTHER_COLLECTION.into()));
+        };
+        self.parts.other = Some(std::mem::replace(&mut self.parts.store, other));
+        self.collection = collection;
+        Ok(self)
     }
 
     /// Its store, to change.
