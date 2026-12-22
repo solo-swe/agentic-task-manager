@@ -39,6 +39,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.get_review(reference)
             }
+            fn review(&self, reference: &ReviewRef) -> Result<crate::code_review::ReviewModel> {
+                let $this = self;
+                $get.review(reference)
+            }
             fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
                 let $this = self;
                 $get_mut.create_review(new)

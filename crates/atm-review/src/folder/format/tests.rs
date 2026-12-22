@@ -93,7 +93,7 @@ fn commit_round(number: u32, commit: &str) -> Round {
 /// snippet, replies, a resolution, a poke, drafts, a body with a line of a comment's shape
 fn every_part() -> CodeReview {
     let mut code = CodeReview::starting_at(
-        ReviewRef::numbered(7),
+        identity(),
         data(Status::ChangesRequested),
         vec![
             TaskHandle::parse("ATM-1").unwrap(),
@@ -175,10 +175,13 @@ fn every_part() -> CodeReview {
     code
 }
 
+/// CR-7, as its folder names it
+fn identity() -> ReviewIdentity {
+    ReviewIdentity::numbered(ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()), 7)
+}
+
 fn record(review: ReviewModel) -> ReviewRecord {
     ReviewRecord {
-        id: ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()),
-        number: 7,
         review,
         unread: Vec::new(),
     }
@@ -276,12 +279,8 @@ fn a_review_of_files_reviewed_whole_starts_from_no_files() {
             patch: Patch::default(),
         })
     };
-    let mut code = CodeReview::starting_at(
-        ReviewRef::numbered(7),
-        data(Status::Approved),
-        Vec::new(),
-        nothing(),
-    );
+    let mut code =
+        CodeReview::starting_at(identity(), data(Status::Approved), Vec::new(), nothing());
     code.restore_round(Round {
         version: Box::new(DiffCodeVersion {
             base: None,
@@ -311,7 +310,7 @@ fn a_live_review_reads_back_as_it_was_written() {
     );
     first.replies = vec![comment("c2", &agent(), 11, "Yes")];
     let written = record(ReviewModel::Live(LiveReview {
-        reference: ReviewRef::numbered(7),
+        identity: identity(),
         data: data(Status::Live),
         baseline: CommitId::new(id("b")),
         chains: vec![
@@ -338,7 +337,7 @@ fn a_live_review_reads_back_as_it_was_written() {
 #[test]
 fn a_baseline_that_is_a_stored_change_isnt_written() {
     let code = CodeReview::starting_at(
-        ReviewRef::numbered(7),
+        identity(),
         data(Status::Draft),
         Vec::new(),
         Box::new(DiffCodeVersion {
@@ -547,7 +546,7 @@ fn a_records_kept_lines_are_written_back() {
 #[test]
 fn an_empty_review_has_an_empty_comments_file() {
     let code = CodeReview::starting_at(
-        ReviewRef::numbered(7),
+        identity(),
         ReviewData {
             summary: Markdown::new(""),
             ..data(Status::Draft)

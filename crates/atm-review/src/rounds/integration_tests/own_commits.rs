@@ -148,8 +148,6 @@ impl Repo {
         };
         let converted = convert(&legacy, &*self.vcs).unwrap();
         *store = MemoryStore::new().holding(ReviewRecord {
-            id: legacy.review.header.id.clone(),
-            number: 1,
             review: converted,
             unread: Vec::new(),
         });

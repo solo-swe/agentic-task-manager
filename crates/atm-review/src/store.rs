@@ -7,7 +7,7 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{ObjectId, Result, Revision, TaskHandle};
 use atm_vcs::Vcs;
 
-use crate::code_review::Rewrite;
+use crate::code_review::{ReviewModel, Rewrite};
 
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -155,6 +155,13 @@ pub trait ReviewStore {
     /// # Errors
     /// None by that reference (`NotFound`); a number two reviews have (`Invalid`, naming both, §3.10).
     fn get_review(&self, reference: &ReviewRef) -> Result<Review>;
+
+    /// The review a reference names, in ADR-018's model (CR-520 c21), under the reference the store gives it now: found
+    /// as [`ReviewStore::get_review`] finds it.
+    ///
+    /// # Errors
+    /// As [`ReviewStore::get_review`]'s.
+    fn review(&self, reference: &ReviewRef) -> Result<ReviewModel>;
 
     /// Keep a new review, with its first round; the store gives it its ID, number and reference.
     ///

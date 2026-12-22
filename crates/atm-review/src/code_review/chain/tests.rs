@@ -1,7 +1,7 @@
 //! ADR-018 §3, §4.1 and §11.1: a review's chains, drafts among them, and the approval rule they decide, each case a
 //! row. Hakan reads and approves; Ana is another reviewer; the agent wrote the work.
 
-use atm_common::review::{ChainId, CommentId, ReviewRef};
+use atm_common::review::{ChainId, CommentId};
 use atm_common::{Actor, Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
 
@@ -53,7 +53,7 @@ fn review(chains: Vec<Chain>) -> CodeReview {
     repo.commit_on_head("base", "base", &[("f.rs", Some(b"base"))]);
     repo.commit_on_head("a", "a", &[("f.rs", Some(b"a"))]);
     let mut review = CodeReview::new(
-        ReviewRef("CR-7".into()),
+        super::super::test_support::identity("CR-7"),
         super::super::test_support::waiting_data(),
         vec![TaskHandle::parse("ATM-1130").unwrap()],
         CommitId::new(id("base")),

@@ -2,7 +2,7 @@
 //! old round's stored change is the tree it makes on its base, with no history; and a review of either kind derives
 //! its diffs from the versions, attributing only between commits.
 
-use atm_common::review::{Patch, ReviewRef};
+use atm_common::review::Patch;
 use atm_common::{Actor, Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{ChangeKind, DiffOptions, MockVersionControl};
@@ -63,7 +63,7 @@ fn round(number: u32, version: Box<dyn CodeVersion>) -> Round {
 
 fn review() -> CodeReview {
     CodeReview::new(
-        ReviewRef("CR-7".into()),
+        test_support::identity("CR-7"),
         test_support::waiting_data(),
         vec![TaskHandle::parse("ATM-1080").unwrap()],
         commit("base"),
@@ -126,7 +126,7 @@ fn a_change_on_no_files_is_its_files_alone_and_any_commit_comes_after_it() {
         patch: Patch::default(),
     };
     let mut review = CodeReview::starting_at(
-        ReviewRef("CR-9".into()),
+        test_support::identity("CR-9"),
         test_support::waiting_data(),
         Vec::new(),
         Box::new(nothing.clone()),

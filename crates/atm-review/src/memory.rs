@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Clock, Error, FixedClock, Instant, ObjectId, Result, TaskHandle};
 
-use crate::code_review::{CommentKind, Markdown, ReviewTitle, Rewrite};
+use crate::code_review::{CommentKind, Markdown, ReviewModel, ReviewTitle, Rewrite};
 use crate::folder::format::ReviewRecord;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -94,13 +94,13 @@ impl MemoryStore {
 
     /// A review as served: in atm's shapes, under its reference (numbers are the store's own, never shared).
     fn served(record: &ReviewRecord) -> Review {
-        crate::wire::review(record, &ReviewRef::numbered(record.number))
+        crate::wire::review(&record.review)
     }
 
     fn by_id(&self, id: &ReviewId) -> Result<Review> {
         self.reviews
             .iter()
-            .find(|r| &r.id == id)
+            .find(|r| &r.review.identity().id == id)
             .map(Self::served)
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))
     }
@@ -116,7 +116,7 @@ impl MemoryStore {
         let record = self
             .reviews
             .iter_mut()
-            .find(|r| &r.id == id)
+            .find(|r| &r.review.identity().id == id)
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))?;
         let mut changed = record.clone();
         let out = edit(&mut changed, stamp)?;
@@ -151,7 +151,12 @@ impl MemoryStore {
 
     /// The number a new review gets: one past the highest.
     fn next_number(&self) -> u32 {
-        self.reviews.iter().map(|r| r.number).max().unwrap_or(0) + 1
+        self.reviews
+            .iter()
+            .map(|r| r.review.identity().number)
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 
     /// Keeps a new review and tells the subscriptions; its header.
@@ -178,17 +183,26 @@ impl ReviewStore for MemoryStore {
     }
 
     fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
+        self.review(reference)
+            .map(|model| crate::wire::review(&model))
+    }
+
+    fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
         self.reviews
             .iter()
-            .find(|r| ReviewRef::numbered(r.number) == *reference || r.id.0 == reference.0)
-            .map(Self::served)
+            .find(|r| {
+                let identity = r.review.identity();
+                identity.reference == *reference || identity.id.0 == reference.0
+            })
+            .map(|r| r.review.clone())
             .ok_or_else(|| Error::NotFound(format!("no review {reference}")))
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
         let record =
             ReviewRecord::opened(&new, ReviewId::new(), self.next_number(), self.clock.now())?;
-        self.patches.insert((record.id.clone(), 1), new.first.patch);
+        self.patches
+            .insert((record.review.identity().id.clone(), 1), new.first.patch);
         Ok(self.keep(record))
     }
 
@@ -252,7 +266,7 @@ impl ReviewStore for MemoryStore {
         let stored = self
             .reviews
             .iter()
-            .find(|r| &r.id == id)
+            .find(|r| &r.review.identity().id == id)
             .and_then(|r| r.stored_change(round));
         stored
             .or_else(|| self.patches.get(&(id.clone(), round)).cloned())
@@ -391,6 +405,11 @@ mod tests {
     #[test]
     fn a_new_live_review_is_kept_with_its_baseline_and_no_round() {
         contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut MemoryStore::new());
+    }
+
+    #[test]
+    fn a_review_is_read_in_the_model_by_its_reference_or_id() {
+        contract::a_review_is_read_in_the_model_by_its_reference_or_id(&mut MemoryStore::new());
     }
 
     #[test]

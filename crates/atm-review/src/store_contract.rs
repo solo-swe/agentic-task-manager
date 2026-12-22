@@ -3,7 +3,9 @@
 
 use atm_common::{Error, ObjectId};
 
-use crate::code_review::{CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
+use crate::code_review::{
+    CommitId, CommitPair, HistoryEdit, LineMoves, ReviewModel, Rewrite, RewriteSource,
+};
 use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
 };
@@ -74,6 +76,49 @@ pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore
     );
     assert!(matches!(
         store.get_review(&ReviewRef::numbered(1)),
+        Err(Error::NotFound(_))
+    ));
+}
+
+/// CR-520 c21: a review is read in ADR-018's model by its reference or its ID, of its kind, with its ID, number and
+/// reference; none by another reference.
+pub(crate) fn a_review_is_read_in_the_model_by_its_reference_or_id(store: &mut dyn ReviewStore) {
+    let code = store
+        .create_review(new_review("Code", Status::Waiting, &["ATM-1"]))
+        .unwrap();
+    let live = store
+        .create_live_review(NewLiveReview {
+            title: "Live".into(),
+            author: Some(agent()),
+            reviewers: Vec::new(),
+            baseline: ObjectId::parse(&base()).unwrap(),
+        })
+        .unwrap();
+    let by_reference = store.review(&code.reference).unwrap();
+    let ReviewModel::Code(read) = &by_reference else {
+        panic!("a code review: {by_reference:?}");
+    };
+    assert_eq!(
+        (
+            &read.identity().id,
+            read.identity().number,
+            read.reference()
+        ),
+        (&code.id, code.number, &code.reference)
+    );
+    assert_eq!(read.data.title.as_str(), "Code");
+    assert_eq!(read.rounds().len(), 1, "with its first round");
+    assert_eq!(
+        store.review(&ReviewRef(code.id.0.clone())).unwrap(),
+        by_reference,
+        "the same by its ID"
+    );
+    let ReviewModel::Live(read) = store.review(&live.reference).unwrap() else {
+        panic!("a live review");
+    };
+    assert_eq!(read.identity.id, live.id);
+    assert!(matches!(
+        store.review(&ReviewRef::numbered(9)),
         Err(Error::NotFound(_))
     ));
 }

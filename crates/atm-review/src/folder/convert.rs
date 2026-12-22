@@ -28,7 +28,7 @@ use atm_vcs::{LineNumber, LineOrigin, Rev, VersionControl};
 use crate::code_review::{
     Anchor, Chain, CodeReview, CodeVersion, Comment, CommentKind, CommentState, CommitCodeVersion,
     CommitId, DiffCodeVersion, FileVersion, LivePosition, LiveReview, Markdown, Resolution,
-    ReviewData, ReviewTitle, Round, RoundNumber, Snippet, VersionTree,
+    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundNumber, Snippet, VersionTree,
 };
 
 /// An old review folder, read, with what converting it needs from beyond its files.
@@ -43,13 +43,6 @@ pub struct LegacyReview {
     pub fallback: Resolution,
 }
 
-/// A review in ADR-018's model: a code review, or a live review of the working copy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReviewModel {
-    Code(CodeReview),
-    Live(LiveReview),
-}
-
 /// `legacy` in ADR-018's model, its lines blamed in `vcs`.
 ///
 /// # Errors
@@ -59,6 +52,11 @@ pub enum ReviewModel {
 pub fn convert(legacy: &LegacyReview, vcs: &dyn VersionControl) -> Result<ReviewModel> {
     let review = &legacy.review;
     let header = &review.header;
+    let identity = ReviewIdentity {
+        id: header.id.clone(),
+        number: header.number,
+        reference: header.reference.clone(),
+    };
     let data = ReviewData {
         title: ReviewTitle::new(header.title.clone()),
         summary: Markdown::new(review.summary.clone()),
@@ -88,18 +86,14 @@ pub fn convert(legacy: &LegacyReview, vcs: &dyn VersionControl) -> Result<Review
             })
             .collect();
         return Ok(ReviewModel::Live(LiveReview {
-            reference: header.reference.clone(),
+            identity,
             data,
             baseline,
             chains,
         }));
     }
-    let mut code = CodeReview::starting_at(
-        header.reference.clone(),
-        data,
-        header.tasks.clone(),
-        baseline_of(review)?,
-    );
+    let mut code =
+        CodeReview::starting_at(identity, data, header.tasks.clone(), baseline_of(review)?);
     code.submodule = submodule_of(review)?;
     for old in &review.rounds {
         let number =

@@ -15,10 +15,10 @@ use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{CommitAuthor, LineNumber, LineOrigin};
 
 use super::*;
+use crate::code_review::ReviewModel;
 use crate::code_review::{Anchor, CommitId};
 use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
-use crate::folder::convert::ReviewModel;
 use crate::folder::format::{FolderText, RoundFile};
 
 const FOLDER: &str = "CR-7-abcd";
@@ -219,7 +219,7 @@ fn an_older_folder_is_converted_once_with_who_checked_each_box() {
     let ReviewModel::Code(code) = &record.review else {
         panic!("a code review");
     };
-    assert_eq!(record.number, 7);
+    assert_eq!(code.identity().number, 7);
     assert_eq!(code.covers, [TaskHandle::parse("ATM-1").unwrap()]);
     assert_eq!(code.baseline().commit(), Some(&CommitId::new(id("base"))));
     let commits: Vec<Option<&CommitId>> =

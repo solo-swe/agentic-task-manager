@@ -11,17 +11,15 @@
 //!
 //! Every commit ID read back is checked as a full object ID before it can reach the VCS (ATM-659).
 
-use atm_common::review::{Patch, ReviewId, ReviewRef, Status, Takeover};
+use atm_common::review::{Patch, ReviewId, Status, Takeover};
 use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, Result, TaskHandle};
 use serde::{Deserialize, Serialize};
 use toml::value::Datetime;
 
 use crate::code_review::{
     CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion, LiveReview, Markdown,
-    ReviewData, ReviewTitle, Round, RoundNumber,
+    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundNumber,
 };
-
-use super::convert::ReviewModel;
 
 pub mod comments;
 
@@ -31,12 +29,10 @@ pub const FORMAT: u32 = 2;
 /// The version of a round file's shape.
 const ROUND_VERSION: u32 = 1;
 
-/// A review as its folder keeps it: its identity and number beside it in the model, and the lines of `comments.md`
-/// atm couldn't read, kept to be written back where they were.
+/// A review as its folder keeps it: the review in the model, and the lines of `comments.md` atm couldn't read, kept to
+/// be written back where they were.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewRecord {
-    pub id: ReviewId,
-    pub number: u32,
     pub review: ReviewModel,
     pub unread: Vec<comments::UnreadableLine>,
 }
@@ -217,8 +213,8 @@ fn header_of(record: &ReviewRecord) -> Result<Header> {
     Ok(Header {
         format: FORMAT,
         kind,
-        id: record.id.0.clone(),
-        number: record.number,
+        id: record.review.identity().id.0.clone(),
+        number: record.review.identity().number,
         title: data.title.as_str().to_owned(),
         status: stored(data.status).to_owned(),
         covers,
@@ -461,7 +457,7 @@ pub fn read(text: &FolderText) -> Result<ReviewRecord> {
         created: instant(&header.created, "creation time")?,
         updated,
     };
-    let reference = ReviewRef::numbered(header.number);
+    let identity = ReviewIdentity::numbered(ReviewId(header.id), header.number);
     let baseline = header
         .baseline
         .as_deref()
@@ -471,7 +467,7 @@ pub fn read(text: &FolderText) -> Result<ReviewRecord> {
     let review = if header.kind == ReviewKind::Live {
         let baseline = baseline.ok_or_else(|| invalid("a live review needs its baseline"))?;
         ReviewModel::Live(LiveReview {
-            reference,
+            identity,
             data,
             baseline,
             chains: file.chains,
@@ -485,7 +481,7 @@ pub fn read(text: &FolderText) -> Result<ReviewRecord> {
             }),
         };
         let mut code = CodeReview::starting_at(
-            reference,
+            identity,
             data,
             handles(&header.covers, "its covered task")?,
             start,
@@ -509,8 +505,6 @@ pub fn read(text: &FolderText) -> Result<ReviewRecord> {
         ReviewModel::Code(code)
     };
     Ok(ReviewRecord {
-        id: ReviewId(header.id),
-        number: header.number,
         review,
         unread: file.unread,
     })

@@ -30,6 +30,8 @@ mod chain;
 pub use chain::{Chain, Comment, CommentKind, CommentState, Resolution};
 mod review_data;
 pub use review_data::{ReviewData, ReviewTitle};
+mod identity;
+pub use identity::{ReviewIdentity, ReviewModel};
 mod live;
 pub use live::{LiveReview, reanchor_live};
 mod attribution;
@@ -192,7 +194,7 @@ pub fn round_keep(reference: &ReviewRef, n: RoundNumber) -> Result<KeepName> {
 /// append-only (a round once added never changes), and its chains of comments, drafts among them.
 #[derive(Debug, Clone)]
 pub struct CodeReview {
-    reference: ReviewRef,
+    identity: ReviewIdentity,
     pub data: ReviewData,
     /// The tasks it decides (CR-520 c8): its approval approves them, and a line of its change is attributed to the
     /// task of the commit that made it. Usually one; none for a review of no task (an analysis to talk over). By key,
@@ -213,7 +215,7 @@ pub struct CodeReview {
 // By hand, as `Round`'s: its baseline is a boxed version
 impl PartialEq for CodeReview {
     fn eq(&self, other: &Self) -> bool {
-        self.reference == other.reference
+        self.identity == other.identity
             && self.data == other.data
             && self.covers == other.covers
             && self.references == other.references
@@ -227,17 +229,17 @@ impl PartialEq for CodeReview {
 impl Eq for CodeReview {}
 
 impl CodeReview {
-    /// The review `reference`, as `data` says, of the tasks it `covers`, its work starting at the commit `baseline`,
+    /// The review `identity` is, as `data` says, of the tasks it `covers`, its work starting at the commit `baseline`,
     /// mentioning no task, with no round and no chain yet.
     #[must_use]
     pub fn new(
-        reference: ReviewRef,
+        identity: ReviewIdentity,
         data: ReviewData,
         covers: Vec<TaskHandle>,
         baseline: CommitId,
     ) -> Self {
         Self::starting_at(
-            reference,
+            identity,
             data,
             covers,
             Box::new(CommitCodeVersion { commit: baseline }),
@@ -248,13 +250,13 @@ impl CodeReview {
     /// back, an old review of files reviewed whole starting at no files.
     #[must_use]
     pub fn starting_at(
-        reference: ReviewRef,
+        identity: ReviewIdentity,
         data: ReviewData,
         covers: Vec<TaskHandle>,
         baseline: Box<dyn CodeVersion>,
     ) -> Self {
         Self {
-            reference,
+            identity,
             data,
             covers,
             references: Vec::new(),
@@ -279,13 +281,13 @@ impl CodeReview {
         if self.chains.iter().any(|c| c.id == chain.id) {
             return Err(Error::Refused(format!(
                 "{} has a chain {} already",
-                self.reference, chain.id.0
+                self.identity.reference, chain.id.0
             )));
         }
         if self.rounds.get(chain.made_in.index()).is_none() {
             return Err(Error::Refused(format!(
                 "{}: chain {} is made in round {}, which it hasn't",
-                self.reference, chain.id.0, chain.made_in
+                self.identity.reference, chain.id.0, chain.made_in
             )));
         }
         self.chains.push(chain);
@@ -297,7 +299,7 @@ impl CodeReview {
     /// # Errors
     /// `NotFound` when the review hasn't it.
     pub fn chain_mut(&mut self, id: &ChainId) -> Result<&mut Chain> {
-        let reference = &self.reference;
+        let reference = &self.identity.reference;
         self.chains
             .iter_mut()
             .find(|c| &c.id == id)
@@ -322,14 +324,24 @@ impl CodeReview {
         }
         Err(Error::Refused(format!(
             "{} can't be approved while comments are open: {}",
-            self.reference,
+            self.identity.reference,
             open.join(", ")
         )))
     }
 
     #[must_use]
+    pub fn identity(&self) -> &ReviewIdentity {
+        &self.identity
+    }
+
+    #[must_use]
     pub fn reference(&self) -> &ReviewRef {
-        &self.reference
+        &self.identity.reference
+    }
+
+    /// Referred to as `reference` from now: what its store calls it while another review has its number.
+    pub fn refer_to_as(&mut self, reference: ReviewRef) {
+        self.identity.reference = reference;
     }
 
     #[must_use]
@@ -363,7 +375,7 @@ impl CodeReview {
         if start.commit() == Some(&commit) {
             return Err(Error::Refused(format!(
                 "{}: round {number} would have nothing in it: {commit} is where it starts",
-                self.reference
+                self.identity.reference
             )));
         }
         // After a round that named no commit, a round comes after the commit that round's change was taken against;
@@ -373,7 +385,7 @@ impl CodeReview {
         {
             return Err(Error::Refused(format!(
                 "{}: round {number}'s commit {commit} doesn't come after {point}, where it starts",
-                self.reference
+                self.identity.reference
             )));
         }
         vcs.keep(&self.keep_name(number)?, &commit.rev())?;
@@ -398,7 +410,7 @@ impl CodeReview {
         if round.number != next {
             return Err(Error::Refused(format!(
                 "{}: round {} read back where round {next} comes",
-                self.reference, round.number
+                self.identity.reference, round.number
             )));
         }
         self.rounds.push(round);
@@ -412,7 +424,7 @@ impl CodeReview {
     pub fn round(&self, n: RoundNumber) -> Result<&Round> {
         self.rounds
             .get(n.index())
-            .ok_or_else(|| Error::NotFound(format!("{} has no round {n}", self.reference)))
+            .ok_or_else(|| Error::NotFound(format!("{} has no round {n}", self.identity.reference)))
     }
 
     /// Where round `n` starts: the round before's version, or the baseline for round 1.
@@ -452,7 +464,7 @@ impl CodeReview {
         if n > m {
             return Err(Error::Invalid(format!(
                 "{}: rounds {n} to {m} run backwards",
-                self.reference
+                self.identity.reference
             )));
         }
         Ok(DiffRecipe::new(
@@ -467,10 +479,9 @@ impl CodeReview {
     /// # Errors
     /// `NotFound` when it has no round yet; version control's, when it can't make the last version's files.
     pub fn whole(&self, options: &DiffOptions, vcs: &dyn VersionControl) -> Result<DiffRecipe> {
-        let last = self
-            .rounds
-            .last()
-            .ok_or_else(|| Error::NotFound(format!("{} has no round yet", self.reference)))?;
+        let last = self.rounds.last().ok_or_else(|| {
+            Error::NotFound(format!("{} has no round yet", self.identity.reference))
+        })?;
         Ok(DiffRecipe::new(
             &self.baseline.tree(vcs)?,
             &last.version.tree(vcs)?,
@@ -483,7 +494,7 @@ impl CodeReview {
     /// # Errors
     /// `Invalid` for a review whose reference can't be part of a name (only letters, digits, `-` and `_` can).
     pub fn keep_name(&self, n: RoundNumber) -> Result<KeepName> {
-        round_keep(&self.reference, n)
+        round_keep(&self.identity.reference, n)
     }
 
     fn next_round(&self) -> RoundNumber {

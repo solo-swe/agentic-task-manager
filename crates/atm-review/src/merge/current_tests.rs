@@ -8,12 +8,12 @@ use atm_common::{Actor, Instant, ObjectId, ProjectPath, TaskHandle};
 use atm_vcs::{LineNumber, LineOrigin};
 
 use super::{merge_comments, merge_review};
+use crate::code_review::ReviewModel;
 use crate::code_review::{
     Anchor, Chain, Comment, CommentKind, CommentState, LivePosition, Markdown, Resolution,
     RoundNumber, Snippet,
 };
 use crate::files::{comments_md, review_md};
-use crate::folder::convert::ReviewModel;
 use crate::folder::format::{self, ReviewRecord, comments};
 
 fn at(minute: u32) -> Instant {

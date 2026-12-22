@@ -9,7 +9,7 @@
 
 use atm_common::review::{
     Anchor as PlacedAnchor, BlameOrigin, ChainId, CommentId, NewLiveReview, NewReview, NewRound,
-    Patch, ReviewId, ReviewRef, RoundKind, Side, Status,
+    Patch, ReviewId, RoundKind, Side, Status,
 };
 use atm_common::{Actor, Error, Instant, ObjectId, Result, TaskHandle};
 use atm_vcs::{LineNumber, LineOrigin};
@@ -17,9 +17,9 @@ use atm_vcs::{LineNumber, LineOrigin};
 use crate::code_review::{
     Anchor, Chain, CodeReview, CodeVersion, Comment, CommentKind, CommentState, CommitCodeVersion,
     CommitId, DiffCodeVersion, FileVersion, LivePosition, LiveReview, Markdown, Resolution,
-    ReviewData, ReviewTitle, Round, RoundNumber, Snippet,
+    ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round, RoundNumber, Snippet,
 };
-use crate::folder::convert::{self, ReviewModel};
+use crate::folder::convert;
 use crate::folder::format::ReviewRecord;
 
 /// The number after an ID's letter, up to the first character that isn't a digit (`t4` and `t4-2` are 4); 0 for none.
@@ -118,7 +118,7 @@ impl ReviewRecord {
     /// `Invalid` for a commit that isn't one, or a review of a commit with no baseline to start from.
     pub fn opened(new: &NewReview, id: ReviewId, number: u32, at: Instant) -> Result<Self> {
         let mut code = CodeReview::starting_at(
-            ReviewRef::numbered(number),
+            ReviewIdentity::numbered(id, number),
             data(
                 &new.title,
                 &new.summary,
@@ -137,8 +137,6 @@ impl ReviewRecord {
             .map(atm_common::ProjectPath::parse)
             .transpose()?;
         let mut record = Self {
-            id,
-            number,
             review: ReviewModel::Code(code),
             unread: Vec::new(),
         };
@@ -150,10 +148,8 @@ impl ReviewRecord {
     #[must_use]
     pub fn opened_live(new: &NewLiveReview, id: ReviewId, number: u32, at: Instant) -> Self {
         Self {
-            id,
-            number,
             review: ReviewModel::Live(LiveReview {
-                reference: ReviewRef::numbered(number),
+                identity: ReviewIdentity::numbered(id, number),
                 data: data(
                     &new.title,
                     "",
@@ -172,27 +168,18 @@ impl ReviewRecord {
     /// What it says about itself.
     #[must_use]
     pub fn data(&self) -> &ReviewData {
-        match &self.review {
-            ReviewModel::Code(code) => &code.data,
-            ReviewModel::Live(live) => &live.data,
-        }
+        self.review.data()
     }
 
     /// What it says about itself, to change.
     pub fn data_mut(&mut self) -> &mut ReviewData {
-        match &mut self.review {
-            ReviewModel::Code(code) => &mut code.data,
-            ReviewModel::Live(live) => &mut live.data,
-        }
+        self.review.data_mut()
     }
 
     /// Its chains, oldest first, drafts included.
     #[must_use]
     pub fn chains(&self) -> &[Chain] {
-        match &self.review {
-            ReviewModel::Code(code) => code.chains(),
-            ReviewModel::Live(live) => &live.chains,
-        }
+        self.review.chains()
     }
 
     fn chain_mut(&mut self, id: &ChainId) -> Result<&mut Chain> {
@@ -449,7 +436,7 @@ impl ReviewRecord {
             ReviewModel::Live(_) if tasks.is_empty() => Ok(()),
             ReviewModel::Live(live) => Err(Error::Refused(format!(
                 "{} is a live review: it decides no task",
-                live.reference
+                live.identity.reference
             ))),
         }
     }

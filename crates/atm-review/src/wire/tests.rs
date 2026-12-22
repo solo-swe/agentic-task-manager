@@ -1,7 +1,7 @@
 //! The model as atm serves it: a review's header, rounds and chains in the shapes the REST routes keep, each kind of
 //! round, anchor and comment a case; drafts never served; a stored change's files read from its patch.
 
-use atm_common::review::{ChainId, CommentId, Patch, ReviewId, Status, Takeover};
+use atm_common::review::{ChainId, CommentId, Patch, ReviewId, ReviewRef, Status, Takeover};
 use atm_common::{Actor, Instant, ProjectPath, TaskHandle};
 use atm_vcs::fake::id;
 use atm_vcs::{LineNumber, LineOrigin};
@@ -9,7 +9,7 @@ use atm_vcs::{LineNumber, LineOrigin};
 use super::*;
 use crate::code_review::{
     CodeReview, CommitCodeVersion, CommitId, FileVersion, LivePosition, LiveReview, Markdown,
-    Resolution, ReviewData, ReviewTitle, RoundNumber, Snippet,
+    Resolution, ReviewData, ReviewIdentity, ReviewTitle, RoundNumber, Snippet,
 };
 
 fn at(minute: u32) -> Instant {
@@ -64,13 +64,9 @@ fn chain(id: &str, anchor: Anchor, made_in: u32, first: Comment) -> Chain {
     }
 }
 
-fn record(review: ReviewModel) -> ReviewRecord {
-    ReviewRecord {
-        id: ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()),
-        number: 7,
-        review,
-        unread: Vec::new(),
-    }
+/// CR-7
+fn identity() -> ReviewIdentity {
+    ReviewIdentity::numbered(ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()), 7)
 }
 
 fn round(number: u32, version: Box<dyn CodeVersion>, note: &str) -> Round {
@@ -87,7 +83,7 @@ const CHANGE: &str = "diff --git a/new.rs b/new.rs\nnew file mode 100644\n--- /d
 
 fn code_review() -> CodeReview {
     let mut code = CodeReview::starting_at(
-        ReviewRef::numbered(7),
+        identity(),
         data(Status::ChangesRequested),
         vec![TaskHandle::parse("ATM-1").unwrap()],
         Box::new(CommitCodeVersion {
@@ -127,10 +123,9 @@ fn code_review() -> CodeReview {
 
 #[test]
 fn a_code_reviews_header_and_rounds_are_served_as_they_were() {
-    let served = review(
-        &record(ReviewModel::Code(code_review())),
-        &ReviewRef("CR-7.1".into()),
-    );
+    let mut model = ReviewModel::Code(code_review());
+    model.refer_to_as(ReviewRef("CR-7.1".into()));
+    let served = review(&model);
     let header = &served.header;
     assert_eq!(header.reference.0, "CR-7.1", "the store's reference");
     assert_eq!((header.number, header.title.as_str()), (7, "The change"));
@@ -253,10 +248,7 @@ fn with_every_chain() -> CodeReview {
 /// drafts its author's alone
 #[test]
 fn chains_are_served_with_their_first_comment_and_replies_drafts_left_out() {
-    let served = review(
-        &record(ReviewModel::Code(with_every_chain())),
-        &ReviewRef::numbered(7),
-    );
+    let served = review(&ReviewModel::Code(with_every_chain()));
     let ids: Vec<&str> = served.chains.iter().map(|c| c.id.0.as_str()).collect();
     assert_eq!(
         ids,
@@ -328,12 +320,12 @@ fn chains_are_served_with_their_first_comment_and_replies_drafts_left_out() {
 #[test]
 fn a_live_review_has_no_rounds_and_its_chains_were_made_on_none() {
     let live = LiveReview {
-        reference: ReviewRef::numbered(7),
+        identity: identity(),
         data: data(Status::Live),
         baseline: CommitId::new(id("b")),
         chains: vec![chain("t1", Anchor::Review, 1, comment("c1", 10))],
     };
-    let served = review(&record(ReviewModel::Live(live)), &ReviewRef::numbered(7));
+    let served = review(&ReviewModel::Live(live));
     assert_eq!(served.rounds, []);
     assert_eq!(served.header.baseline, Some(id("b")));
     assert_eq!(served.header.tasks, []);

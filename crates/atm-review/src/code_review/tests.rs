@@ -1,7 +1,6 @@
 //! ADR-018 §4.1 and §11.1: a review's rounds and the recipes derived from them, on atm-vcs's fake repository (and
 //! mockall's mock where a call's arguments or a failure are the point). No git, no files, no clock: each case is a row.
 
-use atm_common::review::ReviewRef;
 use atm_common::{Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{
@@ -45,7 +44,7 @@ fn made() -> (Actor, Instant) {
 
 fn review() -> CodeReview {
     CodeReview::new(
-        ReviewRef("CR-7".into()),
+        test_support::identity("CR-7"),
         test_support::waiting_data(),
         vec![TaskHandle::parse("ATM-1071").unwrap()],
         commit("base"),
@@ -198,7 +197,7 @@ fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
     assert!(matches!(error, Error::Conflict(_)), "{error}");
     assert_eq!(held.rounds(), []);
     let mut odd = CodeReview::new(
-        ReviewRef("CR 7".into()),
+        test_support::identity("CR 7"),
         test_support::waiting_data(),
         vec![TaskHandle::parse("ATM-1071").unwrap()],
         commit("base"),

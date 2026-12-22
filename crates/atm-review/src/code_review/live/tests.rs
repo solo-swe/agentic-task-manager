@@ -41,7 +41,7 @@ fn live(id: &str, file: &str, line: u32, content: &str) -> Chain {
 /// LR-3, its working copy against `base`, with `chains`
 fn on_base(chains: Vec<Chain>) -> LiveReview {
     LiveReview {
-        reference: atm_common::review::ReviewRef("LR-3".into()),
+        identity: super::super::test_support::identity("LR-3"),
         data: super::super::test_support::waiting_data(),
         baseline: CommitId::new(id("base")),
         chains,

@@ -282,7 +282,7 @@ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHead
             std::fs::write(named("diff"), diff).unwrap();
         }
     }
-    crate::wire::review(&record, &ReviewRef::numbered(number)).header
+    crate::wire::review(&record.review).header
 }
 
 /// CR-520 c15: a folder an older atm wrote is read once `atm db migrate` converted it; until then it is unreadable,
@@ -340,6 +340,14 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
             .id,
         later.id
     );
+    // The model read the same way is under the reference the store gives it, with its ID and number
+    let model = store.review(&ReviewRef("CR-8.1".into())).unwrap();
+    let identity = model.identity();
+    assert_eq!(
+        (&identity.id, identity.number, identity.reference.0.as_str()),
+        (&earlier.id, 8, "CR-8.1")
+    );
+    assert_eq!(model.data().title.as_str(), "Theirs");
     assert_eq!(
         store
             .get_review(&ReviewRef::numbered(7))
@@ -630,6 +638,12 @@ mod contract {
     fn reviews_are_listed_newest_first_and_filtered() {
         let (_dir, mut store) = fresh();
         contract::reviews_are_listed_newest_first_and_filtered(&mut store);
+    }
+
+    #[test]
+    fn a_review_is_read_in_the_model_by_its_reference_or_id() {
+        let (_dir, mut store) = fresh();
+        contract::a_review_is_read_in_the_model_by_its_reference_or_id(&mut store);
     }
 
     #[test]

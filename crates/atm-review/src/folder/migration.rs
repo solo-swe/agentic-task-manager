@@ -77,8 +77,6 @@ impl FileStore {
             review,
         };
         let record = ReviewRecord {
-            id: legacy.review.header.id.clone(),
-            number: legacy.review.header.number,
             review: convert::convert(&legacy, vcs)?,
             unread: Vec::new(),
         };

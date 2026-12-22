@@ -25,7 +25,9 @@ use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, Instant, ObjectId, PathText, Result, TaskHandle};
 
-use crate::code_review::{CommentKind, Markdown, ReviewTitle, Rewrite, RoundNumber};
+use crate::code_review::{
+    CommentKind, Markdown, ReviewIdentity, ReviewModel, ReviewTitle, Rewrite, RoundNumber,
+};
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
     Round, Status, Takeover,
@@ -63,19 +65,26 @@ struct ReviewCounter {
 /// The refusal of a folder an older atm wrote, until `atm db migrate` converts it (CR-520 c15).
 const OLDER_ATM: &str = "written by an older atm: run `atm db migrate`";
 
-/// A review as the folder holds it: its folder, the reference it is served under (`CR-8.1` where two share a number),
-/// and the review.
+/// A review as the folder holds it: its folder, and the review, under the reference it is served by (`CR-8.1` where
+/// two share a number).
 #[derive(Debug, Clone)]
 struct StoredReview {
     folder: PathBuf,
-    reference: ReviewRef,
     record: ReviewRecord,
 }
 
 impl StoredReview {
+    fn identity(&self) -> &ReviewIdentity {
+        self.record.review.identity()
+    }
+
+    fn reference(&self) -> &ReviewRef {
+        &self.identity().reference
+    }
+
     /// The review as served, in atm's shapes.
     fn served(&self) -> Review {
-        crate::wire::review(&self.record, &self.reference)
+        crate::wire::review(&self.record.review)
     }
 
     /// What `atm doctor` says about it: a line per line of `comments.md` atm couldn't read.
@@ -202,13 +211,14 @@ fn as_committed(
         });
         number = number.next();
     }
-    let record = format::read(&FolderText {
+    let mut record = format::read(&FolderText {
         review_md: text(&header_file)?,
         comments_md: text(&comments_file).unwrap_or_default(),
         rounds,
     })
     .ok()?;
-    let mut read = crate::wire::review(&record, &review.header.reference);
+    record.review.refer_to_as(review.header.reference.clone());
+    let mut read = crate::wire::review(&record.review);
     read.rounds.clone_from(&review.rounds);
     Some(read)
 }
@@ -250,22 +260,25 @@ fn review_key(reference: &ReviewRef) -> Option<ReviewKey> {
 /// Give each review its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (by creation, then UUID).
 fn number_references(held: &mut [StoredReview]) {
     held.sort_by(|a, b| {
-        let (a, b) = (&a.record, &b.record);
-        (a.number, &a.data().created, &a.id).cmp(&(b.number, &b.data().created, &b.id))
+        let key = |h: &StoredReview| {
+            let identity = h.identity().clone();
+            (identity.number, h.record.data().created, identity.id)
+        };
+        key(a).cmp(&key(b))
     });
     let mut at = 0;
     while at < held.len() {
-        let number = held[at].record.number;
+        let number = held[at].identity().number;
         let same = held[at..]
             .iter()
-            .take_while(|h| h.record.number == number)
+            .take_while(|h| h.identity().number == number)
             .count();
         for (i, h) in held[at..at + same].iter_mut().enumerate() {
-            h.reference = if same == 1 {
+            h.record.review.refer_to_as(if same == 1 {
                 ReviewRef::numbered(number)
             } else {
                 ReviewRef(format!("CR-{number}.{}", i + 1))
-            };
+            });
         }
         at += same;
     }
@@ -478,7 +491,6 @@ impl FileStore {
             format::read(&text).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
         Ok(StoredReview {
             folder: folder.to_path_buf(),
-            reference: ReviewRef::numbered(record.number),
             record,
         })
     }
@@ -636,7 +648,7 @@ impl FileStore {
     ) -> Result<StoredReview> {
         if let Some(found) = held
             .iter()
-            .find(|h| h.reference == *reference || h.record.id.0 == reference.0)
+            .find(|h| h.reference() == reference || h.identity().id.0 == reference.0)
         {
             return Ok(found.clone());
         }
@@ -644,7 +656,7 @@ impl FileStore {
         let prefix = format!("{}.", reference.0);
         let clashing: Vec<&StoredReview> = held
             .iter()
-            .filter(|h| h.reference.0.starts_with(&prefix))
+            .filter(|h| h.reference().0.starts_with(&prefix))
             .collect();
         if clashing.is_empty() {
             // A review whose folder atm can't read says why, rather than that there is none (ATM-659: a round refused)
@@ -658,7 +670,7 @@ impl FileStore {
         }
         let names: Vec<String> = clashing
             .iter()
-            .map(|h| format!("{} ({})", h.reference, h.record.data().title.as_str()))
+            .map(|h| format!("{} ({})", h.reference(), h.record.data().title.as_str()))
             .collect();
         Err(Error::Invalid(format!(
             "{reference} is {} reviews: {} (two clones took the number; name one)",
@@ -696,15 +708,14 @@ impl FileStore {
     }
 
     /// The review `reference` names, from these reviews, else from the first other worktree that holds it.
-    fn find_anywhere(&self, reference: &ReviewRef) -> Result<Review> {
+    fn find_anywhere(&self, reference: &ReviewRef) -> Result<StoredReview> {
         match self.find(reference) {
             Err(Error::NotFound(why)) => self
                 .other_copies()
                 .iter()
                 .find_map(|(copy, _)| copy.find(reference).ok())
-                .map(|held| held.served())
                 .ok_or(Error::NotFound(why)),
-            answer => answer.map(|held| held.served()),
+            answer => answer,
         }
     }
 
@@ -744,7 +755,7 @@ impl FileStore {
         let found = self.by_id(id)?;
         let _lock = atm_fs::lock::lock(&found.folder, None)?;
         let mut held = Self::read_review(&found.folder)?;
-        held.reference = found.reference;
+        held.record.review.refer_to_as(found.reference().clone());
         let out = edit(&mut held.record, now)?;
         held.record.data_mut().updated = now;
         Self::write_review(&held)?;
@@ -810,11 +821,7 @@ impl FileStore {
         let folder = self.reviews_dir.join(folder_name(number, &id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
-        let held = StoredReview {
-            folder,
-            reference: ReviewRef::numbered(number),
-            record,
-        };
+        let held = StoredReview { folder, record };
         Self::write_review(&held)?;
         Ok(held.served().header)
     }
@@ -896,7 +903,11 @@ impl ReviewStore for FileStore {
     }
 
     fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
-        self.find_anywhere(reference)
+        self.find_anywhere(reference).map(|held| held.served())
+    }
+
+    fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
+        self.find_anywhere(reference).map(|held| held.record.review)
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {

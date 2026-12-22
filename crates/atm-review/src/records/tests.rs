@@ -12,11 +12,11 @@ use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, TaskHandle};
 use atm_vcs::{LineNumber, LineOrigin};
 
 use super::ordinal;
+use crate::code_review::ReviewModel;
 use crate::code_review::{
     Anchor, CodeReview, CommentKind, CommitId, FileVersion, LivePosition, Markdown, Resolution,
     RoundNumber, Snippet,
 };
-use crate::folder::convert::ReviewModel;
 use crate::folder::format::ReviewRecord;
 
 const PATCH: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
@@ -145,7 +145,15 @@ fn remark(record: &mut ReviewRecord, anchor: &PlacedAnchor, body: &str) -> Comme
 #[test]
 fn a_review_opens_with_its_data_tasks_and_first_round() {
     let record = of_commit();
-    assert_eq!((record.id.0.as_str(), record.number), ("r1", 7));
+    let identity = record.review.identity();
+    assert_eq!(
+        (
+            identity.id.0.as_str(),
+            identity.number,
+            identity.reference.0.as_str()
+        ),
+        ("r1", 7, "CR-7")
+    );
     assert_eq!(record.unread.len(), 0);
     let data = record.data();
     assert_eq!(data.title.as_str(), "The change");
@@ -300,7 +308,7 @@ fn a_live_review_has_no_round_or_task_and_its_baseline_moves() {
     let ReviewModel::Live(review) = &record.review else {
         panic!("live")
     };
-    assert_eq!(review.reference.to_string(), "CR-8");
+    assert_eq!(review.identity.reference.to_string(), "CR-8");
     assert_eq!(review.baseline, commit("a"));
     assert_eq!(record.data().status, Status::Live);
     assert_eq!(record.data().summary.as_str(), "");

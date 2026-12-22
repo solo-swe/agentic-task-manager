@@ -44,6 +44,9 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
         Ok(self.derived(self.store.get_review(reference)?))
     }
+    fn review(&self, reference: &ReviewRef) -> Result<crate::code_review::ReviewModel> {
+        self.store.review(reference)
+    }
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
         self.store.create_review(new)
     }

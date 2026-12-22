@@ -8,20 +8,20 @@
 
 use atm_common::review::{
     Anchor as WireAnchor, BlameOrigin, Chain as WireChain, Comment as WireComment, FileChange,
-    FileStatus, Review, ReviewHeader, ReviewRef, Round as WireRound, RoundKind, Side,
+    FileStatus, Review, ReviewHeader, Round as WireRound, RoundKind, Side,
 };
 
 use crate::code_review::{
-    Anchor, Chain, CodeVersion, Comment, CommentKind, CommentState, DiffCodeVersion, Round,
+    Anchor, Chain, CodeVersion, Comment, CommentKind, CommentState, DiffCodeVersion, ReviewModel,
+    Round,
 };
-use crate::folder::convert::ReviewModel;
-use crate::folder::format::ReviewRecord;
 use crate::rounds::COMMIT_ROUND_FORMAT;
 
-/// `record` as atm serves it, under `reference` (`CR-8.1` where two reviews share a number).
+/// `model` as atm serves it, under the reference its store gives it (`CR-8.1` where two reviews share a number).
 #[must_use]
-pub fn review(record: &ReviewRecord, reference: &ReviewRef) -> Review {
-    let (data, covers, baseline, chains, rounds, live) = match &record.review {
+pub fn review(model: &ReviewModel) -> Review {
+    let identity = model.identity();
+    let (data, covers, baseline, chains, rounds, live) = match model {
         ReviewModel::Code(code) => (
             &code.data,
             code.covers.clone(),
@@ -44,9 +44,9 @@ pub fn review(record: &ReviewRecord, reference: &ReviewRef) -> Review {
     };
     Review {
         header: ReviewHeader {
-            id: record.id.clone(),
-            reference: reference.clone(),
-            number: record.number,
+            id: identity.id.clone(),
+            reference: identity.reference.clone(),
+            number: identity.number,
             title: data.title.as_str().to_owned(),
             status: data.status,
             tasks: covers,

@@ -724,7 +724,7 @@ fn a_live_review_keeps_its_baseline_and_its_lines_by_origin_or_text() {
         panic!("a live review");
     };
     assert_eq!(review.baseline, commit("b"));
-    assert_eq!(review.reference.0, "CR-7");
+    assert_eq!(review.identity.reference.0, "CR-7");
     assert_eq!(review.data.status, Status::Live);
     let anchors: Vec<Anchor> = review.chains.iter().map(|c| c.anchor.clone()).collect();
     assert_eq!(
