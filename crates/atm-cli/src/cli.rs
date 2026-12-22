@@ -104,6 +104,9 @@ enum Command {
     /// Where the project stands, at a glance: the active sprint, the progress, and what is in progress, in review and
     /// blocked (`atm project status` is the long report)
     Status,
+    /// Push this project's task changes and pull others' now (a project on sidedb; it also syncs on its own, every
+    /// minute and soon after a change)
+    Sync,
     /// Project-level config
     #[command(subcommand)]
     Project(ProjectCommand),
@@ -457,6 +460,7 @@ fn dispatch(
     match command {
         Command::Task(group) => group.run(ctx, folder).map(|()| 0),
         Command::Status => commands::project::glance(ctx, folder).map(|()| 0),
+        Command::Sync => commands::sync::sync(ctx, folder).map(|()| 0),
         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
         Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),

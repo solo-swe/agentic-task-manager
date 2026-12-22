@@ -344,6 +344,33 @@ fn an_inbox_atm_cant_read_is_an_error() {
     );
 }
 
+/// ATM-1082: a sync interval atm can't use is an error, read as none; a good one, or none, is nothing to report
+#[test]
+fn a_sync_interval_atm_cant_use_is_an_error() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        r#"{"meta": {}, "tasks": []}"#,
+    );
+    let config = format!("{}/config", atm_common::TASK_DIR);
+    let errors = |text: &str| {
+        dir.with_file(&config, text);
+        let project = crate::runtime::MemoryRuntime::default()
+            .with_state_dir(dir.path())
+            .runtime()
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .unwrap();
+        check_project(&project, false).unwrap().errors
+    };
+    for bad in ["soon", "0", "-5", "1.5"] {
+        let found = errors(&format!("store.sync_interval = {bad}\n"));
+        assert_eq!(found.len(), 1, "{bad}: {found:?}");
+        assert!(found[0].starts_with("store.sync_interval: "), "{found:?}");
+    }
+    assert_eq!(errors("store.sync_interval = 300\n"), Vec::<String>::new());
+    assert_eq!(errors("store = json-git\n"), Vec::<String>::new());
+}
+
 /// ADR-007 §8: another project in the workspaces with this one's key, in any case, is named with its workspace
 #[test]
 fn another_registered_project_with_the_same_key_is_warned_about() {

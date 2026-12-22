@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use atm_common::project_config::{REVIEWS_KEY, STORE_DATABASE_KEY, STORE_KEY, VCS_KEY};
+use atm_common::project_config::{
+    REVIEWS_KEY, STORE_DATABASE_KEY, STORE_KEY, STORE_SYNC_INTERVAL_KEY, VCS_KEY,
+};
 use atm_common::{Collection, ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
 use crate::folder::check_task_folder;
@@ -14,7 +16,7 @@ use crate::git::Git;
 use crate::jsongit::JsonGitStore;
 use crate::jsongit::local::JsonGitLocalRecord;
 use crate::jsongit::paths::{Paths, find_paths};
-use crate::sidedb::{DatabaseName, SidedbStore};
+use crate::sidedb::{DatabaseName, SidedbStore, SyncInterval};
 use crate::{LocalRecord, Store};
 
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
@@ -135,13 +137,29 @@ pub fn open_store(
     let paths = folder_paths(config, kind, git)?.of_collection(collection);
     // The inbox stays in its files beside a project's sidedb store until it is kept there too (ATM-1164)
     Ok(match (kind, collection) {
-        (StoreKind::Sidedb, Collection::Tasks) => Box::new(SidedbStore::open(
-            paths,
-            DatabaseName::of(config.get(STORE_DATABASE_KEY)),
-        )?),
+        (StoreKind::Sidedb, Collection::Tasks) => Box::new(
+            SidedbStore::open(paths, DatabaseName::of(config.get(STORE_DATABASE_KEY)))?
+                .syncing_every(sync_interval(config)),
+        ),
         _ if tolerant => Box::new(JsonGitStore::tolerant(paths)),
         _ => Box::new(JsonGitStore::new(paths)),
     })
+}
+
+/// The sync interval `config` sets (`store.sync_interval`): none when it sets none, or a value that isn't one, read as
+/// missing (`atm doctor` names it, [`sync_interval_problem`]).
+#[must_use]
+pub fn sync_interval(config: &ProjectConfig) -> Option<SyncInterval> {
+    SyncInterval::parse(config.get(STORE_SYNC_INTERVAL_KEY)?).ok()
+}
+
+/// What is wrong with the sync interval `config` sets, in `atm doctor`'s words; none when it sets none or a good one.
+#[must_use]
+pub fn sync_interval_problem(config: &ProjectConfig) -> Option<String> {
+    let text = config.get(STORE_SYNC_INTERVAL_KEY)?;
+    SyncInterval::parse(text)
+        .err()
+        .map(|e| format!("{STORE_SYNC_INTERVAL_KEY}: {e}"))
 }
 
 /// The files of the project `config` says, for a store of `kind`, the task folder's checks run.

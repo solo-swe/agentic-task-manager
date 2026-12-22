@@ -2275,6 +2275,22 @@ less `unfinished` and `refusal`, a draft named by its comment ID (`c7`).
   and `integration_tests.rs` (kept marked in `comments.md`, another person sees none), `tests/scripts/serve.test.mjs`
   and `reviews/lifecycle.test.mjs`.
 
+**Sync on sidedb (ATM-1082, ADR-017 §6).** A project whose config says `store = sidedb` now syncs its task items:
+- **Where to:** sidedb's own transport, the clone's `origin` (or the remote git config names for the database, as
+  sidedb reads it), through its own ref (`refs/sidedb/db/<name>`); atm names no URL or remote, and nothing of a task or
+  a review chooses one. A project in task files syncs nothing (`atm sync` says its tasks travel with git).
+- **When:** `atm sync` at once; a command's write when a sync is due (sidedb's schedule); and `atm service`, which
+  follows the change feed of each project on sidedb its workspaces list, the feed syncing when one is due. The schedule
+  is the replica's (`store.sync_interval`, whole seconds, no shorter than sidedb's shortest; a bad value is read as
+  none and named by `atm doctor`). Offline, a write stays local and the command goes on.
+- **A new CLI command,** `atm sync`: it reads no path or URL. A clash on a field no rule settles is counted and
+  left in the feed, the merge's pick shown on every clone; what pulled items say is data, as task text is (I1).
+- **The workspaces list a project on sidedb:** its record is read from its database (`registry.rs`), as a task file's
+  is, the config file read with the checks it always has.
+- **Tests:** atm-db `sidedb/tests.rs` (sync between two in-memory clones, a clash in the feed, the interval),
+  atm-lib `sync/integration_tests.rs` (the service follows projects on sidedb only), `check/tests.rs`,
+  `tests/scripts/sidedb-store.test.mjs` (two clones through a bare remote, offline first).
+
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:
 

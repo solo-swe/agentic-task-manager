@@ -3,9 +3,10 @@
 // a process of its own reading what the one before wrote.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { makeProject, removeDir, runAtm } from './helpers.mjs';
+import { git, makeProject, removeDir, runAtm, tempDir } from './helpers.mjs';
 
 const AGENT = { ATM_AGENT: 'claude:sidedb01' };
 
@@ -52,6 +53,80 @@ test('a project on sidedb: set up, its tasks added, worked and listed, and no ta
     const s1 = (sprints.sprints ?? sprints).find((s) => s.id === 'S1');
     assert.deepEqual([s1.tasks, s1.by_kind], [2, { todo: 1, done: 1 }], JSON.stringify(sprints));
     assert.ok(!fs.existsSync(path.join(root, '.agentic-task-manager/tasks.json')), 'still none');
+  } finally {
+    removeDir(root);
+  }
+});
+
+const CONFIG = 'store = sidedb\nvcs = git\nreviews = folder\n';
+
+/** A clone of `remote` in a folder of its own, with a git user */
+function cloneOf(remote) {
+  const root = tempDir();
+  git(['clone', '-q', remote, root], os.tmpdir());
+  git(['config', 'user.email', 'second@example.com'], root);
+  git(['config', 'user.name', 'second clone'], root);
+  git(['config', 'commit.gpgsign', 'false'], root);
+  return root;
+}
+
+// ATM-1082: `atm sync` carries the tasks between two clones through their remote; offline, commands go on and the
+// change goes out once there is a remote. sidedb's own schedule (a due sync after a write, the service's feed) is
+// sidedb's: here each sync is asked for, so the test never waits on a clock
+test('a project on sidedb in two clones: worked offline, then synced through the remote both ways', () => {
+  const remote = tempDir();
+  git(['init', '-q', '--bare', '-b', 'main'], remote);
+  const first = makeProject({
+    files: {
+      '.agentic-task-manager/config': CONFIG,
+      'meta.json': { project: 'Demo', key: 'DEM', review: 'none' },
+    },
+    commit: true,
+  });
+  let second;
+  try {
+    // No remote yet: the work stays local, and a sync says why it can't
+    atm(first, ['db', 'init', '--meta-file', 'meta.json']);
+    json(first, ['task', 'add', '--name', 'first', '--type', 'feature']);
+    assert.equal(runAtm(['sync'], first, AGENT).code, 1, 'nothing to sync with');
+    assert.deepEqual(
+      json(first, ['task', 'list']).map((t) => t.key),
+      ['DEM-1'],
+    );
+    // A remote: the change goes out
+    git(['remote', 'add', 'origin', remote], first);
+    git(['push', '-q', 'origin', 'main'], first);
+    const pushed = json(first, ['sync']);
+    assert.equal(pushed.sync, 'synced', JSON.stringify(pushed));
+    assert.ok(pushed.pushed > 0, JSON.stringify(pushed));
+    // Another clone gets the tasks from it
+    second = cloneOf(remote);
+    const pulled = json(second, ['sync']);
+    assert.ok(pulled.pulled > 0, JSON.stringify(pulled));
+    assert.deepEqual(
+      json(second, ['task', 'list']).map((t) => [t.key, t.status]),
+      [['DEM-1', 'todo']],
+    );
+    // A change there comes back here
+    atm(second, ['task', 'state', 'DEM-1', 'in_progress']);
+    atm(second, ['sync']);
+    assert.match(atm(first, ['sync']), /^synced: \d+ pulled, \d+ pushed\n$/);
+    assert.deepEqual(
+      json(first, ['task', 'list']).map((t) => [t.key, t.status]),
+      [['DEM-1', 'in_progress']],
+    );
+  } finally {
+    removeDir(first);
+    if (second) removeDir(second);
+    removeDir(remote);
+  }
+});
+
+test('a project in task files has nothing to sync but with git', () => {
+  const root = makeProject({ files: { 'meta.json': { project: 'Demo', key: 'DEM' } }, git: true });
+  try {
+    atm(root, ['db', 'init', '--meta-file', 'meta.json']);
+    assert.match(atm(root, ['sync']), /^nothing to sync: this project's tasks are files in git/);
   } finally {
     removeDir(root);
   }

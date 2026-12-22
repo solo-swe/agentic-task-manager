@@ -482,3 +482,122 @@ fn a_subscription_is_told_of_a_change_made_on_another_handle() {
         .expect("told of the change");
     drop(subscription);
 }
+
+/// Task `n` renamed `name`, on `store`
+fn rename(store: &mut SidedbStore<InMemoryRepository>, n: usize, name: &str) {
+    store
+        .change(&mut |work| {
+            let task = &mut work.tasks()[n];
+            let mut value = serde_json::to_value(&*task).unwrap();
+            value["name"] = json!(name);
+            *task = serde_json::from_value(value).unwrap();
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// ATM-1082: `store.sync_interval` is a whole number of seconds, no shorter than sidedb's shortest interval
+#[test]
+fn a_sync_interval_is_whole_seconds_no_shorter_than_sidedbs_shortest() {
+    let shortest = sidedb::SyncPolicy::MIN_INTERVAL.as_secs();
+    for good in [shortest.to_string(), "300".into(), " 3600 ".into()] {
+        let interval = SyncInterval::parse(&good).unwrap();
+        assert_eq!(
+            interval.duration().as_secs(),
+            good.trim().parse::<u64>().unwrap()
+        );
+    }
+    let too_short = (shortest.saturating_sub(1)).to_string();
+    for bad in ["", "soon", "1.5", "-60", "60s", too_short.as_str()] {
+        assert!(SyncInterval::parse(bad).is_err(), "{bad:?}");
+    }
+}
+
+/// ATM-1082: `atm sync` pushes a clone's changes and pulls another's; a clone that hasn't the database gets it
+#[test]
+fn a_sync_carries_changes_between_clones_and_brings_a_new_clone_its_database() {
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    here.create(&document()).unwrap();
+    let pushed = here.sync().unwrap().unwrap();
+    assert!(pushed.pushed > 0, "{pushed:?}");
+    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    let pulled = there.sync().unwrap().unwrap();
+    assert!(pulled.pulled > 0, "{pulled:?}");
+    assert_eq!(
+        there.list_tasks().unwrap().len(),
+        3,
+        "read again after the sync"
+    );
+    // A change made here is there after both sync
+    rename(&mut here, 0, "Renamed here");
+    here.sync().unwrap().unwrap();
+    there.sync().unwrap().unwrap();
+    assert_eq!(there.list_tasks().unwrap()[0].name(), Some("Renamed here"));
+}
+
+/// The fields of the clashes the change feed of `store` reports after `since`
+fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
+    let mut found = Vec::new();
+    for update in store
+        .db()
+        .unwrap()
+        .changes(&ChangesQuery::new().since(since))
+        .unwrap()
+    {
+        if let Update::Clash { clash, .. } = update.unwrap() {
+            found.push(clash.field);
+        }
+    }
+    found
+}
+
+/// ATM-1082: a field both clones wrote apart, which no rule settles, is the merge's pick on both, and a clash in the
+/// change feed of the clone whose sync met it
+#[test]
+fn a_field_written_apart_with_no_rule_is_a_clash_in_the_feed() {
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    here.create(&document()).unwrap();
+    here.sync().unwrap().unwrap();
+    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    there.sync().unwrap().unwrap();
+    let before = there.latest_cursor().unwrap();
+    rename(&mut here, 1, "Here's name");
+    here.sync().unwrap().unwrap();
+    rename(&mut there, 1, "There's name");
+    there.sync().unwrap().unwrap();
+    here.sync().unwrap().unwrap();
+    assert_eq!(
+        here.list_tasks().unwrap()[1].name(),
+        there.list_tasks().unwrap()[1].name(),
+        "the merge's pick, the same on both"
+    );
+    assert_eq!(clashes(&there, before), ["name"]);
+}
+
+/// ATM-1082: a sync of a database neither the clone nor its remote has is refused, saying how to make one
+#[test]
+fn a_sync_with_no_database_anywhere_is_refused() {
+    let first = InMemoryRepository::new();
+    let mut there = SidedbStore::of(first.replica(), DatabaseName::of(None), None);
+    let refused = there.sync().unwrap().unwrap_err().to_string();
+    assert!(refused.contains("atm db init"), "{refused}");
+}
+
+/// ATM-1082: the configured interval is the replica's schedule, set when the database is opened; the store works the
+/// same with it
+#[test]
+fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
+    let repo = InMemoryRepository::new();
+    let mut store = SidedbStore::of(repo, DatabaseName::of(None), None)
+        .syncing_every(Some(SyncInterval::parse("300").unwrap()));
+    store.create(&document()).unwrap();
+    rename(&mut store, 2, "Third, renamed");
+    assert_eq!(
+        store.list_tasks().unwrap()[2].name(),
+        Some("Third, renamed")
+    );
+}

@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! store = json-git
-//! # store = sidedb, and store.database = atm (ADR-017)
+//! # store = sidedb, and store.database = atm, store.sync_interval = 60 (ADR-017)
 //! vcs = git
 //! reviews = folder
 //! ```
@@ -18,6 +18,9 @@ use crate::ConfigValues;
 pub const STORE_KEY: &str = "store";
 /// The key naming the sidedb database a `sidedb` store keeps the project in (ADR-017 §2): `atm` when left out.
 pub const STORE_DATABASE_KEY: &str = "store.database";
+/// The key setting how often a `sidedb` store syncs on this machine, in whole seconds (ADR-017 §6, ATM-1082): sidedb's
+/// own schedule (a minute) when left out.
+pub const STORE_SYNC_INTERVAL_KEY: &str = "store.sync_interval";
 /// The key naming the project's version control.
 pub const VCS_KEY: &str = "vcs";
 /// The key naming the project's review store.
@@ -25,7 +28,13 @@ pub const REVIEWS_KEY: &str = "reviews";
 /// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
 pub const ROOT_KEY: &str = "root";
 /// The keys a project's config file may have.
-pub const FILE_KEYS: [&str; 4] = [STORE_KEY, STORE_DATABASE_KEY, VCS_KEY, REVIEWS_KEY];
+pub const FILE_KEYS: [&str; 5] = [
+    STORE_KEY,
+    STORE_DATABASE_KEY,
+    STORE_SYNC_INTERVAL_KEY,
+    VCS_KEY,
+    REVIEWS_KEY,
+];
 
 /// A project's configuration: keys and their values.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

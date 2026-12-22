@@ -130,6 +130,16 @@ pub trait Store {
         None
     }
 
+    /// Push the project's changes and pull others' now (`atm sync`), for a store that syncs itself (the sidedb store,
+    /// ADR-017 §6); none for one whose data travels by other means (the task files, with git). The store's snapshot
+    /// is read again afterwards.
+    ///
+    /// # Errors
+    /// No task data, no remote to sync with, or the remote failed.
+    fn sync(&mut self) -> Option<Result<SyncSummary>> {
+        None
+    }
+
     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
     /// store without files has none.
     fn stamp(&self) -> StoreStamp;
@@ -170,6 +180,15 @@ pub struct Problems {
 pub struct StoredSize {
     pub working: atm_common::ByteCount,
     pub archive: atm_common::ByteCount,
+}
+
+/// [`Store::sync`]'s outcome: how many items came in and went out, and how many fields both sides wrote that no rule
+/// settled.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct SyncSummary {
+    pub pulled: usize,
+    pub pushed: usize,
+    pub unsettled: usize,
 }
 
 /// [`Store::task_branches`]: whether a store can keep tasks worked on branches of their own.

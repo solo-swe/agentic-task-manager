@@ -27,10 +27,10 @@ use atm_common::{Error, Kind, KindCounts, ProjectRecord, Result, Revision, Task,
 use serde_json::{Value, json};
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
-    Repository, RepositoryOptions, Scalar, Update,
+    Repository, RepositoryOptions, Scalar, Settings, SyncOptions, Update,
 };
 
-use crate::interface::{Store, StoredSize};
+use crate::interface::{Store, StoredSize, SyncSummary};
 use crate::jsongit::lock;
 use crate::jsongit::paths::Paths;
 use crate::stamp::StoreStamp;
@@ -64,6 +64,39 @@ impl DatabaseName {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// How often a sidedb store syncs on this machine (`store.sync_interval`, ADR-017 §6): the replica's schedule, kept by
+/// sidedb per replica and never synced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncInterval(Duration);
+
+impl SyncInterval {
+    /// The interval `text` gives, in whole seconds.
+    ///
+    /// # Errors
+    /// `Invalid` for text that isn't a whole number of seconds, or one shorter than sidedb's shortest interval.
+    pub fn parse(text: &str) -> Result<Self> {
+        let shortest = sidedb::SyncPolicy::MIN_INTERVAL;
+        let interval = text
+            .trim()
+            .parse::<u64>()
+            .map(Duration::from_secs)
+            .map_err(|_| Error::Invalid(format!("{text:?} isn't a whole number of seconds")))?;
+        if interval < shortest {
+            return Err(Error::Invalid(format!(
+                "{text:?} is shorter than sidedb's shortest interval, {} s",
+                shortest.as_secs()
+            )));
+        }
+        Ok(Self(interval))
+    }
+
+    /// Its length.
+    #[must_use]
+    pub fn duration(self) -> Duration {
+        self.0
     }
 }
 
@@ -156,6 +189,8 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     paths: Option<Paths>,
     /// Who its writes are by, once atm's actor is known: the repository's own author until then (the clone's git user)
     author: Option<Author>,
+    /// The replica's schedule the project's configuration sets: sidedb's own when none
+    interval: Option<SyncInterval>,
     /// The database's handle, writing as `author`
     db: OnceCell<Option<LoroSqliteDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
@@ -191,22 +226,74 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             database,
             paths,
             author: None,
+            interval: None,
             db: OnceCell::new(),
             loaded: OnceCell::new(),
         }
     }
 
-    /// The database, when it exists, writing as the store's author.
+    /// The same, its replica syncing every `interval` (sidedb's own schedule with none).
+    #[must_use]
+    pub fn syncing_every(mut self, interval: Option<SyncInterval>) -> Self {
+        self.interval = interval;
+        self
+    }
+
+    /// The database, when it exists, writing as the store's author, its replica on the configured schedule.
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         self.db
             .get_or_init(|| {
                 let db = self.repo.database(Some(self.database.as_str())).ok()?;
+                self.schedule(&db);
                 Some(match &self.author {
                     Some(author) => db.with_author(author.clone()),
                     None => db,
                 })
             })
             .as_ref()
+    }
+
+    /// Put the replica of `db` on the configured schedule. A replica that can't take it (read-only) keeps its own:
+    /// the schedule only says when syncs run, and never stops a command.
+    fn schedule(&self, db: &LoroSqliteDatabase) {
+        if let Some(interval) = self.interval {
+            let _ = db.update(&Settings::new().sync_every(interval.duration()));
+        }
+    }
+
+    /// Push and pull now if a sync is due: after a write, which makes one due soon. Offline, or with no remote, the
+    /// write stays local and sidedb's sync status says why; the command goes on.
+    fn sync_if_due(db: &LoroSqliteDatabase) {
+        let _ = db.sync(&SyncOptions::new().if_due());
+    }
+
+    /// Push and pull now (`atm sync`). A clone that doesn't hold the database yet gets it from the remote, if the
+    /// remote has it. What the store read is read again afterwards.
+    fn sync_now(&mut self) -> Result<SyncSummary> {
+        let summary = self.sync_database();
+        self.db = OnceCell::new();
+        self.loaded = OnceCell::new();
+        summary
+    }
+
+    fn sync_database(&self) -> Result<SyncSummary> {
+        let options = SyncOptions::new();
+        let report = match self.db() {
+            Some(db) => db.sync(&options).map_err(|e| failed(&e))?,
+            None => self
+                .repo
+                .sync(&options)
+                .map_err(|e| failed(&e))?
+                .find(|(name, _)| name == self.database.as_str())
+                .ok_or_else(|| self.no_data())?
+                .1
+                .map_err(|e| failed(&e))?,
+        };
+        Ok(SyncSummary {
+            pulled: report.pulled.len(),
+            pushed: report.pushed.len(),
+            unsettled: report.concurrent_writes.len(),
+        })
     }
 
     fn no_data(&self) -> Error {
@@ -344,6 +431,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
         if work.record != snapshot.record {
             Self::write(db, &snapshot, &work.record)?;
+            Self::sync_if_due(db);
         }
         snapshot.refresh(db)?;
         let _ = self.loaded.set(Ok(snapshot));
@@ -438,6 +526,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     fn write_as(&mut self, author: &atm_common::Actor) {
         self.author = Some(Author::new(author.to_string()));
         self.db = OnceCell::new();
+    }
+
+    /// sidedb's sync of the database, at once.
+    fn sync(&mut self) -> Option<Result<SyncSummary>> {
+        Some(self.sync_now())
     }
 
     /// Each sprint item's aggregates, one by status kind, kept by sidedb as its tasks change.
