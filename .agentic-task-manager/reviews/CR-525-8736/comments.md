@@ -91,3 +91,21 @@
     - The merge's resolve rules are ATM-1082's.
     - **Hakan Serce** · 2026-12-22T18:15:45Z · c13
       Continue
+      - **Hakan Serce** · 2026-12-22T21:04:05Z · c14
+        can I get an update?
+        - **claude:1e915263** · 2026-12-22T21:04:39Z · c15
+          Round 4 is in (`ac5b0fb`, pushed), with both in-scope items from c12. I should have replied here when I opened it.
+
+          - **Writes as atm's actor:** the sidedb store opens its handle `with_author` atm's actor (`Store::write_as`, passed by `Project::with_actor`). `create` writes as that author too. Without an actor, writes are the clone's git user.
+          - **Derived data:**
+            - `blocked` is CEL: a blocked status, or a to-do task waiting on a dependency.
+            - `open_issues` is a store field written from atm's own rule. CEL can't apply that rule, because the latest comment that ticks or unticks *Issue* decides.
+            - Events: `created`, `started`, `done` and `skipped`, from `KindSchema::event`, grouped by the task's sprint.
+
+          The round's note has the details and the tests to look at. All checks passed: Rust tests, clippy, fmt and the full CLI suite.
+
+          Two items still wait on you, from c12:
+          1. **`cargo deny` (ATM-1089):** may I allow BSL-1.0 for `xxhash-rust`, and ignore the `heapless` 0.7 advisories with a reason until loro moves to heapless 0.8? CI's cargo-deny job stays red on this branch until then.
+          2. **The whole CLI suite on `store = sidedb`:** may that "Done when" clause move to ATM-1086 (`atm db convert`, which converts the fixtures)?
+
+          Nothing else is left in this task.

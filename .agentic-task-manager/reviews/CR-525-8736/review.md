@@ -8,7 +8,7 @@ author = "claude:1e915263"
 reviewers = []
 baseline = "2bdd50ee05f7b2effc1db9df9bcdf5a75f1c0a0f"
 created = 2026-12-22T10:09:15Z
-updated = 2026-12-22T18:26:07Z
+updated = 2026-12-22T21:04:39Z
 +++
 
 The task store on sidedb 0.3.0 (A3, ADR-017): `store = items` in the project's config keeps the tasks as sidedb items in the clone, with no task file in the working tree.
