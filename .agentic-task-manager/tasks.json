@@ -29635,13 +29635,13 @@
       "description": "Part d of [ATM-1084](the review store on sidedb): two machines on one review.\n\n## Change\nAn integration test of two clones of one project, each with its reviews on sidedb, synced through the remote: comments, replies and resolutions made on both while apart are all kept after a sync; a draft is seen only by its author, on both; a round or chain number taken on both is settled to one per item. What it finds missing in parts a to c is fixed here.\n\n## Done when\nATM-1084's: the review suites pass on sidedb and on folders; two machines' comments on one review are both kept, and a draft is seen only by its author on both.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a4b7-0033-74fe-9f45-e119a7d2aa84"
       ],
       "files": [],
       "created_at": "2026-12-23T21:03:10Z",
-      "updated_at": "2026-12-23T22:03:36Z",
+      "updated_at": "2026-12-23T22:15:21Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29658,6 +29658,23 @@
       "started_at": "2026-12-23T22:03:36Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "c3b976e95c79fcd72d0b26bf5237becc84f348d0",
+      "review": "batch",
+      "completed_at": "2026-12-23T22:15:21Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T22:15:21Z",
+          "kind": "review",
+          "text": "Two git clones synced through a remote (sidedb store integration_tests): comments, replies, resolutions, rounds and chains made apart all kept and read alike, a draft its author’s on both, reviews opened on both before syncing kept as CR-1.1 and CR-1.2. Found and fixed: the store now syncs the repository once before first opening its database (a clone took in nothing before), and syncs a new database at once so its schema reaches the remote with its name.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
