@@ -74,11 +74,17 @@ pub(crate) fn workspace_or_none<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<atm_common::WorkspaceId>, D::Error> {
     use serde::Deserialize;
-    let given = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(given
-        .as_ref()
-        .and_then(serde_json::Value::as_str)
-        .and_then(|w| atm_common::WorkspaceId::parse(w).ok()))
+    /// What a page gave: a text, or anything else, read as none.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum GivenWorkspace {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Option::<GivenWorkspace>::deserialize(deserializer)? {
+        Some(GivenWorkspace::Text(w)) => atm_common::WorkspaceId::parse(&w).ok(),
+        Some(GivenWorkspace::Other(_)) | None => None,
+    })
 }
 
 // What the app serves on its own `atm:` scheme (`assets`), embedded by build.rs

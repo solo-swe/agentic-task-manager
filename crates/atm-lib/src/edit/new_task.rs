@@ -6,14 +6,15 @@
 
 use std::fmt;
 
-use atm_common::quote::{quoted, quoted_value};
+use atm_common::quote::quoted;
 use atm_common::{
     Collaborator, ComponentId, Error, Label, PriorityId, ProjectPath, ReleaseId, ReviewMode,
     SprintId, TypeId,
 };
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+
+use super::input_value::InputValue;
 
 /// A review mode as given (`--review`, `atm task edit --review`, a new task's `review`).
 ///
@@ -72,18 +73,18 @@ impl fmt::Display for BatchReference {
     }
 }
 
-impl From<&Value> for BatchReference {
-    fn from(value: &Value) -> Self {
+impl From<InputValue> for BatchReference {
+    fn from(value: InputValue) -> Self {
         match value {
-            Value::String(text) => Self::Text(text.clone()),
-            other => Self::Other(other.to_string()),
+            InputValue::Text(text) => Self::Text(text),
+            other => Self::Other(other.json()),
         }
     }
 }
 
 impl<'de> Deserialize<'de> for BatchReference {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(Self::from(&Value::deserialize(deserializer)?))
+        Ok(Self::from(InputValue::deserialize(deserializer)?))
     }
 }
 
@@ -151,43 +152,40 @@ fn text<'de, D: Deserializer<'de>>(
     deserializer: D,
     field: &str,
 ) -> Result<Option<String>, D::Error> {
-    match Value::deserialize(deserializer)? {
-        Value::Null => Ok(None),
-        Value::String(text) => Ok(Some(text)),
-        other => Err(D::Error::custom(format!(
-            "{field} {}: expected a text",
-            quoted_value(&other)
-        ))),
+    match InputValue::deserialize(deserializer)? {
+        InputValue::Null => Ok(None),
+        InputValue::Text(text) => Ok(Some(text)),
+        other => Err(not_a_text(field, &other)),
     }
+}
+
+/// `<field> <value>: expected a text`.
+fn not_a_text<E: serde::de::Error>(field: &str, value: &InputValue) -> E {
+    E::custom(format!("{field} {}: expected a text", value.shown()))
 }
 
 /// A field's list's elements: none given for null or another empty value (`""`, `[]`, `false`), else a list
 /// (`<field> <value>: expected a list`).
-fn elements<'de, D: Deserializer<'de>>(
-    deserializer: D,
-    field: &str,
-) -> Result<Vec<Value>, D::Error> {
-    match Value::deserialize(deserializer)? {
-        Value::Array(items) => Ok(items),
-        Value::Null | Value::Bool(false) => Ok(Vec::new()),
-        Value::String(text) if text.is_empty() => Ok(Vec::new()),
-        other => Err(D::Error::custom(format!(
+fn elements<E: serde::de::Error>(given: InputValue, field: &str) -> Result<Vec<InputValue>, E> {
+    match given {
+        InputValue::List(items) => Ok(items),
+        InputValue::Null => Ok(Vec::new()),
+        InputValue::Other(json) if json == "false" => Ok(Vec::new()),
+        InputValue::Text(text) if text.is_empty() => Ok(Vec::new()),
+        other => Err(E::custom(format!(
             "{field} {}: expected a list",
-            quoted_value(&other)
+            other.shown()
         ))),
     }
 }
 
 /// A field's list of texts (`<field> <element>: expected a text`).
 fn texts<'de, D: Deserializer<'de>>(deserializer: D, field: &str) -> Result<Vec<String>, D::Error> {
-    elements(deserializer, field)?
+    elements(InputValue::deserialize(deserializer)?, field)?
         .into_iter()
         .map(|element| match element {
-            Value::String(text) => Ok(text),
-            other => Err(D::Error::custom(format!(
-                "{field} {}: expected a text",
-                quoted_value(&other)
-            ))),
+            InputValue::Text(text) => Ok(text),
+            other => Err(not_a_text(field, &other)),
         })
         .collect()
 }
@@ -197,8 +195,8 @@ fn references<'de, D: Deserializer<'de>>(
     deserializer: D,
     field: &str,
 ) -> Result<Vec<BatchReference>, D::Error> {
-    Ok(elements(deserializer, field)?
-        .iter()
+    Ok(elements(InputValue::deserialize(deserializer)?, field)?
+        .into_iter()
         .map(BatchReference::from)
         .collect())
 }
@@ -257,19 +255,15 @@ field!(release, "release", id(ReleaseId::parse) -> Option<ReleaseId>);
 
 /// `"auto"`, or a list of component IDs.
 fn components<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ComponentChoice, D::Error> {
-    let value = Value::deserialize(deserializer)?;
-    if value == "auto" {
+    let value = InputValue::deserialize(deserializer)?;
+    if value == InputValue::Text("auto".into()) {
         return Ok(ComponentChoice::Auto);
     }
-    let ids = elements(value, "components")
-        .map_err(D::Error::custom)?
+    let ids = elements(value, "components")?
         .iter()
-        .map(|element| match element.as_str() {
-            Some(id) => ComponentId::parse(id).map_err(D::Error::custom),
-            None => Err(D::Error::custom(format!(
-                "components {}: expected a text",
-                quoted_value(element)
-            ))),
+        .map(|element| match element {
+            InputValue::Text(id) => ComponentId::parse(id).map_err(D::Error::custom),
+            other => Err(not_a_text("components", other)),
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ComponentChoice::Listed(ids))

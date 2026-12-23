@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1195,
+    "next_number": 1196,
     "review": "async"
   },
   "tasks": [
@@ -28073,18 +28073,18 @@
       "labels": [
         "api"
       ],
-      "description": "Inputs are parsed through `Value` before they reach a type.\n\n## Change\n- **Lenient deserializers** in `edit/new_task.rs` and the app's `lib.rs` become untagged enums or small visitors (a string, a list or null), with the same messages.\n- **`task add`'s batch file** (`add.rs`'s `Entry(Map)`) is read straight into a typed entry.\n- **The app's commands take typed arguments:** `ReviewRequest(Value)` and `edits::object()` give way to `NewTask`, `StatusMove`, the task edit and the review requests, so specta writes their TypeScript; the dashboard's IPC calls follow.\n\n## Tests\nThe deserializers' tables (each accepted shape, each refused one); the app's command tests and bindings; the dashboard's IPC tests.\n",
+      "description": "Inputs were parsed through `Value` before they reached a type.\n\n## Change\n- **A new task's fields** (`edit/new_task.rs`) are read through `InputValue` (`edit/input_value.rs`): a text, a list, null, or another value kept as its JSON for the refusal, with the same messages (`files 5: expected a text`).\n- **`task add`'s batch file** (`add.rs`) is checked for its shape (a list of objects, or `{\"tasks\": [...]}`) and then read straight into `NewTask`s; a field's refusal now names the file and where in it (`bad.json: files 5: expected a text at line 1 column 86`).\n- **The app's `workspace_or_none`** reads a text or anything else (none) without `Value`.\n- The app's commands' typed bodies are ATM-1195.\n\n## Tests\n`InputValue`'s table (each JSON value read and shown), the entry tables, the batch file's refusal in both shapes.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/edit/new_task.rs",
         "crates/atm-cli/src/commands/task/add.rs",
-        "app/src-tauri/src/commands/"
+        "crates/atm-lib/src/edit/input_value.rs"
       ],
       "created_at": "2026-12-23T03:57:16Z",
-      "updated_at": "2026-12-23T03:57:16Z",
+      "updated_at": "2026-12-23T04:51:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28095,7 +28095,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1189
+      "number": 1189,
+      "started_at": "2026-12-23T04:45:04Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-d485-7403-a612-1817f0a7d8e7",
@@ -28205,14 +28211,15 @@
         "01a2a10b-d075-7165-a7ee-0d73e2c52120",
         "01a2a10b-d275-77f1-abad-d442e0c503af",
         "01a2a10b-d485-7403-a612-1817f0a7d8e7",
-        "01a2a10b-e924-7425-8857-13df0f3d3ab7"
+        "01a2a10b-e924-7425-8857-13df0f3d3ab7",
+        "01a2a13c-eaa0-7456-8f82-6881c4decca6"
       ],
       "files": [
         "crates/atm-docs/src/served.rs",
         "crates/atm-common/src/document.rs"
       ],
       "created_at": "2026-12-23T03:57:22Z",
-      "updated_at": "2026-12-23T03:57:26Z",
+      "updated_at": "2026-12-23T04:51:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28273,6 +28280,38 @@
         "01a2a072-69ac-7017-a340-0bc2a5b0ff34"
       ],
       "number": 1194
+    },
+    {
+      "id": "01a2a13c-eaa0-7456-8f82-6881c4decca6",
+      "name": "Typed data m: the app’s commands take typed requests",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "api"
+      ],
+      "description": "The app's commands take their request bodies as `ReviewRequest(Value)` and read them with `request_from`; `edits::object()` checks a body is an object on the `Value`. Split from ATM-1189.\n\n## Change\n- **Typed bodies:** each command takes the request it reads (`NewTask`, `StatusMove`, `TaskEditRequest`, `CommentRequest`, `Customization`, `ReviewOpening`, `ReviewClosing`, `Decision`, `CommentUpdate`, `NewDraft`), refusing as the REST route does (`not this request: …`, `the body is an object`).\n- **To decide first:**\n  - `add_review_comment` reads one body as `FirstLiveComment` (an unsaved live review) or `NewComment`, by the review it names: two commands, or one request type for both?\n  - Typed TypeScript needs `specta::Type` on atm-lib's request types (an optional `specta` feature, as atm-common has); the dashboard's IPC calls then follow. Or keep the bindings' `JsonShape` for now.\n  - Tauri refuses an argument it can't read with its own error, not an `AppError`: keep the refusal inside the command (a body that holds its refusal) or let the page show Tauri's?\n\n## Tests\nThe commands' refusals (each request's, a list for an object); the bindings; the dashboard's IPC tests.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/src/commands/edits.rs",
+        "app/src-tauri/src/commands/reviews.rs",
+        "app/src-tauri/src/commands/customization.rs"
+      ],
+      "created_at": "2026-12-23T04:50:53Z",
+      "updated_at": "2026-12-23T04:50:53Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T04:50:53Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1195
     }
   ]
 }

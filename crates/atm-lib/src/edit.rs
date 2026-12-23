@@ -18,6 +18,7 @@ use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
+mod input_value;
 mod new_task;
 
 pub use new_task::{BatchReference, ComponentChoice, NewTask, collaborator, review_mode};

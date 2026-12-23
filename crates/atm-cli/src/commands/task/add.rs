@@ -1,6 +1,7 @@
 //! `atm task add` and `atm task note`: what they read beyond atm-lib (the
 //! file `--json-file` names, a description file) and what they print (the components a new task's files suggest).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use atm_common::components::suggest_components;
@@ -15,7 +16,7 @@ use atm_lib::edit::{
 };
 use clap::Args;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde::de::IgnoredAny;
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
@@ -102,35 +103,42 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     ))
 }
 
-/// One of a file's entries: a JSON object.
-#[derive(Deserialize)]
-#[serde(transparent)]
-struct Entry(Map<String, Value>);
-
-/// What a file of new tasks holds: a list of task objects, or `{"tasks": [...]}`.
+/// What a file of new tasks holds, as its shape is checked: a list of task objects, or `{"tasks": [...]}`, each
+/// entry's fields not yet read.
 #[derive(Deserialize)]
 #[serde(untagged)]
+#[expect(dead_code, reason = "only which shape it is is read")]
+#[expect(
+    clippy::zero_sized_map_values,
+    reason = "an entry's fields are only checked to be an object's"
+)]
 enum EntryFile {
-    List(Vec<Entry>),
-    Tasks { tasks: Vec<Entry> },
+    List(Vec<BTreeMap<String, IgnoredAny>>),
+    Tasks {
+        tasks: Vec<BTreeMap<String, IgnoredAny>>,
+    },
+}
+
+/// A file of new tasks as `{"tasks": [...]}`, its entries read.
+#[derive(Deserialize)]
+struct TaskList {
+    tasks: Vec<NewTask>,
 }
 
 /// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`, each read as a new task
-/// (a field of the wrong type refused, saying which).
+/// (a field of the wrong type refused, saying which and where in the file).
 fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
     let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
-    let file: EntryFile = serde_json::from_str(&text).map_err(|_| {
+    let shape: EntryFile = serde_json::from_str(&text).map_err(|_| {
         Error::Invalid(format!(
             "{path}: expected a JSON list of tasks (or {{\"tasks\": [...]}})"
         ))
     })?;
-    let (EntryFile::List(entries) | EntryFile::Tasks { tasks: entries }) = file;
-    entries
-        .into_iter()
-        .map(|Entry(fields)| {
-            serde_json::from_value(Value::Object(fields)).map_err(|e| Error::Invalid(e.to_string()))
-        })
-        .collect()
+    let entries = match shape {
+        EntryFile::List(_) => serde_json::from_str::<Vec<NewTask>>(&text),
+        EntryFile::Tasks { .. } => serde_json::from_str::<TaskList>(&text).map(|l| l.tasks),
+    };
+    entries.map_err(|e| Error::Invalid(format!("{path}: {e}")))
 }
 
 /// The type or priority `given` names among the project's `known` ones: one that can't be an ID is none of them, said

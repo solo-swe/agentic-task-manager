@@ -218,8 +218,8 @@ fn a_json_file_that_isnt_a_list_of_tasks_is_refused_and_adds_nothing() {
     assert_eq!(stored(&mut f), json!([]));
 }
 
-/// An entry's field of the wrong type refuses the file, saying which and why, a usage error; the options' sprint and
-/// release are read as IDs, empty for none
+/// An entry's field of the wrong type refuses the file, saying which, why and where in the file, a usage error; the
+/// options' sprint and release are read as IDs, empty for none
 #[test]
 fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_nothing() {
     let dir = TestDir::new();
@@ -231,7 +231,21 @@ fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_n
     let error = task(&mut f, &["add", "--json-file", "bad.json"], TEXT).unwrap_err();
     assert_eq!(
         (error.to_string(), error.code()),
-        ("files 5: expected a text".to_string(), 2)
+        (
+            "bad.json: files 5: expected a text at line 1 column 86".to_string(),
+            2
+        )
+    );
+    // The same in a file of {"tasks": [...]}
+    dir.with_file(
+        "listed.json",
+        r#"{"tasks": [{"name": "B", "labels": [true]}]}"#,
+    );
+    assert_eq!(
+        task(&mut f, &["add", "--json-file", "listed.json"], TEXT)
+            .unwrap_err()
+            .to_string(),
+        "listed.json: labels true: expected a text at line 1 column 42"
     );
     for (option, value) in [
         ("--sprint", " S"),
