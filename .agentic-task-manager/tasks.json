@@ -27410,7 +27410,7 @@
       "description": "atm-db is an abstraction over its store implementations (jsongit, sidedb, a store for another tracker later). Its generic code and the workspaces know nothing of any of them: no git, no `tasks.json`, no \"is this sidedb\" (Hakan, on ATM-1082).\n\n## Two things kept apart\n- **The project root:** the project's folder, where its config is (`<root>/.agentic-task-manager/config`). The config is read there, never looked for upward.\n- **Worktrees:** ways of working on a task's code, from version control, not from any store: a project on any store can be worked on in several. Each worktree holds its own copy of the project root; a worktree is never a project, and its files are not the project root. The abstraction names them as the version control's, and every store meets them alike.\n- How a store copes with several worktrees is its own detail: the jsongit store, one task file in each, merged as it reads and writes; the sidedb store, one database for all.\n\n## Today's leaks\n- `folder_config` and `ProjectFolder` find a project with `git rev-parse` (`--show-toplevel`, `--git-common-dir`), walking up from a folder.\n- `open_store` and `open_local_record` take a `&Git` and pass it on.\n- The registry reads `tasks.json` itself, falls back to opening a sidedb store by name, and registers a project by its git main worktree. Workspace membership finds folders with git.\n\n## Change\n- **No `Git` in atm-db's generic code:** `open_store(config, collection, tolerant)`, reading the config, the registry and the workspace store take none.\n- **The jsongit store owns its git:** made by its opener, given a scripted one by its own unit tests; its task file per worktree, submodules and the claims kept in the clone (its local record) stay inside it. The test-runtime check allows that opener beside atm-lib's runtime.\n- **Worktrees from version control:** which worktree this is, and the others of the same project, are the project's version control part's to say (atm-vcs), for every store.\n- **One project, whichever worktree it is met in:** the registry lists a project once, by what the project says of itself (its store's `record()`, opened from its config) and the worktree its version control names as the main one; no file names, git or store kind in the registry. Its sidedb fallback and its `tasks.json` read go.\n\n## Done when\nNo `Git`, `TASKS_FILE` or `SidedbStore` in atm-db's `open.rs`, `registry.rs`, `folder.rs` and `workspace_store/`. A project on sidedb and one in task files are listed by the same code; a project met in a linked worktree is listed once, as the project.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-db/src/open.rs",
@@ -27423,7 +27423,7 @@
         "crates/atm-lib/src/project.rs"
       ],
       "created_at": "2026-12-22T23:13:40Z",
-      "updated_at": "2026-12-22T23:49:25Z",
+      "updated_at": "2026-12-23T02:58:23Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27446,6 +27446,18 @@
           "kind": "review",
           "text": "CR-532: The db layer knows no store implementation",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T02:58:08Z",
+          "kind": "note",
+          "text": "Approved: in CR-532 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-23T02:58:23Z",
+          "kind": "outcome",
+          "text": "atm-db generic code knows no git, tasks.json or sidedb, and worktrees come from version control. Approved in CR-532.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-22T23:28:53Z",
@@ -27462,7 +27474,19 @@
         }
       ],
       "review_requested_at": "2026-12-22T23:49:25Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-22T23:49:25Z",
+          "to": "2026-12-23T02:58:08Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-23T02:58:23Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a072-4f52-747e-aff9-f00642fb1d7d",
@@ -27555,7 +27579,7 @@
       "description": "`tolerant` (read a malformed task file as far as it can be, to show it: T-377) is jsongit's alone; sidedb never took it. It stops being an argument of opening a store.\n\n## Change\n- **jsongit reads tolerantly and refuses only when writing:** a malformed file is shown as far as it can be read, and a change to it is refused with what is wrong, as the tolerant and strict opens do today between them.\n- **The `tolerant` argument goes** from `open_store`, `Project::open`, the runtime's and the schemes' opens and their callers.\n- **Its problems stay reported** as now (`Store::problems`), for `atm doctor` and the dashboard's warning.\n\n## Tests\njsongit's unit tests: a malformed file read, shown with its problems, and a write to it refused, writing nothing.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a072-4f52-747e-aff9-f00642fb1d7d"
       ],
@@ -27564,7 +27588,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-23T01:09:38Z",
-      "updated_at": "2026-12-23T01:09:38Z",
+      "updated_at": "2026-12-23T02:58:11Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27574,7 +27598,13 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1180
+      "number": 1180,
+      "started_at": "2026-12-23T02:58:11Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a072-69ac-7017-a340-0bc2a5b0ff34",
