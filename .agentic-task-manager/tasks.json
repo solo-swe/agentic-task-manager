@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1183,
+    "next_number": 1193,
     "review": "async"
   },
   "tasks": [
@@ -27738,6 +27738,337 @@
           "by": "claude:1e915263"
         }
       ]
+    },
+    {
+      "id": "01a2a10b-9282-7331-a307-fcf43034d29a",
+      "name": "Typed data a: the Store trait takes and gives no raw JSON",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "No `serde_json::Value` crosses the generic store interface.\n\n## Change\n- **`Store::create` takes a `ProjectRecord`**, not `&Value`: the trait (`interface.rs`) and its implementations (memory, memory/shared, view, sidedb, jsongit).\n- **`settings/init.rs`'s `init_meta`** takes a `ProjectInfo`, not `&Map<String, Value>`; `atm db init`'s meta text (atm-cli `db.rs`) is read with `from_str::<ProjectInfo>`, a malformed one refused as now.\n- **`Store::raw()` and `StoredData` leave the trait**; jsongit keeps its raw read internal. Its callers move to typed reads (the doctor's in the next task).\n- **The memory seams typed:** `MemoryStore::new(meta: &Map)` and `with_claims(&Map)` (memory/local.rs, schemes/memory.rs, runtime/memory.rs) take `ProjectInfo` and the claims record.\n\n## Tests\nThe implementations' create tests on typed records; init's tests (a malformed meta text refused, nothing written).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-lib/src/settings/init.rs",
+        "crates/atm-cli/src/commands/db.rs"
+      ],
+      "created_at": "2026-12-23T03:56:59Z",
+      "updated_at": "2026-12-23T03:56:59Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:56:59Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1183
+    },
+    {
+      "id": "01a2a10b-a4f6-73d3-9862-1ea8c66536ea",
+      "name": "Typed data b: the doctor checks typed data",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "The doctor works on typed data, not the raw document.\n\n## Change\n- **`check::check_project`** uses the store's tolerant read, the record and its `Problems` (ATM-1180), not `raw()` and `from_value`.\n- **`reviews/doctor.rs`** (`Vocabulary::of_stored`, `kind_of(task.get(\"status\"))`) and **`reviews/linking.rs`**'s `id_of(&Value)` work on `Task`, `TaskId` and `kind_of_status`.\n- **File-level problems** that only a raw read sees (the format, malformed fields) come from jsongit through `Problems`.\n\n## Tests\nThe doctor's tests on memory stores with problems given; the CLI suite's doctor scenarios unchanged.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a10b-9282-7331-a307-fcf43034d29a"
+      ],
+      "files": [
+        "crates/atm-lib/src/check.rs",
+        "crates/atm-lib/src/reviews/doctor.rs",
+        "crates/atm-lib/src/reviews/linking.rs"
+      ],
+      "created_at": "2026-12-23T03:57:04Z",
+      "updated_at": "2026-12-23T03:57:04Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:04Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1184
+    },
+    {
+      "id": "01a2a10b-a71d-7221-a475-8964e7f75f32",
+      "name": "Typed data c: maintenance reads keys through the store",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "`atm-lib/maintenance.rs` reads the task file's text itself to pick out IDs, which breaks the rule that only jsongit knows tasks.json.\n\n## Change\nIt lists the keys through the store (the task and archive reads), with no JSON parsing of its own.\n\n## Tests\nIts unit tests on a memory store.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/maintenance.rs"
+      ],
+      "created_at": "2026-12-23T03:57:05Z",
+      "updated_at": "2026-12-23T03:57:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:05Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1185
+    },
+    {
+      "id": "01a2a10b-cc4d-7124-9efd-b71eeb419224",
+      "name": "Typed data d: jsongit's JSON helpers move out of atm-common",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "atm-common holds helpers on raw JSON that only jsongit needs.\n\n## Change\n- **Into jsongit:** `ids::file_format(&Value)`, `json_text::as_text`, `phases.rs` (the phases-to-sprints migration) and `Vocabulary::of_stored(&Value)`.\n- **`Vocabulary::kind_of(Option<&Value>)` goes:** callers use `kind_of_status` (`stats/progress.rs` no longer builds `json!(status)`).\n- **Sprint views stop migrating phases:** `sprints/views.rs` no longer turns the record and archive into `json!` to run `phases_to_sprints` on every view; unmigrated phases are left to `atm db migrate`, which converts them.\n- **`rules::contains(Option<&Value>)`** removed, or typed if a caller needs it.\n\n## Tests\nThe moved tests move with their code; the sprint views' tests on typed sprints.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a10b-a4f6-73d3-9862-1ea8c66536ea"
+      ],
+      "files": [
+        "crates/atm-common/src/phases.rs",
+        "crates/atm-common/src/ids.rs",
+        "crates/atm-common/src/vocabulary.rs",
+        "crates/atm-lib/src/sprints/views.rs"
+      ],
+      "created_at": "2026-12-23T03:57:14Z",
+      "updated_at": "2026-12-23T03:57:14Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:14Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1186
+    },
+    {
+      "id": "01a2a10b-ce6d-7169-9210-e653ad8dd587",
+      "name": "Typed data f: sidedb without a JSON middle step",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "sidedb's store turns a task into a JSON map and then into sidedb's values: JSON is a middle step.\n\n## Change\n- **A serde bridge** straight between typed records and sidedb's field values, replacing `sidedb/record.rs`'s and `convert.rs`'s JSON maps, `renumber.rs`'s Value work, `import(&[Value])` and the `json!` meta in `sidedb.rs`.\n- **`sidedb/schema.rs`** reads the embedded schema into a typed struct.\n\n## Tests\nThe record round trip for every field (missing, empty, malformed read as missing), import and renumbering on typed records.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-db/src/sidedb/"
+      ],
+      "created_at": "2026-12-23T03:57:15Z",
+      "updated_at": "2026-12-23T03:57:15Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:15Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1187
+    },
+    {
+      "id": "01a2a10b-d075-7165-a7ee-0d73e2c52120",
+      "name": "Typed data g: atm's own files typed",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "atm's own files are read and written through `Value`.\n\n## Change\n- **`workspace_store/files.rs`:** the order and access files become typed structs.\n- **`working.rs`:** `load_archive` returns the typed archive, and `collection_of_stored(&Value)` reads a task's collection.\n- **`agents/record.rs`:** `RecordedSkill(Map)` becomes a struct.\n- **`workspaces/membership.rs`:** sets a typed meta field, not `json!(name)`.\n\n## Tests\nEach file's read and write tests, malformed content read as missing as now.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-db/src/workspace_store/files.rs",
+        "crates/atm-db/src/working.rs",
+        "crates/atm-lib/src/agents/record.rs",
+        "crates/atm-lib/src/workspaces/membership.rs"
+      ],
+      "created_at": "2026-12-23T03:57:15Z",
+      "updated_at": "2026-12-23T03:57:15Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:15Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1188
+    },
+    {
+      "id": "01a2a10b-d275-77f1-abad-d442e0c503af",
+      "name": "Typed data h: typed inputs",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "api"
+      ],
+      "description": "Inputs are parsed through `Value` before they reach a type.\n\n## Change\n- **Lenient deserializers** in `edit/new_task.rs` and the app's `lib.rs` become untagged enums or small visitors (a string, a list or null), with the same messages.\n- **`task add`'s batch file** (`add.rs`'s `Entry(Map)`) is read straight into a typed entry.\n- **The app's commands take typed arguments:** `ReviewRequest(Value)` and `edits::object()` give way to `NewTask`, `StatusMove`, the task edit and the review requests, so specta writes their TypeScript; the dashboard's IPC calls follow.\n\n## Tests\nThe deserializers' tables (each accepted shape, each refused one); the app's command tests and bindings; the dashboard's IPC tests.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/edit/new_task.rs",
+        "crates/atm-cli/src/commands/task/add.rs",
+        "app/src-tauri/src/commands/"
+      ],
+      "created_at": "2026-12-23T03:57:16Z",
+      "updated_at": "2026-12-23T03:57:16Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:16Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1189
+    },
+    {
+      "id": "01a2a10b-d485-7403-a612-1817f0a7d8e7",
+      "name": "Typed data i: outside JSON read into types",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "agents"
+      ],
+      "description": "JSON atm reads from outside.\n\n## Change\n- **`agent_hooks.rs`** (a harness's settings.json): the hooks part typed, the user's other keys kept as one opaque map, written back as read. This is the one `Value` that stays, by need.\n- **`machines/catalog.rs`** reads another atm's whoami and listing answers into the response types atm-api serializes, moved where both sides share them.\n\n## Tests\nThe hooks edit keeps unknown keys; the catalog's tests on typed answers, a malformed answer refused as now.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/agent_hooks.rs",
+        "crates/atm-lib/src/machines/catalog.rs"
+      ],
+      "created_at": "2026-12-23T03:57:16Z",
+      "updated_at": "2026-12-23T03:57:16Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:16Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1190
+    },
+    {
+      "id": "01a2a10b-e924-7425-8857-13df0f3d3ab7",
+      "name": "Typed data e: the record types keep no raw JSON",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "The record types in atm-common keep raw JSON so jsongit can write back fields atm doesn't read and the doctor can quote bad values.\n\n## Change\n- **Keeping unknown fields moves into jsongit's codec:** `json_record.rs`'s `Layout` and `ProjectRecord`'s strays leave atm-common's types; jsongit keeps what it read and didn't map, and writes it back.\n- **A malformed value is kept as its quoted text** (`String`), not a `Value`: the vocabulary's malformed reports (`held`) and `inbox/item.rs`.\n- **`quote::quoted_value`** stays only where jsongit quotes.\n\n## Tests\njsongit's round-trip tests (an unknown field and a malformed one written back as read); the vocabulary's malformed-report tests on text.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a10b-cc4d-7124-9efd-b71eeb419224"
+      ],
+      "files": [
+        "crates/atm-common/src/json_record.rs",
+        "crates/atm-common/src/project_record.rs"
+      ],
+      "created_at": "2026-12-23T03:57:22Z",
+      "updated_at": "2026-12-23T03:57:22Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:22Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1191
+    },
+    {
+      "id": "01a2a10b-eb4a-76f5-9dba-95f57a0173d9",
+      "name": "Typed data j: library results as types, and a guard on Value",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "db"
+      ],
+      "description": "Library results built as `Value` instead of types.\n\n## Change\n- **atm-docs `served.rs`:** `read_document`, `read_document_at` and `list_documents` return structs; the routes and the app serialize them. Same for atm-common's `Document::to_value`.\n- **A guard:** clippy's `disallowed-types` (or an ast-grep rule) bans `serde_json::Value` outside jsongit, the output modules, agent_hooks and the tests.\n\n## Tests\natm-docs' tests on the structs; the routes' responses unchanged.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a10b-9282-7331-a307-fcf43034d29a",
+        "01a2a10b-a4f6-73d3-9862-1ea8c66536ea",
+        "01a2a10b-a71d-7221-a475-8964e7f75f32",
+        "01a2a10b-cc4d-7124-9efd-b71eeb419224",
+        "01a2a10b-ce6d-7169-9210-e653ad8dd587",
+        "01a2a10b-d075-7165-a7ee-0d73e2c52120",
+        "01a2a10b-d275-77f1-abad-d442e0c503af",
+        "01a2a10b-d485-7403-a612-1817f0a7d8e7",
+        "01a2a10b-e924-7425-8857-13df0f3d3ab7"
+      ],
+      "files": [
+        "crates/atm-docs/src/served.rs",
+        "crates/atm-common/src/document.rs"
+      ],
+      "created_at": "2026-12-23T03:57:22Z",
+      "updated_at": "2026-12-23T03:57:26Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T03:57:22Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1192
     }
   ]
 }
