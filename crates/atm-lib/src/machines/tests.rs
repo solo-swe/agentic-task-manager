@@ -130,7 +130,7 @@ fn a_machine_is_added_with_an_id_from_its_host_and_what_reaches_it() {
         memory
             .machine_store()
             .text()
-            .contains("\"host\": \"build-box.lan\""),
+            .contains("machines.0.host = build-box.lan\n"),
         "kept in its store"
     );
 }
@@ -863,7 +863,8 @@ fn suggestions_are_the_ssh_configs_aliases_not_yet_machines() {
 
 #[test]
 fn machines_a_newer_atm_kept_are_listed_and_kept() {
-    let newer = r#"{"version":1,"machines":[{"id":"phone","host":"phone","route":"direct","added_at":"2026-12-01T00:00:00Z"}]}"#;
+    let newer = "machines.0 = phone\nmachines.0.host = phone\nmachines.0.route = direct\n\
+                 machines.0.added_at = 2026-12-01T00:00:00Z\n";
     let memory = MemoryRuntime::default().with_machines_text(newer);
     let runtime = runtime(&memory);
     let listed = runtime.machines().list();
@@ -877,7 +878,7 @@ fn machines_a_newer_atm_kept_are_listed_and_kept() {
         memory
             .machine_store()
             .text()
-            .contains("\"route\": \"direct\"")
+            .contains("machines.0.route = direct\n")
     );
 }
 

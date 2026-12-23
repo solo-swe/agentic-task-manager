@@ -27,8 +27,8 @@ fn a_change_writes_the_file_in_a_state_folder_made_for_it() {
     let text = std::fs::read_to_string(home.join(MACHINES_FILE)).unwrap();
     assert_eq!(
         text,
-        "{\n  \"version\": 1,\n  \"machines\": [\n    {\n      \"id\": \"home\",\n      \"name\": \"Home\",\n      \
-         \"host\": \"home-server\",\n      \"route\": \"ssh\",\n      \"added_at\": \"2026-12-14T08:00:00Z\"\n    }\n  ]\n}\n"
+        "machines.0 = home\nmachines.0.added_at = 2026-12-14T08:00:00Z\nmachines.0.host = home-server\n\
+         machines.0.name = Home\nmachines.0.route = ssh\n"
     );
     #[cfg(unix)]
     {
@@ -39,6 +39,25 @@ fn a_change_writes_the_file_in_a_state_folder_made_for_it() {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+}
+
+/// `machines.json`, an earlier atm's, is moved to config the first time it is read
+#[test]
+fn an_earlier_atms_json_file_is_moved_to_config() {
+    let dir = TestDir::new();
+    let json = dir.path().join("machines.json");
+    std::fs::write(
+        &json,
+        r#"{"version":1,"machines":[{"id":"home","host":"home-server","name":"Home"}]}"#,
+    )
+    .unwrap();
+    let store = FileMachineStore::at(dir.path());
+    assert_eq!(store.machines().machines()[0].name(), "Home");
+    assert!(!json.exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(MACHINES_FILE)).unwrap(),
+        "machines.0 = home\nmachines.0.host = home-server\nmachines.0.name = Home\n"
+    );
 }
 
 #[test]

@@ -6,7 +6,6 @@
 //! tests). Both are at the revision of the text they keep, so a change made from a copy that is no longer the kept one
 //! (two windows, each changing what it read) is refused, never written over the other.
 
-use atm_common::json_text::to_json;
 use atm_common::{CustomizationRecord, Error, Result, Revision};
 
 mod files;
@@ -35,7 +34,7 @@ pub trait CustomizationStore: Send + Sync {
 /// The record `text` keeps: the empty one when there is none, or it isn't one (read as missing, replaced by the next
 /// change).
 pub(crate) fn record_of(text: &str) -> CustomizationRecord {
-    serde_json::from_str(text).unwrap_or_default()
+    CustomizationRecord::of_text(text)
 }
 
 /// The text that follows `text` once `change` is made, if it is still at `base`.
@@ -54,7 +53,7 @@ pub(crate) fn next_text(
     }
     let mut record = record_of(text);
     change(&mut record)?;
-    Ok(to_json(&record) + "\n")
+    Ok(record.to_text())
 }
 
 #[cfg(test)]

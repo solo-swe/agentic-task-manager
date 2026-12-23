@@ -3,7 +3,6 @@ use std::num::NonZeroU16;
 use serde_json::json;
 
 use super::*;
-use crate::json_record::held_by_name;
 
 fn at() -> Instant {
     Instant::parse("2026-12-14T08:00:00Z").unwrap()
@@ -186,24 +185,37 @@ fn a_machine_is_written_as_the_design_has_it() {
     );
 }
 
+/// The list entry of `value` and `keys`
+fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
+    ConfigEntry {
+        value: value.map(String::from),
+        keys: ConfigValues::of(keys).unwrap(),
+    }
+}
+
 #[test]
 fn a_machine_needs_an_id_and_a_host_and_reads_the_rest_leniently() {
     for refused in [
-        json!({"host": "box"}),
-        json!({"id": "box"}),
-        json!({"id": "-x", "host": "box"}),
-        json!({"id": "box", "host": "-oProxyCommand=sh"}),
-        json!(["box"]),
+        listed(None, &[("host", "box")]),
+        listed(Some("box"), &[]),
+        listed(Some("-x"), &[("host", "box")]),
+        listed(Some("box"), &[("host", "-oProxyCommand=sh")]),
     ] {
-        assert!(
-            serde_json::from_value::<Machine>(refused.clone()).is_err(),
-            "{refused}"
-        );
+        assert_eq!(Machine::from_config(&refused), None, "{refused:?}");
     }
 
-    let odd = json!({"id": "box", "host": "box.lan", "name": 5, "user": "a b", "port": 0, "route": "carrier-pigeon",
-                     "added_at": "soon", "color": "red"});
-    let read: Machine = serde_json::from_value(odd.clone()).unwrap();
+    let odd = listed(
+        Some("box"),
+        &[
+            ("host", "box.lan"),
+            ("user", "a b"),
+            ("port", "0"),
+            ("route", "carrier-pigeon"),
+            ("added_at", "soon"),
+            ("color", "red"),
+        ],
+    );
+    let read = Machine::from_config(&odd).unwrap();
     assert_eq!(
         (
             read.name(),
@@ -214,25 +226,41 @@ fn a_machine_needs_an_id_and_a_host_and_reads_the_rest_leniently() {
         ),
         ("box", None, None, None, None)
     );
-    assert_eq!(
-        held_by_name(&read.malformed_fields()),
-        [
-            ("name", "5".into()),
-            ("user", "'a b'".into()),
-            ("port", "0".into()),
-            ("route", "'carrier-pigeon'".into()),
-            ("added_at", "'soon'".into())
-        ]
-    );
-    assert_eq!(
-        serde_json::to_value(&read).unwrap(),
-        odd,
-        "written back as the file had it"
-    );
+    assert_eq!(read.to_config(), odd, "written back as the file had it");
 
     let mut renamed = read;
     renamed.rename("The box");
-    assert_eq!(serde_json::to_value(&renamed).unwrap()["name"], "The box");
+    assert_eq!(renamed.to_config().keys.get("name"), Some("The box"));
+}
+
+#[test]
+fn a_machine_is_written_with_its_keys_under_its_id() {
+    let mut box_ = Machine::new(
+        MachineId::parse("box").unwrap(),
+        "Box",
+        host("box.lan"),
+        Some(MachineUser::parse("me").unwrap()),
+        NonZeroU16::new(2222),
+        at(),
+    );
+    box_.set_os(MachineOs::Macos);
+    let written = box_.to_config();
+    assert_eq!(
+        written,
+        listed(
+            Some("box"),
+            &[
+                ("name", "Box"),
+                ("host", "box.lan"),
+                ("user", "me"),
+                ("port", "2222"),
+                ("route", "ssh"),
+                ("added_at", "2026-12-14T08:00:00Z"),
+                ("os", "macos"),
+            ]
+        )
+    );
+    assert_eq!(Machine::from_config(&written), Some(box_));
 }
 
 /// ATM-1092: a machine's system, as its connection said, kept for its header's icon; one this atm doesn't name reads
@@ -253,27 +281,20 @@ fn a_machines_system_is_kept_as_its_connection_said() {
     assert!(box_.set_os(MachineOs::Linux), "new");
     assert!(!box_.set_os(MachineOs::Linux), "the same again");
     assert_eq!(box_.os(), Some(MachineOs::Linux));
-    let written = serde_json::to_value(&box_).unwrap();
-    assert_eq!(written["os"], "linux");
-    assert_eq!(serde_json::from_value::<Machine>(written).unwrap(), box_);
+    let written = box_.to_config();
+    assert_eq!(written.keys.get("os"), Some("linux"));
+    assert_eq!(Machine::from_config(&written), Some(box_));
 
-    let odd = json!({"id": "box", "host": "box.lan", "os": "plan9"});
-    let read: Machine = serde_json::from_value(odd.clone()).unwrap();
+    let odd = listed(Some("box"), &[("host", "box.lan"), ("os", "plan9")]);
+    let read = Machine::from_config(&odd).unwrap();
     assert_eq!(read.os(), None);
-    assert_eq!(
-        held_by_name(&read.malformed_fields()),
-        [("os", "'plan9'".into())]
-    );
-    assert_eq!(serde_json::to_value(&read).unwrap(), odd);
+    assert_eq!(read.to_config(), odd);
 }
 
 #[test]
 fn the_record_lists_machines_in_the_order_they_were_added() {
     let mut record = MachinesRecord::default();
-    assert_eq!(
-        serde_json::to_value(&record).unwrap(),
-        json!({"version": 1, "machines": []})
-    );
+    assert_eq!(record.to_text(), "");
     record.add(machine("build-box", "build-box.lan")).unwrap();
     record.add(machine("home", "home-server")).unwrap();
     let error = record.add(machine("home", "elsewhere")).unwrap_err();
@@ -293,7 +314,11 @@ fn the_record_lists_machines_in_the_order_they_were_added() {
     record.machine_mut(&home).unwrap().rename("Home server");
     assert_eq!(record.machine(&home).unwrap().name(), "Home server");
 
-    let text = serde_json::to_string(&record).unwrap();
+    let text = record.to_text();
+    assert!(
+        text.starts_with("machines.0 = build-box\nmachines.0.added_at = "),
+        "{text}"
+    );
     assert_eq!(MachinesRecord::of_text(&text), record);
 
     assert_eq!(
@@ -317,30 +342,35 @@ fn the_record_lists_machines_in_the_order_they_were_added() {
 }
 
 #[test]
-fn a_record_atm_cant_read_is_empty_and_a_machine_it_cant_is_kept_until_the_list_changes() {
-    for text in ["", "not json", "[]", "{\"machines\": 5}"] {
+fn a_record_atm_cant_read_is_empty_and_a_machine_it_cant_is_left_out() {
+    for text in ["", "not config", "machines = 5", "machines.0.host = box"] {
         assert!(
             MachinesRecord::of_text(text).machines().is_empty(),
             "{text:?}"
         );
     }
 
-    let text = r#"{"version":1,"machines":[{"id":"box","host":"box"},{"id":"-bad","host":"x"}],"later":true}"#;
+    let text = "later = true\nmachines.0 = box\nmachines.0.host = box\nmachines.1 = -bad\nmachines.1.host = x\n";
     let record = MachinesRecord::of_text(text);
     assert_eq!(record.machines().len(), 1);
     assert_eq!(
-        serde_json::to_string(&record).unwrap(),
-        text,
-        "unchanged, written back byte for byte"
+        record.to_text(),
+        "later = true\nmachines.0 = box\nmachines.0.host = box\n",
+        "the file's other keys kept, the machine it can't read gone"
     );
+}
 
-    let mut changed = record;
-    changed.add(machine("home", "home-server")).unwrap();
-    let written = serde_json::to_value(&changed).unwrap();
+/// `machines.json`, an earlier atm's, is read leniently to be moved
+#[test]
+fn a_json_file_is_read_to_be_moved() {
+    let text = r#"{"version":1,"machines":[{"id":"box","host":"box","port":"x"},{"id":"-bad","host":"x"}]}"#;
+    let moved = MachinesRecord::config_of_json(text).unwrap();
+    assert_eq!(moved.to_text(), "machines.0 = box\nmachines.0.host = box\n");
+    assert_eq!(MachinesRecord::config_of_json("not json"), None);
+    let served = serde_json::to_value(machine("home", "home-server")).unwrap();
     assert_eq!(
-        written["machines"].as_array().unwrap().len(),
-        2,
-        "the one it couldn't read goes once the list changes"
+        served,
+        json!({"id": "home", "name": "Build box", "host": "home-server", "route": "ssh", "added_at": "2026-12-14T08:00:00Z"}),
+        "served with what it reads"
     );
-    assert_eq!(written["later"], true);
 }

@@ -3,7 +3,7 @@
 //! The skills of this atm's version ([`Skill`]) are written once per skill folder into atm's state folder
 //! (`<state>/skills/<folder>/<skill>/SKILL.md`) and linked from the folder where harnesses read their skills; copied
 //! there instead with `copy`, where a link can't be made, and always for a project (whose copy is committed for a team,
-//! so it can't point into one person's home folder). What install wrote is recorded (`<state>/agents.json`), so
+//! so it can't point into one person's home folder). What install wrote is recorded (`<state>/agents.conf`), so
 //! uninstall removes exactly that and status can say what is missing or stale ([`install`], [`status`]). A folder atm
 //! didn't write is never touched.
 //!

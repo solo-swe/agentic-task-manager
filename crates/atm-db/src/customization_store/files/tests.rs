@@ -17,9 +17,10 @@ fn a_change_writes_the_file_in_a_state_folder_made_for_it() {
         .unwrap();
 
     let text = std::fs::read_to_string(home.join(CUSTOMIZATION_FILE)).unwrap();
-    assert!(text.ends_with("}\n"), "{text}");
-    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(written["timeline_strip"], false);
+    assert!(
+        text.lines().any(|line| line == "timeline_strip = false"),
+        "{text}"
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -29,6 +30,21 @@ fn a_change_writes_the_file_in_a_state_folder_made_for_it() {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+}
+
+/// `customization.json`, an earlier atm's, is moved to config the first time it is read
+#[test]
+fn an_earlier_atms_json_file_is_moved_to_config() {
+    let dir = TestDir::new();
+    let json = dir.path().join("customization.json");
+    std::fs::write(&json, r#"{"timeline_strip":true,"pills":"hidden"}"#).unwrap();
+    let store = FileCustomizationStore::at(dir.path());
+    assert!(store.customization().0.customization().timeline_strip);
+    assert!(!json.exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(CUSTOMIZATION_FILE)).unwrap(),
+        "pills = hidden\ntimeline_strip = true\n"
+    );
 }
 
 #[test]

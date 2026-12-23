@@ -109,14 +109,14 @@ fn a_record_that_isnt_one_reads_as_the_defaults_and_the_next_change_replaces_it(
     let dir = TestDir::new();
     std::fs::write(
         dir.path().join(super::files::CUSTOMIZATION_FILE),
-        "{not json",
+        "not config",
     )
     .unwrap();
     let stores: Vec<(&str, Box<dyn CustomizationStore>)> = vec![
         ("file", Box::new(FileCustomizationStore::at(dir.path()))),
         (
             "memory",
-            Box::new(MemoryCustomizationStore::of_text("{not json")),
+            Box::new(MemoryCustomizationStore::of_text("not config")),
         ),
     ];
     for (backend, store) in stores {
@@ -126,7 +126,7 @@ fn a_record_that_isnt_one_reads_as_the_defaults_and_the_next_change_replaces_it(
             Customization::default(),
             "{backend}"
         );
-        assert_eq!(revision, Revision::of_text("{not json"), "{backend}");
+        assert_eq!(revision, Revision::of_text("not config"), "{backend}");
         store
             .update(Some(&revision), &mut |record| record.set(&with_list()))
             .unwrap();
@@ -140,7 +140,7 @@ fn a_record_that_isnt_one_reads_as_the_defaults_and_the_next_change_replaces_it(
 
 #[test]
 fn what_a_newer_atm_kept_stays_through_a_change() {
-    let newer = "{\"chips\":[\"priority\"],\"project_view\":[{\"tab\":\"list\",\"shown\":true}]}";
+    let newer = "chips.0 = priority\nproject_view.0 = list\nproject_view.0.shown = true\n";
     let store = MemoryCustomizationStore::of_text(newer);
     assert_eq!(
         store.customization().0.customization().project_view[0],
@@ -152,7 +152,8 @@ fn what_a_newer_atm_kept_stays_through_a_change() {
     store
         .update(None, &mut |record| record.set(&Customization::default()))
         .unwrap();
-    let kept: serde_json::Value = serde_json::from_str(&store.text()).unwrap();
-    assert_eq!(kept["chips"], serde_json::json!(["priority"]));
-    assert_eq!(kept["project_view"][0]["tab"], "kanban");
+    let kept = store.text();
+    for line in ["chips.0 = priority", "project_view.0 = kanban"] {
+        assert!(kept.lines().any(|l| l == line), "{line} in {kept}");
+    }
 }

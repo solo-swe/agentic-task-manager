@@ -3,10 +3,7 @@
     "name": "init --meta-file gives a new project the review mode its user chose for new projects, with Review on (ATM-1119)",
     "setup": {
       "files": {
-        ".atm-home/customization.json": {
-          "features": [{ "feature": "reviews", "on": true }],
-          "new_project_review": "blocker"
-        },
+        ".atm-home/customization.conf": "features.reviews = true\nnew_project_review = blocker\n",
         "meta.json": { "project": "Demo" }
       }
     },

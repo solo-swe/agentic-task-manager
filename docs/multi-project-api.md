@@ -855,7 +855,7 @@ into the `default` workspace (ADR-003 §1).
   and the workspace shows its initial) and `color` (`green`, `blue`, `purple`,
   `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
 - A workspace's file may list remote projects under `machines` (ATM-1034): a group per machine of the state folder's
-  `machines.json`, each with that machine's entries, one project by its folder there or all of one of its workspaces
+  `machines.conf`, each with that machine's entries, one project by its folder there or all of one of its workspaces
   ([remote projects](remote-projects-design.md) §2; `crates/atm-common/schema/machines.schema.json`). Only when it
   has some; older atm keeps the key as it is.
 - **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its

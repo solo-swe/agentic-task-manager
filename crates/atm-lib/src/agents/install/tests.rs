@@ -5,14 +5,18 @@
 use std::path::Path;
 
 use atm_common::skills::SKILLS;
-use serde_json::{Value, json};
+use atm_common::{ConfigEntry, ConfigValues};
+use serde_json::json;
 
 use super::super::tests::folders;
 use super::{RefusedFolder, SkillAction, SkillCopy, install_skills, uninstall_skills};
 use atm_common::test_dir::TestDir;
 
-fn record(state: &Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(state.join("agents.json")).unwrap()).unwrap()
+/// The entries of the record in `state`
+fn record(state: &Path) -> Vec<ConfigEntry> {
+    ConfigValues::parse(&std::fs::read_to_string(state.join("agents.conf")).unwrap())
+        .unwrap()
+        .list("installed")
 }
 
 #[test]
@@ -63,12 +67,9 @@ fn the_users_skills_are_linked_from_atms_copies_and_recorded() {
         "Claude Code's copy has its pre-approvals"
     );
     let recorded = record(&f.state);
-    assert_eq!(
-        recorded["installed"].as_array().unwrap().len(),
-        SKILLS.len() * 2
-    );
-    assert_eq!(recorded["installed"][0]["version"], "1.0");
-    assert_eq!(recorded["installed"][0]["how"], "link");
+    assert_eq!(recorded.len(), SKILLS.len() * 2);
+    assert_eq!(recorded[0].keys.get("version"), Some("1.0"));
+    assert_eq!(recorded[0].keys.get("how"), Some("link"));
     // Again: as it should be
     let again = install_skills(&f, None, None, false, "1.0").unwrap();
     assert!(
@@ -194,7 +195,7 @@ fn uninstalling_removes_only_what_was_recorded_for_the_scope_asked() {
     assert_eq!(removed.len(), SKILLS.len() * 2);
     assert!(!f.state.join("skills/claude").exists() && !f.state.join("skills/agents").exists());
     assert!(foreign.is_dir());
-    assert_eq!(record(&f.state)["installed"], json!([]));
+    assert_eq!(record(&f.state), []);
     assert_eq!(
         uninstall_skills(&f, None, None).unwrap(),
         Vec::<String>::new(),
@@ -208,7 +209,7 @@ fn a_record_that_cant_be_read_is_none_and_an_install_starts_it_again() {
     let dir = TestDir::new();
     let f = folders(&dir);
     std::fs::create_dir_all(&f.state).unwrap();
-    std::fs::write(f.state.join("agents.json"), "not json").unwrap();
+    std::fs::write(f.state.join("agents.conf"), "not config").unwrap();
     let report = install_skills(&f, Some("agents"), None, false, "1.0").unwrap();
     assert!(
         report
@@ -216,8 +217,5 @@ fn a_record_that_cant_be_read_is_none_and_an_install_starts_it_again() {
             .iter()
             .all(|w| w.action == SkillAction::Installed)
     );
-    assert_eq!(
-        record(&f.state)["installed"].as_array().unwrap().len(),
-        SKILLS.len()
-    );
+    assert_eq!(record(&f.state).len(), SKILLS.len());
 }

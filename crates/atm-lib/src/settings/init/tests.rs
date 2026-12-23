@@ -24,22 +24,19 @@ fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_no
             .get("review")
             .cloned()
     };
-    let on =
-        r#"{"features": [{"feature": "reviews", "on": true}], "new_project_review": "blocker"}"#;
+    let on = "features.reviews = true\nnew_project_review = blocker\n";
     // Chosen, Review on: the new project's
     assert_eq!(review(on, false, &given), Some(json!("blocker")));
     // Review off: none, written out (a project naming none is reviewed async), whatever was chosen
-    let off =
-        r#"{"features": [{"feature": "reviews", "on": false}], "new_project_review": "blocker"}"#;
+    let off = "features.reviews = false\nnew_project_review = blocker\n";
     assert_eq!(review(off, false, &given), Some(json!("none")));
     // A new user's: nothing kept, Review off
     assert_eq!(review("", false, &given), Some(json!("none")));
     // Chosen none
-    let none =
-        r#"{"features": [{"feature": "reviews", "on": true}], "new_project_review": "none"}"#;
+    let none = "features.reviews = true\nnew_project_review = none\n";
     assert_eq!(review(none, false, &given), Some(json!("none")));
     // Review on, none chosen (kept before there was a choice): async, as new projects were before
-    let unchosen = r#"{"features": [{"feature": "reviews", "on": true}]}"#;
+    let unchosen = "features.reviews = true\n";
     assert_eq!(review(unchosen, false, &given), Some(json!("async")));
     // The meta file's own mode is kept
     let own = settings(&json!({"project": "x", "review": "async"}));

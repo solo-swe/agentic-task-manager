@@ -4,16 +4,16 @@
 //! the same in the app and every browser, and none of it is in a project's files: atm keeps it per user (atm-db's
 //! `CustomizationStore`).
 //!
-//! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
-//! fields a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
+//! What is kept is a [`CustomizationRecord`] (`customization.conf`, config), read leniently: a value that isn't one
+//! reads as not set, and the keys a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
 //! made from the record's entries against the tabs this atm has, a tab it doesn't know left out and one the record
 //! lacks added, hidden, at the end; the cards' chips the same way. Every project shows the same view and the same
 //! chips: a project of its own is for later.
 
 use serde::{Deserialize, Serialize};
 
-use crate::json_record::{Layout, json_record, lenient, lenient_list};
-use crate::{Error, Result, ReviewMode};
+use crate::json_record::{lenient, lenient_list};
+use crate::{ConfigEntry, ConfigValues, Error, Result, ReviewMode};
 
 /// A project's tabs, in their default order (§5.1): Kanban first. The names its addresses have (`…/kanban`).
 pub const PROJECT_TABS: [&str; 10] = [
@@ -367,60 +367,238 @@ impl Customization {
     }
 }
 
-/// A user's customization as kept, each part read leniently: one of the wrong type reads as not set, a tab of a view
-/// that isn't one is left out, and a field this atm doesn't know is written back as it was.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+/// A user's customization as kept (`customization.conf`, config), each part read leniently: a value that isn't one
+/// reads as not set and is written back as it was, an entry of a list that isn't one (a tab of a view, a chip) is left
+/// out, and a key this atm doesn't know is written back as it was.
+///
+/// ```text
+/// project_view.0 = kanban
+/// project_view.0.shown = true
+/// card_chips.0 = priority
+/// card_chips.0.shown = true
+/// card_chips.0.look = text
+/// features.inbox = true
+/// timeline_strip = false
+/// pills = basic
+/// new_project_review = async
+/// ```
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct CustomizationRecord {
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     project_view: Option<Vec<ViewTab>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     all_projects_view: Option<Vec<ViewTab>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     timeline_strip: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     card_chips: Option<Vec<CardChip>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     pills: Option<PillStyle>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     features: Option<Vec<FeatureSwitch>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     new_project_review: Option<ReviewMode>,
+    /// The file's keys it doesn't read, as the file has them: a newer atm's, and values that aren't what they should be
     #[serde(skip)]
-    layout: Layout,
+    unread: ConfigValues,
 }
 
-json_record!(CustomizationRecord, Serialize);
+/// The record's keys in its file.
+const PROJECT_VIEW: &str = "project_view";
+const ALL_PROJECTS_VIEW: &str = "all_projects_view";
+const TIMELINE_STRIP: &str = "timeline_strip";
+const CARD_CHIPS_KEY: &str = "card_chips";
+const PILLS: &str = "pills";
+const FEATURES_KEY: &str = "features";
+const NEW_PROJECT_REVIEW: &str = "new_project_review";
+/// A list entry's keys, under it.
+const SHOWN: &str = "shown";
+const LOOK: &str = "look";
+
+impl ChipLook {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Color => "color",
+        }
+    }
+
+    fn of_name(name: &str) -> Option<Self> {
+        [Self::Text, Self::Color]
+            .into_iter()
+            .find(|look| look.name() == name)
+    }
+}
+
+impl PillStyle {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Hidden => "hidden",
+            Self::Basic => "basic",
+            Self::Advanced => "advanced",
+        }
+    }
+
+    fn of_name(name: &str) -> Option<Self> {
+        [Self::Hidden, Self::Basic, Self::Advanced]
+            .into_iter()
+            .find(|style| style.name() == name)
+    }
+}
+
+/// A view's tabs as config list entries, and back: an entry without a tab or a `shown` that is one left out.
+fn view_of(values: &ConfigValues, key: &str) -> Option<Vec<ViewTab>> {
+    let entries = values.list(key);
+    (!entries.is_empty()).then(|| {
+        entries
+            .iter()
+            .filter_map(|entry| {
+                Some(ViewTab {
+                    tab: entry.value.clone()?,
+                    shown: entry.keys.get(SHOWN)?.parse().ok()?,
+                })
+            })
+            .collect()
+    })
+}
+
+fn view_entries(view: &[ViewTab]) -> Vec<ConfigEntry> {
+    view.iter()
+        .map(|tab| ConfigEntry {
+            value: Some(tab.tab.clone()),
+            keys: ConfigValues::default().with(SHOWN, &tab.shown.to_string()),
+        })
+        .collect()
+}
 
 impl CustomizationRecord {
+    /// The record the config `values` hold.
+    #[must_use]
+    pub fn from_config(values: &ConfigValues) -> Self {
+        let chips = values.list(CARD_CHIPS_KEY);
+        let card_chips = (!chips.is_empty()).then(|| {
+            chips
+                .iter()
+                .filter_map(|entry| {
+                    Some(CardChip {
+                        chip: entry.value.clone()?,
+                        shown: entry.keys.get(SHOWN)?.parse().ok()?,
+                        look: ChipLook::of_name(entry.keys.get(LOOK)?)?,
+                    })
+                })
+                .collect()
+        });
+        let switches = values.section(FEATURES_KEY);
+        let features = (!switches.is_empty()).then(|| {
+            switches
+                .keys()
+                .filter_map(|feature| {
+                    Some(FeatureSwitch {
+                        feature: feature.to_string(),
+                        on: switches.get(feature)?.parse().ok()?,
+                    })
+                })
+                .collect()
+        });
+        let timeline_strip = values.get(TIMELINE_STRIP).and_then(|v| v.parse().ok());
+        let pills = values.get(PILLS).and_then(PillStyle::of_name);
+        let new_project_review = values.get(NEW_PROJECT_REVIEW).and_then(ReviewMode::parse);
+        let project_view = view_of(values, PROJECT_VIEW);
+        let all_projects_view = view_of(values, ALL_PROJECTS_VIEW);
+        // What it read goes from the keys kept as they are; what it couldn't stays, to be written back
+        let mut unread = values.clone();
+        for (key, read) in [
+            (PROJECT_VIEW, project_view.is_some()),
+            (ALL_PROJECTS_VIEW, all_projects_view.is_some()),
+            (CARD_CHIPS_KEY, card_chips.is_some()),
+            (FEATURES_KEY, features.is_some()),
+            (TIMELINE_STRIP, timeline_strip.is_some()),
+            (PILLS, pills.is_some()),
+            (NEW_PROJECT_REVIEW, new_project_review.is_some()),
+        ] {
+            if read {
+                unread.clear(key);
+            }
+        }
+        Self {
+            project_view,
+            all_projects_view,
+            timeline_strip,
+            card_chips,
+            pills,
+            features,
+            new_project_review,
+            unread,
+        }
+    }
+
+    /// What `customization.json`'s text, an earlier atm's, holds as config, to move it: none when it isn't such an
+    /// object.
+    #[must_use]
+    pub fn config_of_json(text: &str) -> Option<ConfigValues> {
+        serde_json::from_str::<Self>(text)
+            .ok()
+            .map(|record| record.to_config())
+    }
+
+    /// Its config, as its file holds it.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigValues {
+        let mut values = self.unread.clone();
+        if let Some(view) = &self.project_view {
+            let _ = values.set_list(PROJECT_VIEW, &view_entries(view));
+        }
+        if let Some(view) = &self.all_projects_view {
+            let _ = values.set_list(ALL_PROJECTS_VIEW, &view_entries(view));
+        }
+        if let Some(chips) = &self.card_chips {
+            let entries: Vec<ConfigEntry> = chips
+                .iter()
+                .map(|chip| ConfigEntry {
+                    value: Some(chip.chip.clone()),
+                    keys: ConfigValues::default()
+                        .with(SHOWN, &chip.shown.to_string())
+                        .with(LOOK, chip.look.name()),
+                })
+                .collect();
+            let _ = values.set_list(CARD_CHIPS_KEY, &entries);
+        }
+        if let Some(features) = &self.features {
+            let mut switches = ConfigValues::default();
+            for switch in features {
+                let _ = switches.set(&switch.feature, &switch.on.to_string());
+            }
+            let _ = values.set_section(FEATURES_KEY, &switches);
+        }
+        let scalars = [
+            (TIMELINE_STRIP, self.timeline_strip.map(|on| on.to_string())),
+            (PILLS, self.pills.map(|p| p.name().to_string())),
+            (
+                NEW_PROJECT_REVIEW,
+                self.new_project_review.map(|m| m.name().to_string()),
+            ),
+        ];
+        for (key, value) in scalars {
+            if let Some(value) = value {
+                let _ = values.set(key, &value);
+            }
+        }
+        values
+    }
+
+    /// The record the config text `text` holds: the empty one when there is none, or it isn't config (read as missing,
+    /// replaced by the next change).
+    #[must_use]
+    pub fn of_text(text: &str) -> Self {
+        Self::from_config(&ConfigValues::parse(text).unwrap_or_default())
+    }
+
+    /// Its text, as its file holds it.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        self.to_config().to_text()
+    }
+
     /// Whether it keeps anything: a choice the user made, or a field a newer atm wrote (ATM-961: a page from before
     /// customization starts the user with everything shown only while nothing is kept).
     #[must_use]
@@ -465,17 +643,6 @@ impl CustomizationRecord {
     /// What [`Customization::check`] refuses, nothing changed then.
     pub fn set(&mut self, customization: &Customization) -> Result<()> {
         customization.check()?;
-        for name in [
-            "project_view",
-            "all_projects_view",
-            "timeline_strip",
-            "card_chips",
-            "pills",
-            "features",
-            "new_project_review",
-        ] {
-            self.layout.forget(name);
-        }
         self.project_view = Some(customization.project_view.clone());
         self.all_projects_view = Some(customization.all_projects_view.clone());
         self.timeline_strip = Some(customization.timeline_strip);

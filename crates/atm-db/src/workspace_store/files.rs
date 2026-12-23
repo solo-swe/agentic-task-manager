@@ -9,11 +9,11 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::home::{ensure_home, write_private_atomic};
+use atm_common::home::ensure_home;
 use atm_common::{
-    AccessRecord, ConfigValues, Error, FileStamp, Instant, MachineGroup, Order, PathText,
-    ProjectEntry, ProjectId, Result, Revision, WorkspaceId, WorkspaceListing, WorkspaceLook,
-    WorkspaceOrder, WorkspaceRecord,
+    AccessRecord, ConfigValues, Error, FileStamp, MachineGroup, Order, PathText, ProjectEntry,
+    ProjectId, Result, Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceOrder,
+    WorkspaceRecord,
 };
 
 use super::{
@@ -21,6 +21,9 @@ use super::{
     check_renamable, display_order, entry_id, moved, taken, unknown,
 };
 use crate::jsongit::lock::{Lock, lock};
+use crate::state_files::{
+    config_or_default, damaged_name, move_to_config, read_config, write_config,
+};
 use crate::subscription::{OnChange, Subscription};
 
 /// The `default` workspace's file in the state folder.
@@ -50,38 +53,6 @@ pub struct FileWorkspaceStore {
     /// The folder an older atm may still list projects in, taken into `default` (T-501): the runtime's environment
     /// names it ([`atm_common::home::legacy_folder_of`]); none for any state folder but the platform's
     legacy: Option<PathBuf>,
-}
-
-/// Where `file`, which atm can't read, is moved: `<file>.damaged-<time>`.
-fn damaged_name(file: &Path) -> PathBuf {
-    let stamp: String = Instant::now()
-        .to_string()
-        .chars()
-        .filter(|c| *c != '-' && *c != ':')
-        .collect();
-    PathBuf::from(format!("{}.damaged-{stamp}", file.shown()))
-}
-
-/// The config file `file` holds an earlier atm's JSON file `json` as config, when it isn't there yet: `convert` reads
-/// the JSON's text (none: it can't, and the JSON is moved aside). The JSON goes once the config is written. A step that
-/// fails leaves both as they were, for the next read to try again; two processes moving at once write the same.
-fn move_to_config(json: &Path, file: &Path, convert: impl Fn(&str) -> Option<ConfigValues>) {
-    if file.exists() || !json.is_file() {
-        return;
-    }
-    let Ok(text) = std::fs::read_to_string(json) else {
-        return;
-    };
-    match convert(&text) {
-        Some(values) => {
-            if write_config(file, &values).is_ok() {
-                let _ = std::fs::remove_file(json);
-            }
-        }
-        None => {
-            let _ = std::fs::rename(json, damaged_name(json));
-        }
-    }
 }
 
 /// A workspace's config from its JSON file's text: none when it isn't one.
@@ -121,20 +92,6 @@ pub fn workspace_file(home: &Path, workspace: &WorkspaceId) -> PathBuf {
     file
 }
 
-/// The config in `file`: none when there is none; an error saying why when it can't be read.
-fn read_config(file: &Path) -> Result<Option<ConfigValues>> {
-    match std::fs::read_to_string(file) {
-        Ok(text) => ConfigValues::parse(&text).map(Some),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Error::failed(format!("{}: {e}", file.shown()))),
-    }
-}
-
-/// The config in `file`, read leniently: none when there is none or it can't be read.
-fn config_or_default(file: &Path) -> ConfigValues {
-    read_config(file).ok().flatten().unwrap_or_default()
-}
-
 /// The record in `file`, and, when it couldn't be read, where it was moved (`<file>.damaged-<time>`; an empty record
 /// replaces it). Called holding the lock.
 pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBuf>)> {
@@ -148,20 +105,6 @@ pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBu
             Ok((WorkspaceRecord::empty(), Some(damaged)))
         }
     }
-}
-
-/// The folder `file` is in, made (private) if it isn't there.
-fn ensure_folder_of(file: &Path) -> Result<()> {
-    file.parent().map_or(Ok(()), |folder| {
-        ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))
-    })
-}
-
-/// Write `values` to `file`, atomically.
-fn write_config(file: &Path, values: &ConfigValues) -> Result<()> {
-    ensure_folder_of(file)?;
-    write_private_atomic(file, &values.to_text())
-        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }
 
 /// Write `record` to `file`, atomically.

@@ -20,6 +20,7 @@ pub mod registry;
 pub mod server_record_store;
 pub mod sidedb;
 pub mod stamp;
+pub mod state_files;
 pub mod subscription;
 pub mod view;
 pub mod watch_store;

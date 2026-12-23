@@ -1,5 +1,6 @@
-//! The machines in a file of the state folder, `machines.json` (ADR-003 §1's folder, beside the workspaces). A change
-//! holds the state folder's lock and writes atomically, readable by its owner only; a read takes no lock.
+//! The machines in a file of the state folder, `machines.conf` (config; ADR-003 §1's folder, beside the workspaces),
+//! `machines.json`, an earlier atm's, moved to it when first met. A change holds the state folder's lock and writes
+//! atomically, readable by its owner only; a read takes no lock.
 
 use std::path::{Path, PathBuf};
 
@@ -8,9 +9,12 @@ use atm_common::{Error, MachinesRecord, PathText, Result};
 
 use super::{MachineStore, MachinesChange, next_text};
 use crate::jsongit::lock::lock;
+use crate::state_files::move_to_config;
 
 /// The machines' file in the state folder.
-pub const MACHINES_FILE: &str = "machines.json";
+pub const MACHINES_FILE: &str = "machines.conf";
+/// The machines' file an earlier atm wrote.
+const JSON_MACHINES_FILE: &str = "machines.json";
 
 /// The machines of a state folder.
 #[derive(Debug, Clone)]
@@ -28,7 +32,13 @@ impl FileMachineStore {
     }
 
     fn file(&self) -> PathBuf {
-        self.home.join(MACHINES_FILE)
+        let file = self.home.join(MACHINES_FILE);
+        move_to_config(
+            &self.home.join(JSON_MACHINES_FILE),
+            &file,
+            MachinesRecord::config_of_json,
+        );
+        file
     }
 
     /// The file's text: none when there is no file, or it can't be read.

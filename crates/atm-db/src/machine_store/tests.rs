@@ -86,10 +86,13 @@ fn a_change_refused_keeps_nothing() {
 #[test]
 fn a_record_that_isnt_one_lists_none_and_the_next_change_replaces_it() {
     let dir = TestDir::new();
-    std::fs::write(dir.path().join(MACHINES_FILE), "{not json").unwrap();
+    std::fs::write(dir.path().join(MACHINES_FILE), "not config").unwrap();
     let stores: Vec<(&str, Box<dyn MachineStore>)> = vec![
         ("file", Box::new(FileMachineStore::at(dir.path()))),
-        ("memory", Box::new(MemoryMachineStore::of_text("{not json"))),
+        (
+            "memory",
+            Box::new(MemoryMachineStore::of_text("not config")),
+        ),
     ];
     for (backend, store) in stores {
         assert!(store.machines().machines().is_empty(), "{backend}");
@@ -103,7 +106,7 @@ fn a_record_that_isnt_one_lists_none_and_the_next_change_replaces_it() {
 #[test]
 fn what_a_newer_atm_kept_stays_through_a_change() {
     let newer =
-        r#"{"version":1,"machines":[{"id":"phone","host":"phone","route":"direct"}],"groups":[1]}"#;
+        "groups.0 = 1\nmachines.0 = phone\nmachines.0.host = phone\nmachines.0.route = direct\n";
     let store = MemoryMachineStore::of_text(newer);
     assert_eq!(
         store.machines().machines()[0].route(),
@@ -113,8 +116,12 @@ fn what_a_newer_atm_kept_stays_through_a_change() {
     store
         .update(&mut |record| record.add(machine("home")))
         .unwrap();
-    let kept: serde_json::Value = serde_json::from_str(&store.text()).unwrap();
-    assert_eq!(kept["groups"], serde_json::json!([1]));
-    assert_eq!(kept["machines"][0]["route"], "direct");
-    assert_eq!(kept["machines"][1]["id"], "home");
+    let kept = store.text();
+    for line in [
+        "groups.0 = 1",
+        "machines.0.route = direct",
+        "machines.1 = home",
+    ] {
+        assert!(kept.lines().any(|l| l == line), "{line} in {kept}");
+    }
 }

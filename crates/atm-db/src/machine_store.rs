@@ -6,7 +6,6 @@
 //! change reads the record as it is kept and writes it whole, in one step no other change interleaves with, so two
 //! windows adding a machine each keep both.
 
-use atm_common::json_text::to_json;
 use atm_common::{MachinesRecord, Result};
 
 mod files;
@@ -37,7 +36,7 @@ pub trait MachineStore: Send + Sync {
 pub(crate) fn next_text(text: &str, change: MachinesChange<'_>) -> Result<String> {
     let mut record = MachinesRecord::of_text(text);
     change(&mut record)?;
-    Ok(to_json(&record) + "\n")
+    Ok(record.to_text())
 }
 
 #[cfg(test)]
