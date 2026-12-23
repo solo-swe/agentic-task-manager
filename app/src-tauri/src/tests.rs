@@ -110,7 +110,7 @@ fn the_windows_csp_is_strict() {
     // never blob:, data: (CVE-2026-95626: they cancel Tauri's nonces) or 'self' (every file of the app's own protocol)
     assert_eq!(csp["default-src"], json!("'none'"));
     assert_eq!(csp["script-src"], json!("'wasm-unsafe-eval'"));
-    // As atm serve's page (atm-common's page_csp)
+    // As atm serve's page (atm-api's page_csp)
     assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
     // Tauri's IPC, CompMD fetching its WebAssembly, the registries a document's packs come from, and a document's data
     // from the web, as atm serve's page (ATM-1101)

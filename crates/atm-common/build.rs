@@ -1,8 +1,6 @@
 //! Embed the agent skills (`skills/atm-*/SKILL.md`, and Claude Code's pre-approvals in `skills/claude-code.json`) in
 //! the binary, so `atm agents install` writes the skills of the version that runs (T-442, docs/porting-to-rust.md §2).
-//! And check the dashboard is built: the binary
-//! embeds `dashboard/dist/tasks-dashboard.html` and `compmd-csp.json` (`src/dashboard.rs`), which aren't committed
-//! (T-477).
+//! The dashboard isn't read here: atm-common is built before it (ATM-1195), and atm-api embeds it.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -18,21 +16,6 @@ fn text_of(file: &Path) -> String {
 
 fn main() {
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
-    let page = Path::new(&manifest).join("../../dashboard/dist/tasks-dashboard.html");
-    println!("cargo:rerun-if-changed={}", page.display());
-    assert!(
-        page.is_file(),
-        "dashboard/dist/tasks-dashboard.html is missing: atm embeds the dashboard, so build it first \
-         (`pnpm install --frozen-lockfile && pnpm run build` in dashboard/)"
-    );
-    // CompMD's part of the page's policy, which the dashboard's CompMD build writes beside the page (ATM-1029)
-    let policy = Path::new(&manifest).join("../../dashboard/dist/compmd-csp.json");
-    println!("cargo:rerun-if-changed={}", policy.display());
-    assert!(
-        policy.is_file(),
-        "dashboard/dist/compmd-csp.json is missing: atm embeds CompMD's part of the page's policy, so build the \
-         dashboard first (`pnpm run build` in dashboard/: `build:page` builds the page alone)"
-    );
     let skills = Path::new(&manifest)
         .join("../../skills")
         .canonicalize()

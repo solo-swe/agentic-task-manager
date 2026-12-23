@@ -19,12 +19,17 @@ gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fail
 - `dashboard/` — Svelte 5 + TypeScript source for the dashboard
 - `dashboard/dist/` — the built dashboard (`tasks-dashboard.html`) and CompMD's runtime (`assets/`), served by
   `atm service` (one server per user, for all projects; routes in `docs/multi-project-api.md`): **never committed**,
-  `pnpm run build` in `dashboard/` makes it, and atm embeds it, so build it before `cargo build` (T-477)
+  `cargo make dashboard` makes it, and atm-api embeds it (T-477)
+- **The build's order** (ATM-1195): the crates up to atm-lib first, whose request types the dashboard imports; then
+  the dashboard; then atm-api, the CLI and the app, which embed it. `cargo make build` does all three; every
+  dashboard task in `Makefile.toml` writes the types first, so build, check and test the dashboard through cargo
+  make, never with pnpm directly
 - `crates/atm-common/schema/` — the data model's JSON Schemas and the default vocabularies, the one source for atm
   and the dashboard
-- `.generated/` — what is generated from them, never committed (gitignored): `dashboard/build/generate.ts` writes the
-  TypeScript into `.generated/dashboard/`, imported as `$generated/…` (`pnpm run generate`; `pnpm install` and the
-  dashboard's scripts run it)
+- `.generated/` — what is generated, never committed (gitignored), imported by the dashboard as `$generated/…`:
+  `dashboard/build/generate.ts` writes the schemas' TypeScript into `.generated/dashboard/` (the dashboard's scripts
+  run it), and `cargo make types` writes the requests the page sends, atm-lib's types, into
+  `.generated/dashboard/requests.ts` (atm-lib's `export-types`, specta)
 - `tests/scripts/` — the CLI suite, run against the binary
 - `spikes/` — spikes kept as they ran, each a workspace of its own outside atm's, never built by CI, its report in
   `docs/` (`loro-item-store/`: ATM-1065, `docs/item-store-spike.md`)
@@ -92,8 +97,8 @@ tokens in `src/tokens.css` (T-433; the themes set the colors): use `var(--space-
 popovers are Bits UI's (T-431). The `atm-dashboard-version` meta tag is
 injected from `Cargo.toml` (atm's version) at build time; never edit it by hand.
 
-`pnpm run build` writes `dashboard/dist/tasks-dashboard.html` — a build output, **never committed** (T-477): CI and
-the release build it before the binary that embeds it.
+`cargo make dashboard` writes `dashboard/dist/tasks-dashboard.html` — a build output, **never committed** (T-477): CI
+and the release build it before the binary that embeds it, after atm-lib's types it imports (ATM-1195).
 
 **pnpm**, installed with its [standalone installer](https://pnpm.io/installation) (not corepack, not npm), at the
 version CI installs (`.github/workflows/ci.yml`). Install with `pnpm install --frozen-lockfile`: it installs exactly the
@@ -103,29 +108,35 @@ pnpm and Node.js as the [Svelte guide](docs/guides/svelte.md) asks (T-436): pnpm
 downloads the pinned Node.js, and records both in the lockfile; bump the pnpm version there with CI's.
 The pre-port dashboard is frozen at `dashboard/tests/legacy/tasks-dashboard.v0.4.0.html` (see `docs/svelte-migration-plan.md`).
 
-Commands (run in `dashboard/`):
-- `pnpm run dev` — Vite dev server, with the real REST API: this checkout's Rust atm (`cargo build` first; its
+Commands, from the repository root through cargo make (ATM-1195: each writes atm-lib's types first, which a pnpm
+script alone doesn't; the pnpm script each runs is named after it, for what it does):
+- `cargo make types` — atm-lib's request types as TypeScript, `.generated/dashboard/requests.ts`
+- `cargo make dashboard` (`pnpm run build`) — the dashboard built, its packages installed first
+- `cargo make build` — the whole build in order: the types, the dashboard, then the workspace
+- `cargo make dashboard-dev` (`pnpm run dev`) — Vite dev server, with the real REST API: this checkout's Rust atm (`cargo build` first; its
   `atm _serve` on a temporary state folder, `ATM_STATE_DIR`, so your own `atm service` is untouched; `build/dev-api.ts` forwards `api/`,
   `p/`, `__atm/` and `assets/` to it) for this repo's `.agentic-task-manager/`, or for other folders with
   `ATM_DEV_DATA=<path to .agentic-task-manager>[:<another>…] pnpm run dev` (a folder without a task file is listed as
   missing). `cargo build` is enough to pick up atm changes: the API server restarts when the binary changes.
   The dev page runs under the server's Content-Security-Policy plus what Vite needs (`build/security-headers.ts`);
   `tests/scripts/dev-api.test.mjs` starts `vite dev` and checks all of this
-- `pnpm run build` — single-file build, and the CompMD runtime the details panel loads (`vite.compmd.config.ts`,
-  into `dist/assets/compmd/<version>/`), both into `dist/`, never committed
-- `pnpm run size` — the build, with what the single file is made of, largest first (before a guardrail change)
-- `pnpm test` / `pnpm run test:coverage` — the Vitest unit tests (`tests/unit/`, in Node, with no DOM: what they read
+- `pnpm run build`, which `cargo make dashboard` runs — single-file build, and the CompMD runtime the details panel
+  loads (`vite.compmd.config.ts`, into `dist/assets/compmd/<version>/`), both into `dist/`, never committed
+- `cargo make size` (`pnpm run size`) — the build, with what the single file is made of, largest first (before a
+  guardrail change)
+- `cargo make unit-dashboard` / `cargo make coverage-dashboard` (`pnpm test` / `pnpm run test:coverage`) — the Vitest unit tests (`tests/unit/`, in Node, with no DOM: what they read
   of the browser is faked, `tests/unit/browser.fakes.ts` and `dom.fakes.ts`; their line coverage of all the
   dashboard's code, nothing excluded, is held at a floor in `vitest.config.ts` that only goes up)
-- `pnpm run test:integration` — the components rendered in jsdom (`*.component.test.ts`), what needs a real page
+- `cargo make integration-dashboard` (`pnpm run test:integration`) — the components rendered in jsdom (`*.component.test.ts`), what needs a real page
   (selectors matched on it) and CompMD's real processor (`*.integration.test.ts`)
-- `pnpm run test:checks` — the repository checks (`tests/checks/`: American English, tokens, security invariants, CI
-  workflow, skills, …); `pnpm run check` runs them too
-- `pnpm run test:e2e` — build, then the Playwright e2e suite without the screenshots
-- `pnpm run test:e2e:visual` / `test:e2e:visual:update` — the screenshots, in Docker (Linux baselines), against a
+- `cargo make checks` (`pnpm run test:checks`) — the repository checks (`tests/checks/`: American English, tokens,
+  security invariants, CI workflow, skills, …); `cargo make dashboard-check` runs them too
+- `cargo make e2e` (`pnpm run test:e2e`) — build, then the Playwright e2e suite without the screenshots
+- `cargo make e2e-visual` (`pnpm run test:e2e:visual`; `test:e2e:visual:update` regenerates) — the screenshots, in Docker (Linux baselines), against a
   Linux atm that `pnpm run build:atm-linux` builds first (in the pinned Rust image, into `target/linux/`)
-- `pnpm run check` — the release notes' entries (`scripts/check-versions.mjs`), svelte-check, ESLint, Prettier
-- `pnpm run test:scripts` — atm's test suite (builds the binary; see below)
+- `cargo make dashboard-check` (`pnpm run check`) — the release notes' entries (`scripts/check-versions.mjs`),
+  svelte-check, ESLint, Prettier
+- `cargo make integration-cli` (`pnpm run test:scripts`) — atm's test suite (builds the binary; see below)
 - `pnpm run branding` — regenerate `branding/` (the logo for the README and GitHub) from `src/assets/atm-logo.svg`
 - `pnpm run verify` — everything above (needs Docker for the screenshots)
 
@@ -136,8 +147,9 @@ atm ([porting-to-rust.md](docs/porting-to-rust.md), the [Rust guide](docs/guides
 the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain pinned in
 `rust-toolchain.toml`, atm's version the workspace's.
 - `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all`, `cargo deny check`
-  (from the repository root; `pnpm run build` in `dashboard/` first, as atm embeds the dashboard).
-- Tests (`tests/scripts/`, `pnpm run test:scripts` in `dashboard/`, or `node tests/scripts/run.mjs` after
+  (from the repository root; `cargo make dashboard` first, as atm-api embeds the dashboard, or `cargo make build`
+  for the whole build in order).
+- Tests (`tests/scripts/`, `cargo make integration-cli`, or `node tests/scripts/run.mjs` after
   `cargo build`) drive the binary exactly as users run it, each file in its own process with a watchdog. Prefer
   data-driven scenarios in `tests/scripts/scenarios/*.json` (format at the top of `scenarios.test.mjs`); use
   `*.test.mjs` with `helpers.mjs` for things scenarios can't express (servers, concurrency, git merges). CI runs the
@@ -229,7 +241,7 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   `.filter-btn[data-filter]`, `.task-card[data-id]`, `#detail-overlay.open`, …) that date from the pre-Svelte
   dashboard, which was the parity oracle during the port and is kept, unused, at `tests/legacy/`.
 - **Which tests to run (T-345):** while working on a task, the specs of the area you change
-  (`pnpm exec playwright test kanban`, after `pnpm run build`) and the unit tests; the whole functional suite
+  (`pnpm exec playwright test kanban`, after `cargo make dashboard`) and the unit tests; the whole functional suite
   (`pnpm run test:e2e`, about 40 s) once, before committing. Not the screenshots: they run in CI on every push, and are
   regenerated once a sprint, in the release task. `pnpm run verify` runs everything, the screenshots too.
 - **Screenshots** (`visual.spec.ts`) have **Linux baselines only**, made and checked in the pinned Playwright

@@ -19,6 +19,7 @@ mod corridor_handler;
 mod corridor_link;
 #[cfg(unix)]
 mod corridor_socket;
+pub mod dashboard_page;
 mod pages;
 mod ports;
 /// The read API's routes: public so the app's tests can check its commands answer the same (ADR-003 §5).
@@ -29,13 +30,14 @@ mod stop_signal;
 use atm_common::PathText;
 use std::sync::Arc;
 
-use atm_common::dashboard::{PAGE, WHOAMI, home_id, page_csp, page_tags, script_hashes};
+use atm_common::dashboard::{WHOAMI, home_id, page_tags};
 use atm_common::json_text::to_json;
 use atm_common::{Instant, ServerIdentity, ServerRecord};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::Response;
+use dashboard_page::{PAGE, page_csp, script_hashes};
 use serde_json::json;
 
 /// How many ports from the first one the server tries.

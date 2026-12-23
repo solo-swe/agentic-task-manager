@@ -28,10 +28,8 @@ tauri-build.workspace = true
 tauri-codegen.workspace = true
 
 [dependencies]
-# Its commands take a workspace's and a project's ID (their TypeScript type a string)
-atm-common = { workspace = true, features = ["specta"] }
-# Its commands take atm-lib's requests (their TypeScript types the requests', ATM-1195)
-atm-lib = { workspace = true, features = ["specta"] }
+atm-common.workspace = true
+atm-lib.workspace = true
 tauri-plugin-compmd.workspace = true
 serde.workspace = true
 serde_json.workspace = true

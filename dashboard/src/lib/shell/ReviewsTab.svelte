@@ -32,8 +32,8 @@
     submitDecision,
     updateDraft,
     type ChangeResult,
-    type NewComment,
   } from '../api/review-changes';
+  import type { NewComment } from '$generated/requests';
   import { latest } from '../latest';
   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
   import { placeName } from '../places';

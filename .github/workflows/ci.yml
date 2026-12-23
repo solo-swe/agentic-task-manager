@@ -43,7 +43,11 @@ defaults:
 jobs:
   check:
     name: Lint, unit tests, build freshness
+    # The types the dashboard sends atm, from atm-lib's (ATM-1195): this job has no Rust, so it is given them
+    needs: page-types
     runs-on: ubuntu-24.04
+    env:
+      ATM_PAGE_TYPES_GIVEN: "1"
     steps:
       # Every job's first step (a YAML anchor, the others' `*clock`): the time its 10-minute budget counts from
       # (ATM-999, ATM-1008), its last step (`*budget`) warning when it ran over. Before the checkout, so in the
@@ -76,16 +80,31 @@ jobs:
           ast-grep scan
       # pnpm at the version the lockfile was written with, from the npm registry (no third-party action)
       - run: npm install --global pnpm@12.14.0
-      - run: pnpm install --frozen-lockfile
+      # cargo-make (pinned), which runs the dashboard's tasks (Makefile.toml): its published binary, checked against
+      # the action's checksum manifest, never compiled
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-make@0.37.24
+          fallback: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page-types
+          path: .generated/dashboard
+      - run: cargo make dashboard-install
+        working-directory: .
       - run: node scripts/check-versions.mjs
       # The lints and the repository checks (Vitest's `checks` project)
-      - run: pnpm run check
+      - run: cargo make dashboard-check
+        working-directory: .
       # The unit tests, with their line coverage of all the dashboard's code held at its floor (AGENTS.md, Testing
       # conventions; ATM-918)
-      - run: pnpm run test:coverage
+      - run: cargo make coverage-dashboard
+        working-directory: .
       # The integration tests: the components rendered in jsdom, CompMD's real processor
-      - run: pnpm run test:integration
-      - run: pnpm run build
+      - run: cargo make integration-dashboard
+        working-directory: .
+      - run: cargo make dashboard
+        working-directory: .
       # Every job's last step: a warning on the run when the job went over 10 minutes, by how much
       # (docs/ci-timings.md), whatever its steps did. Its setup and its post steps (a cache's save) aren't counted
       - &budget
@@ -100,6 +119,38 @@ jobs:
           if [ "$over" -gt 0 ]; then
             echo "::warning title=Over the 10-minute budget::This job ran $(( took / 60 ))m $(( took % 60 ))s, $(( over / 60 ))m $(( over % 60 ))s over its budget (docs/ci-timings.md)"
           fi
+
+  # The types the dashboard sends atm, as TypeScript, from atm-lib's (ATM-1195, `cargo make types`): the crates up to
+  # atm-lib, which don't need the dashboard, built first. The Rust jobs write their own; `check`, with no Rust, is given
+  # these
+  page-types:
+    name: The dashboard's types
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - *clock
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      # Saved from main only (I19), as clippy's
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-make@0.37.24
+          fallback: none
+      - run: cargo make types
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page-types
+          path: .generated/dashboard/requests.ts
+          if-no-files-found: error
+          retention-days: 1
+      - *budget
 
   # atm (docs/porting-to-rust.md §5): the workspace on the three platforms its CLI ships for, and the suite
   # (tests/scripts/) against the binary. The runners' rustup installs the toolchain rust-toolchain.toml pins (no
@@ -140,15 +191,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
-      # atm embeds the dashboard and CompMD's runtime, built first (dashboard/dist/, never committed: T-477)
+      # atm embeds the dashboard and CompMD's runtime, built first (dashboard/dist/, never committed: T-477), after
+      # atm-lib's types it imports (ATM-1195): `cargo make dashboard` does both
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
-      - run: pnpm install --frozen-lockfile
-        working-directory: dashboard
-      - run: pnpm run build
-        working-directory: dashboard
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-make@0.37.24
+          fallback: none
+      - run: cargo make dashboard
       # cargo-nextest (pinned), the runner `cargo make` uses: its published binary, checked against the action's
       # checksum manifest, never compiled (fallback: none): `cargo install` took 6.7 min on Windows (ATM-1000)
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
@@ -203,15 +256,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
-      # atm's build script embeds the built dashboard, so clippy needs it too
+      # atm-api's build script embeds the built dashboard, so clippy needs it too (`cargo make dashboard`: atm-lib's
+      # types first, ATM-1195)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
-      - run: pnpm install --frozen-lockfile
-        working-directory: dashboard
-      - run: pnpm run build
-        working-directory: dashboard
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-make@0.37.24
+          fallback: none
+      - run: cargo make dashboard
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - *budget
@@ -342,16 +397,20 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
-      - run: pnpm install --frozen-lockfile
-        working-directory: dashboard
-      - run: pnpm run build
-        working-directory: dashboard
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-make@0.37.24
+          fallback: none
+      # atm-lib's types, then the dashboard (ATM-1195), which the e2e job runs from here too, built once
+      - run: cargo make dashboard
       # The CLI only: the app isn't needed here, nor its webview's libraries
       - run: cargo build --locked -p atm-cli
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: atm-linux
-          path: target/debug/atm
+          path: |
+            target/debug/atm
+            dashboard/dist/
           if-no-files-found: error
       - *budget
 
@@ -368,12 +427,12 @@ jobs:
           persist-credentials: false
       - run: npm install --global pnpm@12.14.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run build
-      # The fixture's atm (tests/e2e/helpers.ts), from the job above; an artifact keeps no file mode
+      # The fixture's atm (tests/e2e/helpers.ts) and the dashboard the specs run against, both from the job above
+      # (built there through cargo make, after atm-lib's types: ATM-1195); an artifact keeps no file mode
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: atm-linux
-          path: target/debug
+          path: .
       - run: chmod +x ../target/debug/atm
       # Baselines are per platform. Any macOS baseline without a Linux counterpart (new, or deleted because the UI
       # changed on purpose) is generated here in the pinned container, uploaded, and the job fails until the
@@ -431,7 +490,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: ${{ always() }}
-    needs: [check, rust-build, clippy, rust-test, cli-suite, cargo-deny, atm-linux, e2e]
+    needs: [page-types, check, rust-build, clippy, rust-test, cli-suite, cargo-deny, atm-linux, e2e]
     runs-on: ubuntu-24.04
     # Nothing is checked out: the workspace's root, not dashboard/
     defaults:

@@ -452,6 +452,8 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
+ "specta-serde",
+ "specta-typescript",
  "sysinfo",
  "tokio",
 ]

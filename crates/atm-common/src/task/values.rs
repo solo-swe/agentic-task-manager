@@ -17,7 +17,6 @@ macro_rules! fixed_value {
         }
 
         // Its TypeScript type, its words: a twin written with serde's derive, which specta reads the words from
-        #[cfg(feature = "specta")]
         const _: () = {
             mod words {
                 #[derive(serde::Serialize, specta::Type)]

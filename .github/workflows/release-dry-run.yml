@@ -33,6 +33,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
+      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/requests.ts
       - run: pnpm install --frozen-lockfile
         working-directory: dashboard
       - run: pnpm run build
@@ -51,6 +52,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
+      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/requests.ts
       - run: pnpm install --frozen-lockfile
         working-directory: dashboard
       - run: pnpm run build
@@ -88,6 +90,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
+      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/requests.ts
       - run: pnpm install --frozen-lockfile
         working-directory: dashboard
       - run: pnpm run build

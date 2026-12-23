@@ -3,6 +3,9 @@
 // list what to add and what to take away, worked out against what the form showed, so an edit never takes away what
 // someone else added meanwhile (CR-527). Who may edit, and when, is the collection's policy, which atm keeps; the page
 // only leaves out what it would refuse.
+// What atm takes (a field left out stays as it is, a list's entries to add and to take away) is atm's own type
+// (ATM-1195), written from atm-lib's by `cargo make types`.
+import type { TaskEditRequest } from '$generated/requests';
 import type { Collection } from './collections';
 import { taskKind } from './vocab';
 import type { Task } from './types';
@@ -17,22 +20,6 @@ export interface TaskDraft {
   dependencies: string;
   related: string;
   files: string;
-}
-
-/** What atm takes: a field left out stays as it is; a list's entries to add and to take away */
-export interface TaskEditRequest {
-  name?: string;
-  description?: string;
-  type?: string;
-  priority?: string;
-  add_labels?: string[];
-  remove_labels?: string[];
-  add_dependencies?: string[];
-  remove_dependencies?: string[];
-  add_related?: string[];
-  remove_related?: string[];
-  add_files?: string[];
-  remove_files?: string[];
 }
 
 /** The lists the draft edits, each as atm's request names its entries to add and to take away */

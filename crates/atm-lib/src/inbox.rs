@@ -824,8 +824,7 @@ pub fn unarchive(project: &mut Project, ids: &[ItemReference]) -> Result<Vec<Ite
 
 /// `POST …/tasks` (ATM-1182): a task added from the page, of `collection`, its text. The page adds the inbox's items
 /// only: a task of the tasks is added by `atm task add`.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct NewTask {
     pub collection: Collection,
@@ -848,13 +847,12 @@ pub fn add_from_page(project: &mut Project, new: &NewTask) -> Result<ChangedItem
 
 /// `PUT …/tasks/<key>/status` (ATM-1182): an inbox item's status moved from the page: `discarded`, with why, or
 /// `created` again. Injected isn't one: an agent records it, with the tasks it made (docs/inbox-design.md §7).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct StatusMove {
     pub status: InboxState,
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub reason: Option<String>,
 }
 

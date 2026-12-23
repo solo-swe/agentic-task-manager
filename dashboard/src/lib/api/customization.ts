@@ -3,7 +3,9 @@
 // A change names the revision it was made from (the `ETag` read, as `If-Match`): one another window changed since is
 // refused (a conflict), never written over.
 import { invoke } from '@tauri-apps/api/core';
-import type { Customization } from '../customization';
+// What atm takes: its own type (ATM-1195, `cargo make types`), which the page's own model, with its narrower names,
+// must fit
+import type { Customization } from '$generated/requests';
 import { CUSTOMIZATION_URL, browserFetch, inApp, request, type Fetch } from './http';
 import { token } from './review-changes';
 

@@ -1633,7 +1633,7 @@ their newest). No dependency added or removed, on either side. At atm's boundary
   bundled packs have none; a registry pack's would go through the same image gate and the page's CSP
   (`connect-src`), so nothing new is reachable.
 - **A provider's page in a box** (0.19.0, embeds): CompMD's host page would make the frame itself, with the page's
-  own origin. atm's `frame-src` allows CompMD's frame origin only (`crates/atm-common/src/dashboard.rs`, the app's
+  own origin. atm's `frame-src` allows CompMD's frame origin only (`crates/atm-api/src/dashboard_page.rs`, the app's
   `tauri.conf.json`), so an embed of another site never loads and shows the use's fallback; no bundled pack asks for
   one, and none has `network`.
 - **Boxes start fitted** (0.18.0): a drawing is scaled down to its box's width unless the box says `zoom=natural`.

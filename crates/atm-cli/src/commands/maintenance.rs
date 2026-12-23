@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use atm_common::dashboard::{PAGE, SCAN_PORTS, SERVER_LOG, home_id, page_tags, parse_version};
+use atm_api::dashboard_page::PAGE;
+use atm_common::dashboard::{SCAN_PORTS, SERVER_LOG, home_id, page_tags, parse_version};
 use atm_common::home::{STATE_DIR_KEY, legacy_folder_of};
 
 use atm_common::{

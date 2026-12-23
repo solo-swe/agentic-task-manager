@@ -305,10 +305,8 @@ and 11 already have:
 
 ```bash
 git clone https://github.com/solo-swe/agentic-task-manager.git
-cd agentic-task-manager/dashboard
-pnpm install --frozen-lockfile
-pnpm run build                               # the dashboard the app shows: build it first
-cd ..
+cd agentic-task-manager
+cargo make dashboard                         # the dashboard the app shows: build it first
 cargo build --release -p atm-app -p atm-cli
 ```
 
@@ -324,10 +322,8 @@ pnpm and the C tools Rust links with; on Linux, not WebKitGTK):
 
 ```bash
 git clone https://github.com/solo-swe/agentic-task-manager.git
-cd agentic-task-manager/dashboard
-pnpm install --frozen-lockfile
-pnpm run build                               # atm embeds the dashboard: build it first
-cd ..
+cd agentic-task-manager
+cargo make dashboard                         # atm embeds the dashboard: build it first
 cargo install --locked --path crates/atm-cli
 ```
 
@@ -1004,8 +1000,9 @@ On every platform:
 - **Node.js 24** and **pnpm 12.14.0**, pnpm from its [standalone installer](https://pnpm.io/installation) (not
   corepack, not npm). `dashboard/package.json` pins both (`devEngines`): pnpm switches to the pinned version and
   downloads the pinned Node.js when yours differs
-- Optional: [cargo-make](https://github.com/sagiegurari/cargo-make), with
-  [cargo-nextest](https://nexte.st) and [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) for its test and
+- [cargo-make](https://github.com/sagiegurari/cargo-make) (`cargo install --locked cargo-make`), which builds the
+  dashboard after the Rust types it imports
+- Optional: [cargo-nextest](https://nexte.st) and [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) for its test and
   coverage tasks, and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.20.2; Docker for the screenshots and
   the agent sandbox
 
@@ -1024,39 +1021,35 @@ needs a C toolchain but not WebKitGTK.
 ### Build and run
 
 ```bash
-cd dashboard
-pnpm install --frozen-lockfile
-pnpm run build                   # the page atm and the app embed
-cd ..
-cargo build                      # atm (target/debug/atm) and the app (target/debug/atm-app)
+cargo make build                 # atm-lib's types, the page atm and the app embed, then atm and the app
 cargo run -p atm-cli -- project status
 cargo run -p atm-app             # the app, showing the page as last built
-cd dashboard
-pnpm run dev                     # Vite dev server, on this checkout's atm and this repo's tasks
+cargo make dashboard-dev         # Vite dev server, on this checkout's atm and this repo's tasks
 ```
 
-`pnpm run dev` runs this checkout's atm on a temporary state folder, so your own `atm service` is untouched; a
+The dashboard imports the requests it sends atm as TypeScript written from atm-lib's types, so it is built, checked
+and tested through cargo make, which writes them first (`cargo make types`), never with pnpm alone.
+`cargo make dashboard-dev` runs this checkout's atm on a temporary state folder, so your own `atm service` is untouched; a
 `cargo build` is enough for it to pick up an atm change. `cargo tauri dev` runs the app on the page's sources,
 rebuilt as you edit; on Windows, run `pnpm run watch:page` in `dashboard/` yourself first (the
 [Tauri guide](docs/guides/tauri.md)).
 
 ### Tests and checks
 
-Run from `dashboard/`:
+The dashboard's, from the repository root (each writes atm-lib's types first):
 
-| Script                                 | What it does                                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `pnpm run build`                       | Builds `dist/tasks-dashboard.html` and CompMD's runtime; the version comes from `Cargo.toml`       |
-| `pnpm test` / `pnpm run test:coverage` | The unit tests (`tests/unit/`, in Node), coverage held at the floor in `vitest.config.ts`           |
-| `pnpm run test:integration`            | The components rendered in jsdom, and CompMD's real processor                                      |
-| `pnpm run test:checks`                 | The repository checks (American English, tokens, security invariants, CI workflow, skills, …)     |
-| `pnpm run check`                       | Release notes, svelte-check, ESLint, Prettier and the repository checks                            |
-| `pnpm run test:scripts`                | Builds atm, then the CLI suite against it (`tests/scripts/`)                                       |
-| `pnpm run test:e2e`                    | Build, then the Playwright suite (`tests/e2e/`), without the screenshots                           |
-| `pnpm run test:e2e:visual`             | The screenshots, in Docker against Linux baselines (`:update` regenerates the changed ones)        |
-| `pnpm run verify`                      | All of the above (needs Docker)                                                                    |
+| Command                                                  | What it does                                                                                 |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `cargo make dashboard`                                   | Builds `dist/tasks-dashboard.html` and CompMD's runtime; the version comes from `Cargo.toml` |
+| `cargo make unit-dashboard` / `coverage-dashboard`       | The unit tests (`tests/unit/`, in Node), coverage held at the floor in `vitest.config.ts`     |
+| `cargo make integration-dashboard`                       | The components rendered in jsdom, and CompMD's real processor                                |
+| `cargo make checks`                                      | The repository checks (American English, tokens, security invariants, CI workflow, skills, …) |
+| `cargo make dashboard-check`                             | Release notes, svelte-check, ESLint, Prettier and the repository checks                      |
+| `cargo make integration-cli`                             | Builds atm, then the CLI suite against it (`tests/scripts/`)                                 |
+| `cargo make e2e`                                         | Build, then the Playwright suite (`tests/e2e/`), without the screenshots                     |
+| `cargo make e2e-visual`                                  | The screenshots, in Docker against Linux baselines                                           |
 
-Run from the repository root:
+The rest, from the repository root:
 
 | Command                                          | What it does                                                                    |
 | ------------------------------------------------ | ------------------------------------------------------------------------------- |

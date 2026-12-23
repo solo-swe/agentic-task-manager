@@ -27,6 +27,7 @@ mod lookup;
 pub mod loop_rules;
 pub mod machines;
 pub mod maintenance;
+pub mod page_types;
 pub mod project;
 pub mod query;
 pub mod releases;

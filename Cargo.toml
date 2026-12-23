@@ -119,6 +119,9 @@ objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std
 specta ={ version = "=2.0.0-rc.26", features = ["derive"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"
+# How specta's types read as serde has them, for exporting the page's types without tauri-specta (ATM-1195): the
+# version tauri-specta uses, already in the tree through it
+specta-serde = "=0.0.13"
 # The store's live changes (T-456, approved; atm-db's since T-555): the JSON store's watcher on its folders, its
 # events debounced
 notify = "8.2.1"

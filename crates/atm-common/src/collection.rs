@@ -9,8 +9,9 @@ use crate::{Kind, Result, StatusId};
 
 /// A collection of the task store; a task belongs to one, for good. Stored by its name (a task file's
 /// `meta.collection`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, specta::Type,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Collection {
     /// The project's work: its vocabulary, every feature on.

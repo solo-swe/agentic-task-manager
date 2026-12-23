@@ -180,7 +180,7 @@ fn with_compmd_policy(version: &str) -> serde_json::Value {
     println!("cargo:rerun-if-changed={}", file.display());
     let text = std::fs::read_to_string(&file).unwrap_or_else(|error| {
         panic!(
-            "{}: {error}: run `pnpm run build` in dashboard/ first",
+            "{}: {error}: run `cargo make dashboard` first",
             file.display()
         )
     });
@@ -277,7 +277,7 @@ fn compmd_version() -> String {
     println!("cargo:rerun-if-changed={}", package.display());
     let text = std::fs::read_to_string(&package).unwrap_or_else(|error| {
         panic!(
-            "{}: {error}: run `pnpm install --frozen-lockfile` in dashboard/ first",
+            "{}: {error}: run `cargo make dashboard` first (it installs the dashboard's packages)",
             package.display()
         )
     });
@@ -329,8 +329,8 @@ fn embed_assets(version: &str) {
             built.join(", ")
         };
         panic!(
-            "{} has no CompMD {version} (compmd.js), the version the page asks for (it has {instead}): run `pnpm run \
-             build` in dashboard/ first (`build:page` and `watch:page` build the page alone)",
+            "{} has no CompMD {version} (compmd.js), the version the page asks for (it has {instead}): run `cargo \
+             make dashboard` first",
             root.display()
         );
     }

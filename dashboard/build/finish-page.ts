@@ -15,7 +15,7 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export const PAGES = at('../.svelte-kit/static');
 /** What the build makes for atm to embed, never committed: the page, and CompMD's runtime under assets/ */
 export const DIST = at('../dist');
-/** The page: the binary embeds it (crates/atm-common/src/dashboard.rs), `atm serve` serves it */
+/** The page: the binary embeds it (crates/atm-api/src/dashboard_page.rs), `atm serve` serves it */
 export const TARGET = `${DIST}/tasks-dashboard.html`;
 const LOGO = at('../src/assets/atm-logo.svg');
 

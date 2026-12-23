@@ -7,7 +7,7 @@ import { compmdVersion } from '../../build/compmd';
 import { bundlePath, compmdConfig, sourcesFor } from '../../build/compmd-csp';
 import { DEV_ADDITIONS, devCsp, inlineScriptHashes } from '../../build/security-headers';
 
-const SERVER = readFileSync(new URL('../../../crates/atm-common/src/dashboard.rs', import.meta.url), 'utf8');
+const SERVER = readFileSync(new URL('../../../crates/atm-api/src/dashboard_page.rs', import.meta.url), 'utf8');
 const ORIGIN = 'http://localhost:5173';
 
 /** A policy as {directive: sources} */

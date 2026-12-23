@@ -12,35 +12,33 @@ use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Reviews, Side};
 
 /// `POST …/reviews/<CR>/drafts`: a draft comment, as a new comment is given (its file, lines, side, quote and round),
 /// or a draft reply, with `reply_to`.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct NewDraft {
     /// The comment it answers: a reply, then, and nothing of a place
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub reply_to: Option<CommentId>,
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub path: Option<String>,
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub lines: Option<(u32, u32)>,
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub side: Side,
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub quote: Option<String>,
     #[serde(default)]
-    #[cfg_attr(feature = "specta", specta(optional))]
+    #[specta(optional)]
     pub round: Option<u32>,
     pub body: String,
 }
 
 /// `PATCH …/reviews/<CR>/drafts/<c>`: a draft's text.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct DraftUpdate {
     pub body: String,

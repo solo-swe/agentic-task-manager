@@ -28371,7 +28371,7 @@
         "crates/atm-lib/src/review_requests/bodies.rs"
       ],
       "created_at": "2026-12-23T04:50:53Z",
-      "updated_at": "2026-12-23T05:25:46Z",
+      "updated_at": "2026-12-23T05:42:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28388,7 +28388,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "7b2c20d43e39a7bb225ea822c5a2b0e2b13ef118"
     },
     {
       "id": "01a2a15c-2671-770c-aad0-6e697553d7bd",
