@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewOverview from '../../src/lib/reviews/ReviewOverview.svelte';
-import type { ReviewPageData } from '../../src/lib/reviews/types';
+import type { ReviewPage } from '$generated/api';
 import { forgetAllUnsent, openUnsent } from '../../src/lib/reviews/unsent';
 import { chain, pageData } from './review-components.helpers';
 
@@ -12,7 +12,7 @@ import { chain, pageData } from './review-components.helpers';
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
 
-function show(page: ReviewPageData = pageData(), more: Record<string, unknown> = {}) {
+function show(page: ReviewPage = pageData(), more: Record<string, unknown> = {}) {
   const handlers = {
     onopen: vi.fn(),
     oncomment: vi.fn(),

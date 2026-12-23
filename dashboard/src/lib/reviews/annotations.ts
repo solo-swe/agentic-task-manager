@@ -1,7 +1,7 @@
 // What is behind a line, on the review page (ATM-1133, review-page-design §6): with Annotations on, a line under the
 // pointer shows a button for each kind of thing behind it (the tasks that wrote it, the review rounds it went
 // through, the comments on it), each only when it has one. A button opens its one item at once, else a list of them.
-import type { LineAnnotations, LineOwner, ViewFile } from './types';
+import type { LineAnnotations, Owner, ViewFile } from '$generated/api';
 
 /** What a line's button opens, in a tab of its own: a task's page, a review at a round, a comment in its review */
 export type LineTarget =
@@ -41,15 +41,15 @@ export interface FileAnnotator {
   open: (target: LineTarget) => void;
 }
 
-const taskOf = (owner: LineOwner | null | undefined): string | null =>
-  owner && typeof owner === 'object' && 'Task' in owner ? owner.Task : null;
+const taskOf = (owner: Owner | null): string | null =>
+  owner && typeof owner === 'object' && owner.Task !== undefined ? owner.Task : null;
 
 /** Line `line`'s items in `annotations`: the task that wrote it, then those that changed it before, each once; its
  * rounds and its chains in atm's order, each named as the answer names it. None when the answer doesn't hold the line */
 export function lineItems(annotations: LineAnnotations, line: number): LineItems {
   const found = annotations.lines.find((l) => l.line === line);
   if (!found) return { tasks: [], reviews: [], comments: [] };
-  const keys = [taskOf(found.owner), ...(found.history ?? []).map((change) => taskOf(change.owner))];
+  const keys = [taskOf(found.owner), ...found.history.map((change) => taskOf(change.owner))];
   const tasks = [...new Set(keys.filter((key): key is string => !!key))].map((key) => ({
     target: { kind: 'task', key } as const,
     label: key,

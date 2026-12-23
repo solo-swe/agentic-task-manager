@@ -13,7 +13,8 @@
   import { filterChains, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
   import RoundNoteCard from './RoundNoteCard.svelte';
   import type { ThreadFolds } from './thread-folds.svelte';
-  import type { LineSelection, PlacedChain, ReviewPageData } from './types';
+  import type { ReviewPage } from '$generated/api';
+  import type { LineSelection, PlacedChain } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import './review-buttons.css';
 
@@ -41,7 +42,7 @@
     after,
     folds,
   }: {
-    page: ReviewPageData;
+    page: ReviewPage;
     /** Which threads are collapsed (ATM-1137): the review's */
     folds?: ThreadFolds;
     /** The review's chains, the reader's drafts among them */

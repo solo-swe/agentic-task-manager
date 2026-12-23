@@ -65,7 +65,8 @@
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { lineCounts } from './page';
-  import type { Chain, PlacedChain, LineSelection, ReviewLines, ViewFile } from './types';
+  import type { ReviewLines, ViewFile } from '$generated/api';
+  import type { Chain, PlacedChain, LineSelection } from './types';
 
   // A file of a review's Diffs tab (ATM-574), as a card in the list of the round's files: its header (fold, status,
   // path, what it adds and removes, Viewed) and its diff. A file marked viewed folds; the fold opens it again. Its
@@ -315,7 +316,10 @@
       {#each elsewhere as chain (chain.id)}
         <p class="review-drifted review-elsewhere" data-chain={chain.id}>
           A comment on round {chain.anchor.round}, which this view doesn't show:
-          <button class="review-drifted-link" onclick={() => onround(chain.anchor.round)}>
+          <button
+            class="review-drifted-link"
+            onclick={() => chain.anchor.round !== null && onround(chain.anchor.round)}
+          >
             see it on round {chain.anchor.round}{chain.anchor.lines
               ? `, lines ${chain.anchor.lines[0]}–${chain.anchor.lines[1]}`
               : ''}

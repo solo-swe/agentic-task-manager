@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use super::patches::FileChangeKind;
 use super::{
     Anchor, Chain, Draft, Error, FilePatch, Place, Project, Result, Review, Round, RoundDiffs,
     RoundKind, file_patches, reviews, rounds, with_links,
@@ -13,7 +14,7 @@ use crate::reviews::{Actor, CommentId};
 
 /// A submodule a view's change moved: the commits it was at and is at (none where it was added or removed), and its
 /// repository's web address, when it has one, for links.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SubmoduleMove {
     pub from: Option<String>,
     pub to: Option<String>,
@@ -21,12 +22,11 @@ pub struct SubmoduleMove {
 }
 
 /// A file a view changes, with its patch and the objects (a commit, or a tree) its two sides are read from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ViewFile {
     pub path: String,
     pub old_path: String,
-    /// `added`, `modified`, `deleted` or `renamed`.
-    pub status: &'static str,
+    pub status: FileChangeKind,
     /// Binary: listed, no lines.
     pub binary: bool,
     pub submodule: Option<SubmoduleMove>,
@@ -37,11 +37,12 @@ pub struct ViewFile {
     pub after: Option<String>,
     /// Its lines the review's tasks wrote (ATM-1129); none when that isn't known, so all of it is the review's.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = super::ReviewLines)]
     pub review_lines: Option<super::ReviewLines>,
 }
 
 /// One view of a review: round `round`'s whole change, or what changed since round `against`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewView {
     pub round: u32,
     pub against: Option<u32>,
@@ -52,14 +53,14 @@ pub struct ReviewView {
 }
 
 /// The round and lines a comment was made on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct CommentOrigin {
     pub round: u32,
     pub lines: Option<(u32, u32)>,
 }
 
 /// Where a comment shows in a view.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ViewPlacement {
     /// Its lines in the round shown; none for the review's or a whole file's, or one drifted that can't be placed.
     pub placed: Option<(u32, u32)>,
@@ -70,15 +71,17 @@ pub struct ViewPlacement {
     pub in_view: bool,
     /// The file its line is in in the round shown, when a rename since moved it from its anchor's (ATM-1130).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub path: Option<String>,
     /// The commit that changed or deleted its line, when that is why it is drifted (ATM-1130: outdated); a drifted
     /// one without it is lost (its commit gone from the round's history, a rewrite) or placed by its text.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub outdated_by: Option<String>,
 }
 
 /// A comment as the page shows it, and whether the reader may change its text (ATM-723).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ShownComment {
     pub id: CommentId,
     pub author: Actor,
@@ -123,7 +126,7 @@ impl ShownComment {
 }
 
 /// A chain as the page shows it: placed in the view.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ShownChain {
     pub id: ChainId,
     pub anchor: Anchor,
@@ -134,7 +137,7 @@ pub struct ShownChain {
 
 /// One of the reader's drafts as the page shows it (ATM-612): a comment placed as a chain on its anchor would be, a
 /// reply as it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ShownDraft {
     #[serde(flatten)]
     pub draft: Draft,
@@ -203,12 +206,12 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
         binary: file.binary,
         submodule: submodule(file),
         patch: file.patch.clone(),
-        before: if file.status == "added" {
+        before: if file.status == FileChangeKind::Added {
             None
         } else {
             before.cloned()
         },
-        after: if file.status == "deleted" {
+        after: if file.status == FileChangeKind::Deleted {
             None
         } else {
             Some(after.clone())
@@ -246,10 +249,10 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
                     _ => f.path.clone(),
                 },
                 status: match &f.status {
-                    reviews::FileStatus::Added => "added",
-                    reviews::FileStatus::Deleted => "deleted",
-                    reviews::FileStatus::Renamed { .. } => "renamed",
-                    reviews::FileStatus::Modified => "modified",
+                    reviews::FileStatus::Added => FileChangeKind::Added,
+                    reviews::FileStatus::Deleted => FileChangeKind::Deleted,
+                    reviews::FileStatus::Renamed { .. } => FileChangeKind::Renamed,
+                    reviews::FileStatus::Modified => FileChangeKind::Modified,
                 },
                 binary: f.binary,
                 submodule: None,

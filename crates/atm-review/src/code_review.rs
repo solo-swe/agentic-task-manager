@@ -58,7 +58,7 @@ pub use rewrite::{
 
 /// A commit's full ID: what a round is, and where a review starts. A tree's or a blob's ID is an [`ObjectId`] too,
 /// but never one of these.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(transparent)]
 pub struct CommitId(ObjectId);
 
@@ -108,7 +108,9 @@ impl Markdown {
 }
 
 /// A round's number: 1 for the first, one more for each after it. Never 0: there is no value for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, specta::Type,
+)]
 #[serde(transparent)]
 pub struct RoundNumber(NonZeroU32);
 

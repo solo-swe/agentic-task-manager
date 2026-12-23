@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use super::patches::FileChangeKind;
 use super::*;
 use crate::reviews::ReviewId;
 
@@ -258,20 +259,20 @@ const MODE: &str = "diff --git a/run me.sh b/run me.sh\nold mode 100644\nnew mod
 fn a_patch_is_cut_per_file_each_with_its_paths_and_how_it_changed() {
     let all = [MODIFIED, ADDED, DELETED, RENAMED, MOVED, BINARY, MODE].concat();
     let files = file_patches(&all);
-    let summary: Vec<(&str, &str, &str, bool)> = files
+    let summary: Vec<(&str, &str, FileChangeKind, bool)> = files
         .iter()
         .map(|f| (f.old_path.as_str(), f.path.as_str(), f.status, f.binary))
         .collect();
     assert_eq!(
         summary,
         [
-            ("src/a.rs", "src/a.rs", "modified", false),
-            ("new.md", "new.md", "added", false),
-            ("old.md", "old.md", "deleted", false),
-            ("x.txt", "y.txt", "renamed", false),
-            ("p q.txt", "r s.txt", "renamed", false),
-            ("img.png", "img.png", "modified", true),
-            ("run me.sh", "run me.sh", "modified", false),
+            ("src/a.rs", "src/a.rs", FileChangeKind::Modified, false),
+            ("new.md", "new.md", FileChangeKind::Added, false),
+            ("old.md", "old.md", FileChangeKind::Deleted, false),
+            ("x.txt", "y.txt", FileChangeKind::Renamed, false),
+            ("p q.txt", "r s.txt", FileChangeKind::Renamed, false),
+            ("img.png", "img.png", FileChangeKind::Modified, true),
+            ("run me.sh", "run me.sh", FileChangeKind::Modified, false),
         ]
     );
     // Each file's part is its own, whole: together they are the patch
@@ -293,7 +294,7 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
     let removed = "diff --git a/old b/old\ndeleted file mode 160000\nindex 4444444..0000000\n--- a/old\n+++ /dev/null\n@@ -1 +0,0 @@\n-Subproject commit 4444444444\n";
     let text = "diff --git a/notes.md b/notes.md\nindex 5..6 100644\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-Subproject commit 1\n+Subproject commit 2\n";
     let files = file_patches(&[moved, added, removed, text, MODIFIED].concat());
-    let entries: Vec<(&str, &str, Commits)> = files
+    let entries: Vec<(&str, FileChangeKind, Commits)> = files
         .iter()
         .map(|f| {
             let sub = f
@@ -308,13 +309,21 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
         [
             (
                 "lib",
-                "modified",
+                FileChangeKind::Modified,
                 Some((Some("1111111111"), Some("2222222222")))
             ),
-            ("ext", "added", Some((None, Some("3333333333")))),
-            ("old", "deleted", Some((Some("4444444444"), None))),
-            ("notes.md", "modified", None),
-            ("src/a.rs", "modified", None),
+            (
+                "ext",
+                FileChangeKind::Added,
+                Some((None, Some("3333333333")))
+            ),
+            (
+                "old",
+                FileChangeKind::Deleted,
+                Some((Some("4444444444"), None))
+            ),
+            ("notes.md", FileChangeKind::Modified, None),
+            ("src/a.rs", FileChangeKind::Modified, None),
         ]
     );
 }

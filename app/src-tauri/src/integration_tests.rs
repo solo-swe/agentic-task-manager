@@ -394,8 +394,10 @@ fn each_command_answers_what_its_rest_route_does() {
         document_of(&workspaces, &work, &app, &document_at("README.md"), None)
             .expect("the document")
     );
-    let listed =
-        reviews_of(&workspaces, &work, &app, ReviewFilters::default()).expect("the reviews");
+    let listed = serde_json::to_value(
+        reviews_of(&workspaces, &work, &app, ReviewFilters::default()).expect("the reviews"),
+    )
+    .expect("json");
     assert_eq!(listed["reviews"], json!([]), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{p}/reviews"), "")), listed);
     let pixel = document_at("pixel.png");
@@ -563,7 +565,10 @@ fn expected_answers(
         (
             "project_reviews",
             with(json!({"filters": {}})),
-            reviews_of(workspaces, &work, &app, ReviewFilters::default()).expect("reviews"),
+            serde_json::to_value(
+                reviews_of(workspaces, &work, &app, ReviewFilters::default()).expect("reviews"),
+            )
+            .expect("json"),
         ),
         (
             "file",

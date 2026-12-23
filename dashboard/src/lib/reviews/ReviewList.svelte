@@ -6,16 +6,9 @@
   import Icon from '../ui/Icon.svelte';
   import { listeningNotice } from './listening';
   import { groupReviews, waitedFor } from './page';
+  import type { Status, UnreadableReview } from '$generated/api';
   import { offerReviewSearch } from './search.svelte';
-  import {
-    NO_QUERY,
-    STATUS_LABELS,
-    type ListQuery as Query,
-    type ReviewEntry,
-    type ReviewStatus,
-    type StatusFilter,
-    type UnreadableReview,
-  } from './types';
+  import { NO_QUERY, STATUS_LABELS, type ListQuery as Query, type ReviewEntry, type StatusFilter } from './types';
 
   // The reviews page (docs/code-review-design.md §3.11, ATM-574): a project's reviews, the latest activity first,
   // with search (title, summary and comments, every word) and filters (status, author, reviewer, task, branch); those
@@ -68,7 +61,7 @@
   }
 
   // Open first, every review not decided yet (ATM-613), then each status to narrow it further
-  const STATUSES: StatusFilter[] = ['open', ...(Object.keys(STATUS_LABELS) as ReviewStatus[])];
+  const STATUSES: StatusFilter[] = ['open', ...(Object.keys(STATUS_LABELS) as Status[])];
   const FILTER_LABELS: Record<StatusFilter, string> = { open: 'Open', ...STATUS_LABELS };
 
   // The choices each filter offers: what the reviews listed have, and what is chosen

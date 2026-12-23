@@ -1,5 +1,6 @@
 import { getContext, setContext } from 'svelte';
-import type { LineSelection, PlacedChain, PlacedDraft, ReviewComment } from './types';
+import type { ShownDraft } from '$generated/api';
+import type { LineSelection, PlacedChain, ReviewComment } from './types';
 
 // A reviewer's drafts (ATM-612): comments and replies only they see, sent together with their decision, as GitHub's
 // *start a review*. The review's page says what writing one does (`setDraftActions`); every box that writes a comment or
@@ -32,7 +33,7 @@ export function draftActions(): DraftActions | undefined {
 }
 
 /** A draft as a comment the chains show: the user's, never resolved, marked */
-function asComment(d: PlacedDraft, you: string): ReviewComment {
+function asComment(d: ShownDraft, you: string): ReviewComment {
   return {
     id: d.id,
     author: you,
@@ -52,12 +53,12 @@ function asComment(d: PlacedDraft, you: string): ReviewComment {
  */
 export function withDrafts(
   chains: PlacedChain[],
-  drafts: PlacedDraft[] | undefined,
+  drafts: ShownDraft[] | undefined,
   you: string,
   round: number,
 ): PlacedChain[] {
   if (!drafts?.length) return chains;
-  const replies = new Map<string, PlacedDraft[]>();
+  const replies = new Map<string, ShownDraft[]>();
   for (const d of drafts) if (d.kind === 'reply') replies.set(d.to, [...(replies.get(d.to) ?? []), d]);
   const answered = (c: ReviewComment): ReviewComment => {
     const mine = replies.get(c.id);
@@ -72,10 +73,10 @@ export function withDrafts(
             id: `draft-${d.id}`,
             anchor: { round: d.round ?? round, path: d.path, side: d.side, lines: d.lines, quote: d.quote },
             comments: [asComment(d, you)],
-            placed: d.placed ?? null,
-            drifted: d.drifted ?? null,
-            // A draft on what a live review is now is on the round shown
-            in_view: d.in_view ?? true,
+            // A draft on what a live review is now is on the round shown, where atm places none
+            ...('in_view' in d
+              ? { placed: d.placed, drifted: d.drifted, in_view: d.in_view }
+              : { placed: null, drifted: null, in_view: true }),
           },
         ]
       : [],

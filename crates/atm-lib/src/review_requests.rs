@@ -6,8 +6,10 @@
 //! The request bodies are [`bodies`]', checked as the CLI checks its arguments: texts not empty and at most
 //! [`MAX_TEXT`] characters, revisions only as commits (atm-vcs).
 
+mod answers;
 mod bodies;
 
+pub use answers::{CommentAnswer, DraftRemoval, PokeAnswer, ReviewDrafts};
 pub(crate) use bodies::checked_text;
 pub use bodies::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,

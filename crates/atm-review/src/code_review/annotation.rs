@@ -18,7 +18,7 @@ use super::{
 };
 
 /// A round of a review: what a line's reviews are listed as.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, specta::Type)]
 pub struct RoundRef {
     pub review: ReviewRef,
     pub round: RoundNumber,
@@ -103,7 +103,7 @@ fn rewritten(commit: CommitId, rewrites: &[Rewrite]) -> Vec<CommitId> {
 }
 
 /// A chain, in a code review or a live review.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, specta::Type)]
 pub struct ChainRef {
     pub review: ReviewRef,
     pub chain: ChainId,
@@ -191,7 +191,7 @@ impl ShownFile {
 }
 
 /// Everything behind one line, as the review page's annotations and `atm code annotate` show it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineAnnotation {
     pub line: LineNumber,
     /// Its blame origin; none for a line of the working copy not committed yet.
@@ -207,20 +207,20 @@ pub struct LineAnnotation {
 }
 
 /// One commit that changed a line, and whose it was.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineChange {
     pub commit: CommitId,
     pub owner: Owner,
 }
 
 /// A chain on a line, and whether it was made on the line as it is or on an earlier version of it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineChain {
     pub chain: ChainRef,
     pub version: LineVersion,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum LineVersion {
     /// Anchored to the line's origin, or, not committed, to the line in the working copy: made on it as it is now.
@@ -395,14 +395,14 @@ fn origins(shown: &ShownFile, vcs: &dyn VersionControl) -> Result<Vec<Option<Lin
 /// A whole file at a glance, as the review page's annotations mark its lines: each line's task, the rounds that saw it
 /// as it is and the chains on it as it is, from one blame; and the chains on the whole file. A line's history and the
 /// chains on its earlier versions are [`annotate`]'s, asked when a line is opened.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct FileAnnotation {
     pub lines: Vec<LineSummary>,
     pub file_chains: Vec<ChainRef>,
 }
 
 /// One line of a [`FileAnnotation`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineSummary {
     pub line: LineNumber,
     /// Its blame origin; none for a line of the working copy not committed yet.

@@ -78,7 +78,7 @@ pub(super) fn mentions(review: &Review, words: &[String]) -> bool {
 }
 
 /// A review in the reviews list, served in this order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ListedReview {
     pub review: ReviewHeader,
     /// The branch it was found on; none in the project's own working copy.
@@ -100,7 +100,7 @@ pub struct ListedReview {
 }
 
 /// The reviews list a page shows.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ReviewList {
     /// The latest activity first.
     pub reviews: Vec<ListedReview>,

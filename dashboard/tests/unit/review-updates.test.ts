@@ -8,25 +8,26 @@ import {
   withHeaderOf,
   type HeldCounts,
 } from '../../src/lib/reviews/updates';
-import type { Chain, PlacedChain, ReviewPageData } from '../../src/lib/reviews/types';
+import type { ReviewPage, ShownChain, ShownComment } from '$generated/api';
 import { chain, pageData } from './review-components.helpers';
 
 // Others' updates to an open review, held behind the toast (lib/reviews/updates.ts, ATM-1140)
 
-const reply = (id: string, body = `Reply ${id}`): Chain['comments'][number] => ({
+const reply = (id: string, body = `Reply ${id}`): ShownComment => ({
   id,
   author: 'claude:a',
   at: '2026-11-18T10:00:00Z',
   body,
   resolved: null,
   replies: [],
+  editable: false,
 });
 /** `c` with `replies` under its first comment */
-const replied = (c: PlacedChain, ...replies: Chain['comments']): PlacedChain => ({
+const replied = (c: ShownChain, ...replies: ShownComment[]): ShownChain => ({
   ...c,
   comments: [{ ...c.comments[0], replies: [...c.comments[0].replies, ...replies] }],
 });
-const round = (number: number): ReviewPageData['rounds'][number] => ({
+const round = (number: number): ReviewPage['rounds'][number] => ({
   number,
   kind: { kind: 'files' },
   files: [],
@@ -35,7 +36,7 @@ const round = (number: number): ReviewPageData['rounds'][number] => ({
 });
 
 /** A thread an agent started (the fixture's chains are the reader's, Ana's) */
-const theirs = (id: string, path: string | null): PlacedChain => {
+const theirs = (id: string, path: string | null): ShownChain => {
   const c = chain(id, path);
   return { ...c, comments: [{ ...c.comments[0], author: 'claude:b' }] };
 };
@@ -44,13 +45,13 @@ const SHOWN = pageData({ chains: [chain('t1', 'src/a.rs'), chain('t2', null)] })
 const NONE: HeldCounts = { comments: 0, replies: 0, round: null, changed: 0, files: 0 };
 const [A] = SHOWN.view.files;
 /** `SHOWN` with its view's files `files` */
-const withFiles = (files: ReviewPageData['view']['files'], view: Partial<ReviewPageData['view']> = {}) => ({
+const withFiles = (files: ReviewPage['view']['files'], view: Partial<ReviewPage['view']> = {}) => ({
   ...SHOWN,
   view: { ...SHOWN.view, ...view, files },
 });
 
 describe('what a read brings that the page doesn’t show', () => {
-  it.each<[string, ReviewPageData, HeldCounts]>([
+  it.each<[string, ReviewPage, HeldCounts]>([
     ['nothing', SHOWN, NONE],
     [
       'a new thread and two replies',
@@ -104,7 +105,7 @@ describe('what a read brings that the page doesn’t show', () => {
 describe('a read arriving while the page shows the review', () => {
   it('bringing nothing new, or only what moves nothing, is shown at once', () => {
     expect(holdRead(SHOWN, SHOWN)).toBeNull();
-    const decided: ReviewPageData = { ...SHOWN, review: { ...SHOWN.review, status: 'approved' }, needs_you: false };
+    const decided: ReviewPage = { ...SHOWN, review: { ...SHOWN.review, status: 'approved' }, needs_you: false };
     expect(holdRead(SHOWN, decided)).toBeNull();
   });
 
@@ -113,7 +114,7 @@ describe('a read arriving while the page shows the review', () => {
   });
 
   it('bringing a thread or a round, is held: the page takes its header, what the reader may do and their drafts', () => {
-    const read: ReviewPageData = {
+    const read: ReviewPage = {
       ...SHOWN,
       review: { ...SHOWN.review, status: 'approved' },
       can: { ...SHOWN.can, approve: { ok: false, why: 'approved' } },

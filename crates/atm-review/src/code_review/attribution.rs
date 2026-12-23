@@ -76,7 +76,7 @@ impl CommitOwners {
 }
 
 /// Whose a line, or a pointer's move, is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub enum Owner {
     /// Older than the recipe's start: the baseline's.
     Baseline,

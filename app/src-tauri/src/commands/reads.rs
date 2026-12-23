@@ -4,6 +4,8 @@
 use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
+use atm_lib::review_pages::{ReviewList, ReviewPage};
+use atm_lib::reviews::Annotations;
 use atm_lib::workspaces::{Member, WorkspaceList, WorkspaceMembers, WorkspaceProjects, too_large};
 use serde_json::{Value, json};
 use tauri::State;
@@ -215,9 +217,9 @@ pub fn reviews_of(
     w: &WorkspaceId,
     p: &ProjectId,
     filters: ReviewFilters,
-) -> Result<Value, AppError> {
+) -> Result<ReviewList, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
-    Ok(json!(member.reviews(&filters.into())?))
+    Ok(member.reviews(&filters.into())?)
 }
 
 /// `GET …/projects/<p>/reviews/<CR>?round=&against=`: a review's page for one view.
@@ -231,9 +233,9 @@ pub fn review_of(
     review: &str,
     round: Option<u32>,
     against: Option<u32>,
-) -> Result<Value, AppError> {
+) -> Result<ReviewPage, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
-    Ok(json!(member.review(&review_ref(review), round, against)?))
+    Ok(member.review(&review_ref(review), round, against)?)
 }
 
 /// `GET …/projects/<p>/annotations?path=&at=&lines=` (ATM-1133): what is behind the file's lines, `lines` in full, else
@@ -248,9 +250,9 @@ pub fn annotations_of(
     path: &str,
     at: Option<&str>,
     lines: Option<&str>,
-) -> Result<Value, AppError> {
+) -> Result<Annotations, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
-    Ok(json!(member.annotations(path, at, lines)?))
+    Ok(member.annotations(path, at, lines)?)
 }
 
 /// `GET …/projects/<p>/files?path=` (`&at=`: as a commit or tree has it, a review's image file's side, ATM-689).
@@ -473,8 +475,8 @@ pub async fn project_reviews(
     workspace: WorkspaceId,
     project: ProjectId,
     filters: ReviewFilters,
-) -> Result<Json, AppError> {
-    reviews_of(&state.workspaces, &workspace, &project, filters).map(Json)
+) -> Result<ReviewList, AppError> {
+    reviews_of(&state.workspaces, &workspace, &project, filters)
 }
 
 /// A review's page, for one view of it; `live`, the working copy against `base` (else `HEAD`) as an unsaved live view
@@ -492,10 +494,10 @@ pub async fn project_review(
     round: Option<u32>,
     against: Option<u32>,
     base: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<ReviewPage, AppError> {
     if review == atm_lib::review_pages::UNSAVED_LIVE {
         let member = state.workspaces.workspace(&workspace)?.member(&project)?;
-        return Ok(Json(json!(member.unsaved_live(base.as_deref())?)));
+        return Ok(member.unsaved_live(base.as_deref())?);
     }
     review_of(
         &state.workspaces,
@@ -505,7 +507,6 @@ pub async fn project_review(
         round,
         against,
     )
-    .map(Json)
 }
 
 /// What is behind a file's lines (ATM-1133): `lines` (`<line>` or `<first>-<last>`) in full, else each at a glance; as
@@ -522,7 +523,7 @@ pub async fn project_annotations(
     path: String,
     at: Option<String>,
     lines: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<Annotations, AppError> {
     annotations_of(
         &state.workspaces,
         &workspace,
@@ -531,7 +532,6 @@ pub async fn project_annotations(
         at.as_deref(),
         lines.as_deref(),
     )
-    .map(Json)
 }
 
 /// An image of a project (`at`: as a commit or tree has it).

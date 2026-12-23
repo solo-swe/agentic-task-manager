@@ -46,6 +46,11 @@ fn request<T: serde::de::DeserializeOwned>(body: Value) -> RequestBody<T> {
     RequestBody::from_json(body)
 }
 
+/// An answer as the page receives it: its JSON
+fn sent(answer: &impl serde::Serialize) -> Value {
+    serde_json::to_value(answer).expect("an answer is JSON")
+}
+
 /// `fixture`'s app with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user
 fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
     let app = app_on(fixture);
@@ -56,7 +61,7 @@ fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
         request(json!({"title": "Look", "change": {"uncommitted": true}})),
     ))
     .expect("CR-1 opened");
-    assert_eq!(opened.0["reference"], "CR-1");
+    assert_eq!(sent(&opened)["reference"], "CR-1");
     app
 }
 
@@ -117,9 +122,13 @@ fn a_comment_on_an_unsaved_live_view_is_refused_and_on_the_live_review_added() {
         request(json!({"title": "Live review", "start": "live", "change": {}})),
     ))
     .expect("the live review");
-    let saved = comment("CR-1").expect("added");
-    assert_eq!(saved.0["comment"], json!("c1"));
-    assert_eq!(saved.0["change"]["review"]["status"], "live");
+    let saved = sent(&comment("CR-1").expect("added"));
+    assert_eq!(saved["comment"], json!("c1"));
+    assert_eq!(saved["change"]["review"]["status"], "live");
+    assert!(
+        saved.get("reply_to").is_none(),
+        "a chain answers no reply_to"
+    );
     assert!(page(&atm).contains("Why one?"));
 }
 
@@ -140,77 +149,86 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         vec!["APP-1".into(), "APP-2".into()],
     ))
     .expect("its tasks");
-    assert_eq!(tasks.0["tasks"], json!(["APP-1", "APP-2"]));
+    assert_eq!(sent(&tasks)["tasks"], json!(["APP-1", "APP-2"]));
 
-    let made = block_on(add_review_comment(
-        app.state(),
-        default(),
-        p1(),
-        cr1(),
-        request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
-    ))
-    .expect("a comment");
-    assert_eq!(made.0["review"], "CR-1");
-    let id = made.0["comment"].as_str().expect("its ID").to_owned();
+    let made = sent(
+        &block_on(add_review_comment(
+            app.state(),
+            default(),
+            p1(),
+            cr1(),
+            request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
+        ))
+        .expect("a comment"),
+    );
+    assert_eq!(made["review"], "CR-1");
+    let id = made["comment"].as_str().expect("its ID").to_owned();
     assert!(page(&atm).contains("Why?"));
     // Each answer carries what the change left the page showing (ATM-982): the chain it is in, for the page to apply
     let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
-    assert_eq!(top(&made.0)["id"], json!(id));
-    assert_eq!(made.0["change"]["review"]["reference"], "CR-1");
-    assert!(made.0["change"]["can"].is_object());
+    assert_eq!(top(&made)["id"], json!(id));
+    assert_eq!(made["change"]["review"]["reference"], "CR-1");
+    assert!(made["change"]["can"].is_object());
 
-    let edited = block_on(update_review_comment(
-        app.state(),
-        default(),
-        p1(),
-        cr1(),
-        id.clone(),
-        request(json!({"body": "Why, though?"})),
-    ))
-    .expect("edited");
+    let edited = sent(
+        &block_on(update_review_comment(
+            app.state(),
+            default(),
+            p1(),
+            cr1(),
+            id.clone(),
+            request(json!({"body": "Why, though?"})),
+        ))
+        .expect("edited"),
+    );
     assert_eq!(
-        (&edited.0["review"], &edited.0["comment"]),
+        (&edited["review"], &edited["comment"]),
         (&json!("CR-1"), &json!(id))
     );
-    assert_eq!(top(&edited.0)["body"], "Why, though?");
+    assert_eq!(top(&edited)["body"], "Why, though?");
     assert!(page(&atm).contains("Why, though?"));
 
-    let reply = block_on(reply_to_review_comment(
-        app.state(),
-        default(),
-        p1(),
-        cr1(),
-        id.clone(),
-        "Because.".into(),
-    ))
-    .expect("a reply");
+    let reply = sent(
+        &block_on(reply_to_review_comment(
+            app.state(),
+            default(),
+            p1(),
+            cr1(),
+            id.clone(),
+            "Because.".into(),
+        ))
+        .expect("a reply"),
+    );
     assert_eq!(
-        (&reply.0["review"], &reply.0["reply_to"]),
+        (&reply["review"], &reply["reply_to"]),
         (&json!("CR-1"), &json!(id))
     );
-    assert!(reply.0["comment"].is_string());
-    assert_eq!(top(&reply.0)["replies"][0]["body"], "Because.");
+    assert!(reply["comment"].is_string());
+    assert_eq!(top(&reply)["replies"][0]["body"], "Because.");
     assert!(page(&atm).contains("Because."));
 
     for body in [Some("Where are we?".to_string()), None] {
-        let poke =
-            block_on(poke_review(app.state(), default(), p1(), cr1(), body)).expect("a poke");
-        assert_eq!(poke.0["review"], "CR-1");
-        assert!(poke.0["poke"].is_string());
+        let poke = sent(
+            &block_on(poke_review(app.state(), default(), p1(), cr1(), body)).expect("a poke"),
+        );
+        assert_eq!(poke["review"], "CR-1");
+        assert!(poke["poke"].is_string());
     }
     assert!(page(&atm).contains("Where are we?"));
 
-    let resolved = block_on(update_review_comment(
-        app.state(),
-        default(),
-        p1(),
-        cr1(),
-        id.clone(),
-        request(json!({"resolved": true})),
-    ))
-    .expect("resolved");
-    assert_eq!(resolved.0["comment"], json!(id));
-    assert_eq!(top(&resolved.0)["resolved"], true);
+    let resolved = sent(
+        &block_on(update_review_comment(
+            app.state(),
+            default(),
+            p1(),
+            cr1(),
+            id.clone(),
+            request(json!({"resolved": true})),
+        ))
+        .expect("resolved"),
+    );
+    assert_eq!(resolved["comment"], json!(id));
+    assert_eq!(top(&resolved)["resolved"], true);
 }
 
 /// A decision and closing answer the review's header with the status they leave
@@ -227,7 +245,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         request(json!({"decision": "approve", "override_rules": {"reason": "On a call."}})),
     ))
     .expect("decided");
-    assert_eq!(decided.0["status"], "approved");
+    assert_eq!(sent(&decided)["status"], "approved");
     let another = block_on(create_review(
         app.state(),
         default(),
@@ -235,7 +253,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         request(json!({"title": "Another", "change": {"uncommitted": true}})),
     ))
     .expect("CR-2 opened");
-    assert_eq!(another.0["reference"], "CR-2");
+    assert_eq!(sent(&another)["reference"], "CR-2");
     let closed = block_on(close_review(
         app.state(),
         default(),
@@ -244,7 +262,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         request(json!({"status": "closed", "reason": "Not needed."})),
     ))
     .expect("closed");
-    assert_eq!(closed.0["status"], "closed");
+    assert_eq!(sent(&closed)["status"], "closed");
     // ATM-1111: reopened, with why
     let reopened = block_on(reopen_review(
         app.state(),
@@ -254,7 +272,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         "Needed after all.".into(),
     ))
     .expect("reopened");
-    assert_eq!(reopened.0["status"], "waiting");
+    assert_eq!(sent(&reopened)["status"], "waiting");
 }
 
 /// The user's drafts: none, then one made, changed and thrown away, each answered as atm-lib has it
@@ -264,25 +282,27 @@ fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
     let atm = fixture(&dir);
     let app = with_review(&atm);
     let drafts = || {
-        block_on(list_review_drafts(
+        sent(
+            &block_on(list_review_drafts(
+                app.state(),
+                default(),
+                p1(),
+                "CR-1".into(),
+            ))
+            .expect("the drafts"),
+        )
+    };
+    assert_eq!(drafts(), json!({"review": "CR-1", "drafts": []}));
+    let made = sent(
+        &block_on(add_review_draft(
             app.state(),
             default(),
             p1(),
             "CR-1".into(),
+            request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
         ))
-        .expect("the drafts")
-        .0
-    };
-    assert_eq!(drafts(), json!({"review": "CR-1", "drafts": []}));
-    let made = block_on(add_review_draft(
-        app.state(),
-        default(),
-        p1(),
-        "CR-1".into(),
-        request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
-    ))
-    .expect("a draft")
-    .0;
+        .expect("a draft"),
+    );
     assert_eq!(
         (&made["body"], &made["path"]),
         (&json!("Why?"), &json!("a.txt"))
@@ -298,7 +318,7 @@ fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
         "Why not?".into(),
     ))
     .expect("changed");
-    assert_eq!(changed.0["body"], "Why not?");
+    assert_eq!(sent(&changed)["body"], "Why not?");
     assert_eq!(drafts()["drafts"][0]["body"], "Why not?");
     let removed = block_on(remove_review_draft(
         app.state(),
@@ -309,7 +329,7 @@ fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
     ))
     .expect("removed");
     assert_eq!(
-        removed.0,
+        sent(&removed),
         json!({"review": "CR-1", "draft": id, "removed": true})
     );
     assert_eq!(drafts()["drafts"], json!([]));
@@ -320,20 +340,22 @@ fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
 #[test]
 #[allow(clippy::too_many_lines)] // reason: one table, a row per case
 fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
+    fn kind(result: Result<impl serde::Serialize, AppError>) -> &'static str {
+        match result {
+            Ok(answer) => panic!("not refused: {}", sent(&answer)),
+            Err(AppError::NotFound(_)) => "not_found",
+            Err(AppError::Invalid(_)) => "invalid",
+            Err(AppError::Refused(_)) => "refused",
+            Err(AppError::Conflict(_)) => "conflict",
+            Err(AppError::TooLarge(_)) => "too_large",
+            Err(AppError::Failed(_)) => "failed",
+        }
+    }
     let dir = TestDir::new();
     let atm = fixture(&dir);
     let app = with_review(&atm);
     let before = written(&atm);
     let state = || app.state::<AppState>();
-    let kind = |result: Result<Json, AppError>| match result {
-        Ok(answer) => panic!("not refused: {}", answer.0),
-        Err(AppError::NotFound(_)) => "not_found",
-        Err(AppError::Invalid(_)) => "invalid",
-        Err(AppError::Refused(_)) => "refused",
-        Err(AppError::Conflict(_)) => "conflict",
-        Err(AppError::TooLarge(_)) => "too_large",
-        Err(AppError::Failed(_)) => "failed",
-    };
     let (cr1, cr9) = (|| "CR-1".to_string(), || "CR-9".to_string());
     for (what, refused, expected) in [
         (

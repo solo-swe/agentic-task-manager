@@ -13,7 +13,8 @@
     type FileScope,
     type FileTotals,
   } from './page';
-  import type { PlacedChain, ViewFile } from './types';
+  import type { ViewFile } from '$generated/api';
+  import type { PlacedChain } from './types';
 
   // The Diffs tab's files as a tree (ATM-596, ATM-745: from ReviewPage), each with its Viewed tick, its status and its
   // lines added and removed; the file at the diffs' top marked. Its folders fold (ATM-595): what is folded is kept per

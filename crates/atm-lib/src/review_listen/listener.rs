@@ -12,7 +12,7 @@ use atm_review::code_review::{ReviewData, ReviewModel};
 use super::{Actor, Project, Result, ReviewFilter, listens, reviews, watch_key, watches};
 
 /// Who answers an open review, and whether they listen, as this machine knows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", content = "actor", rename_all = "snake_case")]
 pub enum ReviewListener {
     /// Its worker's (else its author's) watch holds its lease: told at once.

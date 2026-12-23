@@ -1,8 +1,7 @@
 // The review page's fixture (ATM-1114): one review, CR-7, as atm serves its page, and the files its rounds' sides are
-// read from. Typed with the page's own types, so a field the page reads and the fixture lacks fails to compile here.
-// (ATM-1121 types them from atm's routes, generated.)
+// read from. Typed with atm's own types (ATM-1199), so a field atm sends and the fixture lacks fails to compile here.
 
-import type { PlacedChain, ReviewComment, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
+import type { ReviewPage, ShownChain, ShownComment, ViewFile } from '$generated/api';
 
 /** `n` lines, `line N` each, except where `change` gives another text */
 export const lines = (n: number, change: (i: number) => string | null = () => null) =>
@@ -35,12 +34,12 @@ export const MADE = new Date(Date.now() - 60 * 60_000).toISOString();
 export const YOU = 'Ana';
 export const AGENT = 'claude:a';
 
-export function comment(id: string, body: string, author = YOU, resolved: boolean | null = false): ReviewComment {
-  return { id, author, at: MADE, body, resolved, replies: [] };
+export function comment(id: string, body: string, author = YOU, resolved: boolean | null = false): ShownComment {
+  return { id, author, at: MADE, body, resolved, replies: [], editable: false };
 }
 
 /** A chain on line `line` of `path`, made on round `round` and placed there */
-export function chainOn(id: string, path: string, line: number, round: number, comments: ReviewComment[]): PlacedChain {
+export function chainOn(id: string, path: string, line: number, round: number, comments: ShownComment[]): ShownChain {
   return {
     id,
     anchor: { round, path, side: 'new', lines: [line, line], quote: `line ${line}` },
@@ -56,6 +55,7 @@ export const APP: ViewFile = {
   old_path: 'src/app.rs',
   status: 'modified',
   binary: false,
+  submodule: null,
   patch: APP_PATCH,
   before: 'base',
   after: 'r2',
@@ -66,13 +66,14 @@ export const NOTES_FILE: ViewFile = {
   old_path: 'docs/notes.md',
   status: 'added',
   binary: false,
+  submodule: null,
   patch: NOTES_PATCH,
   before: null,
   after: 'r2',
 };
 
 /** CR-7, waiting on Ana: two rounds of the agent's commits, two files, Ana's question on line 5 */
-export function reviewFixture(): ReviewPageData {
+export function reviewFixture(): ReviewPage {
   return {
     review: {
       id: 'r7',
@@ -97,9 +98,11 @@ export function reviewFixture(): ReviewPageData {
     })),
     chains: [chainOn('t1', 'src/app.rs', 5, 2, [comment('c1', 'Why zero?')])],
     drafts: [],
-    view: { round: 2, against: null, files: [APP, NOTES_FILE] },
+    view: { round: 2, against: null, files: [APP, NOTES_FILE], now: false },
     needs_you: true,
     you: YOU,
+    listener: null,
+    delivery: 'here',
     can: {
       approve: { ok: true },
       request_changes: { ok: true },

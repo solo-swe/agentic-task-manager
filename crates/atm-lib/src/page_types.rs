@@ -11,10 +11,13 @@ use crate::changes::CommentRequest;
 use crate::edit::TaskEditRequest;
 use crate::inbox::{NewTask, StatusMove};
 use crate::review_drafts::{DraftUpdate, NewDraft};
+use crate::review_pages::{ReviewList, ReviewPage};
 use crate::review_requests::{
-    CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewBaseline, ReviewClosing,
-    ReviewOpening, ReviewReopening, ReviewTasks,
+    CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, NewPoke, NewReply,
+    PokeAnswer, ReviewBaseline, ReviewClosing, ReviewDrafts, ReviewOpening, ReviewReopening,
+    ReviewTasks,
 };
+use crate::reviews::{Annotations, ReviewHeader};
 use crate::snapshot::TaskSnapshot;
 use crate::workspaces::{SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects};
 
@@ -51,6 +54,14 @@ pub fn page_types() -> Types {
         .register::<TaskSnapshot>()
         .register::<Claim>()
         .register::<SearchResults>()
+        .register::<ReviewList>()
+        .register::<ReviewPage>()
+        .register::<ReviewHeader>()
+        .register::<Annotations>()
+        .register::<CommentAnswer>()
+        .register::<PokeAnswer>()
+        .register::<ReviewDrafts>()
+        .register::<DraftRemoval>()
 }
 
 /// [`page_types`] as one TypeScript file.

@@ -46,7 +46,8 @@
   import { TOAST_MS, type UpdatesNotice } from './updates';
   import { fly } from 'svelte/transition';
   import ReviewKeys from './ReviewKeys.svelte';
-  import type { Chain, LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
+  import type { ReviewPage, ViewFile } from '$generated/api';
+  import type { Chain, LineSelection, PlacedChain } from './types';
 
   // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
   // rows at a fixed height (the title, whose turn it is and the decisions; then the files toggle, the round menu, the
@@ -100,7 +101,7 @@
   }: {
     /** What is behind a line, read and opened (ATM-1133): the Annotations toggle shows only with it */
     annotations?: LineLinks;
-    page: ReviewPageData;
+    page: ReviewPage;
     /** The project's short name (its key), before the reference */
     project?: string | null;
     /** The file in view (its path): the diffs open at it */

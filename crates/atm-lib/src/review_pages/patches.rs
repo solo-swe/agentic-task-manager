@@ -1,5 +1,15 @@
 //! A round's patch, cut into its files, a submodule's move known by its commits (ATM-599).
 
+/// How a file of a view changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum FileChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
+
 /// One file of a patch: its paths, how it changed, and its part of the patch (from its `diff --git` line).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilePatch {
@@ -7,8 +17,7 @@ pub struct FilePatch {
     pub path: String,
     /// Its path before (the same unless it moved).
     pub old_path: String,
-    /// `added`, `modified`, `deleted` or `renamed`.
-    pub status: &'static str,
+    pub status: FileChangeKind,
     /// Binary: listed, no lines.
     pub binary: bool,
     /// A submodule this change moved (ATM-583): the commits it was at and is at (none where it was added or
@@ -73,17 +82,17 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
         .trim_end_matches('\n')
         .strip_prefix("diff --git ")?;
     let (mut old, mut new) = (None::<String>, None::<String>);
-    let (mut status, mut binary) = ("modified", false);
+    let (mut status, mut binary) = (FileChangeKind::Modified, false);
     for line in lines.iter().map(|l| l.trim_end_matches('\n')) {
         if line.starts_with("@@") {
             break;
         }
         if line.starts_with("new file mode") {
-            status = "added";
+            status = FileChangeKind::Added;
         } else if line.starts_with("deleted file mode") {
-            status = "deleted";
+            status = FileChangeKind::Deleted;
         } else if let Some(from) = line.strip_prefix("rename from ") {
-            (old, status) = (Some(from.to_string()), "renamed");
+            (old, status) = (Some(from.to_string()), FileChangeKind::Renamed);
         } else if let Some(to) = line.strip_prefix("rename to ") {
             new = Some(to.to_string());
         } else if let Some(a) = line.strip_prefix("--- a/") {

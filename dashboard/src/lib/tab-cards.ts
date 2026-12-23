@@ -2,8 +2,8 @@
 // it shows (a task's name, a code review's title, a document's title) and, for a task or a review, its status. Only
 // from what the page already has of the tab's project (`CardSources`): a tab whose item it doesn't have yet, or a page
 // with no title of its own (a project's Tasks, the Overview, Settings), has no card and stays one line.
+import type { Status } from '$generated/api';
 import { addressParams, reviewOf, taskPageOf } from './address';
-import type { ReviewStatus } from './reviews/types';
 import { KIND_COLORS } from './theme';
 import type { StatusKind } from './vocab';
 
@@ -28,7 +28,7 @@ export interface CardSources {
   /** Task `ref` of `project` (its key or ID): its name, its status's kind and label */
   task(project: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null;
   /** Review `reference` of `project`: its title and status */
-  review(project: string, reference: string): { title: string; status: ReviewStatus } | null;
+  review(project: string, reference: string): { title: string; status: Status } | null;
   /** Document `path` of `project`: its title (its first heading, else its file's name) */
   document(project: string, path: string): string | null;
 }
@@ -49,7 +49,7 @@ export function taskStatus(kind: StatusKind, label: string): CardStatus {
 }
 
 /** A review's status, in the review list's colors (reviews/ReviewList.svelte) */
-export const REVIEW_STATUS: Record<ReviewStatus, CardStatus> = {
+export const REVIEW_STATUS: Record<Status, CardStatus> = {
   draft: { icon: 'pencil', color: 'var(--text-muted)', label: 'Draft' },
   waiting: { icon: 'eye', color: 'var(--accent)', label: 'Open' },
   live: { icon: 'eye', color: 'var(--accent)', label: 'Live' },

@@ -6,7 +6,8 @@
   import { focusOnShow } from './focus';
   import { listeningNotice } from './listening';
   import { turnOf } from './page';
-  import { DECISIONS, type ReviewPageData } from './types';
+  import type { ReviewPage } from '$generated/api';
+  import { DECISIONS } from './types';
   import './review-buttons.css';
 
   // A review page's title row (ATM-745, from ReviewPage; docs/review-page-design.md §3 and §4, ATM-1136): the way back,
@@ -37,7 +38,7 @@
     info?: Snippet;
     /** Others' updates held (ATM-1140, CR-494 c3): just before the poke */
     updates?: Snippet;
-    page: ReviewPageData;
+    page: ReviewPage;
     /** The project's short name (its key), for a review of no task */
     project?: string | null;
     /** Where the back button goes (ATM-686) */

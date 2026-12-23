@@ -40,19 +40,19 @@ import {
   withChange,
   withResolved,
   type ChainFilter,
-  type ReviewChange,
 } from '../../src/lib/reviews/page';
 import type { ChangeResult } from '../../src/lib/api/review-changes';
 import type {
-  Chain,
-  PlacedChain,
-  ReviewEntry,
+  ChainComments,
+  ReviewChange,
   ReviewHeader,
-  ReviewPageData,
-  ReviewStatus,
+  ShownComment,
+  ReviewPage as ReviewPageData,
   Round,
+  Status as ReviewStatus,
   ViewFile,
-} from '../../src/lib/reviews/types';
+} from '$generated/api';
+import type { Chain, PlacedChain, ReviewEntry } from '../../src/lib/reviews/types';
 
 // ATM-610: the unfiltered reviews list in groups, what waits for you first
 describe('the reviews list in groups', () => {
@@ -81,7 +81,9 @@ describe('the reviews list in groups', () => {
     chains: more.open ?? 0,
     open: more.open ?? 0,
     needs_you: more.needs_you ?? false,
+    waiting: null,
     waiting_since: more.since === undefined ? daysAgo(1) : more.since,
+    listener: null,
   });
   const shape = (entries: ReviewEntry[]) =>
     groupReviews(entries, NOW).map((g) => [g.id, g.entries.map((e) => e.review.reference)]);
@@ -188,6 +190,7 @@ const file = (path: string, patch = '', more: Partial<ViewFile> = {}): ViewFile 
   old_path: path,
   status: 'modified',
   binary: false,
+  submodule: null,
   patch,
   before: 'b',
   after: 'a',
@@ -253,7 +256,7 @@ describe('the sides that are a files round’s tree', () => {
   const files = (number: number, ...paths: string[]): Round => ({
     number,
     kind: { kind: 'files' },
-    files: paths.map((path) => ({ path, binary: false })),
+    files: paths.map((path) => ({ path, status: 'modified', binary: false })),
     by: 'Ana',
     at: '2026-12-18T10:00:00Z',
   });
@@ -262,7 +265,7 @@ describe('the sides that are a files round’s tree', () => {
     kind: { kind: 'range', base: 'b0', head: `h${number}` },
   });
   const trees = (rounds: Round[], round: number, against: number | null, viewFiles: ViewFile[]) =>
-    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles } }));
+    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles, now: false } }));
 
   it('round N a files round: its side, with its files', () => {
     expect(trees([files(1, 'r.md', 'p.comp.md')], 1, null, [file('r.md', '', { before: null, after: 't1' })])).toEqual({
@@ -294,17 +297,17 @@ describe('the sides that are a files round’s tree', () => {
 
 // ATM-1115: each round's own note, under the description and beside the round shown
 describe('the rounds’ notes', () => {
-  const round = (number: number, note?: string | null): Round => ({
+  const round = (number: number, note?: string): Round => ({
     number,
     kind: { kind: 'range', base: 'b0', head: `h${number}` },
     files: [],
     by: 'claude:1',
     at: `2026-12-1${number}T10:00:00Z`,
-    note,
+    ...(note === undefined ? {} : { note }),
   });
 
   it('a round’s note, without its trailing blank lines; none for a round without one, an empty one, or no such round', () => {
-    const rounds = [round(1, 'Why.\n\n'), round(2), round(3, null), round(4, ' \n\n')];
+    const rounds = [round(1, 'Why.\n\n'), round(2), round(4, ' \n\n')];
     expect(roundNote({ rounds }, 1)).toEqual({ round: 1, note: 'Why.', by: 'claude:1', at: '2026-12-11T10:00:00Z' });
     for (const n of [2, 3, 4, 9]) expect(roundNote({ rounds }, n)).toBeNull();
   });
@@ -764,13 +767,14 @@ describe('a resolve shown at once', () => {
 
 // ATM-982: a reply, a resolve or an edit shown from atm's answer, without reading the review again
 describe('a change applied from atm’s answer', () => {
-  const comment = (id: string, body: string, resolved: boolean | null = false) => ({
+  const comment = (id: string, body: string, resolved: boolean | null = false): ShownComment => ({
     id,
     author: 'a',
     at: '',
     body,
     resolved,
     replies: [],
+    editable: false,
   });
   const header = (updated: string) => ({ id: 'r1', reference: 'CR-1', updated }) as ReviewHeader;
   const can = (ok: boolean) => ({ approve: { ok } }) as ReviewPageData['can'];
@@ -784,13 +788,14 @@ describe('a change applied from atm’s answer', () => {
       chain('t2', null, null, { comments: [comment('c2', 'Fine.')] }),
     ],
   } as unknown as ReviewPageData;
-  const change = (chained: Chain | null): ReviewChange => ({
+  const change = (chained: ChainComments | null): ReviewChange => ({
     review: header('now'),
+    version: 'v2',
     chain: chained,
     needs_you: false,
     can: can(true),
   });
-  const replied: Chain = {
+  const replied: ChainComments = {
     id: 't1',
     anchor: chain('t1', 'a.rs', null).anchor,
     comments: [{ ...comment('c1', 'Why?', true), replies: [comment('c3', 'Because.', null)] }],

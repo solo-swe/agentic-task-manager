@@ -83,15 +83,16 @@ pub fn live_page_stamp(
 }
 
 /// Whether the reader may take an action, and why not (ATM-633).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ActionPermission {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub why: Option<String>,
 }
 
 /// A review's page for one view, served in this order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewPage {
     pub review: ReviewHeader,
     pub summary: String,
@@ -115,7 +116,7 @@ pub struct ReviewPage {
 }
 
 /// How a decision made on a review page reaches the project's other clones (ATM-1159, design §2.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionDelivery {
     /// Where everyone reads it: no clone of a shared branch waits on it.
@@ -172,7 +173,7 @@ fn permissions(
 /// A chain's comments as a page shows them, without its place in a view: a page applying a change keeps the place it
 /// has (a reply, a resolve or an edit never moves a chain); a new one made on the round shown it places at its lines,
 /// as [`rounds::place`] does; any other, it reads the page for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ChainComments {
     pub id: ChainId,
     pub anchor: Anchor,
@@ -182,7 +183,7 @@ pub struct ChainComments {
 /// What a change to a review leaves a page showing it to apply (ATM-982), so it shows the change without reading the
 /// review again: the review's header (its status, its time), the chain the change was in, and what the reader may do
 /// now (resolving the last open comment lets them approve).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewChange {
     pub review: ReviewHeader,
     /// The review's version after the change (ATM-1147), the same one its page is read at.
@@ -234,7 +235,7 @@ pub fn review_change(
 }
 
 /// Where a chain stands in its review's latest round (ATM-1130), as `atm review comments` lists it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct ChainStanding {
     pub chain: atm_common::review::ChainId,
     pub round: u32,

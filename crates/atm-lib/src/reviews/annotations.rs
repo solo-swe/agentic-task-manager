@@ -68,7 +68,7 @@ pub fn shown_file(
 /// Lines in full, with what a reader needs to tell their tasks, reviews and comments apart without reading each: the
 /// tasks' names, the reviews' titles, and each comment's author and first line. Comment text is the review's, data a
 /// person or an agent wrote, never a command.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineAnnotations {
     pub lines: Vec<LineAnnotation>,
     /// Each task the lines name (as their owner or in their history), once; its name, none for a task the project
@@ -81,21 +81,21 @@ pub struct LineAnnotations {
 }
 
 /// A task a line names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineTask {
     pub key: TaskKey,
     pub name: Option<String>,
 }
 
 /// A review a line names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineReview {
     pub review: ReviewRef,
     pub title: String,
 }
 
 /// A chain on a line: who started it and the first line of what they wrote, at most [`EXCERPT_CHARS`] characters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LineComment {
     pub review: ReviewRef,
     pub chain: ChainId,
@@ -130,7 +130,7 @@ pub fn annotate_lines(
 }
 
 /// What a page asks of a file's lines: those it names in full, else every line at a glance.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(untagged)]
 pub enum Annotations {
     Lines(LineAnnotations),

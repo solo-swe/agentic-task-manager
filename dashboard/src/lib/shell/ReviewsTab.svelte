@@ -56,14 +56,9 @@
   import ReviewList from '../reviews/ReviewList.svelte';
   import ReviewPage from '../reviews/ReviewPage.svelte';
   import { optimistic, reviewChangeOf, reviewTitle, withChange, withResolved } from '../reviews/page';
-  import {
-    NO_QUERY,
-    type ListQuery,
-    type ReviewEntry,
-    type ReviewPageData,
-    type UnreadableReview,
-    type ViewFile,
-  } from '../reviews/types';
+  // The page atm answers, named apart from the component that shows it
+  import type { ReviewPage as ReviewPageAnswer, UnreadableReview, ViewFile } from '$generated/api';
+  import { NO_QUERY, type ListQuery, type ReviewEntry } from '../reviews/types';
   import { anyHeld, heldTotal, heldWords, holdRead, type HeldRead } from '../reviews/updates';
   import { reviewWindow } from '../reviews/window.svelte';
   import { withTask } from '../routes';
@@ -110,7 +105,7 @@
   // The reviews atm can't read (ATM-617), listed after them
   let unreadable = $state.raw<UnreadableReview[]>([]);
   // The review shown
-  let shown = $state.raw<ReviewPageData | null>(null);
+  let shown = $state.raw<ReviewPageAnswer | null>(null);
   /** The app's tab it is shown on (ATM-700); none in the browser */
   const tab = $derived(inApp ? appTabs.active : undefined);
   let loading = $state(false);

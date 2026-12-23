@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
-import type { PlacedChain, PlacedDraft, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
+import type { ReviewPage as ReviewPageData, ShownChain, ShownDraft, ViewFile } from '$generated/api';
 import { settled } from './components.helpers';
 
 // A review's page (lib/reviews/ReviewPage.svelte, ATM-574): its data and its sides are given, what the user does is
@@ -19,17 +19,26 @@ const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({
   old_path: path,
   status: 'modified',
   binary: false,
+  submodule: null,
   patch: PATCH,
   before: 'base1',
   after: 'head2',
   ...more,
 });
 
-const chain = (id: string, path: string | null, more: Partial<PlacedChain> = {}, resolved = false): PlacedChain => ({
+const chain = (id: string, path: string | null, more: Partial<ShownChain> = {}, resolved = false): ShownChain => ({
   id,
   anchor: { round: 1, path, side: 'new', lines: path ? [2, 2] : null, quote: null },
   comments: [
-    { id: `c-${id}`, author: 'Ana', at: '2026-11-17T10:00:00Z', body: `Comment ${id}`, resolved, replies: [] },
+    {
+      id: `c-${id}`,
+      author: 'Ana',
+      at: '2026-11-17T10:00:00Z',
+      body: `Comment ${id}`,
+      resolved,
+      replies: [],
+      editable: false,
+    },
   ],
   placed: path ? [2, 2] : null,
   drifted: null,
@@ -87,15 +96,24 @@ function data(more: Partial<ReviewPageData> = {}, view: Partial<ReviewPageData['
       number,
       kind: { kind: 'files' },
       // Round 2 of commits made in a submodule (ATM-583)
-      submodule: number === 2 ? 'lib' : undefined,
-      files: [{ path: 'src/a.rs', binary: false }],
+      ...(number === 2 ? { submodule: 'lib' } : {}),
+      files: [{ path: 'src/a.rs', status: 'modified', binary: false }],
       by: 'claude:a',
       at: `2026-11-1${number}`,
     })),
     chains: [],
-    view: { round: 3, against: null, files: [file('src/b.rs'), file('README.md'), file('src/a.rs')], ...view },
+    drafts: [],
+    view: {
+      round: 3,
+      against: null,
+      files: [file('src/b.rs'), file('README.md'), file('src/a.rs')],
+      now: false,
+      ...view,
+    },
     needs_you: true,
     you: 'Ana',
+    listener: null,
+    delivery: 'here',
     can: REVIEWER,
     ...more,
   };
@@ -459,7 +477,7 @@ describe('ReviewPage: Diffs', () => {
   // CR-487 c15: the range on one line, each end a button opening the rounds, each with its note, who and when
   it('the range: the round shown against the baseline; each end lists the rounds, an end that can’t be disabled', async () => {
     const page = data();
-    page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 2 ? '## Fixed c1\n\nAnd the lexer.' : null }));
+    page.rounds = page.rounds.map((r) => (r.number === 2 ? { ...r, note: '## Fixed c1\n\nAnd the lexer.' } : r));
     const { onround } = await diffs(page);
     expect(roundMenu().textContent?.trim()).toBe('Round 3');
     expect(startButton().textContent?.trim()).toBe('baseline');
@@ -511,7 +529,7 @@ describe('ReviewPage: Diffs', () => {
   // ATM-1115: the round shown's own note, folded, in the threads' About; none for a round without one
   it('the round shown’s note in the threads, folded to its first line; a round without one: none', async () => {
     const page = data();
-    page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 3 ? 'Fixed c1.\n\nAnd the lexer.' : null }));
+    page.rounds = page.rounds.map((r) => (r.number === 3 ? { ...r, note: 'Fixed c1.\n\nAnd the lexer.' } : r));
     const first = await diffs(page);
     const note = document.getElementById('review-round-note') as HTMLDetailsElement;
     expect(note.closest('#review-threads')).not.toBeNull();
@@ -1010,7 +1028,7 @@ describe('ReviewPage: the counts (ATM-614)', () => {
 });
 
 describe('ReviewPage: drafts (ATM-612)', () => {
-  const drafted = (id: string, path: string | null = 'src/a.rs'): PlacedDraft => ({
+  const drafted = (id: string, path: string | null = 'src/a.rs'): ShownDraft => ({
     id,
     at: '2026-11-19T10:00:00Z',
     body: `Draft ${id}`,

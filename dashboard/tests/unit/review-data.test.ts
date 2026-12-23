@@ -16,7 +16,8 @@ import {
   toggleViewed,
   viewedKeys,
 } from '../../src/lib/review-data';
-import { NO_QUERY, type ViewFile } from '../../src/lib/reviews/types';
+import type { ViewFile } from '$generated/api';
+import { NO_QUERY } from '../../src/lib/reviews/types';
 
 // The task manager's side of the review tool (lib/review-data.ts, ATM-574): its reads through a Fetch it is given (here
 // a stub), a round's sides, and the viewed ticks. Loading a document (documents.ts), storage (prefs.ts) and a file's
@@ -52,6 +53,7 @@ const file = (path: string, patch = '@@ -1 +1 @@\n-a\n+b\n'): ViewFile => ({
   old_path: path,
   status: 'modified',
   binary: false,
+  submodule: null,
   patch,
   before: 'b',
   after: 'a',

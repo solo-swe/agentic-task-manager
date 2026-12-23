@@ -597,7 +597,7 @@ fn a_projects_reviews_are_atm_libs_and_one_not_there_its_refusal() {
             p1(),
             ReviewFilters::default()
         )),
-        Ok(as_json(&listed))
+        Ok(listed)
     );
     let missing = member(&atm)
         .review(&review_ref("CR-9"), None, None)
@@ -626,6 +626,6 @@ fn a_projects_reviews_are_atm_libs_and_one_not_there_its_refusal() {
         None,
     ))
     .expect("the unsaved view");
-    assert_eq!(served.0["review"], as_json(&unsaved).0["review"]);
-    assert_eq!(served.0["can"], as_json(&unsaved).0["can"]);
+    assert_eq!(served.review, unsaved.review);
+    assert_eq!(served.can, unsaved.can);
 }

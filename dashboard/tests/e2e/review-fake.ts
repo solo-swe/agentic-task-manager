@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { openDashboard, projectDocument, TasksServer } from './helpers';
 import { AGENT, chainOn, comment, MADE, reviewFixture, SIDES } from '../fixtures/review-page';
-import type { ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
+import type { ReviewPage, Status, ViewFile } from '$generated/api';
 
 // The review page's fake API (ATM-1114, docs/code-reviews-analysis.md §3.11): the page alone, on the e2e fixture's
 // review routes, never atm. A test opens CR-7 from the review fixture, then says what happens next and when: another
@@ -14,9 +14,9 @@ const POLL_MS = 10_000;
 
 export class ReviewFake {
   /** The page as the routes answer it now, the latest round's */
-  data: ReviewPageData = reviewFixture();
+  data: ReviewPage = reviewFixture();
   /** Earlier rounds' pages, served to an ask naming their round */
-  private earlier = new Map<number, ReviewPageData>();
+  private earlier = new Map<number, ReviewPage>();
   private changes = 0;
   /** Other tabs on the same review, each its page and the fixture's server for it: served what this one is */
   private tabs: { page: Page; server: TasksServer }[] = [];
@@ -131,7 +131,7 @@ export class ReviewFake {
   }
 
   /** Someone else decided: approved, changes asked for, or closed; what the reader may do follows */
-  decide(status: ReviewStatus): this {
+  decide(status: Status): this {
     this.data.review.status = status;
     this.data.needs_you = false;
     const ended = status === 'approved' || status === 'closed';

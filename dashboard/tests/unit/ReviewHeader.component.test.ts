@@ -2,14 +2,14 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewHeader from '../../src/lib/reviews/ReviewHeader.svelte';
-import type { ReviewPageData } from '../../src/lib/reviews/types';
+import type { ReviewPage } from '$generated/api';
 import { settled } from './components.helpers';
 import { REVIEWER, chain, pageData } from './review-components.helpers';
 
 // A review page's title row (lib/reviews/ReviewHeader.svelte, ATM-745): what it shows, and the forms it owns (Poke,
 // Reopen, Submit), reported through its handlers (stubs)
 
-function show(page: ReviewPageData = pageData(), more: Record<string, unknown> = {}) {
+function show(page: ReviewPage = pageData(), more: Record<string, unknown> = {}) {
   const onsubmit = vi.fn();
   const result = render(ReviewHeader, { page, project: 'ATM', onsubmit, ...more });
   return { ...result, onsubmit };
@@ -32,7 +32,7 @@ describe('ReviewHeader: the title row', () => {
   });
 
   // §1: whose turn it is, in words, a sign only: it changes no control
-  it.each<[string, Partial<ReviewPageData['review']>, string]>([
+  it.each<[string, Partial<ReviewPage['review']>, string]>([
     ['waiting on its reviewers', { status: 'waiting' }, 'Waiting on Ana'],
     ['waiting on nobody named', { status: 'waiting', reviewers: [] }, 'Waiting on a reviewer'],
     ['sent back', { status: 'changes_requested' }, 'Waiting on claude:a'],
@@ -154,7 +154,7 @@ describe('ReviewHeader: the decisions', () => {
   it('no decision allowed: no decisions, and no Poke', () => {
     const none = Object.fromEntries(
       Object.keys(REVIEWER).map((action) => [action, { ok: false, why: 'not yours' }]),
-    ) as ReviewPageData['can'];
+    ) as ReviewPage['can'];
     show(pageData({ can: none }), { onpoke: vi.fn() });
     expect(screen.queryByRole('button', { name: /Approve|Submit review|Poke/ })).toBeNull();
   });
@@ -223,7 +223,7 @@ describe('ReviewHeader: Poke and Reopen', () => {
           action,
           action === 'reopen' ? { ok: true } : { ok: false, why: 'ended' },
         ]),
-      ) as ReviewPageData['can'],
+      ) as ReviewPage['can'],
     });
     ended.review = { ...ended.review, status: 'approved' };
     show(ended, { onreopen });

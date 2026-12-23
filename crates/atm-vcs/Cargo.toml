@@ -18,6 +18,8 @@ atm-fs.workspace = true
 # A diff's changes written to the review cache (ADR-018 §7)
 serde.workspace = true
 serde_json.workspace = true
+# A line's place in a commit, as the review page's annotations serve it (ATM-1199)
+specta.workspace = true
 mockall = { workspace = true, optional = true }
 
 [dev-dependencies]

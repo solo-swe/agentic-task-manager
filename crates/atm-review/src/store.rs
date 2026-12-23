@@ -19,7 +19,7 @@ pub use crate::model::{
 };
 
 /// A review its store holds but can't read (ATM-617): listed as such, never left out without a word.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct UnreadableReview {
     /// What tells it apart from the others its store can't read, in the store's own words. Served as `folder`, the
     /// name the dashboard and older readers know.

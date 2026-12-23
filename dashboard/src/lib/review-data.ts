@@ -15,7 +15,8 @@ import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
 import { viewedKey } from './reviews/page';
-import type { LineAnnotations, ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
+import type { LineAnnotations, ReviewList, ReviewPage, ViewFile } from '$generated/api';
+import type { ListQuery } from './reviews/types';
 
 async function getJson<T>(url: string, fetchFn: Fetch): Promise<T> {
   const answer = await request<T>(url, { cache: 'no-store' }, fetchFn);
@@ -35,7 +36,7 @@ export const LIVE_MS = 2000;
 
 /** The tagged page last read (a live review's page of its working copy now, ATM-607), by its address: asked for again
  * with its tag, a 304 is this page, with no diff made on the server. One is kept: the page being followed */
-let tagged: { url: string; tag: string; page: ReviewPageData } | null = null;
+let tagged: { url: string; tag: string; page: ReviewPage } | null = null;
 
 /** A review's page for one view */
 export async function loadReview(
@@ -44,7 +45,7 @@ export async function loadReview(
   round: number | null,
   against: number | null,
   fetchFn: Fetch = browserFetch,
-): Promise<ReviewPageData> {
+): Promise<ReviewPage> {
   return loadPage(reviewUrl(project, review, round, against), fetchFn);
 }
 
@@ -54,13 +55,13 @@ export function loadUnsavedLive(
   project: string,
   base: string | null,
   fetchFn: Fetch = browserFetch,
-): Promise<ReviewPageData> {
+): Promise<ReviewPage> {
   return loadPage(unsavedLiveUrl(project, base), fetchFn);
 }
 
-async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPageData> {
+async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPage> {
   const kept = tagged?.url === url ? tagged : null;
-  const answer = await request<ReviewPageData>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
+  const answer = await request<ReviewPage>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
   if (!answer.ok) throw new Error(answer.message);
   if (answer.unchanged) {
     if (kept) return kept.page;

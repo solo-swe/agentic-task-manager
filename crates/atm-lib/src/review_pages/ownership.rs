@@ -16,7 +16,7 @@ use super::view::round_of;
 use super::{Project, Review, RoundKind, rounds};
 
 /// The lines of one file of a view that its review's tasks wrote.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewLines {
     /// Whether the file is the review's: a line it changes is, or it changes none that could say (a binary file, one
     /// only renamed), or a submodule's move whose mover isn't known.

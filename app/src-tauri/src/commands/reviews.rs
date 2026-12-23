@@ -1,16 +1,20 @@
-//! The review and draft commands (ATM-572, ATM-612), each the REST route of the same name, acting as the user.
+//! The review and draft commands (ATM-572, ATM-612), each the REST route of the same name, acting as the user, each
+//! answering atm-lib's type for it (ATM-1199).
 
+use atm_common::review_draft::Draft;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::review_pages::{self, ReviewChange};
-use atm_lib::review_requests::{CommentUpdate, Decision, NewComment, ReviewClosing, ReviewOpening};
-use atm_lib::reviews::CommentId;
+use atm_lib::review_requests::{
+    CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, PokeAnswer, ReviewClosing,
+    ReviewDrafts, ReviewOpening,
+};
+use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::{Project, Workspaces};
 use atm_lib::{review_drafts, review_requests};
-use serde_json::{Value, json};
 use tauri::State;
 
 use super::request_body::RequestBody;
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// Project `p` of workspace `w`, opened to act as the user (never an agent's identity).
 pub(super) fn as_user(
@@ -21,16 +25,12 @@ pub(super) fn as_user(
     Ok(workspaces.workspace(w)?.member(p)?.project_as_user()?)
 }
 
-fn header_json(header: &atm_lib::reviews::ReviewHeader) -> Result<Value, AppError> {
-    Ok(serde_json::to_value(header)?)
+pub(super) fn review_ref(review: &str) -> ReviewRef {
+    ReviewRef(review.to_string())
 }
 
-pub(super) fn review_ref(review: &str) -> atm_lib::reviews::ReviewRef {
-    atm_lib::reviews::ReviewRef(review.to_string())
-}
-
-fn comment_id(comment: &str) -> atm_lib::reviews::CommentId {
-    atm_lib::reviews::CommentId(comment.to_string())
+fn comment_id(comment: &str) -> CommentId {
+    CommentId(comment.to_string())
 }
 
 // The app's review commands (docs/code-review-design.md §3.12, ATM-572): each the REST route of the same name, the same
@@ -49,10 +49,10 @@ pub async fn create_review(
     workspace: WorkspaceId,
     project: ProjectId,
     opening: RequestBody<ReviewOpening>,
-) -> Result<Json, AppError> {
+) -> Result<ReviewHeader, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let opening = opening.request()?;
-    header_json(&review_requests::open_review(&mut project, opening)?).map(Json)
+    Ok(review_requests::open_review(&mut project, opening)?)
 }
 
 /// `PATCH …/reviews/<CR>`: the review closed.
@@ -67,15 +67,14 @@ pub async fn close_review(
     project: ProjectId,
     review: String,
     closing: RequestBody<ReviewClosing>,
-) -> Result<Json, AppError> {
+) -> Result<ReviewHeader, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let closing = closing.request()?;
-    header_json(&review_requests::close_review(
+    Ok(review_requests::close_review(
         &mut project,
         &review_ref(&review),
         &closing,
     )?)
-    .map(Json)
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
@@ -90,15 +89,14 @@ pub async fn set_review_tasks(
     project: ProjectId,
     review: String,
     tasks: Vec<String>,
-) -> Result<Json, AppError> {
+) -> Result<ReviewHeader, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let wanted = review_requests::ReviewTasks { tasks };
-    header_json(&review_requests::set_review_tasks(
+    Ok(review_requests::set_review_tasks(
         &mut project,
         &review_ref(&review),
         &wanted,
     )?)
-    .map(Json)
 }
 
 /// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123), from a
@@ -114,15 +112,14 @@ pub async fn set_review_baseline(
     project: ProjectId,
     review: String,
     baseline: String,
-) -> Result<Json, AppError> {
+) -> Result<ReviewHeader, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let wanted = review_requests::ReviewBaseline { baseline };
-    header_json(&review_requests::set_review_baseline(
+    Ok(review_requests::set_review_baseline(
         &mut project,
         &review_ref(&review),
         &wanted,
     )?)
-    .map(Json)
 }
 
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision.
@@ -137,15 +134,14 @@ pub async fn submit_review_decision(
     project: ProjectId,
     review: String,
     decision: RequestBody<Decision>,
-) -> Result<Json, AppError> {
+) -> Result<ReviewHeader, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let decision = decision.request()?;
-    header_json(&review_requests::submit_decision(
+    Ok(review_requests::submit_decision(
         &mut project,
         &review_ref(&review),
         &decision,
     )?)
-    .map(Json)
 }
 
 /// `POST …/reviews/<CR>/comments`: a new chain, on a live review or another alike (an unsaved live view is no review:
@@ -161,20 +157,23 @@ pub async fn add_review_comment(
     project: ProjectId,
     review: String,
     comment: RequestBody<NewComment>,
-) -> Result<Json, AppError> {
+) -> Result<CommentAnswer, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
     let comment = comment.request()?;
-    let id = review_requests::add_comment(&project, &review_ref(&review), comment)?;
-    let change = change_of(&project, &review, &id);
-    Ok(Json(
-        json!({ "review": review, "comment": id, "change": change }),
-    ))
+    let review = review_ref(&review);
+    let id = review_requests::add_comment(&project, &review, comment)?;
+    Ok(CommentAnswer {
+        change: change_of(&project, &review, &id),
+        review,
+        comment: id,
+        reply_to: None,
+    })
 }
 
 /// What a change to `comment` (or a reply to it) left `review` showing, for the page to apply without reading the
 /// review again (ATM-982); none when it can't be read, and the page reads it.
-fn change_of(project: &Project, review: &str, comment: &CommentId) -> Option<ReviewChange> {
-    review_pages::review_change(project, &review_ref(review), Some(comment)).ok()
+fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
+    review_pages::review_change(project, review, Some(comment)).ok()
 }
 
 /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text (one's own), or its resolved box.
@@ -190,19 +189,17 @@ pub async fn update_review_comment(
     review: String,
     comment: String,
     update: RequestBody<CommentUpdate>,
-) -> Result<Json, AppError> {
+) -> Result<CommentAnswer, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
     let update = update.request()?;
-    review_requests::update_comment(
-        &project,
-        &review_ref(&review),
-        &comment_id(&comment),
-        update,
-    )?;
-    let change = change_of(&project, &review, &comment_id(&comment));
-    Ok(Json(
-        json!({ "review": review, "comment": comment, "change": change }),
-    ))
+    let (review, comment) = (review_ref(&review), comment_id(&comment));
+    review_requests::update_comment(&project, &review, &comment, update)?;
+    Ok(CommentAnswer {
+        change: change_of(&project, &review, &comment),
+        review,
+        comment,
+        reply_to: None,
+    })
 }
 
 /// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
@@ -218,19 +215,17 @@ pub async fn reply_to_review_comment(
     review: String,
     comment: String,
     body: String,
-) -> Result<Json, AppError> {
+) -> Result<CommentAnswer, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
     let reply = review_requests::NewReply { body };
-    let id = review_requests::reply_to_comment(
-        &project,
-        &review_ref(&review),
-        &comment_id(&comment),
-        &reply,
-    )?;
-    let change = change_of(&project, &review, &id);
-    Ok(Json(
-        json!({ "review": review, "comment": id, "reply_to": comment, "change": change }),
-    ))
+    let (review, comment) = (review_ref(&review), comment_id(&comment));
+    let id = review_requests::reply_to_comment(&project, &review, &comment, &reply)?;
+    Ok(CommentAnswer {
+        change: change_of(&project, &review, &id),
+        review,
+        comment: id,
+        reply_to: Some(comment),
+    })
 }
 
 /// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
@@ -245,11 +240,12 @@ pub async fn poke_review(
     project: ProjectId,
     review: String,
     body: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<PokeAnswer, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
     let poke = review_requests::NewPoke { body };
-    let id = review_requests::poke_review(&project, &review_ref(&review), &poke)?;
-    Ok(Json(json!({ "review": review, "poke": id })))
+    let review = review_ref(&review);
+    let id = review_requests::poke_review(&project, &review, &poke)?;
+    Ok(PokeAnswer { review, poke: id })
 }
 
 /// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why.
@@ -264,20 +260,14 @@ pub async fn reopen_review(
     project: ProjectId,
     review: String,
     reason: String,
-) -> Result<Json, AppError> {
+) -> Result<ReviewHeader, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let reopening = review_requests::ReviewReopening { reason };
-    header_json(&review_requests::reopen_review(
+    Ok(review_requests::reopen_review(
         &mut project,
         &review_ref(&review),
         &reopening,
     )?)
-    .map(Json)
-}
-
-fn draft_json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppError> {
-    serde_json::to_value(value)
-        .map_err(|e| AppError::from(atm_common::Error::failed(e.to_string())))
 }
 
 /// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review.
@@ -291,12 +281,11 @@ pub async fn list_review_drafts(
     workspace: WorkspaceId,
     project: ProjectId,
     review: String,
-) -> Result<Json, AppError> {
+) -> Result<ReviewDrafts, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
-    let drafts = review_drafts::list_drafts(&project, &review_ref(&review))?;
-    Ok(Json(
-        json!({ "review": review, "drafts": draft_json(&drafts)? }),
-    ))
+    let review = review_ref(&review);
+    let drafts = review_drafts::list_drafts(&project, &review)?;
+    Ok(ReviewDrafts { review, drafts })
 }
 
 /// `POST …/reviews/<CR>/drafts`: a draft of the user's.
@@ -311,11 +300,14 @@ pub async fn add_review_draft(
     project: ProjectId,
     review: String,
     draft: RequestBody<review_drafts::NewDraft>,
-) -> Result<Json, AppError> {
+) -> Result<Draft, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
     let draft = draft.request()?;
-    let made = review_drafts::add_draft(&project, &review_ref(&review), draft)?;
-    Ok(Json(draft_json(&made)?))
+    Ok(review_drafts::add_draft(
+        &project,
+        &review_ref(&review),
+        draft,
+    )?)
 }
 
 /// `PATCH …/reviews/<CR>/drafts/<d>`: a draft's text.
@@ -331,15 +323,14 @@ pub async fn update_review_draft(
     review: String,
     draft: String,
     body: String,
-) -> Result<Json, AppError> {
+) -> Result<Draft, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
-    let changed = review_drafts::update_draft(
+    Ok(review_drafts::update_draft(
         &project,
         &review_ref(&review),
         &comment_id(&draft),
         &review_drafts::DraftUpdate { body },
-    )?;
-    Ok(Json(draft_json(&changed)?))
+    )?)
 }
 
 /// `DELETE …/reviews/<CR>/drafts/<d>`: a draft thrown away.
@@ -354,12 +345,15 @@ pub async fn remove_review_draft(
     project: ProjectId,
     review: String,
     draft: String,
-) -> Result<Json, AppError> {
+) -> Result<DraftRemoval, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
-    review_drafts::remove_draft(&project, &review_ref(&review), &comment_id(&draft))?;
-    Ok(Json(
-        json!({ "review": review, "draft": draft, "removed": true }),
-    ))
+    let (review, draft) = (review_ref(&review), comment_id(&draft));
+    review_drafts::remove_draft(&project, &review, &draft)?;
+    Ok(DraftRemoval {
+        review,
+        draft,
+        removed: true,
+    })
 }
 
 #[cfg(test)]

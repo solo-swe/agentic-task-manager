@@ -3,7 +3,7 @@
   import { formatWhen } from '../format';
   import Icon from '../ui/Icon.svelte';
   import { noteFirstLine, roundNote } from './page';
-  import type { ReviewPageData } from './types';
+  import type { ReviewPage } from '$generated/api';
   import './review-buttons.css';
 
   // What the diffs show, as a range on one line (CR-487 c15): `Round 4 .. Round 2`, a round against an earlier one,
@@ -15,7 +15,7 @@
     page,
     onround,
   }: {
-    page: Pick<ReviewPageData, 'rounds' | 'view'>;
+    page: Pick<ReviewPage, 'rounds' | 'view'>;
     onround: (round: number | null, against: number | null) => void;
   } = $props();
 

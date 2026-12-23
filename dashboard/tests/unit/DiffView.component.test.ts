@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DiffView from '../../src/lib/reviews/DiffView.svelte';
 import type { DocumentResult, ProjectDocument } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
-import type { Chain, LineAnnotations } from '../../src/lib/reviews/types';
+import type { LineAnnotations } from '$generated/api';
+import type { Chain } from '../../src/lib/reviews/types';
 import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
 
 // The diff viewer (docs/code-review-design.md §3.7, ATM-573, ATM-574): a round's file, its sides from document sources
@@ -337,7 +338,9 @@ describe('DiffView: what is behind a line', () => {
     lines: [
       {
         line: 9,
+        origin: { commit: 'a', path: 'src/a.rs', line: 9 },
         owner: { Task: 'ATM-7' },
+        history: [{ commit: 'a', owner: { Task: 'ATM-7' } }],
         reviews: [
           { review: 'CR-2', round: 1 },
           { review: 'CR-3', round: 2 },

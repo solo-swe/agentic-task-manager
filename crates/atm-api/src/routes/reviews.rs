@@ -22,11 +22,10 @@
 
 use atm_common::Instant;
 use atm_common::json_text::to_json;
-use atm_common::review_draft::Draft;
 use atm_lib::Project;
 use atm_lib::review_drafts;
 use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
-use atm_lib::review_requests;
+use atm_lib::review_requests::{self, CommentAnswer, DraftRemoval, PokeAnswer, ReviewDrafts};
 use atm_lib::reviews::{CommentId, ReviewRef};
 use atm_lib::workspaces::{Member, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
@@ -121,51 +120,9 @@ pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &Header
     }
 }
 
-/// A comment made or changed: its review, its ID, and what the change left a page to show (ATM-982), so the page
-/// applies it without reading the review again; none when that couldn't be read, and the page reads it.
-#[derive(Serialize)]
-struct CommentAnswer<'a, C> {
-    review: &'a str,
-    comment: C,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    change: Option<ReviewChange>,
-}
-
-/// A reply made: its review, its ID, the comment it answers, and what the change left a page to show.
-#[derive(Serialize)]
-struct ReplyAnswer<'a, C> {
-    review: &'a str,
-    comment: C,
-    reply_to: &'a CommentId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    change: Option<ReviewChange>,
-}
-
 /// What a change to `comment` (or a reply to it) left `review` showing, for the page; none when it can't be read.
 fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
     review_pages::review_change(project, review, Some(comment)).ok()
-}
-
-/// A poke made: its review and its ID.
-#[derive(Serialize)]
-struct PokeAnswer<'a, P> {
-    review: &'a str,
-    poke: P,
-}
-
-/// The user's drafts on a review.
-#[derive(Serialize)]
-struct DraftsAnswer<'a> {
-    review: &'a str,
-    drafts: Vec<Draft>,
-}
-
-/// A draft thrown away: its review, its ID, and that it is.
-#[derive(Serialize)]
-struct DraftRemoval<'a> {
-    review: &'a str,
-    draft: &'a CommentId,
-    removed: bool,
 }
 
 /// The answer to a review request at `now`: 201 with what was made, 200 with what changed, or atm-lib's refusal.
@@ -273,9 +230,10 @@ fn post_comment(
         body.request()
             .and_then(|comment| review_requests::add_comment(project, review, comment))
             .map(|id| CommentAnswer {
-                review: &review.0,
+                review: review.clone(),
                 change: change_of(project, review, &id),
                 comment: id,
+                reply_to: None,
             }),
     )
 }
@@ -294,9 +252,10 @@ fn patch_comment(
         body.request()
             .and_then(|update| review_requests::update_comment(project, review, comment, update))
             .map(|()| CommentAnswer {
-                review: &review.0,
+                review: review.clone(),
                 change: change_of(project, review, comment),
-                comment,
+                comment: comment.clone(),
+                reply_to: None,
             }),
     )
 }
@@ -314,11 +273,11 @@ fn post_reply(
         true,
         body.request()
             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
-            .map(|id| ReplyAnswer {
-                review: &review.0,
+            .map(|id| CommentAnswer {
+                review: review.clone(),
                 change: change_of(project, review, &id),
                 comment: id,
-                reply_to: comment,
+                reply_to: Some(comment.clone()),
             }),
     )
 }
@@ -336,7 +295,7 @@ fn post_poke(
         body.request()
             .and_then(|poke| review_requests::poke_review(project, review, &poke))
             .map(|id| PokeAnswer {
-                review: &review.0,
+                review: review.clone(),
                 poke: id,
             }),
     )
@@ -365,8 +324,8 @@ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     match listed {
         Ok(drafts) => ok_json(
             &stamped(
-                DraftsAnswer {
-                    review: &review.0,
+                ReviewDrafts {
+                    review: review.clone(),
                     drafts,
                 },
                 now_of(project),
@@ -426,8 +385,8 @@ fn delete_draft(
         now,
         false,
         review_drafts::remove_draft(project, review, draft).map(|()| DraftRemoval {
-            review: &review.0,
-            draft,
+            review: review.clone(),
+            draft: draft.clone(),
             removed: true,
         }),
     )

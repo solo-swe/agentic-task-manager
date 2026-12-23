@@ -7,8 +7,8 @@ use crate::Instant;
 use crate::review::{CommentId, Side};
 
 /// Where a draft is: a chain of its own, or a reply in another's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case", rename = "DraftPlace")]
 pub enum Place {
     /// A new chain: on a file's lines (or the whole file), or the review as a whole; `round` none on a live review.
     Comment {
@@ -23,7 +23,7 @@ pub enum Place {
 }
 
 /// A draft, as its author sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Draft {
     pub id: CommentId,
     /// When it was written

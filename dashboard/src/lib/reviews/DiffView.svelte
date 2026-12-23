@@ -26,7 +26,8 @@
     type SplitRow,
     type UnifiedRow,
   } from './diff';
-  import type { Chain, LineSelection, ReviewLines, Side } from './types';
+  import type { ReviewLines, Side } from '$generated/api';
+  import type { Chain, LineSelection } from './types';
   import { otherLines } from './page';
   import { forgetUnsent, keepsUnsent } from './unsent';
 

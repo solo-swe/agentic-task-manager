@@ -1,4 +1,4 @@
-import type { PlacedChain, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
+import type { ReviewPage, ShownChain, ViewFile } from '$generated/api';
 
 // What the review page's parts (ReviewHeader, ReviewTree, ReviewOverview, ReviewComments) are given, for their
 // component tests: CR-7 of ATM-1, waiting on Ana, three rounds, round 3 shown
@@ -10,6 +10,7 @@ export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({
   old_path: path,
   status: 'modified',
   binary: false,
+  submodule: null,
   patch: PATCH,
   before: 'base1',
   after: 'head2',
@@ -17,11 +18,19 @@ export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({
 });
 
 /** A chain of one comment by Ana, on line 2 of `path`, or on the review as a whole (`null`) */
-export const chain = (id: string, path: string | null, resolved = false): PlacedChain => ({
+export const chain = (id: string, path: string | null, resolved = false): ShownChain => ({
   id,
   anchor: { round: 1, path, side: 'new', lines: path ? [2, 2] : null, quote: null },
   comments: [
-    { id: `c-${id}`, author: 'Ana', at: '2026-11-17T10:00:00Z', body: `Comment ${id}`, resolved, replies: [] },
+    {
+      id: `c-${id}`,
+      author: 'Ana',
+      at: '2026-11-17T10:00:00Z',
+      body: `Comment ${id}`,
+      resolved,
+      replies: [],
+      editable: false,
+    },
   ],
   placed: path ? [2, 2] : null,
   drifted: null,
@@ -31,7 +40,7 @@ export const chain = (id: string, path: string | null, resolved = false): Placed
 const yes = { ok: true };
 const no = (why: string) => ({ ok: false, why });
 /** atm's answer (`can`) for a reviewer of a waiting review: every decision, and closing */
-export const REVIEWER: ReviewPageData['can'] = {
+export const REVIEWER: ReviewPage['can'] = {
   approve: yes,
   request_changes: yes,
   comment: yes,
@@ -41,7 +50,7 @@ export const REVIEWER: ReviewPageData['can'] = {
   skip: no('CR-7 has no task in review to skip'),
 };
 
-export function pageData(more: Partial<ReviewPageData> = {}): ReviewPageData {
+export function pageData(more: Partial<ReviewPage> = {}): ReviewPage {
   return {
     review: {
       id: 'r1',
@@ -60,14 +69,17 @@ export function pageData(more: Partial<ReviewPageData> = {}): ReviewPageData {
     rounds: [1, 2, 3].map((number) => ({
       number,
       kind: { kind: 'files' },
-      files: [{ path: 'src/a.rs', binary: false }],
+      files: [{ path: 'src/a.rs', status: 'modified', binary: false }],
       by: 'claude:a',
       at: `2026-11-1${number}`,
     })),
     chains: [],
-    view: { round: 3, against: null, files: [file('src/a.rs')] },
+    drafts: [],
+    view: { round: 3, against: null, files: [file('src/a.rs')], now: false },
     needs_you: true,
     you: 'Ana',
+    listener: null,
+    delivery: 'here',
     can: REVIEWER,
     ...more,
   };

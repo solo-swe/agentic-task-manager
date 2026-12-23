@@ -9,7 +9,8 @@
   import { reviewPageOf } from '../address';
   import { currentAddress, navigate } from '../navigation';
   import { knownStatus, knownUnreadable } from '../reviews/known.svelte';
-  import { STATUS_LABELS, type ReviewStatus } from '../reviews/types';
+  import type { Status } from '$generated/api';
+  import { STATUS_LABELS } from '../reviews/types';
   import { dashboard } from '../state.svelte';
   import { tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
@@ -27,7 +28,7 @@
   let { project, reference, prominent = false, status: given = null }: Props = $props();
 
   /** A review's status, as atm names them (an older or newer atm's other word shows nothing) */
-  const isStatus = (s: string | null | undefined): s is ReviewStatus => !!s && Object.hasOwn(STATUS_LABELS, s);
+  const isStatus = (s: string | null | undefined): s is Status => !!s && Object.hasOwn(STATUS_LABELS, s);
 
   // What the page learned since the task's view came (fresher) first, else the view's own
   const status = $derived(knownStatus(project, reference) ?? (isStatus(given) ? given : null));

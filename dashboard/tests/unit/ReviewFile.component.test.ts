@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewFile, { FAR, MARGIN, holdNearCards, inView, whenIdle } from '../../src/lib/reviews/ReviewFile.svelte';
-import type { PlacedChain, ViewFile } from '../../src/lib/reviews/types';
+import type { ViewFile } from '$generated/api';
+import type { PlacedChain } from '../../src/lib/reviews/types';
 
 // A file's card on a review's Diffs tab (lib/reviews/ReviewFile.svelte, ATM-574): its header, its fold, and its diff,
 // made once the card nears the view. The diff viewer is its own unit (DiffView.component.test.ts); here its sides are
@@ -16,6 +17,7 @@ const file = (more: Partial<ViewFile> = {}): ViewFile => ({
   old_path: 'src/a.rs',
   status: 'modified',
   binary: false,
+  submodule: null,
   patch: '@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three\n',
   before: 'b',
   after: 'a',

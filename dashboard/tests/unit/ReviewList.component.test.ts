@@ -2,14 +2,15 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewList from '../../src/lib/reviews/ReviewList.svelte';
 import { offeredReviewSearch } from '../../src/lib/reviews/search.svelte';
-import { NO_QUERY, type ListQuery, type ReviewEntry, type ReviewStatus } from '../../src/lib/reviews/types';
+import type { Status } from '$generated/api';
+import { NO_QUERY, type ListQuery, type ReviewEntry } from '../../src/lib/reviews/types';
 
 // The reviews page (lib/reviews/ReviewList.svelte, ATM-574): the list and the query are given; what the user does is
 // reported through the handlers, which are stubs here
 
 const entry = (
   n: number,
-  status: ReviewStatus,
+  status: Status,
   more: Partial<ReviewEntry['review']> = {},
   extra: Partial<ReviewEntry> = {},
 ): ReviewEntry => ({
@@ -30,6 +31,9 @@ const entry = (
   chains: 2,
   open: 1,
   needs_you: false,
+  waiting: null,
+  waiting_since: null,
+  listener: null,
   // atm's word (ATM-714), as its list gives it
   ended: status === 'approved' || status === 'closed',
   ...extra,

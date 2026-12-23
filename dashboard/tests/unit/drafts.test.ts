@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { withDrafts } from '../../src/lib/reviews/drafts';
-import type { PlacedChain, PlacedDraft, ReviewComment } from '../../src/lib/reviews/types';
+import type { ShownDraft } from '$generated/api';
+import type { PlacedChain, ReviewComment } from '../../src/lib/reviews/types';
 
 // The user's drafts among a review's chains (lib/reviews/drafts.ts, ATM-612): a draft comment a chain of its own,
 // placed where the server placed it; a draft reply under the comment it answers.
@@ -22,7 +23,7 @@ const chain = (id: string, comments: ReviewComment[]): PlacedChain => ({
   drifted: null,
   in_view: true,
 });
-const onLines = (id: string, more: Partial<PlacedDraft> = {}): PlacedDraft =>
+const onLines = (id: string, more: Partial<ShownDraft> = {}): ShownDraft =>
   ({
     id,
     at: '2026-11-19T11:00:00Z',
@@ -35,9 +36,10 @@ const onLines = (id: string, more: Partial<PlacedDraft> = {}): PlacedDraft =>
     round: 2,
     placed: [9, 9],
     drifted: null,
+    in_view: true,
     ...more,
-  }) as PlacedDraft;
-const reply = (id: string, to: string): PlacedDraft => ({
+  }) as ShownDraft;
+const reply = (id: string, to: string): ShownDraft => ({
   id,
   at: '2026-11-19T12:00:00Z',
   body: `Reply ${id}`,

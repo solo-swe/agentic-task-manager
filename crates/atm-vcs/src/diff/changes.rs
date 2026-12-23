@@ -9,7 +9,9 @@ use super::Similarity;
 
 /// A line's number in a file, from 1. A hunk side with no lines (a file added has none before) starts at the line
 /// before where its lines would be: 0 before the first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, specta::Type,
+)]
 #[serde(transparent)]
 pub struct LineNumber(pub u32);
 
