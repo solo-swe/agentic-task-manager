@@ -61,10 +61,9 @@ fn open_store(
     tolerant: bool,
     git: &Git,
 ) -> Result<Box<dyn Store>> {
-    // The inbox stays in its files beside a project's sidedb store until it is kept there too (ATM-1164)
-    Ok(match (StoreKind::of(config)?, collection) {
-        (StoreKind::Sidedb, Collection::Tasks) => Box::new(SidedbStore::open(config)?),
-        _ => Box::new(JsonGitStore::open(config, collection, tolerant, git)?),
+    Ok(match StoreKind::of(config)? {
+        StoreKind::Sidedb => Box::new(SidedbStore::open(config, collection)?),
+        StoreKind::JsonGit => Box::new(JsonGitStore::open(config, collection, tolerant, git)?),
     })
 }
 

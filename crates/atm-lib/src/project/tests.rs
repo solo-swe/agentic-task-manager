@@ -30,9 +30,8 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
 }
 
 /// A project's task store is the one its configuration names, opened by that store's own opener: the JSON-in-git
-/// store's files for both collections by default; with `store = sidedb`, sidedb's for its tasks (refused outside a
-/// clone) and the inbox's files beside (ATM-1164); a store atm doesn't know, or a configuration with no root, refused,
-/// for the store and the local record alike
+/// store's files for both collections by default; with `store = sidedb`, sidedb's for both (ATM-1164; refused outside a
+/// clone); a store atm doesn't know, or a configuration with no root, refused, for the store and the local record alike
 #[test]
 fn a_projects_store_is_the_one_its_configuration_names() {
     use atm_common::{Collection, ConfigValues, ProjectConfig};
@@ -52,17 +51,13 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     assert!(super::open_local_record(&files, &git).is_ok());
     let sidedb = of(&[(STORE_KEY, "sidedb")]).at(dir.path());
-    let outside = super::open_store(&sidedb, Collection::Tasks, false, &git)
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(outside.contains("the sidedb store"), "{outside}");
-    let beside = super::open_store(&sidedb, Collection::Inbox, true, &git).unwrap();
-    assert_eq!(
-        beside.list_tasks().unwrap().len(),
-        0,
-        "the inbox's own file, none yet"
-    );
+    for collection in [Collection::Tasks, Collection::Inbox] {
+        let outside = super::open_store(&sidedb, collection, false, &git)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(outside.contains("the sidedb store"), "{outside}");
+    }
     assert!(super::open_local_record(&sidedb, &git).is_ok());
     let unknown = of(&[(STORE_KEY, "cloud")]).at(dir.path());
     let known = "the store \"cloud\" isn't one atm knows (json-git, sidedb)";

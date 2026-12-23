@@ -2291,6 +2291,10 @@ the syncing is sidedb's own: atm adds no sync command and starts none itself.
   kind along wins; anything else is left for a person. It only chooses among the values written.
 - **Keys given alike on two clones** (ADR-009): the task with the higher item ID takes the next free number before
   the next change, its old key kept as an alias (`sidedb/renumber.rs`); every clone settles it alike.
+- **The inbox (ATM-1164)** is the same database's `inbox` collection, so its items and their conversations sync as
+  tasks do, and are data as task text is (I1). Who may add, edit, inject or discard is the collection's policy in
+  atm-lib, the same on every store. Each store writes only its own collection's items (an item's `collection`
+  field), and a task's `from` link only names an item; it gives no rights over it.
 - **Tests:** atm-db `sidedb/tests.rs` (the status rule's cases and keys settled alike, on two in-memory clones; the
   interval), `sidedb/record/tests.rs`, `sidedb/renumber/tests.rs`, atm-lib `check/tests.rs`.
 

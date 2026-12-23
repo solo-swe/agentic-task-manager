@@ -15,7 +15,8 @@ use std::sync::LazyLock;
 use atm_common::project_info::TermEntry;
 use atm_common::project_record::VocabList;
 use atm_common::{
-    Error, ProjectInfo, ProjectRecord, Release, Result, Sprint, Task, TaskReference, Vocabulary,
+    Collection, Error, ProjectInfo, ProjectRecord, Release, Result, Source, Sprint, Task,
+    TaskReference, Vocabulary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -24,7 +25,7 @@ use sidedb::{ItemId, LinkId};
 
 use super::convert::{field_json, scalar_of};
 use super::schema::{
-    self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
+    self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
     RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
 };
 
@@ -160,9 +161,22 @@ pub fn decode(
     item.name().is_some().then_some(item)
 }
 
-/// A sidedb item as what it is ([`decode`]).
+/// The collection an item of `kind` with these fields is of (ADR-019): a task's, a status's and the settings' own
+/// [`COLLECTION`] field, `tasks` where it has none (or one this atm can't read); a sprint and a release are the tasks'.
 #[must_use]
-pub fn decode_item(item: &sidedb::Item) -> Option<ProjectItem> {
+pub fn collection_of(kind: &str, fields: &Map<String, Value>) -> Collection {
+    match kind {
+        TASK | STATUS | PROJECT => fields
+            .get(COLLECTION)
+            .and_then(|c| serde_json::from_value(c.clone()).ok())
+            .unwrap_or_default(),
+        _ => Collection::Tasks,
+    }
+}
+
+/// A sidedb item's collection and what it is ([`collection_of`], [`decode`]).
+#[must_use]
+pub fn decode_item(item: &sidedb::Item) -> (Collection, Option<ProjectItem>) {
     let fields: Map<String, Value> = item
         .fields()
         .map(|(name, value)| (name.to_string(), field_json(value)))
@@ -175,7 +189,8 @@ pub fn decode_item(item: &sidedb::Item) -> Option<ProjectItem> {
             target: link.target,
         })
         .collect();
-    decode(item.kind().as_str(), &fields, links)
+    let kind = item.kind().as_str();
+    (collection_of(kind, &fields), decode(kind, &fields, links))
 }
 
 /// A value's fields as its item holds them: those `known` names, the rest in [`EXTRA`] (when there is any).
@@ -309,7 +324,8 @@ impl RecordItem<'_> {
         }
     }
 
-    /// The items it links to, by their names: a task's dependencies of this project and its sprint.
+    /// The items it links to, by their names: a task's dependencies of this project, its sprint, and the tasks of this
+    /// project it was made from (an inbox item before ADR-019, `IN-<n>`, names no item).
     fn links(&self) -> Vec<(&'static str, ItemName)> {
         let Self::Task(task) = self else {
             return Vec::new();
@@ -324,6 +340,12 @@ impl RecordItem<'_> {
         if let Some(sprint) = task.sprint() {
             links.push((IN, ItemName::of(SPRINT, sprint.to_string())));
         }
+        links.extend(task.sources().filter_map(|source| match source {
+            Source::Task(TaskReference::Task(from)) => {
+                Some((FROM, ItemName::of(TASK, from.to_string())))
+            }
+            _ => None,
+        }));
         links
     }
 }
@@ -484,6 +506,15 @@ impl ProjectItems {
         }
     }
 
+    /// The project's settings item, if it holds one.
+    #[must_use]
+    pub fn settings(&self) -> Option<&ProjectInfo> {
+        self.items.values().find_map(|item| match item {
+            ProjectItem::Project(info) => Some(info.as_ref()),
+            _ => None,
+        })
+    }
+
     /// Every item atm can read, by its name.
     #[must_use]
     pub fn names(&self) -> HashMap<ItemName, ItemId> {
@@ -536,12 +567,19 @@ impl ProjectItems {
     /// The item writes that make the items, written in the context `stored`, hold the record of `after`. An item whose
     /// value is the same is left as it is, but for its links; one whose value changed gets the fields it lacks set and
     /// those it shouldn't hold unset; one the record has and the store doesn't is created; one the store holds and the
-    /// record doesn't, or one atm can't read, is deleted.
+    /// record doesn't, or one atm can't read, is deleted. A link may reach an item of another collection (`others`,
+    /// by name), which is never written.
     ///
     /// # Errors
     /// As [`record_items`]: what the store can't key.
-    pub fn plan(&self, stored: RecordContext, after: RecordContext) -> Result<WritePlan> {
+    pub fn plan<S: std::hash::BuildHasher>(
+        &self,
+        stored: RecordContext,
+        after: RecordContext,
+        others: &HashMap<ItemName, ItemId, S>,
+    ) -> Result<WritePlan> {
         let by_name = self.names();
+        let target_of = |name: &ItemName| by_name.get(name).or_else(|| others.get(name)).copied();
         let wanted = record_items(after.record)?;
         let wanted_names: BTreeSet<&ItemName> = wanted.iter().map(|(name, _)| name).collect();
         let mut plan = WritePlan::default();
@@ -563,12 +601,12 @@ impl ProjectItems {
             };
             let mut targets = BTreeSet::new();
             for (rel, target) in item.links() {
-                match by_name.get(&target) {
+                match target_of(&target) {
                     Some(target_id) => {
-                        targets.insert((rel, *target_id));
+                        targets.insert((rel, target_id));
                         if !held_links
                             .iter()
-                            .any(|l| l.rel == rel && l.target == *target_id)
+                            .any(|l| l.rel == rel && l.target == target_id)
                         {
                             ops.push(
                                 json!({"op": "link", "rel": rel, "target": target_id.to_string()}),

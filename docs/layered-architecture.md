@@ -350,8 +350,10 @@ those. A change is the same `change(fn)` on the whole record. The store then com
 holds and encodes only those that differ, writing their fields as one import of sidedb ops, and links the tasks it
 created in a second import. It refuses a change to the archive: the sidedb store
 keeps none (ATM-1083). The store reads its feed since its last cursor to stay current. `stamp` is that cursor, and
-`subscribe` follows the feed on a thread of its own. The inbox stays the files beside the config (ATM-1164), and the
-local record stays the claims store. `atm db init` sets nothing up in git for it: no merge driver and no rewrite hook,
+`subscribe` follows the feed on a thread of its own. The inbox is the same database's `inbox` collection (ATM-1164): a
+store is opened on each collection, an item's `collection` field says whose it is, each store writes only its own
+items, and a task's `from` is a `from` link, which reaches the other collection. The local record stays the claims
+store. `atm db init` sets nothing up in git for it: no merge driver and no rewrite hook,
 as there is no task file (`store_maintenance()` is none).
 
 **What a store derives itself:** `Store::ready_tasks` and `Store::sprint_counts` are none by default. The sidedb store

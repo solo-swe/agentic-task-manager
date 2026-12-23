@@ -42,6 +42,9 @@ pub const OPEN_ISSUES: &str = "open_issues";
 pub const DEPENDS_ON: &str = "depends_on";
 /// A task's link to its sprint.
 pub const IN: &str = "in";
+/// A task's link to each task it was made from (its `from`, the inbox as a task store §4.2): an inbox item, or a task it
+/// was split from, in either collection, so the item's tasks are read from the link's other end.
+pub const FROM: &str = "from";
 
 /// The fields the store writes beside a task's own.
 pub const TASK_STORE_FIELDS: [&str; 4] = [KEY, COLLECTION, OPEN_ISSUES, EVENT_TIMES];
@@ -228,6 +231,7 @@ fn task_kind() -> KindSchema {
         .resolve(TASK_STATUS, status_rule())
         .link(DEPENDS_ON, [TASK])
         .link(IN, [SPRINT])
+        .link(FROM, [TASK])
         .derived("ready", READY)
         .derived("waiting", WAITING)
         .derived("blocked", BLOCKED);
@@ -237,15 +241,19 @@ fn task_kind() -> KindSchema {
     kind
 }
 
+/// A task of the `tasks` collection: the only one a sprint counts (an inbox item has no sprint, ADR-019's policy).
+const OF_TASKS: &str = "has(item.fields.collection) && item.fields.collection == 'tasks'";
+
 /// A sprint's count of its tasks (linking to it by `in`) whose status kind is one of `kinds` (all, with none).
 fn sprint_count(kinds: &[&str]) -> Aggregate {
     let count = Aggregate::count(TASK, IN);
     if kinds.is_empty() {
-        return count;
+        return count.when(OF_TASKS);
     }
     let listed: Vec<String> = kinds.iter().map(|k| format!("'{k}'")).collect();
     count.when(format!(
-        "has(item.fields.status) && has(item.fields.status.kind) && item.fields.status.kind in [{}]",
+        "{OF_TASKS} && has(item.fields.status) && has(item.fields.status.kind) && \
+         item.fields.status.kind in [{}]",
         listed.join(", ")
     ))
 }
@@ -267,7 +275,7 @@ fn sprint_kind() -> KindSchema {
         .aggregate(
             "open",
             Aggregate::count(TASK, IN).when(format!(
-                "!(has(item.fields.status) && has(item.fields.status.kind) && \
+                "{OF_TASKS} && !(has(item.fields.status) && has(item.fields.status.kind) && \
                  item.fields.status.kind in {FINISHED})"
             )),
         )

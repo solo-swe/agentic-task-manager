@@ -63,7 +63,9 @@ fn stored(record: &ProjectRecord) -> ProjectItems {
 /// What `items`, written for `before`, need to hold `after`
 fn plan_of(items: &ProjectItems, before: &ProjectRecord, after: &ProjectRecord) -> WritePlan {
     in_context(before, |stored| {
-        in_context(after, |after| items.plan(stored, after).unwrap())
+        in_context(after, |after| {
+            items.plan(stored, after, &HashMap::new()).unwrap()
+        })
     })
 }
 
@@ -353,4 +355,28 @@ fn a_status_the_vocabulary_doesnt_know_is_held_without_a_kind() {
         let task = record_items(&record).unwrap()[1].1.fields(context);
         assert_eq!(task["status"], json!({"id": "nowhere"}));
     });
+}
+
+/// ADR-019: an item's collection is its own field for a task, a status and the settings, `tasks` without one or with
+/// one this atm can't read; a sprint and a release are the tasks', whatever they hold
+#[test]
+fn an_items_collection_is_its_own_field_or_the_tasks() {
+    let fields = |value: Value| value.as_object().cloned().unwrap();
+    let inbox = fields(json!({"collection": "inbox"}));
+    for (kind, held, collection) in [
+        (TASK, inbox.clone(), Collection::Inbox),
+        (STATUS, inbox.clone(), Collection::Inbox),
+        (PROJECT, inbox.clone(), Collection::Inbox),
+        (TASK, Map::new(), Collection::Tasks),
+        (
+            TASK,
+            fields(json!({"collection": "boards"})),
+            Collection::Tasks,
+        ),
+        (TASK, fields(json!({"collection": 7})), Collection::Tasks),
+        (SPRINT, inbox.clone(), Collection::Tasks),
+        (RELEASE, inbox.clone(), Collection::Tasks),
+    ] {
+        assert_eq!(collection_of(kind, &held), collection, "{kind} {held:?}");
+    }
 }

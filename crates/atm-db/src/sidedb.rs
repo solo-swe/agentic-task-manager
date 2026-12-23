@@ -14,8 +14,9 @@
 //! It syncs on sidedb's own schedule (every interval, soon after a write), whose interval `store.sync_interval` sets;
 //! keys two clones gave alike while apart are settled before the next change ([`renumber`]).
 //!
-//! Until each has its task: no archive (ATM-1083), the inbox collection in its files beside (ATM-1164), the merge's resolve
-//! rules (ATM-1082).
+//! Both collections (ADR-019) are in the one database, a store opened on each: an item's `collection` field says whose
+//! it is, and a store writes only its own. A task's `from` is a link, which may reach the other collection (an inbox
+//! item's tasks are read from its other end). No archive (ATM-1083): finished tasks and decided items stay.
 
 pub mod convert;
 pub mod record;
@@ -30,8 +31,8 @@ use std::time::Duration;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::{
-    Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR, Task,
-    Vocabulary,
+    Collection, Error, Kind, KindCounts, ProjectConfig, ProjectInfo, ProjectRecord, Result,
+    Revision, TASK_DIR, Task, Vocabulary,
 };
 use serde_json::{Value, json};
 use sidedb::{
@@ -118,23 +119,50 @@ fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the sidedb store: {e}"))
 }
 
-/// The items as the store last read them from the change feed, the record they make, and where the feed was left.
+/// The items of one collection as the store last read them from the change feed, the record they make, and where the
+/// feed was left; the other collection's items beside, never written, for the links that reach them and the settings a
+/// collection with none of its own yet starts from.
 #[derive(Debug)]
 struct ItemSnapshot {
+    collection: Collection,
     items: ProjectItems,
+    others: ProjectItems,
     cursor: Option<Cursor>,
     record: ProjectRecord,
     vocabulary: Vocabulary,
 }
 
 impl ItemSnapshot {
-    fn empty() -> Self {
+    fn empty(collection: Collection) -> Self {
         Self {
+            collection,
             items: ProjectItems::default(),
+            others: ProjectItems::default(),
             cursor: None,
             record: ProjectRecord::new(),
             vocabulary: Vocabulary::default(),
         }
+    }
+
+    /// The record its own items hold. A collection without settings of its own yet (the inbox before its first write)
+    /// has the tasks' format and key, as the JSON store's empty collection has (ADR-019).
+    fn assembled(&self) -> ProjectRecord {
+        let record = self.items.record();
+        if self.items.settings().is_some() || self.collection == Collection::Tasks {
+            return record;
+        }
+        let mut meta = json!({ "collection": self.collection });
+        let tasks = self
+            .others
+            .settings()
+            .and_then(|tasks| serde_json::to_value(tasks).ok());
+        for setting in ["format", "key"] {
+            if let Some(value) = tasks.as_ref().and_then(|t| t.get(setting)) {
+                meta[setting] = value.clone();
+            }
+        }
+        let info: ProjectInfo = serde_json::from_value(meta).unwrap_or_default();
+        ProjectRecord::of(info.of_collection(self.collection), record.tasks().to_vec())
     }
 
     /// The record it holds, with its vocabulary.
@@ -158,25 +186,32 @@ impl ItemSnapshot {
             match update {
                 Update::Item { item, .. } => {
                     changed = true;
-                    if item.is_deleted() {
-                        self.items.remove(&item.id());
-                    } else {
-                        self.items.put(item.id(), record::decode_item(&item));
+                    self.items.remove(&item.id());
+                    self.others.remove(&item.id());
+                    if !item.is_deleted() {
+                        let (collection, decoded) = record::decode_item(&item);
+                        if collection == self.collection {
+                            self.items.put(item.id(), decoded);
+                        } else if decoded.is_some() {
+                            self.others.put(item.id(), decoded);
+                        }
                     }
                 }
                 Update::Removed { id, .. } => {
                     changed = true;
                     self.items.remove(&id);
+                    self.others.remove(&id);
                 }
                 Update::Reset { .. } => {
                     changed = true;
                     self.items.clear();
+                    self.others.clear();
                 }
                 _ => {}
             }
         }
         if changed {
-            self.record = self.items.record();
+            self.record = self.assembled();
             self.vocabulary = Vocabulary::of_record(&self.record)?;
         }
         Ok(())
@@ -194,10 +229,13 @@ fn import(db: &LoroSqliteDatabase, lines: &[Value]) -> Result<Vec<sidedb::ItemId
         .map_err(|e| failed(&e))
 }
 
-/// A project's task data as items of one database in a sidedb repository (a clone's, or one in memory for tests).
+/// A project's task data of one collection (ADR-019) as items of one database in a sidedb repository (a clone's, or one
+/// in memory for tests): both collections in the one database, as links don't cross databases.
 pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     repo: R,
     database: DatabaseName,
+    /// The collection its items are of: the others' are never written
+    collection: Collection,
     /// The project's root, its task folder in it: none for a store in memory
     root: Option<PathBuf>,
     /// Who its writes are by, once atm's actor is known: the repository's own author until then (the clone's git user)
@@ -218,19 +256,21 @@ impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbSto
 }
 
 impl SidedbStore<GitRepository> {
-    /// The sidedb store of the project `config` says, in its clone's database (`store.database`), its replica syncing
-    /// on the interval it sets (`store.sync_interval`). Nothing is read until something is asked for.
+    /// The sidedb store of the project `config` says, on `collection`, in its clone's database (`store.database`), its
+    /// replica syncing on the interval it sets (`store.sync_interval`). Nothing is read until something is asked for.
     ///
     /// # Errors
     /// A configuration that says no root; the task folder's checks; the clone's sidedb repository can't be opened.
-    pub fn open(config: &ProjectConfig) -> Result<Self> {
+    pub fn open(config: &ProjectConfig, collection: Collection) -> Result<Self> {
         let root = config.root().ok_or_else(|| {
             Error::Invalid("the configuration of a store `sidedb` says no root".into())
         })?;
         check_task_folder(&root, &root.join(TASK_DIR))?;
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
         let database = DatabaseName::of(config.get(STORE_DATABASE_KEY));
-        Ok(Self::of(repo, database, Some(root)).syncing_every(sync_interval(config)))
+        Ok(Self::of(repo, database, Some(root))
+            .on_collection(collection)
+            .syncing_every(sync_interval(config)))
     }
 }
 
@@ -251,18 +291,26 @@ pub fn sync_interval_problem(config: &ProjectConfig) -> Option<String> {
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
-    /// The store of `database` in `repo`, for the project at `root` (none: in no working copy).
+    /// The store of `database` in `repo`, for the project at `root` (none: in no working copy), on the tasks.
     #[must_use]
     pub fn of(repo: R, database: DatabaseName, root: Option<PathBuf>) -> Self {
         Self {
             repo,
             database,
+            collection: Collection::Tasks,
             root,
             author: None,
             interval: None,
             db: OnceCell::new(),
             loaded: OnceCell::new(),
         }
+    }
+
+    /// The same, on `collection`'s items.
+    #[must_use]
+    pub fn on_collection(mut self, collection: Collection) -> Self {
+        self.collection = collection;
+        self
     }
 
     /// The same, its replica syncing every `interval` (sidedb's own schedule with none).
@@ -305,7 +353,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self.loaded
             .get_or_init(|| {
                 let db = self.db().ok_or_else(|| self.no_data())?;
-                let mut snapshot = ItemSnapshot::empty();
+                let mut snapshot = ItemSnapshot::empty(self.collection);
                 snapshot.refresh(db)?;
                 Ok(snapshot)
             })
@@ -336,7 +384,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             record,
             vocabulary: &vocabulary,
         };
-        let plan = snapshot.items.plan(snapshot.context(), after)?;
+        let plan = snapshot
+            .items
+            .plan(snapshot.context(), after, &snapshot.others.names())?;
         if plan.is_empty() {
             return Ok(());
         }
@@ -351,13 +401,17 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         Ok(())
     }
 
-    /// The tasks sidedb derives ready, by the IDs atm knows them by.
+    /// The tasks of its collection sidedb derives ready, by the IDs atm knows them by.
     fn ready_ids(&self) -> Result<Vec<atm_common::TaskId>> {
         let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
         let ids = db
             .items()
-            .ids(&Query::kind(schema::TASK).eq("ready", true))
+            .ids(
+                &Query::kind(schema::TASK)
+                    .eq(schema::COLLECTION, self.collection.name())
+                    .eq("ready", true),
+            )
             .map_err(|e| failed(&e))?;
         Ok(ids
             .iter()
@@ -412,7 +466,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         };
         let mut snapshot = match self.loaded.take() {
             Some(Ok(snapshot)) => snapshot,
-            _ => ItemSnapshot::empty(),
+            _ => ItemSnapshot::empty(self.collection),
         };
         let db = self.db().ok_or_else(|| self.no_data())?;
         snapshot.refresh(db)?;
@@ -505,7 +559,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             Some(author) => db.with_author(author.clone()),
             None => db,
         };
-        Self::write(&db, &ItemSnapshot::empty(), &record)?;
+        Self::write(&db, &ItemSnapshot::empty(self.collection), &record)?;
         self.db = OnceCell::from(Some(db));
         self.loaded = OnceCell::new();
         Ok(())
@@ -534,9 +588,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         self.db = OnceCell::new();
     }
 
-    /// Each sprint item's aggregates, one by status kind, kept by sidedb as its tasks change.
+    /// Each sprint item's aggregates, one by status kind, kept by sidedb as its tasks change. None for the inbox, which
+    /// has no sprints (ADR-019's policy): the rules count its tasks, none.
     fn sprint_counts(&self) -> Option<Result<BTreeMap<atm_common::SprintId, KindCounts>>> {
-        Some(self.counts())
+        (self.collection == Collection::Tasks).then(|| self.counts())
     }
 
     /// The task data's revision is the change feed's cursor after its latest change.
