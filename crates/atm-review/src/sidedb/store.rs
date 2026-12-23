@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 
 use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY};
 use atm_common::review::ChainId;
@@ -21,7 +21,7 @@ use atm_fs::sidedb::scalar::field_scalar;
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, LoroSqliteDatabase, Repository,
-    RepositoryOptions, Scalar, Update,
+    RepositoryOptions, Scalar, SyncOptions, Update,
 };
 
 use super::items::{HeldReview, ReviewItem, RewriteFields, SettledReview, new_review_lines};
@@ -167,6 +167,9 @@ pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
     interval: Option<SyncInterval>,
     /// The database's handle once it exists, writing as `author`
     db: OnceLock<LoroSqliteDatabase>,
+    /// The repository synced once, before the database is first opened: a clone's first look takes in what the others
+    /// wrote since, a database another clone made too
+    first_sync: Once,
     snapshot: Mutex<ItemSnapshot>,
 }
 
@@ -219,6 +222,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             author: None,
             interval: None,
             db: OnceLock::new(),
+            first_sync: Once::new(),
             snapshot: Mutex::new(ItemSnapshot::default()),
         }
     }
@@ -245,25 +249,39 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         })
     }
 
-    /// The database, once it exists.
+    /// The database, once it exists, the repository synced first: a database its remote shares that this clone doesn't
+    /// keep yet is taken in only by the repository's sync (its own handle's pulls nothing), and read before that it
+    /// would be empty, with no schema to write by.
     fn db(&self) -> Option<&LoroSqliteDatabase> {
-        match self.db.get() {
-            Some(db) => Some(db),
-            None => Some(self.hold(self.repo.database(Some(self.database.as_str())).ok()?)),
+        if let Some(db) = self.db.get() {
+            return Some(db);
         }
+        self.first_sync.call_once(|| {
+            // Each database is synced as its report is read. One that fails (offline, no remote) is read as this
+            // clone keeps it
+            if let Ok(reports) = self.repo.sync(&SyncOptions::new()) {
+                reports.for_each(drop);
+            }
+        });
+        let db = self.repo.database(Some(self.database.as_str())).ok()?;
+        Some(self.hold(db))
     }
 
     /// The database, created with the reviews' schema when it doesn't exist yet: a project's reviews have none
-    /// until they are first written or followed.
+    /// until they are first written or followed. A new one is synced at once: sidedb shares its name with the remote
+    /// as it creates it, and a clone that took it in before its schema could write nothing to it.
     fn database(&self) -> Result<&LoroSqliteDatabase> {
-        match self.db() {
-            Some(db) => Ok(db),
-            None => self
-                .repo
-                .create(self.database.as_str(), Some(&schema()))
-                .map(|db| self.hold(db))
-                .map_err(|e| failed(&e)),
+        if let Some(db) = self.db() {
+            return Ok(db);
         }
+        let created = self
+            .repo
+            .create(self.database.as_str(), Some(&schema()))
+            .map_err(|e| failed(&e))?;
+        let db = self.hold(created);
+        // Offline, or no remote: its next sync shares the schema
+        let _ = db.sync(&SyncOptions::new());
+        Ok(db)
     }
 
     /// The items, read up to the feed's latest change, given to `read`: none without a database.
@@ -545,5 +563,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
     }
 }
 
+#[cfg(test)]
+mod integration_tests;
 #[cfg(test)]
 mod tests;

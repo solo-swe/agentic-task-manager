@@ -50,7 +50,8 @@ tree, and its claims in the clone's git folder:
   each other's IDs (a task's `code_reviews`, a review's covered tasks), never a link across the databases, and atm-lib
   works out what spans both (a task's reviews and where each stands) from them. A review a task names that this clone
   hasn't synced yet is shown as not synced, never as missing. The reviews' database is made by their first write, or
-  by the first watch that follows it.
+  by the first watch that follows it, and synced at once, so it reaches the remote with its schema. A store syncs
+  its clone's repository once before it first opens the database, which takes in one another clone made (ATM-1212).
 - **The inbox goes with the task store,** as ADR-013 §1.1 has it: on a project whose `store` is `sidedb`, its items
   and their threads are `inbox_item`s in the same database (§3), linked to the tasks they became, and `inbox.json`
   and `inbox-archive.json` go. The `InboxStore` trait stays as it is, its rules apart from the tasks'.
