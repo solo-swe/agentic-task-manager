@@ -27425,7 +27425,7 @@
       "description": "Step 4g of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520; step 6 of the plan in c9): the old review types are removed, so ADR-018's model is the only one below atm-lib.\n\n## What to do\n- The rules and atm-lib's commands take what a review is opened from in the model, so `NewReview`, `NewLiveReview` and `NewRound` go from atm-review's store and from `records::opening` and `round_content`. The front ends build the model's opening values through atm-lib.\n- `ReviewHeader` and the old `Review`, `Chain`, `Comment` and `Round` shapes stay only as atm-lib's REST and JSON shapes, mapped from the model there. `wire.rs` moves to atm-lib or shrinks to that mapping.\n- The revisions carry model values: `HeaderRevision` becomes `ReviewRevision` (the review's data and version), and `ChainRevision` and `RoundRevision` return the model's chain and round.\n- The tests that build reviews through the old types build them in the model.\n\n## Done when\nNo old review type is used in atm-review or in atm-lib below its REST mapping, every suite is green, and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [
         "01a29f5a-c6e6-7008-9b64-cf78a7eb6fd8"
       ],
@@ -27435,7 +27435,7 @@
         "crates/atm-lib/src/reviews.rs"
       ],
       "created_at": "2026-12-22T20:04:19Z",
-      "updated_at": "2026-12-23T10:49:33Z",
+      "updated_at": "2026-12-23T10:58:36Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27454,7 +27454,14 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "2cf957d55bad397beb9aef94e7e2868df57919ac",
+      "waiting_on": "user",
+      "questions": [
+        "Step 1 is in (2cf957d): revisions carry model values. Step 2, what replaces NewRound? (a) a model value Increment (version, submodule, note, by) in atm-review, made by rounds::from_range and the others, taken by the rules and atm-lib, the front ends too, or (b) NewReview and NewRound kept as atm-lib’s request shapes, made into CodeReview and RoundContent inside atm-lib, front ends unchanged?",
+        "With (a) a round lists no files: should create --dry-run drop its file count, or diff for it?"
+      ],
+      "blocked_at": "2026-12-23T10:58:36Z"
     },
     {
       "id": "01a2a008-2dd1-726d-a91d-2285f46b76f0",
