@@ -68,8 +68,8 @@ const TASK_INDEXED: [&str; 7] = [
     "started_by",
 ];
 
-/// A task's fields searched for words.
-const TASK_SEARCHED: [&str; 2] = ["name", "description"];
+/// A task's fields searched for words: those every store searches (ATM-1166).
+const TASK_SEARCHED: [&str; 2] = atm_common::search::SEARCHED_FIELDS;
 
 /// A status kind a task is finished in.
 const FINISHED: &str = "['done', 'skipped']";

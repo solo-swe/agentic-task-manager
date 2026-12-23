@@ -34,6 +34,7 @@ use atm_common::inbox::{
     item_key, name_of,
 };
 use atm_common::keys::{key_of as task_key_of, next_task_number};
+use atm_common::search::SearchText;
 use atm_common::task::{CommentId, CommentText, NewComment, NoteKind, NoteText};
 use atm_common::vocabulary::Kind;
 use atm_common::{
@@ -114,8 +115,8 @@ fn inbox_items(store: &dyn Store, archived: bool) -> Result<Vec<InboxItem>> {
         .collect())
 }
 
-/// The project's items, or its archive's, each with the tasks made from it.
-fn items(project: &Project, archived: bool) -> Result<Vec<InboxItem>> {
+/// The project's items, or its archive's, each with the tasks made from it: those `search` finds, with one.
+fn items(project: &Project, archived: bool, search: Option<&SearchText>) -> Result<Vec<InboxItem>> {
     let store = project.collection_store(INBOX)?;
     let made = made_from(project)?;
     let tasks = if archived {
@@ -123,7 +124,12 @@ fn items(project: &Project, archived: bool) -> Result<Vec<InboxItem>> {
     } else {
         store.list_tasks()?
     };
-    Ok(tasks.into_iter().map(|t| item_of(t, &made)).collect())
+    let found = crate::query::SearchFilter::of(store, search, archived)?;
+    Ok(tasks
+        .into_iter()
+        .filter(|t| found.keeps(t))
+        .map(|t| item_of(t, &made))
+        .collect())
 }
 
 /// Every item of the project's inbox, then of its archive, each with the tasks made from it: what its timeline reads
@@ -132,8 +138,8 @@ fn items(project: &Project, archived: bool) -> Result<Vec<InboxItem>> {
 /// # Errors
 /// When the inbox or the task data can't be read.
 pub fn every_item(project: &Project) -> Result<Vec<InboxItem>> {
-    let mut every = items(project, false)?;
-    every.extend(items(project, true)?);
+    let mut every = items(project, false, None)?;
+    every.extend(items(project, true, None)?);
     Ok(every)
 }
 
@@ -218,7 +224,31 @@ fn shown(project: &Project, key: Option<&ProjectKey>, item: &InboxItem) -> Resul
 /// # Errors
 /// When the inbox or the task data can't be read.
 pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPage> {
-    let mut all = items(project, archived)?;
+    page(project, which, archived, None)
+}
+
+/// [`list`] of only the items whose name or description match `text` (ATM-1166), the counts theirs: `atm inbox list
+/// --search`.
+///
+/// # Errors
+/// When the inbox or the task data can't be read or searched.
+pub fn search(
+    project: &Project,
+    which: Listing,
+    archived: bool,
+    text: &SearchText,
+) -> Result<InboxPage> {
+    page(project, which, archived, Some(text))
+}
+
+/// The inbox's page, of the items `search` finds when it is given.
+fn page(
+    project: &Project,
+    which: Listing,
+    archived: bool,
+    search: Option<&SearchText>,
+) -> Result<InboxPage> {
+    let mut all = items(project, archived, search)?;
     all.sort_by_key(|i| std::cmp::Reverse(i.number()));
     let count = |state| all.iter().filter(|i| i.state() == state).count();
     let (created, discarded, injected) = (
@@ -269,7 +299,7 @@ pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
     let (number, name) = parsed(project, id)?;
     let key = key_of(project)?;
     for archived in [false, true] {
-        if let Some(item) = items(project, archived)?
+        if let Some(item) = items(project, archived, None)?
             .iter()
             .find(|i| i.number() == number)
         {
@@ -706,7 +736,7 @@ pub fn inject(
     }
     let open = [InboxState::Created];
     // The item first: a refusal (not open, a full thread) changes no task
-    let item = items(project, false)?
+    let item = items(project, false, None)?
         .into_iter()
         .find(|i| i.number() == number)
         .ok_or_else(|| no_item(&name))?;

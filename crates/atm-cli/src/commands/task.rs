@@ -1,5 +1,6 @@
 //! `atm task`: a task's lifecycle (list, details, deps, add, edit, note, state, delete and the rest of its commands).
 
+use atm_common::search::SearchText;
 use atm_common::task::NoteKind;
 use atm_common::{
     Collection, Instant, Kind, Label, PriorityId, PullRequestRef, Result, SprintId, StatusId, Task,
@@ -58,6 +59,9 @@ pub struct ListArgs {
     /// List the archive instead
     #[arg(long)]
     archived: bool,
+    /// Only tasks whose name or description match this search: words all required, OR, NOT, "a phrase", prefix*
+    #[arg(long, value_name = "TEXT", value_parser = search_text)]
+    search: Option<SearchText>,
     /// Each task in full as JSON
     #[arg(long)]
     derived: bool,
@@ -83,8 +87,14 @@ impl ListArgs {
             in_pr: self.in_pr,
             with_user: self.with_user,
             archived: self.archived,
+            search: self.search,
         }
     }
+}
+
+/// `--search`'s value, as [`SearchText::parse`] reads it.
+pub(crate) fn search_text(text: &str) -> std::result::Result<SearchText, String> {
+    SearchText::parse(text).map_err(|e| e.to_string())
 }
 
 /// The task commands.

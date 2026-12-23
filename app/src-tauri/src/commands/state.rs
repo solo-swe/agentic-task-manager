@@ -327,6 +327,8 @@ impl From<TaskFilters> for Filters {
             in_pr: f.in_pr,
             with_user: f.with_user,
             archived: f.archived,
+            // The page's search is ATM-1087's
+            search: None,
         }
     }
 }

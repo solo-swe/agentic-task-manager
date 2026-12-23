@@ -135,6 +135,40 @@ fn a_search_finds_the_tasks_with_every_word_in_any_case() {
     assert_eq!(search("Atm", "atm"), ["T-1", "T-2", "T-3", "T-4"]);
 }
 
+/// ATM-1166: `--search` keeps the tasks whose name or description match, with the other filters, in the project's
+/// order: the working ones from the store's search, the archive's by the same syntax
+#[test]
+fn a_list_search_keeps_the_tasks_whose_name_or_description_match() {
+    let p = project_with(
+        json!({}),
+        json!([
+            {"id": "T-1", "name": "Parse the config", "status": "todo", "labels": ["cli"]},
+            {"id": "T-2", "name": "Docs", "description": "Explain the config file", "status": "done"},
+            {"id": "T-3", "name": "Other", "notes": [{"text": "config seen"}], "labels": ["config"]},
+            {"id": "T-4", "name": "Configure CI"}
+        ]),
+        json!([{"id": "T-0", "name": "Old config"}, {"id": "T-9", "name": "Old docs"}]),
+    );
+    let searching = |text: &str, archived: bool| {
+        filters(|f| {
+            f.search = Some(SearchText::parse(text).unwrap());
+            f.archived = archived;
+        })
+    };
+    assert_eq!(ids(&p, &searching("config", false)), ["T-1", "T-2"]);
+    assert_eq!(ids(&p, &searching("config*", false)), ["T-1", "T-2", "T-4"]);
+    assert_eq!(ids(&p, &searching("config NOT file", false)), ["T-1"]);
+    let mut done = searching("config", false);
+    done.status = vec!["done".into()];
+    assert_eq!(ids(&p, &done), ["T-2"], "with the other filters");
+    assert_eq!(
+        ids(&p, &searching("config", true)),
+        ["T-0"],
+        "the archive's"
+    );
+    assert_eq!(ids(&p, &searching("missing", false)).len(), 0);
+}
+
 #[test]
 fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
     let store = json!({"claims": {

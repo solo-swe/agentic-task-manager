@@ -74,6 +74,31 @@ fn a_view_reads_its_collections_items_alone() {
     );
 }
 
+/// ATM-1166: a view's search is its store's (from the store's index, where it keeps one), keeping the view's own
+/// items, working ones only
+#[test]
+fn a_views_search_is_its_stores_of_its_own_items() {
+    let store = MemoryStore::new(
+        vec![
+            task(json!({"id": "T-1", "name": "Board filter"})),
+            task(json!({"id": "IN-1", "name": "Board idea", "collection": "inbox"})),
+            task(json!({"id": "T-2", "name": "Timeline", "description": "on the board"})),
+        ],
+        vec![task(json!({"id": "T-0", "name": "Old board"}))],
+        &Map::new(),
+    )
+    .unwrap();
+    let (tasks, inbox) = views_of(store);
+    let board = atm_common::search::SearchText::parse("board").unwrap();
+    assert_eq!(tasks.search(&board).unwrap(), [tid("T-1"), tid("T-2")]);
+    assert_eq!(inbox.search(&board).unwrap(), [tid("IN-1")]);
+    assert_eq!(
+        tasks.shared().store().search(&board).unwrap(),
+        [tid("T-1"), tid("IN-1"), tid("T-2")],
+        "the store's, of both collections, in its order"
+    );
+}
+
 /// A write through a view sees only its items; a new one takes the view's collection, the other collection's are put
 /// back as they were; the view reads what it wrote, and another view of the same store reads it once refreshed
 #[test]

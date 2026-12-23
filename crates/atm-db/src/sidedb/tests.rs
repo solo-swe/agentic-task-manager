@@ -288,12 +288,44 @@ fn a_tasks_events_are_derived_from_the_times_it_records() {
     );
 }
 
-/// With no database yet, neither answer has data to give
+/// With no database yet, no answer has data to give
 #[test]
-fn ready_tasks_and_counts_are_refused_without_a_database() {
+fn ready_tasks_counts_and_a_search_are_refused_without_a_database() {
     let store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
     assert!(store.ready_tasks().unwrap().is_err());
     assert!(store.sprint_counts().unwrap().is_err());
+    assert!(store.search(&search("first")).is_err());
+}
+
+fn search(text: &str) -> SearchText {
+    SearchText::parse(text).unwrap()
+}
+
+/// ATM-1166: a search is answered from sidedb's index of the tasks' names and descriptions, of both collections (each
+/// view keeps its own), by the IDs atm knows them by; a sprint, a note or a comment isn't searched
+#[test]
+fn a_search_comes_from_sidedbs_index_of_both_collections() {
+    let mut store = store_of(&document());
+    add_item(&mut store);
+    let found = |text: &str| {
+        let mut ids = store.search(&search(text)).unwrap();
+        ids.sort();
+        ids
+    };
+    assert_eq!(found("first"), [id(1)], "its name and its description");
+    assert_eq!(found("board"), [item_id()], "the inbox item's description");
+    assert_eq!(found("idea OR sec*"), [id(2), item_id()]);
+    // The whole search within one field, a row of sidedb's index each, as the memory match does
+    assert_eq!(found("idea board"), [] as [atm_common::TaskId; 0]);
+    assert_eq!(found("\"by project\" NOT idea"), [item_id()]);
+    assert_eq!(found("board NOT project"), [] as [atm_common::TaskId; 0]);
+    for unsearched in ["S1", "seen", "which", "feature"] {
+        assert_eq!(
+            found(unsearched),
+            [] as [atm_common::TaskId; 0],
+            "{unsearched}"
+        );
+    }
 }
 
 #[test]

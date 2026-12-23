@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ItemReference, ReplyKind, ShownItem};
+use atm_common::search::SearchText;
 use atm_common::{Error, Instant, ProjectKey, ProjectReference, Result};
 use atm_lib::Project;
 use atm_lib::inbox;
@@ -40,6 +41,28 @@ pub struct ReplyKindArg {
     answer: Option<String>,
 }
 
+/// `atm inbox list`'s options: of which state, the archive's, of which project, only whose, matching what.
+#[derive(Debug, Args)]
+pub struct ListArgs {
+    /// created (the open ones, the default), discarded, injected or all
+    #[arg(long, value_parser = ["created", "discarded", "injected", "all"])]
+    state: Option<String>,
+    /// The archive's items instead
+    #[arg(long)]
+    archived: bool,
+    /// Another registered project's inbox (its key or ID): read only
+    #[arg(long, value_name = "KEY")]
+    project: Option<String>,
+    /// Only the items you added (with --project, those you left there from this project)
+    #[arg(long)]
+    mine: bool,
+    /// Only items whose text matches this search: words all required, OR, NOT, "a phrase", prefix*
+    #[arg(long, value_name = "TEXT", value_parser = super::task::search_text)]
+    search: Option<SearchText>,
+    #[arg(long)]
+    agent: Option<String>,
+}
+
 /// The inbox commands.
 #[derive(Debug, Subcommand)]
 pub enum InboxCommand {
@@ -65,22 +88,7 @@ pub enum InboxCommand {
         agent: Option<String>,
     },
     /// The items: the open ones, newest first; --state for others, --archived for the archive's
-    List {
-        /// created (the open ones, the default), discarded, injected or all
-        #[arg(long, value_parser = ["created", "discarded", "injected", "all"])]
-        state: Option<String>,
-        /// The archive's items instead
-        #[arg(long)]
-        archived: bool,
-        /// Another registered project's inbox (its key or ID): read only
-        #[arg(long, value_name = "KEY")]
-        project: Option<String>,
-        /// Only the items you added (with --project, those you left there from this project)
-        #[arg(long)]
-        mine: bool,
-        #[arg(long)]
-        agent: Option<String>,
-    },
+    List(ListArgs),
     /// An item in full: its text, state, and what became of it (its tasks' statuses once injected)
     Show {
         /// The item (ATM-IN-3, or IN-3; another registered project's by its key, LFB-IN-3)
@@ -309,34 +317,29 @@ fn report(project: &Project, ctx: Context, item: &ChangedItem, did: &str) {
     }
 }
 
-/// What `atm inbox list` lists: of which state, the archive's, of which project, only whose
-struct ListOf<'a> {
-    state: Option<&'a str>,
-    archived: bool,
-    project: Option<&'a str>,
-    mine: bool,
-    agent: Option<&'a str>,
-}
-
 /// `atm inbox list`: the items `state` names (the open ones without it), of the inbox or its archive, of this project
-/// or another registered one; `mine`, those the one asking added (from this project, to another's)
-fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
-    let listing = inbox::listing_of(of.state)?;
-    let who = folder.actor(of.agent)?;
+/// or another registered one; `mine`, those the one asking added (from this project, to another's); `search`, those
+/// it finds
+fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListArgs) -> Result<()> {
+    let listing = inbox::listing_of(of.state.as_deref())?;
+    let who = folder.actor(of.agent.as_deref())?;
     let here = folder.project()?;
     let from = match of.project {
         Some(_) => Some(inbox::project_name(here)?),
         None => None,
     };
     let there;
-    let project = match of.project {
+    let project = match &of.project {
         None => &*here,
         Some(name) => {
             there = other_project(here, &ProjectReference::parse(name)?)?;
             &there
         }
     };
-    let mut listed = inbox::list(project, listing, of.archived)?;
+    let mut listed = match &of.search {
+        Some(text) => inbox::search(project, listing, of.archived, text)?,
+        None => inbox::list(project, listing, of.archived)?,
+    };
     if of.mine {
         listed = inbox::added_by(listed, &who, from.as_ref());
     }
@@ -355,7 +358,12 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
         say!(project, "{}", line(item));
     }
     let total = listed.created + listed.discarded + listed.injected;
-    let place = if archived { "archived" } else { "in the inbox" };
+    let place = match (&of.search, archived) {
+        (Some(text), true) => format!("archived matching {:?}", text.as_str()),
+        (Some(text), false) => format!("in the inbox matching {:?}", text.as_str()),
+        (None, true) => "archived".to_string(),
+        (None, false) => "in the inbox".to_string(),
+    };
     say!(
         project,
         "{total} item{} {place}: {} open, {} discarded, {} injected",
@@ -618,23 +626,7 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
             let item = inbox::edit(project, &inbox::item_reference(&item)?, &text)?;
             report(project, ctx, &item, "text changed");
         }
-        InboxCommand::List {
-            state,
-            archived,
-            project,
-            mine,
-            agent,
-        } => list(
-            ctx,
-            folder,
-            &ListOf {
-                state: state.as_deref(),
-                archived,
-                project: project.as_deref(),
-                mine,
-                agent: agent.as_deref(),
-            },
-        )?,
+        InboxCommand::List(args) => list(ctx, folder, &args)?,
         InboxCommand::Show { item, project } => show(ctx, folder, &item, project.as_deref())?,
         InboxCommand::Discard {
             item,

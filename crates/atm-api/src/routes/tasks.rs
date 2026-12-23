@@ -34,6 +34,8 @@ fn task_filters(query: &Query) -> Filters {
         in_pr: flag("in_pr"),
         with_user: flag("with_user"),
         archived: flag("archived"),
+        // The page's search is ATM-1087's
+        search: None,
     }
 }
 

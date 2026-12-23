@@ -30,13 +30,14 @@ use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
+use atm_common::search::SearchText;
 use atm_common::{
     Collection, Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR,
     Task, Vocabulary,
 };
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
-    Repository, RepositoryOptions, Scalar, Settings, Update,
+    Repository, RepositoryOptions, Scalar, SearchQuery, Settings, Update,
 };
 
 use crate::collection_parts::{inbox_part, merged, tasks_part};
@@ -450,6 +451,41 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .collect())
     }
 
+    /// The tasks of either collection whose searched fields match `text`, from sidedb's full-text index, best match
+    /// first: every page of matches read (sidedb counts none without reading them), a task met twice (a page moved by
+    /// a write between two reads) listed once.
+    fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
+        let snapshot = self.read()?;
+        let db = self.db().ok_or_else(|| self.no_data())?;
+        let mut query = SearchQuery::new(text.as_str());
+        let mut met = std::collections::HashSet::new();
+        let mut ids = Vec::new();
+        loop {
+            let page = db.items().search(&query).map_err(|e| failed(&e))?;
+            for item in page
+                .entries
+                .iter()
+                .filter(|i| i.kind().as_str() == schema::TASK)
+            {
+                let task = snapshot
+                    .tasks
+                    .items
+                    .task(&item.id())
+                    .or_else(|| snapshot.inbox.items.task(&item.id()));
+                if let Some(id) = task
+                    .and_then(Task::id)
+                    .filter(|id| met.insert((*id).clone()))
+                {
+                    ids.push(id.clone());
+                }
+            }
+            match page.next {
+                Some(next) => query = SearchQuery::new(text.as_str()).after(next),
+                None => return Ok(ids),
+            }
+        }
+    }
+
     /// Each sprint's counts by status kind, from its aggregates.
     fn counts(&self) -> Result<BTreeMap<atm_common::SprintId, KindCounts>> {
         let db = self.db().ok_or_else(|| self.no_data())?;
@@ -626,6 +662,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     /// sidedb's query of its derived `ready`: no task loaded to answer it.
     fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
         Some(self.ready_ids())
+    }
+
+    /// sidedb's full-text index (ATM-1166): no task matched in memory.
+    fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
+        self.searched_ids(text)
     }
 
     /// Each change sidedb records is by `author`, by name (ADR-017 §2): the handle is opened again as that author,

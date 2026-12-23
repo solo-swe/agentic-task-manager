@@ -48,6 +48,7 @@ pub mod review_watch;
 pub mod rules;
 #[cfg(test)]
 mod scratch;
+pub mod search;
 pub mod secrets;
 pub mod server_record;
 pub mod sha1;

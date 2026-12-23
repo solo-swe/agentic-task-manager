@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use atm_common::search::SearchText;
 use atm_common::{Actor, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
 
 use crate::stamp::StoreStamp;
@@ -117,6 +118,21 @@ pub trait Store {
     /// When the store can't be read.
     fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
         None
+    }
+
+    /// The IDs of its working tasks (not the archive) whose searched fields match `text` (ATM-1166): from the store's
+    /// full-text index, best match first, where it keeps one (the items store's, ADR-017); otherwise the tasks it
+    /// lists, matched in memory by the same syntax, in its order.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
+        Ok(self
+            .list_tasks()?
+            .into_iter()
+            .filter(|t| text.finds(t))
+            .filter_map(|t| t.id().cloned())
+            .collect())
     }
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change (the sidedb store's

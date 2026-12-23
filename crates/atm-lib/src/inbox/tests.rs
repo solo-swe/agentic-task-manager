@@ -713,6 +713,39 @@ fn a_listing_gives_the_open_items_by_default_newest_first_with_the_counts_by_sta
     assert_eq!(open_count(&p).unwrap(), 2);
 }
 
+/// ATM-1166: `atm inbox list --search` lists the items whose text matches, of the listing, the counts theirs; the
+/// archive's by the same syntax
+#[test]
+fn a_search_lists_the_items_whose_text_matches_with_their_counts() {
+    let p = project_with(
+        inbox(&[
+            item("IN-1", "created", None),
+            item("IN-2", "discarded", Some("2026-11-24T10:00:00Z")),
+            item("IN-3", "created", None),
+        ]),
+        inbox(&[item("IN-9", "discarded", Some("2020-01-01T00:00:00Z"))]),
+        PERSON,
+    );
+    let text = |t: &str| SearchText::parse(t).unwrap();
+    let found = search(&p, Listing::All, false, &text("\"IN-3\" OR \"IN-2\"")).unwrap();
+    assert_eq!(ids(&found), ["IN-3", "IN-2"]);
+    assert_eq!((found.created, found.discarded, found.injected), (1, 1, 0));
+    let open = search(&p, Listing::Open, false, &text("\"IN-3\" OR \"IN-2\"")).unwrap();
+    assert_eq!(ids(&open), ["IN-3"]);
+    assert_eq!(
+        ids(&search(&p, Listing::All, false, &text("missing")).unwrap()).len(),
+        0
+    );
+    assert_eq!(
+        ids(&search(&p, Listing::All, true, &text("\"IN-9\"")).unwrap()),
+        ["IN-9"]
+    );
+    assert_eq!(
+        ids(&search(&p, Listing::All, true, &text("\"IN-3\"")).unwrap()).len(),
+        0
+    );
+}
+
 #[test]
 fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
     let p = project_with(

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use atm_common::quote::quoted;
 use atm_common::rules::unfinished_dependencies;
+use atm_common::search::SearchText;
 use atm_common::task::Note;
 use atm_common::{
     Claim, Collection, Error, ForeignReference, Instant, Kind, Label, ReleaseId, Result, SprintId,
@@ -53,6 +54,9 @@ pub struct Filters {
     pub with_user: bool,
     /// The archive's tasks instead of the working ones.
     pub archived: bool,
+    /// Only tasks whose name or description match this search (ATM-1166): the working ones from the store's
+    /// [`atm_db::Store::search`] (its index, where it keeps one), the archive's by the same syntax in memory.
+    pub search: Option<SearchText>,
 }
 
 /// In PR: a recorded PR, not merged yet (DM-4.3): atm-common's one rule.
@@ -173,6 +177,43 @@ impl Scope {
     }
 }
 
+/// Which tasks of a list a search keeps (ATM-1166).
+pub(crate) enum SearchFilter<'a> {
+    /// No search: every task.
+    Everything,
+    /// The working tasks the store's search found (its index, where it keeps one), asked once.
+    Found(HashSet<TaskId>),
+    /// The archive's tasks that match, by the same syntax: no store indexes its archive.
+    Matching(&'a SearchText),
+}
+
+impl<'a> SearchFilter<'a> {
+    /// The filter of `search` on `store`'s list (its archive's, with `archived`).
+    ///
+    /// # Errors
+    /// When the store can't be searched.
+    pub(crate) fn of(
+        store: &dyn atm_db::Store,
+        search: Option<&'a SearchText>,
+        archived: bool,
+    ) -> Result<Self> {
+        Ok(match search {
+            None => Self::Everything,
+            Some(text) if archived => Self::Matching(text),
+            Some(text) => Self::Found(store.search(text)?.into_iter().collect()),
+        })
+    }
+
+    /// Whether it keeps `task`.
+    pub(crate) fn keeps(&self, task: &Task) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Found(ids) => task.id().is_some_and(|id| ids.contains(id)),
+            Self::Matching(text) => text.finds(task),
+        }
+    }
+}
+
 /// `atm task list`: the tasks the filters keep, in the project's order (the archive's with `archived`).
 ///
 /// # Errors
@@ -194,9 +235,10 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
     } else {
         store.list_tasks()?
     };
+    let found = SearchFilter::of(store, filters.search.as_ref(), filters.archived)?;
     let mut kept = Vec::new();
     for t in source {
-        if !scope.keeps(vocab, t) {
+        if !scope.keeps(vocab, t) || !found.keeps(t) {
             continue;
         }
         let kind = t.kind(vocab);

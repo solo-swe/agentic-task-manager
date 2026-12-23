@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use atm_common::search::SearchText;
 use atm_common::{
     Actor, BranchName, Collection, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId,
     Vocabulary,
@@ -223,6 +224,12 @@ impl Store for StoreView {
     fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
         let ready = self.base().ready_tasks()?;
         Some(ready.map(|ids| ids.into_iter().filter(|id| self.holds(id)).collect()))
+    }
+
+    /// The store's search (its index, where it keeps one), keeping this collection's tasks
+    fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
+        let found = self.base().search(text)?;
+        Ok(found.into_iter().filter(|id| self.holds(id)).collect())
     }
 
     fn write_as(&mut self, author: &Actor) {
