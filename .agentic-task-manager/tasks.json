@@ -28616,13 +28616,13 @@
       "description": "On ATM-1197's groundwork: the answers of `document`, `project_documents` (no more `to_value`), `project_stats` and the timeline commands, and the routes answering the same, are types deriving `specta::Type`, registered in the generated file; the dashboard imports them (`documents.ts`, `timeline.ts`), its hand-written types for them gone.\n\n## Tests\nThe answers' JSON unchanged; the generated file names the types; the dashboard's tests on them.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a15c-c485-7372-9157-01a5c602ed98"
       ],
       "files": [],
       "created_at": "2026-12-23T06:33:45Z",
-      "updated_at": "2026-12-23T08:34:57Z",
+      "updated_at": "2026-12-23T08:56:39Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28637,6 +28637,22 @@
       "started_at": "2026-12-23T08:34:57Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "329b306da6a03bf2d47cfa5e0b449ce033421e94",
+      "completed_at": "2026-12-23T08:56:39Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T08:56:39Z",
+          "kind": "review",
+          "text": "Documents, stats and timeline answers are specta types registered in api.ts, the app commands return them, api.schema.json is deleted. Check: Rust Document is ProjectDocument in TypeScript (DOM clash), f64 exports as number or null so the dashboard reads null as 0, the e2e fixture now sends git like atm, a remote workspace timeline is still parsed defensively.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
