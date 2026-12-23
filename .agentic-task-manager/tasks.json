@@ -29075,7 +29075,7 @@
       "description": "The 0.4 spike (ATM-1206, `docs/sidedb-0.4-spike.md`) recommends adopting sidedb 0.4.0 now: its paged reads, the list by time from an index and the cheap history are what ATM-1166, ATM-1120 and ATM-1087 build on.\n\n## What to do\n- The workspace's dependency moved from `=0.3.0` to `=0.4.0` (`Cargo.toml`, with its lock file). The same dependencies, so `deny.toml` is unchanged.\n- atm-db's sidedb store on 0.4's API:\n  - `SidedbStore::ready_ids` reads the page's `entries`;\n  - `counts` iterates the sprints' page, with no `Result` for each item.\n- Its tests: `.entries` where IDs go to `Items::show`; an events page iterated with `into_iter`.\n\nThe spike's throwaway worktree did exactly this. atm-db's 389 tests passed on 0.4 unchanged otherwise.\n\n## Done when\n- `cargo nextest run --workspace`, clippy and the CLI suite pass.\n- A project's store written by 0.3 opens: its first open rebuilds the indexes once (1.35 s at 10,000 tasks in the spike).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.toml",
@@ -29084,7 +29084,7 @@
         "crates/atm-db/src/sidedb/tests.rs"
       ],
       "created_at": "2026-12-23T11:08:37Z",
-      "updated_at": "2026-12-23T11:09:56Z",
+      "updated_at": "2026-12-23T11:12:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29101,6 +29101,23 @@
       "started_at": "2026-12-23T11:09:56Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "dbe36e963a59f80afe6128e09277f90954d848ef",
+      "review": "batch",
+      "completed_at": "2026-12-23T11:12:54Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T11:12:54Z",
+          "kind": "review",
+          "text": "atm on sidedb =0.4.0: two store lines and six test lines. 3714 Rust tests, clippy and the CLI suite (1090) pass. cargo deny fails exactly as on 0.3 (loro’s xxhash-rust license, heapless advisories): noted on ATM-1089 and in the report. ATM-1166, 1120 and 1087 are ready to use 0.4’s pages, order and history.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
