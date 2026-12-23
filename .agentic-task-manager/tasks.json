@@ -29877,13 +29877,13 @@
       "description": "Part e of [ATM-1087](the dashboard on sidedb): on a project on sidedb, the worktree view without per-copy tasks (every copy shows the one database), and no archive view. Done when: e2e specs cover both on a project on sidedb, and a project on files shows them as today.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:23Z",
-      "updated_at": "2026-12-23T23:11:59Z",
+      "updated_at": "2026-12-23T23:28:36Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29900,6 +29900,23 @@
       "started_at": "2026-12-23T23:11:59Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "639580d1f3da80c7eef553084666dbb144f7c780",
+      "review": "batch",
+      "completed_at": "2026-12-23T23:28:36Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T23:28:36Z",
+          "kind": "review",
+          "text": "The tasks answer says archive kept or not_needed (API 2.2). On sidedb the page shows no archive count, toggle or history, even with meta.archived left from files, and never asks for one. Worktrees already showed one database (no copy differs). Check: archive.spec and kanban.spec sidedb tests, serve.test both stores. Also fixed ATM-1214’s ipc test type error.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
