@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use atm_lib::reviews::{NewReview, NewRound, Patch, ReviewRef, ReviewStore, RoundKind, Status};
+use atm_lib::reviews::{CodeReview, Increment, ReviewRef, ReviewStore, Status};
 use atm_lib::{AtmConfig, AtmRuntime, Project};
 
 pub const LATER: &str = "2999-01-01T00:00:00Z";
@@ -72,19 +72,39 @@ pub fn reopen(root: &Path, actor: &str) -> Project {
     .with_actor(Some(actor.into()))
 }
 
-pub fn round() -> NewRound {
-    NewRound {
-        // A change stored on its base, a full ID as atm records it (ATM-659): a commit round's commit would have to be
-        // one the repository has, to be kept (ADR-018 §7)
-        kind: RoundKind::Working {
-            base: "a".repeat(40),
-        },
+/// `aaaa…`, where the fixtures' reviews start
+fn base() -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&"a".repeat(40)).unwrap()
+}
+
+/// A first round by the agent: a change stored on [`base`] (a commit round's commit would have to be one the repository
+/// has, to be kept, ADR-018 §7)
+pub fn round() -> Increment {
+    Increment {
+        version: Box::new(atm_review::code_review::DiffCodeVersion {
+            base: Some(atm_lib::reviews::CommitId::new(base())),
+            patch: atm_lib::reviews::Patch(String::new()),
+        }),
         submodule: None,
-        files: Vec::new(),
-        patch: Patch(String::new()),
+        note: atm_review::code_review::Markdown::new(""),
         by: "claude:1".into(),
-        note: None,
     }
+}
+
+/// A review `title` of `tasks`, `status`, by the agent, decided by Hakan, its work starting at [`base`]
+pub fn opening(title: &str, tasks: &[&str], status: Status) -> CodeReview {
+    let data = atm_lib::reviews::review_data(
+        title,
+        "",
+        status,
+        Some("claude:1".into()),
+        vec!["Hakan".into()],
+    );
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_lib::reviews::task_handle(t).unwrap())
+        .collect();
+    atm_lib::reviews::new_code_review(data, tasks, atm_lib::reviews::baseline_at(Some(&base())))
 }
 
 /// `id` as a task's ID.
@@ -181,19 +201,8 @@ pub fn waiting(
 ) -> atm_common::Result<atm_lib::reviews::ReviewHeader> {
     atm_lib::reviews::create(
         project,
-        NewReview {
-            title: "The change".into(),
-            summary: String::new(),
-            tasks: tasks
-                .iter()
-                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
-                .collect(),
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
+        opening("The change", tasks, Status::Waiting),
+        &round(),
     )
 }
 
@@ -220,23 +229,7 @@ pub fn change_review(
 }
 
 pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::ReviewHeader {
-    atm_lib::reviews::create(
-        project,
-        NewReview {
-            title: "Both".into(),
-            summary: String::new(),
-            tasks: tasks
-                .iter()
-                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
-                .collect(),
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
-    )
-    .unwrap()
+    atm_lib::reviews::create(project, opening("Both", tasks, Status::Waiting), &round()).unwrap()
 }
 
 /// A live review opened by Hakan on the agent's change to `a.txt` (one line added), committed `one`
@@ -249,16 +242,9 @@ pub fn live(dir: &Path) -> (Project, ReviewRef) {
     std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
     let baseline = atm_lib::reviews::rounds::baseline(&project.vcs().unwrap(), "HEAD").unwrap();
     let mut hakan = reopen(dir, "Hakan");
-    let header = atm_lib::reviews::create_live(
-        &mut hakan,
-        atm_lib::reviews::NewLiveReview {
-            title: "Live".into(),
-            author: Some("Hakan".into()),
-            reviewers: Vec::new(),
-            baseline,
-        },
-    )
-    .unwrap();
+    let live =
+        atm_lib::reviews::new_live_review("Live", Some("Hakan".into()), Vec::new(), baseline);
+    let header = atm_lib::reviews::create_live(&mut hakan, live).unwrap();
     (hakan, ReviewRef(header.reference.0))
 }
 

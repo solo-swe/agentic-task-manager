@@ -1,11 +1,13 @@
 use super::{Reviews, Verdict, decides, is_author};
+use crate::code_review::{CodeReview, Increment, LiveReview, Markdown};
 use crate::memory::MemoryStore;
 use crate::model::{
-    Actor, Anchor, Chain, CommentId, FileChange, FileStatus, Patch, ReviewRef, RoundKind, Status,
+    Actor, Anchor, Chain, CommentId, FileChange, FileStatus, Patch, ReviewRef, Status,
 };
+use crate::records::new_live_review;
 use crate::rules;
-use crate::store::{NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewStore};
-use crate::test_support::served;
+use crate::store::{ReviewFilter, ReviewStore};
+use crate::test_support::{commit_round, opened, served, stored_round};
 use atm_common::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,52 +40,48 @@ fn patch_of(files: &[FileChange]) -> Patch {
             .collect(),
     )
 }
-/// `round` with its change of `files`.
-fn with_files(round: NewRound, files: Vec<FileChange>) -> NewRound {
-    NewRound {
-        patch: patch_of(&files),
-        files,
-        ..round
-    }
+/// A round of files reviewed whole (none before them), storing the change of `files`, by `by`.
+fn files_round(files: &[FileChange], by: &Actor) -> Increment {
+    stored_round(None, &patch_of(files).0, by)
 }
-fn round(by: &Actor) -> NewRound {
-    with_files(
-        NewRound {
-            kind: RoundKind::Range {
-                base: "a1".repeat(20),
-                head: "b2".repeat(20),
-            },
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: by.clone(),
-            note: None,
-        },
-        ["a.rs", "x", "crates/atm-cli/src/process.rs"]
-            .map(changed)
-            .to_vec(),
-    )
+/// A commit round at `b2…`, by `by`.
+fn round(by: &Actor) -> Increment {
+    commit_round(&"b2".repeat(20), by)
 }
-fn new_review(status: Status) -> NewReview {
-    NewReview {
-        title: "Claim hold on Windows".into(),
-        summary: "The watcher found its shell as pid 0.".into(),
-        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
-        author: Some(agent()),
-        reviewers: vec![hakan()],
-        baseline: None,
+/// The files a round of [`files_round`] changes, as the tests' first round.
+fn first_files() -> Vec<FileChange> {
+    ["a.rs", "x", "crates/atm-cli/src/process.rs"]
+        .map(changed)
+        .to_vec()
+}
+/// A review of ATM-482 in `status`, by the agent, for Hakan, its work starting at `a1…`.
+fn new_review(status: Status) -> CodeReview {
+    review_from(status, Some(&"a1".repeat(20)))
+}
+/// A review of files reviewed whole, in `status`, as [`new_review`]'s otherwise.
+fn files_review(status: Status) -> CodeReview {
+    review_from(status, None)
+}
+fn review_from(status: Status, baseline: Option<&str>) -> CodeReview {
+    let mut review = opened(
+        "Claim hold on Windows",
         status,
-        first: round(&agent()),
-    }
+        &["ATM-482"],
+        Some(&agent()),
+        baseline,
+    );
+    review.data.summary = Markdown::new("The watcher found its shell as pid 0.");
+    review.data.reviewers = vec![hakan()];
+    review
 }
 /// A live review of the agent's working copy against `a1…`, Hakan looking at it (ATM-1123)
-fn new_live() -> NewLiveReview {
-    NewLiveReview {
-        title: "Working on it".into(),
-        author: Some(agent()),
-        reviewers: vec![hakan()],
-        baseline: atm_common::ObjectId::parse(&"a1".repeat(20)).unwrap(),
-    }
+fn new_live() -> LiveReview {
+    new_live_review(
+        "Working on it",
+        Some(agent()),
+        vec![hakan()],
+        atm_common::ObjectId::parse(&"a1".repeat(20)).unwrap(),
+    )
 }
 fn on(path: &str, round: u32) -> Anchor {
     Anchor {
@@ -106,7 +104,8 @@ fn someone() -> Actor {
 }
 /// Store a review of `status`, whatever the rules say about starting there: a review that came to it.
 fn at(store: &mut MemoryStore, status: Status) -> ReviewRef {
-    let header = crate::records::keep_opened(store, &new_review(Status::Waiting)).unwrap();
+    let header =
+        crate::records::keep_opened(store, new_review(Status::Waiting), &round(&agent())).unwrap();
     let review = store.review(&header.reference).unwrap();
     crate::records::change_data(store, &review, |data| data.status = status).unwrap();
     header.reference

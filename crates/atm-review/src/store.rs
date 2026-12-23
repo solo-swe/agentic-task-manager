@@ -14,9 +14,7 @@ use crate::code_review::{
 
 use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 
-pub use crate::model::{
-    CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewVersion,
-};
+pub use crate::model::{CommentFilter, ReviewFilter, ReviewVersion};
 
 /// A review its store holds but can't read (ATM-617): listed as such, never left out without a word.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]

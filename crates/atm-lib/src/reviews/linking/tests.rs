@@ -5,8 +5,8 @@ use atm_common::{Kind, ReviewState};
 use serde_json::json;
 
 use super::super::test_support::{
-    AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, task, tasks,
-    with_status,
+    AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, round, task,
+    tasks, with_status,
 };
 use super::{Opening, agent_of_tasks, asked_into_review, link, openings};
 use crate::project::Project;
@@ -167,25 +167,45 @@ fn each_task_that_cant_follow_the_review_says_what_to_do_instead() {
 #[test]
 fn a_task_another_open_review_waits_on_gets_a_round_there_instead() {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(
         opening_of(&p, "T-1").unwrap_err().to_string(),
         "can't open a review of T-1: CR-1 already waits on it. Add a round to it instead (atm review round CR-1)"
     );
     // A draft or a live review waits on no one: linked beside it
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Draft, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let mut task_in_review = task(&p, "T-1");
     task_in_review["status"] = json!("in_review");
     let mut q = project(&tasks(&[task_in_review]), AGENT);
-    create(&mut q, new_review(&[], Status::Draft, Some(AGENT))).unwrap();
+    create(
+        &mut q,
+        new_review(&[], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(opening_of(&q, "T-1").unwrap(), Opening::Link);
 }
 
 #[test]
 fn links_are_added_once_and_removed_and_the_last_one_leaves_no_list() {
     let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), HAKAN);
-    let header = create(&mut p, new_review(&[], Status::Draft, Some(HAKAN))).unwrap();
+    let header = create(
+        &mut p,
+        new_review(&[], Status::Draft, Some(HAKAN)),
+        &round(HAKAN),
+    )
+    .unwrap();
     let entry = json!({"id": header.id.0, "ref": "CR-1"});
     link(&mut p, &header, &ids(&["T-1"]), true).unwrap();
     link(&mut p, &header, &ids(&["T-1"]), true).unwrap();

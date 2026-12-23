@@ -15,7 +15,8 @@ use super::repository;
 use crate::project::Project;
 use crate::review_drafts::{NewDraft, add_draft, list_drafts};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, has_review, in_progress, new_review, project, project_on, review, tasks,
+    AGENT, HAKAN, as_actor, at_commit, has_review, in_progress, new_review, project, project_on,
+    review, round, tasks,
 };
 use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
 
@@ -30,7 +31,12 @@ fn reviewed() -> Project {
         AGENT,
         Vcs::new(Arc::new(repository())),
     );
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     as_actor(p, HAKAN)
 }
 
@@ -124,12 +130,14 @@ fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
     );
     repo.commit_on_head("c1", "c1", &[("a.md", Some(b"1\ntwo\n"))]);
     let mut agent = project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
-    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    range.first.kind = RoundKind::Range {
-        base: id("base").to_string(),
-        head: id("c1").to_string(),
+    let opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    let range =
+        crate::reviews::new_code_review(opening.data, opening.covers, at_commit(&id("base")));
+    let first = crate::reviews::Increment {
+        version: at_commit(&id("c1")),
+        ..round(AGENT)
     };
-    create(&mut agent, range).unwrap();
+    create(&mut agent, range, &first).unwrap();
     let hakan = as_actor(agent, HAKAN);
     let on = |path: &str, line: u32| NewComment {
         path: Some(path.into()),
@@ -540,8 +548,8 @@ fn an_agents_decision_has_no_drafts_to_send() {
     // A review an agent reviews: another agent named its reviewer
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     let mut reviewed_by_agent = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    reviewed_by_agent.reviewers = vec!["claude:2".into()];
-    create(&mut p, reviewed_by_agent).unwrap();
+    reviewed_by_agent.data.reviewers = vec!["claude:2".into()];
+    create(&mut p, reviewed_by_agent, &round(AGENT)).unwrap();
     let mut other = as_actor(p, "claude:2");
     let header = submit_decision(
         &mut other,

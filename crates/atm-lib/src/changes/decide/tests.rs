@@ -7,7 +7,8 @@ use super::{TaskDecision, decide_task};
 use crate::project::Project;
 use crate::review_requests::{CommentUpdate, NewComment, add_comment, update_comment};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project, review, task, tasks, tid, with_status,
+    AGENT, HAKAN, as_actor, in_progress, new_review, project, review, round, task, tasks, tid,
+    with_status,
 };
 use crate::reviews::{CommentId, Side};
 use crate::reviews::{ReviewRef, Status, create};
@@ -41,6 +42,7 @@ fn waiting() -> Project {
     create(
         &mut p,
         new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap();
     as_actor(p, HAKAN)
@@ -169,7 +171,12 @@ fn an_open_comment_keeps_the_task_from_being_approved() {
 fn several_reviews_waiting_are_refused_naming_them() {
     let mut p = waiting();
     // A person's second review links the task as it is
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(HAKAN))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(HAKAN)),
+        &round(HAKAN),
+    )
+    .unwrap();
     let refused = decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap_err();
     assert!(refused.to_string().contains("CR-1 and CR-2"), "{refused}");
     assert_eq!(state(&p, "T-1").1, "waiting");
@@ -187,7 +194,12 @@ fn a_status_picked_is_for_the_tasks_own_decision() {
 fn a_draft_or_an_ended_review_doesnt_decide_and_the_task_does() {
     // A draft waits on no one: the task in review is decided on its own
     let mut p = project(&tasks(&[with_status("T-1", "in_review")]), HAKAN);
-    create(&mut p, new_review(&["T-1"], Status::Draft, Some(HAKAN))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Draft, Some(HAKAN)),
+        &round(HAKAN),
+    )
+    .unwrap();
     assert!(matches!(
         decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap(),
         TaskDecision::OnTask(_)

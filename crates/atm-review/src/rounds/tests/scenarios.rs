@@ -1,5 +1,6 @@
 //! Rounds as a review lives them (ATM-979): a task's rounds added one after the other, by range, by `--file` and from
-//! the working copy, each through [`as_increment`] as atm adds it, then read back as a reviewer reads them: each round's
+//! the working copy, each as atm adds it (saying so of a range from elsewhere: [`range_moved`]), then read back as a
+//! reviewer reads them: each round's
 //! files, the view from the base and since the round before, and a comment placed. Interleaved work (other tasks'
 //! commits, a merge from the base, a rebase) and binary files. A scenario that finds a problem is `#[ignore]`d with the
 //! problem as its reason, until its fix task makes it pass.
@@ -10,25 +11,25 @@ use atm_common::{ObjectId, ProjectPath};
 use atm_vcs::fake::{FakeRepository, WorkingCopyFile, id};
 
 use super::super::{
-    Placement, RoundStart, RoundTrees, as_increment, between, from_files, from_range, from_working,
-    place,
+    Placement, RoundStart, RoundTrees, between, from_files, from_range, from_working, place,
+    range_moved,
 };
-use super::{at_object, chain_place, code_review, stored, version_of};
-use crate::code_review::{ChainPlace, CodeReview, CodeVersion, Markdown, Round, RoundContent};
-use crate::model::{Actor, Patch, RoundKind};
-use crate::store::NewRound;
+use super::{at_object, chain_place, code_review, read_back, stored};
+use crate::code_review::{
+    ChainPlace, CodeReview, CodeVersion, Increment, Markdown, Round, RoundContent,
+};
+use crate::model::{Actor, Patch};
 
 const OWN: &str = "ATM-1";
 const OTHER: &str = "ATM-2";
 const PNG_ONE: &[u8] = b"PNG\0one";
 const PNG_TWO: &[u8] = b"PNG\0two";
 
-/// A review of ATM-1 being lived: the repository, the review as its rounds were added (none before the first), each
-/// round's kind as atm made it, and what atm said of each.
+/// A review of ATM-1 being lived: the repository, the review as its rounds were added (none before the first), and
+/// what atm said of each.
 struct Scenario {
     repo: FakeRepository,
     review: Option<CodeReview>,
-    kinds: Vec<RoundKind>,
     said: HashMap<u32, Option<String>>,
 }
 
@@ -43,7 +44,6 @@ impl Scenario {
         Self {
             repo,
             review: None,
-            kinds: Vec::new(),
             said: HashMap::new(),
         }
     }
@@ -88,16 +88,16 @@ impl Scenario {
     /// The round atm records for `new` (`base`, where the range it was made of starts), as `atm review round` adds it:
     /// its increment, numbered after the others. The review starts where its first round's range does, else at the
     /// working copy's base, or at no files.
-    fn add(&mut self, new: NewRound, base: Option<&ObjectId>) -> u32 {
+    fn add(&mut self, new: Increment, base: Option<&ObjectId>) -> u32 {
         let vcs = self.repo.handle();
-        let (made, said) = match &self.review {
-            Some(review) => as_increment(&vcs, review, new, base),
-            None => (new, None),
-        };
-        let baseline: Box<dyn CodeVersion> = match (base, &made.kind) {
+        let said = self
+            .review
+            .as_ref()
+            .and_then(|review| range_moved(&vcs, review, &new, base));
+        let baseline: Box<dyn CodeVersion> = match (base, new.version.history_point()) {
             (Some(base), _) => at_object(base),
-            (None, RoundKind::Working { base }) => at_object(&ObjectId::parse(base).unwrap()),
-            _ => stored(None, &Patch::default()),
+            (None, Some(start)) => at_object(start.object()),
+            (None, None) => stored(None, &Patch::default()),
         };
         let review = self
             .review
@@ -105,9 +105,9 @@ impl Scenario {
         let number = review.next_round();
         let content = RoundContent {
             number,
-            version: version_of(&made.kind, &made.patch),
+            version: read_back(&new),
             note: Markdown::new(""),
-            by: made.by,
+            by: new.by,
         };
         review
             .restore_round(Round {
@@ -115,7 +115,6 @@ impl Scenario {
                 at: atm_common::Instant::EPOCH,
             })
             .unwrap();
-        self.kinds.push(made.kind);
         self.said.insert(number.get(), said);
         number.get()
     }
@@ -170,8 +169,13 @@ impl Scenario {
             .collect()
     }
 
-    fn kind(&self, n: u32) -> &RoundKind {
-        &self.kinds[usize::try_from(n - 1).unwrap()]
+    /// Whether round `n` is at a commit (else it stores its change)
+    fn at_commit(&self, n: u32) -> bool {
+        self.review().rounds()[usize::try_from(n - 1).unwrap()]
+            .content
+            .version
+            .commit()
+            .is_some()
     }
 
     /// Where a chain at `at` shows in round `n`.
@@ -507,7 +511,7 @@ fn other_work_between_rounds_is_in_the_next_and_rounds_after_start_at_its_commit
     s.commit("theirs", &other("theirs"), &[("b.rs", text("B\n"))]);
     s.commit("mine2", &own("second"), &[("a.rs", text("one\ntwo\n3\n"))]);
     let second = s.range("mine1", "mine2");
-    assert!(matches!(s.kind(second), RoundKind::Commit { .. }));
+    assert!(s.at_commit(second));
     assert_eq!(
         s.view(RoundStart::Round(first), second),
         shown(&[("a.rs", 'M'), ("b.rs", 'M')])
@@ -675,7 +679,7 @@ fn binary_files_in_a_round_beside_other_work_are_its_commits() {
         &[("logo.png", Some(PNG_TWO)), ("a.rs", text("one\n"))],
     );
     let second = s.range("add", "change");
-    assert!(matches!(s.kind(second), RoundKind::Commit { .. }));
+    assert!(s.at_commit(second));
     assert_eq!(
         s.text(second, "logo.png").as_deref(),
         std::str::from_utf8(PNG_TWO).ok()
@@ -857,11 +861,7 @@ fn a_rename_beside_other_work_is_a_rename_in_a_round_holding_both() {
         &[("a.rs", None), ("lib/a.rs", text(&ten(2, "two")))],
     );
     let second = s.range("b", "d");
-    assert!(
-        matches!(s.kind(second), RoundKind::Commit { .. }),
-        "{:?}",
-        s.kind(second)
-    );
+    assert!(s.at_commit(second));
     assert_eq!(
         s.view(RoundStart::Round(first), second),
         shown(&[("lib/a.rs", 'R'), ("x.rs", 'M')])

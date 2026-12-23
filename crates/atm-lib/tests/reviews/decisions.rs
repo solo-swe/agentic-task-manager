@@ -2,8 +2,8 @@
 
 use serde_json::json;
 
-use crate::fixtures::{dir, open_review, project, reopen, round, task};
-use atm_lib::reviews::{NewReview, ReviewStore, Status, Verdict};
+use crate::fixtures::{dir, open_review, opening, project, reopen, round, task};
+use atm_lib::reviews::{ReviewStore, Status, Verdict};
 
 #[test]
 fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
@@ -11,19 +11,8 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
     let mut project = project(&dir.0, "claude:1");
     let header = atm_lib::reviews::create(
         &mut project,
-        NewReview {
-            title: "Both".into(),
-            summary: String::new(),
-            tasks: vec![
-                atm_common::TaskHandle::parse("T-1").unwrap(),
-                atm_common::TaskHandle::parse("T-2").unwrap(),
-            ],
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
+        opening("Both", &["T-1", "T-2"], Status::Waiting),
+        &round(),
     )
     .unwrap();
     let cr = header.reference.clone();
@@ -71,7 +60,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
         None,
     )
     .unwrap();
-    atm_lib::reviews::add_round(&mut agent, &cr, round()).unwrap();
+    atm_lib::reviews::add_round(&mut agent, &cr, &round()).unwrap();
     assert_eq!(task(&agent, "T-1")["review_state"], "waiting");
 
     // Approved once the comment is resolved: approved for the task in review
@@ -102,16 +91,8 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
     let mut project = project(&dir.0, "claude:1");
     let cr = atm_lib::reviews::create(
         &mut project,
-        NewReview {
-            title: "One".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
+        opening("One", &["T-1"], Status::Waiting),
+        &round(),
     )
     .unwrap()
     .reference;

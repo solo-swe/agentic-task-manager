@@ -60,7 +60,11 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
             .iter()
             .map(|f| atm_common::ProjectPath::parse(&f.path))
             .collect::<Result<Vec<_>>>()?;
-        rounds::from_files(&repo, &paths, &project.review_actor())?.patch == files.patch
+        let now = rounds::from_files(&repo, &paths, &project.review_actor())?;
+        now.version
+            .as_any()
+            .downcast_ref::<DiffCodeVersion>()
+            .is_some_and(|change| change.patch == files.patch)
     } else {
         let recorded = project
             .store()

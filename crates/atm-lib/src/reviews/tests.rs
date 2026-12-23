@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use atm_review::memory::MemoryStore as Reviews;
 
 use super::{
-    Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status,
-    awaited_reviews, store,
+    Actor, CodeReview, Increment, ReviewFilter, ReviewStore, Status, awaited_reviews, baseline_at,
+    new_code_review, review_data, store,
 };
 use crate::reviews::ReviewRef;
-use crate::reviews::test_support::{open_in, tid};
+use crate::reviews::test_support::{at_commit, open_in, round, stored, tid};
 use crate::runtime::MemoryRuntime;
 
 mod folders;
@@ -27,26 +27,21 @@ fn tasks() -> atm_db::MemoryStore {
     .unwrap()
 }
 
-fn review_of(tasks: &[&str], status: Status) -> NewReview {
-    NewReview {
-        title: "T".into(),
-        summary: String::new(),
-        tasks: tasks
-            .iter()
-            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
-            .collect(),
-        author: Some(Actor::from("claude:a")),
-        reviewers: Vec::new(),
-        baseline: None,
-        status,
-        first: NewRound {
-            kind: RoundKind::Files,
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: Actor::from("claude:a"),
-            note: None,
-        },
+/// A review of `tasks` by `claude:a`, `status`, of files reviewed whole
+fn review_of(tasks: &[&str], status: Status) -> CodeReview {
+    let data = review_data("T", "", status, Some(Actor::from("claude:a")), Vec::new());
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+        .collect();
+    new_code_review(data, tasks, baseline_at(None))
+}
+
+/// [`review_of`]'s first round: files, with no change
+fn files_round() -> Increment {
+    Increment {
+        version: stored(None, ""),
+        ..round("claude:a")
     }
 }
 
@@ -107,7 +102,8 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
         .open("p1");
     let header = open_in(
         &mut *store(&project).unwrap(),
-        &review_of(&["T-1"], Status::Waiting),
+        review_of(&["T-1"], Status::Waiting),
+        &files_round(),
     );
     // Another read, and the store itself, see it
     assert_eq!(
@@ -130,13 +126,13 @@ fn a_review_is_served_with_its_commit_rounds_files_from_version_control() {
     let base = repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n"))]);
     let one = repo.commit_on_head("one", "one", &[("b.md", Some(b"2\n"))]);
     let mut memory = Reviews::new();
-    let mut new = review_of(&["T-1"], Status::Waiting);
-    new.baseline = Some(base);
-    new.first.kind = RoundKind::Commit {
-        commit: one.to_string(),
-        version: std::num::NonZeroU32::MIN,
+    let new = review_of(&["T-1"], Status::Waiting);
+    let new = new_code_review(new.data, new.covers, at_commit(&base));
+    let first = Increment {
+        version: at_commit(&one),
+        ..files_round()
     };
-    let reference = open_in(&mut memory, &new).reference;
+    let reference = open_in(&mut memory, new, &first).reference;
     let store: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(memory));
     let files = |project: &crate::project::Project| -> Vec<String> {
         super::read(project, &reference).unwrap().rounds[0]
@@ -168,7 +164,8 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
     );
     let header = open_in(
         &mut *store(&project).unwrap(),
-        &review_of(&["T-1"], Status::Waiting),
+        review_of(&["T-1"], Status::Waiting),
+        &files_round(),
     );
     let again = atm.open("p1");
     assert_eq!(
@@ -206,9 +203,13 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
         Status::Approved,
         Status::Closed,
     ] {
-        open_in(&mut *reviews, &review_of(&["T-1"], status));
+        open_in(&mut *reviews, review_of(&["T-1"], status), &files_round());
     }
-    open_in(&mut *reviews, &review_of(&["T-9"], Status::Waiting));
+    open_in(
+        &mut *reviews,
+        review_of(&["T-9"], Status::Waiting),
+        &files_round(),
+    );
     assert_eq!(
         awaited_reviews(&project, &tid("T-1")).unwrap(),
         ["CR-3", "CR-2", "CR-1"].map(|r| ReviewRef(r.to_string()))

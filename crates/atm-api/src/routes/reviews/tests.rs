@@ -410,11 +410,45 @@ fn a_live_reviews_baseline_is_set_its_header_answered_and_its_page_tag_moved() {
     );
 }
 
+/// The fake repository's commit named `name`: its name's SHA-1
+fn fake_commit(name: &str) -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&atm_common::sha1::sha1_hex(name.as_bytes())).unwrap()
+}
+
+/// A round by the agent at the fake repository's commit `head`
+fn agents_round_at(head: &str) -> atm_lib::reviews::Increment {
+    atm_lib::reviews::Increment {
+        version: Box::new(atm_lib::reviews::CommitCodeVersion {
+            commit: atm_lib::reviews::CommitId::new(fake_commit(head)),
+        }),
+        submodule: None,
+        note: atm_lib::reviews::Markdown::new(""),
+        by: "claude:a".into(),
+    }
+}
+
+/// A review `title` of `tasks` by the agent, waiting on anyone, its work starting at the fake repository's commit
+/// `base`
+fn agents_review_from(title: &str, tasks: &[&str], base: &str) -> atm_lib::reviews::CodeReview {
+    use atm_lib::reviews;
+    let data = reviews::review_data(
+        title,
+        "",
+        reviews::Status::Waiting,
+        Some("claude:a".into()),
+        Vec::new(),
+    );
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+        .collect();
+    reviews::new_code_review(data, tasks, reviews::baseline_at(Some(&fake_commit(base))))
+}
+
 /// ATM-1130: the page places a comment by its line's blame origin; one whose line a later round's commit changed is
 /// answered outdated, naming that commit, where it was made kept
 #[test]
 fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_commit() {
-    use atm_lib::reviews::{FileStatus, NewReview, NewRound, Patch, RoundKind, Status};
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.txt", Some(b"one\ntwo\n"))]);
     repo.commit_on_head("c1", "c1", &[("a.txt", Some(b"one\nTWO\n"))]);
@@ -422,38 +456,9 @@ fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_co
     let dir = TestDir::new();
     let fixture = reviewed(&repo).with_state_dir(dir.path());
     let member = fixture.member("p1");
-    // The fake repository's commit named `name`: its name's SHA-1
-    let id = |name: &str| atm_common::sha1::sha1_hex(name.as_bytes());
-    let range = |base: &str, head: &str| NewRound {
-        kind: RoundKind::Range {
-            base: id(base),
-            head: id(head),
-        },
-        submodule: None,
-        files: vec![atm_common::review::FileChange {
-            path: "a.txt".into(),
-            status: FileStatus::Modified,
-            binary: false,
-        }],
-        patch: Patch(String::new()),
-        by: "claude:a".into(),
-        note: None,
-    };
     let mut user = member.project_as_user().unwrap();
-    let opened = atm_lib::reviews::create(
-        &mut user,
-        NewReview {
-            title: "Upper case".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some("claude:a".into()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: range("base", "c1"),
-        },
-    )
-    .unwrap();
+    let review = agents_review_from("Upper case", &[], "base");
+    let opened = atm_lib::reviews::create(&mut user, review, &agents_round_at("c1")).unwrap();
     let on_two = atm_lib::review_requests::NewComment {
         path: Some("a.txt".into()),
         lines: Some((2, 2)),
@@ -465,12 +470,12 @@ fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_co
     atm_lib::review_requests::add_comment(&user, &opened.reference, on_two).unwrap();
     let mut store = atm_lib::reviews::store(&user).unwrap();
     atm_lib::reviews::Reviews::new(&mut store)
-        .add_round(&opened.reference, &range("c1", "c2"))
+        .add_round(&opened.reference, &agents_round_at("c2"))
         .unwrap();
     let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
     assert_eq!(page.status, StatusCode::OK, "{}", page.json());
     let chain = &page.unstamped()["chains"][0];
-    assert_eq!(chain["outdated_by"], id("c2"));
+    assert_eq!(chain["outdated_by"], fake_commit("c2").as_str());
     assert_eq!(
         (&chain["placed"], &chain["drifted"]),
         (&Value::Null, &json!({"round": 1, "lines": [2, 2]}))
@@ -481,7 +486,6 @@ fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_co
 /// changed is not the review's
 #[test]
 fn each_file_says_which_of_its_lines_the_reviews_tasks_wrote() {
-    use atm_lib::reviews::{NewReview, NewRound, Patch, RoundKind, Status};
     let mut repo = FakeRepository::default();
     repo.commit_on_head(
         "base",
@@ -493,32 +497,9 @@ fn each_file_says_which_of_its_lines_the_reviews_tasks_wrote() {
     let dir = TestDir::new();
     let fixture = reviewed(&repo).with_state_dir(dir.path());
     let member = fixture.member("p1");
-    let id = |name: &str| atm_common::sha1::sha1_hex(name.as_bytes());
     let mut user = member.project_as_user().unwrap();
-    let opened = atm_lib::reviews::create(
-        &mut user,
-        NewReview {
-            title: "One".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("APP-1").unwrap()],
-            author: Some("claude:a".into()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Range {
-                    base: id("base"),
-                    head: id("c2"),
-                },
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch(String::new()),
-                by: "claude:a".into(),
-                note: None,
-            },
-        },
-    )
-    .unwrap();
+    let review = agents_review_from("One", &["APP-1"], "base");
+    let opened = atm_lib::reviews::create(&mut user, review, &agents_round_at("c2")).unwrap();
     let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
     assert_eq!(page.status, StatusCode::OK, "{}", page.json());
     let lines: Vec<(Value, Value)> = page.unstamped()["view"]["files"]

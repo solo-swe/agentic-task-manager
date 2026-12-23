@@ -6,7 +6,9 @@ use super::*;
 fn a_comments_author_resolves_their_own_and_edits_only_their_own() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let note = reviews
         .comment(&cr(1), &on("a.rs", 1), "A note for the reviewer.", &agent())
         .unwrap()
@@ -30,7 +32,9 @@ fn a_comments_author_resolves_their_own_and_edits_only_their_own() {
 fn a_draft_is_its_authors_to_edit_publish_or_remove() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let draft = reviews
         .draft_comment(&cr(1), &on("a.rs", 1), "Why?", &hakan())
         .unwrap()
@@ -85,7 +89,9 @@ fn shown_comments<S: ReviewStore + ?Sized>(reviews: &Reviews<'_, S>) -> usize {
 fn a_comment_needs_text_and_a_round_the_review_has() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     assert!(
         reviews
             .comment(&cr(1), &on("a.rs", 2), "no round 2", &hakan())
@@ -104,7 +110,9 @@ fn a_comment_needs_text_and_a_round_the_review_has() {
 fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let poke = reviews
         .poke(&cr(1), "Where are we?", &hakan())
         .unwrap()
@@ -134,9 +142,7 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
 fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let mut first = round(&agent());
-    first.kind = RoundKind::Files;
-    let mut files = first.files.clone();
+    let mut files = first_files();
     files.push(FileChange {
         path: "src/new.rs".into(),
         status: FileStatus::Renamed {
@@ -144,12 +150,11 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
         },
         binary: false,
     });
-    let first = with_files(first, files);
     reviews
-        .create(&NewReview {
-            first,
-            ..new_review(Status::Waiting)
-        })
+        .create(
+            files_review(Status::Waiting),
+            &files_round(&files, &agent()),
+        )
         .unwrap();
     // One of its files, a renamed one by either path, or the review as a whole
     for path in ["a.rs", "src/new.rs", "src/old.rs"] {
@@ -203,23 +208,17 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
 fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let mut first = round(&agent());
-    first.kind = RoundKind::Files;
     reviews
-        .create(&NewReview {
-            first,
-            ..new_review(Status::Waiting)
-        })
+        .create(
+            files_review(Status::Waiting),
+            &files_round(&first_files(), &agent()),
+        )
         .unwrap();
-    let mut second = round(&agent());
-    second.kind = RoundKind::Files;
     reviews
-        .add_round(&cr(1), &with_files(second, vec![changed("b.rs")]))
+        .add_round(&cr(1), &files_round(&[changed("b.rs")], &agent()))
         .unwrap();
-    let mut third = round(&agent());
-    third.kind = RoundKind::Files;
     reviews
-        .add_round(&cr(1), &with_files(third, vec![changed("c.rs")]))
+        .add_round(&cr(1), &files_round(&[changed("c.rs")], &agent()))
         .unwrap();
     // Round 2 since the base: a.rs, from round 1, and b.rs, its own
     for path in ["a.rs", "b.rs"] {
@@ -246,11 +245,11 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
 fn a_stored_round_after_a_commit_round_takes_a_comment_on_any_file() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
-    let mut second = round(&agent());
-    second.kind = RoundKind::Files;
     reviews
-        .add_round(&cr(1), &with_files(second, vec![changed("b.rs")]))
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
+    reviews
+        .add_round(&cr(1), &files_round(&[changed("b.rs")], &agent()))
         .unwrap();
     reviews
         .comment(&cr(1), &on("src/untouched.rs", 2), "Taken.", &hakan())
@@ -263,10 +262,10 @@ fn a_stored_round_after_a_commit_round_takes_a_comment_on_any_file() {
 fn on_a_round_ending_at_a_commit_a_comment_is_taken_on_any_file() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
-    let mut second = round(&agent());
-    second.files = vec![changed("c.rs")];
-    reviews.add_round(&cr(1), &second).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
+    reviews.add_round(&cr(1), &round(&agent())).unwrap();
     for path in ["a.rs", "c.rs", "src/untouched.rs"] {
         reviews
             .comment(&cr(1), &on(path, 1), "Taken.", &hakan())
@@ -287,7 +286,9 @@ fn on_a_round_ending_at_a_commit_a_comment_is_taken_on_any_file() {
 fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Draft)).unwrap();
+    reviews
+        .create(new_review(Status::Draft), &round(&agent()))
+        .unwrap();
     reviews.add_round(&cr(1), &round(&agent())).unwrap();
     // On either round, by anyone, a draft too
     let first = reviews
@@ -329,7 +330,9 @@ fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
 fn a_reply_is_edited_by_its_author_only_and_a_missing_comment_is_not_found() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let question = reviews
         .comment(&cr(1), &on("a.rs", 1), "Why?", &hakan())
         .unwrap()
@@ -397,7 +400,9 @@ fn may_edit_is_its_authors_in_any_status_never_a_poke() {
 fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let question = reviews
         .comment(&cr(1), &on("a.rs", 1), "Why?", &hakan())
         .unwrap()
@@ -424,8 +429,8 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     ));
     // With no reviewers named, anyone but the review's author decides, so resolves another's comment
     let mut open = new_review(Status::Waiting);
-    open.reviewers.clear();
-    reviews.create(&open).unwrap();
+    open.data.reviewers.clear();
+    reviews.create(open, &round(&agent())).unwrap();
     let note = reviews
         .comment(&cr(2), &on("a.rs", 1), "Note.", &hakan())
         .unwrap()

@@ -5,8 +5,8 @@ use serde_json::json;
 
 use super::{Event, StatusCommand, check, check_open, check_standing_approval, standing_approval};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, LATER, NOW, claim, in_progress, model, new_review, project, project_at, tasks,
-    tid, with_status,
+    AGENT, HAKAN, LATER, NOW, claim, in_progress, model, new_review, project, project_at, round,
+    tasks, tid, with_status,
 };
 use crate::reviews::{Actor, Status, Verdict, create};
 use crate::runtime::MemoryRuntime;
@@ -52,7 +52,12 @@ fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
         also_open: &[],
     };
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let mut named_gone = model(&p, "CR-1");
     let ReviewModel::Code(code) = &mut named_gone else {
         panic!("CR-1 is a code review")
@@ -96,7 +101,12 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
     );
     // A review opened while it was in progress: its round can't take it back
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     p.change(|work| {
         work.tasks()[0] = serde_json::from_value(waiting.clone()).unwrap();
         Ok(())
@@ -128,6 +138,7 @@ fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone
     create(
         &mut p,
         new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap();
     let mut approved = model(&p, "CR-1");
@@ -159,6 +170,7 @@ fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
     create(
         &mut p,
         new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap();
     let mut closed = model(&p, "CR-1");

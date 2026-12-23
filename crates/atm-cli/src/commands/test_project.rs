@@ -256,7 +256,7 @@ pub const PERSON: &str = "Hakan Serce";
 
 /// [`review_folder_in`], its project's T-1 in review by [`AGENT`] (CR-1, waiting on [`PERSON`]) and T-2 in progress.
 pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
-    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    use atm_lib::reviews::{Actor, Status};
     let mut f = review_folder_in(
         dir,
         json!([
@@ -264,31 +264,65 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
             {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
         ]),
     );
-    let project = f.project().expect("the project");
-    reviews::Reviews::new(&mut reviews::store(project).expect("its reviews"))
-        .create(&NewReview {
-            title: "The change".into(),
-            summary: "What it does.".into(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],
-            author: Some(Actor::from(AGENT)),
-            reviewers: vec![Actor::from(PERSON)],
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                // Its commit from its base (ADR-018): the files it changed are derived as it is read
-                kind: RoundKind::Range {
-                    base: "a".repeat(40),
-                    head: "b".repeat(40),
-                },
-                submodule: None,
-                files: Vec::new(),
-                patch: reviews::Patch(String::new()),
-                by: Actor::from(AGENT),
-                note: None,
-            },
-        })
-        .expect("CR-1");
+    let mut review = review_by_agent("The change", &["T-1"], Status::Waiting);
+    review.data.summary = atm_lib::reviews::Markdown::new("What it does.");
+    review.data.reviewers = vec![Actor::from(PERSON)];
+    keep_review(&mut f, review, &agents_commit(None));
     f
+}
+
+/// `aaaa…`, where the test reviews' work starts
+pub fn review_base() -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&"a".repeat(40)).expect("a full ID")
+}
+
+/// A first round by [`AGENT`] at commit `bbbb…` (ADR-018: the files it changed are derived as it is read), in
+/// `submodule` if one is named
+pub fn agents_commit(submodule: Option<&str>) -> atm_lib::reviews::Increment {
+    let head = atm_common::ObjectId::parse(&"b".repeat(40)).expect("a full ID");
+    atm_lib::reviews::Increment {
+        version: Box::new(atm_lib::reviews::CommitCodeVersion {
+            commit: atm_lib::reviews::CommitId::new(head),
+        }),
+        submodule: submodule.map(|path| atm_common::ProjectPath::parse(path).expect("a path")),
+        note: atm_lib::reviews::Markdown::new(""),
+        by: atm_lib::reviews::Actor::from(AGENT),
+    }
+}
+
+/// A review `title` of `tasks`, `status`, by [`AGENT`] with no reviewer, its work starting at [`review_base`]
+pub fn review_by_agent(
+    title: &str,
+    tasks: &[&str],
+    status: atm_lib::reviews::Status,
+) -> atm_lib::reviews::CodeReview {
+    use atm_lib::reviews;
+    let data = reviews::review_data(
+        title,
+        "",
+        status,
+        Some(reviews::Actor::from(AGENT)),
+        Vec::new(),
+    );
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_common::TaskHandle::parse(t).expect("a task"))
+        .collect();
+    reviews::new_code_review(data, tasks, reviews::baseline_at(Some(&review_base())))
+}
+
+/// `review` kept in `f`'s project as it is, `first` its first round, whatever the rules about its tasks say
+pub fn keep_review(
+    f: &mut WorkingFolder,
+    review: atm_lib::reviews::CodeReview,
+    first: &atm_lib::reviews::Increment,
+) {
+    use atm_lib::reviews;
+    reviews::Reviews::new(
+        &mut reviews::store(f.project().expect("the project")).expect("its reviews"),
+    )
+    .create(review, first)
+    .expect("the review kept");
 }
 
 /// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.

@@ -3,7 +3,14 @@
 use serde_json::Value;
 
 use crate::fixtures::{dir, git, project, reopen, review_page};
-use atm_lib::reviews::{NewReview, ReviewRef, Status};
+use atm_lib::reviews::{CodeReview, ReviewRef, Status};
+
+/// A review `title` of T-1, by no one known yet, its work starting at `base`
+fn from(title: &str, base: &atm_common::ObjectId) -> CodeReview {
+    let data = atm_lib::reviews::review_data(title, "", Status::Waiting, None, Vec::new());
+    let tasks = vec![atm_common::TaskHandle::parse("T-1").unwrap()];
+    atm_lib::reviews::new_code_review(data, tasks, atm_lib::reviews::baseline_at(Some(base)))
+}
 
 /// ATM-599, Hakan on CR-4: a commit of the project that moves a submodule to a later commit shows the files that
 /// changed inside it, each with its diff and its two sides, as the submodule's commits have them
@@ -43,20 +50,8 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
     let first =
         atm_lib::reviews::rounds::from_range(&vcs, "HEAD~1", "HEAD", &"claude:1".into()).unwrap();
     let mut agent = reopen(&root, "claude:1");
-    let header = atm_lib::reviews::create(
-        &mut agent,
-        NewReview {
-            title: "Moved on".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: None,
-            reviewers: Vec::new(),
-            baseline: Some(first.base),
-            status: Status::Waiting,
-            first: first.round,
-        },
-    )
-    .unwrap();
+    let header =
+        atm_lib::reviews::create(&mut agent, from("Moved on", &first.base), &first.round).unwrap();
     let page = review_page(&agent, &ReviewRef(header.reference.0), None, None).unwrap();
     let files = page["view"]["files"].as_array().unwrap();
     let paths: Vec<&str> = files.iter().filter_map(|f| f["path"].as_str()).collect();
@@ -123,20 +118,8 @@ fn a_submodule_only_moved_shows_as_the_submodule_at_its_commit() {
     let first =
         atm_lib::reviews::rounds::from_range(&vcs, "HEAD~1", "HEAD", &"claude:1".into()).unwrap();
     let mut agent = reopen(&root, "claude:1");
-    let header = atm_lib::reviews::create(
-        &mut agent,
-        NewReview {
-            title: "Moved".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: None,
-            reviewers: Vec::new(),
-            baseline: Some(first.base),
-            status: Status::Waiting,
-            first: first.round,
-        },
-    )
-    .unwrap();
+    let header =
+        atm_lib::reviews::create(&mut agent, from("Moved", &first.base), &first.round).unwrap();
     let page = review_page(&agent, &ReviewRef(header.reference.0), None, None).unwrap();
     let files = page["view"]["files"].as_array().unwrap();
     let moved = files.iter().find(|f| f["path"] == "crates/lib").unwrap();

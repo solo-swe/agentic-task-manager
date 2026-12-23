@@ -23,7 +23,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     use crate::memory::MemoryStore;
     use crate::model::{Actor, ReviewRef, Status};
     use crate::rules::Reviews;
-    use crate::store::NewReview;
+    use crate::test_support::opened;
 
     let dir = atm_common::test_dir::TestDir::new();
     let root = dir.path();
@@ -54,17 +54,13 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     .unwrap();
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
+    let first = from_working(&vcs, "HEAD", &agent).unwrap();
+    let base = first.version.history_point().unwrap().to_string();
     reviews
-        .create(&NewReview {
-            title: "Rounds".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(agent.clone()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: from_working(&vcs, "HEAD", &agent).unwrap(),
-        })
+        .create(
+            opened("Rounds", Status::Waiting, &[], Some(&agent), Some(&base)),
+            &first,
+        )
         .unwrap();
     let on = |line: u32, quote: &str| super::tests::chain_place(1, "a.rs", line, quote);
 
@@ -144,9 +140,14 @@ fn write(root: &std::path::Path, files: &[(&str, &[u8])]) {
 const TASKS: &str = ".agentic-task-manager/tasks.json";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\0";
 
-fn changes(round: &crate::store::NewRound) -> Vec<(String, crate::model::FileStatus, bool)> {
-    let mut files: Vec<_> = round
-        .files
+/// The files a round's stored change changes, as the page lists them
+fn changes(round: &crate::code_review::Increment) -> Vec<(String, crate::model::FileStatus, bool)> {
+    listed(&crate::wire::files_of(&super::tests::patch_of(round)))
+}
+
+/// `files` by path, each with its status and whether it is binary
+fn listed(files: &[crate::model::FileChange]) -> Vec<(String, crate::model::FileStatus, bool)> {
+    let mut files: Vec<_> = files
         .iter()
         .map(|f| (f.path.clone(), f.status.clone(), f.binary))
         .collect();
@@ -156,8 +157,9 @@ fn changes(round: &crate::store::NewRound) -> Vec<(String, crate::model::FileSta
 
 #[test]
 fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
-    use super::from_range;
-    use crate::model::{Actor, FileStatus, RoundKind};
+    use super::{from_range, range_files};
+    use crate::code_review::CommitId;
+    use crate::model::{Actor, FileStatus};
 
     let old = b"one\ntwo\nthree\nfour\nfive\n";
     let (dir, vcs) = repo(&[
@@ -184,11 +186,8 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     let made = from_range(&vcs, "HEAD~1", "HEAD", &by).unwrap();
     let round = made.round;
     assert_eq!(
-        round.kind,
-        RoundKind::Commit {
-            commit: vcs.resolve(&Rev::head()).unwrap().to_string(),
-            version: super::COMMIT_ROUND_FORMAT,
-        }
+        round.version.commit(),
+        Some(&CommitId::new(vcs.resolve(&Rev::head()).unwrap()))
     );
     assert_eq!(
         made.base.as_str(),
@@ -198,7 +197,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     );
     assert_eq!(round.by, by);
     assert_eq!(
-        changes(&round),
+        listed(&range_files(&vcs, "HEAD~1", "HEAD").unwrap()),
         [
             ("a.rs".into(), FileStatus::Modified, false),
             ("b.txt".into(), FileStatus::Deleted, false),
@@ -214,11 +213,11 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
         ]
     );
     // No diff stored (ADR-018 §7)
-    assert_eq!(round.patch, crate::model::Patch::default());
+    assert_eq!(super::tests::patch_of(&round), "");
     // Its tree is the head commit's
     let review = super::tests::code_review(
         super::tests::at_object(&made.base),
-        vec![super::tests::version_of(&round.kind, &round.patch)],
+        vec![super::tests::read_back(&round)],
     );
     let head_tree = RoundTrees::new(&review).tree(&vcs, 1).unwrap();
     assert_eq!(head_tree, Rev::of(&vcs.tree_of(&Rev::head()).unwrap()));
@@ -238,7 +237,8 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
 #[test]
 fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt() {
     use super::from_working;
-    use crate::model::{Actor, FileStatus, RoundKind};
+    use crate::code_review::CommitId;
+    use crate::model::{Actor, FileStatus};
 
     let (dir, vcs) = repo(&[("a.rs", b"fn a() {}\n"), (TASKS, b"{}\n")]);
     let root = dir.path();
@@ -253,11 +253,10 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
     );
     let by = Actor::from("claude:A");
     let round = from_working(&vcs, "HEAD", &by).unwrap();
+    assert_eq!(round.version.commit(), None);
     assert_eq!(
-        round.kind,
-        RoundKind::Working {
-            base: vcs.resolve(&Rev::head()).unwrap().to_string()
-        }
+        round.version.history_point(),
+        Some(&CommitId::new(vcs.resolve(&Rev::head()).unwrap()))
     );
     assert_eq!(
         changes(&round),
@@ -275,7 +274,7 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
     // Rebuilt from its base and its diff, the binary file left as the base had it (not at all)
     let review = super::tests::code_review(
         super::tests::stored(None, &crate::model::Patch::default()),
-        vec![super::tests::version_of(&round.kind, &round.patch)],
+        vec![super::tests::read_back(&round)],
     );
     let rebuilt = RoundTrees::new(&review).tree(&vcs, 1).unwrap();
     assert_eq!(
@@ -302,7 +301,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     use crate::memory::MemoryStore;
     use crate::model::{Actor, ReviewRef, Status};
     use crate::rules::Reviews;
-    use crate::store::NewReview;
+    use crate::test_support::opened;
 
     let (dir, vcs) = repo(&[
         ("docs/plan.md", b"# Plan\n\nOld step.\nKept step.\n"),
@@ -311,25 +310,20 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     let by = Actor::from("claude:A");
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
+    let first = from_files(
+        &vcs,
+        &[
+            atm_common::ProjectPath::parse("docs/plan.md").unwrap(),
+            atm_common::ProjectPath::parse("docs/notes.md").unwrap(),
+        ],
+        &by,
+    )
+    .unwrap();
     reviews
-        .create(&NewReview {
-            title: "Plan".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(by.clone()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: from_files(
-                &vcs,
-                &[
-                    atm_common::ProjectPath::parse("docs/plan.md").unwrap(),
-                    atm_common::ProjectPath::parse("docs/notes.md").unwrap(),
-                ],
-                &by,
-            )
-            .unwrap(),
-        })
+        .create(
+            opened("Plan", Status::Waiting, &[], Some(&by), None),
+            &first,
+        )
         .unwrap();
     write(
         dir.path(),
@@ -362,9 +356,10 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
 fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     use super::{compare, from_files, place};
     use crate::memory::MemoryStore;
-    use crate::model::{Actor, FileStatus, ReviewRef, RoundKind, Status};
+    use crate::model::{Actor, FileStatus, ReviewRef, Status};
     use crate::rules::Reviews;
-    use crate::store::{NewReview, ReviewStore};
+    use crate::store::ReviewStore;
+    use crate::test_support::opened;
 
     let (dir, vcs) = repo(&[
         ("docs/plan.md", b"# Plan\n\nOld step.\nKept step.\n"),
@@ -389,26 +384,21 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
         &by,
     )
     .unwrap();
-    assert_eq!(first.kind, RoundKind::Files);
+    assert_eq!(first.version.history_point(), None, "on no files");
     assert_eq!(
         changes(&first),
         [("docs/plan.md".into(), FileStatus::Added, false)]
     );
-    assert!(first.patch.0.contains("+Old step."), "{}", first.patch.0);
+    let patch = super::tests::patch_of(&first);
+    assert!(patch.contains("+Old step."), "{patch}");
 
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews
-        .create(&NewReview {
-            title: "Plan".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(by.clone()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first,
-        })
+        .create(
+            opened("Plan", Status::Waiting, &[], Some(&by), None),
+            &first,
+        )
         .unwrap();
     write(
         dir.path(),

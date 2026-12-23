@@ -18,10 +18,14 @@ pub use atm_review::{
 
 pub use atm_review::rules::{Verdict, check_anchor, is_live_review, on_the_review};
 pub use atm_review::{
-    Actor, Anchor, Chain, Comment, CommentFilter, CommentId, NewLiveReview, NewReview, NewRound,
-    Patch, Review, ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews,
-    RoundKind, Status,
+    Actor, Anchor, Chain, Comment, CommentFilter, CommentId, Patch, Review, ReviewFilter,
+    ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
 };
+// A new review and its rounds, as the model has them (ATM-1177), for the front ends (ADR-003 §4)
+pub use atm_review::code_review::{
+    CodeReview, CodeVersion, CommitCodeVersion, DiffCodeVersion, Increment, LiveReview, Markdown,
+};
+pub use atm_review::records::{baseline_at, new_code_review, new_live_review, review_data};
 
 // The reviews' own moves: each as a review asks it, so not refused as an agent's review without one (ATM-770)
 use crate::changes::move_task_status as change_task_status;

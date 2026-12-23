@@ -10,10 +10,7 @@ use atm_common::review_draft::Place;
 use super::{DraftUpdate, NewDraft};
 use crate::project::Project;
 use crate::review_requests::{Decision, DecisionKind, submit_decision};
-use crate::reviews::{
-    self, Anchor, CommentId, NewReview, NewRound, Patch, ReviewRef, Reviews, RoundKind, Side,
-    Status,
-};
+use crate::reviews::{self, Anchor, CommentId, Increment, ReviewRef, Reviews, Side, Status};
 
 struct Dir(std::path::PathBuf);
 impl Drop for Dir {
@@ -31,24 +28,10 @@ fn dir() -> Dir {
     Dir(atm_common::pathtext::canonical(&path).unwrap())
 }
 
-fn round() -> NewRound {
-    NewRound {
-        // A change stored on its base, a full ID as atm records it (ATM-659): a commit round's commit would have to be
-        // one the repository has, to be kept (ADR-018 §7)
-        kind: RoundKind::Working {
-            base: "a".repeat(40),
-        },
-        submodule: None,
-        // The file the drafts are on: a comment is on one of its round's files (ATM-658), read from its change
-        files: vec![atm_review::model::FileChange {
-            path: "src/a.rs".into(),
-            status: reviews::FileStatus::Modified,
-            binary: false,
-        }],
-        patch: Patch("diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n".into()),
-        by: "claude:1".into(),
-        note: None,
-    }
+/// The first round: a change stored on its base (a commit round's commit would have to be one the repository has, to be
+/// kept, ADR-018 §7), of the file the drafts are on (a comment is on one of its round's files, ATM-658)
+fn round() -> Increment {
+    crate::reviews::test_support::round_changing("src/a.rs", "claude:1")
 }
 
 /// A project in git (in `root/repo`) with T-1 in progress and CR-1 on it, `status`, by an agent, reviewed by Hakan.
@@ -76,24 +59,13 @@ fn setup(status: Status) -> Setup {
     )
     .unwrap();
     let mut agent = open(&repo, "claude:1");
-    reviews::create(
-        &mut agent,
-        NewReview {
-            title: "One".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: if status == Status::Draft {
-                Status::Draft
-            } else {
-                Status::Waiting
-            },
-            first: round(),
-        },
-    )
-    .unwrap();
+    let opening = if status == Status::Draft {
+        Status::Draft
+    } else {
+        Status::Waiting
+    };
+    let review = crate::reviews::test_support::new_review(&["T-1"], opening, Some("claude:1"));
+    reviews::create(&mut agent, review, &round()).unwrap();
     if !matches!(status, Status::Draft | Status::Waiting) {
         crate::reviews::test_support::set_status(&agent, &cr(), status);
     }

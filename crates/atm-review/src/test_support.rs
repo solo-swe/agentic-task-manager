@@ -7,9 +7,10 @@ use std::sync::Arc;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_fs::git::{Git, GitCommands};
 
-use crate::code_review::ReviewIdentity;
+use crate::code_review::{CodeReview, Increment, Markdown, ReviewIdentity};
 use crate::folder::FileStore;
-use crate::model::{Review, ReviewHeader, ReviewRef};
+use crate::model::{Actor, Review, ReviewHeader, ReviewRef, Status};
+use crate::records::{baseline_at, new_code_review, review_data};
 use crate::store::ReviewStore;
 
 /// A git that answers nothing: every folder outside a repository.
@@ -57,6 +58,55 @@ pub(crate) fn identity_of(header: &ReviewHeader) -> ReviewIdentity {
         number: header.number,
         reference: header.reference.clone(),
     }
+}
+
+fn commit_id(sha: &str) -> crate::code_review::CommitId {
+    crate::code_review::CommitId::new(atm_common::ObjectId::parse(sha).expect("a full SHA"))
+}
+
+/// A round of the change `patch` stored, on the commit `base` (a full SHA; none: files reviewed whole), by `by`.
+pub(crate) fn stored_round(base: Option<&str>, patch: &str, by: &Actor) -> Increment {
+    Increment {
+        version: Box::new(crate::code_review::DiffCodeVersion {
+            base: base.map(commit_id),
+            patch: crate::model::Patch(patch.into()),
+        }),
+        submodule: None,
+        note: Markdown::new(""),
+        by: by.clone(),
+    }
+}
+
+/// A commit round at `commit` (a full SHA), by `by`.
+pub(crate) fn commit_round(commit: &str, by: &Actor) -> Increment {
+    Increment {
+        version: Box::new(crate::code_review::CommitCodeVersion {
+            commit: commit_id(commit),
+        }),
+        submodule: None,
+        note: Markdown::new(""),
+        by: by.clone(),
+    }
+}
+
+/// A new review titled `title`, in `status`, of `tasks`, by `author`, its work starting at the commit `baseline` (a
+/// full SHA; none: files reviewed whole).
+pub(crate) fn opened(
+    title: &str,
+    status: Status,
+    tasks: &[&str],
+    author: Option<&Actor>,
+    baseline: Option<&str>,
+) -> CodeReview {
+    let baseline = baseline.map(|b| atm_common::ObjectId::parse(b).expect("a full SHA"));
+    new_code_review(
+        review_data(title, "", status, author.cloned(), Vec::new()),
+        tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).expect("a task's key"))
+            .collect(),
+        baseline_at(baseline.as_ref()),
+    )
 }
 
 /// The review folder store of the task folder `task_dir`, on the unit tests' clock, outside git: it counts in its own

@@ -140,7 +140,7 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
 /// A project without a folder (one in memory) lists its store's reviews, on no branch, the query's filters applied
 #[test]
 fn a_project_in_memory_lists_its_stores_reviews() {
-    use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, with_status};
+    use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, round, with_status};
     let project = project(
         &json!([
             with_status("T-1", "in_review"),
@@ -150,11 +150,13 @@ fn a_project_in_memory_lists_its_stores_reviews() {
     );
     crate::reviews::test_support::open(
         &project,
-        &new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     );
     crate::reviews::test_support::open(
         &project,
-        &new_review(&["T-2"], Status::Closed, Some(AGENT)),
+        new_review(&["T-2"], Status::Closed, Some(AGENT)),
+        &round(AGENT),
     );
     let listed = |query: ReviewQuery| -> Vec<String> {
         list_reviews(&project, &query)

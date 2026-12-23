@@ -6,16 +6,22 @@ use super::*;
 fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let header = reviews.create(&new_review(Status::Waiting)).unwrap();
+    let header = reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     assert_eq!(header.reference, cr(1));
     assert_eq!(header.number, 1);
-    assert!(reviews.create(&new_review(Status::Approved)).is_err());
+    assert!(
+        reviews
+            .create(new_review(Status::Approved), &round(&agent()))
+            .is_err()
+    );
     let mut untitled = new_review(Status::Waiting);
-    untitled.title = "  ".into();
-    assert!(reviews.create(&untitled).is_err());
+    untitled.data.title = crate::code_review::ReviewTitle::new("  ");
+    assert!(reviews.create(untitled, &round(&agent())).is_err());
     assert_eq!(
         reviews
-            .create(&new_review(Status::Draft))
+            .create(new_review(Status::Draft), &round(&agent()))
             .unwrap()
             .reference,
         cr(2)
@@ -38,7 +44,9 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
 fn a_draft_goes_to_its_reviewers_by_its_author() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Draft)).unwrap();
+    reviews
+        .create(new_review(Status::Draft), &round(&agent()))
+        .unwrap();
     assert!(
         reviews
             .submit(&cr(1), Verdict::Approve, None, None, &hakan())
@@ -54,7 +62,9 @@ fn a_draft_goes_to_its_reviewers_by_its_author() {
 fn closed_by_its_author_or_a_reviewer_with_the_reason_kept() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     assert!(
         reviews
             .close(&cr(1), "no", &Actor::from("someone else"))
@@ -74,7 +84,9 @@ fn closed_by_its_author_or_a_reviewer_with_the_reason_kept() {
 fn its_tasks_are_changed_by_its_author_or_a_reviewer() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     assert!(
         reviews
             .set_tasks(&cr(1), vec![], &Actor::from("someone else"))
@@ -171,7 +183,7 @@ fn only_draft_and_open_are_statuses_a_code_review_starts_in() {
         (Status::Closed, false),
     ] {
         let mut store = MemoryStore::new();
-        let created = Reviews::new(&mut store).create(&new_review(status));
+        let created = Reviews::new(&mut store).create(new_review(status), &round(&agent()));
         assert_eq!(created.is_ok(), starts, "{status:?}");
         if !starts {
             assert!(matches!(created, Err(Error::Invalid(_))), "{status:?}");
@@ -385,7 +397,9 @@ fn closing_without_a_reason_records_no_comment_and_a_draft_or_live_review_closes
 fn its_tasks_are_changed_by_its_author_too_even_to_none() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Draft)).unwrap();
+    reviews
+        .create(new_review(Status::Draft), &round(&agent()))
+        .unwrap();
     reviews.set_tasks(&cr(1), Vec::new(), &agent()).unwrap();
     assert_eq!(
         served(reviews.store(), &cr(1)).unwrap().header.tasks,
@@ -403,7 +417,9 @@ fn its_tasks_are_changed_by_its_author_too_even_to_none() {
 fn its_summary_is_changed_by_its_author_while_it_is_open() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let title = served(reviews.store(), &cr(1)).unwrap().header.title;
     reviews
         .edit_summary(&cr(1), "1. Do this.\n2. Then that.", &agent())
@@ -436,7 +452,9 @@ fn a_subscription_is_told_of_every_write_until_it_is_dropped() {
         }))
         .unwrap();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     reviews
         .comment(&cr(1), &on("a.rs", 1), "One.", &hakan())
         .unwrap();

@@ -3,9 +3,10 @@
 use serde_json::{Value, json};
 
 use crate::fixtures::{
-    LAPSED, LATER, claim, dir, no_review, project, project_of, round, task, task_of, waiting,
+    LAPSED, LATER, claim, dir, no_review, opening, project, project_of, round, task, task_of,
+    waiting,
 };
-use atm_lib::reviews::{NewReview, ReviewRef, Status};
+use atm_lib::reviews::{ReviewRef, Status};
 
 /// One case of opening a review: its name, the task, its claims, opened or the refusal's words, its status after
 type Case = (
@@ -179,17 +180,9 @@ fn a_draft_review_leaves_its_tasks_as_they_are_whatever_their_state() {
     let dir = dir();
     let tasks = json!([{ "id": "T-1", "name": "One", "type": "feature", "status": "done" }]);
     let mut project = project_of(&dir.0, "claude:1", &tasks, &json!({}));
-    let draft = NewReview {
-        title: "Draft".into(),
-        summary: String::new(),
-        tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-        author: Some("claude:1".into()),
-        reviewers: Vec::new(),
-        baseline: None,
-        status: Status::Draft,
-        first: round(),
-    };
-    atm_lib::reviews::create(&mut project, draft).unwrap();
+    let mut draft = opening("Draft", &["T-1"], Status::Draft);
+    draft.data.reviewers = Vec::new();
+    atm_lib::reviews::create(&mut project, draft, &round()).unwrap();
     assert_eq!(task_of(&project, "T-1")["status"], "done");
 }
 
@@ -197,20 +190,9 @@ fn a_draft_review_leaves_its_tasks_as_they_are_whatever_their_state() {
 fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
     let dir = dir();
     let mut project = project(&dir.0, "claude:1");
-    let header = atm_lib::reviews::create(
-        &mut project,
-        NewReview {
-            title: "Draft".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some("claude:1".into()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Draft,
-            first: round(),
-        },
-    )
-    .unwrap();
+    let mut draft = opening("Draft", &["T-1"], Status::Draft);
+    draft.data.reviewers = Vec::new();
+    let header = atm_lib::reviews::create(&mut project, draft, &round()).unwrap();
     // A draft puts nothing in review
     assert_eq!(task(&project, "T-1")["status"], "in_progress");
     let header2 = atm_lib::reviews::set_tasks(

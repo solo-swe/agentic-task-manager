@@ -1,9 +1,7 @@
 //! The merge of review files in ADR-018's format (CR-520): `comments.md` chain by chain and comment by comment,
 //! `review.md` field by field, and the refusal of a side an older atm wrote against one of this format.
 
-use atm_common::review::{
-    ChainId, CommentId, NewReview, NewRound, Patch, ReviewId, RoundKind, Status, Takeover,
-};
+use atm_common::review::{ChainId, CommentId, ReviewId, Status, Takeover};
 use atm_common::{Actor, Instant, ObjectId, ProjectPath, TaskHandle};
 use atm_vcs::{LineNumber, LineOrigin};
 
@@ -296,27 +294,25 @@ fn comments_of_two_formats_are_refused_and_an_older_base_is_no_base() {
 
 /// A review of ATM-1 opened at 10:00, as `review.md` has it once `change` changed its record
 fn review_md(change: impl FnOnce(&mut ReviewRecord)) -> String {
-    let new = NewReview {
-        title: "Title".into(),
-        summary: "Summary.".into(),
-        tasks: vec![TaskHandle::parse("ATM-1").unwrap()],
-        author: Some(agent()),
-        reviewers: vec![ann()],
-        baseline: None,
-        status: Status::Waiting,
-        first: NewRound {
-            kind: RoundKind::Working {
-                base: "a1".repeat(20),
-            },
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: agent(),
-            note: None,
-        },
-    };
     let id = ReviewId("0193a1b2-0000-7000-8000-000000000abc".into());
-    let (review, first) = crate::records::opening(id, &new).unwrap();
+    let base = ObjectId::parse(&"a1".repeat(20)).unwrap();
+    let review = crate::code_review::CodeReview::starting_at(
+        crate::code_review::ReviewIdentity::to_number(id),
+        crate::records::review_data(
+            "Title",
+            "Summary.",
+            Status::Waiting,
+            Some(agent()),
+            vec![ann()],
+        ),
+        vec![TaskHandle::parse("ATM-1").unwrap()],
+        crate::records::baseline_at(Some(&base)),
+    );
+    let first = crate::records::round_content(
+        &review,
+        &crate::test_support::stored_round(Some(base.as_str()), "", &agent()),
+    )
+    .unwrap();
     let mut record = ReviewRecord::opened(review, first, 7, at(0)).unwrap();
     change(&mut record);
     format::write(&record).unwrap().review_md

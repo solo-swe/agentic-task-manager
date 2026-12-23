@@ -1,9 +1,7 @@
 //! The changes a store makes to a review it holds, the same for every store: a store loads the review, applies one of
 //! these, and keeps the result its own way. Who may make them is atm-review's rules'.
 
-use super::{
-    Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, NewRound, Review, Round,
-};
+use super::{Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, Review};
 use crate::{Error, Instant, Result};
 
 /// The number in an ID like `c9` or `t4`.
@@ -45,21 +43,6 @@ impl Review {
             .max()
             .unwrap_or(0);
         ChainId(format!("t{}", last + 1))
-    }
-
-    /// Add a round, numbered after the last; its number.
-    pub fn push_round(&mut self, round: &NewRound, at: Instant) -> u32 {
-        let number = self.rounds.last().map_or(1, |r| r.number + 1);
-        self.rounds.push(Round {
-            number,
-            kind: round.kind.clone(),
-            submodule: round.submodule.clone(),
-            files: round.files.clone(),
-            by: round.by.clone(),
-            at,
-            note: round.note.clone(),
-        });
-        number
     }
 
     /// Start a chain with a top-level comment, open; the comment's ID.
@@ -202,8 +185,8 @@ impl Review {
 mod tests {
     use super::ordinal;
     use crate::review::{
-        Actor, Anchor, ChainId, Comment, CommentFilter, CommentId, NewRound, Patch, Review,
-        ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
+        Actor, Anchor, ChainId, Comment, CommentFilter, CommentId, Review, ReviewHeader, ReviewId,
+        ReviewRef, Status,
     };
     use crate::{Error, Instant};
 
@@ -418,28 +401,5 @@ mod tests {
             review.comment_owned(&id("c2")),
             Err(Error::NotFound(_))
         ));
-    }
-
-    #[test]
-    fn rounds_are_numbered_after_the_last_from_1() {
-        let mut review = empty();
-        let round = NewRound {
-            kind: RoundKind::Files,
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: hakan(),
-            note: None,
-        };
-        assert_eq!(review.push_round(&round, AT), 1);
-        assert_eq!(review.push_round(&round, AT), 2);
-        // After a round numbered by hand, the next is one past it
-        review.rounds[1].number = 5;
-        assert_eq!(review.push_round(&round, AT), 6);
-        let last = review.rounds.last().unwrap();
-        assert_eq!(
-            (&last.kind, &last.by, last.at),
-            (&RoundKind::Files, &hakan(), AT)
-        );
     }
 }

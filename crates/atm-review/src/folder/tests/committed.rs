@@ -8,11 +8,11 @@ use atm_common::test_dir::TestDir;
 use atm_vcs::fake::FakeRepository;
 
 use super::super::{COMMENTS_FILE, REVIEW_FILE, REVIEWS_DIR, as_committed, folder_name_of};
-use super::folders::new_review;
+use super::folders::{keep, new_review};
 use crate::code_review::{CommentKind, ReviewModel};
 use crate::files::review_md;
 use crate::model::{Actor, Anchor, Status};
-use crate::records::{change_data, keep_opened, start_chain};
+use crate::records::{change_data, start_chain};
 use crate::store::ReviewStore;
 use crate::test_support::file_store;
 
@@ -41,7 +41,7 @@ type Written = (ReviewModel, Vec<(String, Vec<u8>)>);
 fn waiting_and_approved() -> (Written, Written) {
     let dir = TestDir::new();
     let mut store = file_store(&dir.path().join(atm_common::TASK_DIR));
-    let header = keep_opened(&mut store, &new_review("Named")).unwrap();
+    let header = keep(&mut store, &new_review("Named")).unwrap();
     let review = store.review(&header.reference).unwrap();
     let folder = store.folder_of(review.identity());
     let here = (review.clone(), files_in(&folder));

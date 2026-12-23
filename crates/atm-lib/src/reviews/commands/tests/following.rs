@@ -120,7 +120,7 @@ fn the_authors_round_on_an_approved_review_asks_for_it_again() {
     let mut hakan = as_actor(opened(), HAKAN);
     submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
     let mut agent = as_actor(hakan, AGENT);
-    add_round(&mut agent, &cr1(), round(AGENT)).unwrap();
+    add_round(&mut agent, &cr1(), &round(AGENT)).unwrap();
     assert_eq!(review(&agent, "CR-1").header.status, Status::Waiting);
     assert_eq!(standing(&agent, "T-1"), of("in_review", "waiting"));
 }

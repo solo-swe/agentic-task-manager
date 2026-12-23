@@ -8,9 +8,8 @@ use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::reviews::comments_md::{self, CommentsFile};
 use atm_lib::reviews::{
-    self, Actor, CommentFilter, CommentId, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewHeader, ReviewRef, ReviewStore, Reviews, Round, RoundKind, Side, Status, rounds,
-    vcs as vcs_of,
+    self, Actor, CommentFilter, CommentId, Increment, ReviewFilter, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, Round, RoundKind, Side, Status, rounds, vcs as vcs_of,
 };
 use clap::{Args, Subcommand};
 use serde::Serialize;
@@ -88,7 +87,7 @@ fn new_round(
     change: &Change,
     cwd: &Path,
     previous: Option<&Round>,
-) -> Result<(NewRound, Option<atm_common::ObjectId>)> {
+) -> Result<(Increment, Option<atm_common::ObjectId>)> {
     if let Some(range) = &change.range {
         let (base, head) = range
             .split_once("..")
@@ -105,6 +104,18 @@ fn new_round(
     Ok((uncommitted_round(project, change, cwd, previous)?, None))
 }
 
+/// How many files `round` changes, made from what the command names and starting at `base` ([`new_round`]'s), in the
+/// repository here: what a dry run says it would review.
+fn files_in(
+    project: &Project,
+    cwd: &Path,
+    round: &Increment,
+    base: Option<&atm_common::ObjectId>,
+) -> Result<usize> {
+    let here = reviews::repository_here(&vcs_of(project)?, cwd)?;
+    Ok(rounds::files_changed(&here, round, base)?.len())
+}
+
 /// What to say when a command names no change it can review.
 const SAY_WHAT: &str = "say what to review: --range BASE..HEAD or --uncommitted";
 
@@ -115,7 +126,7 @@ fn uncommitted_round(
     change: &Change,
     cwd: &Path,
     previous: Option<&Round>,
-) -> Result<NewRound> {
+) -> Result<Increment> {
     let vcs = vcs_of(project)?;
     let by = project.review_actor();
     match (change.uncommitted, previous) {

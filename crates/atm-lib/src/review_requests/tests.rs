@@ -12,7 +12,7 @@ use super::{
     RulesOverride, close_review, first_round, open_review, poke_review, submit_decision,
 };
 use crate::project::Project;
-use crate::reviews::{Actor, ReviewRef, RoundKind, Status};
+use crate::reviews::{Actor, Increment, ReviewRef, Status};
 use crate::runtime::MemoryRuntime;
 
 const BASE: &str = "1111111111111111111111111111111111111111";
@@ -64,8 +64,22 @@ fn by() -> Actor {
     Actor::from("Hakan")
 }
 
-fn round_of(change: &ChangeToReview) -> atm_common::Result<(RoundKind, String)> {
-    first_round(&project(), change, &by()).map(|(r, _)| (r.kind, r.patch.0))
+/// The first round of `change`, said: the commit it is at, or the change it stores and the commit that is on
+fn round_of(change: &ChangeToReview) -> atm_common::Result<String> {
+    first_round(&project(), change, &by()).map(|(round, _)| shown(&round))
+}
+
+fn shown(round: &Increment) -> String {
+    if let Some(commit) = round.version.commit() {
+        return format!("commit {}", commit.object());
+    }
+    let change = round
+        .version
+        .as_any()
+        .downcast_ref::<atm_review::code_review::DiffCodeVersion>()
+        .expect("a round is a commit or a change");
+    let base = change.base.as_ref().map(|b| b.object().to_string());
+    format!("{} on {}", change.patch.0, base.unwrap_or_default())
 }
 
 #[test]
@@ -75,17 +89,11 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
         ..ChangeToReview::default()
     };
     // A commit round at its head, its base where the review's work starts; no diff stored (ADR-018 §7)
-    let kind = RoundKind::Commit {
-        commit: HEAD.into(),
-        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
-    };
-    assert_eq!(
-        round_of(&range("main..feature")).unwrap(),
-        (kind.clone(), String::new())
-    );
+    let at_head = format!("commit {HEAD}");
+    assert_eq!(round_of(&range("main..feature")).unwrap(), at_head);
     let (_, baseline) = first_round(&project(), &range("main..feature"), &by()).unwrap();
     assert_eq!(baseline.as_ref().map(ObjectId::as_str), Some(BASE));
-    assert_eq!(round_of(&range("main..")).unwrap().0, kind);
+    assert_eq!(round_of(&range("main..")).unwrap(), at_head);
     assert_eq!(
         round_of(&range("main")).unwrap_err().to_string(),
         "a range is BASE..HEAD, not main"
@@ -105,14 +113,11 @@ fn the_uncommitted_changes_are_reviewed_against_their_base_else_head() {
     };
     assert_eq!(
         round_of(&working(None)).unwrap(),
-        (
-            RoundKind::Working { base: HEAD.into() },
-            format!("working {HEAD}")
-        )
+        format!("working {HEAD} on {HEAD}")
     );
     assert_eq!(
-        round_of(&working(Some("main"))).unwrap().0,
-        RoundKind::Working { base: BASE.into() }
+        round_of(&working(Some("main"))).unwrap(),
+        format!("working {BASE} on {BASE}")
     );
 }
 
@@ -123,10 +128,7 @@ fn a_range_comes_before_the_working_copy() {
         uncommitted: true,
         base: None,
     };
-    assert!(matches!(
-        round_of(&both).unwrap().0,
-        RoundKind::Commit { .. }
-    ));
+    assert_eq!(round_of(&both).unwrap(), format!("commit {HEAD}"));
 }
 
 #[test]

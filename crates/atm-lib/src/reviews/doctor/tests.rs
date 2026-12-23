@@ -8,7 +8,8 @@ use atm_review::MockReviewStore;
 use serde_json::{Value, json};
 
 use super::super::test_support::{
-    AGENT, HAKAN, in_progress, model_of, new_review, project, project_keeping, tasks, with_status,
+    AGENT, HAKAN, in_progress, model_of, new_review, project, project_keeping, round, tasks,
+    with_status,
 };
 use super::check;
 use crate::project::Project;
@@ -61,7 +62,12 @@ fn a_project_with_no_reviews_or_whose_reviews_are_well_has_nothing_to_say() {
     let bare = project(&tasks(&[]), HAKAN);
     assert_eq!(check(&bare, &ProjectRecord::new()), (vec![], vec![]));
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(check(&p, &document(&p)), (vec![], vec![]));
 }
 
@@ -118,6 +124,7 @@ fn decided_without_its_tasks(status: Status) -> Project {
     let header = create(
         &mut p,
         new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap();
     crate::reviews::test_support::set_status(&p, &header.reference, status);

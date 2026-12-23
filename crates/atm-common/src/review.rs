@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 mod edits;
 mod requests;
 
-pub use requests::{CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter};
+pub use requests::{CommentFilter, ReviewFilter};
 
 /// A review's identity: a UUID, which merges and references use underneath (§3.3). Stores give it; it never changes.
 #[derive(

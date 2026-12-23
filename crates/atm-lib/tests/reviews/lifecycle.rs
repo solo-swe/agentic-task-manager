@@ -44,7 +44,7 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     // Checking wrote nothing
     assert_eq!(task(&agent, "T-1")["status"], "todo");
     let mut agent = reopen(&dir.0, "claude:1");
-    atm_lib::reviews::add_round(&mut agent, &header.reference, round()).unwrap();
+    atm_lib::reviews::add_round(&mut agent, &header.reference, &round()).unwrap();
     let t = task(&reopen(&dir.0, "claude:1"), "T-1");
     assert_eq!(
         (t["status"].as_str(), t["review_state"].as_str()),

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::reviews::test_support::{
-    AGENT, HAKAN, in_progress, new_review, project, tasks, with_status,
+    AGENT, HAKAN, in_progress, new_review, project, round, tasks, with_status,
 };
 use crate::reviews::{Status, create};
 use crate::runtime::MemoryRuntime;
@@ -89,7 +89,12 @@ fn the_lists_name_who_has_each_task_its_review_and_what_it_waits_on() {
         ]),
         AGENT,
     );
-    create(&mut p, new_review(&["T-2"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-2"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let at = shown(&p);
     assert_eq!(
         at["in_progress"],
@@ -114,8 +119,8 @@ fn a_review_naming_no_reviewer_has_its_author_and_a_task_with_no_review_none() {
         AGENT,
     );
     let mut open = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    open.reviewers = Vec::new();
-    create(&mut p, open).unwrap();
+    open.data.reviewers = Vec::new();
+    create(&mut p, open, &round(AGENT)).unwrap();
     let in_review = shown(&p)["in_review"].clone();
     assert_eq!(
         in_review,

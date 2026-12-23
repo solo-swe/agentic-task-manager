@@ -4,11 +4,12 @@
 
 use atm_common::test_dir::TestDir;
 use atm_common::{Clock, FixedClock};
-use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, Reviews, RoundKind, Status};
+use atm_lib::reviews::{self, Actor, Reviews, Status};
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
-    AGENT, JSON, TEXT, command, printed, printed_err, review_folder_on_clock,
+    AGENT, JSON, TEXT, agents_commit, command, keep_review, printed, printed_err, review_by_agent,
+    review_folder_on_clock,
 };
 use super::super::{ReviewCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -21,25 +22,9 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
         {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT}
     ]);
     let (mut f, clock) = review_folder_on_clock(dir, tasks);
-    Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
-        .create(&NewReview {
-            title: "The change".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some(Actor::from(AGENT)),
-            reviewers: vec![Actor::from(PERSON)],
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Files,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch(String::new()),
-                by: Actor::from(AGENT),
-                note: None,
-            },
-        })
-        .unwrap();
+    let mut review = review_by_agent("The change", &["T-1"], Status::Waiting);
+    review.data.reviewers = vec![Actor::from(PERSON)];
+    keep_review(&mut f, review, &agents_commit(None));
     (f, clock)
 }
 

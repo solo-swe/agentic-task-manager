@@ -3,13 +3,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::code_review::{CodeReview, CommentKind, ReviewModel};
+use crate::code_review::{CodeReview, CommentKind, Increment, ReviewModel};
 use crate::memory::MemoryStore;
-use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
+use crate::model::{Actor, Anchor, ReviewHeader, RoundKind, Status};
 use crate::records::{change_data, keep_opened, round_content, start_chain};
-use crate::store::{ChainRevision, NewReview, NewRound, ReviewFilter, ReviewStore, RoundRevision};
+use crate::store::{ChainRevision, ReviewFilter, ReviewStore, RoundRevision};
 use crate::store_contract as contract;
-use crate::test_support::served;
+use crate::test_support::{opened, served, stored_round};
 
 fn boxed() -> Box<dyn ReviewStore> {
     Box::new(MemoryStore::new())
@@ -19,32 +19,15 @@ fn shared() -> Arc<Mutex<MemoryStore>> {
     Arc::new(Mutex::new(MemoryStore::new()))
 }
 
-fn round(kind: RoundKind) -> NewRound {
-    NewRound {
-        kind,
-        submodule: None,
-        files: Vec::new(),
-        patch: Patch("diff".into()),
-        by: Actor::from("claude:A"),
-        note: None,
-    }
+/// A round of the change "diff" stored, on commit `base` (none: files reviewed whole)
+fn round(base: Option<&str>) -> Increment {
+    stored_round(base, "diff", &Actor::from("claude:A"))
 }
 
 fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
-    keep_opened(
-        store,
-        &NewReview {
-            title: title.into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(Actor::from("claude:A")),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: round(RoundKind::Files),
-        },
-    )
-    .unwrap()
+    let by = Actor::from("claude:A");
+    let review = opened(title, Status::Waiting, &[], Some(&by), None);
+    keep_opened(store, review, &round(None)).unwrap()
 }
 
 /// `store`'s review `header` closed
@@ -174,9 +157,7 @@ fn a_reviews_rounds_are_read_in_order_and_another_stores_review_isnt_found() {
     };
     let next = round_content(
         &code,
-        &round(RoundKind::Working {
-            base: "1111111111111111111111111111111111111111".into(),
-        }),
+        &round(Some("1111111111111111111111111111111111111111")),
     )
     .unwrap();
     store.add_round(&header.id, next).unwrap();

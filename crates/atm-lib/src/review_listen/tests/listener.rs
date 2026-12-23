@@ -14,7 +14,8 @@ use super::super::{
 };
 use crate::project::Project;
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, claim, in_progress, model, new_live, new_review, project_at, tasks,
+    AGENT, HAKAN, as_actor, claim, in_progress, model, new_live, new_review, project_at, round,
+    tasks,
 };
 use crate::reviews::{Actor, ReviewRef, Status, close, create, create_live, store};
 use crate::runtime::MemoryRuntime;
@@ -62,9 +63,24 @@ fn listener_of(p: &Project, reference: &str) -> ReviewListener {
 #[test]
 fn a_reviews_listener_is_its_worker_else_its_author_and_whether_their_watch_runs_as_known_here() {
     let mut p = project(&json!({}));
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
-    create(&mut p, new_review(&["T-2"], Status::Waiting, None)).unwrap();
-    create(&mut p, new_review(&[], Status::Waiting, Some(HAKAN))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&["T-2"], Status::Waiting, None),
+        &round(HAKAN),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&[], Status::Waiting, Some(HAKAN)),
+        &round(HAKAN),
+    )
+    .unwrap();
     let agent = || Actor::from(AGENT);
     // Never seen here: on another clone, perhaps
     assert_eq!(listener_of(&p, "CR-1"), ReviewListener::Elsewhere(agent()));
@@ -100,11 +116,36 @@ fn a_reviews_listener_is_its_worker_else_its_author_and_whether_their_watch_runs
 #[test]
 fn unlistened_reviews_are_the_open_ones_no_one_answers_or_whose_agent_is_away() {
     let mut p = project(&json!({}));
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
-    create(&mut p, new_review(&["T-2"], Status::Waiting, None)).unwrap();
-    create(&mut p, new_review(&[], Status::Waiting, Some(NEXT))).unwrap();
-    create(&mut p, new_review(&[], Status::Waiting, Some(HAKAN))).unwrap();
-    create(&mut p, new_review(&[], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&["T-2"], Status::Waiting, None),
+        &round(HAKAN),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&[], Status::Waiting, Some(NEXT)),
+        &round(NEXT),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&[], Status::Waiting, Some(HAKAN)),
+        &round(HAKAN),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&[], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     create_live(&mut p, new_live(AGENT)).unwrap();
     close(&mut p, &ReviewRef("CR-5".into()), "Not needed.", false).unwrap();
     known(&p, AGENT);
@@ -130,13 +171,19 @@ fn unlistened_reviews_are_the_open_ones_no_one_answers_or_whose_agent_is_away() 
 #[test]
 fn every_agent_is_told_once_of_the_reviews_no_one_listens_to_that_it_may_take() {
     let mut p = project(&json!({"T-2": claim("T-2", "claude:3", LATER)}));
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     known(&p, AGENT);
     // CR-2 of T-2, a draft by the agent holding T-2's claim (still in progress), away
     let mut theirs = as_actor(p, "claude:3");
     create(
         &mut theirs,
         new_review(&["T-2"], Status::Draft, Some("claude:3")),
+        &round("claude:3"),
     )
     .unwrap();
     known(&theirs, "claude:3");

@@ -20044,7 +20044,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T11:12:44Z",
+      "updated_at": "2026-12-23T17:27:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -20063,6 +20063,19 @@
           "at": "2026-12-23T11:12:44Z",
           "kind": "note",
           "text": "cargo deny check fails on this branch, on sidedb 0.3 and 0.4 alike (checked 2026-12-23): xxhash-rust’s BSL-1.0 license is not allowed, and heapless 0.7.17 has nine unsound advisories (RUSTSEC-2026-0574 to 0582). Both come through loro 1.21 (loro-internal, postcard). Needs a deny.toml decision, or a loro that drops them.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T17:27:51Z",
+          "kind": "handoff",
+          "text": "On hold: taken by the loop by mistake, put back.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-23T17:27:45Z",
+          "to": "2026-12-23T17:27:51Z",
           "by": "claude:1e915263"
         }
       ]
@@ -27543,7 +27556,7 @@
       "description": "Step 4g of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520; step 6 of the plan in c9): the old review types are removed, so ADR-018's model is the only one below atm-lib.\n\n## What to do\n- The rules and atm-lib's commands take what a review is opened from in the model, so `NewReview`, `NewLiveReview` and `NewRound` go from atm-review's store and from `records::opening` and `round_content`. The front ends build the model's opening values through atm-lib.\n- `ReviewHeader` and the old `Review`, `Chain`, `Comment` and `Round` shapes stay only as atm-lib's REST and JSON shapes, mapped from the model there. `wire.rs` moves to atm-lib or shrinks to that mapping.\n- The revisions carry model values: `HeaderRevision` becomes `ReviewRevision` (the review's data and version), and `ChainRevision` and `RoundRevision` return the model's chain and round.\n- The tests that build reviews through the old types build them in the model.\n\n## Done when\nNo old review type is used in atm-review or in atm-lib below its REST mapping, every suite is green, and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a29f5a-c6e6-7008-9b64-cf78a7eb6fd8"
       ],
@@ -27553,7 +27566,7 @@
         "crates/atm-lib/src/reviews.rs"
       ],
       "created_at": "2026-12-22T20:04:19Z",
-      "updated_at": "2026-12-23T17:19:56Z",
+      "updated_at": "2026-12-23T17:27:56Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27589,7 +27602,13 @@
           "text": "Step 1 is in (2cf957d): revisions carry model values. Step 2, what replaces NewRound? (a) a model value Increment (version, submodule, note, by) in atm-review, made by rounds::from_range and the others, taken by the rules and atm-lib, the front ends too, or (b) NewReview and NewRound kept as atm-lib’s request shapes, made into CodeReview and RoundContent inside atm-lib, front ends unchanged? → (a) a model value Increment (version, submodule, note, by) in atm-review, built through atm-lib, taken by the rules, atm-lib and the front ends: NewReview and NewRound go.; With (a) a round lists no files: should create --dry-run drop its file count, or diff for it? → The dry run diffs for the count, so its output stays as it is.",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-23T17:27:56Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a008-2dd1-726d-a91d-2285f46b76f0",

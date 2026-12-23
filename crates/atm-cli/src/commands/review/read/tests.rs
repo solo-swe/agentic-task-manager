@@ -2,9 +2,13 @@
 //! the list and its filters, a review shown with each kind of round, a round's diff, and the comments as JSON; a review
 //! atm can't read listed as such, on a project in a folder of the test's own.
 
+use atm_common::ObjectId;
 use atm_common::test_dir::TestDir;
 use atm_lib::FakeRepository;
-use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, Reviews, RoundKind, Status};
+use atm_lib::reviews::{
+    self, Actor, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion, Increment,
+    Markdown, Patch, Reviews, Status,
+};
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
@@ -36,31 +40,43 @@ fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> String {
     printed()
 }
 
-/// A review titled `title` of T-2 by no one known yet, decided by anyone, its first round of kind `kind`
-fn new_review(title: &str, kind: RoundKind) -> NewReview {
-    NewReview {
-        title: title.into(),
-        summary: String::new(),
-        tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
-        author: None,
-        reviewers: Vec::new(),
-        baseline: None,
-        status: Status::Draft,
-        first: NewRound {
-            kind,
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch(String::new()),
-            by: Actor::from(PERSON),
-            note: None,
-        },
-    }
+/// A full ID of `c` repeated
+fn id(c: &str) -> ObjectId {
+    ObjectId::parse(&c.repeat(40)).unwrap()
+}
+
+/// A change stored on `base` (none: files as they are), saying nothing
+fn stored(base: Option<&str>) -> Box<dyn CodeVersion> {
+    Box::new(DiffCodeVersion {
+        base: base.map(|c| CommitId::new(id(c))),
+        patch: Patch(String::new()),
+    })
+}
+
+/// A review titled `title` of T-2 by no one known yet, decided by anyone, its work starting at `baseline`, and its
+/// first round, the person's, at `version`
+fn new_review(
+    title: &str,
+    version: Box<dyn CodeVersion>,
+    baseline: Option<&str>,
+) -> (CodeReview, Increment) {
+    let data = reviews::review_data(title, "", Status::Draft, None, Vec::new());
+    let tasks = vec![atm_common::TaskHandle::parse("T-2").unwrap()];
+    let base = baseline.map(id);
+    let review = reviews::new_code_review(data, tasks, reviews::baseline_at(base.as_ref()));
+    let first = Increment {
+        version,
+        submodule: None,
+        note: Markdown::new(""),
+        by: Actor::from(PERSON),
+    };
+    (review, first)
 }
 
 /// Opens `new` on `f`'s project, as its reviews' rules open one
-fn open(f: &mut WorkingFolder, new: &NewReview) {
+fn open(f: &mut WorkingFolder, (review, first): (CodeReview, Increment)) {
     let mut store = reviews::store(f.project().unwrap()).unwrap();
-    Reviews::new(&mut store).create(new).unwrap();
+    Reviews::new(&mut store).create(review, &first).unwrap();
 }
 
 /// Two reviews: CR-1 of T-1 by the agent, decided by the person, about "the parser"; CR-2 of T-2 by no one known yet,
@@ -82,7 +98,7 @@ fn two_reviews(dir: &TestDir) -> WorkingFolder<'_> {
         ],
         TEXT,
     );
-    open(&mut f, &new_review("Other", RoundKind::Files));
+    open(&mut f, new_review("Other", stored(None), None));
     f
 }
 
@@ -141,24 +157,19 @@ fn a_search_reads_the_comments_and_a_folder_projects_reviews_from_its_folder() {
     // A project in a folder: its reviews in its own copy's task folder
     let folder = TestDir::new();
     let mut f = project_folder_in(&folder);
-    open(&mut f, &new_review("On disk", RoundKind::Files));
+    open(&mut f, new_review("On disk", stored(None), None));
     assert_eq!(
         review(&mut f, &["list", "--search", "disk"], TEXT),
         "CR-1 · draft · On disk · T-2\n"
     );
 }
 
-/// A round of own commits (from an atm before ADR-018) is kept as the change they make on its base
+/// A change stored on its base (a round of own commits, from an atm before ADR-018, is kept so) says its base
 #[test]
-fn a_round_of_its_own_commits_reads_as_the_change_on_its_base() {
+fn a_change_stored_on_its_base_says_its_base() {
     let dir = TestDir::new();
     let mut f = two_reviews(&dir);
-    let kind = RoundKind::Commits {
-        base: "a".repeat(40),
-        head: "b".repeat(40),
-        commits: vec!["c".repeat(40), "d".repeat(40)],
-    };
-    open(&mut f, &new_review("Commits", kind));
+    open(&mut f, new_review("Commits", stored(Some("a")), Some("a")));
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(
         shown.contains("round 1 · uncommitted, on aaaaaaa · "),
@@ -171,13 +182,10 @@ fn a_round_of_its_own_commits_reads_as_the_change_on_its_base() {
 fn a_commit_round_says_its_commit() {
     let dir = TestDir::new();
     let mut f = two_reviews(&dir);
-    let kind = RoundKind::Commit {
-        commit: "c".repeat(40),
-        version: std::num::NonZeroU32::MIN,
-    };
-    let mut opening = new_review("Commit", kind);
-    opening.baseline = Some(atm_common::ObjectId::parse(&"a".repeat(40)).unwrap());
-    open(&mut f, &opening);
+    let commit = Box::new(CommitCodeVersion {
+        commit: CommitId::new(id("c")),
+    });
+    open(&mut f, new_review("Commit", commit, Some("a")));
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(shown.contains("round 1 · at ccccccc · "), "{shown}");
 }

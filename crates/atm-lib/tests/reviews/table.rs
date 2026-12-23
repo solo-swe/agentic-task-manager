@@ -219,20 +219,8 @@ const ROWS: &[(Scene, TableEvent, Expectation)] = &[
 fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
     let mut agent = project(root, "claude:1");
     if scene == Draft {
-        let header = atm_lib::reviews::create(
-            &mut agent,
-            atm_lib::reviews::NewReview {
-                title: "The change".into(),
-                summary: String::new(),
-                tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-                author: Some("claude:1".into()),
-                reviewers: vec!["Hakan".into()],
-                baseline: None,
-                status: Status::Draft,
-                first: round(),
-            },
-        )
-        .unwrap();
+        let draft = crate::fixtures::opening("The change", &["T-1"], Status::Draft);
+        let header = atm_lib::reviews::create(&mut agent, draft, &round()).unwrap();
         return header.reference;
     }
     let reference = open_review(&mut agent, &["T-1"]).reference;
@@ -296,7 +284,7 @@ fn apply(
         atm_lib::reviews::submit(project, reference, verdict, Some("Words."), None)
     };
     match happens {
-        Round => atm_lib::reviews::add_round(&mut project, reference, round()).map(|_| ()),
+        Round => atm_lib::reviews::add_round(&mut project, reference, &round()).map(|_| ()),
         Approve => submit(&mut project, Verdict::Approve),
         RequestChanges => submit(&mut project, Verdict::RequestChanges),
         Comment => submit(&mut project, Verdict::Comment),

@@ -2,12 +2,13 @@
 
 use clap::Subcommand;
 
+use atm_lib::reviews::Markdown;
 use atm_lib::reviews::rounds::RangeRound;
 
 use super::RoundRecord;
 use super::{
-    Actor, Change, Context, NewLiveReview, NewReview, Result, Status, WorkingFolder, new_round,
-    print_json, reference, reviews, summary_line, task_list,
+    Actor, Change, Context, Result, Status, WorkingFolder, files_in, new_round, print_json,
+    reference, reviews, summary_line, task_list,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
@@ -115,31 +116,31 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             // The first round's note is the summary it opens with (ATM-1115)
             first.note = note_text(&summary);
             if ctx.dry_run {
+                let files = files_in(project, cwd, &first, baseline.as_ref())?;
                 say!(
                     project,
-                    "[dry-run] would open a review “{title}” of {} file(s)",
-                    first.files.len()
+                    "[dry-run] would open a review “{title}” of {files} file(s)"
                 );
                 return Ok(0);
             }
-            let author = project.review_actor();
-            let header = reviews::create(
-                project,
-                NewReview {
-                    title,
-                    summary,
-                    tasks: reviews::task_handles(&tasks)?,
-                    author: Some(author),
-                    reviewers: reviewers.into_iter().map(Actor::from).collect(),
-                    baseline,
-                    status: if draft {
-                        Status::Draft
-                    } else {
-                        Status::Waiting
-                    },
-                    first,
-                },
-            )?;
+            let status = if draft {
+                Status::Draft
+            } else {
+                Status::Waiting
+            };
+            let data = reviews::review_data(
+                &title,
+                &summary,
+                status,
+                Some(project.review_actor()),
+                reviewers.into_iter().map(Actor::from).collect(),
+            );
+            let review = reviews::new_code_review(
+                data,
+                reviews::task_handles(&tasks)?,
+                reviews::baseline_at(baseline.as_ref()),
+            );
+            let header = reviews::create(project, review, &first)?;
             if ctx.json {
                 print_json(&header);
             } else {
@@ -181,14 +182,13 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);
             }
-            let author = project.review_actor();
-            let live = NewLiveReview {
-                title,
-                // A person opening it reviews an agent's work: atm-lib names the author
-                author: Some(author),
-                reviewers: reviewers.into_iter().map(Actor::from).collect(),
+            // A person opening it reviews an agent's work: atm-lib names the author
+            let live = reviews::new_live_review(
+                &title,
+                Some(project.review_actor()),
+                reviewers.into_iter().map(Actor::from).collect(),
                 baseline,
-            };
+            );
             // Refused only by a review store that can't be written (atm-lib's tests)
             let header = reviews::create_live(project, live);
             let header = header?;
@@ -216,9 +216,10 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 .map(|file| crate::option_file::read_option_file(cwd, "note-file", &file))
                 .transpose()?;
             let (mut round, base) = new_round(project, &change, cwd, last)?;
-            round.note = note.as_deref().and_then(note_text);
+            round.note = note_text(note.as_deref().unwrap_or_default());
             if ctx.dry_run {
-                let with = match (round.note.is_some(), summary.is_some()) {
+                let noted = !round.note.as_str().is_empty();
+                let with = match (noted, summary.is_some()) {
                     (true, true) => ", with its note and a new summary",
                     (true, false) => ", with its note",
                     (false, true) => ", with a new summary",
@@ -234,9 +235,9 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             let reference = &found.header.reference;
             let added = match base {
                 Some(base) => {
-                    reviews::add_range_round(project, reference, RangeRound { round, base })?
+                    reviews::add_range_round(project, reference, &RangeRound { round, base })?
                 }
-                None => reviews::add_round(project, reference, round)?,
+                None => reviews::add_round(project, reference, &round)?,
             };
             let number = added.number;
             if let Some(summary) = summary {
@@ -291,10 +292,10 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
     Ok(0)
 }
 
-/// A round's note as given in a file: without its trailing blank lines; none when it says nothing.
-fn note_text(text: &str) -> Option<String> {
+/// A round's note as given in a file: without its trailing blank lines; empty when it says nothing.
+fn note_text(text: &str) -> Markdown {
     let note = text.trim_end();
-    (!note.trim().is_empty()).then(|| note.to_string())
+    Markdown::new(if note.trim().is_empty() { "" } else { note })
 }
 
 #[cfg(test)]

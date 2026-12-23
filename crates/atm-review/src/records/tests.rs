@@ -5,20 +5,20 @@
 use std::num::NonZeroU32;
 
 use atm_common::review::{
-    Anchor as PlacedAnchor, BlameOrigin, ChainId, CommentId, NewLiveReview, NewReview, NewRound,
-    Patch, ReviewId, RoundKind, Side, Status,
+    Anchor as PlacedAnchor, BlameOrigin, ChainId, CommentId, Patch, ReviewId, Side, Status,
 };
 use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, TaskHandle};
 use atm_vcs::{LineNumber, LineOrigin};
 
 use super::{
-    change_data, keep_opened, live_opening, opening, place_of, record, reply_to, round_content,
-    start_chain,
+    baseline_at, change_data, keep_opened, new_code_review, new_live_review, place_of, record,
+    reply_to, review_data, round_content, start_chain,
 };
 use crate::code_review::ReviewModel;
 use crate::code_review::{
-    Anchor, CodeReview, CommentContent, CommentKind, CommentState, CommitId, FileVersion,
-    LivePosition, Markdown, Resolution, RoundNumber, Snippet,
+    Anchor, CodeReview, CodeVersion, CommentContent, CommentKind, CommentState, CommitCodeVersion,
+    CommitId, DiffCodeVersion, FileVersion, Increment, LivePosition, LiveReview, Markdown,
+    Resolution, ReviewIdentity, RoundContent, RoundNumber, Snippet,
 };
 use crate::folder::format::ReviewRecord;
 use crate::memory::MemoryStore;
@@ -54,44 +54,54 @@ fn agent() -> Actor {
     Actor::from("claude:a")
 }
 
-fn round(kind: RoundKind) -> NewRound {
-    NewRound {
-        kind,
+/// A round of `version`, by the agent, saying what changed
+fn round(version: Box<dyn CodeVersion>) -> Increment {
+    Increment {
+        version,
         submodule: None,
-        files: Vec::new(),
-        patch: Patch(PATCH.into()),
+        note: Markdown::new("What changed."),
         by: agent(),
-        note: Some("What changed.".into()),
     }
 }
 
-fn commit_round(c: &str) -> RoundKind {
-    RoundKind::Commit {
-        commit: sha(c),
-        version: NonZeroU32::MIN,
-    }
+/// The code at commit `c`
+fn commit_round(c: &str) -> Box<dyn CodeVersion> {
+    Box::new(CommitCodeVersion { commit: commit(c) })
 }
 
-fn new_review(kind: RoundKind, baseline: Option<&str>) -> NewReview {
-    NewReview {
-        title: "The change".into(),
-        summary: "What it does.".into(),
-        tasks: vec![TaskHandle::parse("T-1").unwrap()],
-        author: Some(agent()),
-        reviewers: vec![hakan()],
-        baseline: baseline.map(object),
-        status: Status::Waiting,
-        first: round(kind),
-    }
+/// [`PATCH`] stored, on commit `base` (none: on no files)
+fn stored_on(base: Option<&str>) -> Box<dyn CodeVersion> {
+    Box::new(DiffCodeVersion {
+        base: base.map(commit),
+        patch: Patch(PATCH.into()),
+    })
 }
 
-/// What `new` opens, as ID `r1`
-fn opens(new: &NewReview) -> Result<(CodeReview, crate::code_review::RoundContent), Error> {
-    opening(ReviewId("r1".into()), new)
+/// The agent's review of T-1 for Hakan, as ID `r1`, its work starting at commit `baseline` (none: no files)
+fn new_review(baseline: Option<&str>) -> CodeReview {
+    let baseline = baseline.map(object);
+    CodeReview::starting_at(
+        ReviewIdentity::to_number(ReviewId("r1".into())),
+        review_data(
+            "The change",
+            "What it does.",
+            Status::Waiting,
+            Some(agent()),
+            vec![hakan()],
+        ),
+        vec![TaskHandle::parse("T-1").unwrap()],
+        baseline_at(baseline.as_ref()),
+    )
 }
 
-fn opened(kind: RoundKind, baseline: Option<&str>) -> ReviewRecord {
-    let (review, first) = opens(&new_review(kind, baseline)).unwrap();
+/// `review` opened with a first round of `version`: what its keeper is given
+fn opens(review: CodeReview, version: Box<dyn CodeVersion>) -> (CodeReview, RoundContent) {
+    let first = round_content(&review, &round(version)).unwrap();
+    (review, first)
+}
+
+fn opened(version: Box<dyn CodeVersion>, baseline: Option<&str>) -> ReviewRecord {
+    let (review, first) = opens(new_review(baseline), version);
     ReviewRecord::opened(review, first, 7, at()).unwrap()
 }
 
@@ -100,17 +110,15 @@ fn of_commit() -> ReviewRecord {
     opened(commit_round("b"), Some("a"))
 }
 
-fn new_live() -> NewLiveReview {
-    NewLiveReview {
-        title: "As it is".into(),
-        author: Some(agent()),
-        reviewers: Vec::new(),
-        baseline: object("a"),
-    }
+/// The agent's live review against `a`, as ID `r2`
+fn new_live() -> LiveReview {
+    let mut live = new_live_review("As it is", Some(agent()), Vec::new(), object("a"));
+    live.identity = ReviewIdentity::to_number(ReviewId("r2".into()));
+    live
 }
 
 fn live() -> ReviewRecord {
-    ReviewRecord::opened_live(live_opening(ReviewId("r2".into()), &new_live()), 8, at()).unwrap()
+    ReviewRecord::opened_live(new_live(), 8, at()).unwrap()
 }
 
 fn code(record: &ReviewRecord) -> &CodeReview {
@@ -213,66 +221,62 @@ fn a_review_opens_numbered_and_stamped_by_its_keeper_with_its_data_tasks_and_fir
     assert_eq!(record.chains().len(), 0);
 }
 
-/// What the opener makes: its ID, no number until its keeper gives one, the times its keeper's
+/// A new review (ATM-1177): a fresh ID of its own, no number until its keeper gives one, the times its keeper's, no
+/// round (its first is given beside it); a live one live, on its baseline, with no summary
 #[test]
-fn an_opening_has_the_openers_id_and_no_number_or_time_yet() {
-    let (review, first) = opens(&new_review(commit_round("b"), Some("a"))).unwrap();
-    assert_eq!(review.identity().id, ReviewId("r1".into()));
-    assert_eq!(review.identity().number, 0);
-    assert_eq!(review.data.created, Instant::EPOCH);
-    assert_eq!(review.rounds().len(), 0, "its first round given beside it");
-    assert_eq!(first.number, RoundNumber::FIRST);
-    let live = live_opening(ReviewId("r2".into()), &new_live());
+fn a_new_review_has_a_fresh_id_and_no_number_time_or_round_yet() {
+    let new = |title: &str| {
+        new_code_review(
+            review_data(title, "", Status::Draft, Some(agent()), Vec::new()),
+            Vec::new(),
+            baseline_at(None),
+        )
+    };
+    let (one, two) = (new("One"), new("Two"));
+    assert_ne!(one.identity().id, two.identity().id);
+    assert_eq!(one.identity().number, 0);
+    assert_eq!(one.data.created, Instant::EPOCH);
+    assert_eq!(one.rounds().len(), 0);
+    assert_eq!(one.baseline().commit(), None);
+    let live = new_live_review("As it is", Some(agent()), vec![hakan()], object("a"));
     assert_eq!(
         (
-            live.identity.id.0.as_str(),
             live.identity.number,
-            live.data.status
+            live.data.status,
+            live.data.summary.as_str()
         ),
-        ("r2", 0, Status::Live)
+        (0, Status::Live, "")
     );
     assert_eq!(live.baseline, commit("a"));
+    assert_eq!(live.data.reviewers, [hakan()]);
 }
 
-/// Each kind of first round is a version of the code, and the review starts where it names, else where the round
-/// does: a commit or a range is its commit, the working tree or picked commits the change on their base, files the
-/// change on no files
+/// A review starts where its baseline says, a commit or no files, and its first round's version is kept as given: a
+/// commit, or a change stored on a commit or on no files
 #[test]
-fn each_kind_of_first_round_is_a_version_and_the_review_starts_where_it_does() {
-    let range = RoundKind::Range {
-        base: sha("a"),
-        head: sha("b"),
-    };
-    let picked = RoundKind::Commits {
-        base: sha("a"),
-        head: sha("b"),
-        commits: vec![sha("b")],
-    };
-    // (round, baseline named, the review's start, the round's commit, where it is in history, a change stored)
-    for (kind, named, start, at_commit, point, stored) in [
+fn a_review_starts_at_its_baseline_and_its_first_round_is_kept_as_given() {
+    // (round, baseline, the round's commit, where it is in history, a change stored)
+    for (label, version, start, at_commit, point, stored) in [
         (
+            "a commit",
             commit_round("b"),
-            Some("a"),
             Some("a"),
             Some("b"),
             Some("b"),
             false,
         ),
-        (range.clone(), None, Some("a"), Some("b"), Some("b"), false),
-        (range, Some("c"), Some("c"), Some("b"), Some("b"), false),
         (
-            RoundKind::Working { base: sha("a") },
-            None,
+            "a stored change",
+            stored_on(Some("a")),
             Some("a"),
             None,
             Some("a"),
             true,
         ),
-        (picked, None, Some("a"), None, Some("a"), true),
-        (RoundKind::Files, None, None, None, None, true),
+        ("files", stored_on(None), None, None, None, true),
     ] {
-        let label = format!("{kind:?} from {named:?}");
-        let record = opened(kind, named);
+        let named = start;
+        let record = opened(version, named);
         let code = code(&record);
         assert_eq!(
             code.baseline().commit().cloned(),
@@ -294,28 +298,24 @@ fn each_kind_of_first_round_is_a_version_and_the_review_starts_where_it_does() {
     }
 }
 
+/// A review kept with its first round is of that round's repository: a submodule's, or the project's own
 #[test]
-fn a_review_that_cant_start_is_refused() {
-    // A commit with no baseline to start from
-    let error = opens(&new_review(commit_round("b"), None)).unwrap_err();
-    assert!(matches!(error, Error::Invalid(_)), "{error:?}");
-    // A commit that isn't a full ID, as the round or as the base
-    for kind in [
-        RoundKind::Commit {
-            commit: "b".into(),
-            version: NonZeroU32::MIN,
-        },
-        RoundKind::Working {
-            base: "HEAD".into(),
-        },
-    ] {
-        let error = opens(&new_review(kind, Some("a"))).unwrap_err();
-        assert!(matches!(error, Error::Invalid(_)), "{error:?}");
-    }
-    // A submodule's path that isn't one
-    let mut new = new_review(commit_round("b"), Some("a"));
-    new.first.submodule = Some("../out".into());
-    assert!(opens(&new).is_err());
+fn a_review_kept_is_of_its_first_rounds_repository() {
+    let mut store = MemoryStore::new();
+    let first = Increment {
+        submodule: Some(path("lib")),
+        ..round(commit_round("b"))
+    };
+    let header = keep_opened(&mut store, new_review(Some("a")), &first).unwrap();
+    let ReviewModel::Code(kept) = store.review(&header.reference).unwrap() else {
+        panic!("a code review");
+    };
+    assert_eq!(kept.submodule, Some(path("lib")));
+    let header = keep_opened(&mut store, new_review(Some("a")), &round(commit_round("b"))).unwrap();
+    let ReviewModel::Code(kept) = store.review(&header.reference).unwrap() else {
+        panic!("a code review");
+    };
+    assert_eq!(kept.submodule, None);
 }
 
 /// A review given to keep with a round or a chain of its own already, or a live one with a chain, is refused
@@ -324,7 +324,7 @@ fn a_review_kept_with_rounds_or_chains_already_is_refused() {
     let ReviewModel::Code(kept) = of_commit().review else {
         panic!("a code review");
     };
-    let (_, first) = opens(&new_review(commit_round("c"), Some("a"))).unwrap();
+    let (_, first) = opens(new_review(Some("a")), commit_round("c"));
     assert!(matches!(
         ReviewRecord::opened(kept, first, 1, at()),
         Err(Error::Refused(_))
@@ -356,7 +356,7 @@ fn a_rounds_after_the_first_are_numbered_on_in_the_reviews_repository() {
     assert_eq!(kept.at, later());
     // Made against round 2 too: kept as round 3. A round with no note has an empty one
     let mut quiet = round(commit_round("d"));
-    quiet.note = None;
+    quiet.note = Markdown::new("");
     let mut raced = round_content(code(&record), &quiet).unwrap();
     raced.number = RoundNumber::new(2).unwrap();
     assert_eq!(
@@ -364,26 +364,16 @@ fn a_rounds_after_the_first_are_numbered_on_in_the_reviews_repository() {
         Ok(RoundNumber::new(3).unwrap())
     );
     assert_eq!(code(&record).rounds()[2].content.note.as_str(), "");
-    // Another repository's round, or a commit that isn't one: refused
+    // Another repository's round: refused
     let mut elsewhere = round(commit_round("e"));
-    elsewhere.submodule = Some("lib".into());
+    elsewhere.submodule = Some(path("lib"));
     assert!(matches!(
         round_content(code(&record), &elsewhere),
         Err(Error::Refused(_))
     ));
-    let bad = round(RoundKind::Commit {
-        commit: "e".into(),
-        version: NonZeroU32::MIN,
-    });
-    assert!(matches!(
-        round_content(code(&record), &bad),
-        Err(Error::Invalid(_))
-    ));
     // A submodule's review takes its rounds in that submodule
-    let mut new = new_review(commit_round("b"), Some("a"));
-    new.first.submodule = Some("lib".into());
-    let (sub, _) = opens(&new).unwrap();
-    assert_eq!(sub.submodule, Some(path("lib")));
+    let mut sub = new_review(Some("a"));
+    sub.submodule = Some(path("lib"));
     assert!(round_content(&sub, &elsewhere).is_ok());
     assert!(matches!(
         round_content(&sub, &round(commit_round("f"))),
@@ -464,7 +454,7 @@ fn a_placed_anchor_is_the_models_by_what_it_names() {
             path: path("src/a.rs"),
         })
     };
-    let working = || opened(RoundKind::Working { base: sha("a") }, None);
+    let working = || opened(stored_on(Some("a")), Some("a"));
     for (name, record, anchor, expected) in [
         ("the review", of_commit(), on_review(), Anchor::Review),
         (
@@ -503,7 +493,7 @@ fn a_placed_anchor_is_the_models_by_what_it_names() {
         ),
         (
             "a file of files",
-            opened(RoundKind::Files, None),
+            opened(stored_on(None), None),
             file(Side::New),
             Anchor::Live(LivePosition {
                 path: path("src/a.rs"),
@@ -721,7 +711,7 @@ fn stored_change(record: &ReviewRecord, number: u32) -> Option<Patch> {
 /// hasn't has none
 #[test]
 fn only_a_stored_rounds_change_is_kept() {
-    let mut record = opened(RoundKind::Working { base: sha("a") }, None);
+    let mut record = opened(stored_on(Some("a")), Some("a"));
     let second = round_content(code(&record), &round(commit_round("b"))).unwrap();
     record.add_round(second, at()).unwrap();
     assert_eq!(stored_change(&record, 1), Some(Patch(PATCH.into())));
@@ -735,7 +725,7 @@ fn only_a_stored_rounds_change_is_kept() {
 #[test]
 fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
     let mut store = MemoryStore::new();
-    let header = keep_opened(&mut store, &new_review(commit_round("b"), Some("a"))).unwrap();
+    let header = keep_opened(&mut store, new_review(Some("a")), &round(commit_round("b"))).unwrap();
     let read = |store: &MemoryStore| store.review(&header.reference).unwrap();
     let review = read(&store);
     let poke = start_chain(

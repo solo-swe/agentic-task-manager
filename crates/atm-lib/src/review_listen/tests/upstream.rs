@@ -22,7 +22,7 @@ use super::super::watch::upstream_look;
 use super::super::{Arrival, ReviewEvent};
 use super::{at, chain, comment, review_header};
 use crate::reviews::test_support::{
-    AGENT, in_progress, model_of, new_review, project_keeping, project_on_keeping, tasks,
+    AGENT, in_progress, model_of, new_review, project_keeping, project_on_keeping, round, tasks,
 };
 use crate::reviews::{Actor, ReviewStore, Status, create};
 
@@ -177,6 +177,7 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
     create(
         &mut first,
         new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap();
     let local = reviews

@@ -125,7 +125,8 @@ fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
     // A review waiting on it, in the project's review store: the move is made
     crate::reviews::test_support::open(
         &agent,
-        &new_review(&["T-1"], Status::Waiting, Some("claude:a")),
+        new_review(&["T-1"], Status::Waiting, Some("claude:a")),
+        &crate::reviews::test_support::round("claude:a"),
     );
     change_task_status(&mut agent, &review, &tid("T-1"), None).unwrap();
     assert_eq!(field(&agent, "T-1", "status"), json!("in_review"));

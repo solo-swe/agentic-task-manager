@@ -3,16 +3,16 @@
 //! commits an older atm recorded (ATM-786) is read as it is, its binary files from its commits (ATM-1027).
 
 use super::super::{
-    RangeRound, RoundStart, RoundTrees, RoundView, as_increment, between, file_changes, from_range,
+    RangeRound, RoundStart, RoundTrees, RoundView, between, file_changes, from_range, range_moved,
 };
 use super::code;
 use crate::code_review::Resolution;
 use crate::folder::convert::{LegacyReview, convert};
 use crate::folder::format::ReviewRecord;
 use crate::memory::MemoryStore;
-use crate::model::{Actor, Patch, Review, ReviewRef, Round, RoundKind, Status};
+use crate::model::{Actor, FileChange, Patch, Review, ReviewRef, Round, RoundKind, Status};
 use crate::rules::Reviews;
-use crate::store::{NewReview, NewRound};
+use crate::test_support::opened;
 use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
@@ -73,29 +73,28 @@ impl Repo {
     fn review(&self, first: (usize, usize)) -> MemoryStore {
         let mut store = MemoryStore::new();
         let first = self.range(first.0, first.1);
+        let by = Actor::from("claude:1");
+        let review = opened(
+            "ATM-1",
+            Status::Waiting,
+            &["ATM-1"],
+            Some(&by),
+            Some(first.base.as_str()),
+        );
         Reviews::new(&mut store)
-            .create(&NewReview {
-                title: "ATM-1".into(),
-                summary: String::new(),
-                tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
-                author: Some(Actor::from("claude:1")),
-                reviewers: Vec::new(),
-                baseline: Some(first.base),
-                status: Status::Waiting,
-                first: first.round,
-            })
+            .create(review, &first.round)
             .unwrap();
         store
     }
 
-    /// The next round of `range`, as the author adds it (atm-lib's `add_round`): recorded by `as_increment`, then
-    /// stored. What it said
+    /// The next round of `range`, as the author adds it (atm-lib's `add_round`): stored, saying so of a range from
+    /// elsewhere ([`range_moved`]). What it said
     fn add(&self, store: &mut MemoryStore, range: (usize, usize)) -> Option<String> {
         let made = self.range(range.0, range.1);
         let model = rounds_of(store);
-        let (round, said) = as_increment(&self.vcs, code(&model), made.round, Some(&made.base));
+        let said = range_moved(&self.vcs, code(&model), &made.round, Some(&made.base));
         Reviews::new(store)
-            .add_round(&ReviewRef::numbered(1), &round)
+            .add_round(&ReviewRef::numbered(1), &made.round)
             .unwrap();
         said
     }
@@ -108,7 +107,7 @@ impl Repo {
         store: &mut MemoryStore,
         (base, head): (usize, usize),
         own: &[usize],
-        edit: impl FnOnce(&mut NewRound),
+        edit: impl FnOnce(&mut OlderRound),
     ) {
         let [only] = own else {
             panic!("one own commit")
@@ -117,35 +116,32 @@ impl Repo {
             .vcs
             .diff_range(&self.rev(only - 1), &self.rev(*only), &[TASK_DIR])
             .unwrap();
-        let mut round = NewRound {
+        let mut round = OlderRound {
+            files: file_changes(change.files),
+            patch: Patch(change.patch),
+        };
+        edit(&mut round);
+        let by = Actor::from("claude:1");
+        let mut old = current(store);
+        let number = u32::try_from(old.rounds.len()).unwrap() + 1;
+        let at = old.header.updated;
+        old.rounds.push(Round {
+            number,
             kind: RoundKind::Commits {
                 base: self.commits[base].clone(),
                 head: self.commits[head].clone(),
                 commits: own.iter().map(|n| self.commits[*n].clone()).collect(),
             },
             submodule: None,
-            files: file_changes(change.files),
-            patch: Patch(change.patch),
-            by: Actor::from("claude:1"),
-            note: None,
-        };
-        edit(&mut round);
-        let mut old = current(store);
-        let number = u32::try_from(old.rounds.len()).unwrap() + 1;
-        let at = old.header.updated;
-        old.rounds.push(Round {
-            number,
-            kind: round.kind,
-            submodule: None,
             files: round.files,
-            by: round.by.clone(),
+            by: by.clone(),
             at,
             note: None,
         });
         let legacy = LegacyReview {
             diffs: std::collections::BTreeMap::from([(number, round.patch)]),
             resolutions: std::collections::HashMap::new(),
-            fallback: Resolution { by: round.by, at },
+            fallback: Resolution { by, at },
             review: old,
         };
         let converted = convert(&legacy, &*self.vcs).unwrap();
@@ -158,6 +154,12 @@ impl Repo {
     fn short(&self, n: usize) -> String {
         self.commits[n][..12].to_string()
     }
+}
+
+/// What an older atm recorded of a round of own commits (ATM-786): the files it listed and its patch
+struct OlderRound {
+    files: Vec<FileChange>,
+    patch: Patch,
 }
 
 fn current(store: &MemoryStore) -> Review {

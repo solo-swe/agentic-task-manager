@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::super::test_support::{
     AGENT, HAKAN, LATER, NOW, as_actor, claim, in_progress, new_live, new_review, notes,
-    project_at, remark_in, review, tasks,
+    project_at, remark_in, review, round, tasks,
 };
 use super::super::{close, create, create_live, store};
 use super::{Adoption, adopt, adopt_orphaned};
@@ -32,7 +32,12 @@ fn opened_with(claims: &serde_json::Value) -> Project {
     theirs["started_by"] = json!(OTHER);
     let list = tasks(&[in_progress("T-1"), in_progress("T-2"), theirs]);
     let mut p = project_at(&list, claims, AGENT, MemoryRuntime::default().at_iso(NOW));
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     // As after each of its commands, the agent's inbox read: it is known here
     assert_eq!(told(&p, AGENT), Vec::new());
     p
@@ -162,9 +167,24 @@ fn orphaned_takes_the_reviews_no_one_listens_to_whose_tasks_are_free() {
     let mut p = opened_with(&json!({"T-3": claim("T-3", OTHER, LATER)}));
     // CR-2 of T-2, its author listening; CR-3 of T-3, held (a draft: its task stays in progress, claimed); CR-4 of no
     // task, its author away
-    create(&mut p, new_review(&["T-2"], Status::Waiting, Some(OTHER))).unwrap();
-    create(&mut p, new_review(&["T-3"], Status::Draft, Some(AGENT))).unwrap();
-    create(&mut p, new_review(&[], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-2"], Status::Waiting, Some(OTHER)),
+        &round(OTHER),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&["T-3"], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
+    create(
+        &mut p,
+        new_review(&[], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     listening(&p, OTHER);
     let mut next = as_actor(p, NEXT);
     let taken: Vec<ReviewRef> = adopt_orphaned(&mut next)

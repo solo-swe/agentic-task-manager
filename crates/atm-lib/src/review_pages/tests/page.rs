@@ -23,10 +23,10 @@ fn review_page(
 use crate::review_requests::{NewComment, NewReply, add_comment, reply_to_comment};
 use crate::reviews::CommentId;
 use crate::reviews::test_support::{
-    AGENT, HAKAN, NOW, as_actor, in_progress, new_live, new_review, project, project_on,
-    project_on_in, review, tasks,
+    AGENT, HAKAN, NOW, as_actor, at_commit, in_progress, new_live, new_review, project, project_on,
+    project_on_in, review, round, tasks,
 };
-use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
+use crate::reviews::{ReviewRef, Side, Status, create};
 use crate::runtime::MemoryRuntime;
 
 const BASE: &str = "1111111111111111111111111111111111111111";
@@ -128,18 +128,15 @@ fn opened() -> Project {
 
 /// [`opened`], in the agent's project `p`
 fn opened_in(mut p: Project) -> Project {
-    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    range.first.kind = RoundKind::Range {
-        base: BASE.into(),
-        head: "2".repeat(40),
+    // A range's round: the commit it ends at, from its base
+    let commit = |c: &str| at_commit(&atm_common::ObjectId::parse(c).unwrap());
+    let opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    let range = crate::reviews::new_code_review(opening.data, opening.covers, commit(BASE));
+    let first = crate::reviews::Increment {
+        version: commit(&"2".repeat(40)),
+        ..round(AGENT)
     };
-    // The file its range changes, as a round made by atm records it
-    range.first.files = vec![atm_common::review::FileChange {
-        path: "a.rs".into(),
-        status: crate::reviews::FileStatus::Modified,
-        binary: false,
-    }];
-    create(&mut p, range).unwrap();
+    create(&mut p, range, &first).unwrap();
     as_actor(p, HAKAN)
 }
 
@@ -487,7 +484,12 @@ fn a_round_against_itself_or_one_the_review_hasnt_is_refused() {
 #[test]
 fn a_projects_page_outside_git_is_refused() {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(
         review_page(&p, &cr1(), None, None).unwrap_err().to_string(),
         "reviews are of changes in git: this project isn't in a git repository"

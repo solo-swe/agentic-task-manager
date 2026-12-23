@@ -168,6 +168,38 @@ pub struct RoundContent {
     pub by: Actor,
 }
 
+/// What a new round is made of, before its review numbers it (ATM-1177): its version of the code, the submodule its
+/// commits are in (none for the project's own, ATM-583), who makes it and its note. A review's first round, and every
+/// round after, is opened from one; a live review's working copy is one too, never stored.
+#[derive(Debug, Clone)]
+pub struct Increment {
+    pub version: Box<dyn CodeVersion>,
+    pub submodule: Option<atm_common::ProjectPath>,
+    pub note: Markdown,
+    pub by: Actor,
+}
+
+impl Increment {
+    /// The change it stores, as a diff: a working tree's or files'; none for a commit round, which stores none.
+    #[must_use]
+    pub fn stored_change(&self) -> Option<&crate::model::Patch> {
+        self.version
+            .as_any()
+            .downcast_ref::<DiffCodeVersion>()
+            .map(|change| &change.patch)
+    }
+}
+
+// By hand: a derived comparison can't compare a boxed trait object in place
+impl PartialEq for Increment {
+    fn eq(&self, other: &Self) -> bool {
+        self.version.same_as(&*other.version)
+            && self.submodule == other.submodule
+            && self.note == other.note
+            && self.by == other.by
+    }
+}
+
 // By hand: a derived comparison can't compare a boxed trait object in place
 impl PartialEq for RoundContent {
     fn eq(&self, other: &Self) -> bool {

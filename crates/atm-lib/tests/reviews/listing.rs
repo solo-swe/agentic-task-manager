@@ -2,9 +2,9 @@
 
 use serde_json::json;
 
-use crate::fixtures::{dir, git, project, reopen, round, task, waiting};
+use crate::fixtures::{dir, git, opening, project, reopen, round, task, waiting};
 use atm_lib::Project;
-use atm_lib::reviews::{NewReview, ReviewRef, ReviewStore, RoundKind, Status, Verdict};
+use atm_lib::reviews::{ReviewRef, ReviewStore, Status, Verdict};
 
 /// ATM-606: a project's summary counts the reviews waiting on the user at the machine (their git name), and a task
 /// in review isn't counted again through them; the summary's stamp moves with a comment
@@ -19,16 +19,8 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
     let stamp = atm_lib::review_pages::reviews_stamp(&project);
     let cr = atm_lib::reviews::create(
         &mut project,
-        NewReview {
-            title: "One".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
+        opening("One", &["T-1"], Status::Waiting),
+        &round(),
     )
     .unwrap()
     .reference;
@@ -113,21 +105,11 @@ fn the_list_reads_each_review_whole_from_its_own_working_copy() {
     );
     waiting(&mut here, &["T-1"]).unwrap();
     let mut there = reopen(&copy, "claude:1");
-    let cr = atm_lib::reviews::create(
-        &mut there,
-        NewReview {
-            title: "Elsewhere".into(),
-            summary: "A walrus in the worktree.".into(),
-            tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
-    )
-    .unwrap()
-    .reference;
+    let mut elsewhere = opening("Elsewhere", &["T-2"], Status::Waiting);
+    elsewhere.data.summary = atm_review::code_review::Markdown::new("A walrus in the worktree.");
+    let cr = atm_lib::reviews::create(&mut there, elsewhere, &round())
+        .unwrap()
+        .reference;
     let mut reviews = atm_lib::reviews::store(&there).unwrap();
     atm_lib::reviews::Reviews::new(&mut reviews)
         .comment(
@@ -186,13 +168,8 @@ fn the_list_says_since_when_each_review_waits() {
         Some(&first.rounds[0].at)
     );
     let mut reviews = atm_lib::reviews::store(&project).unwrap();
-    let mut later = round();
-    later.kind = RoundKind::Range {
-        base: "a".repeat(40),
-        head: "c".repeat(40),
-    };
     atm_lib::reviews::Reviews::new(&mut reviews)
-        .add_round(&cr, &later)
+        .add_round(&cr, &round())
         .unwrap();
     let again = atm_lib::review_pages::list_reviews(
         &project,

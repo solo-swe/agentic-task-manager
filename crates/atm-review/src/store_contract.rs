@@ -5,20 +5,17 @@ use atm_common::review::ChainId;
 use atm_common::{Error, Instant, ObjectId};
 
 use crate::code_review::{
-    Anchor as ModelAnchor, ChainPlace, CommentContent, CommentKind, CommentState, CommitId,
-    CommitPair, HistoryEdit, LineMoves, Markdown, ReviewData, ReviewModel, ReviewTitle, Rewrite,
-    RewriteSource, RoundContent, RoundNumber,
+    Anchor as ModelAnchor, ChainPlace, CodeReview, CommentContent, CommentKind, CommentState,
+    CommitId, CommitPair, HistoryEdit, Increment, LineMoves, LiveReview, Markdown, ReviewData,
+    ReviewModel, ReviewTitle, Rewrite, RewriteSource, RoundContent, RoundNumber,
 };
-use crate::model::{
-    Actor, Anchor, Chain, CommentId, Patch, ReviewId, ReviewRef, RoundKind, Status,
-};
-use crate::records::{live_opening, opening, place_of, round_content};
+use crate::model::{Actor, Anchor, Chain, CommentId, ReviewId, ReviewRef, RoundKind, Status};
+use crate::records::{new_live_review, place_of, round_content};
 use crate::store::{
-    ChainRevision, CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewRevision,
-    ReviewStore, ReviewVersion, RewriteRecording,
+    ChainRevision, CommentFilter, ReviewFilter, ReviewRevision, ReviewStore, ReviewVersion,
+    RewriteRecording,
 };
-use crate::test_support::served;
-use crate::test_support::stored_change;
+use crate::test_support::{opened, served, stored_change, stored_round};
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")
@@ -33,49 +30,43 @@ fn base() -> String {
     "a1".repeat(20)
 }
 
-fn round(patch: &str) -> NewRound {
-    NewRound {
-        kind: RoundKind::Working { base: base() },
-        submodule: None,
-        files: Vec::new(),
-        patch: Patch(patch.into()),
-        by: agent(),
-        note: None,
-    }
+/// A round of the change `patch` on [`base`], by the agent
+fn round(patch: &str) -> Increment {
+    stored_round(Some(&base()), patch, &agent())
 }
 
-fn new_review(title: &str, status: Status, tasks: &[&str]) -> NewReview {
-    NewReview {
-        title: title.into(),
-        summary: "Why and what.".into(),
-        tasks: tasks
-            .iter()
-            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
-            .collect(),
-        author: Some(agent()),
-        reviewers: vec![hakan()],
-        baseline: Some(atm_common::ObjectId::parse(&base()).unwrap()),
-        status,
-        first: NewRound {
-            note: Some("Why and what.".into()),
-            ..round("diff --git a/x b/x\n+one\n")
-        },
-    }
+/// A new review and its first round, by the agent, for Hakan to review
+fn new_review(title: &str, status: Status, tasks: &[&str]) -> (CodeReview, Increment) {
+    let mut review = opened(title, status, tasks, Some(&agent()), Some(&base()));
+    review.data.summary = Markdown::new("Why and what.");
+    review.data.reviewers = vec![hakan()];
+    let first = Increment {
+        note: Markdown::new("Why and what."),
+        ..round("diff --git a/x b/x\n+one\n")
+    };
+    (review, first)
 }
 
 /// `new`, given to `store` to keep: the review as kept.
-fn open(store: &mut dyn ReviewStore, new: &NewReview) -> ReviewModel {
-    let (review, first) = opening(ReviewId::new(), new).unwrap();
+fn open(store: &mut dyn ReviewStore, new: &(CodeReview, Increment)) -> ReviewModel {
+    let (review, first) = opening(new);
     store.create_code(review, first).unwrap()
 }
 
-fn new_live(reviewers: Vec<Actor>) -> NewLiveReview {
-    NewLiveReview {
-        title: "Live".into(),
-        author: Some(agent()),
+/// What the store is given to keep `new`
+fn opening(new: &(CodeReview, Increment)) -> (CodeReview, RoundContent) {
+    let (review, first) = new.clone();
+    let first = round_content(&review, &first).unwrap();
+    (review, first)
+}
+
+fn new_live(reviewers: Vec<Actor>) -> LiveReview {
+    new_live_review(
+        "Live",
+        Some(agent()),
         reviewers,
-        baseline: ObjectId::parse(&base()).unwrap(),
-    }
+        ObjectId::parse(&base()).unwrap(),
+    )
 }
 
 fn anchor() -> Anchor {
@@ -138,9 +129,7 @@ pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore
 /// reference; none by another reference.
 pub(crate) fn a_review_is_read_in_the_model_by_its_reference_or_id(store: &mut dyn ReviewStore) {
     let code = open(store, &new_review("Code", Status::Waiting, &["ATM-1"]));
-    let live = store
-        .create_live(live_opening(ReviewId::new(), &new_live(Vec::new())))
-        .unwrap();
+    let live = store.create_live(new_live(Vec::new())).unwrap();
     let by_reference = store.review(&code.identity().reference).unwrap();
     assert_eq!(by_reference, code, "read as it was kept");
     let ReviewModel::Code(read) = &by_reference else {
@@ -172,9 +161,7 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
 ) {
     open(store, &new_review("Before", Status::Waiting, &[]));
     let baseline = ObjectId::parse(&base()).unwrap();
-    let live = store
-        .create_live(live_opening(ReviewId::new(), &new_live(vec![hakan()])))
-        .unwrap();
+    let live = store.create_live(new_live(vec![hakan()])).unwrap();
     let header = crate::wire::header(&live);
     assert_eq!(
         (header.number, header.status, header.baseline.as_ref()),
@@ -297,12 +284,12 @@ pub(crate) fn a_new_review_with_rounds_or_chains_is_refused(store: &mut dyn Revi
     let ReviewModel::Code(with_round) = kept.clone() else {
         panic!("a code review");
     };
-    let (_, first) = opening(ReviewId::new(), &new_review("Two", Status::Waiting, &[])).unwrap();
+    let (_, first) = opening(&new_review("Two", Status::Waiting, &[]));
     assert!(matches!(
         store.create_code(with_round, first),
         Err(Error::Refused(_))
     ));
-    let mut live = live_opening(ReviewId::new(), &new_live(Vec::new()));
+    let mut live = new_live(Vec::new());
     live.chains.push(crate::code_review::Chain {
         id: ChainId("t1".into()),
         place: ChainPlace {
@@ -390,7 +377,7 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
 /// none (ATM-1115).
 pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn ReviewStore) {
     let mut unknown = new_review("One", Status::Waiting, &["ATM-1"]);
-    unknown.author = None;
+    unknown.0.data.author = None;
     let id = open(store, &unknown).identity().id.clone();
     change(store, &id, |data| {
         data.status = Status::ChangesRequested;
@@ -407,14 +394,14 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
             ],
         )
         .unwrap();
-    let next = |store: &dyn ReviewStore, round: &NewRound| {
+    let next = |store: &dyn ReviewStore, round: &Increment| {
         let ReviewModel::Code(code) = kept(store, &id) else {
             panic!("a code review");
         };
         round_content(&code, round).unwrap()
     };
-    let noted = NewRound {
-        note: Some("Fixed c1.\n\n- the parser".into()),
+    let noted = Increment {
+        note: Markdown::new("Fixed c1.\n\n- the parser"),
         ..round("+two\n")
     };
     let second = next(store, &noted);
@@ -485,8 +472,7 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
 /// CR-520 c30: what a store keeps is stamped by its own clock: a review's creation and update (whatever its data
 /// said), a round, a comment and a resolution, all at the store's time.
 pub(crate) fn what_it_keeps_is_stamped_by_the_store(store: &mut dyn ReviewStore) {
-    let (mut review, first) =
-        opening(ReviewId::new(), &new_review("One", Status::Waiting, &[])).unwrap();
+    let (mut review, first) = opening(&new_review("One", Status::Waiting, &[]));
     let elsewhere = Instant::parse("2031-01-01T00:00:00Z").unwrap();
     review.data.created = elsewhere;
     review.data.updated = elsewhere;

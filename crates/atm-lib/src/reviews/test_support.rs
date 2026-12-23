@@ -9,8 +9,8 @@ use atm_vcs::Vcs;
 use serde_json::{Value, json};
 
 use super::{
-    Actor, NewLiveReview, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind,
-    Status, store,
+    Actor, CodeReview, Increment, LiveReview, Patch, Review, ReviewRef, ReviewStore, Status,
+    baseline_at, new_code_review, new_live_review, review_data, store,
 };
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
@@ -274,18 +274,23 @@ pub(crate) fn stored(
     })
 }
 
-/// `new` kept in `store` as it is, in any status, whatever the rules and the tasks say (a review that came to it so):
-/// its header
+/// `review` kept in `store` as it is, its first round `first`, in any status, whatever the rules and the tasks say (a
+/// review that came to it so): its header
 pub(crate) fn open_in<S: ReviewStore + ?Sized>(
     store: &mut S,
-    new: &NewReview,
+    review: CodeReview,
+    first: &Increment,
 ) -> super::ReviewHeader {
-    atm_review::records::keep_opened(store, new).unwrap()
+    atm_review::records::keep_opened(store, review, first).unwrap()
 }
 
-/// Opens `new` in `project`'s review store ([`open_in`]): its header
-pub(crate) fn open(project: &Project, new: &NewReview) -> super::ReviewHeader {
-    open_in(&mut *store(project).unwrap(), new)
+/// Opens `review` in `project`'s review store ([`open_in`]): its header
+pub(crate) fn open(
+    project: &Project,
+    review: CodeReview,
+    first: &Increment,
+) -> super::ReviewHeader {
+    open_in(&mut *store(project).unwrap(), review, first)
 }
 
 /// Review `reference` of `project` made `status`, whatever the rules say: a review that came to it so
@@ -322,61 +327,66 @@ pub(crate) fn has_review(project: &Project, reference: &str) -> bool {
         .is_ok()
 }
 
-/// A round of a range, made by `by`
-pub(crate) fn round(by: &str) -> NewRound {
-    NewRound {
-        kind: RoundKind::Range {
-            base: "a".repeat(40),
-            head: "b".repeat(40),
-        },
+/// `aaaa…`, where the fixtures' reviews start
+fn base_commit() -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&"a".repeat(40)).unwrap()
+}
+
+/// A round at the commit `bbbb…`, made by `by`
+pub(crate) fn round(by: &str) -> Increment {
+    Increment {
+        version: at_commit(&atm_common::ObjectId::parse(&"b".repeat(40)).unwrap()),
         submodule: None,
-        files: Vec::new(),
-        patch: Patch(String::new()),
+        note: atm_review::code_review::Markdown::new(""),
         by: Actor::from(by),
-        note: None,
     }
 }
 
-/// A review of `tasks` titled "The change", `status`, by `author` (none: not known yet), decided by Hakan
-pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -> NewReview {
-    NewReview {
-        title: "The change".into(),
-        summary: String::new(),
-        tasks: tasks
-            .iter()
-            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
-            .collect(),
-        author: author.map(Actor::from),
-        reviewers: vec![Actor::from(HAKAN)],
-        baseline: None,
+/// A round of the working copy's change on `aaaa…`, made by `by`: for a project in a folder, whose store would keep a
+/// commit round's commit, which a fixture's isn't (ADR-018 §7)
+pub(crate) fn round_of_changes(by: &str) -> Increment {
+    Increment {
+        version: stored(Some(&base_commit()), ""),
+        ..round(by)
+    }
+}
+
+/// [`round_of_changes`], changing a line of `path`: a round whose files are known with no version control
+pub(crate) fn round_changing(path: &str, by: &str) -> Increment {
+    let change =
+        format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-1\n+2\n");
+    Increment {
+        version: stored(Some(&base_commit()), &change),
+        ..round(by)
+    }
+}
+
+/// A review of `tasks` titled "The change", `status`, by `author` (none: not known yet), decided by Hakan, its work
+/// starting at `aaaa…`
+pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -> CodeReview {
+    let data = review_data(
+        "The change",
+        "",
         status,
-        first: round(author.unwrap_or(HAKAN)),
-    }
-}
-
-/// [`new_review`], its first round the working copy's change on `aaaa…`: for a project in a folder, whose store
-/// would keep a commit round's commit, which a fixture's isn't (ADR-018 §7)
-pub(crate) fn new_review_of_changes(
-    tasks: &[&str],
-    status: Status,
-    author: Option<&str>,
-) -> NewReview {
-    let mut review = new_review(tasks, status, author);
-    review.first.kind = RoundKind::Working {
-        base: "a".repeat(40),
-    };
-    review
+        author.map(Actor::from),
+        vec![Actor::from(HAKAN)],
+    );
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+        .collect();
+    new_code_review(data, tasks, baseline_at(Some(&base_commit())))
 }
 
 /// A live review titled "As it is", opened by `author`, of the working copy against `1111…` (ATM-1123): no round, no
 /// task, no reviewer named
-pub(crate) fn new_live(author: &str) -> NewLiveReview {
-    NewLiveReview {
-        title: "As it is".into(),
-        author: Some(Actor::from(author)),
-        reviewers: Vec::new(),
-        baseline: atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
-    }
+pub(crate) fn new_live(author: &str) -> LiveReview {
+    new_live_review(
+        "As it is",
+        Some(Actor::from(author)),
+        Vec::new(),
+        atm_common::ObjectId::parse(&"1".repeat(40)).unwrap(),
+    )
 }
 
 /// The tasks of a project, as a list `project` takes

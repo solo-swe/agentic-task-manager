@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use atm_review::code_review::ReviewModel;
 use atm_review::folder::FileStore;
-use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status};
+use atm_review::{Actor, ReviewFilter, ReviewStore, Status};
 use serde_json::{Value, json};
 
 use super::*;
@@ -57,36 +57,39 @@ fn opened(root: &Path) -> Project {
 }
 /// A review of files (no commit of its own) naming ATM-12
 fn review_of_files(store: &mut FileStore) -> ReviewModel {
-    review(store, RoundKind::Files)
-}
-/// A review naming ATM-12, its first round `kind`
-fn review(store: &mut FileStore, kind: RoundKind) -> ReviewModel {
-    try_review(store, kind).unwrap()
+    review(store, None)
 }
 
-/// A review naming ATM-12, its first round `kind`, as the store reads it back, or why the store refused it
-fn try_review(store: &mut FileStore, kind: RoundKind) -> atm_common::Result<ReviewModel> {
-    let created = atm_review::records::keep_opened(
-        store,
-        &NewReview {
-            title: "Files".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
-            author: Some(Actor::from("claude:a")),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by: Actor::from("claude:a"),
-                note: None,
-            },
-        },
-    )?;
-    store.review(&created.reference)
+/// A review naming ATM-12, as the store reads it back: of the commit `commit` (its work starting there), else of files
+fn review(store: &mut FileStore, commit: Option<&atm_common::ObjectId>) -> ReviewModel {
+    use atm_review::code_review::{CommitCodeVersion, CommitId, DiffCodeVersion, Increment};
+    use atm_review::records::{baseline_at, keep_opened, new_code_review, review_data};
+    let data = review_data(
+        "Files",
+        "",
+        Status::Waiting,
+        Some(Actor::from("claude:a")),
+        Vec::new(),
+    );
+    let tasks = vec![atm_common::TaskHandle::parse("ATM-12").unwrap()];
+    let review = new_code_review(data, tasks, baseline_at(commit));
+    let version: Box<dyn atm_review::code_review::CodeVersion> = match commit {
+        Some(commit) => Box::new(CommitCodeVersion {
+            commit: CommitId::new(commit.clone()),
+        }),
+        None => Box::new(DiffCodeVersion {
+            base: None,
+            patch: atm_review::Patch::default(),
+        }),
+    };
+    let first = Increment {
+        version,
+        submodule: None,
+        note: atm_review::code_review::Markdown::new(""),
+        by: Actor::from("claude:a"),
+    };
+    let created = keep_opened(store, review, &first).unwrap();
+    store.review(&created.reference).unwrap()
 }
 
 /// A clash moved A off 12 (ATM-13 now, ATM-12 its alias); B holds 12. A review committed while A held 12 means A
@@ -151,10 +154,10 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     );
 }
 
-/// A round's commit is a full SHA: `HEAD` (or an option) is refused as the round is kept (ATM-659: never given to
-/// git), and a round by its SHA is read
+/// A round's commit is a full SHA (ATM-659: never given to git as a name; a round's commit is an object ID, so `HEAD`
+/// or an option can't be one), and a round by its SHA is read at it
 #[test]
-fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
+fn a_rounds_commit_is_read_at_its_sha() {
     let dir = dir();
     let root = &dir.0;
     git(&["init", "-q", "-b", "main"], root);
@@ -167,36 +170,15 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
     let project = opened(root);
-    for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
-        let refused = try_review(
-            &mut store,
-            RoundKind::Range {
-                base: head.into(),
-                head: head.into(),
-            },
-        )
-        .unwrap_err();
-        assert!(
-            refused.to_string().contains("isn't a commit's full ID"),
-            "{head}: {refused}"
-        );
+    for name in ["HEAD", "main", "--output=x", "HEAD~0"] {
+        assert!(atm_common::ObjectId::parse(name).is_err(), "{name}");
     }
-    assert_eq!(
-        store.list(&ReviewFilter::default()).unwrap().len(),
-        0,
-        "none kept"
-    );
-    // The same commit by its SHA is read: A held 12 there
+    // The commit by its SHA is read: A held 12 there
     let sha = atm_db::git::Git::system()
         .ask(&["rev-parse", "HEAD"], root)
         .unwrap();
-    let by_sha = review(
-        &mut store,
-        RoundKind::Range {
-            base: sha.trim().into(),
-            head: sha.trim().into(),
-        },
-    );
+    let sha = atm_common::ObjectId::parse(sha.trim()).unwrap();
+    let by_sha = review(&mut store, Some(&sha));
     assert_eq!(
         task_of(
             &project,

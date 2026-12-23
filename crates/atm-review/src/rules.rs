@@ -5,17 +5,15 @@
 use atm_common::{Error, Result};
 
 use crate::code_review::{
-    CommentContent, CommentKind, CommentState, CommitId, DiffCodeVersion, Markdown, ReviewData,
-    ReviewModel,
+    CodeReview, CommentContent, CommentKind, CommentState, CommitId, DiffCodeVersion, Increment,
+    LiveReview, Markdown, ReviewData, ReviewModel,
 };
 use crate::model::{Actor, Anchor, CommentId, FileStatus, ReviewHeader, ReviewRef, Status};
 use crate::records::{
     change_data, keep_opened, keep_opened_live, new_comment, place_of, record, reply_to,
     round_content, start_chain,
 };
-use crate::store::{
-    ChainRevision, NewLiveReview, NewReview, NewRound, ReviewRevision, ReviewStore, RoundRevision,
-};
+use crate::store::{ChainRevision, ReviewRevision, ReviewStore, RoundRevision};
 
 /// What a reviewer submits (§3.11's *Submit*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,28 +264,29 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     ///
     /// # Errors
     /// Another status, an empty title, or the store's.
-    pub fn create(&mut self, new: &NewReview) -> Result<ReviewHeader> {
-        if !matches!(new.status, Status::Draft | Status::Waiting) {
+    pub fn create(&mut self, review: CodeReview, first: &Increment) -> Result<ReviewHeader> {
+        let status = review.data.status;
+        if !matches!(status, Status::Draft | Status::Waiting) {
             return Err(Error::Invalid(format!(
                 "a review starts as a draft or open, not {}",
-                new.status.name()
+                status.name()
             )));
         }
-        if new.title.trim().is_empty() {
+        if review.data.title.as_str().trim().is_empty() {
             return Err(Error::Invalid("a review needs a title".into()));
         }
-        keep_opened(self.store, new)
+        keep_opened(self.store, review, first)
     }
 
     /// Open a live review (ATM-1123): the working copy against its baseline, with no round.
     ///
     /// # Errors
     /// An empty title, or the store's.
-    pub fn create_live(&mut self, new: &NewLiveReview) -> Result<ReviewHeader> {
-        if new.title.trim().is_empty() {
+    pub fn create_live(&mut self, review: LiveReview) -> Result<ReviewHeader> {
+        if review.data.title.as_str().trim().is_empty() {
             return Err(Error::Invalid("a review needs a title".into()));
         }
-        keep_opened_live(self.store, new)
+        keep_opened_live(self.store, review)
     }
 
     /// A draft goes to its reviewers: open. The author's.
@@ -316,7 +315,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     ///
     /// # Errors
     /// Not its author (or a reviewer, while there is none), or the store's.
-    pub fn add_round(&mut self, reference: &ReviewRef, round: &NewRound) -> Result<RoundRevision> {
+    pub fn add_round(&mut self, reference: &ReviewRef, round: &Increment) -> Result<RoundRevision> {
         let review = self.open(reference)?;
         let next = review_next(&review, &ReviewEvent::Round, &round.by)?;
         let ReviewModel::Code(code) = &review else {

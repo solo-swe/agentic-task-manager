@@ -4,14 +4,16 @@
 use std::sync::{Arc, Mutex};
 
 use atm_review::code_review::ReviewModel;
+use atm_review::code_review::{CodeVersion, Increment};
 use atm_review::memory::MemoryStore as Reviews;
-use atm_review::records::keep_opened;
-use atm_review::{Actor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status};
+use atm_review::records::{baseline_at, keep_opened, new_code_review, review_data};
+use atm_review::{Actor, ReviewStore, Status};
 use atm_vcs::{MockVersionControl, Vcs};
 use serde_json::{Value, json};
 
 use super::task_of;
 use crate::project::Project;
+use crate::reviews::test_support::{at_commit, stored};
 use crate::runtime::MemoryRuntime;
 
 /// The task that keeps 12, and the one whose 12 a merge moved to 13 (its old key its alias now)
@@ -67,47 +69,65 @@ fn history(holder: &str) -> Vcs {
     Vcs::new(Arc::new(git))
 }
 
-/// A review naming ATM-12, its first round `kind`, of `submodule` (none: of the project)
-fn new_review(kind: RoundKind, submodule: Option<&str>) -> NewReview {
-    NewReview {
-        title: "T".into(),
-        summary: String::new(),
-        tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
-        author: Some(Actor::from("claude:1")),
-        reviewers: Vec::new(),
-        baseline: None,
-        status: Status::Waiting,
-        first: NewRound {
-            kind,
-            submodule: submodule.map(str::to_owned),
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: Actor::from("claude:1"),
-            note: None,
-        },
-    }
+/// A review naming ATM-12 and its first round, `version`, of `submodule` (none: of the project). A commit round's work
+/// starts at `1111…`, a change's at the commit it is on, files' nowhere.
+fn new_review(
+    version: Box<dyn CodeVersion>,
+    submodule: Option<&str>,
+) -> (atm_review::code_review::CodeReview, Increment) {
+    let baseline = if version.commit().is_some() {
+        Some(object(&"1".repeat(40)))
+    } else {
+        version.history_point().map(|c| c.object().clone())
+    };
+    let data = review_data(
+        "T",
+        "",
+        Status::Waiting,
+        Some(Actor::from("claude:1")),
+        Vec::new(),
+    );
+    let tasks = vec![atm_common::TaskHandle::parse("ATM-12").unwrap()];
+    let review = new_code_review(data, tasks, baseline_at(baseline.as_ref()));
+    let first = Increment {
+        version,
+        submodule: submodule.map(|s| atm_common::ProjectPath::parse(s).unwrap()),
+        note: atm_review::code_review::Markdown::new(""),
+        by: Actor::from("claude:1"),
+    };
+    (review, first)
 }
 
-/// A store holding one review naming ATM-12, its first round `kind`, and that review
-fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewModel) {
+/// A store holding one review naming ATM-12, its first round `version`, and that review
+fn reviews(version: Box<dyn CodeVersion>) -> (Arc<Mutex<Reviews>>, ReviewModel) {
     let mut store = Reviews::new();
-    let header = keep_opened(&mut store, &new_review(kind, None)).unwrap();
+    let (review, first) = new_review(version, None);
+    let header = keep_opened(&mut store, review, &first).unwrap();
     let review = store.review(&header.reference).unwrap();
     (Arc::new(Mutex::new(store)), review)
 }
 
-/// A review naming ATM-12, its first round `kind`, of `submodule` (none: of the project)
-fn review_of(kind: RoundKind, submodule: Option<&str>) -> ReviewModel {
+/// A review naming ATM-12, its first round `version`, of `submodule` (none: of the project)
+fn review_of(version: Box<dyn CodeVersion>, submodule: Option<&str>) -> ReviewModel {
     let mut memory = Reviews::new();
-    let header = keep_opened(&mut memory, &new_review(kind, submodule)).unwrap();
+    let (review, first) = new_review(version, submodule);
+    let header = keep_opened(&mut memory, review, &first).unwrap();
     memory.review(&header.reference).unwrap()
 }
 
-fn range() -> RoundKind {
-    RoundKind::Range {
-        base: "1".repeat(40),
-        head: HEAD.into(),
-    }
+/// A range's round: at its head, [`HEAD`]
+fn range() -> Box<dyn CodeVersion> {
+    at_commit(&object(HEAD))
+}
+
+/// Files reviewed whole: a change on no commit
+fn files() -> Box<dyn CodeVersion> {
+    stored(None, "")
+}
+
+/// A change stored on [`HEAD`]: the working tree's, or own commits from an atm before ADR-018, read back so
+fn change_on_head() -> Box<dyn CodeVersion> {
+    stored(Some(&object(HEAD)), "")
 }
 
 #[test]
@@ -154,7 +174,7 @@ fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
 
 #[test]
 fn a_working_rounds_base_is_its_commit_too() {
-    let (store, review) = reviews(RoundKind::Working { base: HEAD.into() });
+    let (store, review) = reviews(change_on_head());
     let p = keyed_on(history(MOVED));
     assert_eq!(
         task_of(
@@ -171,7 +191,7 @@ fn a_working_rounds_base_is_its_commit_too() {
 #[test]
 fn with_no_history_to_read_the_key_means_what_it_means_now() {
     // Files reviewed whole have no commit, and a store in memory no file git added
-    let (store, review) = reviews(RoundKind::Files);
+    let (store, review) = reviews(files());
     let p = keyed_on(history(MOVED));
     assert_eq!(
         task_of(
@@ -266,7 +286,7 @@ fn history_adding_review(holder: &str) -> Vcs {
 
 #[test]
 fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() {
-    let review = review_of(RoundKind::Files, None);
+    let review = review_of(files(), None);
     let store = mock_reviews(Some(HEAD));
     let p = keyed_on(history_adding_review(MOVED));
     assert_eq!(
@@ -297,14 +317,9 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() 
 fn a_picked_commits_round_is_read_at_the_commit_it_was_taken_on_and_a_submodules_round_not_at_all()
 {
     // Kept as the change the commits make on their base (ADR-018 §7): the base is where its history is
-    let commits = RoundKind::Commits {
-        base: HEAD.into(),
-        head: "2".repeat(40),
-        commits: vec!["2".repeat(40)],
-    };
     let p = keyed_on(history(MOVED));
     let store = mock_reviews(None);
-    let review = review_of(commits.clone(), None);
+    let review = review_of(change_on_head(), None);
     assert_eq!(
         task_of(
             &p,
@@ -316,7 +331,7 @@ fn a_picked_commits_round_is_read_at_the_commit_it_was_taken_on_and_a_submodules
         MOVED
     );
     // The submodule's commits have no tasks.json of the project's
-    let review = review_of(commits, Some("lib"));
+    let review = review_of(change_on_head(), Some("lib"));
     assert_eq!(
         task_of(
             &p,

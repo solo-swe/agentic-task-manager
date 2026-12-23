@@ -165,7 +165,8 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                             &live.baseline.to_string(),
                             &project.review_actor(),
                         )?;
-                        (working.patch.0, None)
+                        let patch = working.stored_change().map(|p| p.0.clone());
+                        (patch.unwrap_or_default(), None)
                     }
                     reviews::ReviewModel::Code(code) => {
                         // The same views as the page's (ATM-725): the whole change from the review's base, or since

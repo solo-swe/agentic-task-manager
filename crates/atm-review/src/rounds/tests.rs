@@ -1,7 +1,7 @@
 //! The rounds' unit tests: reading hunks and following anchors, on values, and the rules on a fake repository
 //! (`repository`). Rounds made from repositories, through git, are `integration_tests`.
 
-use atm_common::review::{Patch, RoundKind};
+use atm_common::review::Patch;
 use atm_common::{Actor, Instant, ObjectId, ProjectPath};
 use atm_vcs::{LineNumber, LineOrigin};
 
@@ -9,7 +9,7 @@ use super::{Hunk, Placement, follow, hunks};
 use crate::code_review::test_support::{identity, waiting_data};
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion,
-    Markdown, Round, RoundContent, RoundNumber, Snippet,
+    Increment, Markdown, Round, RoundContent, RoundNumber, Snippet,
 };
 
 mod repository;
@@ -41,17 +41,21 @@ pub(super) fn stored(base: Option<&ObjectId>, patch: &Patch) -> Box<dyn CodeVers
     })
 }
 
-/// The version a round of `kind` with `patch` is, as a store reads it back.
-pub(super) fn version_of(kind: &RoundKind, patch: &Patch) -> Box<dyn CodeVersion> {
-    match kind {
-        RoundKind::Commit { commit, .. } => Box::new(CommitCodeVersion {
-            commit: CommitId::new(ObjectId::parse(commit).unwrap()),
-        }),
-        RoundKind::Working { base } => stored(Some(&ObjectId::parse(base).unwrap()), patch),
-        RoundKind::Files => stored(None, patch),
-        RoundKind::Range { .. } | RoundKind::Commits { .. } => {
-            unreachable!("atm makes no such round")
-        }
+/// The change a round stores (none for a commit round's, which stores none).
+pub(super) fn patch_of(round: &Increment) -> String {
+    round
+        .version
+        .as_any()
+        .downcast_ref::<DiffCodeVersion>()
+        .map(|v| v.patch.0.clone())
+        .unwrap_or_default()
+}
+
+/// The version `round` is, as a store reads it back: a stored change without its binary files.
+pub(super) fn read_back(round: &Increment) -> Box<dyn CodeVersion> {
+    match round.version.as_any().downcast_ref::<DiffCodeVersion>() {
+        Some(diff) => stored(diff.base.as_ref().map(CommitId::object), &diff.patch),
+        None => round.version.clone(),
     }
 }
 

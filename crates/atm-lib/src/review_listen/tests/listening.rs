@@ -14,7 +14,7 @@ use super::super::{
 use crate::project::Project;
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project_at, remark_in, tasks,
+    AGENT, HAKAN, as_actor, in_progress, new_review, project_at, remark_in, round, tasks,
 };
 use crate::reviews::{Actor, ReviewRef, Side, Status, Verdict, create, submit};
 use crate::runtime::MemoryRuntime;
@@ -55,7 +55,12 @@ fn reviewed_on_clock(state: &TestDir) -> (Project, Arc<FixedClock>) {
         .with_state_dir(state.path());
     let clock = Arc::clone(runtime.clock());
     let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     (p, clock)
 }
 
@@ -177,6 +182,7 @@ fn a_comment_on_another_agents_work_isnt_news() {
     create(
         &mut p,
         new_review(&["T-2"], Status::Waiting, Some("claude:2")),
+        &round("claude:2"),
     )
     .unwrap();
     inbox(&p, &the_agent(), true).unwrap();
@@ -386,7 +392,12 @@ fn a_watch_ends_once_its_shell_is_gone() {
         .among(atm_common::FakeProcesses::default().run_from(4242));
     let (clock, processes) = (Arc::clone(runtime.clock()), Arc::clone(runtime.processes()));
     let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     clock.meanwhile(move || processes.orphaned_to(1));
     let told = watch(
         &p,
@@ -419,9 +430,9 @@ fn a_watch_on_a_project_in_a_folder_reads_its_tasks_again() {
         .with_state_dir(state.path())
         .listing_folder("default", "p1", dir.path());
     let mut p = runtime.open("p1").with_actor(Some(AGENT.into()));
-    let review =
-        crate::reviews::test_support::new_review_of_changes(&["T-1"], Status::Waiting, Some(AGENT));
-    create(&mut p, review).unwrap();
+    let review = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    let first = crate::reviews::test_support::round_of_changes(AGENT);
+    create(&mut p, review, &first).unwrap();
     let p = commented(p, "Why?");
     let once = WatchOptions {
         once: true,

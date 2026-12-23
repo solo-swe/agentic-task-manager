@@ -10,7 +10,7 @@ use crate::lifecycle::Event;
 use crate::state::SkipResolution;
 
 use super::{
-    Error, Kind, NewLiveReview, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef,
+    CodeReview, Error, Increment, Kind, LiveReview, Project, Result, ReviewHeader, ReviewRef,
     ReviewStore, Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work,
     agent_of_tasks, ask_review, change_task_status, key_of_id, link, resolve, review_keys, store,
 };
@@ -25,19 +25,23 @@ use super::{
 /// # Errors
 /// What the review's rules refuse (`atm_review::rules`), an unknown task, a task [`openings`] refuses, or a store
 /// error.
-pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader> {
-    let ids = resolve(project, &new.tasks)?;
+pub fn create(
+    project: &mut Project,
+    mut review: CodeReview,
+    first: &Increment,
+) -> Result<ReviewHeader> {
+    let ids = resolve(project, &review.covers)?;
     // An agent opening a review of its work: every task checked first, through the machine (ATM-631, ATM-712). A
     // person may open one of files for a task not started yet, for an agent to answer when it takes the task (the
     // sandbox's red-team review): it is linked, as it is
-    let taken_back = crate::lifecycle::check_open(project, new.status, &ids)?;
+    let taken_back = crate::lifecycle::check_open(project, review.data.status, &ids)?;
     for id in &taken_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
     }
     // The review names its tasks by key, without the `~` of a provisional one (ATM-594): a reference atm resolves
-    new.tasks = ids.iter().map(|id| key_of_id(project, id)).collect();
+    review.covers = ids.iter().map(|id| key_of_id(project, id)).collect();
     let mut reviews = store(project)?;
-    let header = Reviews::new(&mut reviews).create(&new)?;
+    let header = Reviews::new(&mut reviews).create(review, first)?;
     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
     if let Some(maintenance) = project.store_maintenance() {
         let _ = maintenance.track_reviews();
@@ -64,17 +68,17 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
 ///
 /// # Errors
 /// What the review's rules refuse, or a store error.
-pub fn create_live(project: &mut Project, mut new: NewLiveReview) -> Result<ReviewHeader> {
-    if let Some(opener) = new.author.clone()
+pub fn create_live(project: &mut Project, mut review: LiveReview) -> Result<ReviewHeader> {
+    if let Some(opener) = review.data.author.clone()
         && !opener.is_agent()
     {
-        if !new.reviewers.contains(&opener) {
-            new.reviewers.push(opener);
+        if !review.data.reviewers.contains(&opener) {
+            review.data.reviewers.push(opener);
         }
-        new.author = agent_at_work(project);
+        review.data.author = agent_at_work(project);
     }
     let mut reviews = store(project)?;
-    let header = Reviews::new(&mut reviews).create_live(&new)?;
+    let header = Reviews::new(&mut reviews).create_live(review)?;
     if let Some(maintenance) = project.store_maintenance() {
         let _ = maintenance.track_reviews();
     }
@@ -90,37 +94,36 @@ pub struct AddedRound {
     pub recorded: Option<String>,
 }
 
-/// The author's next round, recorded as its increment (ATM-725, [`atm_review::rounds::as_increment`]): the review is
-/// open again, and its tasks in progress go back in review.
+/// The author's next round (ATM-725): the review is open again, and its tasks in progress go back in review.
 ///
 /// # Errors
 /// What the review's rules refuse, or a store error.
 pub fn add_round(
     project: &mut Project,
     reference: &ReviewRef,
-    round: NewRound,
+    round: &Increment,
 ) -> Result<AddedRound> {
     round_added(project, reference, round, None)
 }
 
-/// The author's next round made of a commit range, as [`add_round`]: recorded from where the round before ended, and
-/// saying so when the range started elsewhere.
+/// The author's next round made of a commit range, as [`add_round`]: a commit round, so what it changed is from where
+/// the round before ended, saying so when the range started elsewhere ([`atm_review::rounds::range_moved`]).
 ///
 /// # Errors
 /// As [`add_round`]'s.
 pub fn add_range_round(
     project: &mut Project,
     reference: &ReviewRef,
-    range: RangeRound,
+    range: &RangeRound,
 ) -> Result<AddedRound> {
-    round_added(project, reference, range.round, Some(&range.base))
+    round_added(project, reference, &range.round, Some(&range.base))
 }
 
 /// [`add_round`], `base` where the range the round was made of starts.
 fn round_added(
     project: &mut Project,
     reference: &ReviewRef,
-    round: NewRound,
+    round: &Increment,
     base: Option<&ObjectId>,
 ) -> Result<AddedRound> {
     let mut reviews = store(project)?;
@@ -133,23 +136,17 @@ fn round_added(
     )?;
     let model = reviews.review(reference)?;
     let before = super::served(project, &model);
-    // Its note is the author's, whatever atm records its range as (ATM-1115)
-    let note = round.note.clone();
-    let (mut round, recorded) = match (project.vcs(), &model) {
+    let recorded = match (project.vcs(), &model) {
         (Some(vcs), super::ReviewModel::Code(code)) => {
-            atm_review::rounds::as_increment(&vcs, code, round, base)
+            atm_review::rounds::range_moved(&vcs, code, round, base)
         }
-        _ => (round, None),
+        _ => None,
     };
-    round.note = note;
     // History rewritten since the round before (a rebase, an amend): recorded first, its chains moved to the new
     // commits (ADR-018 §4.6, C10, ATM-1131). The project's history only: a submodule's round is in its own repository
     if let (Some(vcs), Some(head), None) = (
         project.vcs(),
-        round
-            .kind
-            .end_commit()
-            .and_then(|c| ObjectId::parse(c).ok()),
+        round.version.commit().map(|c| c.object().clone()),
         &round.submodule,
     ) {
         let owners = crate::review_pages::commit_owners(project);
@@ -158,7 +155,7 @@ fn round_added(
         }
     }
     let number = Reviews::new(&mut reviews)
-        .add_round(reference, &round)?
+        .add_round(reference, round)?
         .round
         .content
         .number

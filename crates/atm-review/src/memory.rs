@@ -286,31 +286,19 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::MemoryStore;
-    use crate::code_review::{CommentKind, ReviewModel};
-    use crate::model::{Actor, Anchor, CommentId, Patch, ReviewId, RoundKind, Status};
+    use crate::code_review::{CodeReview, CommentKind, Increment, ReviewModel};
+    use crate::model::{Actor, Anchor, CommentId, ReviewId, Status};
     use crate::records::{keep_opened, reply_to, round_content, start_chain};
-    use crate::store::{NewReview, NewRound, ReviewStore};
+    use crate::store::ReviewStore;
     use crate::store_contract as contract;
+    use crate::test_support::{opened, stored_round};
 
-    /// A review of files `by` opens, with nothing in its first round
-    fn new_review(by: &Actor) -> NewReview {
-        NewReview {
-            title: "One".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(by.clone()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Files,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by: by.clone(),
-                note: None,
-            },
-        }
+    /// A review of files `by` opens, and its first round, with nothing in it
+    fn new_review(by: &Actor) -> (CodeReview, Increment) {
+        (
+            opened("One", Status::Waiting, &[], Some(by), None),
+            stored_round(None, "", by),
+        )
     }
 
     #[test]
@@ -400,7 +388,8 @@ mod tests {
         let keep = store.subscribe(on_first).unwrap();
         let dropped = store.subscribe(on_second).unwrap();
         let by = Actor::from("claude:A");
-        let header = keep_opened(&mut store, &new_review(&by)).unwrap();
+        let (review, round) = new_review(&by);
+        let header = keep_opened(&mut store, review, &round).unwrap();
         assert_eq!(
             (
                 first.load(Ordering::Relaxed),
@@ -440,13 +429,14 @@ mod tests {
         let clock = Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"));
         let mut store = MemoryStore::new().with_clock(clock.clone());
         let by = Actor::from("claude:A");
-        let header = keep_opened(&mut store, &new_review(&by)).unwrap();
+        let (review, round) = new_review(&by);
+        let header = keep_opened(&mut store, review, &round).unwrap();
         assert_eq!(header.updated.to_string(), "2026-05-01T08:00:00Z");
         clock.advance(std::time::Duration::from_mins(1));
         let ReviewModel::Code(code) = store.review(&header.reference).unwrap() else {
             panic!("a code review");
         };
-        let next = round_content(&code, &new_review(&by).first).unwrap();
+        let next = round_content(&code, &round).unwrap();
         store.add_round(&header.id, next).unwrap();
         let review = store.review(&header.reference).unwrap();
         let comment = start_chain(

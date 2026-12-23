@@ -185,7 +185,7 @@ fn a_review_card_carries_its_code_review_and_no_other_card_does() {
 /// ATM-606: a code review waiting on the user at the machine is one of what needs them, with its title and why
 #[test]
 fn a_code_review_waiting_on_the_user_needs_them() {
-    use crate::reviews::test_support::{AGENT, in_progress, new_review_of_changes as new_review};
+    use crate::reviews::test_support::{AGENT, in_progress, new_review, round_of_changes};
     let dir = atm_common::test_dir::TestDir::new();
     let tasks = json!({"tasks": [in_progress("T-1")]});
     dir.with_file(
@@ -198,8 +198,8 @@ fn a_code_review_waiting_on_the_user_needs_them() {
         .with_actor(Some(AGENT.into()));
     // With no reviewers named, it waits on anyone but its author
     let mut review = new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT));
-    review.reviewers.clear();
-    crate::reviews::create(&mut p, review).unwrap();
+    review.data.reviewers.clear();
+    crate::reviews::create(&mut p, review, &round_of_changes(AGENT)).unwrap();
     let s = served(&p).unwrap();
     assert_eq!(s["needs_you"]["code_reviews"], 1);
     let waiting = &s["needs_you_reviews"][0];
@@ -605,7 +605,7 @@ fn without_an_active_sprint_both_scopes_count_every_task() {
 /// ATM-1094: in the active sprint's scope a code review counts by its task, or always when it reviews none
 #[test]
 fn a_code_review_counts_in_the_active_sprint_by_its_task() {
-    use crate::reviews::test_support::{AGENT, in_progress, new_review_of_changes as new_review};
+    use crate::reviews::test_support::{AGENT, in_progress, new_review, round_of_changes};
     let dir = atm_common::test_dir::TestDir::new();
     let mut now = in_progress("T-1");
     now["sprint"] = json!("Now");
@@ -625,8 +625,8 @@ fn a_code_review_counts_in_the_active_sprint_by_its_task() {
         .with_actor(Some(AGENT.into()));
     for of in [&["T-1"][..], &["T-2"], &[]] {
         let mut review = new_review(of, crate::reviews::Status::Waiting, Some(AGENT));
-        review.reviewers.clear();
-        crate::reviews::create(&mut p, review).unwrap();
+        review.data.reviewers.clear();
+        crate::reviews::create(&mut p, review, &round_of_changes(AGENT)).unwrap();
     }
     let s = served(&p).unwrap();
     let scope = &s["needs_you_by_scope"];

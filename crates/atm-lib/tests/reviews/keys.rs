@@ -67,7 +67,7 @@ fn a_decision_that_cant_reach_a_named_task_isnt_recorded_and_says_why() {
     );
     // A round neither: refused before anything is written
     let mut agent = reopen(&dir.0, "claude:1");
-    let error = atm_lib::reviews::add_round(&mut agent, &header.reference, round()).unwrap_err();
+    let error = atm_lib::reviews::add_round(&mut agent, &header.reference, &round()).unwrap_err();
     assert!(
         error
             .to_string()

@@ -1,86 +1,46 @@
 //! A review's changes in ADR-018's model, the same for every store: a store finds the review, applies one of these
 //! with its clock's time, and keeps the result its own way (CR-520 c31: the store stamps the time). What atm-lib asks
-//! for in the shapes atm serves (a new review, a round, a comment's anchor as the page placed it) is taken onto the
-//! model here too, by [`crate::rules`], which decides who may ask, before a store is given it.
+//! for in the shapes atm serves (a comment's anchor as the page placed it) is taken onto the model here too, by
+//! [`crate::rules`], which decides who may ask, before a store is given it; a new review and its rounds are the
+//! model's already (ATM-1177).
 //!
 //! A comment's anchor as the page placed it becomes the model's: on its line's blame origin when it has one (the page
 //! blames a line of a commit as it lands), on a line of a version no commit holds by the line's text, on a whole file
 //! as the round's side's commit has it, on the review otherwise.
 
 use atm_common::review::{
-    Anchor as PlacedAnchor, ChainId, CommentId, NewLiveReview, NewReview, NewRound, Patch,
-    ReviewHeader, ReviewId, RoundKind, Side, Status,
+    Anchor as PlacedAnchor, ChainId, CommentId, Patch, ReviewHeader, ReviewId, Side, Status,
 };
 use atm_common::{Actor, Error, Instant, ObjectId, Result, TaskHandle};
 use atm_vcs::LineNumber;
 
 use crate::code_review::{
     Anchor, Chain, ChainPlace, CodeReview, CodeVersion, Comment, CommentContent, CommentKind,
-    CommentState, CommitCodeVersion, CommitId, DiffCodeVersion, FileVersion, LivePosition,
-    LiveReview, Markdown, Resolution, ReviewData, ReviewIdentity, ReviewModel, ReviewTitle, Round,
-    RoundContent, RoundNumber, Snippet,
+    CommentState, CommitCodeVersion, CommitId, DiffCodeVersion, FileVersion, Increment,
+    LivePosition, LiveReview, Markdown, Resolution, ReviewData, ReviewIdentity, ReviewModel,
+    ReviewTitle, Round, RoundContent, RoundNumber, Snippet,
 };
 use crate::folder::convert;
 use crate::folder::format::ReviewRecord;
 use crate::store::{ChainRevision, ReviewRevision, ReviewStore};
 
-fn commit_named(text: &str) -> Result<CommitId> {
-    ObjectId::parse(text)
-        .map(CommitId::new)
-        .map_err(|_| Error::Invalid(format!("{text:?} isn't a commit's full ID")))
+/// Where a new review's work starts (ATM-1177): `commit`, or no files, for files reviewed whole.
+#[must_use]
+pub fn baseline_at(commit: Option<&ObjectId>) -> Box<dyn CodeVersion> {
+    match commit {
+        Some(commit) => Box::new(CommitCodeVersion {
+            commit: CommitId::new(commit.clone()),
+        }),
+        None => Box::new(DiffCodeVersion {
+            base: None,
+            patch: Patch::default(),
+        }),
+    }
 }
 
-/// The version of the code a new round names: its commit, or the change it stored, against its base or against no
-/// files.
-fn version_of(round: &NewRound) -> Result<Box<dyn CodeVersion>> {
-    let stored = |base: Option<CommitId>| -> Box<dyn CodeVersion> {
-        Box::new(DiffCodeVersion {
-            base,
-            patch: round.patch.clone(),
-        })
-    };
-    Ok(match &round.kind {
-        RoundKind::Commit { commit, .. } | RoundKind::Range { head: commit, .. } => {
-            Box::new(CommitCodeVersion {
-                commit: commit_named(commit)?,
-            })
-        }
-        // An older atm's picked commits (ATM-786): their change, on where the round before ended
-        RoundKind::Working { base } | RoundKind::Commits { base, .. } => {
-            stored(Some(commit_named(base)?))
-        }
-        RoundKind::Files => stored(None),
-    })
-}
-
-/// Where a new review's work starts: the commit it names, else where its first round starts; no files for files
-/// reviewed whole.
-fn baseline_of(new: &NewReview) -> Result<Box<dyn CodeVersion>> {
-    let commit = match (&new.baseline, &new.first.kind) {
-        (Some(baseline), _) => CommitId::new(baseline.clone()),
-        (
-            None,
-            RoundKind::Working { base }
-            | RoundKind::Range { base, .. }
-            | RoundKind::Commits { base, .. },
-        ) => commit_named(base)?,
-        (None, RoundKind::Files) => {
-            return Ok(Box::new(DiffCodeVersion {
-                base: None,
-                patch: Patch::default(),
-            }));
-        }
-        (None, RoundKind::Commit { .. }) => {
-            return Err(Error::Invalid(
-                "a review of a commit starts from its baseline: none was given".into(),
-            ));
-        }
-    };
-    Ok(Box::new(CommitCodeVersion { commit }))
-}
-
-/// What a new review says about itself; its times are its store's to give.
-fn data(
+/// What a new review says about itself (ATM-1177: what it is opened with); its times are its store's to give.
+#[must_use]
+pub fn review_data(
     title: &str,
     summary: &str,
     status: Status,
@@ -99,88 +59,71 @@ fn data(
     }
 }
 
-/// The code review `new` opens, under ID `id` (the opener's: a new one), and its first round: what its store is given
-/// to keep, which numbers it and stamps its times.
-///
-/// # Errors
-/// `Invalid` for a commit that isn't one, a review of a commit with no baseline to start from, or a submodule's folder
-/// that isn't a path.
-pub fn opening(id: ReviewId, new: &NewReview) -> Result<(CodeReview, RoundContent)> {
-    let mut code = CodeReview::starting_at(
-        ReviewIdentity::to_number(id),
-        data(
-            &new.title,
-            &new.summary,
-            new.status,
-            new.author.clone(),
-            new.reviewers.clone(),
-        ),
-        new.tasks.clone(),
-        baseline_of(new)?,
-    );
-    code.submodule = new
-        .first
-        .submodule
-        .as_deref()
-        .map(atm_common::ProjectPath::parse)
-        .transpose()?;
-    let first = round_content(&code, &new.first)?;
-    Ok((code, first))
+/// A new code review (ATM-1177: what one is opened with), under a new ID its store numbers: what it says about itself,
+/// the tasks it reviews and where their work starts ([`baseline_at`]). Its repository is its first round's.
+#[must_use]
+pub fn new_code_review(
+    data: ReviewData,
+    tasks: Vec<TaskHandle>,
+    baseline: Box<dyn CodeVersion>,
+) -> CodeReview {
+    CodeReview::starting_at(
+        ReviewIdentity::to_number(ReviewId::new()),
+        data,
+        tasks,
+        baseline,
+    )
 }
 
-/// The live review `new` opens, under ID `id` (the opener's: a new one): the working copy against its baseline, live,
-/// with no chain.
+/// A new live review (ADR-018 §3, C12; ATM-1123), under a new ID its store numbers: the working copy against
+/// `baseline`, with no round, no task and no summary. It is commented on and closed, never approved.
 #[must_use]
-pub fn live_opening(id: ReviewId, new: &NewLiveReview) -> LiveReview {
+pub fn new_live_review(
+    title: &str,
+    author: Option<Actor>,
+    reviewers: Vec<Actor>,
+    baseline: ObjectId,
+) -> LiveReview {
     LiveReview {
-        identity: ReviewIdentity::to_number(id),
-        data: data(
-            &new.title,
-            "",
-            Status::Live,
-            new.author.clone(),
-            new.reviewers.clone(),
-        ),
-        baseline: CommitId::new(new.baseline.clone()),
+        identity: ReviewIdentity::to_number(ReviewId::new()),
+        data: review_data(title, "", Status::Live, author, reviewers),
+        baseline: CommitId::new(baseline),
         chains: Vec::new(),
     }
 }
 
-/// Keeps the review `new` opens in `store`, as given: no rule is asked (the rules' [`crate::Reviews::create`] asks
-/// them first). Its header, as kept.
+/// Keeps `review` with its `first` round in `store`, as given: no rule is asked (the rules' [`crate::Reviews::create`]
+/// asks them first). The review is of its first round's repository. Its header, as kept.
 ///
 /// # Errors
-/// What [`opening`] refuses, or the store's.
+/// The store's.
 pub fn keep_opened<S: ReviewStore + ?Sized>(
     store: &mut S,
-    new: &NewReview,
+    mut review: CodeReview,
+    first: &Increment,
 ) -> Result<ReviewHeader> {
-    let (review, first) = opening(ReviewId::new(), new)?;
+    review.submodule.clone_from(&first.submodule);
+    let first = round_content(&review, first)?;
     Ok(crate::wire::review(&store.create_code(review, first)?).header)
 }
 
-/// Keeps the live review `new` opens in `store`, as given, as [`keep_opened`] does. Its header, as kept.
+/// Keeps the live review `review` in `store`, as given, as [`keep_opened`] does. Its header, as kept.
 ///
 /// # Errors
 /// The store's.
 pub fn keep_opened_live<S: ReviewStore + ?Sized>(
     store: &mut S,
-    new: &NewLiveReview,
+    review: LiveReview,
 ) -> Result<ReviewHeader> {
-    Ok(crate::wire::review(&store.create_live(live_opening(ReviewId::new(), new))?).header)
+    Ok(crate::wire::review(&store.create_live(review)?).header)
 }
 
-/// What `round` says as `review`'s next round.
+/// `increment` as `review`'s next round.
 ///
 /// # Errors
-/// `Refused` for a round in another repository than the review's; `Invalid` for a commit that isn't one.
-pub fn round_content(review: &CodeReview, round: &NewRound) -> Result<RoundContent> {
-    if round.submodule.as_deref()
-        != review
-            .submodule
-            .as_ref()
-            .map(atm_common::ProjectPath::as_str)
-    {
+/// `Refused` for a round in another repository than the review's.
+pub fn round_content(review: &CodeReview, increment: &Increment) -> Result<RoundContent> {
+    if increment.submodule != review.submodule {
         return Err(Error::Refused(format!(
             "{}: a round in another repository than its others' can't be compared with them",
             review.reference()
@@ -188,9 +131,9 @@ pub fn round_content(review: &CodeReview, round: &NewRound) -> Result<RoundConte
     }
     Ok(RoundContent {
         number: review.next_round(),
-        version: version_of(round)?,
-        note: Markdown::new(round.note.clone().unwrap_or_default()),
-        by: round.by.clone(),
+        version: increment.version.clone(),
+        note: increment.note.clone(),
+        by: increment.by.clone(),
     })
 }
 

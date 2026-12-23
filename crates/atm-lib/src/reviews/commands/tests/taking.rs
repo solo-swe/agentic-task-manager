@@ -59,7 +59,7 @@ fn another_agents_start_takes_the_open_review_and_only_it_adds_the_round() {
     );
     // The old session's round is refused; the next one's goes in, and the review waits on Hakan again
     let mut old = as_actor(next, AGENT);
-    let refused = add_round(&mut old, &cr1(), round(AGENT)).unwrap_err();
+    let refused = add_round(&mut old, &cr1(), &round(AGENT)).unwrap_err();
     assert!(
         refused
             .to_string()
@@ -67,7 +67,7 @@ fn another_agents_start_takes_the_open_review_and_only_it_adds_the_round() {
         "{refused}"
     );
     let mut next = as_actor(old, NEXT);
-    add_round(&mut next, &cr1(), round(NEXT)).unwrap();
+    add_round(&mut next, &cr1(), &round(NEXT)).unwrap();
     assert_eq!(review(&next, "CR-1").header.status, Status::Waiting);
 }
 

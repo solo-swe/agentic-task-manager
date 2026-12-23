@@ -9,8 +9,8 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
     let mut reviews = Reviews::new(&mut store);
     // An open review nobody's change yet
     let mut open = new_review(Status::Waiting);
-    open.author = None;
-    reviews.create(&open).unwrap();
+    open.data.author = None;
+    reviews.create(open, &round(&agent())).unwrap();
     // Hakan reviews it: his round would make him the change's author, so it is refused
     assert!(reviews.add_round(&cr(1), &round(&hakan())).is_err());
     // The agent adds a round: it becomes the author, and Hakan, a reviewer, decides
@@ -28,7 +28,9 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
 fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
     let next = Actor::from("claude:310896f7");
     let mut store = MemoryStore::new();
-    let header = crate::records::keep_opened(&mut store, &new_review(Status::Draft)).unwrap();
+    let header =
+        crate::records::keep_opened(&mut store, new_review(Status::Draft), &round(&agent()))
+            .unwrap();
     let review = store.review(&header.reference).unwrap();
     crate::records::change_data(&mut store, &review, |data| {
         data.worker = Some(header.taken_by(&next, header.updated));
@@ -71,7 +73,9 @@ fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
 fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answers() {
     let next = Actor::from("claude:310896f7");
     let mut store = MemoryStore::new();
-    let opened = crate::records::keep_opened(&mut store, &new_review(Status::Waiting)).unwrap();
+    let opened =
+        crate::records::keep_opened(&mut store, new_review(Status::Waiting), &round(&agent()))
+            .unwrap();
     let mut header = store.review(&cr(1)).unwrap().data().clone();
     header.reviewers = Vec::new();
     assert!(rules::answers(&header, &agent()) && !rules::answers(&header, &next));
@@ -87,7 +91,7 @@ fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answe
 fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let live = reviews.create_live(&new_live()).unwrap();
+    let live = reviews.create_live(new_live()).unwrap();
     assert_eq!((live.status, live.number), (Status::Live, 1));
     assert!(
         served(reviews.store(), &cr(1)).unwrap().rounds.is_empty(),
@@ -139,7 +143,7 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
 fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create_live(&new_live()).unwrap();
+    reviews.create_live(new_live()).unwrap();
     let commit = |c: &str| atm_common::ObjectId::parse(&c.repeat(20)).unwrap();
     for (by, to) in [(hakan(), "b2"), (agent(), "c3")] {
         reviews.set_baseline(&cr(1), &commit(to), &by).unwrap();
@@ -158,7 +162,9 @@ fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live
         &commit("d4"),
         &hakan()
     )));
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     assert!(is_not_now(&reviews.set_baseline(
         &cr(2),
         &commit("d4"),
@@ -177,15 +183,15 @@ fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live
 fn a_live_review_needs_a_title_and_a_code_reviews_comment_a_round() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    let untitled = NewLiveReview {
-        title: "  ".into(),
-        ..new_live()
-    };
+    let mut untitled = new_live();
+    untitled.data.title = crate::code_review::ReviewTitle::new("  ");
     assert!(matches!(
-        reviews.create_live(&untitled),
+        reviews.create_live(untitled),
         Err(Error::Invalid(_))
     ));
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     let refused = reviews
         .comment(
             &cr(1),
@@ -237,7 +243,9 @@ fn a_round_reopens_a_review_sent_back_and_leaves_a_draft_or_open_one_as_it_is() 
 fn a_round_is_its_authors_and_someone_elses_is_refused_and_not_kept() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(&new_review(Status::Waiting)).unwrap();
+    reviews
+        .create(new_review(Status::Waiting), &round(&agent()))
+        .unwrap();
     for by in [hakan(), someone()] {
         assert!(
             is_refused(&reviews.add_round(&cr(1), &round(&by))),
@@ -252,9 +260,9 @@ fn a_review_without_an_author_yet_and_no_reviewers_takes_anyones_round_as_theirs
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     let mut open = new_review(Status::Waiting);
-    open.author = None;
-    open.reviewers.clear();
-    reviews.create(&open).unwrap();
+    open.data.author = None;
+    open.data.reviewers.clear();
+    reviews.create(open, &round(&agent())).unwrap();
     reviews.add_round(&cr(1), &round(&someone())).unwrap();
     let header = served(reviews.store(), &cr(1)).unwrap().header;
     assert_eq!(header.author, Some(someone()));

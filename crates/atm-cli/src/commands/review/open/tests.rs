@@ -7,7 +7,8 @@ use atm_lib::FakeRepository;
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
-    AGENT, DRY, JSON, TEXT, command, printed, review_folder_in_repository,
+    AGENT, DRY, JSON, TEXT, agents_commit, command, keep_review, printed, review_by_agent,
+    review_folder_in_repository,
 };
 use super::super::ReviewCommand;
 use super::super::run;
@@ -201,7 +202,7 @@ fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_roun
 /// working copy, named, never files again
 #[test]
 fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
-    use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch};
+    use atm_lib::reviews::{self, Patch, Status};
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
     // Its files, as their change holds them
@@ -210,25 +211,15 @@ fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
             "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+x\n"
         )
     };
-    reviews::Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
-        .create(&NewReview {
-            title: "The plan".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(Actor::from(AGENT)),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: atm_lib::reviews::Status::Waiting,
-            first: NewRound {
-                kind: atm_lib::reviews::RoundKind::Files,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch(added("docs/plan.md") + &added("docs/gone.md")),
-                by: Actor::from(AGENT),
-                note: None,
-            },
-        })
-        .unwrap();
+    // Files as they are: a change stored on no commit
+    let mut first = agents_commit(None);
+    first.version = Box::new(reviews::DiffCodeVersion {
+        base: None,
+        patch: Patch(added("docs/plan.md") + &added("docs/gone.md")),
+    });
+    let data = review_by_agent("The plan", &[], Status::Waiting).data;
+    let plan = reviews::new_code_review(data, Vec::new(), reviews::baseline_at(None));
+    keep_review(&mut f, plan, &first);
     let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
     assert!(
         shown.contains("round 1 · files as they are · 2 file(s)"),
@@ -351,31 +342,11 @@ fn approve_cr1(f: &mut WorkingFolder) {
 /// approved in it at done, and said so
 #[test]
 fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
-    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    use atm_lib::reviews::Status;
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    reviews::Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
-        .create(&NewReview {
-            title: "x".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some(Actor::from(AGENT)),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Range {
-                    base: "a".repeat(40),
-                    head: "b".repeat(40),
-                },
-                submodule: None,
-                files: Vec::new(),
-                patch: reviews::Patch(String::new()),
-                by: Actor::from(AGENT),
-                note: None,
-            },
-        })
-        .unwrap();
+    let review = review_by_agent("x", &["T-1"], Status::Waiting);
+    keep_review(&mut f, review, &agents_commit(None));
     approve_cr1(&mut f);
     let state = command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
     crate::commands::task::run(state, TEXT, &mut f).unwrap();
@@ -387,7 +358,7 @@ fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
 /// doesn't hold, is refused as stale; a review that can't be read is never in done's way
 #[test]
 fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_in_the_way() {
-    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    use atm_lib::reviews::Status;
     let state = || command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
     let moved_on = json!([{"id": "T-1", "name": "One", "type": "feature", "status": "in_progress",
         "started_by": AGENT, "commit": "9999999999999999999999999999999999999999"}]);
@@ -410,28 +381,8 @@ fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_i
     // with no review
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    reviews::Reviews::new(&mut reviews::store(f.project().unwrap()).unwrap())
-        .create(&NewReview {
-            title: "x".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some(Actor::from(AGENT)),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Range {
-                    base: "a".repeat(40),
-                    head: "b".repeat(40),
-                },
-                submodule: Some("vendor/gone".into()),
-                files: Vec::new(),
-                patch: reviews::Patch(String::new()),
-                by: Actor::from(AGENT),
-                note: None,
-            },
-        })
-        .unwrap();
+    let review = review_by_agent("x", &["T-1"], Status::Waiting);
+    keep_review(&mut f, review, &agents_commit(Some("vendor/gone")));
     approve_cr1(&mut f);
     let refused = crate::commands::task::run(state(), TEXT, &mut f).unwrap_err();
     assert!(

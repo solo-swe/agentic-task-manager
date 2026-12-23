@@ -6,7 +6,7 @@ use atm_common::ProjectAddress;
 use atm_common::test_dir::TestDir;
 use serde_json::json;
 
-use super::super::test_support::{HAKAN, in_progress, new_review, project, tasks};
+use super::super::test_support::{HAKAN, in_progress, new_review, project, round, tasks};
 use super::super::{ReviewFilter, Reviews, Status, list_naming, store};
 use crate::runtime::MemoryRuntime;
 
@@ -22,10 +22,16 @@ fn a_project_in_memory_lists_its_stores_reviews_on_no_branch() {
     let p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), HAKAN);
     let mut reviews = store(&p).unwrap();
     Reviews::new(&mut *reviews)
-        .create(&new_review(&["T-1"], Status::Waiting, Some("claude:1")))
+        .create(
+            new_review(&["T-1"], Status::Waiting, Some("claude:1")),
+            &round("claude:1"),
+        )
         .unwrap();
     Reviews::new(&mut *reviews)
-        .create(&new_review(&["T-2"], Status::Waiting, Some("claude:1")))
+        .create(
+            new_review(&["T-2"], Status::Waiting, Some("claude:1")),
+            &round("claude:1"),
+        )
         .unwrap();
     let all = list_naming(&p, &named(None)).unwrap();
     assert_eq!(all.len(), 2);
@@ -56,7 +62,10 @@ fn a_project_in_a_folder_lists_its_folders_reviews() {
         .with_actor(Some(HAKAN.into()));
     let mut reviews = store(&p).unwrap();
     Reviews::new(&mut *reviews)
-        .create(&new_review(&["T-1"], Status::Waiting, Some("claude:1")))
+        .create(
+            new_review(&["T-1"], Status::Waiting, Some("claude:1")),
+            &round("claude:1"),
+        )
         .unwrap();
     let found = list_naming(&p, &named(Some("T-1"))).unwrap();
     assert_eq!(found.len(), 1);

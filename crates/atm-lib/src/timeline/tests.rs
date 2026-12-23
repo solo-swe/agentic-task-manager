@@ -433,12 +433,13 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
 /// The project's reviews, from its review store, with their rounds' times
 #[test]
 fn a_project_s_timeline_has_the_reviews_of_its_store() {
-    use crate::reviews::test_support::{AGENT, in_progress, new_review, project_at, tasks};
+    use crate::reviews::test_support::{AGENT, in_progress, new_review, project_at, round, tasks};
     let runtime = crate::runtime::MemoryRuntime::default().at_iso("2026-11-05T09:00:00Z");
     let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
     crate::reviews::create(
         &mut p,
         new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap();
     let timeline = timeline(&p, november(), None, t(NOW)).unwrap();

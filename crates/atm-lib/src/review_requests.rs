@@ -22,8 +22,8 @@ use atm_review::code_review::ReviewModel;
 
 use crate::project::Project;
 use crate::reviews::{
-    self, Actor, Anchor, CommentId, NewLiveReview, NewReview, NewRound, ReviewHeader, ReviewRef,
-    ReviewStore, Reviews, Status, Verdict, rounds,
+    self, Actor, Anchor, CommentId, Increment, ReviewHeader, ReviewRef, ReviewStore, Reviews,
+    Status, Verdict, rounds,
 };
 
 /// The first round of a review of `change`, made by `by`, and the commit its work starts from when it is a commit
@@ -32,7 +32,7 @@ fn first_round(
     project: &Project,
     change: &ChangeToReview,
     by: &Actor,
-) -> Result<(NewRound, Option<ObjectId>)> {
+) -> Result<(Increment, Option<ObjectId>)> {
     let vcs = reviews::vcs(project)?;
     if let Some(range) = &change.range {
         let (base, head) = range
@@ -63,19 +63,19 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
     };
     let by = project.review_actor();
     let (first, baseline) = first_round(project, &opening.change, &by)?;
-    reviews::create(
-        project,
-        NewReview {
-            title: checked_text("the title", &opening.title)?.to_string(),
-            summary: opening.summary,
-            tasks: reviews::task_handles(&opening.tasks)?,
-            author: Some(by),
-            reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
-            baseline,
-            status,
-            first,
-        },
-    )
+    let data = reviews::review_data(
+        checked_text("the title", &opening.title)?,
+        &opening.summary,
+        status,
+        Some(by),
+        opening.reviewers.into_iter().map(Actor::from).collect(),
+    );
+    let review = reviews::new_code_review(
+        data,
+        reviews::task_handles(&opening.tasks)?,
+        reviews::baseline_at(baseline.as_ref()),
+    );
+    reviews::create(project, review, &first)
 }
 
 /// A new live review: the working copy against its baseline (`base`, else `HEAD`), with no round and no task
@@ -91,15 +91,13 @@ fn open_live_review(project: &mut Project, opening: ReviewOpening) -> Result<Rev
     }
     let base = opening.change.base.as_deref().unwrap_or("HEAD");
     let baseline = rounds::baseline(&reviews::vcs(project)?, base)?;
-    reviews::create_live(
-        project,
-        NewLiveReview {
-            title: checked_text("the title", &opening.title)?.to_string(),
-            author: Some(project.review_actor()),
-            reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
-            baseline,
-        },
-    )
+    let review = reviews::new_live_review(
+        checked_text("the title", &opening.title)?,
+        Some(project.review_actor()),
+        opening.reviewers.into_iter().map(Actor::from).collect(),
+        baseline,
+    );
+    reviews::create_live(project, review)
 }
 
 /// A new chain on `review` (`atm review comment`): its first comment's ID.

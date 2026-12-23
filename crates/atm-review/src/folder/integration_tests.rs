@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::FileStore;
-use crate::model::{Actor, Patch, ReviewHeader, RoundKind, Status};
+use crate::model::{Actor, ReviewHeader, Status};
 use crate::records::keep_opened;
-use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::store::{ReviewFilter, ReviewStore};
+use crate::test_support::{commit_round, opened};
 use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
@@ -24,33 +25,16 @@ fn on_system_git(task_dir: &Path) -> FileStore {
         .with_git(atm_fs::git::Git::system())
 }
 
-fn new_review(title: &str) -> NewReview {
-    NewReview {
-        title: title.into(),
-        summary: "Why and what.".into(),
-        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
-        author: Some(agent()),
-        reviewers: vec![Actor::from("Hakan Serce")],
-        baseline: None,
-        status: Status::Waiting,
-        first: NewRound {
-            kind: RoundKind::Range {
-                // Commits as atm records them, full IDs (ATM-659)
-                base: "a1".repeat(20),
-                head: "b2".repeat(20),
-            },
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch("diff --git a/x b/x\n+one\n".into()),
-            by: agent(),
-            note: None,
-        },
-    }
-}
-
-/// Review `title`, kept in `store`
+/// Review `title`, of the commits a1…b2 (full IDs, as atm records them: ATM-659), kept in `store`
 fn open(store: &mut FileStore, title: &str) -> ReviewHeader {
-    keep_opened(store, &new_review(title)).unwrap()
+    let review = opened(
+        title,
+        Status::Waiting,
+        &["ATM-482"],
+        Some(&agent()),
+        Some(&"a1".repeat(20)),
+    );
+    keep_opened(store, review, &commit_round(&"b2".repeat(20), &agent())).unwrap()
 }
 
 fn git(args: &[&str], cwd: &Path) {

@@ -8,6 +8,8 @@ use atm_common::{Actor, Instant};
 use atm_vcs::fake::{FakeRepository, id};
 
 use super::*;
+use crate::reviews::test_support::{at_commit, stored};
+use crate::reviews::{Increment, baseline_at, new_code_review, review_data};
 
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
@@ -19,6 +21,11 @@ fn history() -> FakeRepository {
 
 fn sha(name: &str) -> String {
     id(name).to_string()
+}
+
+/// A round by Hakan, at a commit: its version replaced where it is used
+fn by_hakan() -> crate::reviews::Increment {
+    crate::reviews::test_support::round("Hakan")
 }
 
 fn round(number: u32, kind: RoundKind) -> Round {
@@ -397,35 +404,20 @@ fn a_live_comment_takes_the_nearest_line_with_its_text() {
 #[test]
 fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     use atm_review::ReviewStore;
-    use atm_review::store::{NewReview, NewRound};
+    use atm_review::records::{keep_opened, keep_opened_live, new_live_review};
     let vcs = history().handle();
     let mut store = crate::ReviewMemoryStore::default();
     let by = Actor::named("Hakan");
-    let opened = |store: &mut crate::ReviewMemoryStore, status| {
-        atm_review::records::keep_opened(
-            store,
-            &NewReview {
-                title: "t".into(),
-                summary: String::new(),
-                tasks: Vec::new(),
-                author: Some(by.clone()),
-                reviewers: Vec::new(),
-                baseline: None,
-                status,
-                first: NewRound {
-                    kind: RoundKind::Working { base: sha("base") },
-                    submodule: None,
-                    files: Vec::new(),
-                    patch: atm_common::review::Patch(String::new()),
-                    by: by.clone(),
-                    note: None,
-                },
-            },
-        )
-        .unwrap()
+    let working_copy = new_live_review("t", Some(by.clone()), Vec::new(), id("base"));
+    let live_header = keep_opened_live(&mut store, working_copy).unwrap();
+    let base = Some(id("base"));
+    let data = review_data("t", "", Status::Waiting, Some(by.clone()), Vec::new());
+    let waiting = new_code_review(data, Vec::new(), baseline_at(base.as_ref()));
+    let first = Increment {
+        version: stored(base.as_ref(), ""),
+        ..by_hakan()
     };
-    let live_header = opened(&mut store, Status::Live);
-    let waiting_header = opened(&mut store, Status::Waiting);
+    let waiting_header = keep_opened(&mut store, waiting, &first).unwrap();
     for header in [&live_header, &waiting_header] {
         remark(&mut store, header, &live(2, Some("two")), "This?", &by);
         remark(&mut store, header, &live(1, Some("gone")), "And?", &by);
@@ -482,33 +474,15 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
     use atm_review::code_review::{
         CommitId, CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource,
     };
-    use atm_review::store::{NewReview, NewRound};
     let mut store = crate::ReviewMemoryStore::default();
     let by = Actor::named("Hakan");
-    let reviewed = atm_review::records::keep_opened(
-        &mut store,
-        &NewReview {
-            title: "t".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(by.clone()),
-            reviewers: Vec::new(),
-            baseline: Some(id("base")),
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Commit {
-                    commit: sha("c1"),
-                    version: NonZeroU32::MIN,
-                },
-                submodule: None,
-                files: Vec::new(),
-                patch: atm_common::review::Patch(String::new()),
-                by: by.clone(),
-                note: None,
-            },
-        },
-    )
-    .unwrap();
+    let data = review_data("t", "", Status::Waiting, Some(by.clone()), Vec::new());
+    let review = new_code_review(data, Vec::new(), at_commit(&id("base")));
+    let first = Increment {
+        version: at_commit(&id("c1")),
+        ..by_hakan()
+    };
+    let reviewed = atm_review::records::keep_opened(&mut store, review, &first).unwrap();
     let on = |commit: &str, line: u32| Anchor {
         origin: Some(BlameOrigin {
             commit: id(commit),

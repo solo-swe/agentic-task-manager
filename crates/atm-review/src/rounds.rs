@@ -11,11 +11,10 @@ use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::code_review::{
-    ChainPlace, CodeReview, DiffCodeVersion, LiveReview, Markdown, Round as CodeRound,
-    RoundContent, RoundNumber, VersionTree, round_keep,
+    ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion, Increment,
+    LiveReview, Markdown, Round as CodeRound, RoundContent, RoundNumber, VersionTree, round_keep,
 };
 use crate::model::{Actor, FileChange, FileStatus, Patch, ReviewRef, Round, RoundKind};
-use crate::store::NewRound;
 
 /// A code review's rounds, each round's files made at most once while this lives (ATM-1134): a view and its chains'
 /// places ask for the same rounds' trees over and over, and a stored change is applied again for each.
@@ -74,29 +73,21 @@ impl<'a> RoundTrees<'a> {
 }
 
 /// A live review with its working copy now as its one round (ADR-018 §4.7, ATM-1123), never stored: what its page
-/// shows, its chains placed in it. A binary file's change is left out of the round's files, as a stored change's is:
-/// a patch never carries its bytes.
+/// shows, its chains placed in it. `working` is the working copy against the review's baseline ([`working_copy`]).
 #[must_use]
-pub fn with_working_copy(live: &LiveReview, working: NewRound, at: Instant) -> CodeReview {
+pub fn with_working_copy(live: &LiveReview, working: Increment, at: Instant) -> CodeReview {
     let mut review = CodeReview::new(
         live.identity.clone(),
         live.data.clone(),
         Vec::new(),
         live.baseline.clone(),
     );
-    review.submodule = working
-        .submodule
-        .as_deref()
-        .and_then(|folder| ProjectPath::parse(folder).ok());
-    let version = DiffCodeVersion {
-        base: Some(live.baseline.clone()),
-        patch: Patch(crate::folder::convert::without_binaries(&working.patch.0)),
-    };
+    review.submodule = working.submodule;
     let round = CodeRound {
         content: RoundContent {
             number: RoundNumber::FIRST,
-            version: Box::new(version),
-            note: Markdown::new(working.note.unwrap_or_default()),
+            version: working.version,
+            note: working.note,
             by: working.by,
         },
         at,
@@ -125,16 +116,32 @@ pub fn file_changes(files: Vec<ChangedFile>) -> Vec<FileChange> {
         .collect()
 }
 
-/// A round made with `vcs`: the project's repository, or a submodule's ([`Vcs::submodule_at`]), which it records.
-fn round(vcs: &Vcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
-    NewRound {
-        kind,
-        submodule: vcs.shown_folder(),
-        files: file_changes(diff.files),
-        patch: Patch(diff.patch),
+/// A round of `version` made with `vcs`: the project's repository, or a submodule's ([`Vcs::submodule_at`]), which it
+/// records.
+fn increment(vcs: &Vcs, version: Box<dyn CodeVersion>, by: &Actor) -> Increment {
+    Increment {
+        version,
+        submodule: vcs
+            .shown_folder()
+            .and_then(|folder| ProjectPath::parse(&folder).ok()),
+        note: Markdown::new(""),
         by: by.clone(),
-        note: None,
     }
+}
+
+/// A round of the change `patch` stored, on `base` (none: on no files).
+fn stored(vcs: &Vcs, base: Option<&Rev>, patch: String, by: &Actor) -> Result<Increment> {
+    let base = base
+        .map(|b| ObjectId::parse(&b.to_string()).map(CommitId::new))
+        .transpose()?;
+    Ok(increment(
+        vcs,
+        Box::new(DiffCodeVersion {
+            base,
+            patch: Patch(patch),
+        }),
+        by,
+    ))
 }
 
 /// The repository a round's commits are in (ATM-583): the project's (`vcs`), or the submodule's it records.
@@ -174,27 +181,56 @@ pub const COMMIT_ROUND_FORMAT: std::num::NonZeroU32 = std::num::NonZeroU32::MIN;
 
 /// A round made of a commit range, and the commit the range starts at: a new review's baseline (ADR-018 §7), which a
 /// later round doesn't start from ([`as_increment`] starts it where the round before ended).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RangeRound {
     /// The commit round at the range's head.
-    pub round: NewRound,
+    pub round: Increment,
     /// The commit the range starts at.
     pub base: ObjectId,
 }
 
 /// A round of a commit range (both resolved to their commits first, so the round names them for good): a commit
-/// round at `head` (ADR-018 §2), and `base`, where a new review's work starts. Nothing of its diff is stored, only the
-/// files it changes, so a list of rounds is read without a diff.
+/// round at `head` (ADR-018 §2), and `base`, where a new review's work starts. Nothing of its diff is stored: its
+/// files are read from git when it is shown ([`range_files`]).
+///
+/// # Errors
+/// Either isn't a commit.
+pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<RangeRound> {
+    let (base, head) = (commit(vcs, base)?, commit(vcs, head)?);
+    Ok(RangeRound {
+        round: commit_round(vcs, &head, by)?,
+        base: ObjectId::parse(&base.to_string())?,
+    })
+}
+
+/// The files a commit range changes, atm's task folder left out: what a review's dry run counts (ATM-1177).
 ///
 /// # Errors
 /// Either isn't a commit, or git fails.
-pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<RangeRound> {
+pub fn range_files(vcs: &Vcs, base: &str, head: &str) -> Result<Vec<FileChange>> {
     let (base, head) = (commit(vcs, base)?, commit(vcs, head)?);
-    let diff = vcs.diff_range(&base, &head, &[TASK_DIR])?;
-    Ok(RangeRound {
-        round: commit_round(vcs, head.to_string(), diff, by),
-        base: ObjectId::parse(&base.to_string())?,
-    })
+    Ok(file_changes(
+        vcs.diff_range(&base, &head, &[TASK_DIR])?.files,
+    ))
+}
+
+/// The files `round` changes, as a command's dry run counts them before anything is kept: a commit round's those of its
+/// range from `base`, the commit it started at (none: no range to diff, so none), a stored change's those of its diff.
+///
+/// # Errors
+/// Git can't diff the range.
+pub fn files_changed(
+    vcs: &Vcs,
+    round: &Increment,
+    base: Option<&ObjectId>,
+) -> Result<Vec<FileChange>> {
+    if let Some(change) = round.stored_change() {
+        return Ok(crate::wire::files_of(&change.0));
+    }
+    match (base, round.version.commit()) {
+        (Some(base), Some(head)) => range_files(vcs, base.as_str(), head.object().as_str()),
+        _ => Ok(Vec::new()),
+    }
 }
 
 /// A stored round of review `reference` kept (ADR-018 §7): a commit round's commit, in its repository, under the
@@ -214,16 +250,10 @@ pub fn keep(vcs: &Vcs, reference: &ReviewRef, round: &Round) -> Result<()> {
     Ok(())
 }
 
-/// A commit round at `commit`, listing the files `diff` changes and storing none of it.
-fn commit_round(vcs: &Vcs, commit: String, diff: Diff, by: &Actor) -> NewRound {
-    let kind = RoundKind::Commit {
-        commit,
-        version: COMMIT_ROUND_FORMAT,
-    };
-    NewRound {
-        patch: Patch::default(),
-        ..round(vcs, kind, diff, by)
-    }
+/// A commit round at `commit` (a full SHA), storing none of its diff.
+fn commit_round(vcs: &Vcs, commit: &Rev, by: &Actor) -> Result<Increment> {
+    let commit = CommitId::new(ObjectId::parse(&commit.to_string())?);
+    Ok(increment(vcs, Box::new(CommitCodeVersion { commit }), by))
 }
 
 /// A revision someone named, as its commit's full SHA: what a round records.
@@ -253,22 +283,33 @@ fn recorded(id: &str) -> Result<Rev> {
 ///
 /// # Errors
 /// `base` isn't a commit, or git fails.
-pub fn from_working(vcs: &Vcs, base: &str, by: &Actor) -> Result<NewRound> {
+pub fn from_working(vcs: &Vcs, base: &str, by: &Actor) -> Result<Increment> {
     let base = commit(vcs, base)?;
     let diff = vcs.diff_working(&base, &[TASK_DIR])?;
-    let base = base.to_string();
-    Ok(round(vcs, RoundKind::Working { base }, diff, by))
+    stored(vcs, Some(&base), diff.patch, by)
+}
+
+/// A live review's working copy against its `baseline` (ATM-1123), for [`with_working_copy`]: [`from_working`], a
+/// binary file's change left out, as a stored change's is: a patch never carries its bytes.
+///
+/// # Errors
+/// As [`from_working`]'s.
+pub fn working_copy(vcs: &Vcs, baseline: &ObjectId, by: &Actor) -> Result<Increment> {
+    let base = commit(vcs, baseline.as_str())?;
+    let diff = vcs.diff_working(&base, &[TASK_DIR])?;
+    let patch = crate::folder::convert::without_binaries(&diff.patch);
+    stored(vcs, Some(&base), patch, by)
 }
 
 /// A round of files as they are, reviewed whole (a plan, a design).
 ///
 /// # Errors
 /// A file git can't read, or git fails.
-pub fn from_files(vcs: &Vcs, paths: &[ProjectPath], by: &Actor) -> Result<NewRound> {
+pub fn from_files(vcs: &Vcs, paths: &[ProjectPath], by: &Actor) -> Result<Increment> {
     if paths.is_empty() {
         return Err(Error::Invalid("name at least one file to review".into()));
     }
-    Ok(round(vcs, RoundKind::Files, vcs.diff_files(paths)?, by))
+    stored(vcs, None, vcs.diff_files(paths)?.patch, by)
 }
 
 /// Where a view of a review starts (ATM-725). A review is a chain of increments, one a round: round 1's from the
@@ -410,53 +451,41 @@ pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
         }
 }
 
-/// A new round as its increment (ATM-725, ADR-018 §2): a commit round after a round that ended at a commit starts
-/// where that round ended, whatever base its range named (`base`: one from the review's baseline, or from anywhere
-/// else), so each round's own change is what it changed; with the words saying so when the range named another base.
-/// Its files are listed from there. Every commit of the range is in it: another task's commit made meanwhile shows as
-/// that task's lines (ADR-018 §4.3), never left out. Anything else as it is: a working or files round, a range after
-/// one of those (no commit to start from), and a range whose previous round isn't in this clone.
+/// What a new round of a commit range says of its start (ATM-725, ADR-018 §2): a commit round after a round that
+/// ended at a commit starts where that round ended, whatever base its range named (`base`: one from the review's
+/// baseline, or from anywhere else), so each round's own change is what it changed: the words saying so when the
+/// range named another base. Every commit of the range is in it: another task's commit made meanwhile shows as that
+/// task's lines (ADR-018 §4.3), never left out. Nothing for anything else: a working or files round, a range after one
+/// of those (no commit to start from), a round of another repository, a range whose previous round's commit isn't in
+/// this clone (made in another, or gone), or a range that started where the round before ended.
 #[must_use]
-pub fn as_increment(
+pub fn range_moved(
     vcs: &Vcs,
     review: &CodeReview,
-    new: NewRound,
+    new: &Increment,
     base: Option<&ObjectId>,
-) -> (NewRound, Option<String>) {
-    let Some(previous) = review.rounds().last() else {
-        return (new, None);
-    };
-    let (Some(last), RoundKind::Commit { commit: head, .. }, Some(base)) =
-        (previous.content.version.commit(), &new.kind, base)
-    else {
-        return (new, None);
-    };
-    let (base, last) = (base.as_str(), last.to_string());
-    let last = last.as_str();
-    if review.submodule.as_ref().map(ToString::to_string) != new.submodule {
-        return (new, None);
+) -> Option<String> {
+    let previous = review.rounds().last()?;
+    let (last, _head, base) = (
+        previous.content.version.commit()?,
+        new.version.commit()?,
+        base?,
+    );
+    if review.submodule != new.submodule {
+        return None;
     }
+    let last = last.to_string();
+    let repo = review_repository(vcs, review).ok()?;
+    commit(&repo, &last).ok()?;
     let short = |sha: &str| sha.chars().take(12).collect::<String>();
-    let moved = (base != last).then(|| {
+    (base.as_str() != last).then(|| {
         format!(
             "its range started at {}, not where round {} ended ({}): recorded from there, so the round is what it changed",
-            short(base),
+            short(base.as_str()),
             previous.content.number,
-            short(last)
+            short(&last)
         )
-    });
-    // The round before's head not in this clone (made in another, or gone): kept as given, the views still add up
-    // from the rounds' trees wherever they can be had
-    let Ok(repo) = review_repository(vcs, review) else {
-        return (new, None);
-    };
-    let Ok(diff) = commit(&repo, last)
-        .and_then(|from| Ok((from, commit(&repo, head)?)))
-        .and_then(|(from, to)| repo.diff_range(&from, &to, &[TASK_DIR]))
-    else {
-        return (new, None);
-    };
-    (commit_round(&repo, head.clone(), diff, &new.by), moved)
+    })
 }
 
 /// What changed from round `from` to round `to` of a review (§3.6's "between two rounds"): [`between`] since round

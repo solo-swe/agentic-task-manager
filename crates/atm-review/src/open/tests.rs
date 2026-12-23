@@ -9,32 +9,8 @@ use atm_common::{ConfigValues, FixedClock, Instant, ProjectConfig};
 
 use super::*;
 use crate::folder::REVIEWS_DIR;
-use crate::model::{Actor, Patch, RoundKind, Status};
-use crate::store::{NewReview, NewRound};
-use crate::test_support::outside_git;
-
-fn new_review() -> NewReview {
-    NewReview {
-        title: "A".into(),
-        summary: String::new(),
-        tasks: Vec::new(),
-        author: Some(Actor::from("Ann")),
-        reviewers: Vec::new(),
-        baseline: None,
-        status: Status::Waiting,
-        first: NewRound {
-            kind: RoundKind::Range {
-                base: "a1".repeat(20),
-                head: "b2".repeat(20),
-            },
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch(String::new()),
-            by: Actor::from("Ann"),
-            note: None,
-        },
-    }
-}
+use crate::model::{Actor, Status};
+use crate::test_support::{commit_round, opened, outside_git};
 
 fn named(kind: &str, root: &Path) -> ProjectConfig {
     ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, kind)]).unwrap()).at(root)
@@ -54,8 +30,17 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
         named("folder", dir.path()),
     ] {
         let store = open(&config, clock.clone(), outside_git()).unwrap();
+        let ann = Actor::from("Ann");
+        let review = opened(
+            "A",
+            Status::Waiting,
+            &[],
+            Some(&ann),
+            Some(&"a1".repeat(20)),
+        );
+        let first = commit_round(&"b2".repeat(20), &ann);
         let header =
-            crate::records::keep_opened(&mut *store.lock().unwrap(), &new_review()).unwrap();
+            crate::records::keep_opened(&mut *store.lock().unwrap(), review, &first).unwrap();
         assert_eq!(header.created.to_string(), "2026-05-01T08:00:00Z");
         assert!(dir.path().join(TASK_DIR).join(REVIEWS_DIR).is_dir());
     }

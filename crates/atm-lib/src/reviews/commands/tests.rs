@@ -7,14 +7,14 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::super::test_support::{
-    AGENT, HAKAN, LATER, NOW, as_actor, claim, has_review, in_progress, new_live, new_review,
-    notes, project, project_at, review, round, task, tasks, tid, with_status,
+    AGENT, HAKAN, LATER, NOW, as_actor, at_commit, claim, has_review, in_progress, new_live,
+    new_review, notes, project, project_at, review, round, task, tasks, tid, with_status,
 };
 use super::{
     add_round, check_decision, close, create, create_live, edit_summary, set_tasks, submit,
 };
 use crate::project::Project;
-use crate::reviews::{Actor, NewLiveReview, ReviewRef, Status, Verdict};
+use crate::reviews::{Actor, ReviewRef, Status, Verdict};
 use crate::runtime::MemoryRuntime;
 use crate::state::Command;
 use crate::state::test_support::plain;
@@ -29,7 +29,12 @@ fn cr1() -> ReviewRef {
 /// T-1 and T-2 in progress, the agent's; CR-1 of T-1 open, by the agent
 fn opened() -> Project {
     let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     p
 }
 
@@ -65,7 +70,12 @@ fn an_agents_open_review_links_its_tasks_and_puts_them_in_review() {
 #[test]
 fn a_draft_links_its_tasks_and_leaves_them_as_they_are() {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Draft, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let t = task(&p, "T-1");
     assert_eq!(t["status"], "in_progress");
     assert_eq!(t["code_reviews"][0]["ref"], "CR-1");
@@ -80,6 +90,7 @@ fn a_persons_review_puts_the_tasks_in_progress_in_review_and_links_the_rest_as_t
     create(
         &mut p,
         new_review(&["T-1", "T-2"], Status::Waiting, Some(HAKAN)),
+        &round(HAKAN),
     )
     .unwrap();
     assert_eq!(task(&p, "T-1")["status"], "in_review");
@@ -112,10 +123,8 @@ fn a_live_review_opens_with_no_round_or_task_and_the_person_opening_it_reviews_i
         (Some(Actor::from(AGENT)), Vec::new())
     );
     // An untitled one is refused, and nothing written
-    let untitled = NewLiveReview {
-        title: " ".into(),
-        ..new_live(AGENT)
-    };
+    let mut untitled = new_live(AGENT);
+    untitled.data.title = atm_review::code_review::ReviewTitle::new(" ");
     assert!(create_live(&mut p, untitled).is_err());
     assert!(!has_review(&p, "CR-2"));
 }
@@ -129,7 +138,8 @@ fn an_unknown_task_or_one_that_cant_go_in_review_refuses_the_review_and_writes_n
     assert_eq!(
         create(
             &mut p,
-            new_review(&["T-1", "T-9"], Status::Waiting, Some(AGENT))
+            new_review(&["T-1", "T-9"], Status::Waiting, Some(AGENT)),
+            &round(AGENT)
         )
         .unwrap_err()
         .to_string(),
@@ -138,6 +148,7 @@ fn an_unknown_task_or_one_that_cant_go_in_review_refuses_the_review_and_writes_n
     let blocked = create(
         &mut p,
         new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
     )
     .unwrap_err();
     assert!(blocked.to_string().contains("it is blocked"), "{blocked}");
@@ -160,7 +171,12 @@ fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
     clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut p).unwrap();
     assert_eq!(task(&p, "T-1")["status"], "todo");
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(task(&p, "T-1")["status"], "in_review");
     assert!(
         notes(&p, "T-1")
@@ -181,7 +197,12 @@ fn a_task_another_agent_holds_is_taken_over_by_the_review() {
         AGENT,
         MemoryRuntime::default().at_iso(NOW),
     );
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert!(has_review(&p, "CR-1"));
     let t1 = task(&p, "T-1");
     assert_eq!(t1["status"], "in_review");
@@ -205,7 +226,7 @@ fn a_round_after_changes_were_asked_puts_the_task_back_in_review() {
     .unwrap();
     assert_eq!(task(&hakan, "T-1")["review_state"], "changes_requested");
     let mut agent = as_actor(hakan, AGENT);
-    let added = add_round(&mut agent, &cr1(), round(AGENT)).unwrap();
+    let added = add_round(&mut agent, &cr1(), &round(AGENT)).unwrap();
     assert_eq!(
         (added.number, added.recorded),
         (2, None),
@@ -223,11 +244,16 @@ fn a_round_after_changes_were_asked_puts_the_task_back_in_review() {
 #[test]
 fn a_drafts_round_leaves_its_tasks_and_only_its_author_adds_one() {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Draft, Some(AGENT))).unwrap();
-    assert_eq!(add_round(&mut p, &cr1(), round(AGENT)).unwrap().number, 2);
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
+    assert_eq!(add_round(&mut p, &cr1(), &round(AGENT)).unwrap().number, 2);
     assert_eq!(task(&p, "T-1")["status"], "in_progress");
     let mut other = as_actor(p, "claude:2");
-    assert!(add_round(&mut other, &cr1(), round("claude:2")).is_err());
+    assert!(add_round(&mut other, &cr1(), &round("claude:2")).is_err());
     assert_eq!(review(&other, "CR-1").rounds.len(), 2);
 }
 
@@ -236,7 +262,12 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     let runtime = MemoryRuntime::default().at_iso(NOW);
     let clock = Arc::clone(runtime.clock());
     let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let mut hakan = as_actor(p, HAKAN);
     submit(
         &mut hakan,
@@ -252,7 +283,7 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut agent).unwrap();
     assert_eq!(task(&agent, "T-1")["status"], "todo");
-    add_round(&mut agent, &cr1(), round(AGENT)).unwrap();
+    add_round(&mut agent, &cr1(), &round(AGENT)).unwrap();
     assert_eq!(task(&agent, "T-1")["status"], "in_review");
     assert!(
         notes(&agent, "T-1")
@@ -276,19 +307,23 @@ fn a_round_in_git_is_recorded_as_its_increment() {
         commit: id(head).to_string(),
         version: atm_review::rounds::COMMIT_ROUND_FORMAT,
     };
-    let a = atm_common::ObjectId::parse(id("a").as_ref()).unwrap();
+    let commit_round = |head: &str| crate::reviews::Increment {
+        version: at_commit(&id(head)),
+        ..round(AGENT)
+    };
+    let a = id("a");
     let mut first = new_review(&["T-1"], Status::Draft, Some(AGENT));
-    first.baseline = Some(a.clone());
-    first.first.kind = at("b");
-    create(&mut p, first).unwrap();
-    let mut next = round(AGENT);
-    next.kind = at("c");
-    next.note = Some("Fixed c1.".into());
+    first = crate::reviews::new_code_review(first.data, first.covers, at_commit(&a));
+    create(&mut p, first, &commit_round("b")).unwrap();
+    let next = crate::reviews::Increment {
+        note: atm_review::code_review::Markdown::new("Fixed c1."),
+        ..commit_round("c")
+    };
     let range = atm_review::rounds::RangeRound {
         round: next,
         base: a,
     };
-    let added = super::add_range_round(&mut p, &cr1(), range).unwrap();
+    let added = super::add_range_round(&mut p, &cr1(), &range).unwrap();
     let recorded = added.recorded.unwrap();
     let (a, b) = (id("a").to_string(), id("b").to_string());
     assert!(
@@ -327,19 +362,18 @@ fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_reco
     let vcs = repo.handle();
     let mut p =
         super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, vcs.clone());
-    let at = |head: &str| crate::reviews::RoundKind::Commit {
-        commit: id(head).to_string(),
-        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
+    let commit_round = |head: &str| crate::reviews::Increment {
+        version: at_commit(&id(head)),
+        ..round(AGENT)
     };
-    let mut first = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    first.baseline = Some(id("a"));
-    first.first.kind = at("b");
-    create(&mut p, first).unwrap();
+    let first = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    let first = crate::reviews::new_code_review(first.data, first.covers, at_commit(&id("a")));
+    create(&mut p, first, &commit_round("b")).unwrap();
     let first_keep = atm_vcs::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();
     assert_eq!(vcs.kept(&first_keep), Some(id("b")));
-    let mut next = round(AGENT);
-    next.kind = at("c");
-    let refused = add_round(&mut p, &cr1(), next).unwrap_err().to_string();
+    let refused = add_round(&mut p, &cr1(), &commit_round("c"))
+        .unwrap_err()
+        .to_string();
     assert!(
         refused.starts_with("CR-1 round 2 is recorded, but its commit isn't kept"),
         "{refused}"
@@ -360,7 +394,12 @@ fn naming_the_authors_lapsed_task_takes_it_back_first() {
         AGENT,
         runtime,
     );
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     crate::changes::change_task_status(&mut p, &plain(Command::Start), &tid("T-2"), None).unwrap();
     clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut p).unwrap();
@@ -381,7 +420,12 @@ fn a_decisions_check_looks_for_a_dependency_in_the_archive() {
     let mut t1 = in_progress("T-1");
     t1["dependencies"] = json!(["T-0"]);
     let mut p = project(&tasks(&[t1]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let mut hakan = as_actor(p, HAKAN);
     submit(
         &mut hakan,
@@ -493,7 +537,12 @@ fn a_task_added_that_cant_follow_the_review_refuses_the_change_and_writes_nothin
         &tasks(&[in_progress("T-1"), with_status("T-3", "blocked")]),
         AGENT,
     );
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let refused = set_tasks(
         &mut p,
         &cr1(),
@@ -512,7 +561,12 @@ fn a_task_added_that_cant_follow_the_review_refuses_the_change_and_writes_nothin
 #[test]
 fn a_review_of_nobodys_change_yet_becomes_the_agents_whose_task_it_names() {
     let mut hakan = project(&tasks(&[in_progress("T-1")]), HAKAN);
-    create(&mut hakan, new_review(&[], Status::Draft, None)).unwrap();
+    create(
+        &mut hakan,
+        new_review(&[], Status::Draft, None),
+        &round(HAKAN),
+    )
+    .unwrap();
     let header = set_tasks(
         &mut hakan,
         &cr1(),

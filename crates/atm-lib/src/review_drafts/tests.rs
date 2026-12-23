@@ -2,7 +2,7 @@
 //! what is refused, who sees them, and publishing them in order.
 
 use atm_common::Error;
-use atm_common::review::{CommentId, FileChange, FileStatus};
+use atm_common::review::CommentId;
 use atm_common::review_draft::{Draft, Place};
 
 use super::{
@@ -11,7 +11,7 @@ use super::{
 use crate::project::Project;
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_live, new_review, project, review, tasks,
+    AGENT, HAKAN, as_actor, in_progress, new_live, new_review, project, review, round, tasks,
 };
 use crate::reviews::{ReviewRef, Side, Status, create, create_live};
 
@@ -23,16 +23,12 @@ fn c(id: &str) -> CommentId {
     CommentId(id.into())
 }
 
-/// CR-1 of T-1, by the agent, open, its round 1 changing a.rs; Hakan's turn, with a comment c1 of his on it
+/// CR-1 of T-1, by the agent, open, its round 1 a commit (its files unknown with no version control); Hakan's turn, with
+/// a comment c1 of his on it
 fn reviewed() -> Project {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    let mut opened = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    opened.first.files = vec![FileChange {
-        path: "a.rs".into(),
-        status: FileStatus::Modified,
-        binary: false,
-    }];
-    create(&mut p, opened).unwrap();
+    let opened = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    create(&mut p, opened, &round(AGENT)).unwrap();
     let hakan = as_actor(p, HAKAN);
     add_comment(&hakan, &cr1(), comment("Why?")).unwrap();
     hakan
