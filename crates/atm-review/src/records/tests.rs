@@ -747,8 +747,7 @@ fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
         &hakan(),
     )
     .unwrap();
-    let chain =
-        |revision: &crate::store::ChainRevision| revision.chain.as_ref().unwrap().id.0.clone();
+    let chain = |revision: &crate::store::ChainRevision| revision.chain.id.0.clone();
     assert_eq!(
         (poke.comment.0.as_str(), chain(&poke).as_str()),
         ("c1", "t1")
@@ -775,7 +774,11 @@ fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
     ));
     let recorded = record(&mut store, &review, "Decided.", &hakan()).unwrap();
     assert_eq!(chain(&recorded), "t2");
-    assert_eq!(recorded.chain.unwrap().comments[0].resolved, Some(true));
+    assert_eq!(
+        recorded.chain.resolution.map(|r| r.by),
+        Some(hakan()),
+        "resolved by who recorded it"
+    );
     let review = read(&store);
     change_data(&mut store, &review, |data| data.status = Status::Approved).unwrap();
     assert_eq!(read(&store).data().status, Status::Approved);

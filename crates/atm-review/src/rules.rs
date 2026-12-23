@@ -14,7 +14,7 @@ use crate::records::{
     round_content, start_chain,
 };
 use crate::store::{
-    ChainRevision, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewStore, RoundRevision,
+    ChainRevision, NewLiveReview, NewReview, NewRound, ReviewRevision, ReviewStore, RoundRevision,
 };
 
 /// What a reviewer submits (§3.11's *Submit*).
@@ -240,7 +240,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         &mut self,
         review: &ReviewModel,
         change: impl FnOnce(&mut ReviewData),
-    ) -> Result<HeaderRevision> {
+    ) -> Result<ReviewRevision> {
         change_data(self.store, review, change)
     }
 
@@ -495,7 +495,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         reference: &ReviewRef,
         comment: &CommentId,
         by: &Actor,
-    ) -> Result<HeaderRevision> {
+    ) -> Result<ReviewRevision> {
         let review = self.open(reference)?;
         own_draft(&review, comment, by)?;
         self.store.remove_comment(&review.identity().id, comment)

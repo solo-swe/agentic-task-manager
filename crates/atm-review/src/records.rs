@@ -22,7 +22,7 @@ use crate::code_review::{
 };
 use crate::folder::convert;
 use crate::folder::format::ReviewRecord;
-use crate::store::{ChainRevision, HeaderRevision, ReviewStore};
+use crate::store::{ChainRevision, ReviewRevision, ReviewStore};
 
 fn commit_named(text: &str) -> Result<CommitId> {
     ObjectId::parse(text)
@@ -335,7 +335,7 @@ pub fn change_data<S: ReviewStore + ?Sized>(
     store: &mut S,
     review: &ReviewModel,
     change: impl FnOnce(&mut ReviewData),
-) -> Result<HeaderRevision> {
+) -> Result<ReviewRevision> {
     let mut data = review.data().clone();
     change(&mut data);
     store.set_data(&review.identity().id, data)
@@ -354,12 +354,7 @@ pub fn record<S: ReviewStore + ?Sized>(
 ) -> Result<ChainRevision> {
     let placed = crate::rules::on_the_review(review);
     let started = start_chain(store, review, &placed, CommentKind::Remark, body, by)?;
-    // Published, so served: its chain is there
-    let chain = started
-        .chain
-        .map(|c| c.id)
-        .ok_or_else(|| Error::failed("the record wasn't kept"))?;
-    store.resolve(&review.identity().id, &chain, Some(by.clone()))
+    store.resolve(&review.identity().id, &started.chain.id, Some(by.clone()))
 }
 
 fn no_comment(id: &CommentId) -> Error {

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::code_review::{CommentKind, ReviewModel};
+use crate::code_review::{CodeReview, CommentKind, ReviewModel};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
 use crate::records::{change_data, keep_opened, round_content, start_chain};
@@ -53,18 +53,26 @@ fn close(store: &mut dyn ReviewStore, header: &ReviewHeader) {
     change_data(store, &review, |data| data.status = Status::Closed).unwrap();
 }
 
-/// ATM-1147: a revision of what a review doesn't serve has no chain (a draft's); a round in a review with none is
-/// refused
+/// ATM-1147: a revision of a comment the review doesn't hold, or of the last round of a review with none, is refused
 #[test]
 fn a_revision_of_what_the_review_doesnt_hold_is_refused() {
     let mut store = MemoryStore::new();
     let header = create(&mut store, "One");
-    let mut review = served(&store, &header.reference).unwrap();
+    let review = store.review(&header.reference).unwrap();
     let missing = crate::model::CommentId("c9".into());
-    assert_eq!(ChainRevision::of(&review, missing).chain, None);
-    assert_eq!(RoundRevision::of_last(&review).unwrap().round.number, 1);
-    review.rounds.clear();
-    assert!(RoundRevision::of_last(&review).is_err());
+    assert!(ChainRevision::of(&review, missing).is_err());
+    let last = RoundRevision::of_last(&review).unwrap();
+    assert_eq!(last.round.content.number.get(), 1);
+    let ReviewModel::Code(code) = &review else {
+        panic!("a code review");
+    };
+    let roundless = CodeReview::starting_at(
+        code.identity().clone(),
+        code.data.clone(),
+        Vec::new(),
+        code.baseline().boxed(),
+    );
+    assert!(RoundRevision::of_last(&ReviewModel::Code(roundless)).is_err());
 }
 
 #[test]

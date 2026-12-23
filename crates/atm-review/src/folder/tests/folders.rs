@@ -80,7 +80,16 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
         .unwrap();
     let mut second = new_review("").first;
     second.patch = Patch("diff --git a/x b/x\n+two\n".into());
-    assert_eq!(reviews.add_round(&cr, &second).unwrap().round.number, 2);
+    assert_eq!(
+        reviews
+            .add_round(&cr, &second)
+            .unwrap()
+            .round
+            .content
+            .number
+            .get(),
+        2
+    );
 
     let folder = task_dir.join("reviews").join(folder_name(1, &header.id));
     for file in [
@@ -167,7 +176,9 @@ fn a_commit_round_is_kept_with_no_diff() {
             .add_round(&header.reference, &commit.clone())
             .unwrap()
             .round
-            .number,
+            .content
+            .number
+            .get(),
         2
     );
     let rounds = task_dir

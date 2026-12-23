@@ -13,14 +13,14 @@ use crate::code_review::{
     Rewrite, RoundContent,
 };
 use crate::folder::format::ReviewRecord;
-use crate::model::{Actor, CommentId, Review, ReviewId, ReviewRef};
+use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, HeaderRevision, ReviewFilter, ReviewStore, RewriteRecording, RoundRevision,
+    ChainRevision, ReviewFilter, ReviewRevision, ReviewStore, RewriteRecording, RoundRevision,
 };
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 
-/// Reviews in memory, in ADR-018's model ([`ReviewRecord`]), served in atm's shapes ([`crate::wire`]), stamped by its
+/// Reviews in memory, in ADR-018's model ([`ReviewRecord`]), stamped by its
 /// clock's time: a fixed one unless given another ([`MemoryStore::with_clock`]: the test runtime's), never the
 /// system's (ATM-987).
 pub struct MemoryStore {
@@ -89,18 +89,13 @@ impl MemoryStore {
         self
     }
 
-    /// A review as served: in atm's shapes, under its reference (numbers are the store's own, never shared).
-    fn served(record: &ReviewRecord) -> Review {
-        crate::wire::review(&record.review)
-    }
-
     /// Apply `edit` to a review (given the time it is stamped with), mark it updated and tell the subscriptions; a
     /// refused edit leaves it as it was. What `edit` gave, and the review as kept.
     fn edit<T>(
         &mut self,
         id: &ReviewId,
         edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<T>,
-    ) -> Result<(T, Review)> {
+    ) -> Result<(T, ReviewModel)> {
         let stamp = self.clock.now();
         let record = self
             .reviews
@@ -111,20 +106,20 @@ impl MemoryStore {
         let out = edit(&mut changed, stamp)?;
         changed.data_mut().updated = stamp;
         *record = changed;
-        let served = Self::served(record);
+        let kept = record.review.clone();
         self.changes += 1;
         tell(&self.listeners);
-        Ok((out, served))
+        Ok((out, kept))
     }
 
-    /// A change to a review's header, as [`Self::edit`] makes it; the header and version it left.
+    /// A change to a review's data, as [`Self::edit`] makes it; the data and version it left.
     fn edit_header(
         &mut self,
         id: &ReviewId,
         edit: impl FnOnce(&mut ReviewRecord) -> Result<()>,
-    ) -> Result<HeaderRevision> {
+    ) -> Result<ReviewRevision> {
         let ((), review) = self.edit(id, |record, _| edit(record))?;
-        Ok(HeaderRevision::of(&review))
+        Ok(ReviewRevision::of(&review))
     }
 
     /// A change to a comment, as [`Self::edit`] makes it, `edit` giving the comment it wrote; that comment's chain and
@@ -135,7 +130,7 @@ impl MemoryStore {
         edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<CommentId>,
     ) -> Result<ChainRevision> {
         let (comment, review) = self.edit(id, edit)?;
-        Ok(ChainRevision::of(&review, comment))
+        ChainRevision::of(&review, comment)
     }
 
     /// The number a new review gets: one past the highest.
@@ -187,18 +182,18 @@ impl ReviewStore for MemoryStore {
         Ok(self.keep(record))
     }
 
-    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision> {
+    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
         self.edit_header(id, |record| {
             record.set_data(data);
             Ok(())
         })
     }
 
-    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<HeaderRevision> {
+    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<ReviewRevision> {
         self.edit_header(id, |record| record.set_covers(covers))
     }
 
-    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<HeaderRevision> {
+    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<ReviewRevision> {
         self.edit_header(id, |record| record.set_baseline(baseline))
     }
 
@@ -230,9 +225,8 @@ impl ReviewStore for MemoryStore {
         self.edit_chain(id, |record, _| record.edit(content))
     }
 
-    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<HeaderRevision> {
-        let ((), review) = self.edit(id, |record, _| record.remove(comment))?;
-        Ok(HeaderRevision::of(&review))
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<ReviewRevision> {
+        self.edit_header(id, |record| record.remove(comment))
     }
 
     fn resolve(

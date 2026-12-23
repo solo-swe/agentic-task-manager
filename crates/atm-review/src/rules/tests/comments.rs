@@ -59,7 +59,11 @@ fn a_draft_is_its_authors_to_edit_publish_or_remove() {
         .edit(&cr(1), &draft, "Why, really?", &hakan())
         .unwrap();
     let shown = reviews.publish(&cr(1), &draft, &hakan()).unwrap();
-    assert_eq!(shown.chain.unwrap().comments[0].body, "Why, really?");
+    let first = &shown.chain.first.content;
+    assert_eq!(
+        (first.body.as_str(), first.state),
+        ("Why, really?", crate::code_review::CommentState::Published)
+    );
     assert!(reviews.publish(&cr(1), &draft, &hakan()).is_err());
     assert!(reviews.remove_draft(&cr(1), &draft, &hakan()).is_err());
     // A draft reply, removed

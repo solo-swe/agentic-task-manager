@@ -210,7 +210,7 @@ pub fn review_change(
     let drafts = drafts_of(project, reference);
     permissions(project, &review.header.reference, &me, &drafts).map(|can| ReviewChange {
         needs_you: needs(model.data(), &me),
-        version: review.version(),
+        version: model.version(),
         review: review.header,
         chain,
         can,

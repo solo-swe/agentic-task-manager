@@ -280,7 +280,9 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
                 .add_round(&reference, &round(&agent()))
                 .unwrap()
                 .round
-                .number,
+                .content
+                .number
+                .get(),
             2
         );
         let review = served(&store, &reference).unwrap();

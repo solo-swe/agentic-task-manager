@@ -14,7 +14,7 @@ use crate::model::{
 };
 use crate::records::{live_opening, opening, place_of, round_content};
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
+    ChainRevision, CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewRevision,
     ReviewStore, ReviewVersion, RewriteRecording,
 };
 use crate::test_support::served;
@@ -104,12 +104,9 @@ fn remark(id: &str, body: &str, by: &Actor) -> CommentContent {
     comment(id, CommentKind::Remark, body, by)
 }
 
-/// The chain a write of a published comment left, as served
-fn shown(revision: &ChainRevision) -> &Chain {
-    revision
-        .chain
-        .as_ref()
-        .expect("a published comment's chain is served")
+/// The chain a write of a comment left, as served
+fn shown(revision: &ChainRevision) -> Chain {
+    crate::wire::chain(&revision.chain, false).expect("a published comment's chain is served")
 }
 
 /// The review `id` names in `store`, as kept
@@ -122,7 +119,7 @@ fn change(
     store: &mut dyn ReviewStore,
     id: &ReviewId,
     change: impl FnOnce(&mut ReviewData),
-) -> HeaderRevision {
+) -> ReviewRevision {
     let mut data = kept(store, id).data().clone();
     change(&mut data);
     store.set_data(id, data).unwrap()
@@ -218,8 +215,8 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
     let moved = store
         .set_baseline(&id, CommitId::new(other.clone()))
         .unwrap();
-    assert_eq!(moved.header.baseline.as_ref(), Some(&other));
-    assert_ne!(moved.version, review.version());
+    assert_eq!(kept(store, &id).version(), moved.version);
+    assert_ne!(moved.version, live.version());
     let review = served(&*store, &header.reference).unwrap();
     assert_eq!(
         (review.header.baseline, review.chains.len()),
@@ -421,9 +418,27 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         ..round("+two\n")
     };
     let second = next(store, &noted);
-    assert_eq!(store.add_round(&id, second).unwrap().round.number, 2);
+    assert_eq!(
+        store
+            .add_round(&id, second)
+            .unwrap()
+            .round
+            .content
+            .number
+            .get(),
+        2
+    );
     let third = next(store, &round("+three\n"));
-    assert_eq!(store.add_round(&id, third).unwrap().round.number, 3);
+    assert_eq!(
+        store
+            .add_round(&id, third)
+            .unwrap()
+            .round
+            .content
+            .number
+            .get(),
+        3
+    );
     let review = served(&*store, &ReviewRef::numbered(1)).unwrap();
     assert_eq!(
         review
@@ -549,8 +564,26 @@ pub(crate) fn a_taken_id_is_the_next_free_one(store: &mut dyn ReviewStore) {
         number: RoundNumber::new(5).unwrap(),
         ..round_content(&code, &round("+three\n")).unwrap()
     };
-    assert_eq!(store.add_round(&id, late).unwrap().round.number, 2);
-    assert_eq!(store.add_round(&id, raced).unwrap().round.number, 3);
+    assert_eq!(
+        store
+            .add_round(&id, late)
+            .unwrap()
+            .round
+            .content
+            .number
+            .get(),
+        2
+    );
+    assert_eq!(
+        store
+            .add_round(&id, raced)
+            .unwrap()
+            .round
+            .content
+            .number
+            .get(),
+        3
+    );
 }
 
 /// Chains are started, replied to, edited, resolved and listed, and a missing comment or chain isn't found.
@@ -662,7 +695,11 @@ pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn
             draft("c1", "Why?"),
         )
         .unwrap();
-    assert_eq!(asked.chain, None, "a draft's chain isn't served");
+    assert_eq!(
+        crate::wire::chain(&asked.chain, false),
+        None,
+        "a draft's chain isn't served"
+    );
     let other = store
         .add_chain(
             &id,
@@ -694,12 +731,12 @@ pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn
     assert_eq!(chains.chains()[0].replies.len(), 0);
 }
 
-/// ATM-1147: each write answers with what a read gives after it (the chain, the round, the header) and the review's
+/// ATM-1147: each write answers with what a read gives after it (the chain, the round, the data) and the review's
 /// version, which every write moves and a read leaves as it is.
 pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut dyn ReviewStore) {
     let opened = open(store, &new_review("One", Status::Waiting, &[]));
     let id = opened.identity().id.clone();
-    let read = |store: &dyn ReviewStore| served(store, &ReviewRef::numbered(1)).unwrap();
+    let read = |store: &dyn ReviewStore| kept(store, &opened.identity().id);
     let mut versions = vec![read(store).version()];
     assert_eq!(read(store).version(), versions[0], "a read moves nothing");
     let mut seen = |store: &dyn ReviewStore, version: ReviewVersion| {
@@ -722,14 +759,14 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         )
         .unwrap();
     let now = seen(store, asked.version);
-    assert_eq!(asked.chain.as_ref(), now.chain_of(&asked.comment));
-    let t1 = shown(&asked).id.clone();
+    assert_eq!(Some(&asked.chain), now.chain_of(&asked.comment));
+    let t1 = asked.chain.id.clone();
     let replied = store
         .reply(&id, &t1, remark("c2", "Because.", &agent()))
         .unwrap();
     let now = seen(store, replied.version);
     assert_eq!(
-        (&shown(&replied).id, replied.chain.as_ref()),
+        (&replied.chain.id, Some(&replied.chain)),
         (&t1, now.chain_of(&replied.comment))
     );
     let poked = store
@@ -741,19 +778,22 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         )
         .unwrap();
     let now = seen(store, poked.version);
-    assert_eq!(poked.chain.as_ref(), now.chain_of(&poked.comment));
+    assert_eq!(Some(&poked.chain), now.chain_of(&poked.comment));
     let edit = remark(&replied.comment.0, "Because, edited.", &agent());
     let edited = store.edit_comment(&id, edit).unwrap();
     let now = seen(store, edited.version);
     assert_eq!(
-        (&edited.comment, edited.chain.as_ref()),
+        (&edited.comment, Some(&edited.chain)),
         (&replied.comment, now.chain_of(&replied.comment))
     );
     let resolved = store.resolve(&id, &t1, Some(hakan())).unwrap();
     let now = seen(store, resolved.version);
     assert_eq!(resolved.comment, asked.comment, "the chain's first comment");
-    assert_eq!(shown(&resolved).comments[0].resolved, Some(true));
-    assert_eq!(resolved.chain.as_ref(), now.chain_of(&asked.comment));
+    assert_eq!(
+        resolved.chain.resolution.as_ref().map(|r| &r.by),
+        Some(&hakan())
+    );
+    assert_eq!(Some(&resolved.chain), now.chain_of(&asked.comment));
     let origin = atm_vcs::LineOrigin {
         commit: atm_common::ObjectId::parse(&base()).unwrap(),
         path: atm_common::ProjectPath::parse("a.rs").unwrap(),
@@ -763,15 +803,8 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         .set_anchor(&id, &t1, ModelAnchor::Line(origin.clone()))
         .unwrap();
     let now = seen(store, anchored.version);
-    assert_eq!(
-        shown(&anchored).anchor.origin,
-        Some(atm_common::review::BlameOrigin {
-            commit: origin.commit,
-            path: origin.path,
-            line: std::num::NonZeroU32::MIN,
-        })
-    );
-    assert_eq!(anchored.chain.as_ref(), now.chain_of(&asked.comment));
+    assert_eq!(anchored.chain.place.anchor, ModelAnchor::Line(origin));
+    assert_eq!(Some(&anchored.chain), now.chain_of(&asked.comment));
     let ReviewModel::Code(code) = kept(store, &id) else {
         panic!("a code review");
     };
@@ -779,22 +812,22 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         .add_round(&id, round_content(&code, &round("+two\n")).unwrap())
         .unwrap();
     let now = seen(store, added.version);
-    assert_eq!(Some(&added.round), now.rounds.last());
+    assert_eq!(Some(&added.round), now.rounds().last());
     let status = change(store, &id, |data| data.status = Status::ChangesRequested);
-    assert_eq!(status.header, seen(store, status.version).header);
+    assert_eq!(&status.data, seen(store, status.version).data());
     let tasks = store
         .set_covers(&id, vec![atm_common::TaskHandle::parse("ATM-2").unwrap()])
         .unwrap();
-    assert_eq!(tasks.header, seen(store, tasks.version).header);
+    assert_eq!(&tasks.data, seen(store, tasks.version).data());
     // Who answers it now (ATM-1155), whom from and when (ATM-1156), kept beside its author
-    let take = tasks.header.taken_by(&agent(), tasks.header.updated);
+    let take = tasks.data.taken_by(&agent(), tasks.data.updated);
     let worker = change(store, &id, |data| {
         data.author = Some(Actor::from("Someone"));
         data.worker = Some(take.clone());
     });
-    assert_eq!(worker.header, seen(store, worker.version).header);
+    assert_eq!(&worker.data, seen(store, worker.version).data());
     assert_eq!(
-        (worker.header.author, worker.header.worker),
+        (worker.data.author, worker.data.worker),
         (Some(Actor::from("Someone")), Some(take))
     );
 }

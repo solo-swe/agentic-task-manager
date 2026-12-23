@@ -10,8 +10,7 @@
 //!     rounds/1.diff    the change it stored, for such a round only
 //! ```
 //!
-//! A review is held in ADR-018's model ([`ReviewRecord`]) and served in atm's shapes ([`crate::wire`]), as the memory
-//! store holds it; a folder an older atm wrote is read once `atm db migrate` converted it ([`FileStore::migrate_folders`]),
+//! A review is held in ADR-018's model ([`ReviewRecord`]), as the memory store holds it; a folder an older atm wrote is read once `atm db migrate` converted it ([`FileStore::migrate_folders`]),
 //! and reported until then. A new review's number comes from a counter the clone's worktrees share (`<git common
 //! dir>/atm/reviews/`, the task folder's `reviews/` outside git), so two worktrees never take the same one. Two reviews
 //! with one number (made in two clones, then merged) are `CR-8.1` and `CR-8.2`, in the order they were created (then by
@@ -30,9 +29,9 @@ use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
     ReviewIdentity, ReviewModel, Rewrite, RoundContent, RoundNumber,
 };
-use crate::model::{Actor, CommentId, Review, ReviewId, ReviewRef};
+use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, HeaderRevision, ReviewEntry, ReviewFilter, ReviewStore, RewriteRecording,
+    ChainRevision, ReviewEntry, ReviewFilter, ReviewRevision, ReviewStore, RewriteRecording,
     RoundRevision, UnreadableReview,
 };
 use format::comments::CommentsFile;
@@ -79,11 +78,6 @@ impl StoredReview {
 
     fn reference(&self) -> &ReviewRef {
         &self.identity().reference
-    }
-
-    /// The review as served, in atm's shapes.
-    fn served(&self) -> Review {
-        crate::wire::review(&self.record.review)
     }
 
     /// What `atm doctor` says about it: a line per line of `comments.md` atm couldn't read.
@@ -719,12 +713,12 @@ impl FileStore {
     }
 
     /// Change one review under its lock: read again there, apply `edit` (given the time it is stamped with), mark it
-    /// updated, write it; a refused edit writes nothing. What `edit` gave, and the review as written, served.
+    /// updated, write it; a refused edit writes nothing. What `edit` gave, and the review as written.
     fn change<T>(
         &self,
         id: &ReviewId,
         edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<T>,
-    ) -> Result<(T, Review)> {
+    ) -> Result<(T, ReviewModel)> {
         let now = self.now()?;
         let found = self.by_id(id)?;
         let _lock = atm_fs::lock::lock(&found.folder, None)?;
@@ -733,17 +727,17 @@ impl FileStore {
         let out = edit(&mut held.record, now)?;
         held.record.data_mut().updated = now;
         Self::write_review(&held)?;
-        Ok((out, held.served()))
+        Ok((out, held.record.review))
     }
 
-    /// A change to a review's header, as [`Self::change`] makes it; the header and version it left.
+    /// A change to a review's data, as [`Self::change`] makes it; the data and version it left.
     fn change_header(
         &self,
         id: &ReviewId,
         edit: impl FnOnce(&mut ReviewRecord) -> Result<()>,
-    ) -> Result<HeaderRevision> {
+    ) -> Result<ReviewRevision> {
         let ((), review) = self.change(id, |record, _| edit(record))?;
-        Ok(HeaderRevision::of(&review))
+        Ok(ReviewRevision::of(&review))
     }
 
     /// A change to a comment, as [`Self::change`] makes it, `edit` giving the comment it wrote; that comment's chain
@@ -754,7 +748,7 @@ impl FileStore {
         edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<CommentId>,
     ) -> Result<ChainRevision> {
         let (comment, review) = self.change(id, edit)?;
-        Ok(ChainRevision::of(&review, comment))
+        ChainRevision::of(&review, comment)
     }
 
     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
@@ -887,18 +881,18 @@ impl ReviewStore for FileStore {
         })
     }
 
-    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision> {
+    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
         self.change_header(id, |record| {
             record.set_data(data);
             Ok(())
         })
     }
 
-    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<HeaderRevision> {
+    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<ReviewRevision> {
         self.change_header(id, |record| record.set_covers(covers))
     }
 
-    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<HeaderRevision> {
+    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<ReviewRevision> {
         self.change_header(id, |record| record.set_baseline(baseline))
     }
 
@@ -930,9 +924,8 @@ impl ReviewStore for FileStore {
         self.change_chain(id, |record, _| record.edit(content))
     }
 
-    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<HeaderRevision> {
-        let ((), review) = self.change(id, |record, _| record.remove(comment))?;
-        Ok(HeaderRevision::of(&review))
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<ReviewRevision> {
+        self.change_header(id, |record| record.remove(comment))
     }
 
     fn resolve(

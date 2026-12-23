@@ -219,7 +219,9 @@ fn a_round_reopens_a_review_sent_back_and_leaves_a_draft_or_open_one_as_it_is() 
                 .add_round(&reference, &round(&agent()))
                 .unwrap()
                 .round
-                .number,
+                .content
+                .number
+                .get(),
             2,
             "{before:?}"
         );

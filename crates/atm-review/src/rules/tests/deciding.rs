@@ -137,12 +137,12 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         .unwrap();
     assert_eq!(status(reviews.store(), 1), Status::ChangesRequested);
     let second = reviews.add_round(&cr(1), &round(&agent())).unwrap();
-    assert_eq!(second.round.number, 2);
+    assert_eq!(second.round.content.number.get(), 2);
     assert_eq!(status(reviews.store(), 1), Status::Waiting);
     // The round's answer has the review's version once its status moved too
     assert_eq!(
         second.version,
-        served(reviews.store(), &cr(1)).unwrap().version()
+        reviews.store().review(&cr(1)).unwrap().version()
     );
 
     // Approving names what is still open: the question and the request's own words (ATM-1135)

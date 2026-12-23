@@ -1,7 +1,7 @@
 //! Who a review is, and a review of either kind (CR-520 c21): what a store gives back when asked for a review by its
 //! reference, before the caller knows which kind it is.
 
-use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef};
+use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef, ReviewVersion};
 
 use super::{Chain, CodeReview, Comment, CommentKind, CommentState, LiveReview, ReviewData, Round};
 
@@ -116,6 +116,21 @@ impl ReviewModel {
         if let Self::Code(code) = self {
             code.rounds = other.rounds().to_vec();
         }
+    }
+
+    /// Its version: everything it holds, hashed ([`ReviewVersion`]), so any change to it moves it. Of its debug form,
+    /// which holds every field in order: the same for the same review in every build of the same source.
+    #[must_use]
+    pub fn version(&self) -> ReviewVersion {
+        ReviewVersion::of_bytes(format!("{self:?}").as_bytes())
+    }
+
+    /// The chain holding comment `id` (its first comment or a reply), drafts included.
+    #[must_use]
+    pub fn chain_of(&self, id: &CommentId) -> Option<&Chain> {
+        self.chains()
+            .iter()
+            .find(|chain| chain.comments().any(|c| &c.content.id == id))
     }
 
     /// Comment `id`, published (a draft is its author's alone), with the chain it is in: its first comment or a reply.

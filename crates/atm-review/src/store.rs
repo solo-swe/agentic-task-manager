@@ -8,11 +8,11 @@ use atm_common::{ObjectId, Result, Revision, TaskHandle};
 use atm_vcs::Vcs;
 
 use crate::code_review::{
-    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
-    ReviewIdentity, ReviewModel, Rewrite, RoundContent,
+    Anchor, Chain, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
+    ReviewIdentity, ReviewModel, Rewrite, Round, RoundContent,
 };
 
-use crate::model::{Actor, Chain, CommentId, Review, ReviewHeader, ReviewId, ReviewRef, Round};
+use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 
 pub use crate::model::{
     CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter, ReviewVersion,
@@ -31,11 +31,12 @@ pub struct UnreadableReview {
     pub problem: String,
 }
 
-/// What a write to a review's header (its status, title and summary, tasks or author) left (ATM-1147): the header as
-/// it is now, and the review's new version, so the caller shows it without reading the review again.
+/// What a write to what a review says about itself (its data, the tasks it covers, its baseline) or a comment removed
+/// left (ATM-1147): its data as it is now, and the review's new version, so the caller shows it without reading the
+/// review again.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeaderRevision {
-    pub header: ReviewHeader,
+pub struct ReviewRevision {
+    pub data: ReviewData,
     pub version: ReviewVersion,
 }
 
@@ -47,21 +48,20 @@ pub struct RoundRevision {
 }
 
 /// What a write to a comment (a new chain, a poke, a reply, an edit or a resolve) left (ATM-1147): the comment it
-/// wrote, the chain holding it as it is now (none for a draft's, which is its author's alone), and the review's new
-/// version.
+/// wrote, the chain holding it as it is now, and the review's new version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainRevision {
     pub comment: CommentId,
-    pub chain: Option<Chain>,
+    pub chain: Chain,
     pub version: ReviewVersion,
 }
 
-impl HeaderRevision {
-    /// `review`'s header and version, as a write left them.
+impl ReviewRevision {
+    /// `review`'s data and version, as a write left them.
     #[must_use]
-    pub fn of(review: &Review) -> Self {
+    pub fn of(review: &ReviewModel) -> Self {
         Self {
-            header: review.header.clone(),
+            data: review.data().clone(),
             version: review.version(),
         }
     }
@@ -72,9 +72,9 @@ impl RoundRevision {
     ///
     /// # Errors
     /// The review has no round (a store that kept none).
-    pub fn of_last(review: &Review) -> Result<Self> {
+    pub fn of_last(review: &ReviewModel) -> Result<Self> {
         let round = review
-            .rounds
+            .rounds()
             .last()
             .cloned()
             .ok_or_else(|| atm_common::Error::failed("the round wasn't kept"))?;
@@ -86,15 +86,20 @@ impl RoundRevision {
 }
 
 impl ChainRevision {
-    /// The chain holding `comment` in `review` (none when it isn't served: a draft's), and its version, as the write
-    /// left them.
-    #[must_use]
-    pub fn of(review: &Review, comment: CommentId) -> Self {
-        Self {
-            chain: review.chain_of(&comment).cloned(),
+    /// The chain holding `comment` in `review`, and its version, as the write left them.
+    ///
+    /// # Errors
+    /// No chain holds it (a store that didn't keep it).
+    pub fn of(review: &ReviewModel, comment: CommentId) -> Result<Self> {
+        let chain = review
+            .chain_of(&comment)
+            .cloned()
+            .ok_or_else(|| atm_common::Error::failed(format!("comment {comment} wasn't kept")))?;
+        Ok(Self {
+            chain,
             comment,
             version: review.version(),
-        }
+        })
     }
 }
 
@@ -186,23 +191,23 @@ pub trait ReviewStore {
     fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel>;
 
     /// What the review says about itself from now: its title, summary, status, author, worker and reviewers as given,
-    /// its creation as it was, its update stamped. The header and version it left.
+    /// its creation as it was, its update stamped. The data and version it left.
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision>;
+    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision>;
 
-    /// The tasks it decides from now; the header and version it left.
+    /// The tasks it decides from now; the data and version it left.
     ///
     /// # Errors
     /// No such review, a live review given tasks (it decides none: `Refused`), or it can't be written.
-    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<HeaderRevision>;
+    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<ReviewRevision>;
 
-    /// Compare a live review's working copy with another commit (ATM-1123); the header and version it left.
+    /// Compare a live review's working copy with another commit (ATM-1123); the data and version it left.
     ///
     /// # Errors
     /// No such review, one that isn't live (`Refused`), or it can't be written.
-    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<HeaderRevision>;
+    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<ReviewRevision>;
 
     /// Add a round, stamped with the store's time; the round as kept and the review's version. A round whose number
     /// another writer took meanwhile is kept as the next (CR-520 c25), and the revision names the number it has.
@@ -244,11 +249,11 @@ pub trait ReviewStore {
     /// No such review or comment, or it can't be written.
     fn edit_comment(&mut self, id: &ReviewId, content: CommentContent) -> Result<ChainRevision>;
 
-    /// Remove a comment: a reply, or a chain's first comment with its chain; the review as it is now.
+    /// Remove a comment: a reply, or a chain's first comment with its chain; the data and version it left.
     ///
     /// # Errors
     /// No such review or comment, or it can't be written.
-    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<HeaderRevision>;
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<ReviewRevision>;
 
     /// Resolve chain `chain` by `by`, at the store's time, or open it again with none; its first comment, the chain
     /// and the review's version.

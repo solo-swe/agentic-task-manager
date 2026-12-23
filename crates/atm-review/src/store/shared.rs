@@ -8,7 +8,7 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
 use super::{
-    ChainRevision, HeaderRevision, ReviewFilter, ReviewStore, RoundRevision, UnreadableReview,
+    ChainRevision, ReviewFilter, ReviewRevision, ReviewStore, RoundRevision, UnreadableReview,
 };
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
@@ -52,7 +52,7 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.create_live(review)
             }
-            fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<HeaderRevision> {
+            fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
                 let $this = self;
                 $get_mut.set_data(id, data)
             }
@@ -60,7 +60,7 @@ macro_rules! held_store {
                 &mut self,
                 id: &ReviewId,
                 covers: Vec<TaskHandle>,
-            ) -> Result<HeaderRevision> {
+            ) -> Result<ReviewRevision> {
                 let $this = self;
                 $get_mut.set_covers(id, covers)
             }
@@ -68,7 +68,7 @@ macro_rules! held_store {
                 &mut self,
                 id: &ReviewId,
                 baseline: CommitId,
-            ) -> Result<HeaderRevision> {
+            ) -> Result<ReviewRevision> {
                 let $this = self;
                 $get_mut.set_baseline(id, baseline)
             }
@@ -107,7 +107,7 @@ macro_rules! held_store {
                 &mut self,
                 id: &ReviewId,
                 comment: &CommentId,
-            ) -> Result<HeaderRevision> {
+            ) -> Result<ReviewRevision> {
                 let $this = self;
                 $get_mut.remove_comment(id, comment)
             }

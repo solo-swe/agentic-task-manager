@@ -160,7 +160,9 @@ fn round_added(
     let number = Reviews::new(&mut reviews)
         .add_round(reference, &round)?
         .round
-        .number;
+        .content
+        .number
+        .get();
     let after = super::served(project, &reviews.review(reference)?);
     let header = after.header.clone();
     let added = AddedRound { number, recorded };
