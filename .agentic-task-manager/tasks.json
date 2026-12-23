@@ -28127,17 +28127,17 @@
       "labels": [
         "agents"
       ],
-      "description": "JSON atm reads from outside.\n\n## Change\n- **`agent_hooks.rs`** (a harness's settings.json): the hooks part typed, the user's other keys kept as one opaque map, written back as read. This is the one `Value` that stays, by need.\n- **`machines/catalog.rs`** reads another atm's whoami and listing answers into the response types atm-api serializes, moved where both sides share them.\n\n## Tests\nThe hooks edit keeps unknown keys; the catalog's tests on typed answers, a malformed answer refused as now.\n",
+      "description": "JSON atm reads from outside.\n\n## Change\n- **`machines/catalog.rs`** reads another atm's whoami, workspaces and projects answers into private answer types (`WhoamiAnswer`, `WorkspacesAnswer`, `ProjectsAnswer`, …), each value an `AnswerValue<T>`: none when missing or malformed, as before. They stay apart from atm-api's response types, which are strict.\n- **`agent_hooks.rs`** keeps `serde_json::Value`, by need: Claude Code's settings file is edited in place, its other keys in their order, a malformed part left alone or refused by itself. Its module doc says so, for ATM-1192's guard to allow.\n\n## Tests\nThe catalog's tables: each answer as expected, partly malformed (wrong types nested too), not an answer at all.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/agent_hooks.rs",
         "crates/atm-lib/src/machines/catalog.rs"
       ],
       "created_at": "2026-12-23T03:57:16Z",
-      "updated_at": "2026-12-23T03:57:16Z",
+      "updated_at": "2026-12-23T04:54:45Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28148,7 +28148,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1190
+      "number": 1190,
+      "started_at": "2026-12-23T04:53:03Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-e924-7425-8857-13df0f3d3ab7",

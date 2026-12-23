@@ -6,6 +6,10 @@
 //! `PostToolUse` add the agent's unread review events to its context, `Stop` keeps it from ending its reply while there
 //! are some ([`hook_answer`]). Only on the user's command, never from a skill; it adds and removes its own entries only,
 //! every other setting kept as it was (docs/security-architecture.md, I35). The command runs atm alone.
+//!
+//! The settings are Claude Code's file, edited in place as JSON: whatever else it holds, in its order, and a part of it
+//! that isn't as expected is left alone or refused by itself, never the whole file; so it is read as JSON values, the
+//! one place outside a JSON store and `--json` answers that atm keeps them (ATM-1190).
 
 mod answer;
 

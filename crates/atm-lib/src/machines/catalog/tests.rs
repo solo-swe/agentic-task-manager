@@ -141,6 +141,9 @@ fn a_project_needs_an_id_and_a_folder_and_its_name_is_its_id_without_one() {
         {"id": "", "path": "/no-id"},
         {"path": "/none"},
         null,
+        {"id": 5, "path": "/five"},
+        {"id": "p6", "path": "/six", "name": 3, "missing": 1, "summary": "odd"},
+        {"id": "p7", "path": ["/seven"]},
     ]})
     .to_string();
     let read = projects_of(
@@ -154,9 +157,10 @@ fn a_project_needs_an_id_and_a_folder_and_its_name_is_its_id_without_one() {
         json!([
             {"id": "p1", "name": "p1", "key": null, "path": "/one", "missing": false, "listed": false},
             {"id": "p2", "name": "p2", "key": "TWO", "path": "/two", "missing": true, "listed": false},
+            {"id": "p6", "name": "p6", "key": null, "path": "/six", "missing": false, "listed": false},
         ])
     );
-    for nothing in ["", "not JSON", r#"{"projects": {}}"#] {
+    for nothing in ["", "not JSON", r#"{"projects": {}}"#, "\"odd\"", "5"] {
         assert!(
             projects_of(
                 nothing.as_bytes(),
