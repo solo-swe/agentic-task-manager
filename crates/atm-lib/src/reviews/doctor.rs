@@ -1,10 +1,10 @@
 //! `atm doctor`'s checks of the reviews and the tasks they name, and what a task's move to review asks of them.
 
-use atm_common::{ReviewState, TaskHandle, TaskId, Vocabulary};
+use atm_common::{ProjectRecord, ReviewState, Task, TaskHandle, TaskId, Vocabulary};
 
 use super::{
-    Kind, Project, ReviewFilter, ReviewModel, ReviewRef, ReviewStore, Status, Value, id_of,
-    key_of_id, kind_of, names_task, store, task_reference,
+    Kind, Project, ReviewFilter, ReviewModel, ReviewRef, ReviewStore, Status, key_of_id, kind_of,
+    names_task, store, task_reference,
 };
 
 /// The states of a review a task waits on (ATM-770): waiting, live, or sent back (a draft puts no task in review)
@@ -33,30 +33,27 @@ pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec
 /// refused that). Those in `warned` are named already.
 fn stranded(
     project: &Project,
-    document: &Value,
+    record: &ProjectRecord,
     reviews: &dyn ReviewStore,
     listed: &[ReviewModel],
     warned: &std::collections::HashSet<TaskId>,
 ) -> Vec<String> {
-    let Ok(vocab) = Vocabulary::of_stored(document) else {
+    let Ok(vocab) = Vocabulary::of_record(record) else {
         return Vec::new();
     };
-    let undecided = |task: &Value| {
+    let undecided = |task: &Task| {
         !matches!(
-            task.get("review_state").and_then(Value::as_str),
-            Some("approved" | "changes_requested" | "rejected")
+            task.review_state(),
+            Some(ReviewState::Approved | ReviewState::ChangesRequested | ReviewState::Rejected)
         )
     };
     let mut found = Vec::new();
-    for task in document["tasks"].as_array().into_iter().flatten() {
-        let Some(id) = id_of(task) else { continue };
-        if vocab.kind_of(task.get("status")) != Some(Kind::Review)
-            || !undecided(task)
-            || TaskId::parse(id).is_ok_and(|id| warned.contains(&id))
-        {
+    for task in record.tasks() {
+        let Some(id) = task.id() else { continue };
+        if task.kind(&vocab) != Some(Kind::Review) || !undecided(task) || warned.contains(id) {
             continue;
         }
-        let Some(key) = task_reference(project, id) else {
+        let Some(key) = task_reference(project, id.as_str()) else {
             continue;
         };
         let awaited = listed.iter().any(|r| {
@@ -77,18 +74,14 @@ fn stranded(
 /// (its `reviews` record ends after the review opened), so nothing will ever decide them. Each with the command that
 /// ends it, as its tasks were decided: approved, when every one of them was approved; else closed. atm never decides
 /// a review itself (I23): the warning names the person's command.
-fn left_open(project: &Project, document: &Value, listed: &[ReviewModel]) -> Vec<String> {
-    let Ok(vocab) = Vocabulary::of_stored(document) else {
+fn left_open(project: &Project, record: &ProjectRecord, listed: &[ReviewModel]) -> Vec<String> {
+    let Ok(vocab) = Vocabulary::of_record(record) else {
         return Vec::new();
     };
-    let tasks = document["tasks"].as_array().cloned().unwrap_or_default();
     // A task by the key a review names it with, as stored
     let stored = |key: &TaskHandle| {
         let id = project.resolve_task(&key.to_string()).ok()?;
-        tasks
-            .iter()
-            .find(|t| id_of(t) == Some(id.as_str()))
-            .cloned()
+        record.tasks().iter().find(|t| t.id() == Some(&id))
     };
     let mut found = Vec::new();
     for review in listed {
@@ -102,13 +95,12 @@ fn left_open(project: &Project, document: &Value, listed: &[ReviewModel]) -> Vec
             .iter()
             .map(|key| {
                 let task = stored(key)?;
-                let kind = vocab.kind_of(task.get("status"))?;
+                let kind = task.kind(&vocab)?;
                 if matches!(kind, Kind::Review | Kind::Active) {
                     return None;
                 }
-                let last = task.get("reviews")?.as_array()?.last()?;
-                let ended = atm_common::Instant::parse(last.get("to")?.as_str()?)?;
-                (ended > data.created).then(|| last.get("outcome")?.as_str().map(String::from))?
+                let last = task.review_rounds().last()?;
+                (last.to()? > data.created).then(|| last.outcome().map(|o| o.name().to_owned()))?
             })
             .collect();
         let Some(outcomes) = outcomes else { continue };
@@ -134,7 +126,7 @@ fn left_open(project: &Project, document: &Value, listed: &[ReviewModel]) -> Vec
 /// lines of `comments.md` the comment format doesn't expect, numbers two reviews share (CR-8.1 and CR-8.2), and tasks
 /// linked to reviews the project doesn't have. A project without reviews has nothing to say.
 #[must_use]
-pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) {
+pub fn check(project: &Project, record: &ProjectRecord) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     let store = project.review_store();
     match store.problems() {
@@ -212,23 +204,18 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
             }
         }
     }
-    warnings.extend(stranded(project, document, &store, &listed, &warned));
-    warnings.extend(left_open(project, document, &listed));
+    warnings.extend(stranded(project, record, &store, &listed, &warned));
+    warnings.extend(left_open(project, record, &listed));
     let known: std::collections::HashSet<&str> =
         listed.iter().map(|r| r.identity().id.0.as_str()).collect();
-    for task in document["tasks"].as_array().into_iter().flatten() {
-        for link in task
-            .get("code_reviews")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let id = link.get("id").and_then(Value::as_str).unwrap_or_default();
+    for task in record.tasks() {
+        for link in task.code_reviews() {
+            let id = link.id().map_or("", |id| id.0.as_str());
             if !known.contains(id) {
-                let name = link.get("ref").and_then(Value::as_str).unwrap_or(id);
+                let name = link.reference().map_or(id, |r| r.0.as_str());
                 warnings.push(format!(
                     "{}: its code review {name} isn't in the project (not merged here yet, or deleted)",
-                    id_of(task).unwrap_or("?")
+                    task.id().map_or("?", TaskId::as_str)
                 ));
             }
         }

@@ -2,14 +2,10 @@
 
 use super::{
     Actor, Error, Kind, Project, Result, ReviewHeader, ReviewModel, ReviewRef, ReviewStore, Status,
-    StatusCommand, Task, Value, Vocabulary, change_task_status, review_keys, store,
+    StatusCommand, Task, Vocabulary, change_task_status, review_keys, store,
 };
 use atm_common::task::{CodeReviewLink, NoteText};
 use atm_common::{ReviewState, TaskHandle, TaskId};
-
-pub(super) fn id_of(task: &Value) -> Option<&str> {
-    task.get("id").and_then(Value::as_str)
-}
 
 /// A task's kind and review state now, none when it is gone.
 pub(crate) fn kind_of(

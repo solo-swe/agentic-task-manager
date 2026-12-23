@@ -27801,10 +27801,10 @@
       "labels": [
         "db"
       ],
-      "description": "The doctor works on typed data, not the raw document.\n\n## Change\n- **`check::check_project`** uses the store's tolerant read, the record and its `Problems` (ATM-1180), not `raw()` and `from_value`.\n- **`reviews/doctor.rs`** (`Vocabulary::of_stored`, `kind_of(task.get(\"status\"))`) and **`reviews/linking.rs`**'s `id_of(&Value)` work on `Task`, `TaskId` and `kind_of_status`.\n- **`Store::raw()` and `StoredData` leave the trait**; jsongit keeps its raw read internal.\n- **File-level problems** that only a raw read sees (the format, malformed fields) come from jsongit through `Problems`.\n\n## Tests\nThe doctor's tests on memory stores with problems given; the CLI suite's doctor scenarios unchanged.\n",
+      "description": "The doctor works on typed data, not the raw document.\n\n## Change\n- **`Store::raw()` gives a typed record:** `StoredData.record: Option<ProjectRecord>`, read leniently (a value of the wrong type kept as it is), none when the data isn't task data. It stays on the trait: the tolerant read (`record()` with `Problems`) leaves out broken vocabularies and entries without an ID, which the doctor must name, so the doctor still reads the data unchecked. jsongit parses its file into the record itself.\n- **`check::check_project`** takes that record, no `from_value`.\n- **`reviews/doctor.rs`** (`stranded`, `left_open`, `check`) works on `ProjectRecord` and `Task`: `Vocabulary::of_record`, `Task::kind`, `review_state`, `review_rounds`, `code_reviews`. `reviews/linking.rs`'s `id_of(&Value)` goes.\n\n## Tests\nThe review doctor's unit and integration tests on records; jsongit's raw read keeps a vocabulary that can't work; the CLI suite's doctor scenarios unchanged.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a10b-9282-7331-a307-fcf43034d29a"
       ],
@@ -27814,7 +27814,7 @@
         "crates/atm-lib/src/reviews/linking.rs"
       ],
       "created_at": "2026-12-23T03:57:04Z",
-      "updated_at": "2026-12-23T03:57:44Z",
+      "updated_at": "2026-12-23T04:08:51Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27825,7 +27825,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1184
+      "number": 1184,
+      "started_at": "2026-12-23T04:05:33Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-a71d-7221-a475-8964e7f75f32",

@@ -4,10 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use atm_common::{
-    Actor, Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
-};
-use serde_json::Value;
+use atm_common::{Actor, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
 
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
@@ -74,15 +71,14 @@ pub trait Store {
     /// When it has some already, or it can't be written.
     fn create(&mut self, record: &ProjectRecord) -> Result<()>;
 
-    /// The task data as stored, unchecked, for `atm doctor` to report on.
+    /// The task data as stored, unchecked (nothing left out, its vocabularies as they are), for `atm doctor` to
+    /// report on.
     ///
     /// # Errors
     /// When there is no task data at all.
     fn raw(&self) -> Result<StoredData> {
         Ok(StoredData {
-            document: Some(
-                serde_json::to_value(self.record()?).map_err(|e| Error::failed(e.to_string()))?,
-            ),
+            record: Some(self.record()?.clone()),
             archive: self.list_archived()?.into_iter().cloned().collect(),
             archive_error: None,
         })
@@ -198,8 +194,9 @@ pub enum TaskBranchSupport {
 /// The task data as stored ([`Store::raw`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredData {
-    /// The task document, none when it isn't task data (an object with a `tasks` list).
-    pub document: Option<Value>,
+    /// The project's record as stored, read leniently (a value of the wrong type kept as it is); none when it isn't
+    /// task data (an object with a `tasks` list).
+    pub record: Option<ProjectRecord>,
     /// The archived tasks (empty when the archive can't be read).
     pub archive: Vec<Task>,
     /// Why the archive can't be read, if it can't.

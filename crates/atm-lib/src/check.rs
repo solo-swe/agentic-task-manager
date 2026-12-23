@@ -193,11 +193,8 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
 /// When there is no task data at all.
 pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     let raw = project.store().raw()?;
-    // Read typed once: an object with a `tasks` list is a record
-    let Some((document, record)) = raw.document.and_then(|document| {
-        let record = serde_json::from_value::<ProjectRecord>(document.clone()).ok()?;
-        Some((document, record))
-    }) else {
+    // An object with a `tasks` list is a record
+    let Some(record) = raw.record else {
         return Ok(DoctorReport {
             errors: vec![
                 "tasks.json is not a task file (expected an object with a 'tasks' list)".into(),
@@ -262,7 +259,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     malformed::check_workspace_entries(project, &mut found);
     let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
     errors.extend(found);
-    let (review_errors, review_warnings) = crate::reviews::check(project, &document);
+    let (review_errors, review_warnings) = crate::reviews::check(project, &record);
     errors.extend(review_errors);
     warnings.extend(review_warnings);
     Ok(DoctorReport {

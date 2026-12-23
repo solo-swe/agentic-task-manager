@@ -503,14 +503,15 @@ impl Store for JsonGitStore {
                 self.paths.dir.shown()
             )));
         }
-        let document = files::read_json(&self.paths.tasks)
-            .filter(|d| d.is_object() && d.get("tasks").is_some_and(Value::is_array));
+        let record = files::read_json(&self.paths.tasks)
+            .filter(|d| d.is_object() && d.get("tasks").is_some_and(Value::is_array))
+            .and_then(|document| serde_json::from_value::<ProjectRecord>(document).ok());
         let (archive, archive_error) = match load_archive(&self.paths) {
             Ok(archive) => (archive, None),
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
         Ok(StoredData {
-            document,
+            record,
             archive,
             archive_error,
         })

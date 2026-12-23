@@ -85,12 +85,20 @@ fn another_working_copys_tasks_and_store_are_its_own() {
 fn the_stored_data_is_read_as_it_is() {
     let (dir, store) = project_with("[]");
     let raw = store.raw().expect("read");
-    assert_eq!(raw.document, None);
+    assert_eq!(raw.record, None);
     assert_eq!((raw.archive.len(), raw.archive_error), (0, None));
     std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "{").unwrap();
-    std::fs::write(&store.paths().tasks, r#"{"tasks": []}"#).unwrap();
+    // Its vocabularies as they are, though they can't work: the doctor's to name
+    std::fs::write(
+        &store.paths().tasks,
+        r#"{"meta": {"types": []}, "tasks": [{"id": "T-1"}]}"#,
+    )
+    .unwrap();
     let raw = store.raw().expect("read");
-    assert_eq!(raw.document, Some(json!({"tasks": []})));
+    assert_eq!(
+        raw.record.map(|r| json!(r)),
+        Some(json!({"meta": {"types": []}, "tasks": [{"id": "T-1"}]}))
+    );
     assert!(raw.archive_error.is_some());
     std::fs::remove_file(&store.paths().tasks).unwrap();
     assert!(

@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use atm_common::ProjectRecord;
 use atm_review::MockReviewStore;
 use serde_json::{Value, json};
 
@@ -14,8 +15,12 @@ use crate::project::Project;
 use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, Status, create};
 use crate::runtime::MemoryRuntime;
 
-fn document(p: &Project) -> Value {
-    serde_json::to_value(p.store().record().unwrap()).unwrap()
+fn document(p: &Project) -> ProjectRecord {
+    p.store().record().unwrap().clone()
+}
+
+fn record(document: &Value) -> ProjectRecord {
+    serde_json::from_value(document.clone()).expect("a record")
 }
 
 fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> ReviewHeader {
@@ -54,7 +59,7 @@ fn with_mock(
 #[test]
 fn a_project_with_no_reviews_or_whose_reviews_are_well_has_nothing_to_say() {
     let bare = project(&tasks(&[]), HAKAN);
-    assert_eq!(check(&bare, &json!({"tasks": []})), (vec![], vec![]));
+    assert_eq!(check(&bare, &ProjectRecord::new()), (vec![], vec![]));
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
     assert_eq!(check(&p, &document(&p)), (vec![], vec![]));
@@ -198,9 +203,9 @@ fn a_task_file_whose_statuses_or_ids_cant_be_read_has_no_stranded_task() {
     let p = project(&tasks(&[]), HAKAN);
     let in_review = json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});
     let broken_vocabulary = json!({"meta": {"statuses": "none"}, "tasks": [in_review]});
-    assert_eq!(check(&p, &broken_vocabulary), (vec![], vec![]));
+    assert_eq!(check(&p, &record(&broken_vocabulary)), (vec![], vec![]));
     let unnamed = json!({"tasks": [{"id": "not a key", "name": "a", "type": "feature", "status": "in_review"}]});
-    assert_eq!(check(&p, &unnamed), (vec![], vec![]));
+    assert_eq!(check(&p, &record(&unnamed)), (vec![], vec![]));
 }
 
 #[test]

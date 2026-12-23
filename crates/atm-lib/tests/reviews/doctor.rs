@@ -23,7 +23,7 @@ fn a_project_outside_git_reviews_no_change_and_has_no_reviews_to_check() {
     );
     // nothing to check either
     assert_eq!(
-        atm_lib::reviews::check(&outside, &json!({"tasks": []})),
+        atm_lib::reviews::check(&outside, &atm_common::ProjectRecord::new()),
         (Vec::new(), Vec::new())
     );
 }
@@ -33,11 +33,12 @@ fn doctor_warns_of_a_task_linked_to_a_review_the_project_doesnt_have() {
     let dir = dir();
     let mut project = project(&dir.0, "claude:1");
     let header = open_review(&mut project, &["T-1"]);
-    let document = json!({"tasks": [
+    let document: atm_common::ProjectRecord = serde_json::from_value(json!({"tasks": [
         {"id": "T-1", "code_reviews": [{"id": header.id.0, "ref": "CR-1"}]},
         {"id": "T-2", "code_reviews": [{"id": "gone", "ref": "CR-7"}]},
         {"id": "T-3", "code_reviews": [{"id": "gone-too"}]}
-    ]});
+    ]}))
+    .unwrap();
     let (errors, warnings) = atm_lib::reviews::check(&project, &document);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -56,7 +57,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
     let header = open_review(&mut project, &["ATM-12", "ATM-11"]);
     // As an atm before ATM-594 left it: the review approved, its decision not on the tasks
     crate::fixtures::change_review(&project, &header, |data| data.status = Status::Approved);
-    let document = serde_json::to_value(project.store().record().unwrap()).unwrap();
+    let document = project.store().record().unwrap().clone();
     let (errors, warnings) = atm_lib::reviews::check(&project, &document);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -78,7 +79,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
         )
         .unwrap();
     }
-    let document = serde_json::to_value(hakan.store().record().unwrap()).unwrap();
+    let document = hakan.store().record().unwrap().clone();
     assert_eq!(
         atm_lib::reviews::check(&hakan, &document),
         (Vec::new(), Vec::new())
