@@ -28564,13 +28564,13 @@
       "description": "On ATM-1197's groundwork: the answers of the reviews commands (`project_reviews`, `project_review` and the unsaved live page, `project_annotations`, and every command in `commands/reviews.rs`), and the routes answering the same, are types deriving `specta::Type`, registered in the generated file; the dashboard imports them, its hand-written review types gone.\n\n## Tests\nThe answers' JSON unchanged; the generated file names the types; the dashboard's tests on them.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a15c-c485-7372-9157-01a5c602ed98"
       ],
       "files": [],
       "created_at": "2026-12-23T06:33:45Z",
-      "updated_at": "2026-12-23T08:07:56Z",
+      "updated_at": "2026-12-23T08:34:41Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28585,6 +28585,22 @@
       "started_at": "2026-12-23T08:07:56Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "4bd6b98c6ddca2c70f794ffb94f5425e6bf19064",
+      "completed_at": "2026-12-23T08:34:41Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T08:34:41Z",
+          "kind": "review",
+          "text": "Review list, page, header, annotations and comment, poke and draft answers are specta types from atm-lib, served by atm-api and returned typed by the app. A view file’s status is the FileChangeKind enum. The dashboard’s review modules, fixtures and tests use the generated types, only page-own shapes stay in reviews types.ts.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
