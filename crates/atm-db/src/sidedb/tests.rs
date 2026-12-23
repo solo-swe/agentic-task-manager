@@ -153,7 +153,7 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
         .unwrap();
     let keys: Vec<Value> = db
         .items()
-        .show(&ready)
+        .show(&ready.entries)
         .unwrap()
         .map(|i| json_field(i.unwrap().field("key").unwrap()))
         .collect();
@@ -166,7 +166,13 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
         .items()
         .ids(&Query::kind("sprint").eq("id", "S1"))
         .unwrap();
-    let sprint = db.items().show(&sprint).unwrap().next().unwrap().unwrap();
+    let sprint = db
+        .items()
+        .show(&sprint.entries)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
     assert_eq!(sprint.derived_field("tasks"), Some(&Scalar::Int(2)));
     assert_eq!(sprint.derived_field("done"), Some(&Scalar::Int(1)));
     assert_eq!(sprint.derived_field("open"), Some(&Scalar::Int(1)));
@@ -187,7 +193,7 @@ fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String
     let ids = db.items().ids(query).unwrap();
     let mut keys: Vec<String> = db
         .items()
-        .show(&ids)
+        .show(&ids.entries)
         .unwrap()
         .map(|i| {
             json_field(i.unwrap().field("key").unwrap())
@@ -260,7 +266,8 @@ fn a_tasks_events_are_derived_from_the_times_it_records() {
         .events()
         .list(&EventQuery::new())
         .unwrap()
-        .map(|e| e.unwrap().1)
+        .into_iter()
+        .map(|e| e.1)
         .collect();
     let at = |text: &str| atm_common::Instant::parse(text).unwrap().unix_millis();
     assert_eq!(
@@ -394,7 +401,7 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
         .unwrap();
     let keys: Vec<Value> = db
         .items()
-        .show(&waiting)
+        .show(&waiting.entries)
         .unwrap()
         .map(|i| json_field(i.unwrap().field("key").unwrap()))
         .collect();
@@ -952,7 +959,7 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
         .unwrap();
     let links: Vec<(String, sidedb::ItemId)> = db
         .items()
-        .show(&third)
+        .show(&third.entries)
         .unwrap()
         .flat_map(|i| {
             i.unwrap()

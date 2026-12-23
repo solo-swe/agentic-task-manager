@@ -430,7 +430,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .items()
             .ids(&Query::kind(schema::TASK).eq("ready", true))
             .map_err(|e| failed(&e))?;
+        // No limit: the whole list on one page
         Ok(ids
+            .entries
             .iter()
             .filter_map(|id| {
                 snapshot
@@ -453,7 +455,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .list(&Query::kind(schema::SPRINT))
             .map_err(|e| failed(&e))?
         {
-            let item = item.map_err(|e| failed(&e))?;
             let Some(id) = item
                 .field("id")
                 .and_then(|v| scalar::from_scalar::<String>(&scalar::field_scalar(v)).ok())

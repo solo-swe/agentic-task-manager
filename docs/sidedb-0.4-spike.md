@@ -167,7 +167,8 @@ only how a store fills them changes.
 
 1. **atm on sidedb 0.4.0** (new, P1): the dependency moved to `=0.4.0`, the two store lines and the tests ported, as
    the throwaway worktree did. deny.toml is unchanged (the same dependencies). Nothing waits for it to be correct, but
-   the tasks below use 0.4's API.
+   the tasks below use 0.4's API. `cargo deny check` fails on 0.4 exactly as on 0.3: loro 1.21 brings xxhash-rust
+   (BSL-1.0, not allowed) and heapless 0.7.17 (nine unsound advisories). That is ATM-1089's, with a deny.toml decision.
 2. **ATM-1166, search from sidedb's index:** through `SearchQuery`, a page at a time. Depends on 1.
 3. **ATM-1120, a task's history and undo:** through `HistoryQuery`, newest first and paged, and with the merging of
    close writes in mind. Depends on 1.
