@@ -76,7 +76,7 @@ pub use byte_count::ByteCount;
 pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
 pub use collection::Collection;
 pub use component::Component;
-pub use config::{ConfigFile, ConfigValues};
+pub use config::{ConfigEntry, ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};
 pub use customization::{
     CardChip, ChipLook, Customization, CustomizationRecord, FEATURES, FeatureSwitch, PillStyle,

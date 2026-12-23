@@ -106,6 +106,132 @@ impl ConfigValues {
             .map(String::from)
             .collect()
     }
+
+    /// Whether it gives no key.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The values under the namespace `prefix`, the prefix and its dot taken off their keys: `atm.db.params` of
+    /// `atm.db.params.database = tasks` gives `database = tasks`.
+    #[must_use]
+    pub fn section(&self, prefix: &str) -> Self {
+        let lead = format!("{prefix}.");
+        Self(
+            self.0
+                .iter()
+                .filter_map(|(key, value)| Some((key.strip_prefix(&lead)?.to_string(), value.clone())))
+                .collect(),
+        )
+    }
+
+    /// The ordered list under `prefix`: its entries are indexed keys (`prefix.0 = p1`, `prefix.1 = p2`), each with
+    /// sub-keys of its own (`prefix.0.name`), in the order of their indexes. A key whose index isn't a number is no
+    /// entry's.
+    #[must_use]
+    pub fn list(&self, prefix: &str) -> Vec<ConfigEntry> {
+        let mut entries: BTreeMap<u64, ConfigEntry> = BTreeMap::new();
+        for (key, value) in &self.section(prefix).0 {
+            let (index, rest) = key.split_once('.').unwrap_or((key, ""));
+            let Ok(index) = index.parse::<u64>() else {
+                continue;
+            };
+            let entry = entries.entry(index).or_default();
+            if rest.is_empty() {
+                entry.value = Some(value.clone()).filter(|v| !v.is_empty());
+            } else {
+                entry.keys.0.insert(rest.to_string(), value.clone());
+            }
+        }
+        entries.into_values().collect()
+    }
+
+    /// `key` set to `value`, in the place of what it had: a value is one line, so a line break in it is a space.
+    ///
+    /// # Errors
+    /// `Invalid`: `key` isn't a configuration key.
+    pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        if !valid_key(key) {
+            return Err(Error::Invalid(format!("{key:?} isn't a configuration key")));
+        }
+        let line = value.replace(['\r', '\n'], " ");
+        self.0.insert(key.to_string(), line.trim().to_string());
+        Ok(())
+    }
+
+    /// `key` set to `value` when there is one, else unset.
+    ///
+    /// # Errors
+    /// As [`Self::set`].
+    pub fn set_or_remove(&mut self, key: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(value) => self.set(key, value),
+            None => {
+                self.0.remove(key);
+                Ok(())
+            }
+        }
+    }
+
+    /// The namespace `prefix` emptied: `prefix` itself and every key under it go.
+    pub fn clear(&mut self, prefix: &str) {
+        let lead = format!("{prefix}.");
+        self.0
+            .retain(|key, _| key != prefix && !key.starts_with(&lead));
+    }
+
+    /// The namespace `prefix` holds `section` and nothing else: each of its keys under the prefix.
+    ///
+    /// # Errors
+    /// `Invalid`: `prefix` isn't a configuration key.
+    pub fn set_section(&mut self, prefix: &str, section: &Self) -> Result<()> {
+        if !valid_key(prefix) {
+            return Err(Error::Invalid(format!("{prefix:?} isn't a configuration key")));
+        }
+        self.clear(prefix);
+        for (key, value) in &section.0 {
+            self.0.insert(format!("{prefix}.{key}"), value.clone());
+        }
+        Ok(())
+    }
+
+    /// The list under `prefix` is `entries`, indexed from 0 in their order ([`Self::list`]), and nothing else.
+    ///
+    /// # Errors
+    /// `Invalid`: `prefix` isn't a configuration key.
+    pub fn set_list(&mut self, prefix: &str, entries: &[ConfigEntry]) -> Result<()> {
+        if !valid_key(prefix) {
+            return Err(Error::Invalid(format!("{prefix:?} isn't a configuration key")));
+        }
+        self.clear(prefix);
+        for (index, entry) in entries.iter().enumerate() {
+            if let Some(value) = &entry.value {
+                self.set(&format!("{prefix}.{index}"), value)?;
+            }
+            for (key, value) in &entry.keys.0 {
+                self.0.insert(format!("{prefix}.{index}.{key}"), value.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// Its text as a config file holds it, a `key = value` line each, by key: what [`Self::parse`] reads back the same.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        self.0
+            .iter()
+            .map(|(key, value)| format!("{key} = {value}\n"))
+            .collect()
+    }
+}
+
+/// One entry of an ordered list in config ([`ConfigValues::list`]): its own value (`prefix.0 = p1`) and its sub-keys
+/// (`prefix.0.name = Website`, as `name = Website`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConfigEntry {
+    pub value: Option<String>,
+    pub keys: ConfigValues,
 }
 
 /// Whether `key` is a configuration key: words of lowercase letters, digits, `_` and `-`, joined by dots.

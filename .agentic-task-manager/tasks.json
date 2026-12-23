@@ -28558,11 +28558,11 @@
       "description": "atm's state folder becomes config: the same Config capability as `AtmConfig` and `ProjectConfig` (`ConfigValues`, `key = value` lines, dotted keys), on the state folder's files instead of JSON records.\n\n## Today\nThe state folder holds JSON records, each keeping unknown fields through atm-common's `Layout`: `workspaces/default.json`, `.order.json`, `recent.json` (and the legacy `projects.json`), `machines.json`, `customization.json`, the access records; and `agents.json`, whose `RecordedSkill` keeps each entry whole as a `Map` for the same reason.\n\n## Change\n- **Lookup by namespace:** the Config capability gives a key's sub-map (`atm.db.params` gives `database = tasks`, `sync_interval_ms = 5000`), what ATM-1181's `open_store(store_key, store_params)` takes.\n- **Lists by key:** a convention for an ordered list in flat keys (a workspace's projects, its machine groups, the recent projects), to agree on with Hakan.\n- **The state files as config:** workspaces, machines, customization, access and the agents' skill record read and written through Config; their record types lose `json_record!` and `layout`. A newer atm's keys are kept because Config keeps every key; a malformed value is its text, which the doctor quotes.\n- **Moving the files:** an existing state folder's JSON is read once and written as config.\n- The project config's keys follow the same namespace (`store`, `store.database` as they are, or `atm.db.name`, `atm.db.params.*`): decided with ATM-1181.\n\n## Tests\nEach store's round trip through config (an unknown key kept, a malformed value read as missing and named by the doctor), the namespace lookup and the list convention, the move from JSON.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-23T04:36:48Z",
-      "updated_at": "2026-12-23T17:18:45Z",
+      "updated_at": "2026-12-23T18:07:32Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28585,7 +28585,13 @@
           "text": "Decided by Hakan: ordered lists in config are indexed keys, workspace.projects.0 = p1, workspace.projects.1 = p2, the order the index, each entry able to have sub-keys (workspace.projects.0.name).",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-23T18:07:32Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a13c-eaa0-7456-8f82-6881c4decca6",
