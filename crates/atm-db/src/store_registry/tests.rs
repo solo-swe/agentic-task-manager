@@ -1,12 +1,12 @@
 //! The registry on memory factories: a registered key opened with the project's configuration, an unknown one refused
-//! naming those registered, and a factory's refusal passed on.
+//! naming those registered, the local record opened by its factory, and a factory's refusal passed on.
 
 use std::sync::{Arc, Mutex};
 
 use atm_common::{ConfigValues, Error, ProjectConfig};
 
 use super::StoreRegistry;
-use crate::{MemoryStore, Store};
+use crate::{LocalRecord, MemoryLocalRecord, MemoryStore, Store};
 
 fn config(pairs: &[(&str, &str)]) -> ProjectConfig {
     ProjectConfig::of(ConfigValues::of(pairs).unwrap())
@@ -63,6 +63,32 @@ fn an_unknown_key_is_refused_naming_those_registered() {
         empty.to_string(),
         "the store \"json-git\" isn't one atm knows ()"
     );
+}
+
+/// The local record is opened by the factory registered for it, given the configuration; with none, refused
+#[test]
+fn the_local_record_is_opened_by_its_registered_factory() {
+    let mut registry = StoreRegistry::default();
+    let refused = registry
+        .open_local_record(&ProjectConfig::default())
+        .err()
+        .unwrap();
+    assert_eq!(
+        refused.to_string(),
+        "atm has no local record to open a project with"
+    );
+    let given = Arc::new(Mutex::new(None));
+    let seen = Arc::clone(&given);
+    registry.register_local_record(Arc::new(move |params: &ProjectConfig| {
+        *seen.lock().unwrap() = params.get("vcs").map(String::from);
+        Ok(Arc::new(MemoryLocalRecord::default()) as Arc<dyn LocalRecord>)
+    }));
+    assert!(
+        registry
+            .open_local_record(&config(&[("vcs", "git")]))
+            .is_ok()
+    );
+    assert_eq!(given.lock().unwrap().as_deref(), Some("git"));
 }
 
 #[test]

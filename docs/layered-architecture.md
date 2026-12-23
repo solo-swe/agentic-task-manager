@@ -83,8 +83,10 @@ one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-tas
 parts: its task store through the runtime's `StoreRegistry`, by the key its configuration's `store` names (`json-git`
 when it names none; ATM-1181): `open_store(key, config)` calls the factory registered under that key, and refuses a
 key none is. Each front end's `main` registers the stores atm has (`atm_lib::register_known_stores`: `json-git`,
-`JsonGitStore::open`, and `sidedb`, `SidedbStore::open`) and gives the registry to its runtime (`with_stores`); each
-store opens itself from the configuration, and only the JSON-in-git one knows git, which it runs itself (ATM-1178).
+`JsonGitStore::open`, and `sidedb`, `SidedbStore::open`, and the local record, `JsonGitLocalRecord::open`) and gives
+the registry to its runtime (`with_stores`); each store opens itself from the configuration, and only the JSON-in-git
+one knows git: the runtime's, which its factories were registered with (the test runtime's is scripted, so no unit
+test runs git; ATM-1178).
 Its version control
 and reviews by `atm_vcs::open` and `atm_review::open::open` (ATM-929). A folder's project root and main worktree are
 version control's to say (`atm_vcs::project_root`, `atm_vcs::main_worktree`), and the configuration is read at the

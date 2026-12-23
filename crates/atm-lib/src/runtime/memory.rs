@@ -358,18 +358,16 @@ impl MemoryRuntime {
             WorkspaceStorage::Memory => AtmRuntime::new(config, Arc::new(store)),
             WorkspaceStorage::StateFolder => AtmRuntime::of(config),
         };
+        let git = Git::of(Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>);
+        // A project in a folder opens its store as a front end's would (ATM-1181), on the scripted git
+        let stores = crate::stores::register_known_stores(atm_db::StoreRegistry::default(), &git);
         runtime
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
             .with_environment(Arc::new(self.environment.clone()))
             .with_processes(Arc::clone(&self.processes) as Arc<dyn atm_common::Processes>)
-            .with_git(Git::of(
-                Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>
-            ))
+            .with_git(git)
             .with_scheme(Arc::new(scheme))
-            // A project in a folder opens its store as a front end's would (ATM-1181)
-            .with_stores(crate::stores::register_known_stores(
-                atm_db::StoreRegistry::default(),
-            ))
+            .with_stores(stores)
             .with_customization(Arc::clone(&self.customization) as Arc<dyn CustomizationStore>)
             .with_watches(Arc::clone(&self.watches) as Arc<dyn WatchStore>)
             .with_server_record(Arc::clone(&self.server_record) as Arc<dyn ServerRecordStore>)

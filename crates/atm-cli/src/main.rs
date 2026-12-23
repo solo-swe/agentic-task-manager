@@ -27,9 +27,11 @@ const STACK: usize = 8 * 1024 * 1024;
 /// without it.
 fn real_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
     let environment = std::sync::Arc::new(atm_common::SystemEnvironment);
-    let stores = atm_lib::register_known_stores(atm_lib::StoreRegistry::default());
-    atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default())
-        .map(|runtime| runtime.with_stores(stores))
+    atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default()).map(|runtime| {
+        let git = atm_lib::ProjectRuntime::git(&runtime);
+        let stores = atm_lib::register_known_stores(atm_lib::StoreRegistry::default(), git);
+        runtime.with_stores(stores)
+    })
 }
 
 /// The command line run in its folder: `--dir`'s, gone into (relative paths count from there), else the current one.

@@ -19,9 +19,7 @@ use atm_common::{
     ProjectConfig, Result,
 };
 use atm_db::working::ChangeData;
-use atm_db::{
-    JsonGitLocalRecord, LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView,
-};
+use atm_db::{LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -75,15 +73,6 @@ pub(crate) fn collection_views(store: Box<dyn Store>) -> (StoreView, StoreView) 
     )
 }
 
-/// The local record ([`LocalRecord`], ATM-1079) of the project `config` says: the claims store of the project's clone,
-/// as the JSON-in-git store keeps it, for every store until a task's worker syncs with it (A7).
-///
-/// # Errors
-/// What the opener refuses (no root, the task folder's checks).
-fn open_local_record(config: &ProjectConfig) -> Result<Arc<dyn LocalRecord>> {
-    Ok(Arc::new(JsonGitLocalRecord::open(config)?))
-}
-
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
 /// runtime's clock's time.
 pub struct Project {
@@ -135,7 +124,7 @@ impl Project {
         let parts = ProjectParts {
             store: tasks,
             other: Some(inbox),
-            local: open_local_record(&config)?,
+            local: runtime.stores().open_local_record(&config)?,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
                 &config,

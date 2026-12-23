@@ -130,23 +130,25 @@ fn workspaces_in(home: &Path) -> atm_lib::Workspaces {
         "HOME",
         user_home.to_str().expect("a test folder's path is text"),
     )]);
-    atm_lib::Workspaces::of(
+    atm_lib::Workspaces::of(with_known_stores(
         atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf()))
-            .with_environment(std::sync::Arc::new(environment))
-            .with_stores(known_stores()),
-    )
+            .with_environment(std::sync::Arc::new(environment)),
+    ))
 }
 
-/// The task stores the app's start registers.
-fn known_stores() -> atm_lib::StoreRegistry {
-    atm_lib::register_known_stores(atm_lib::StoreRegistry::default())
+/// `runtime` opening the task stores the app's start registers, on its git
+fn with_known_stores(runtime: atm_lib::AtmRuntime) -> atm_lib::AtmRuntime {
+    let git = atm_lib::ProjectRuntime::git(&runtime);
+    let stores = atm_lib::register_known_stores(atm_lib::StoreRegistry::default(), git);
+    runtime.with_stores(stores)
 }
 
 /// The workspaces of the state folder `home`, kept in its files, in the real runtime, as the CLI keeps them
 pub(crate) fn in_real_runtime(home: &Path) -> atm_lib::Workspaces {
-    atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf()))
-        .with_stores(known_stores())
-        .workspaces()
+    with_known_stores(atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(
+        home.to_path_buf(),
+    )))
+    .workspaces()
 }
 
 /// A state folder whose `default` and `work` workspaces list one project (a git repository with a task, a

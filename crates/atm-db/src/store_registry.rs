@@ -8,15 +8,21 @@ use std::sync::Arc;
 
 use atm_common::{Error, ProjectConfig, Result};
 
-use crate::Store;
+use crate::{LocalRecord, Store};
 
 /// What opens a store of one implementation: given the project's configuration, the store it says.
 pub type StoreFactory = Arc<dyn Fn(&ProjectConfig) -> Result<Box<dyn Store>> + Send + Sync>;
 
-/// The store implementations atm can open, by key.
+/// What opens a project's local record (its clone's claims, ATM-1079), whatever its store: given the project's
+/// configuration.
+pub type LocalRecordFactory =
+    Arc<dyn Fn(&ProjectConfig) -> Result<Arc<dyn LocalRecord>> + Send + Sync>;
+
+/// The store implementations atm can open, by key, and what opens a project's local record.
 #[derive(Clone, Default)]
 pub struct StoreRegistry {
     factories: BTreeMap<String, StoreFactory>,
+    local_record: Option<LocalRecordFactory>,
 }
 
 impl std::fmt::Debug for StoreRegistry {
@@ -55,6 +61,22 @@ impl StoreRegistry {
             ))
         })?;
         factory(store_params)
+    }
+
+    /// A project's local record is opened by `factory` from now on.
+    pub fn register_local_record(&mut self, factory: LocalRecordFactory) {
+        self.local_record = Some(factory);
+    }
+
+    /// The local record of the project `config` says, opened by the factory registered for it.
+    ///
+    /// # Errors
+    /// `Invalid` when none is registered; what the factory refuses.
+    pub fn open_local_record(&self, config: &ProjectConfig) -> Result<Arc<dyn LocalRecord>> {
+        let factory = self.local_record.as_ref().ok_or_else(|| {
+            Error::Invalid("atm has no local record to open a project with".into())
+        })?;
+        factory(config)
     }
 }
 

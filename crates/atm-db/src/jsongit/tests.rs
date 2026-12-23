@@ -612,19 +612,23 @@ fn the_store_opens_from_its_configuration() {
     use atm_common::{CoordinationRecord, ProjectConfig};
     let (dir, _) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let config = ProjectConfig::default().at(dir.path());
-    let store = JsonGitStore::on_git(&config, &outside_git()).unwrap();
+    let store = JsonGitStore::open(&config, &outside_git()).unwrap();
     assert_eq!(store.list_tasks().unwrap().len(), 1);
-    let local = JsonGitLocalRecord::on_git(&config, &outside_git()).unwrap();
+    let local = JsonGitLocalRecord::open(&config, &outside_git()).unwrap();
     assert_eq!(local.read(), CoordinationRecord::default());
-    // On the machine's git, refused before it is asked anything
+    // Refused before git is asked anything
     let nowhere = ProjectConfig::default();
     let no_root = "the configuration of a store `json-git` says no root";
     assert_eq!(
-        JsonGitStore::open(&nowhere).unwrap_err().to_string(),
+        JsonGitStore::open(&nowhere, &outside_git())
+            .unwrap_err()
+            .to_string(),
         no_root
     );
     assert_eq!(
-        JsonGitLocalRecord::open(&nowhere).unwrap_err().to_string(),
+        JsonGitLocalRecord::open(&nowhere, &outside_git())
+            .unwrap_err()
+            .to_string(),
         no_root
     );
 }

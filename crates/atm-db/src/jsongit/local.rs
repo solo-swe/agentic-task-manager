@@ -26,16 +26,11 @@ impl JsonGitLocalRecord {
     }
 
     /// The local record of the project `config` says, kept in its clone (the claims store), its working copy running
-    /// the machine's git.
+    /// `git` (the one its factory was registered with: the runtime's).
     ///
     /// # Errors
     /// A configuration that says no root; the task folder's checks and the store's own.
-    pub fn open(config: &ProjectConfig) -> Result<Self> {
-        Self::on_git(config, &Git::system())
-    }
-
-    /// The same, its working copy running `git` (a test's).
-    pub(crate) fn on_git(config: &ProjectConfig, git: &Git) -> Result<Self> {
+    pub fn open(config: &ProjectConfig, git: &Git) -> Result<Self> {
         Ok(Self::new(super::paths::paths_at(
             &super::root_of(config)?,
             git,

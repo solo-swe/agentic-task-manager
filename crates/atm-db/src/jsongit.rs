@@ -98,18 +98,13 @@ impl JsonGitStore {
     /// under: the default.
     pub const KEY: &'static str = "json-git";
 
-    /// The store of the task files of the project `config` says, its working copy running the machine's git. Nothing
-    /// is read until something is asked for.
+    /// The store of the task files of the project `config` says, its working copy running `git` (the one its factory
+    /// was registered with: the runtime's). Nothing is read until something is asked for.
     ///
     /// # Errors
     /// A configuration that says no root; the task folder's checks and the store's own (run on every open, so a file
     /// linked after the configuration was read is refused too).
-    pub fn open(config: &ProjectConfig) -> Result<Self> {
-        Self::on_git(config, &Git::system())
-    }
-
-    /// The same, its working copy running `git` (a test's).
-    pub(crate) fn on_git(config: &ProjectConfig, git: &Git) -> Result<Self> {
+    pub fn open(config: &ProjectConfig, git: &Git) -> Result<Self> {
         Ok(Self::new(paths::paths_at(&root_of(config)?, git)?))
     }
 

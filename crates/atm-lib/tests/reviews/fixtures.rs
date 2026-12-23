@@ -62,17 +62,19 @@ pub fn project(root: &Path, actor: &str) -> Project {
 /// folder, in an empty environment), as `actor`.
 pub fn reopen(root: &Path, actor: &str) -> Project {
     let state = root.join(".git").join("atm-state");
-    AtmRuntime::new(
+    let atm = AtmRuntime::new(
         AtmConfig::new(state),
         Arc::new(atm_db::MemoryWorkspaceStore::new()),
     )
-    .with_environment(Arc::new(atm_common::FakeEnvironment::default()))
-    .with_stores(atm_lib::register_known_stores(
+    .with_environment(Arc::new(atm_common::FakeEnvironment::default()));
+    let stores = atm_lib::register_known_stores(
         atm_lib::StoreRegistry::default(),
-    ))
-    .open_project(&atm_common::ProjectAddress::of_folder(root))
-    .unwrap()
-    .with_actor(Some(actor.into()))
+        atm_lib::ProjectRuntime::git(&atm),
+    );
+    atm.with_stores(stores)
+        .open_project(&atm_common::ProjectAddress::of_folder(root))
+        .unwrap()
+        .with_actor(Some(actor.into()))
 }
 
 /// `aaaa…`, where the fixtures' reviews start
