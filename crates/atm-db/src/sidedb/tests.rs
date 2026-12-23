@@ -45,7 +45,11 @@ fn document() -> Value {
 }
 
 fn store_of(document: &Value) -> SidedbStore<InMemoryRepository> {
-    let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    let mut store = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
     store.create(&record(document)).unwrap();
     store
 }
@@ -81,7 +85,11 @@ fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Opti
 /// ADR-017 §2: sidedb records who wrote each change, atm's actor once the project has one, from its first data on
 #[test]
 fn each_write_is_recorded_as_atms_actor() {
-    let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    let mut store = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
     store.write_as(&atm_common::Actor::named("Ada"));
     store.create(&record(&document())).unwrap();
     let ada = Some("Ada".to_owned());
@@ -290,7 +298,11 @@ fn a_tasks_events_are_derived_from_the_times_it_records() {
 /// With no database yet, no answer has data to give
 #[test]
 fn ready_tasks_counts_and_a_search_are_refused_without_a_database() {
-    let store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
+    let store = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
     assert!(store.ready_tasks().unwrap().is_err());
     assert!(store.sprint_counts().unwrap().is_err());
     assert!(store.search(&search("first")).is_err());
@@ -474,8 +486,11 @@ fn a_task_without_an_id_or_twice_is_refused_and_nothing_written() {
         json!([{"name": "no id"}]),
         json!([{"id": "T-1"}, {"id": "T-1"}]),
     ] {
-        let mut store =
-            SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(Some("x")), None);
+        let mut store = SidedbStore::of(
+            InMemoryRepository::new(),
+            DatabaseName::or(Some("x"), DEFAULT_DATABASE),
+            None,
+        );
         let refused = store
             .create(&record(&json!({"meta": {}, "tasks": tasks})))
             .unwrap_err();
@@ -485,7 +500,11 @@ fn a_task_without_an_id_or_twice_is_refused_and_nothing_written() {
 
 #[test]
 fn a_store_without_its_database_has_no_data_until_created() {
-    let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(Some(" ")), None);
+    let mut store = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(Some(" "), DEFAULT_DATABASE),
+        None,
+    );
     assert!(!store.exists());
     assert_eq!(store.database.as_str(), "atm");
     let none = store.record().unwrap_err().to_string();
@@ -659,10 +678,10 @@ fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
     for (mine, theirs, kept) in cases {
         let first = InMemoryRepository::new();
         let second = first.replica();
-        let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+        let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
         here.create(&record(&all_kinds())).unwrap();
         sync(&mut here);
-        let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+        let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
         sync(&mut there);
         let before = there.latest_cursor().unwrap();
         set_status(&mut here, mine);
@@ -715,11 +734,11 @@ fn worker_of(store: &SidedbStore<InMemoryRepository>) -> Option<String> {
 fn a_take_gets_its_first_heartbeat_on_both_clones() {
     let first = InMemoryRepository::new();
     let second = first.replica();
-    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
     here.create(&record(&all_kinds())).unwrap();
     take(&mut here, Some(("claude:a", 30)));
     sync(&mut here);
-    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
     for store in [&here, &there] {
         let beat = store.list_tasks().unwrap()[0].heartbeat().copied().unwrap();
@@ -769,11 +788,11 @@ fn a_task_taken_apart_on_two_clones_keeps_the_earliest_take() {
     for (mine, theirs, kept) in cases {
         let first = InMemoryRepository::new();
         let second = first.replica();
-        let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+        let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
         here.create(&record(&all_kinds())).unwrap();
         take(&mut here, Some(("claude:z", 0)));
         sync(&mut here);
-        let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+        let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
         sync(&mut there);
         let before = there.latest_cursor().unwrap();
         take(&mut here, mine);
@@ -836,10 +855,10 @@ fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
 fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     let first = InMemoryRepository::new();
     let second = first.replica();
-    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
     here.create(&record(&document())).unwrap();
     sync(&mut here);
-    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
     add_fourth(&mut here, "0a", "here's fourth");
     sync(&mut here);
@@ -896,10 +915,10 @@ fn two_replicas() -> (
 ) {
     let first = InMemoryRepository::new();
     let second = first.replica();
-    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
     here.create(&record(&document())).unwrap();
     sync(&mut here);
-    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
     (here, there)
 }
@@ -1029,7 +1048,7 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
 #[test]
 fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
     let repo = InMemoryRepository::new();
-    let mut store = SidedbStore::of(repo, DatabaseName::of(None), None)
+    let mut store = SidedbStore::of(repo, DatabaseName::or(None, DEFAULT_DATABASE), None)
         .syncing_every(Some(SyncInterval::parse("300").unwrap()));
     store.create(&record(&document())).unwrap();
     rename(&mut store, 2, "Third, renamed");

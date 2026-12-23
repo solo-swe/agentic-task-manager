@@ -252,7 +252,7 @@ fn review_key(reference: &ReviewRef) -> Option<ReviewKey> {
     (tag.len() == 4).then_some(ReviewKey::IdTag(tag))
 }
 
-/// Give each review its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (by creation, then UUID).
+/// Give each review its reference ([`crate::store::number_references`]), held in the same order.
 fn number_references(held: &mut [StoredReview]) {
     held.sort_by(|a, b| {
         let key = |h: &StoredReview| {
@@ -261,22 +261,9 @@ fn number_references(held: &mut [StoredReview]) {
         };
         key(a).cmp(&key(b))
     });
-    let mut at = 0;
-    while at < held.len() {
-        let number = held[at].identity().number;
-        let same = held[at..]
-            .iter()
-            .take_while(|h| h.identity().number == number)
-            .count();
-        for (i, h) in held[at..at + same].iter_mut().enumerate() {
-            h.record.review.refer_to_as(if same == 1 {
-                ReviewRef::numbered(number)
-            } else {
-                ReviewRef(format!("CR-{number}.{}", i + 1))
-            });
-        }
-        at += same;
-    }
+    let mut reviews: Vec<&mut ReviewModel> =
+        held.iter_mut().map(|h| &mut h.record.review).collect();
+    crate::store::number_references(&mut reviews);
 }
 
 impl FileStore {
@@ -614,37 +601,18 @@ impl FileStore {
         reference: &ReviewRef,
         (held, _, unreadable): (Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>),
     ) -> Result<StoredReview> {
-        if let Some(found) = held
-            .iter()
-            .find(|h| h.reference() == reference || h.identity().id.0 == reference.0)
-        {
-            return Ok(found.clone());
-        }
-        // `CR-8` when CR-8.1 and CR-8.2 share the number
-        let prefix = format!("{}.", reference.0);
-        let clashing: Vec<&StoredReview> = held
-            .iter()
-            .filter(|h| h.reference().0.starts_with(&prefix))
-            .collect();
-        if clashing.is_empty() {
-            // A review whose folder atm can't read says why, rather than that there is none (ATM-659: a round refused)
-            if let Some(bad) = unreadable.iter().find(|u| u.reference == reference.0) {
-                return Err(Error::failed(format!(
-                    "{reference} can't be read: {}",
-                    bad.problem
-                )));
-            }
-            return Err(Error::NotFound(format!("no review {reference}")));
-        }
-        let names: Vec<String> = clashing
-            .iter()
-            .map(|h| format!("{} ({})", h.reference(), h.record.data().title.as_str()))
-            .collect();
-        Err(Error::Invalid(format!(
-            "{reference} is {} reviews: {} (two clones took the number; name one)",
-            clashing.len(),
-            names.join(", ")
-        )))
+        // A review whose folder atm can't read says why, rather than that there is none (ATM-659: a round refused)
+        let found = crate::store::find_review(
+            reference,
+            held.iter().map(|h| &h.record.review),
+            &unreadable,
+        )?
+        .identity()
+        .id
+        .clone();
+        held.into_iter()
+            .find(|h| h.identity().id == found)
+            .ok_or_else(|| Error::NotFound(format!("no review {reference}")))
     }
 
     fn by_id(&self, id: &ReviewId) -> Result<StoredReview> {

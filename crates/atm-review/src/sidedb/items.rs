@@ -1,25 +1,29 @@
-//! A review as sidedb items, and back (ADR-018 §3, §7, without diffs): the review, each round, each chain and each
-//! comment an item of its kind ([`super::schema`]), each part naming its review by its ID. A round is its commit and
-//! its author's note, nothing about its diff (where it starts is the round before, or the baseline); a draft is a
-//! comment like any other, in the `draft` state. Each item's fields are its type's here, serialized as sidedb's
-//! scalars, so every commit ID read back is checked as a full object ID before it can reach the VCS (ATM-659): an item
-//! whose fields don't read is none, and listed as such by the store.
+//! A review as sidedb items, and back (ADR-018 §3, §7): the review, each round, each chain (with its first comment) and
+//! each reply an item of its kind ([`super::schema`]), each naming its review by its ID, a reply its chain by the
+//! chain's item. Each item's fields are its type's here, serialized as sidedb's scalars, so every commit ID read back is
+//! checked as a full object ID before it can reach the VCS (ATM-659): an item whose fields don't read is none.
+//!
+//! Two replicas apart may each take a review's next round, chain or comment: their items are two, under one number or
+//! ID. The review is read with them settled as the folders settle them (CR-520 c25): the rounds numbered in the order
+//! they were added, and of two chains or comments under one ID the later takes the next free one ([`HeldReview`]); the
+//! next write keeps them so ([`HeldReview::plan`]). Two reviews of one number keep it, as `CR-8.1` and `CR-8.2`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use atm_common::review::{ChainId, CommentId, ReviewId, Status, Takeover};
 use atm_common::{Actor, Error, Instant, ProjectPath, Result, TaskHandle};
-use atm_fs::sidedb_scalar::{from_fields, to_scalar};
+use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget, field_ops};
+use atm_fs::sidedb::scalar::{from_fields, to_scalar};
 use atm_vcs::{LineNumber, LineOrigin};
-use serde::{Deserialize, Serialize};
-use sidedb::Scalar;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sidedb::{ItemId, Scalar};
 
-use super::schema::{CHAIN, COMMENT, REVIEW, REWRITE, ROUND};
+use super::schema::{CHAIN, COMMENT, REVIEW, REWRITE, ROUND, is_text};
 use crate::code_review::{
     Anchor, Chain, ChainPlace, CodeReview, CodeVersion, Comment, CommentContent, CommentKind,
     CommentState, CommitCodeVersion, CommitId, DiffCodeVersion, FileVersion, LivePosition,
     LiveReview, Markdown, Resolution, ReviewData, ReviewIdentity, ReviewModel, ReviewTitle,
-    Rewrite, RewriteId, Round, RoundContent, RoundNumber, Snippet,
+    Rewrite, RewriteId, Round, RoundContent, RoundNumber, Snippet, ordinal,
 };
 use crate::model::Patch;
 
@@ -63,12 +67,26 @@ pub struct ReviewFields {
     pub updated: Instant,
 }
 
-/// A round's item: its commit and its author's note.
+/// What a round is: a commit, or a change it stored (a working copy's, on its base commit, or on none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "of", rename_all = "snake_case")]
+pub enum RoundVersion {
+    Commit {
+        commit: CommitId,
+    },
+    Change {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<CommitId>,
+        patch: Patch,
+    },
+}
+
+/// A round's item: what it is, and its author's note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundFields {
     pub review: ReviewId,
     pub number: RoundNumber,
-    pub commit: CommitId,
+    pub version: RoundVersion,
     pub note: Markdown,
     pub by: Actor,
     pub at: Instant,
@@ -99,21 +117,6 @@ pub struct ResolutionFields {
     pub at: Instant,
 }
 
-/// A chain's item: where it is, its first comment, and its resolution. Its comments are items of their own.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChainFields {
-    pub review: ReviewId,
-    pub id: ChainId,
-    pub anchor: AnchorFields,
-    pub made_in: RoundNumber,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snippet: Option<String>,
-    /// Its first comment: who began it.
-    pub first: CommentId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resolution: Option<ResolutionFields>,
-}
-
 /// What a comment is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,11 +133,52 @@ pub enum CommentStateFields {
     Published,
 }
 
-/// A comment's item: its chain, who wrote it, its text, whether it is shown yet, and when it was kept.
+/// A chain's item: where it is, its resolution, and its first comment, which begins it and goes with it. Its replies
+/// are items of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChainFields {
+    pub review: ReviewId,
+    pub id: ChainId,
+    pub anchor: AnchorFields,
+    pub made_in: RoundNumber,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<ResolutionFields>,
+    /// Its first comment's ID
+    pub comment: CommentId,
+    pub kind: CommentKindFields,
+    pub author: Actor,
+    pub body: String,
+    pub state: CommentStateFields,
+    pub at: Instant,
+}
+
+/// The item of a chain, as a reply names it: two replicas' chains under one ID are two items, so a reply is never
+/// another chain's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ChainItem(pub ItemId);
+
+impl Serialize for ChainItem {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ChainItem {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse()
+            .map(Self)
+            .map_err(|_| serde::de::Error::custom(format!("{text:?} is no item's ID")))
+    }
+}
+
+/// A reply's item: its chain's item, who wrote it, its text, whether it is shown yet, and when it was kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentFields {
     pub review: ReviewId,
-    pub chain: ChainId,
+    pub chain: ChainItem,
     pub id: CommentId,
     pub kind: CommentKindFields,
     pub author: Actor,
@@ -150,6 +194,17 @@ pub struct RewriteFields {
     pub rewrite: Rewrite,
 }
 
+impl RewriteFields {
+    /// The item of `rewrite`, by its name.
+    #[must_use]
+    pub fn of(rewrite: &Rewrite) -> Self {
+        Self {
+            id: rewrite.id(),
+            rewrite: rewrite.clone(),
+        }
+    }
+}
+
 /// An item of the reviews' database, as what it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewItem {
@@ -158,6 +213,16 @@ pub enum ReviewItem {
     Chain(ChainFields),
     Comment(CommentFields),
     Rewrite(RewriteFields),
+}
+
+/// What tells one part of a review from its others, the review's ID aside: a write finds the item it changes by it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PartKey {
+    Review,
+    Round(RoundNumber),
+    Chain(ChainId),
+    /// A reply (a chain's first comment is its chain's)
+    Comment(CommentId),
 }
 
 impl ReviewItem {
@@ -181,6 +246,18 @@ impl ReviewItem {
             Self::Round(round) => Some(&round.review),
             Self::Chain(chain) => Some(&chain.review),
             Self::Comment(comment) => Some(&comment.review),
+            Self::Rewrite(_) => None,
+        }
+    }
+
+    /// Which part of its review it is; none for a rewrite.
+    #[must_use]
+    pub fn key(&self) -> Option<PartKey> {
+        match self {
+            Self::Review(_) => Some(PartKey::Review),
+            Self::Round(round) => Some(PartKey::Round(round.number)),
+            Self::Chain(chain) => Some(PartKey::Chain(chain.id.clone())),
+            Self::Comment(comment) => Some(PartKey::Comment(comment.id.clone())),
             Self::Rewrite(_) => None,
         }
     }
@@ -223,17 +300,6 @@ fn fields_of<T: Serialize>(kind: &str, value: &T) -> Result<BTreeMap<String, Sca
             "a review's {kind} item isn't an object"
         ))),
         Err(e) => Err(Error::failed(format!("a review's {kind} item: {e}"))),
-    }
-}
-
-impl RewriteFields {
-    /// The item of `rewrite`, by its name.
-    #[must_use]
-    pub fn of(rewrite: &Rewrite) -> Self {
-        Self {
-            id: rewrite.id(),
-            rewrite: rewrite.clone(),
-        }
     }
 }
 
@@ -303,16 +369,22 @@ fn keys(handles: &[TaskHandle]) -> Vec<String> {
 
 fn round_fields(review: &ReviewId, kept: &Round) -> Result<RoundFields> {
     let round = &kept.content;
-    let commit = round.version.commit().cloned().ok_or_else(|| {
-        Error::Refused(format!(
-            "round {} stored its change, which a review on sidedb can't keep",
-            round.number
-        ))
-    })?;
+    let version = &*round.version;
+    let version = if let Some(diff) = version.as_any().downcast_ref::<DiffCodeVersion>() {
+        RoundVersion::Change {
+            base: diff.base.clone(),
+            patch: diff.patch.clone(),
+        }
+    } else {
+        let commit = version.commit().cloned().ok_or_else(|| {
+            Error::failed(format!("round {}'s version can't be kept", round.number))
+        })?;
+        RoundVersion::Commit { commit }
+    };
     Ok(RoundFields {
         review: review.clone(),
         number: round.number,
-        commit,
+        version,
         note: round.note.clone(),
         by: round.by.clone(),
         at: kept.at,
@@ -335,69 +407,106 @@ fn anchor_fields(anchor: &Anchor) -> AnchorFields {
     }
 }
 
-fn comment_fields(review: &ReviewId, chain: &ChainId, comment: &Comment) -> CommentFields {
-    let content = &comment.content;
-    CommentFields {
-        review: review.clone(),
-        chain: chain.clone(),
-        id: content.id.clone(),
-        kind: match content.kind {
-            CommentKind::Remark => CommentKindFields::Remark,
-            CommentKind::Poke => CommentKindFields::Poke,
-        },
-        author: content.author.clone(),
-        body: content.body.as_str().to_owned(),
-        state: match content.state {
-            CommentState::Draft => CommentStateFields::Draft,
-            CommentState::Published => CommentStateFields::Published,
-        },
-        at: comment.at,
+fn kind_fields(kind: CommentKind) -> CommentKindFields {
+    match kind {
+        CommentKind::Remark => CommentKindFields::Remark,
+        CommentKind::Poke => CommentKindFields::Poke,
     }
 }
 
-fn chain_items(review: &ReviewId, chain: &Chain) -> Vec<ReviewItem> {
+fn state_fields(state: CommentState) -> CommentStateFields {
+    match state {
+        CommentState::Draft => CommentStateFields::Draft,
+        CommentState::Published => CommentStateFields::Published,
+    }
+}
+
+fn chain_fields(review: &ReviewId, chain: &Chain) -> ChainFields {
     let place = &chain.place;
-    let mut items = vec![ReviewItem::Chain(ChainFields {
+    let first = &chain.first;
+    ChainFields {
         review: review.clone(),
         id: chain.id.clone(),
         anchor: anchor_fields(&place.anchor),
         made_in: place.made_in,
         snippet: place.snippet.as_ref().map(|s| s.text().to_owned()),
-        first: chain.first.content.id.clone(),
         resolution: chain.resolution.as_ref().map(|r| ResolutionFields {
             by: r.by.clone(),
             at: r.at,
         }),
-    })];
-    items.extend(
-        chain
-            .comments()
-            .map(|comment| ReviewItem::Comment(comment_fields(review, &chain.id, comment))),
-    );
-    items
+        comment: first.content.id.clone(),
+        kind: kind_fields(first.content.kind),
+        author: first.content.author.clone(),
+        body: first.content.body.as_str().to_owned(),
+        state: state_fields(first.content.state),
+        at: first.at,
+    }
 }
 
-/// `review` as its items: the review, then each round, each chain and its comments.
+fn reply_fields(review: &ReviewId, chain: ChainItem, reply: &Comment) -> CommentFields {
+    let content = &reply.content;
+    CommentFields {
+        review: review.clone(),
+        chain,
+        id: content.id.clone(),
+        kind: kind_fields(content.kind),
+        author: content.author.clone(),
+        body: content.body.as_str().to_owned(),
+        state: state_fields(content.state),
+        at: reply.at,
+    }
+}
+
+/// `review` as its items: the review, then each round, each chain and its replies, a reply naming its chain's item in
+/// `chain_items`.
 ///
 /// # Errors
-/// `Refused` for what a review on sidedb can't keep: a round, or a baseline, that stored its change (a review an older
-/// atm made, converted).
-pub fn items_of(review: &ReviewModel) -> Result<Vec<ReviewItem>> {
+/// `Refused` for a baseline that is a stored change (an older atm's review, converted); a reply in a chain that has no
+/// item yet (`chain_items` hasn't it), or a round whose version can't be kept.
+pub fn items_of(
+    review: &ReviewModel,
+    chain_items: &BTreeMap<ChainId, ItemId>,
+) -> Result<Vec<ReviewItem>> {
     let id = &review.identity().id;
     let mut items = vec![ReviewItem::Review(review_fields(review)?)];
-    let chains = match review {
-        ReviewModel::Code(code) => {
-            for round in code.rounds() {
-                items.push(ReviewItem::Round(round_fields(id, round)?));
-            }
-            code.chains()
+    for round in review.rounds() {
+        items.push(ReviewItem::Round(round_fields(id, round)?));
+    }
+    for chain in review.chains() {
+        items.push(ReviewItem::Chain(chain_fields(id, chain)));
+        if chain.replies.is_empty() {
+            continue;
         }
-        ReviewModel::Live(live) => live.chains.as_slice(),
-    };
-    for chain in chains {
-        items.extend(chain_items(id, chain));
+        let item = chain_items.get(&chain.id).ok_or_else(|| {
+            Error::failed(format!(
+                "{}: chain {} has no item yet to reply in",
+                review.identity().reference,
+                chain.id.0
+            ))
+        })?;
+        items.extend(
+            chain
+                .replies
+                .iter()
+                .map(|reply| ReviewItem::Comment(reply_fields(id, ChainItem(*item), reply))),
+        );
     }
     Ok(items)
+}
+
+/// A review as the database holds it: its item, and its parts' items, each with its ID, as they were read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldReview {
+    pub item: ItemId,
+    pub review: ReviewFields,
+    pub parts: Vec<(ItemId, ReviewItem)>,
+}
+
+/// A review read from its items, its numbers and IDs settled: the review, and which item holds each of its parts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettledReview {
+    pub review: ReviewModel,
+    pub items: BTreeMap<PartKey, ItemId>,
 }
 
 fn invalid(review: &ReviewFields, what: &str) -> Error {
@@ -430,89 +539,163 @@ fn anchor_of(anchor: AnchorFields) -> Anchor {
     }
 }
 
-fn comment_of(fields: CommentFields) -> Comment {
+fn comment_kind(kind: CommentKindFields) -> CommentKind {
+    match kind {
+        CommentKindFields::Remark => CommentKind::Remark,
+        CommentKindFields::Poke => CommentKind::Poke,
+    }
+}
+
+fn comment_state(state: CommentStateFields) -> CommentState {
+    match state {
+        CommentStateFields::Draft => CommentState::Draft,
+        CommentStateFields::Published => CommentState::Published,
+    }
+}
+
+fn reply_of(fields: CommentFields) -> Comment {
     Comment {
         content: CommentContent {
             id: fields.id,
-            kind: match fields.kind {
-                CommentKindFields::Remark => CommentKind::Remark,
-                CommentKindFields::Poke => CommentKind::Poke,
-            },
+            kind: comment_kind(fields.kind),
             author: fields.author,
             body: Markdown::new(fields.body),
-            state: match fields.state {
-                CommentStateFields::Draft => CommentState::Draft,
-                CommentStateFields::Published => CommentState::Published,
-            },
+            state: comment_state(fields.state),
         },
         at: fields.at,
     }
 }
 
-/// A comment's place among its chain's: by when it was kept, then by its ID's number (`c9` before `c10`).
-fn comment_order(comment: &Comment) -> (Instant, u64, String) {
-    let id = &comment.content.id.0;
-    let number = id
-        .trim_start_matches(|c: char| !c.is_ascii_digit())
-        .parse()
-        .unwrap_or(u64::MAX);
-    (comment.at, number, id.clone())
-}
-
-/// The chain `fields` keeps, with its comments among `comments`; none without its first comment (not synced yet,
-/// or removed on another machine).
-fn chain_of(fields: ChainFields, comments: &mut Vec<CommentFields>) -> Option<Chain> {
-    let (mine, others): (Vec<CommentFields>, Vec<CommentFields>) = std::mem::take(comments)
-        .into_iter()
-        .partition(|c| c.chain == fields.id);
-    *comments = others;
-    let mut replies = Vec::new();
-    let mut first = None;
-    for comment in mine {
-        if comment.id == fields.first {
-            first = Some(comment_of(comment));
-        } else {
-            replies.push(comment_of(comment));
-        }
-    }
-    replies.sort_by_key(comment_order);
-    Some(Chain {
+fn chain_of(fields: ChainFields, replies: Vec<Comment>) -> Chain {
+    Chain {
         id: fields.id,
         place: ChainPlace {
             anchor: anchor_of(fields.anchor),
             made_in: fields.made_in,
             snippet: fields.snippet.as_deref().map(Snippet::new),
         },
-        first: first?,
+        first: Comment {
+            content: CommentContent {
+                id: fields.comment,
+                kind: comment_kind(fields.kind),
+                author: fields.author,
+                body: Markdown::new(fields.body),
+                state: comment_state(fields.state),
+            },
+            at: fields.at,
+        },
         replies,
         resolution: fields.resolution.map(|r| Resolution { by: r.by, at: r.at }),
-    })
+    }
 }
 
-/// The review `review`'s item and its parts' items make: its rounds in their order, its chains in the order they were
-/// begun (by their first comment), each with its comments. A part of another review is left out, and so is a chain
-/// whose first comment isn't there.
-///
-/// # Errors
-/// `Invalid` when the review can't be known: a task key that isn't one, a live review without its baseline, rounds
-/// that aren't 1, 2, … in order, or a chain made in a round the review hasn't.
-pub fn review_of(review: &ReviewFields, parts: Vec<ReviewItem>) -> Result<ReviewModel> {
-    let mut rounds = Vec::new();
-    let mut chains = Vec::new();
-    let mut comments = Vec::new();
-    for part in parts {
-        match part {
-            ReviewItem::Round(round) if round.review == review.id => rounds.push(round),
-            ReviewItem::Chain(chain) if chain.review == review.id => chains.push(chain),
-            ReviewItem::Comment(comment) if comment.review == review.id => comments.push(comment),
-            _ => {}
+/// The IDs `ids` (in the order their items were kept) with each one an earlier item has already given the next free
+/// one of `letter`: one past the highest of them all.
+fn settle_ids<'a>(letter: char, ids: impl IntoIterator<Item = &'a mut String>) {
+    let mut ids: Vec<&mut String> = ids.into_iter().collect();
+    let mut highest = ids.iter().map(|id| ordinal(id)).max().unwrap_or(0);
+    let mut seen = BTreeSet::new();
+    for id in &mut ids {
+        if !seen.insert(id.clone()) {
+            highest += 1;
+            **id = format!("{letter}{highest}");
+            seen.insert(id.clone());
         }
     }
-    let mut chains: Vec<Chain> = chains
-        .into_iter()
-        .filter_map(|chain| chain_of(chain, &mut comments))
-        .collect();
-    chains.sort_by_key(|chain| (comment_order(&chain.first), chain.id.0.clone()));
+}
+
+impl HeldReview {
+    /// The fields of each of its items, as they were read.
+    fn stored_fields(&self) -> Result<BTreeMap<ItemId, BTreeMap<String, Scalar>>> {
+        let mut stored =
+            BTreeMap::from([(self.item, ReviewItem::Review(self.review.clone()).fields()?)]);
+        for (id, part) in &self.parts {
+            stored.insert(*id, part.fields()?);
+        }
+        Ok(stored)
+    }
+
+    /// The review its items make, its numbers and IDs taken apart settled: its rounds numbered in the order they were
+    /// added, its chains in the order they were begun, each with its replies by when they were kept; of two chains or
+    /// comments under one ID, the later takes the next free one. A part of another review is left out, and so is a
+    /// reply whose chain isn't there (removed on another replica).
+    ///
+    /// # Errors
+    /// `Invalid` when the review can't be known: a task key that isn't one, a live review without its baseline, or a
+    /// chain made in a round the review hasn't.
+    pub fn settled(&self) -> Result<SettledReview> {
+        let review = &self.review;
+        let mut rounds = Vec::new();
+        let mut chains = Vec::new();
+        let mut replies = Vec::new();
+        for (item, part) in &self.parts {
+            match part {
+                ReviewItem::Round(r) if r.review == review.id => rounds.push((*item, r.clone())),
+                ReviewItem::Chain(c) if c.review == review.id => chains.push((*item, c.clone())),
+                ReviewItem::Comment(c) if c.review == review.id => replies.push((*item, c.clone())),
+                _ => {}
+            }
+        }
+        rounds.sort_by(|(a, x), (b, y)| (x.number, x.at, a).cmp(&(y.number, y.at, b)));
+        chains.sort_by(|(a, x), (b, y)| (x.at, a).cmp(&(y.at, b)));
+        replies.retain(|(_, reply)| {
+            chains
+                .iter()
+                .any(|(item, _)| ChainItem(*item) == reply.chain)
+        });
+        replies.sort_by(|(a, x), (b, y)| (x.at, a).cmp(&(y.at, b)));
+        let mut items = BTreeMap::from([(PartKey::Review, self.item)]);
+        for (n, (item, round)) in (1..).zip(&mut rounds) {
+            round.number = RoundNumber::new(n).unwrap_or(round.number);
+            items.insert(PartKey::Round(round.number), *item);
+        }
+        settle_ids('t', chains.iter_mut().map(|(_, c)| &mut c.id.0));
+        let mut comments: Vec<(Instant, ItemId, &mut String)> = chains
+            .iter_mut()
+            .map(|(item, c)| (c.at, *item, &mut c.comment.0))
+            .chain(
+                replies
+                    .iter_mut()
+                    .map(|(item, r)| (r.at, *item, &mut r.id.0)),
+            )
+            .collect();
+        comments.sort_by_key(|(at, item, _)| (*at, *item));
+        settle_ids('c', comments.into_iter().map(|(_, _, id)| id));
+        let mut model_chains = Vec::new();
+        for (item, chain) in chains {
+            items.insert(PartKey::Chain(chain.id.clone()), item);
+            let mut own = Vec::new();
+            for (reply_item, reply) in replies.iter().filter(|(_, r)| r.chain == ChainItem(item)) {
+                items.insert(PartKey::Comment(reply.id.clone()), *reply_item);
+                own.push(reply_of(reply.clone()));
+            }
+            model_chains.push(chain_of(chain, own));
+        }
+        let review = model_of(review, rounds, model_chains)?;
+        Ok(SettledReview { review, items })
+    }
+
+    /// The lines of the one import that make its items hold `after`, read as `settled` (which item holds each part):
+    /// an item whose fields changed gets those set and the ones it shouldn't hold unset, a part it hasn't is created,
+    /// and an item it holds that `after` hasn't (a part removed, a reply whose chain is gone) is deleted. Numbers and
+    /// IDs settled are written so.
+    ///
+    /// # Errors
+    /// As [`items_of`].
+    pub fn plan(&self, settled: &SettledReview, after: &ReviewModel) -> Result<Vec<ImportLine>> {
+        plan(&self.stored_fields()?, &settled.items, after)
+    }
+}
+
+/// The review of `review`'s item, with its settled `rounds` and chains.
+///
+/// # Errors
+/// As [`HeldReview::settled`].
+fn model_of(
+    review: &ReviewFields,
+    rounds: Vec<(ItemId, RoundFields)>,
+    model_chains: Vec<Chain>,
+) -> Result<ReviewModel> {
     let identity = ReviewIdentity::numbered(review.id.clone(), review.number);
     let data = ReviewData {
         title: ReviewTitle::new(review.title.clone()),
@@ -533,7 +716,7 @@ pub fn review_of(review: &ReviewFields, parts: Vec<ReviewItem>) -> Result<Review
             identity,
             data,
             baseline,
-            chains,
+            chains: model_chains,
         }));
     }
     let start: Box<dyn CodeVersion> = match &review.baseline {
@@ -546,26 +729,80 @@ pub fn review_of(review: &ReviewFields, parts: Vec<ReviewItem>) -> Result<Review
     let mut code = CodeReview::starting_at(identity, data, covers, start);
     code.references = handles(review, &review.references, "its referenced task")?;
     code.submodule.clone_from(&review.submodule);
-    rounds.sort_by_key(|round| round.number);
-    for round in rounds {
+    for (_, round) in rounds {
+        let version: Box<dyn CodeVersion> = match round.version {
+            RoundVersion::Commit { commit } => Box::new(CommitCodeVersion { commit }),
+            RoundVersion::Change { base, patch } => Box::new(DiffCodeVersion { base, patch }),
+        };
         code.restore_round(Round {
             content: RoundContent {
                 number: round.number,
-                version: Box::new(CommitCodeVersion {
-                    commit: round.commit,
-                }),
+                version,
                 note: round.note,
                 by: round.by,
             },
             at: round.at,
-        })
-        .map_err(|e| invalid(review, &e.to_string()))?;
+        })?;
     }
-    for chain in chains {
+    for chain in model_chains {
         code.add_chain(chain)
             .map_err(|e| invalid(review, &e.to_string()))?;
     }
     Ok(ReviewModel::Code(code))
+}
+
+/// The lines of the one import that keep the new review `review`.
+///
+/// # Errors
+/// As [`items_of`].
+pub fn new_review_lines(review: &ReviewModel) -> Result<Vec<ImportLine>> {
+    plan(&BTreeMap::new(), &BTreeMap::new(), review)
+}
+
+fn plan(
+    stored: &BTreeMap<ItemId, BTreeMap<String, Scalar>>,
+    items: &BTreeMap<PartKey, ItemId>,
+    after: &ReviewModel,
+) -> Result<Vec<ImportLine>> {
+    let chain_items: BTreeMap<ChainId, ItemId> = items
+        .iter()
+        .filter_map(|(key, item)| match key {
+            PartKey::Chain(id) => Some((id.clone(), *item)),
+            _ => None,
+        })
+        .collect();
+    let mut lines = Vec::new();
+    let mut kept = BTreeSet::new();
+    let none = BTreeMap::new();
+    for wanted in items_of(after, &chain_items)? {
+        let kind = wanted.kind();
+        let fields = wanted.fields()?;
+        let held = wanted.key().and_then(|key| items.get(&key));
+        let before = held.and_then(|item| stored.get(item)).unwrap_or(&none);
+        let ops = field_ops(before, &fields, |field| is_text(kind, field));
+        match held {
+            Some(item) => {
+                kept.insert(*item);
+                if !ops.is_empty() {
+                    lines.push(ImportLine {
+                        target: LineTarget::Update(*item),
+                        ops,
+                    });
+                }
+            }
+            None => lines.push(ImportLine {
+                target: LineTarget::Create(kind),
+                ops,
+            }),
+        }
+    }
+    for item in stored.keys().filter(|item| !kept.contains(item)) {
+        lines.push(ImportLine {
+            target: LineTarget::Update(*item),
+            ops: vec![ItemOp::Delete],
+        });
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]

@@ -33,7 +33,7 @@ impl ReviewIdentity {
 }
 
 /// The number after an ID's letter, up to the first character that isn't a digit (`t4` and `t4-2` are 4); 0 for none.
-fn ordinal(id: &str) -> u32 {
+pub(crate) fn ordinal(id: &str) -> u32 {
     let digits: String = id
         .chars()
         .skip(1)

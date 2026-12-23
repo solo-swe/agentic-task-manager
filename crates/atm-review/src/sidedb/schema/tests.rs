@@ -13,8 +13,17 @@ fn each_kinds_fields_are_its_item_types() {
     }
     assert_eq!(
         field_names::<RoundFields>(),
-        ["review", "number", "commit", "note", "by", "at"]
+        ["review", "number", "version", "note", "by", "at"]
     );
+    let chain = field_names::<ChainFields>();
+    for field in [
+        "review", "id", "anchor", "made_in", "comment", "body", "state",
+    ] {
+        assert!(
+            chain.contains(&field),
+            "{field} in {chain:?}: a chain holds its first comment"
+        );
+    }
     assert_eq!(
         field_names::<CommentFields>(),
         [
@@ -35,6 +44,7 @@ fn each_kinds_fields_are_its_item_types() {
 #[test]
 fn a_summary_and_a_comments_body_merge_as_text_and_nothing_else() {
     assert!(is_text(REVIEW, "summary"));
+    assert!(is_text(CHAIN, "body"), "its first comment's");
     assert!(is_text(COMMENT, "body"));
     for (kind, field) in [
         (REVIEW, "title"),

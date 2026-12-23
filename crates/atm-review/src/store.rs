@@ -127,6 +127,81 @@ pub(crate) fn newest_first(
     listed
 }
 
+/// Give each of `reviews` its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (two clones took it), in
+/// the order they were created, then by ID, so every clone agrees (§3.10).
+pub(crate) fn number_references(reviews: &mut [&mut ReviewModel]) {
+    reviews.sort_by(|a, b| {
+        let key = |r: &ReviewModel| {
+            (
+                r.identity().number,
+                r.data().created,
+                r.identity().id.clone(),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    let mut at = 0;
+    while at < reviews.len() {
+        let number = reviews[at].identity().number;
+        let same = reviews[at..]
+            .iter()
+            .take_while(|r| r.identity().number == number)
+            .count();
+        for (i, review) in reviews[at..at + same].iter_mut().enumerate() {
+            review.refer_to_as(if same == 1 {
+                ReviewRef::numbered(number)
+            } else {
+                ReviewRef(format!("CR-{number}.{}", i + 1))
+            });
+        }
+        at += same;
+    }
+}
+
+/// The review `reference` names among `reviews` (each under its reference), or why none: `CR-8` when CR-8.1 and
+/// CR-8.2 share the number names both (`Invalid`, naming them); a review its store can't read (`unreadable`) says why.
+///
+/// # Errors
+/// As said: `Invalid` for a number two reviews have, a failure for one that can't be read, `NotFound` for none.
+pub(crate) fn find_review<'a>(
+    reference: &ReviewRef,
+    reviews: impl IntoIterator<Item = &'a ReviewModel>,
+    unreadable: &[UnreadableReview],
+) -> Result<&'a ReviewModel> {
+    let reviews: Vec<&ReviewModel> = reviews.into_iter().collect();
+    if let Some(found) = reviews.iter().find(|r| {
+        let identity = r.identity();
+        identity.reference == *reference || identity.id.0 == reference.0
+    }) {
+        return Ok(found);
+    }
+    let prefix = format!("{}.", reference.0);
+    let clashing: Vec<&&ReviewModel> = reviews
+        .iter()
+        .filter(|r| r.identity().reference.0.starts_with(&prefix))
+        .collect();
+    if clashing.is_empty() {
+        if let Some(bad) = unreadable.iter().find(|u| u.reference == reference.0) {
+            return Err(atm_common::Error::failed(format!(
+                "{reference} can't be read: {}",
+                bad.problem
+            )));
+        }
+        return Err(atm_common::Error::NotFound(format!(
+            "no review {reference}"
+        )));
+    }
+    let names: Vec<String> = clashing
+        .iter()
+        .map(|r| format!("{} ({})", r.identity().reference, r.data().title.as_str()))
+        .collect();
+    Err(atm_common::Error::Invalid(format!(
+        "{reference} is {} reviews: {} (two clones took the number; name one)",
+        clashing.len(),
+        names.join(", ")
+    )))
+}
+
 /// What recording a rewrite did: recorded it, or found one of its name already there, which stands (ADR-018 §4.6:
 /// recorded once; the hook's, the first, is kept over a comparison's after it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]

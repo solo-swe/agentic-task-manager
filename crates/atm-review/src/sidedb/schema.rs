@@ -15,9 +15,9 @@ pub const DEFAULT_DATABASE: &str = "atm-reviews";
 pub const REVIEW: &str = "review";
 /// A round of a code review: its commit and its author's note.
 pub const ROUND: &str = "round";
-/// A chain of comments: where it is, and its resolution.
+/// A chain of comments: where it is, its resolution, and its first comment.
 pub const CHAIN: &str = "chain";
-/// A comment in a chain, its first or a reply, a draft among them.
+/// A reply in a chain, a draft among them.
 pub const COMMENT: &str = "comment";
 /// A history rewrite atm recorded, by its name.
 pub const REWRITE: &str = "rewrite";
@@ -25,9 +25,9 @@ pub const REWRITE: &str = "rewrite";
 /// The field each of a review's parts names its review by: the review's ID.
 pub const OF_REVIEW: &str = "review";
 
-/// The fields merged character by character, by kind: a review's summary and a comment's body, which two people may
-/// edit apart. Every other field is kept whole.
-const TEXT_FIELDS: [(&str, &str); 2] = [(REVIEW, "summary"), (COMMENT, "body")];
+/// The fields merged character by character, by kind: a review's summary and a comment's body (a chain's first
+/// comment's is its chain's), which two people may edit apart. Every other field is kept whole.
+const TEXT_FIELDS: [(&str, &str); 3] = [(REVIEW, "summary"), (CHAIN, "body"), (COMMENT, "body")];
 
 /// Whether `field` of a `kind` item is text, merged character by character.
 #[must_use]

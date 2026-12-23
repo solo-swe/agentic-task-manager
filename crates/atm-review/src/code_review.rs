@@ -33,6 +33,7 @@ pub use chain::{
 mod review_data;
 pub use review_data::{ReviewData, ReviewTitle};
 mod identity;
+pub(crate) use identity::ordinal;
 pub use identity::{ReviewIdentity, ReviewModel};
 mod live;
 pub use live::{LiveReview, reanchor_live};

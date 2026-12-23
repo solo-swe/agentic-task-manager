@@ -1,6 +1,7 @@
 //! A review as items and back: a code review and a live review with every part the same through their items' fields,
-//! whatever order the parts come in; what a review on sidedb can't keep refused; an item that doesn't read none; the
-//! parts of another review, and a chain without its first comment, left out.
+//! whatever order the parts come in; a baseline a review on sidedb can't keep refused; an item that doesn't read none;
+//! another review's parts, and a reply whose chain is gone, left out; numbers and IDs taken apart settled; and a write
+//! planned as only what changed.
 
 use atm_common::review::{ChainId, CommentId};
 use atm_vcs::fake::id;
@@ -23,6 +24,10 @@ fn agent() -> Actor {
 
 fn path(p: &str) -> ProjectPath {
     ProjectPath::parse(p).unwrap()
+}
+
+fn item_id(n: usize) -> ItemId {
+    format!("01900000-0000-7000-8000-{n:012}").parse().unwrap()
 }
 
 fn data(status: Status) -> ReviewData {
@@ -97,6 +102,16 @@ fn commit_round(number: u32, commit: &str) -> Round {
     }
 }
 
+/// Round `number`, a change stored on `b`
+fn change_round(number: u32) -> Round {
+    let mut round = commit_round(number, "b");
+    round.content.version = Box::new(DiffCodeVersion {
+        base: Some(CommitId::new(id("b"))),
+        patch: Patch("diff --git a/w.rs b/w.rs\n".into()),
+    });
+    round
+}
+
 fn identity() -> ReviewIdentity {
     ReviewIdentity::numbered(ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()), 7)
 }
@@ -144,7 +159,8 @@ fn every_chain() -> Vec<Chain> {
     vec![resolved, live, file, poke]
 }
 
-/// A code review with every part a review on sidedb keeps
+/// A code review with every part a review on sidedb keeps: commit rounds and one that stored its change, and every
+/// kind of chain
 fn every_part() -> CodeReview {
     let mut code = CodeReview::starting_at(
         identity(),
@@ -161,6 +177,7 @@ fn every_part() -> CodeReview {
     code.submodule = Some(path("lib/core"));
     code.restore_round(commit_round(1, "a")).unwrap();
     code.restore_round(commit_round(2, "b")).unwrap();
+    code.restore_round(change_round(3)).unwrap();
     for c in every_chain() {
         code.add_chain(c).unwrap();
     }
@@ -176,105 +193,147 @@ fn live_review() -> LiveReview {
     }
 }
 
-/// `review`'s items, each through its fields, as a store reads them back
-fn stored(review: &ReviewModel) -> Vec<ReviewItem> {
-    items_of(review)
-        .unwrap()
+/// The items of `review`'s chains: chain i is item 100 + i
+fn chain_items(review: &ReviewModel) -> BTreeMap<ChainId, ItemId> {
+    review
+        .chains()
         .iter()
-        .map(|item| ReviewItem::decode(item.kind(), &item.fields().unwrap()).expect("it reads"))
+        .zip(100..)
+        .map(|(c, n)| (c.id.clone(), item_id(n)))
         .collect()
 }
 
-/// The review `items` make, the review's item first, its parts in the order given
-fn read_back(items: Vec<ReviewItem>) -> Result<ReviewModel> {
-    let mut items = items.into_iter();
-    let Some(ReviewItem::Review(review)) = items.next() else {
-        panic!("the review's item first");
-    };
-    review_of(&review, items.collect())
+/// `review` as a store holds it: each item through its fields, the review's item 1, a chain's its own, any other the
+/// next from 10
+fn held(review: &ReviewModel) -> HeldReview {
+    let chains = chain_items(review);
+    let mut head = None;
+    let mut parts = Vec::new();
+    for (n, item) in (10..).zip(items_of(review, &chains).unwrap()) {
+        let item = ReviewItem::decode(item.kind(), &item.fields().unwrap()).expect("it reads");
+        match item {
+            ReviewItem::Review(fields) => head = Some(fields),
+            ReviewItem::Chain(chain) => parts.push((chains[&chain.id], ReviewItem::Chain(chain))),
+            part => parts.push((item_id(n), part)),
+        }
+    }
+    HeldReview {
+        item: item_id(1),
+        review: head.expect("the review's item"),
+        parts,
+    }
+}
+
+fn read_back(held: &HeldReview) -> Result<ReviewModel> {
+    held.settled().map(|settled| settled.review)
 }
 
 #[test]
 fn a_code_review_reads_back_from_its_items_as_it_was() {
     let review = ReviewModel::Code(every_part());
-    let items = stored(&review);
+    let items = items_of(&review, &chain_items(&review)).unwrap();
     let kinds: Vec<&str> = items.iter().map(ReviewItem::kind).collect();
     assert_eq!(
         kinds,
         [
-            "review", "round", "round", "chain", "comment", "comment", "comment", "comment",
-            "chain", "comment", "chain", "comment", "chain", "comment"
-        ]
+            "review", "round", "round", "round", "chain", "comment", "comment", "comment", "chain",
+            "chain", "chain"
+        ],
+        "a chain's first comment is its chain's"
     );
     assert!(
         items
             .iter()
             .all(|item| item.review() == Some(&identity().id))
     );
-    assert_eq!(read_back(items.clone()).unwrap(), review);
+    let mut held = held(&review);
+    assert_eq!(read_back(&held).unwrap(), review);
     // Whatever order the parts come in
-    let mut reversed = items;
-    reversed[1..].reverse();
-    assert_eq!(read_back(reversed).unwrap(), review);
+    held.parts.reverse();
+    assert_eq!(read_back(&held).unwrap(), review);
 }
 
 #[test]
 fn a_live_review_reads_back_from_its_items_as_it_was() {
     let review = ReviewModel::Live(live_review());
-    let items = stored(&review);
+    let held = held(&review);
     assert!(
-        !items.iter().any(|item| item.kind() == ROUND),
+        !held.parts.iter().any(|(_, item)| item.kind() == ROUND),
         "a live review has no rounds"
     );
-    assert_eq!(read_back(items).unwrap(), review);
+    assert_eq!(read_back(&held).unwrap(), review);
 }
 
 #[test]
 fn a_code_review_of_files_reviewed_whole_starts_from_no_files() {
-    let mut code = every_part();
-    code = CodeReview::starting_at(
+    let code = every_part();
+    let code = CodeReview::starting_at(
         code.identity().clone(),
         code.data.clone(),
         code.covers.clone(),
         Box::new(no_files()),
     );
     let review = ReviewModel::Code(code);
-    let items = stored(&review);
-    let ReviewItem::Review(fields) = &items[0] else {
-        panic!("the review's item");
-    };
-    assert_eq!(fields.baseline, None);
-    assert_eq!(read_back(items).unwrap(), review);
+    let held = held(&review);
+    assert_eq!(held.review.baseline, None);
+    assert_eq!(read_back(&held).unwrap(), review);
 }
 
-/// Each kind's fields as its item holds them: the review's kind and status by name, a round's commit, a chain's anchor
-/// tagged by what it is on, a draft's state
+/// Each kind's fields as its item holds them: the review's kind and status by name, a round's version tagged by what
+/// it is, a chain's anchor by what it is on with its first comment, a reply's chain by its item, a draft's state
 #[test]
 fn each_items_fields_are_as_sidedb_keeps_them() {
-    let items = items_of(&ReviewModel::Code(every_part())).unwrap();
+    let review = ReviewModel::Code(every_part());
+    let items = items_of(&review, &chain_items(&review)).unwrap();
     let text = |s: &str| Scalar::String(s.into());
-    let review = items[0].fields().unwrap();
-    assert_eq!(review["kind"], text("code"));
-    assert_eq!(review["status"], text("changes_requested"));
-    assert_eq!(review["number"], Scalar::Int(7));
+    let map = |pairs: &[(&str, Scalar)]| {
+        Scalar::Map(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        )
+    };
+    let fields = items[0].fields().unwrap();
+    assert_eq!(fields["kind"], text("code"));
+    assert_eq!(fields["status"], text("changes_requested"));
+    assert_eq!(fields["number"], Scalar::Int(7));
     assert_eq!(
-        review["covers"],
+        fields["covers"],
         Scalar::List(vec![text("ATM-1"), text("T-002")])
     );
     let round = items[1].fields().unwrap();
-    assert_eq!(round["commit"], text(id("a").as_str()));
+    assert_eq!(
+        round["version"],
+        map(&[("of", text("commit")), ("commit", text(id("a").as_str()))])
+    );
     assert_eq!(round["number"], Scalar::Int(1));
-    let chain = items[3].fields().unwrap();
+    assert_eq!(
+        items[3].fields().unwrap()["version"],
+        map(&[
+            ("of", text("change")),
+            ("base", text(id("b").as_str())),
+            ("patch", text("diff --git a/w.rs b/w.rs\n"))
+        ])
+    );
+    let chain = items[4].fields().unwrap();
     let Scalar::Map(anchor) = &chain["anchor"] else {
         panic!("an anchor is an object");
     };
     assert_eq!(anchor["on"], text("line"));
     assert_eq!(anchor["line"], Scalar::Int(40));
-    assert_eq!(chain["first"], text("c1"));
+    assert_eq!(
+        (&chain["comment"], &chain["body"]),
+        (&text("c1"), &text("Why zero?"))
+    );
     let draft = items[7].fields().unwrap();
     assert_eq!(
-        (&draft["id"], &draft["state"]),
-        (&text("c11"), &text("draft"))
+        (&draft["id"], &draft["state"], &draft["chain"]),
+        (
+            &text("c11"),
+            &text("draft"),
+            &text(&item_id(100).to_string())
+        )
     );
     let rewrite = RewriteFields::of(&Rewrite {
         source: crate::code_review::RewriteSource::Hook {
@@ -288,8 +347,8 @@ fn each_items_fields_are_as_sidedb_keeps_them() {
     });
     let item = ReviewItem::Rewrite(rewrite.clone());
     assert_eq!(
-        (item.kind(), item.review()),
-        (REWRITE, None),
+        (item.kind(), item.review(), item.key()),
+        (REWRITE, None, None),
         "a rewrite is the project's"
     );
     assert_eq!(
@@ -309,112 +368,294 @@ fn a_value_that_isnt_an_object_or_cant_be_kept_is_no_items_fields() {
     assert!(bad_key.contains("a map's key"), "{bad_key}");
 }
 
+/// A baseline that stored its change (an older atm's review) can't be kept; a reply can't be kept before its chain
+/// has an item to name
 #[test]
-fn a_round_or_a_baseline_that_stored_its_change_is_refused() {
-    let stored_change = || -> Box<dyn CodeVersion> {
-        Box::new(DiffCodeVersion {
-            base: Some(CommitId::new(id("b"))),
-            patch: Patch("diff --git a/w.rs b/w.rs\n".into()),
-        })
-    };
-    let mut code = every_part();
-    let mut third = commit_round(3, "c");
-    third.content.version = stored_change();
-    code.restore_round(third).unwrap();
-    let refused = items_of(&ReviewModel::Code(code)).unwrap_err();
-    assert!(
-        matches!(&refused, Error::Refused(m) if m.contains("round 3")),
-        "{refused}"
-    );
+fn what_a_review_on_sidedb_cant_keep_is_refused() {
     let from_change = CodeReview::starting_at(
         identity(),
         data(Status::Waiting),
         Vec::new(),
-        stored_change(),
+        change_round(1).content.version,
     );
     assert!(matches!(
-        items_of(&ReviewModel::Code(from_change)),
+        items_of(&ReviewModel::Code(from_change), &BTreeMap::new()),
         Err(Error::Refused(_))
     ));
+    let review = ReviewModel::Code(every_part());
+    let no_item = items_of(&review, &BTreeMap::new()).unwrap_err().to_string();
+    assert!(no_item.contains("chain t1 has no item yet"), "{no_item}");
 }
 
 #[test]
 fn an_item_that_doesnt_read_as_its_kind_is_none() {
-    let items = items_of(&ReviewModel::Code(every_part())).unwrap();
+    let review = ReviewModel::Code(every_part());
+    let items = items_of(&review, &chain_items(&review)).unwrap();
     let mut round = items[1].fields().unwrap();
     // A commit named by anything but its full ID never reaches the VCS
     for commit in ["HEAD", "--output=x", "abc123", ""] {
-        round.insert("commit".into(), Scalar::String(commit.into()));
+        round.insert(
+            "version".into(),
+            Scalar::Map(BTreeMap::from([
+                ("of".into(), Scalar::String("commit".into())),
+                ("commit".into(), Scalar::String(commit.into())),
+            ])),
+        );
         assert_eq!(ReviewItem::decode(ROUND, &round), None, "{commit}");
     }
-    let review = items[0].fields().unwrap();
+    let fields = items[0].fields().unwrap();
     assert_eq!(
-        ReviewItem::decode("task", &review),
+        ReviewItem::decode("task", &fields),
         None,
         "a kind it hasn't"
     );
-    let mut no_id = review;
+    let mut no_id = fields;
     no_id.remove("id");
     assert_eq!(ReviewItem::decode(REVIEW, &no_id), None);
+    // A reply naming its chain by anything but an item's ID
+    let mut reply = items[5].fields().unwrap();
+    reply.insert("chain".into(), Scalar::String("t1".into()));
+    assert_eq!(ReviewItem::decode(COMMENT, &reply), None);
 }
 
 #[test]
-fn another_reviews_parts_and_a_chain_without_its_first_comment_are_left_out() {
+fn another_reviews_parts_and_a_reply_whose_chain_is_gone_are_left_out() {
     let review = ReviewModel::Code(every_part());
-    let mut items = stored(&review);
-    let mut other = ReviewModel::Code(every_part());
-    if let ReviewModel::Code(code) = &mut other {
-        *code = CodeReview::starting_at(
-            ReviewIdentity::numbered(ReviewId("other".into()), 8),
-            code.data.clone(),
-            Vec::new(),
-            Box::new(no_files()),
-        );
-        code.restore_round(commit_round(1, "x")).unwrap();
-        code.add_chain(chain(
-            "t9",
-            Anchor::Review,
-            1,
-            comment("c90", &ann(), 20, "Elsewhere"),
-        ))
-        .unwrap();
+    let mut mine = held(&review);
+    let mut other = CodeReview::starting_at(
+        ReviewIdentity::numbered(ReviewId("other".into()), 8),
+        data(Status::Waiting),
+        Vec::new(),
+        Box::new(no_files()),
+    );
+    other.restore_round(commit_round(1, "x")).unwrap();
+    let mut elsewhere = chain(
+        "t9",
+        Anchor::Review,
+        1,
+        comment("c90", &ann(), 20, "Elsewhere"),
+    );
+    elsewhere.replies = vec![comment("c91", &ann(), 21, "Here too")];
+    other.add_chain(elsewhere).unwrap();
+    // Another review's parts, under items of their own: its chain's (100) is renamed with its reply's link to it
+    let others = held(&ReviewModel::Code(other));
+    for (n, (_, item)) in (500..).zip(others.parts) {
+        let item = match item {
+            ReviewItem::Comment(mut reply) => {
+                reply.chain = ChainItem(item_id(600));
+                ReviewItem::Comment(reply)
+            }
+            ReviewItem::Chain(chain) => {
+                mine.parts.push((item_id(600), ReviewItem::Chain(chain)));
+                continue;
+            }
+            part => part,
+        };
+        mine.parts.push((item_id(n), item));
     }
-    items.extend(stored(&other).into_iter().skip(1));
-    assert_eq!(read_back(items.clone()).unwrap(), review);
-    // The poke's first comment not synced yet: the chain isn't shown until it is
-    items.retain(|item| !matches!(item, ReviewItem::Comment(c) if c.id.0 == "c6"));
-    let ReviewModel::Code(read) = read_back(items).unwrap() else {
+    assert_eq!(read_back(&mine).unwrap(), review);
+    // The resolved chain removed on another replica: its replies aren't shown
+    mine.parts.retain(|(id, _)| *id != item_id(100));
+    let ReviewModel::Code(read) = read_back(&mine).unwrap() else {
         panic!("a code review");
     };
     let chains: Vec<&str> = read.chains().iter().map(|c| c.id.0.as_str()).collect();
-    assert_eq!(chains, ["t1", "t2", "t3"]);
+    assert_eq!(chains, ["t2", "t3", "t4"]);
+    assert!(read.chains().iter().all(|c| c.replies.is_empty()));
 }
 
 #[test]
 fn a_review_that_cant_be_known_from_its_items_is_invalid() {
     let review = ReviewModel::Code(every_part());
     // A chain made in a round the review hasn't (its rounds not synced yet)
-    let without_rounds: Vec<ReviewItem> = stored(&review)
-        .into_iter()
-        .filter(|item| item.kind() != ROUND)
-        .collect();
-    assert!(matches!(read_back(without_rounds), Err(Error::Invalid(_))));
-    // Rounds that aren't 1, 2, … in order
-    let without_first: Vec<ReviewItem> = stored(&review)
-        .into_iter()
-        .filter(|item| !matches!(item, ReviewItem::Round(r) if r.number.get() == 1))
-        .collect();
-    assert!(matches!(read_back(without_first), Err(Error::Invalid(_))));
+    let mut without_rounds = held(&review);
+    without_rounds
+        .parts
+        .retain(|(_, item)| item.kind() != ROUND);
+    assert!(matches!(read_back(&without_rounds), Err(Error::Invalid(_))));
     // A task key that isn't one
-    let mut items = stored(&review);
-    if let ReviewItem::Review(fields) = &mut items[0] {
-        fields.covers.push("not a key".into());
-    }
-    assert!(matches!(read_back(items), Err(Error::Invalid(m)) if m.contains("not a key")));
+    let mut bad_key = held(&review);
+    bad_key.review.covers.push("not a key".into());
+    assert!(matches!(read_back(&bad_key), Err(Error::Invalid(m)) if m.contains("not a key")));
+    let mut bad_reference = held(&review);
+    bad_reference.review.references.push("?".into());
+    assert!(matches!(read_back(&bad_reference), Err(Error::Invalid(_))));
     // A live review without its baseline
-    let mut live = stored(&ReviewModel::Live(live_review()));
-    if let ReviewItem::Review(fields) = &mut live[0] {
-        fields.baseline = None;
+    let mut live = held(&ReviewModel::Live(live_review()));
+    live.review.baseline = None;
+    assert!(matches!(read_back(&live), Err(Error::Invalid(m)) if m.contains("baseline")));
+}
+
+/// Two replicas apart each took round 4, chain t5 with comment c12, and reply c13 in it: read, the rounds are numbered
+/// in the order they were added, and the later chain and comments take the next free IDs, each reply in its own chain
+#[test]
+fn numbers_and_ids_taken_apart_are_settled() {
+    let mine = every_part();
+    let mut held = held(&ReviewModel::Code(mine));
+    let review = identity().id;
+    for (replica, minute) in [(0, 50), (1, 51)] {
+        let chain_item = item_id(300 + replica);
+        held.parts.push((
+            item_id(310 + replica),
+            ReviewItem::Round(RoundFields {
+                review: review.clone(),
+                number: RoundNumber::new(4).unwrap(),
+                version: RoundVersion::Commit {
+                    commit: CommitId::new(id("c")),
+                },
+                note: Markdown::new(format!("replica {replica}")),
+                by: agent(),
+                at: at(minute),
+            }),
+        ));
+        held.parts.push((
+            chain_item,
+            ReviewItem::Chain(chain_fields(
+                &review,
+                &chain(
+                    "t5",
+                    Anchor::Review,
+                    4,
+                    comment("c12", &ann(), minute, "Apart"),
+                ),
+            )),
+        ));
+        held.parts.push((
+            item_id(320 + replica),
+            ReviewItem::Comment(reply_fields(
+                &review,
+                ChainItem(chain_item),
+                &comment("c13", &agent(), minute + 1, &format!("reply {replica}")),
+            )),
+        ));
     }
-    assert!(matches!(read_back(live), Err(Error::Invalid(m)) if m.contains("baseline")));
+    let settled = held.settled().unwrap();
+    let read = &settled.review;
+    let notes: Vec<(u32, &str)> = read
+        .rounds()
+        .iter()
+        .map(|r| (r.content.number.get(), r.content.note.as_str()))
+        .collect();
+    assert_eq!(&notes[3..], [(4, "replica 0"), (5, "replica 1")]);
+    let late: Vec<(&str, &str, &str, &str)> = read.chains()[4..]
+        .iter()
+        .map(|c| {
+            (
+                c.id.0.as_str(),
+                c.first.content.id.0.as_str(),
+                c.replies[0].content.id.0.as_str(),
+                c.replies[0].content.body.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        late,
+        [
+            ("t5", "c12", "c13", "reply 0"),
+            ("t6", "c14", "c15", "reply 1")
+        ]
+    );
+    assert_eq!(
+        settled.items[&PartKey::Round(RoundNumber::new(5).unwrap())],
+        item_id(311)
+    );
+    assert_eq!(
+        settled.items[&PartKey::Chain(ChainId("t6".into()))],
+        item_id(301)
+    );
+    assert_eq!(
+        settled.items[&PartKey::Comment(CommentId("c15".into()))],
+        item_id(321)
+    );
+    // Written as read: the later items' numbers and IDs, and nothing else
+    let lines = held.plan(&settled, read).unwrap();
+    let targets: Vec<&LineTarget> = lines.iter().map(|l| &l.target).collect();
+    assert_eq!(
+        targets,
+        [
+            &LineTarget::Update(item_id(311)),
+            &LineTarget::Update(item_id(301)),
+            &LineTarget::Update(item_id(321)),
+        ]
+    );
+    assert_eq!(
+        lines[1].ops,
+        [
+            ItemOp::Set {
+                field: "comment".into(),
+                value: Scalar::String("c14".into())
+            },
+            ItemOp::Set {
+                field: "id".into(),
+                value: Scalar::String("t6".into())
+            },
+        ]
+    );
+}
+
+/// A write is only what changed: nothing for the review as it was; a summary and a body edited as text; a part added
+/// created, a part removed deleted
+#[test]
+fn a_write_is_planned_as_only_what_changed() {
+    let before = ReviewModel::Code(every_part());
+    let held = held(&before);
+    let settled = held.settled().unwrap();
+    assert_eq!(held.plan(&settled, &before).unwrap(), [], "nothing changed");
+    let mut after = settled.review.clone();
+    let ReviewModel::Code(code) = &mut after else {
+        panic!("a code review");
+    };
+    code.data.summary = Markdown::new("What to check now");
+    code.chains_mut()[1].first.content.body = Markdown::new("Published");
+    code.chains_mut()[0].replies.remove(0);
+    code.add_chain(chain(
+        "t5",
+        Anchor::Review,
+        3,
+        comment("c12", &ann(), 50, "New"),
+    ))
+    .unwrap();
+    let lines = held.plan(&settled, &after).unwrap();
+    let summary = lines
+        .iter()
+        .find(|l| l.target == LineTarget::Update(item_id(1)))
+        .unwrap();
+    assert_eq!(
+        summary.ops,
+        [ItemOp::SetText {
+            field: "summary".into(),
+            text: "What to check now".into()
+        }]
+    );
+    let body = lines
+        .iter()
+        .find(|l| l.target == LineTarget::Update(item_id(101)))
+        .unwrap();
+    assert_eq!(
+        body.ops,
+        [ItemOp::SetText {
+            field: "body".into(),
+            text: "Published".into()
+        }]
+    );
+    assert!(lines.iter().any(|l| l.target == LineTarget::Create(CHAIN)));
+    let deleted: Vec<&ImportLine> = lines.iter().filter(|l| l.ops == [ItemOp::Delete]).collect();
+    assert_eq!(deleted.len(), 1, "the reply removed");
+    assert_eq!(lines.len(), 4);
+}
+
+/// A new review is all created, in its parts' order
+#[test]
+fn a_new_review_is_written_as_its_items_created() {
+    let live = ReviewModel::Live(LiveReview {
+        chains: Vec::new(),
+        ..live_review()
+    });
+    let lines = new_review_lines(&live).unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].target, LineTarget::Create(REVIEW));
+    assert!(lines[0].ops.contains(&ItemOp::SetText {
+        field: "summary".into(),
+        text: "What to check\n\n- this".into()
+    }));
 }

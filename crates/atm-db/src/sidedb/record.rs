@@ -18,15 +18,16 @@ use atm_common::{
     Collection, Error, ProjectInfo, ProjectRecord, Release, Result, Source, Sprint, Task,
     TaskReference, Vocabulary,
 };
+use atm_fs::sidedb::lines::{self, ImportLine, ItemOp, LineTarget};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::{Serialize, Serializer};
 use sidedb::{ItemId, LinkId, Scalar};
 
 use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
     RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
 };
-use atm_fs::sidedb_scalar::{field_scalar, from_fields, from_scalar, to_scalar};
+use atm_fs::sidedb::scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 
 /// The fields each kind's schema names, read from atm's JSON Schemas once.
 static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(schema::task_fields);
@@ -413,58 +414,6 @@ fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)
     Ok(items)
 }
 
-/// An ID as its text: how sidedb's import names an item or a link.
-fn as_text<T: std::fmt::Display, S: Serializer>(
-    id: &T,
-    serializer: S,
-) -> std::result::Result<S::Ok, S::Error> {
-    serializer.collect_str(id)
-}
-
-/// The item a line of an import changes: one it creates, of a kind, or one it updates.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LineTarget {
-    Create(&'static str),
-    Update(#[serde(serialize_with = "as_text")] ItemId),
-}
-
-/// One change to an item's fields or links, as sidedb's import reads it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum ItemOp {
-    Set {
-        field: String,
-        value: Scalar,
-    },
-    /// A text field, merged character by character.
-    SetText {
-        field: String,
-        text: String,
-    },
-    Unset {
-        field: String,
-    },
-    Link {
-        rel: &'static str,
-        #[serde(serialize_with = "as_text")]
-        target: ItemId,
-    },
-    Unlink {
-        #[serde(serialize_with = "as_text")]
-        link: LinkId,
-    },
-    Delete,
-}
-
-/// One line of an import: the changes to one item.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ImportLine {
-    #[serde(flatten)]
-    pub target: LineTarget,
-    pub ops: Vec<ItemOp>,
-}
-
 /// The item writes that make the items hold a record: the lines of one import, and the links to items those lines
 /// create, written once the import has given them their IDs.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -485,36 +434,9 @@ impl WritePlan {
     }
 }
 
-/// The op that sets `field` to `value`: text as an edit of the text, anything else set whole.
-fn set_op(field: &str, value: &Scalar) -> ItemOp {
-    match value {
-        Scalar::String(text) if schema::is_text(field) => ItemOp::SetText {
-            field: field.to_owned(),
-            text: text.clone(),
-        },
-        _ => ItemOp::Set {
-            field: field.to_owned(),
-            value: value.clone(),
-        },
-    }
-}
-
-/// The ops that make fields `before` into `after`: those that differ set, those gone unset.
+/// The ops that make a task store item's fields `before` into `after`, its text fields edited as text.
 fn field_ops(before: &BTreeMap<String, Scalar>, after: &BTreeMap<String, Scalar>) -> Vec<ItemOp> {
-    let mut ops: Vec<ItemOp> = after
-        .iter()
-        .filter(|(field, value)| before.get(*field) != Some(value))
-        .map(|(field, value)| set_op(field, value))
-        .collect();
-    ops.extend(
-        before
-            .keys()
-            .filter(|field| !after.contains_key(*field))
-            .map(|field| ItemOp::Unset {
-                field: field.clone(),
-            }),
-    );
-    ops
+    lines::field_ops(before, after, schema::is_text)
 }
 
 /// The items a store holds, each as what it is, and those it can't read, which the next write deletes.

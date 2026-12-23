@@ -6,8 +6,8 @@
 //! [`record::ProjectItem`]). The rules read the record they always have, assembled from those
 //! ([`record::ProjectItems::record`]). A changed record is written back item by item, in one import: only the items
 //! whose value changed ([`record::ProjectItems::plan`]). The items are read once from the change feed, and again only
-//! from where it was left (its cursor), which is also the store's revision and what its subscription follows. Its
-//! schema is built from atm's JSON Schemas ([`schema`]).
+//! from where it was left (its cursor), which is also the store's revision and what its subscription follows (atm-fs's
+//! [`feed`], as the review store's). Its schema is built from atm's JSON Schemas ([`schema`]).
 //!
 //! Each write is recorded by atm's actor ([`Store::write_as`]), or the clone's git user when there is none.
 //!
@@ -22,12 +22,12 @@ pub mod record;
 pub mod renumber;
 pub mod schema;
 
-use atm_fs::sidedb_scalar as scalar;
+use atm_fs::sidedb::lines::{ImportLine, import};
+use atm_fs::sidedb::{DatabaseName, feed, scalar};
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
@@ -40,6 +40,11 @@ use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
     Repository, RepositoryOptions, Scalar, SearchQuery, Settings, Update,
 };
+
+/// The lines of one import, written whole or not at all.
+fn write_lines(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
+    import(db, lines).map_err(|e| failed(&e))
+}
 
 use crate::collection_parts::{inbox_part, merged, tasks_part};
 use crate::folder::check_task_folder;
@@ -56,32 +61,6 @@ pub const DEFAULT_DATABASE: &str = "atm";
 /// Why a project on sidedb has no archive, as the archive's commands say it.
 const NO_ARCHIVE: &str = "a project whose tasks are on sidedb needs no archive: finished tasks stay where they are, \
     and its lists come from sidedb's index";
-
-/// How long the subscription's feed waits for a change before it looks whether it was dropped.
-const FOLLOW_TIMEOUT: Duration = Duration::from_millis(250);
-
-/// The name of a sidedb database, in a clone.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DatabaseName(String);
-
-impl DatabaseName {
-    /// The database `name` names; the default one for none or an empty name.
-    #[must_use]
-    pub fn of(name: Option<&str>) -> Self {
-        Self(
-            name.filter(|n| !n.trim().is_empty())
-                .unwrap_or(DEFAULT_DATABASE)
-                .trim()
-                .to_string(),
-        )
-    }
-
-    /// Its text.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 /// How often a sidedb store syncs on this machine (`store.sync_interval`, ADR-017 §6): the replica's schedule, kept by
 /// sidedb per replica and never synced.
@@ -227,20 +206,6 @@ impl ItemSnapshot {
     }
 }
 
-/// The lines of one import, in sidedb's line format.
-fn import(db: &LoroSqliteDatabase, lines: &[record::ImportLine]) -> Result<Vec<sidedb::ItemId>> {
-    if lines.is_empty() {
-        return Ok(Vec::new());
-    }
-    let text: String = lines
-        .iter()
-        .map(atm_common::json_text::to_json_line)
-        .collect();
-    db.items()
-        .import(&mut text.as_bytes())
-        .map_err(|e| failed(&e))
-}
-
 /// A project's task data of one collection (ADR-019) as items of one database in a sidedb repository (a clone's, or one
 /// in memory for tests): both collections in the one database, as links don't cross databases.
 pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
@@ -281,7 +246,7 @@ impl SidedbStore<GitRepository> {
         })?;
         check_task_folder(&root, &root.join(TASK_DIR))?;
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
-        let database = DatabaseName::of(config.get(STORE_DATABASE_KEY));
+        let database = DatabaseName::or(config.get(STORE_DATABASE_KEY), DEFAULT_DATABASE);
         Ok(Self::of(repo, database, Some(root)).syncing_every(sync_interval(config)))
     }
 }
@@ -367,14 +332,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
 
     /// The cursor after the latest change the database holds: the snapshot's, or a later one's.
     fn latest_cursor(&self) -> Option<Cursor> {
-        let db = self.db()?;
-        let since = self.read().ok()?.cursor;
-        let query = since.map_or_else(ChangesQuery::new, |c| ChangesQuery::new().since(c));
-        let mut latest = since;
-        for update in db.changes(&query).ok()? {
-            latest = Some(update.ok()?.cursor());
-        }
-        latest
+        feed::latest(self.db()?, self.read().ok()?.cursor)
     }
 
     /// Make the items hold `record`, each collection's part by its own plan (the tasks' first, which the inbox's links
@@ -417,14 +375,14 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .items
             .plan(part.context(), after, &other.items.names())?;
         // A plan of no writes imports nothing
-        let ids = import(db, &plan.lines)?;
+        let ids = write_lines(db, &plan.lines)?;
         let mut names = part.items.names();
         for (line, name) in &plan.created {
             if let Some(id) = ids.get(*line) {
                 names.insert(name.clone(), *id);
             }
         }
-        import(db, &record::link_lines(&plan.later_links, &names))?;
+        write_lines(db, &record::link_lines(&plan.later_links, &names))?;
         Ok(())
     }
 
@@ -698,13 +656,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         let Some(db) = self.repo.database(Some(self.database.as_str())).ok() else {
             return Err(self.no_data());
         };
-        let start = self.latest_cursor();
-        let (stop, stopped) = channel::<()>();
-        std::thread::Builder::new()
-            .name("atm-sidedb-feed".into())
-            .spawn(move || follow(&db, start, &on_change, &stopped))
-            .map_err(|e| Error::failed(format!("following the items' changes: {e}")))?;
-        Ok(Subscription::new(stop))
+        feed::subscribe(db, self.latest_cursor(), on_change, "atm-sidedb-feed")
     }
 
     /// The store's own tasks: every working copy has the same.
@@ -718,34 +670,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         Err(Error::failed(format!(
             "{folder}: a project whose tasks are in sidedb has one task list for every working copy"
         )))
-    }
-}
-
-/// Tell `on_change` of each change after `start` until the subscription is dropped (`stopped` disconnects).
-fn follow(
-    db: &LoroSqliteDatabase,
-    start: Option<Cursor>,
-    on_change: &OnChange,
-    stopped: &std::sync::mpsc::Receiver<()>,
-) {
-    let mut cursor = start;
-    while let Err(TryRecvError::Empty) = stopped.try_recv() {
-        let query = cursor
-            .map_or_else(ChangesQuery::new, |c| ChangesQuery::new().since(c))
-            .follow()
-            .timeout(FOLLOW_TIMEOUT);
-        let Ok(updates) = db.changes(&query) else {
-            std::thread::sleep(FOLLOW_TIMEOUT);
-            continue;
-        };
-        for update in updates {
-            let Ok(update) = update else { break };
-            cursor = Some(update.cursor());
-            on_change();
-            if matches!(stopped.try_recv(), Err(TryRecvError::Disconnected)) {
-                return;
-            }
-        }
     }
 }
 
