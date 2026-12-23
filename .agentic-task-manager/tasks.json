@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1219,
+    "next_number": 1220,
     "review": "async"
   },
   "tasks": [
@@ -29818,16 +29818,16 @@
     },
     {
       "id": "01a2a4fa-17be-764f-a7f6-11261a18d482",
-      "name": "The dashboard on sidedb d: the sync line and conflicts",
+      "name": "The dashboard on sidedb d: the sync line",
       "type": "feature",
       "priority": "P1",
       "labels": [
         "storage"
       ],
-      "description": "Part d of [ATM-1087](the dashboard on sidedb): a sync line from sidedb’s sync status (when the project last synced, whether it is offline), and conflicts shown for a person to resolve (ATM-1082’s conflicts entries), both kept current by the change feed (part a). Done when: e2e specs cover the sync line and a conflict resolved from the page.",
+      "description": "Part d of [ATM-1087](the dashboard on sidedb): a sync line from sidedb’s sync status, kept current by the change feed (part a). Offline when the last failure is later than the last success, its message as the tooltip. Otherwise Synced and how long ago, with N changes waiting when writes are pending. Conflicts are ATM-1215’s follow-up task, waiting on sidedb (SDB-IN-11). Done when: e2e specs cover the sync line, synced and offline.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a2a4f9-e718-721e-adaa-10772ce3c359"
       ],
@@ -29835,7 +29835,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:23Z",
-      "updated_at": "2026-12-23T23:11:30Z",
+      "updated_at": "2026-12-23T23:18:21Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29850,12 +29850,21 @@
         "01a27c0e-cab4-7358-9a87-945f2a6d5530"
       ],
       "number": 1215,
-      "waiting_on": "user",
-      "questions": [
-        "Conflicts: sidedb 0.4 keeps clashes (Update::Clash in the feed) but has no call to list the unsettled ones and none to settle one, and its docs don’t say whether writing the field again clears a clash. Ask sidedb for a clashes list and a resolve call first (I file it in its inbox), and do the sync line alone now? Or have the page read clashes from the feed from its start and settle one by writing the chosen value?",
-        "The sync line: sidedb says the last success, the failures in a row, the last failure’s message, the next sync due and whether writes are waiting to go out, but nothing called offline. Show offline when the last failure is later than the last success, with its message as the tooltip?"
+      "blocks": [
+        {
+          "from": "2026-12-23T23:11:30Z",
+          "to": "2026-12-23T23:18:12Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-23T23:11:30Z"
+      "notes": [
+        {
+          "at": "2026-12-23T23:18:12Z",
+          "kind": "answer",
+          "text": "Conflicts: sidedb 0.4 keeps clashes (Update::Clash in the feed) but has no call to list the unsettled ones and none to settle one, and its docs don’t say whether writing the field again clears a clash. Ask sidedb for a clashes list and a resolve call first (I file it in its inbox), and do the sync line alone now? Or have the page read clashes from the feed from its start and settle one by writing the chosen value? → Do the sync line now. Conflicts move to a task of their own, waiting on sidedb’s clashes list and resolve call (SDB-IN-11).; The sync line: sidedb says the last success, the failures in a row, the last failure’s message, the next sync due and whether writes are waiting to go out, but nothing called offline. Show offline when the last failure is later than the last success, with its message as the tooltip? → Offline when the last failure is later than the last success, its message as the tooltip. Otherwise Synced and how long ago, with N changes waiting when writes are pending.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a4fa-19fb-7425-a12d-17ded137a83e",
@@ -29868,13 +29877,13 @@
       "description": "Part e of [ATM-1087](the dashboard on sidedb): on a project on sidedb, the worktree view without per-copy tasks (every copy shows the one database), and no archive view. Done when: e2e specs cover both on a project on sidedb, and a project on files shows them as today.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:23Z",
-      "updated_at": "2026-12-23T22:16:23Z",
+      "updated_at": "2026-12-23T23:11:59Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29887,7 +29896,13 @@
       "related": [
         "01a27c0e-cab4-7358-9a87-946442a94b19"
       ],
-      "number": 1216
+      "number": 1216,
+      "started_at": "2026-12-23T23:11:59Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a4fa-1c2e-76d9-bb5f-fa55f1bcc767",
@@ -29933,13 +29948,13 @@
       "description": "Part b of [ATM-1087](the dashboard on sidedb): a filter’s \"12 tasks match\" from sidedb’s count, and a long list paged by position, loading only what is shown, with recently updated or created from the query’s order (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms). Done when: e2e specs cover the count and the paging, and the task list and board load only what they show.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-23T22:53:56Z",
+      "updated_at": "2026-12-23T23:18:20Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29953,18 +29968,59 @@
         "01a27c0e-cab4-7358-9a87-946442a94b19"
       ],
       "number": 1218,
-      "started_at": "2026-12-23T22:53:04Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
+      "blocks": [
+        {
+          "from": "2026-12-23T22:53:56Z",
+          "to": "2026-12-23T23:18:20Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-23T22:53:04Z",
+          "to": "2026-12-23T22:53:56Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-23T23:18:20Z",
+          "kind": "answer",
+          "text": "The list and board are filtered, sorted and grouped in the browser from one full load of the tasks, which the header, scope bar, progress, details and graph also read. Loading only what is shown means the list and board query the server (filters, search, sort, a page of each board column), while the rest keeps the full load or moves to stats routes. Do that for the list and board alone, keeping the full load for the rest? Or should the full load go everywhere first? → Everywhere first: every view’s full load is replaced before paging is turned on.; Until a project is large, is paging worth it on a project on files too, or only on sidedb, where the count and the page come from the database? → Both stores: one path in the page, the server paging in memory on files.",
+          "by": "claude:1e915263"
+        }
+      ]
+    },
+    {
+      "id": "01a2a532-d4c0-704e-a41b-02a9d9f8ca78",
+      "name": "The dashboard on sidedb g: conflicts a person resolves",
+      "type": "feature",
+      "labels": [
+        "storage"
+      ],
+      "description": "Split from ATM-1215: the unsettled clashes shown for a person to resolve, kept current by the change feed. Waits on sidedb listing the unsettled clashes and settling one with a chosen value (SDB-IN-11 in sidedb’s inbox): 0.4 has neither. Done when: e2e specs cover a conflict shown and resolved from the page.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "blocked",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-23T23:18:21Z",
+      "updated_at": "2026-12-23T23:18:32Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T23:18:21Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1219,
       "waiting_on": "user",
       "questions": [
-        "The list and board are filtered, sorted and grouped in the browser from one full load of the tasks, which the header, scope bar, progress, details and graph also read. Loading only what is shown means the list and board query the server (filters, search, sort, a page of each board column), while the rest keeps the full load or moves to stats routes. Do that for the list and board alone, keeping the full load for the rest? Or should the full load go everywhere first?",
-        "Until a project is large, is paging worth it on a project on files too, or only on sidedb, where the count and the page come from the database?"
+        "Waiting on sidedb: has it shipped a list of unsettled clashes and a call to settle one (SDB-IN-11)? Answer once it has, naming the version."
       ],
-      "blocked_at": "2026-12-23T22:53:56Z"
+      "blocked_at": "2026-12-23T23:18:32Z"
     }
   ]
 }
