@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its tasks (an inbox item added or moved, a task edited or commented on, as the user, ATM-1171, ATM-1182) and the user's workspaces (ATM-840) and customization (ATM-903) on the user's action, a remote project's routes through its machine's connection, and that connection's state (ATM-1035), connected again on the user's Retry now (ATM-1039), each change to a remote project or workspace pushed by atm there (ATM-1048), the user's machines listed, the hosts of their ~/.ssh/config suggested (ATM-1037), added (once atm answers there, a new host key confirmed by the user first), renamed and removed, a machine's workspaces and projects read and added to a workspace here on the user's action (ATM-1036), the window's own shell, title, print dialog (ATM-909) and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it) and the system's folder dialog (choose-folder), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url, the dialog only through choose-folder)",
+  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its tasks (an inbox item added or moved, a task edited or commented on, as the user, ATM-1171, ATM-1182) and the user's workspaces (ATM-840) and customization (ATM-903) on the user's action, a remote project's routes through its machine's connection, and that connection's state (ATM-1035), connected again on the user's Retry now (ATM-1039), each change to a remote project or workspace pushed by atm there (ATM-1048), the user's machines listed, the hosts of their ~/.ssh/config suggested (ATM-1037), added (once atm answers there, a new host key confirmed by the user first), renamed and removed, a machine's workspaces and projects read and added to a workspace here on the user's action (ATM-1036), the window's own shell, title, print dialog (ATM-909) and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it) and the system's folder dialog (choose-folder) and the quick add's system-wide shortcut, read and changed in Settings (ATM-1173), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url, the dialog only through choose-folder, the global shortcut only through set-quick-add-shortcut)",
   "windows": ["main", "window-*"],
   "permissions": [
     "allow-version",
@@ -94,6 +94,8 @@
     "allow-subscribe-pinned-tabs",
     "allow-reload-window",
     "allow-needs-you",
-    "allow-open-url"
+    "allow-open-url",
+    "allow-quick-add-shortcut",
+    "allow-set-quick-add-shortcut"
   ]
 }

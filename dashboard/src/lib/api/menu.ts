@@ -15,6 +15,8 @@ export type MenuAction =
         | 'close_tab'
         // ATM-889: the tab closed last, opened again (⇧⌘T)
         | 'reopen_closed_tab'
+        // ATM-1173: the quick add, also what its system-wide shortcut sends
+        | 'quick_add'
         | 'copy_link'
         | 'find'
         | 'show_graph'

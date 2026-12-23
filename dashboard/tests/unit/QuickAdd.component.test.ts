@@ -61,6 +61,20 @@ describe('QuickAdd', () => {
     await waitFor(() => expect(document.activeElement).toBe($('#quick-add-text')));
   });
 
+  it('opened another way (the app’s menu, its shortcut) it starts on the same project, a refusal before gone', async () => {
+    sent.answer = { ok: false, message: 'the inbox takes no more' };
+    await pressQ();
+    await fireEvent.input($('#quick-add-text')!, { target: { value: 'x' } });
+    await fireEvent.keyDown($('#quick-add-text')!, { key: 'Enter' });
+    await waitFor(() => expect($('#quick-add-problem')).not.toBeNull());
+    dashboard.closeDialog();
+    await waitFor(() => expect(open()).toBe(false));
+    prefs.set('quickAddProject', 'web');
+    dashboard.openDialog('quick-add');
+    await waitFor(() => expect($<HTMLSelectElement>('#quick-add-project')).toHaveValue('web'));
+    expect($('#quick-add-problem')).toBeNull();
+  });
+
   it('q typed in a field, or with another dialog open, does nothing', async () => {
     render(QuickAdd);
     const input = document.body.appendChild(document.createElement('input'));

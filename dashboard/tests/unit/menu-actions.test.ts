@@ -91,6 +91,7 @@ describe('the app’s menu on the page (T-512)', () => {
     run({ kind: 'about' });
     run({ kind: 'help' });
     run({ kind: 'connect_agents' });
+    run({ kind: 'quick_add' });
     run({ kind: 'whats_new' });
     run({ kind: 'check_for_updates' });
     run({ kind: 'show_list' });
@@ -104,6 +105,8 @@ describe('the app’s menu on the page (T-512)', () => {
       'settings about',
       'help',
       'dialog agents',
+      // File ▸ Add to Inbox…, and the app's system-wide shortcut (ATM-1173)
+      'dialog quick-add',
       'whats new',
       'update true',
       'tab list',

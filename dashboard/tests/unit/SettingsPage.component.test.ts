@@ -125,12 +125,14 @@ describe('SettingsPage', () => {
     dashboard.live = false;
   });
 
-  it('General has Updates, then Notifications, whose icon and notification in the browser it says are the app’s', () => {
+  it('General has Updates, Notifications, whose icon and notification in the browser it says are the app’s, and Quick add', () => {
     const { container } = render(SettingsPage, { address: '/settings/general' });
     expect([...container.querySelectorAll('#settings-general .settings-label')].map((l) => l.textContent)).toEqual([
       'Updates',
       'Notifications',
+      'Quick add',
     ]);
+    expect(container.querySelector('#quick-add-browser')).not.toBeNull();
     expect(container.querySelector('#notifications-app-only')).toHaveTextContent('The atm app can also show');
     expect(container.querySelector('#needs-you-badge-check')).toBeNull();
     expect(container.querySelector('#needs-you-notify-check')).toBeNull();

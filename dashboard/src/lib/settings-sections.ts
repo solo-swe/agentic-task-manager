@@ -89,6 +89,8 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'The count on the app’s icon',
     'The count on the title bar',
     'The count on a project’s tab',
+    'Quick add',
+    'Shortcut',
   ],
   about: ['Version', 'License', 'Source', 'Author', 'Rendering', 'CompMD'],
 };

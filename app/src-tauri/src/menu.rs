@@ -40,6 +40,8 @@ pub enum MenuAction {
     CloseTab,
     /// The tab closed last in the window's workspace, opened again (ATM-889)
     ReopenClosedTab,
+    /// The quick add, to jot an item down in a project's inbox (ATM-1173): also what its system-wide shortcut sends
+    QuickAdd,
     CopyLink,
     Find,
     ShowGraph,
@@ -77,7 +79,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 33] = [
+pub const ACTIONS: [MenuAction; 34] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -85,6 +87,7 @@ pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::NewWindow,
     MenuAction::CloseTab,
     MenuAction::ReopenClosedTab,
+    MenuAction::QuickAdd,
     MenuAction::CopyLink,
     MenuAction::Find,
     MenuAction::ShowGraph,
@@ -314,6 +317,8 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             Some("CmdOrCtrl+Shift+T"),
         ),
         MenuEntry::Separator,
+        // No shortcut of the menu's: the quick add's is system-wide, the app's own (`quick_add`), set in Settings
+        item(A::QuickAdd, "Add to Inbox…", None),
         item(
             A::CopyLink,
             "Copy Link to This Page",

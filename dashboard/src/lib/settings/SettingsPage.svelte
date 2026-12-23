@@ -14,6 +14,7 @@
   import FeaturesSection from './FeaturesSection.svelte';
   import LookSection from './LookSection.svelte';
   import NotificationsSettings from './NotificationsSettings.svelte';
+  import QuickAddSettings from './QuickAddSettings.svelte';
   import SidebarSection from './SidebarSection.svelte';
   import ViewSection from './ViewSection.svelte';
 
@@ -126,6 +127,7 @@
         </div>
       {/if}
       <NotificationsSettings />
+      <QuickAddSettings />
     </section>
   {:else}
     <AboutSection />

@@ -110,6 +110,10 @@ export function runMenuAction(
     case 'connect_agents':
       target.openDialog('agents');
       return;
+    // File ▸ Add to Inbox…, and the app's system-wide shortcut (ATM-1173)
+    case 'quick_add':
+      target.openDialog('quick-add');
+      return;
     case 'whats_new':
       target.openWhatsNew();
       return;

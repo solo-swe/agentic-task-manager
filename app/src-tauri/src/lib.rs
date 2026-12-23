@@ -11,6 +11,7 @@ pub mod freeze;
 pub mod links;
 pub mod menu;
 pub mod navigation;
+pub mod quick_add;
 pub mod session;
 pub mod updates;
 pub mod windows;
@@ -52,6 +53,7 @@ use commands::{project_timeline, timeline};
 use commands::{remote_request, retry_machine, subscribe_machine, subscribe_remote};
 use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
+use quick_add::{quick_add_shortcut, set_quick_add_shortcut};
 use updates::check::check_update;
 use updates::install::install_update;
 use updates::restart::restart_app;
@@ -187,6 +189,8 @@ macro_rules! app_commands {
             reload_window::<$runtime>,
             needs_you::<$runtime>,
             open_url::<$runtime>,
+            quick_add_shortcut,
+            set_quick_add_shortcut::<$runtime>,
         ])
         // Counts are `usize`, which TypeScript reads as `number`: none comes near 2^53 (as the page's types, ATM-1197)
         .dangerously_cast_bigints_to_number()
@@ -235,7 +239,7 @@ fn page_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
 /// The app as it starts (its menus, T-512, set by the real app's start, as only it has a menu bar): the main window's
 /// frame for the page's title bar (T-513; new windows get theirs as they are made), and the windows as they were when
 /// the app last quit, with their tabs (T-518), from the app's data folder `data` (none when the system names none), on
-/// the `screens` it has now.
+/// the `screens` it has now; the quick add's shortcut read from there and registered (ATM-1173).
 fn started<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     data: Option<std::path::PathBuf>,
@@ -245,9 +249,10 @@ fn started<R: tauri::Runtime>(
         windows::dress(&window);
         app.state::<AppState>().session().opened(window.label());
     }
-    if let Some(folder) = data {
+    if let Some(folder) = &data {
         session::restore(app, folder.join(session::FILE), screens);
     }
+    quick_add::start(app, data);
 }
 
 /// `window` in front: links, a second instance and the menu go to it. Whether it wasn't before, so the menu bar,

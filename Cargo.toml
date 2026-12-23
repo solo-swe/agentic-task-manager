@@ -105,6 +105,9 @@ tauri-plugin-opener = "=2.7.3"
 # from Rust only, by the app's `choose_folder`; the page gets no permission of the plugin's; pinned to the newest
 # release at least two weeks old then
 tauri-plugin-dialog = "=2.8.4"
+# The quick add's system-wide shortcut (ATM-1173, approved by Hakan 2026-12-23): registered from Rust only, by the app's
+# `quick_add`; the page gets no permission of the plugin's; pinned to the newest release at least two weeks old then
+tauri-plugin-global-shortcut = "=2.4.1"
 # The app's main-frame guard on Linux (ATM-1099; for Hakan's approval in its review): WebKitGTK's response decision,
 # which says whether a load is the main frame's page (`v2_40`, WebKitGTK 2.40 or later). The version wry uses,
 # already in the tree through Tauri

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use crate::badge::BadgeTracker;
 use crate::links::Links;
 use crate::menu::Menus;
+use crate::quick_add::QuickAdd;
 use crate::session::Session;
 use atm_common::{Collection, ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
@@ -42,6 +43,8 @@ pub struct AppState {
     session: Session,
     /// The needs-you counts seen last, for the notifications (T-520)
     needs_you: BadgeTracker,
+    /// The quick add's system-wide shortcut, kept for the next start (ATM-1173)
+    quick_add: QuickAdd,
 }
 
 impl AppState {
@@ -58,7 +61,14 @@ impl AppState {
             menus: Menus::default(),
             session: Session::default(),
             needs_you: BadgeTracker::default(),
+            quick_add: QuickAdd::default(),
         }
+    }
+
+    /// The quick add's shortcut.
+    #[must_use]
+    pub fn quick_add(&self) -> &QuickAdd {
+        &self.quick_add
     }
 
     /// The needs-you counts seen last.

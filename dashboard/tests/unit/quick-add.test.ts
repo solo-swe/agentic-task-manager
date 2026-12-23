@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isQuickAddKey, startingProject, type QuickAddPress } from '../../src/lib/quick-add';
+import {
+  isQuickAddKey,
+  shortcutLabel,
+  shortcutOf,
+  startingProject,
+  type QuickAddPress,
+  type ShortcutPress,
+} from '../../src/lib/quick-add';
 
 // The quick add's key and the project it opens on (ATM-1173)
 const field = (selector: string) => ({ closest: (s: string) => (s.includes(selector) ? {} : null) });
@@ -60,5 +67,48 @@ describe('startingProject', () => {
   it('none when no project can take an item', () => {
     expect(startingProject([], 'a', 'a')).toBeNull();
     expect(startingProject([{ id: 'gone', missing: true }], 'gone', 'gone')).toBeNull();
+  });
+});
+
+// The app's system-wide shortcut, recorded in Settings and shown there (ATM-1173)
+describe('shortcutOf', () => {
+  const key = (code: string, over: Partial<ShortcutPress> = {}): ShortcutPress => ({
+    code,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...over,
+  });
+
+  it('its modifiers in the app’s order, then the key by its place on the keyboard', () => {
+    expect(shortcutOf(key('Space', { ctrlKey: true, altKey: true }))).toBe('Control+Alt+Space');
+    expect(shortcutOf(key('KeyK', { shiftKey: true, metaKey: true, ctrlKey: true }))).toBe('Control+Shift+Super+KeyK');
+    expect(shortcutOf(key('F5', { altKey: true }))).toBe('Alt+F5');
+  });
+
+  it('none while only modifiers are down', () => {
+    for (const code of ['ControlLeft', 'AltRight', 'ShiftLeft', 'MetaLeft', 'OSRight']) {
+      expect(shortcutOf(key(code, { ctrlKey: true }))).toBeNull();
+    }
+  });
+
+  it('none for a key alone, or a press with no code', () => {
+    expect(shortcutOf(key('KeyQ'))).toBeNull();
+    expect(shortcutOf(key('', { ctrlKey: true }))).toBeNull();
+  });
+});
+
+describe('shortcutLabel', () => {
+  it.each([
+    ['control+alt+Space', '⌃⌥Space', 'Ctrl+Alt+Space'],
+    ['shift+control+KeyK', '⌃⇧K', 'Ctrl+Shift+K'],
+    ['meta+Digit1', '⌘1', 'Super+1'],
+    ['alt+ArrowUp', '⌥↑', 'Alt+↑'],
+    ['control+Slash', '⌃/', 'Ctrl+/'],
+    ['Control+Alt+Space', '⌃⌥Space', 'Ctrl+Alt+Space'],
+  ])('%s reads %s on a Mac and %s elsewhere', (shortcut, mac, elsewhere) => {
+    expect(shortcutLabel(shortcut, true)).toBe(mac);
+    expect(shortcutLabel(shortcut, false)).toBe(elsewhere);
   });
 });

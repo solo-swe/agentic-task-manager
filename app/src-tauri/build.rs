@@ -125,6 +125,8 @@ const COMMANDS: &[&str] = &[
     "reload_window",
     "needs_you",
     "open_url",
+    "quick_add_shortcut",
+    "set_quick_add_shortcut",
 ];
 
 /// Tauri's asset cache, filled before the crate compiles (ATM-559). `generate_context!` compresses each of the
