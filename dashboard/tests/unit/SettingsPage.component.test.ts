@@ -107,7 +107,8 @@ describe('SettingsPage', () => {
     expect(currentAddress()).toBe('/settings/features');
   });
 
-  it('General: the browser’s auto-refresh, its interval applied on change', async () => {
+  it('General: auto-refresh where the page isn’t live, its interval applied on change', async () => {
+    dashboard.live = false;
     const { container } = render(SettingsPage, { address: '/settings/general' });
     const check = container.querySelector<HTMLInputElement>('#auto-refresh-check')!;
     const before = dashboard.autoRefresh;
@@ -122,7 +123,6 @@ describe('SettingsPage', () => {
     dashboard.live = true;
     await settle();
     expect(container.querySelector('#general-live')).toHaveTextContent('The page updates as tasks change.');
-    dashboard.live = false;
   });
 
   it('General has Updates, Notifications, whose icon and notification in the browser it says are the app’s, and Quick add', () => {

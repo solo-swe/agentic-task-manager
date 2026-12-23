@@ -3,8 +3,8 @@
   import Icon from '../ui/Icon.svelte';
 
   // The reload button: it shows the auto-refresh state, and runs the auto-refresh timer. Its settings are in the ⋯
-  // menu (SettingsMenu.svelte, T-323). In the atm app the page reacts to changes instead (T-506): no timer, no
-  // interval shown, the button only reloads.
+  // menu (SettingsMenu.svelte, T-323). Where the page reacts to changes instead (the app, T-506, and the browser,
+  // ATM-1213): no timer, no interval shown, the button only reloads.
   const lastLoaded = $derived(
     new Date(dashboard.loadedAt).toLocaleTimeString(undefined, {
       hour: '2-digit',

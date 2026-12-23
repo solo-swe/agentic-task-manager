@@ -40,9 +40,10 @@ async function refreshWithNewData(
 ) {
   const name = `First task, version ${n}`;
   data.tasks[0].name = name;
-  tasksServer.use(data);
+  await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThanOrEqual(n);
   const before = tasksServer.requests;
-  await page.clock.runFor(5_000);
+  // atm tells the page the project changed (ATM-1213)
+  tasksServer.use(data).changed();
   await expect.poll(() => tasksServer.requests).toBeGreaterThan(before);
   await expect(page.getByText(name).first()).toBeAttached();
 }
@@ -175,9 +176,8 @@ for (const tab of ['kanban', 'list', 'graph', 'progress', 'agents', 'project'] a
     tasksServer,
   }) => {
     test.setTimeout(120_000);
-    await page.clock.install();
     const data = loadFixture('standard');
-    await openDashboard(page, tasksServer, data, { autoRefresh: true, tab });
+    await openDashboard(page, tasksServer, data, { tab });
     for (let n = 1; n <= 10; n++) await refreshWithNewData(page, tasksServer, data, n);
     const start = await alive(page);
     for (let n = 11; n <= 60; n++) await refreshWithNewData(page, tasksServer, data, n);

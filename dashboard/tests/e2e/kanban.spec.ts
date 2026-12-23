@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, filterButton, loadFixture, openDashboard, openFilters, openView, test } from './helpers';
+import { closeFilters, expect, filterButton, loadFixture, openDashboard, openFilters, openView, test } from './helpers';
 
 const column = (page: Page, status: string) => page.locator(`.kanban-column[data-status="${status}"]`);
 const cardIds = (page: Page, status: string) =>
@@ -253,16 +253,14 @@ test.describe('Kanban board', () => {
       },
     );
     tasksServer.reviewStatuses = { u2: 'waiting' };
-    await page.clock.install();
-    // Refreshing, as by default (the specs' tasks server keeps it off unless asked)
-    await openDashboard(page, tasksServer.withAtmSummary(), data, { autoRefresh: true, tab: 'kanban' });
+    await openDashboard(page, tasksServer.withAtmSummary(), data, { tab: 'kanban' });
     const status = card(page, 'T-004').locator('.card-review .review-link-status');
     await expect(status).toHaveText('Waiting for review');
     await expect(status).toHaveAttribute('data-status', 'waiting');
-    // Approved: the views change (their stamp has the reviews' files), and the next refresh shows it
+    // Approved: the views change (their stamp has the reviews' files), and atm telling of the change shows it
     tasksServer.reviewStatuses = { u2: 'approved' };
-    tasksServer.use({ ...data, meta: { ...data.meta, refreshed: 1 } });
-    await page.clock.runFor(6_000);
+    await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(0);
+    tasksServer.use({ ...data, meta: { ...data.meta, refreshed: 1 } }).changed();
     await expect(status).toHaveText('Approved');
     await expect(status).toHaveAttribute('data-status', 'approved');
     // The details say it too
@@ -573,6 +571,8 @@ test.describe('Kanban: group by sprint', () => {
     await expect(card(page, 'T-002').locator('.kanban-card-sprint')).toHaveText('Ada Lovelace');
     await expect(card(page, 'T-005').locator('.kanban-card-sprint')).toHaveText('Backlog');
 
+    // The Filters popover closed, as it would be before reaching what it lies over
+    await closeFilters(page);
     await page.locator('#kanban-group-by-sprint').check();
     expect(await lanes(page).evaluateAll((all) => all.map((lane) => (lane as HTMLElement).dataset.sprint))).toEqual([
       'Foundations',

@@ -129,16 +129,32 @@ describe('DocumentViewer, with a source of its own', () => {
     loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
     const files = { 'docs/plan.md': '# The plan\n\nShip it.' };
     const source = roundSource(files);
-    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 1 }, ...handlers() };
+    const later = Date.now() + 60_000;
+    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 0 }, ...handlers() };
     const { rerender } = render(DocumentViewer, props);
     const shown = await screen.findByText(/Ship it\./);
-    await rerender({ ...props, refresh: { every: null, reloadedAt: 2 } });
+    await rerender({ ...props, refresh: { every: null, reloadedAt: later } });
     await vi.waitFor(() => expect(source.asked).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByText(/Ship it\./)).toBe(shown);
     files['docs/plan.md'] = '# The plan\n\nShip it today.';
-    await rerender({ ...props, refresh: { every: null, reloadedAt: 3 } });
+    await rerender({ ...props, refresh: { every: null, reloadedAt: later + 60_000 } });
     expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
+  });
+
+  // A reload started before the document was asked for (its answer coming in after the document opened) has nothing
+  // newer to show: the document isn't asked for again
+  it('a reload started before the document was asked for asks nothing again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    const source = roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' });
+    const started = Date.now() - 1;
+    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 0 }, ...handlers() };
+    const { rerender } = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    await rerender({ ...props, refresh: { every: null, reloadedAt: started } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(source.asked).toHaveLength(1);
   });
 
   // ATM-864: − / the level / +, and ⌘+ / ⌘− / ⌘0 while the document has focus; kept for the window and for a page

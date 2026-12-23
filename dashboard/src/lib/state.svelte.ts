@@ -171,7 +171,7 @@ export class DashboardState {
   /** The project whose files are loaded, by id; null until one is shown */
   projectId = $state<string | null>(null);
   /** What the page offers to update: a newer dashboard on the server, a newer app (ATM-745) */
-  readonly updates = new UpdateOffer(() => this.live);
+  readonly updates = new UpdateOffer(() => inApp);
   /** The overview shows only active projects (open work, or activity lately); remembered per browser */
   overviewActiveOnly = $state(getPref('overviewActiveOnly', true));
   /** The overview's tab, project cards or the board (T-259): /board in a link, else the last one chosen */
@@ -488,9 +488,9 @@ export class DashboardState {
   // On by default (FR-6.1); the user's choice is remembered per browser (FR-6.2)
   autoRefresh = $state(getPref('autoRefresh', true));
   autoRefreshSeconds = $state(getPref('autoRefreshSeconds', 5));
-  /** In the atm app the page reacts to the app's changes instead of polling (T-506): no refresh settings there, and
-   * the stored ones are ignored, not deleted */
-  live = $state(inApp);
+  /** The page reacts to atm's changes instead of polling, in the app (T-506) and in the browser (ATM-1213): no refresh
+   * settings, and the stored ones are ignored, not deleted */
+  live = $state(true);
   /** A remote project is shown and its machine isn't connected (ATM-1039, docs/remote-projects-design.md §5.2): its
    * page keeps its last answer, dimmed and read-only, and reads again on a timer until the machine is back */
   remoteDown = $derived.by(() => {

@@ -29,6 +29,8 @@ const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
 /** A workspace's members (ATM-844) */
 const WORKSPACE_MEMBERS = /\/api\/v2\/workspaces\/([^/?]+)\/members(\?.*)?$/;
+/** The page's wait for a change to a workspace or project (ATM-1213) */
+const WAIT_FOR_CHANGES = /\/api\/v2\/workspaces\/([^/?]+)\/changes(\?.*)?$/;
 /** The workspaces' changes (ATM-841): the list, a workspace, its projects, one of them */
 const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
@@ -1112,6 +1114,16 @@ export class TasksServer {
         }),
       }),
     );
+    // The page's waits for a change (ATM-1213): each held, as atm serve holds it, until the data changes (`use`) or a
+    // test says it did (`changed`)
+    await this.page.route(WAIT_FOR_CHANGES, (route) => {
+      this.waitsForChanges++;
+      return new Promise<void>((answer) => this.waiting.push(answer)).then(() =>
+        route.fulfill({ status: 204, body: '' }).catch(() => {
+          // The page ended the wait, or closed
+        }),
+      );
+    });
     // The Workspaces screen's reads and changes (ATM-844, ATM-841)
     await this.page.route(WORKSPACE_MEMBERS, (route) => {
       const id = decodeURIComponent(WORKSPACE_MEMBERS.exec(route.request().url())![1]);
@@ -2504,11 +2516,23 @@ export class TasksServer {
   }
 
   /** Serve a fixture by name (tests/fixtures/<name>.json) or an inline object, as the default project's tasks.json. */
+  /** New data, served from now on; the page isn't told until `changed()` (atm's watcher noticing it) */
   use(data: string | TasksData) {
     this.body = toBody(data);
     this.status = 200;
     this.version++;
     this.warm();
+    return this;
+  }
+
+  /** The page's waits for a change (ATM-1213), each answered when it comes */
+  private waiting: (() => void)[] = [];
+  /** How many waits for a change the page has sent */
+  waitsForChanges = 0;
+
+  /** Answer the page's waits for a change, as atm serve does when the project changes: the page reads again */
+  changed() {
+    for (const answer of this.waiting.splice(0)) answer();
     return this;
   }
 

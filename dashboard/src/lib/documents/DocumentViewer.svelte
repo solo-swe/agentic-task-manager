@@ -98,6 +98,7 @@
   const loads = latest(() => keyOf(source, ref?.path));
 
   async function load(key: string, from: DocumentSource, path: string, poll: boolean) {
+    askedAt = Date.now();
     const ask = loads.ask();
     const result = await from.load(path, poll ? validators : undefined).finally(() => ask.done());
     if (!ask.current(key)) return; // another file was opened meanwhile, or a newer answer is on its way
@@ -149,15 +150,15 @@
     return () => clearInterval(timer);
   });
 
-  // In the atm app (T-506), which watches the task folder rather than every file: asked for again each time the
-  // dashboard reloads (a change in the project, the window regaining focus, the Reload button)
-  let reloadsSeen = 0;
+  // Where the page is live (the app, T-506, and the browser, ATM-1213), atm watching the project's data rather than
+  // every file: asked for again each time the dashboard reloads (a change in the project, the window regaining focus,
+  // the Reload button). Only a reload started after the document was last asked for: one started before it, or a
+  // navigation's load, asks nothing again
+  let askedAt = 0;
   $effect(() => {
     const at = refresh.reloadedAt;
-    if (!at || !open || !ref || !source || at === reloadsSeen) return;
-    const first = reloadsSeen === 0;
-    reloadsSeen = at;
-    if (!first) void load(keyOf(source, ref.path), source, ref.path, true);
+    if (!at || !open || !ref || !source || at <= askedAt) return;
+    void load(keyOf(source, ref.path), source, ref.path, true);
   });
 
   /** The document's first heading as CompMD drew it (ATM-1017): its expressions evaluated, `{{md.doc.title}}` the

@@ -13,12 +13,39 @@ import {
   v1DocumentAtUrl,
   v1FileUrl,
   v1TasksUrl,
+  waitForChanges,
   workspacesUrl,
   UNREADABLE_CHANGE,
   type Fetch,
   type Validators,
 } from '../../src/lib/api/http';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
+
+describe('waitForChanges (ATM-1213)', () => {
+  it('asks the workspace’s changes route, uncached, ended by the signal; 204 is an answer, anything else a refusal', async () => {
+    for (const [status, answered] of [
+      [204, true],
+      [404, false],
+      [405, false],
+    ] as const) {
+      const asked: [string, RequestInit | undefined][] = [];
+      const fake: Fetch = (input, init) => {
+        asked.push([String(input), init]);
+        return Promise.resolve(new Response(null, { status }));
+      };
+      const stop = new AbortController();
+      expect(await waitForChanges('work', 'p1', stop.signal, fake)).toBe(answered);
+      expect(asked).toEqual([
+        ['/api/v2/workspaces/work/changes?project=p1', { signal: stop.signal, cache: 'no-store' }],
+      ]);
+    }
+  });
+
+  it('a request that fails rejects', async () => {
+    const fake: Fetch = () => Promise.reject(new Error('offline'));
+    await expect(waitForChanges('work', null, new AbortController().signal, fake)).rejects.toThrow('offline');
+  });
+});
 
 describe('an ID in an API path (ATM-676, audit D7)', () => {
   it('is escaped; ., .. and empty are refused, never a path the URL parser would work out', () => {

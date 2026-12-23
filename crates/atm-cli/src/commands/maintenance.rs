@@ -330,18 +330,21 @@ fn serve_start(
     let mut migrated = Vec::new();
     let mut listed = None;
     if !overview {
-        // Opened again after the migration, which may have moved the task file
-        let migration = super::db::maintenance(&folder.open(cwd)?)?.migrate()?;
-        for line in &migration.lines {
-            if line != "Nothing to migrate." {
-                lines.push(line.clone());
-                migrated.push(line.clone());
+        // A store of task files is migrated first, and opened again after, as the migration may have moved the task
+        // file; one that keeps none (sidedb, ATM-1213) has nothing to migrate
+        if let Some(maintenance) = folder.open(cwd)?.store_maintenance() {
+            let migration = maintenance.migrate()?;
+            for line in &migration.lines {
+                if line != "Nothing to migrate." {
+                    lines.push(line.clone());
+                    migrated.push(line.clone());
+                }
             }
-        }
-        if !migration.tasks_exists {
-            return Err(Error::failed(
-                "no tasks.json to serve. Run /atm-create-tasks first.",
-            ));
+            if !migration.tasks_exists {
+                return Err(Error::failed(
+                    "no tasks.json to serve. Run /atm-create-tasks first.",
+                ));
+            }
         }
         let (id, shown) = folder.open(cwd)?.join_default_workspace()?;
         listed = Some(shown);

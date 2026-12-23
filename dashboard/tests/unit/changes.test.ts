@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watchChanges, watchWorkingCopy, type ChangeNotice } from '../../src/lib/api/changes';
 import { setRemoteHomes } from '../../src/lib/api/remote';
 
+// In the app: the browser's long poll is changes-browser.test.ts
+vi.mock('../../src/lib/api/http', async (original) => ({
+  ...(await original<typeof import('../../src/lib/api/http')>()),
+  inApp: true,
+}));
+
 describe('the app’s changes (T-506)', () => {
   afterEach(() => clearMocks());
 

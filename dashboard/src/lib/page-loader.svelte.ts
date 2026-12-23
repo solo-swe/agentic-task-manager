@@ -50,6 +50,9 @@ export class PageLoader {
   loadError = $state<string | null>(null);
   /** Reload's spinner turns */
   reloading = $state(false);
+  /** When the last reload started (a change atm told of, the Reload button, the app's window focused; 0: none yet): the
+   * document viewer asks for its file again on one started after it last did, never on a navigation's load */
+  reloadedAt = $state(0);
 
   // The last answers' ETag / Last-Modified: a poll asks whether they changed, and skips the work when they haven't
   #tasks: Validators | undefined;
@@ -94,6 +97,7 @@ export class PageLoader {
   /** Re-fetch the project list and the project's files. Failures keep the current data (logged only). */
   async reload() {
     this.reloading = true;
+    this.reloadedAt = Date.now();
     try {
       await this.#fetchAndApply();
       this.loadError = null;

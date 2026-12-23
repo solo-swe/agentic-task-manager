@@ -1,7 +1,8 @@
 //! The REST API (docs/multi-project-api.md; ADR-003 §5), one module per area, as atm-cli's commands are:
 //!
 //! - [`workspaces`]: the workspaces (`/api/v2/workspaces`), a workspace's projects with their summaries
-//!   (`…/<w>/projects`) and search across them (`…/<w>/search`);
+//!   (`…/<w>/projects`) and search across them (`…/<w>/search`); [`changes`]: its changes and a project's, waited
+//!   for (`…/<w>/changes`);
 //! - [`tasks`]: a project's tasks with what atm derives for them (`…/<w>/projects/<p>/tasks`);
 //! - [`claims`]: its claims and worktrees; [`logo`]: its logo;
 //! - [`documents`]: its files for the document viewer (`documents?path=`, `files?path=`);
@@ -17,6 +18,7 @@
 //! (docs/security-review.md F18). This module has what they share, and the dispatch by path.
 
 mod annotations;
+mod changes;
 mod claims;
 mod conversation;
 mod customization;
@@ -363,6 +365,8 @@ fn serve_workspace_read(
             workspaces::get_projects(workspace, request)
         }
         ["search"] => workspaces::get_search(workspace, query),
+        // Its changes, and a project's, waited for: the page's long poll (ATM-1213)
+        ["changes"] => changes::wait_for_changes(workspace, query, changes::QUIET_WAIT),
         // Its projects as its file lists them (ATM-844): read without opening it
         ["members"] => workspaces::get_members(workspace, request),
         ["timeline"] => timeline::get_all_timeline(workspace, query, request),

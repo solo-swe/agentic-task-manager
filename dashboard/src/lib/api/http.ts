@@ -312,6 +312,26 @@ export function workspacesUrl(resource: string): string {
   return `${WORKSPACES_URL}${resource}`;
 }
 
+/** Where the page waits for a change to workspace `workspace` (its list) or, with `project`, to that project too
+ * (ATM-1213) */
+export function changesUrl(workspace: string, project: string | null): string {
+  const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/changes`;
+  return project ? `${url}?project=${encodeURIComponent(project)}` : url;
+}
+
+/** Wait until atm says workspace `workspace` or project `project` changed, or a while with no change went by (both are
+ * answered the same: read again): true when it answered so, false when it refused (an unknown project, an older atm
+ * without the route). Rejects when the request fails or `signal` ends it. */
+export async function waitForChanges(
+  workspace: string,
+  project: string | null,
+  signal: AbortSignal,
+  fetchFn: Fetch = browserFetch,
+): Promise<boolean> {
+  const resp = await fetchFn(changesUrl(workspace, project), { signal, cache: 'no-store' });
+  return resp.status === 204;
+}
+
 /** Where the user's preferences for every project are kept (ATM-903) */
 export const CUSTOMIZATION_URL = '/api/v1/customization';
 

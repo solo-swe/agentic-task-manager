@@ -73,10 +73,11 @@
     dashboard.route.page === 'project' || dashboard.peeking ? dashboard.projectId : null,
   );
   const documents = $derived(documentProject ? projectDocuments(documentProject, () => dashboard.meta) : null);
-  // Asked for again on the dashboard's refresh in the browser; in the app (T-506), each time the dashboard reloads
+  // Asked for again each time the dashboard reloads (T-506, in the browser ATM-1213), and on a timer while a remote
+  // project's machine is out of reach
   const documentRefresh = $derived({
     every: dashboard.polls || dashboard.remoteDown ? dashboard.autoRefreshSeconds : null,
-    reloadedAt: dashboard.live ? dashboard.loadedAt : 0,
+    reloadedAt: dashboard.loader.reloadedAt,
   });
 
   // The first load is the layout's (routes/+layout.svelte): in the app, once the address of the tab it starts on is in

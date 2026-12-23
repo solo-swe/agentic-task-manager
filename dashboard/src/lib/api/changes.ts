@@ -1,9 +1,47 @@
-// In the atm app the page reacts to changes instead of polling (T-506): the app watches the folders the store reports
-// (T-456: `subscribe_workspace`, `subscribe_project`, `Store::watch_folders`) and says on a channel when something in
-// them changed; the page then reloads, with what it already has as validators. The browser keeps polling until atm
-// serve pushes changes too (T-507).
+// The page reacts to changes instead of polling. In the atm app (T-506) the app subscribes to the workspace and the
+// project (T-456: `subscribe_workspace`, `subscribe_project`) and says on a channel when something changed; in the
+// browser (ATM-1213) the page asks atm serve to answer when something changed (`…/<w>/changes`, a long poll), and asks
+// again each time. Either way atm-lib's subscriptions tell it: a project on sidedb by its change feed, one on files by
+// its watcher. The page then reloads, with what it already has as validators.
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { inApp, waitForChanges } from './http';
 import { remoteHome } from './remote';
+
+/** How long the page waits before asking again when atm refused to wait or couldn't be reached */
+export const RETRY_MS = 5000;
+
+/** `ms` gone by, or `signal` ended first */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+  });
+}
+
+/**
+ * Ask atm, again and again, to answer when workspace `workspace` or project `project` changes: `onChange` for each
+ * answer (a change, or a while without one, after which reading again costs a 304). A refusal or a failed request is
+ * asked again after {@link RETRY_MS}, without `onChange`. Returns the function that ends it, the request under way too.
+ */
+export function waitForEachChange(
+  workspace: string,
+  project: string | null,
+  onChange: (changed: ChangeNotice) => void,
+  wait: typeof waitForChanges = waitForChanges,
+  after: typeof pause = pause,
+): () => void {
+  const stop = new AbortController();
+  const loop = async () => {
+    while (!stop.signal.aborted) {
+      const answered = await wait(workspace, project, stop.signal).catch(() => false);
+      if (stop.signal.aborted) return;
+      if (answered) onChange({ workspace, project });
+      else await after(RETRY_MS, stop.signal);
+    }
+  };
+  void loop();
+  return () => stop.abort();
+}
 
 /** What the app says changed: the workspace, and the project for a project's subscription */
 export interface ChangeNotice {
@@ -38,14 +76,15 @@ function subscribeAll(
 
 /**
  * Be told when the workspace `workspace` (its list of projects) or, with `project`, that project's data changes:
- * `onChange` for each message. Returns the function that ends both subscriptions; called before the app has answered,
- * it ends them as soon as it has.
+ * `onChange` for each message (in the browser, each answer of atm serve's). Returns the function that ends both
+ * subscriptions; called before the app has answered, it ends them as soon as it has.
  */
 export function watchChanges(
   workspace: string,
   project: string | null,
   onChange: (changed: ChangeNotice) => void,
 ): () => void {
+  if (!inApp) return waitForEachChange(workspace, project, onChange);
   return subscribeAll(
     [['subscribe_workspace', { workspace }], ...(project ? [projectWatch(workspace, project, 'project')] : [])],
     onChange,

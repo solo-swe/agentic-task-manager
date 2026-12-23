@@ -230,9 +230,10 @@
     );
   });
 
-  // In the atm app the page reacts to changes (T-506): the app says when the workspace's list or the open project's
-  // data changed, and the page reloads them (a workspace switch or another project ends these subscriptions and makes
-  // new ones). A change its watcher missed shows when the window regains focus.
+  // The page reacts to changes (T-506, in the browser ATM-1213): atm says when the workspace's list or the open
+  // project's data changed, and the page reloads them (a workspace switch or another project ends these subscriptions
+  // and makes new ones). In the app, a change its watcher missed shows when the window regains focus; the browser's
+  // long poll asks again at least every 25 seconds, which catches one there.
   $effect(() => {
     if (!dashboard.live) return;
     // A remote project's on its machine's connection: Retry now's new one subscribes again (ATM-1039)
@@ -282,7 +283,7 @@
 <!-- An old link typed over the page's address: its page, in place -->
 <svelte:window
   onhashchange={() => legacyParams(location.hash) && settle()}
-  onfocus={() => dashboard.live && void dashboard.loader.reload()}
+  onfocus={() => inApp && void dashboard.loader.reload()}
   onclickcapture={openInNewTab}
   onauxclickcapture={openInNewTab}
   onmouseup={mouseBackForward}

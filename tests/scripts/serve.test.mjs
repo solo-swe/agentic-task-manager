@@ -3259,3 +3259,53 @@ describe('serve', () => {
     assert.equal(atm(['service', 'restart'], root).code, 2);
   });
 });
+
+// The page's long poll (ATM-1213): a wait for the project's changes is answered as soon as another process changes
+// it, on sidedb (its change feed) and on files (their watcher), long before the server would answer it anyway
+describe('a wait for changes', () => {
+  for (const [store, config] of [
+    ['sidedb', 'store = sidedb\nvcs = git\nreviews = folder\n'],
+    ['files', 'vcs = git\nreviews = folder\n'],
+  ]) {
+    test(`on ${store}: answered when another atm adds a task`, async () => {
+      const atm = atmIn(home());
+      const root = makeProject({
+        files: {
+          '.agentic-task-manager/config': config,
+          'meta.json': { project: 'Live', key: 'LIV', review: 'none' },
+        },
+        git: true,
+      });
+      cleanups.push(() => removeDir(root));
+      const init = atm(['db', 'init', '--meta-file', 'meta.json'], root);
+      assert.equal(init.code, 0, init.stderr);
+      const port = ports();
+      const started = atm(['service', '--port', String(port)], root);
+      assert.equal(started.code, 0, started.stderr);
+      try {
+        const listed = await (await fetch(`http://localhost:${port}/api/projects`)).json();
+        const id = listed.projects[0].id;
+        const asked = Date.now();
+        const waiting = fetch(`http://localhost:${port}/api/v2/workspaces/default/changes?project=${id}`);
+        // The request reaches the server, which subscribes, before the other process writes
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const added = atm(['task', 'add', '--name', 'From elsewhere', '--type', 'feature'], root);
+        assert.equal(added.code, 0, added.stderr);
+        const answer = await waiting;
+        assert.equal(answer.status, 204);
+        assert.ok(Date.now() - asked < 20_000, `answered after ${Date.now() - asked} ms`);
+        // The page reads again and has it
+        const tasks = await (await fetch(`http://localhost:${port}/api/v1/projects/${id}/tasks`)).json();
+        assert.deepEqual(
+          tasks.tasks.map((view) => view.task.name),
+          ['From elsewhere'],
+        );
+        // A project the workspace doesn't list is refused at once
+        const unknown = await fetch(`http://localhost:${port}/api/v2/workspaces/default/changes?project=zzzz9999`);
+        assert.equal(unknown.status, 404);
+      } finally {
+        atm(['service', 'stop'], root);
+      }
+    });
+  }
+});

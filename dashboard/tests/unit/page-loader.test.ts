@@ -128,9 +128,13 @@ describe('PageLoader', () => {
   it('the next load asks with the last answers’ validators, and an unchanged answer hands no tasks', async () => {
     const loader = loaderOf(page);
     await loader.load();
+    // A load isn't a reload: the document viewer follows reloads only
+    expect(loader.reloadedAt).toBe(0);
     f.loadTasks.mockResolvedValue({ unchanged: true });
     f.loadProjects.mockResolvedValue({ unchanged: true });
+    const before = Date.now();
     await loader.reload();
+    expect(loader.reloadedAt).toBeGreaterThanOrEqual(before);
     expect(f.loadProjects).toHaveBeenLastCalledWith(expect.anything(), { etag: 'list-1' });
     expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
     expect(page.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, worktrees: null });

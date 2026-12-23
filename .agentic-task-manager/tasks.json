@@ -29716,13 +29716,13 @@
       "description": "Part a of [ATM-1087](the dashboard on sidedb, ADR-017 §6): the service reads the project’s change feed and pushes what changed, and the page applies it in place, in place of polling and file ETags. On the review page, others’ updates are held behind the updates icon, as today. Done when: an update from another process shows without a reload (e2e), on a project on sidedb and one on files.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:10Z",
-      "updated_at": "2026-12-23T22:16:10Z",
+      "updated_at": "2026-12-23T22:16:45Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29735,7 +29735,13 @@
       "related": [
         "01a27c0e-cab4-7358-9a87-946442a94b19"
       ],
-      "number": 1213
+      "number": 1213,
+      "started_at": "2026-12-23T22:16:45Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a4fa-155b-70b1-93ba-15c5e9e30ce0",
