@@ -12,6 +12,7 @@ pub mod merge;
 pub mod migrate;
 pub mod paths;
 pub mod phases;
+mod preserve;
 pub mod setup;
 pub mod stored;
 pub mod worktrees;
@@ -39,6 +40,7 @@ use files::{
     read_task_text, tasks_of_text,
 };
 use paths::Paths;
+use preserve::preserved_text;
 
 /// The project's root `config` says.
 ///
@@ -212,7 +214,7 @@ impl JsonGitStore {
         stored: Option<&str>,
     ) -> Result<String> {
         let serializing = phase("write: serialize tasks.json");
-        let text = to_json(record) + "\n";
+        let text = preserved_text(stored, read, record);
         drop(serializing);
         if stored == Some(text.as_str()) || record == read {
             return Ok(stored.map_or(text, String::from));
@@ -239,9 +241,12 @@ impl JsonGitStore {
         Ok(())
     }
 
+    /// The archive, keeping what its file holds that atm doesn't read (an archive that isn't one is written whole).
     fn write_archive(paths: &Paths, archive: &ProjectRecord) -> Result<()> {
         let file = paths.archive();
-        write_text_atomic(&file, &(to_json(archive) + "\n"))
+        let stored = std::fs::read_to_string(&file).ok();
+        let read = archive_record(paths).unwrap_or_default();
+        write_text_atomic(&file, &preserved_text(stored.as_deref(), &read, archive))
             .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
     }
 }
@@ -407,7 +412,7 @@ impl JsonGitStore {
             stored.tasks.as_deref(),
         )?;
         let inbox_text = if let Some(inbox) = &inbox {
-            let text = to_json(inbox) + "\n";
+            let text = preserved_text(stored.inbox.as_deref(), &inbox_read, inbox);
             write_text_atomic(&inbox_paths.tasks, &text)
                 .map_err(|e| Error::failed(format!("{}: {e}", inbox_paths.tasks.shown())))?;
             Some(text)
