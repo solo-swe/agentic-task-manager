@@ -28453,7 +28453,7 @@
       ],
       "files": [],
       "created_at": "2026-12-23T05:25:41Z",
-      "updated_at": "2026-12-23T05:25:41Z",
+      "updated_at": "2026-12-23T06:29:12Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28464,7 +28464,22 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1197
+      "number": 1197,
+      "attempts": [
+        {
+          "from": "2026-12-23T06:28:13Z",
+          "to": "2026-12-23T06:29:12Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-23T06:29:12Z",
+          "kind": "handoff",
+          "text": "Not started in code. Scope found: about 55 app commands answer Json(Value), made from atm-lib types whose trees reach atm-review, atm-db and atm-vcs (ProjectSummary alone is about 25 types, plus stats, task views, review pages). Proposed split by area before starting, waiting on Hakan.",
+          "by": "claude:1e915263"
+        }
+      ]
     }
   ]
 }
