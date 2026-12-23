@@ -2,13 +2,13 @@
 id = "01a2a0e2-1e5d-731a-8198-94e2319b8659"
 number = 536
 title = "Stores b: tolerant reads inside jsongit"
-status = "open"
+status = "approved"
 tasks = ["ATM-1180"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "84bd84f1a824485046df4dde1ca477878c55d10b"
 created = 2026-12-23T03:11:43Z
-updated = 2026-12-23T03:11:43Z
+updated = 2026-12-23T03:13:47Z
 +++
 
 Tolerance is now the JSON-in-git store's own business: no `tolerant` flag is passed to open a store, a project or a scheme any more.
