@@ -20,8 +20,9 @@
 
 pub mod record;
 pub mod renumber;
-pub mod scalar;
 pub mod schema;
+
+use atm_fs::sidedb_scalar as scalar;
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;

@@ -40,7 +40,7 @@ struct Record {
     tags: Vec<String>,
     shapes: Vec<Shape>,
     named: BTreeMap<String, bool>,
-    wrapped: Wrapped,
+    wrapped: Temperature,
     unit: (),
     byte: u8,
     letter: char,
@@ -48,7 +48,7 @@ struct Record {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Wrapped(i16);
+struct Temperature(i16);
 
 fn record() -> Record {
     Record {
@@ -63,7 +63,7 @@ fn record() -> Record {
             Shape::Box { wide: 2, high: 3 },
         ],
         named: BTreeMap::from([("yes".into(), true)]),
-        wrapped: Wrapped(-7),
+        wrapped: Temperature(-7),
         unit: (),
         byte: 9,
         letter: 'x',
@@ -163,6 +163,68 @@ fn what_isnt_what_it_should_be_is_refused() {
 }
 
 #[test]
+fn an_enums_variant_is_read_by_a_name_it_has() {
+    assert_eq!(
+        from_scalar::<Shape>(&map(&[("dot", Scalar::Null)])).unwrap(),
+        Shape::Dot,
+        "a unit variant with no value"
+    );
+    let unknown = from_scalar::<Shape>(&map(&[("square", Scalar::Int(1))])).unwrap_err();
+    assert!(unknown.to_string().contains("square"), "{unknown}");
+    assert!(from_scalar::<Shape>(&map(&[])).is_err(), "no variant");
+}
+
+/// Bytes, as a value that serializes as bytes has them
+struct Bytes(&'static [u8]);
+
+impl Serialize for Bytes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(self.0)
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Marker;
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Point(u16, i64);
+
+#[test]
+fn each_kind_of_value_is_kept_as_sidedb_has_it() {
+    assert_eq!(
+        to_scalar(&Bytes(b"ab")).unwrap(),
+        Scalar::List(vec![Scalar::Int(97), Scalar::Int(98)]),
+        "bytes are a list of numbers"
+    );
+    assert_eq!(to_scalar(&None::<u8>).unwrap(), Scalar::Null);
+    assert_eq!(to_scalar(&Marker).unwrap(), Scalar::Null);
+    assert_eq!(from_scalar::<Marker>(&Scalar::Null).unwrap(), Marker);
+    let point = to_scalar(&Point(3, -4)).unwrap();
+    assert_eq!(point, Scalar::List(vec![Scalar::Int(3), Scalar::Int(-4)]));
+    assert_eq!(from_scalar::<Point>(&point).unwrap(), Point(3, -4));
+}
+
+/// A refusal names what the value was: as an enum, or as a unit variant's value
+#[test]
+fn a_value_of_the_wrong_type_is_refused_naming_what_it_is() {
+    let refused = from_scalar::<Shape>(&Scalar::Null).unwrap_err().to_string();
+    assert!(refused.contains("unit value"), "{refused}");
+    for (scalar, named) in [
+        (Scalar::Bool(true), "boolean"),
+        (Scalar::Int(1), "integer"),
+        (Scalar::Float(1.5), "floating point"),
+        (text("x"), "string"),
+        (Scalar::List(Vec::new()), "sequence"),
+        (map(&[("a", Scalar::Null)]), "map"),
+    ] {
+        let refused = from_scalar::<Shape>(&map(&[("dot", scalar)]))
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains(named), "{named}: {refused}");
+    }
+}
+
+#[test]
 fn fields_read_in_their_order_into_a_typed_value() {
     let (id, count) = (text("T-2"), Scalar::Int(4));
     let read: BTreeMap<String, serde_json::Value> =
@@ -175,7 +237,7 @@ fn fields_read_in_their_order_into_a_typed_value() {
         ["z", "a"],
         "in the order given"
     );
-    assert!(from_fields::<Wrapped>([("id", &id)]).is_err());
+    assert!(from_fields::<Temperature>([("id", &id)]).is_err());
 }
 
 #[test]

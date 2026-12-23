@@ -22,11 +22,11 @@ use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 use sidedb::{ItemId, LinkId, Scalar};
 
-use super::scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
     RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
 };
+use atm_fs::sidedb_scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 
 /// The fields each kind's schema names, read from atm's JSON Schemas once.
 static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(schema::task_fields);

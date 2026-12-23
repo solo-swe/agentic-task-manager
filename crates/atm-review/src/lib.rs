@@ -6,6 +6,7 @@
 //! - [`store`]: the [`ReviewStore`] trait, one method per thing a review does (§3.10), and what its methods take;
 //! - [`rules`]: who may do what and when, above any store (§3.2's state diagram, §3.4's resolving);
 //! - [`memory`]: a store in memory, for tests;
+//! - [`sidedb`]: the reviews as items of a sidedb database (ATM-1084);
 //! - [`code_review`]: the review as ADR-018 models it (rounds that are commits, diffs derived as recipes), built and
 //!   unit-tested before the stores use it (§11.1).
 //!
@@ -25,6 +26,7 @@ pub mod open;
 pub mod records;
 pub mod rounds;
 pub mod rules;
+pub mod sidedb;
 pub mod store;
 pub mod waiting;
 pub mod wire;

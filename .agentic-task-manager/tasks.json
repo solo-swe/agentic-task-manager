@@ -29461,14 +29461,14 @@
       "description": "Part a of [ATM-1084](the review store on sidedb): the reviews as sidedb items, in atm-review, with no store yet.\n\n## Change\n- **atm-review's `sidedb` module:** the schema of the reviews' database (`atm-reviews`, its schema atm-review's own: ATM-1084's answer), its kinds built from atm-review's types as atm-db's is from atm-common's:\n  - **review:** identity (ID, number), its tasks as keys (`covers`, as the folders keep them; no item link to the tasks' database), baseline, data (title, summary, status, author, worker, reviewers, times) and decisions;\n  - **round:** its review, number, commit and its author's note, nothing about its diff;\n  - **chain:** its review, ID, anchor, the round it was made in, snippet and resolution;\n  - **comment:** its chain, ID, author, body, state (drafts among them, the `Draft` state) and times;\n  - **rewrite:** keyed by its old and new heads.\n- **The mapping both ways:** a `ReviewModel` as items, and the items read back as the `ReviewModel` (commit IDs checked as full object IDs on the way in, as from review files).\n- `sidedb` as atm-review's dependency (the workspace's, already approved for atm-db).\n\n## Tests\nUnit tests: each kind's fields; a code review and a live review with rounds, chains, replies, drafts and a resolution, as items and back, equal; an item with a malformed commit ID read as no round.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/sidedb.rs",
         "crates/atm-review/Cargo.toml"
       ],
       "created_at": "2026-12-23T21:02:59Z",
-      "updated_at": "2026-12-23T21:02:59Z",
+      "updated_at": "2026-12-23T21:03:16Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29481,7 +29481,13 @@
       "related": [
         "01a27c0e-cab4-7358-9a87-946183121dff"
       ],
-      "number": 1209
+      "number": 1209,
+      "started_at": "2026-12-23T21:03:16Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a4b6-f230-72e3-9379-0f9c8a5d1560",

@@ -7,8 +7,8 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# What atm's file stores share (ATM-563): git for a working copy's place, the folder lock, the folder watcher. Below
-# atm-db and atm-review, so neither depends on the other
+# What atm's stores share (ATM-563): git for a working copy's place, the folder lock, the folder watcher, sidedb's
+# scalars as typed values (ATM-1209). Below atm-db and atm-review, so neither depends on the other
 [features]
 # `git::scripted::ScriptedGit`, for other crates' unit tests (ATM-949): never in a build atm ships
 scripted-git = []
@@ -19,6 +19,8 @@ notify.workspace = true
 notify-debouncer-full.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Its scalars, the values the stores on sidedb keep (ATM-1209; the workspace's, approved for atm-db)
+sidedb.workspace = true
 sysinfo.workspace = true
 
 [target.'cfg(unix)'.dependencies]

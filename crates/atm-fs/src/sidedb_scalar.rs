@@ -465,15 +465,24 @@ impl<'de> de::Deserializer<'de> for ScalarDeserializer<'_> {
         _: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, ScalarError> {
-        match self.0 {
-            Scalar::String(name) => visitor.visit_enum(
-                IntoDeserializer::<ScalarError>::into_deserializer(name.as_str()),
-            ),
-            Scalar::Map(fields) if fields.len() == 1 => match fields.iter().next() {
-                Some((name, value)) => visitor.visit_enum(VariantDeserializer { name, value }),
-                None => Err(de::Error::invalid_type(unexpected(self.0), &"an enum")),
-            },
-            other => Err(de::Error::invalid_type(unexpected(other), &"an enum")),
+        let one_field = match self.0 {
+            Scalar::String(name) => {
+                return visitor.visit_enum(IntoDeserializer::<ScalarError>::into_deserializer(
+                    name.as_str(),
+                ));
+            }
+            Scalar::Map(fields) => {
+                let mut each = fields.iter();
+                match (each.next(), each.next()) {
+                    (Some(field), None) => Some(field),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match one_field {
+            Some((name, value)) => visitor.visit_enum(VariantDeserializer { name, value }),
+            None => Err(de::Error::invalid_type(unexpected(self.0), &"an enum")),
         }
     }
 

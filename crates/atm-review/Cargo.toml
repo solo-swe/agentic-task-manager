@@ -18,6 +18,8 @@ atm-fs.workspace = true
 atm-vcs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The reviews as items of a sidedb database (ATM-1084; the workspace's, approved for atm-db)
+sidedb.workspace = true
 # The TypeScript types of what it serves, which atm-lib's export-types writes for the dashboard (ATM-1197)
 specta.workspace = true
 toml.workspace = true

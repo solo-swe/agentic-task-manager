@@ -1,6 +1,6 @@
-//! What atm's file stores share (ATM-563): running git for a working copy's place, the folder lock, and the folder
-//! watcher. The task store (atm-db) and the review store (atm-review) both build on it, so neither depends on the
-//! other (docs/code-review-design.md §3.1).
+//! What atm's stores share (ATM-563): running git for a working copy's place, the folder lock, the folder watcher, and
+//! typed values as sidedb keeps them ([`sidedb_scalar`], for the stores on sidedb). The task store (atm-db) and the
+//! review store (atm-review) both build on it, so neither depends on the other (docs/code-review-design.md §3.1).
 
 #![cfg_attr(
     test,
@@ -10,6 +10,7 @@
 pub mod git;
 pub mod lock;
 pub mod processes;
+pub mod sidedb_scalar;
 pub mod watch;
 
 use std::path::Path;
