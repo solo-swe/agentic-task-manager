@@ -28512,13 +28512,13 @@
       "description": "On ATM-1197's groundwork. Rust is the only source of the types atm stores and serves (Hakan, 2026-12-23): a JSON Schema that duplicates a Rust type is deleted.\n\n## Scope\n- **The data model in Rust.** `Task` (with its notes, conversation, history, code review links) and `ProjectInfo` (with its entries, workflow, sprints, releases, components) derive `specta::Type`, with a `#[specta(type = …)]` line on each lenient (`deserialize_with`) field.\n- **The schema files deleted.** `task.schema.json` and `meta.schema.json` are deleted, along with atm-common's `data_schemas`. sidedb's store takes its kinds' field names from the records (`field_names()`, which `json_record!` gives every record from serde), not from the schemas. Its first schema version changes accordingly, as it hasn't shipped: `dashboard`, `archived_at` and a release's `pr` become typed fields, and `repository_type`, which atm doesn't type, goes to `extra`.\n- **The tasks answer typed.** `TaskSnapshot` and the view types it holds (TaskView with DerivedFacts, SprintViews, ReleaseView, VocabularyView, ArchiveHint) derive `specta::Type` and are registered in the generated file. The view types stay atm-lib's data objects for the front ends. The answers of `claims`, `worktrees` and `search` are typed too.\n- **api.schema.json's copies removed:** the snapshot (the file's own type), ProjectVocabulary, ServedSprint(s), ServedRelease and its parts, TaskView, TaskDerived, TaskWaiting, ForeignTask, Claim and the rest that pointed at the deleted files, including the CLI's TaskShown and StatusChange.\n- **The dashboard** imports these from `$generated/api` with their Rust names. Its imports of the removed definitions from `$generated/types` are gone.\n\n## Tests\n- The answers' JSON is unchanged.\n- sidedb's store round-trips as before.\n- The generated file names the types.\n- The dashboard's checks, unit and component tests pass, and so does e2e.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a15c-c485-7372-9157-01a5c602ed98"
       ],
       "files": [],
       "created_at": "2026-12-23T06:33:45Z",
-      "updated_at": "2026-12-23T07:25:18Z",
+      "updated_at": "2026-12-23T08:07:36Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28533,6 +28533,22 @@
       "started_at": "2026-12-23T07:00:15Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "b7060b684ca3f8280f14f6b8a4d6fbb353b7789e",
+      "completed_at": "2026-12-23T08:07:36Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T08:07:36Z",
+          "kind": "review",
+          "text": "Rust is the one source: Task and ProjectInfo with specta and type lines, optional fields as ?: T (as served), task, meta schemas and data_schemas deleted, sidedb field lists from field_names (repository_type typed, a real setting). TaskSnapshot, views, Claim, SearchResults generated. Check: the dashboard reads every task with id and name, notes and links atm never writes partial are left out.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
