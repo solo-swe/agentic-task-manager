@@ -274,3 +274,77 @@ fn a_number_clash_moves_the_task_not_on_the_base_branch() {
         "B, not on the base branch"
     );
 }
+
+/// The base branch is asked for the IDs in the files of the collection merged: the inbox's for one of its files
+#[test]
+fn the_base_branch_is_asked_for_the_merged_collections_files() {
+    let tasks = ["tasks.json", "tasks-archive.json"];
+    let inbox = ["inbox.json", "inbox-archive.json"];
+    for (path, files) in [
+        (None, tasks),
+        (Some(".agentic-task-manager/tasks.json"), tasks),
+        (Some("tasks-archive.json"), tasks),
+        (Some(".agentic-task-manager/inbox.json"), inbox),
+        (Some("inbox-archive.json"), inbox),
+        (Some("x/inbox.json.bak"), tasks),
+    ] {
+        assert_eq!(super::collection_files(path), files, "{path:?}");
+    }
+}
+
+/// The base branch's task IDs, read from its task file's text: none from a file that isn't JSON, or none at all
+#[test]
+fn the_base_branchs_ids_are_read_from_its_task_file() {
+    const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
+    let text = json!({"tasks": [{"id": C}, {"name": "no ID"}]}).to_string();
+    assert_eq!(super::ids_in(Some(&text)), [C]);
+    assert_eq!(super::ids_in(Some("not JSON")), Vec::<String>::new());
+    assert_eq!(super::ids_in(None), Vec::<String>::new());
+}
+
+/// The base is the branch this side's file names, else the default; its task file and archive are each read there
+#[test]
+fn the_base_branchs_tasks_are_read_from_the_branch_ours_names_else_the_default() {
+    const A: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80a1";
+    const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
+    let dir = TestDir::new();
+    let ours = dir.path().join("ours");
+    let branch = |name: &str| atm_common::BranchName::parse(name).unwrap();
+    let asked = std::cell::RefCell::new(Vec::new());
+    let on_remote = |on: &atm_common::BranchName, file: &str| {
+        asked.borrow_mut().push(format!("{on}:{file}"));
+        let id = if file.ends_with("tasks.json") { C } else { A };
+        Some(json!({"tasks": [{"id": id}]}).to_string())
+    };
+    write_json(
+        &ours,
+        &json!({"meta": {"workflow": {"base": "dev"}}, "tasks": []}),
+    );
+    let found = super::tasks_on_base_branch(&ours, None, || panic!("a base named"), on_remote);
+    assert_eq!(found, [C, A]);
+    assert_eq!(
+        asked.take(),
+        [
+            "dev:.agentic-task-manager/tasks.json",
+            "dev:.agentic-task-manager/tasks-archive.json"
+        ]
+    );
+    // None named, or a file that can't be read: the default
+    for text in [json!({"tasks": []}).to_string(), "not JSON".to_owned()] {
+        fs::write(&ours, text).unwrap();
+        let path = Some(".agentic-task-manager/inbox.json");
+        super::tasks_on_base_branch(&ours, path, || branch("main"), on_remote);
+        assert_eq!(
+            asked.take(),
+            [
+                "main:.agentic-task-manager/inbox.json",
+                "main:.agentic-task-manager/inbox-archive.json"
+            ]
+        );
+    }
+    // What the base branch hasn't: none
+    assert_eq!(
+        super::tasks_on_base_branch(&ours, None, || branch("main"), |_, _| None),
+        Vec::<String>::new()
+    );
+}

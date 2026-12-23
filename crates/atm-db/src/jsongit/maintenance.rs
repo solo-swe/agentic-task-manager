@@ -334,5 +334,58 @@ pub fn merge_store_file(
     })
 }
 
+/// The task file and archive of the collection whose file git merges, `path` (ADR-019): the inbox's for one of its
+/// files, the tasks' otherwise (and for a driver registered before reviews, which names no path).
+fn collection_files(path: Option<&str>) -> [&'static str; 2] {
+    use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
+    let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
+    if matches!(name, Some(n) if n == INBOX_FILE || n == INBOX_ARCHIVE_FILE) {
+        [INBOX_FILE, INBOX_ARCHIVE_FILE]
+    } else {
+        [atm_common::TASKS_FILE, atm_common::ARCHIVE_FILE]
+    }
+}
+
+/// The task UUIDs on the project's base branch, for git's merge of the store file `path` (ADR-009: a clash moves the
+/// task that isn't there): the branch `ours` names (`meta.workflow.base`), else `default_base`, and the merged
+/// collection's task file and archive as `on_remote(branch, path in the project)` reads them there; none of a file it
+/// can't read.
+pub fn tasks_on_base_branch(
+    ours: &Path,
+    path: Option<&str>,
+    default_base: impl FnOnce() -> atm_common::BranchName,
+    on_remote: impl Fn(&atm_common::BranchName, &str) -> Option<String>,
+) -> Vec<String> {
+    let document = std::fs::read_to_string(ours)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let branch = document
+        .as_ref()
+        .and_then(|d| d.pointer("/meta/workflow/base"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|base| atm_common::BranchName::parse(base).ok())
+        .unwrap_or_else(default_base);
+    collection_files(path)
+        .iter()
+        .flat_map(|file| {
+            let relative = format!("{}/{file}", atm_common::TASK_DIR);
+            ids_in(on_remote(&branch, &relative).as_deref())
+        })
+        .collect()
+}
+
+/// The task IDs a task file's `text` lists; none without one, or from one that isn't JSON.
+fn ids_in(text: Option<&str>) -> Vec<String> {
+    let document = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
+    document
+        .as_ref()
+        .and_then(|d| d["tasks"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.get("id").and_then(serde_json::Value::as_str))
+        .map(String::from)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;

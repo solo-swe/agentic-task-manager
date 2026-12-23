@@ -35,7 +35,7 @@ pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};
 pub use jsongit::local::JsonGitLocalRecord;
 pub use jsongit::maintenance::{
     KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
-    TaskPaths, merge_store_file,
+    TaskPaths, merge_store_file, tasks_on_base_branch,
 };
 pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};

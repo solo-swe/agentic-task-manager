@@ -15,53 +15,17 @@ use atm_common::{PathText, Result};
 
 use crate::project::ProjectRuntime;
 
-/// The task file and archive of the collection whose file git merges, `path` (ADR-019): the inbox's for one of its
-/// files, the tasks' otherwise (and for a driver registered before reviews, which names no path).
-fn collection_files(path: Option<&str>) -> [&'static str; 2] {
-    use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
-    let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
-    if matches!(name, Some(n) if n == INBOX_FILE || n == INBOX_ARCHIVE_FILE) {
-        [INBOX_FILE, INBOX_ARCHIVE_FILE]
-    } else {
-        [atm_common::TASKS_FILE, atm_common::ARCHIVE_FILE]
-    }
-}
-
-/// The task UUIDs on the project's base branch (`meta.workflow.base` of this branch's file, else the remote's default
-/// branch), as `origin/<base>` has them in the collection's `files`, its task file and archive (ADR-009: a clash
-/// moves the task that isn't there), asked of `git` in `here`, where git runs the merge driver (the working copy's
-/// top); none when git has no such branch here.
-fn tasks_on_base_branch(ours: &Path, files: [&str; 2], here: &Path, git: Git) -> Vec<String> {
+/// The task UUIDs on the project's base branch for git's merge of the store file `path` (the store's to read from its
+/// files), `origin/<base>` asked of `git` in `here`, where git runs the merge driver (the working copy's top); none
+/// when git has no such branch here.
+fn tasks_on_base_branch(ours: &Path, path: Option<&str>, here: &Path, git: Git) -> Vec<String> {
     let vcs = atm_vcs::GitVcs::with_git(here, git);
-    let document = std::fs::read_to_string(ours)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    let branch = document
-        .as_ref()
-        .and_then(|d| d.pointer("/meta/workflow/base"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|base| atm_common::BranchName::parse(base).ok())
-        .unwrap_or_else(|| vcs.default_base());
-    files
-        .iter()
-        .flat_map(|file| {
-            let relative = format!("{}/{file}", atm_common::TASK_DIR);
-            ids_in(vcs.file_on_remote_branch(&branch, &relative).as_deref())
-        })
-        .collect()
-}
-
-/// The task IDs a task file's `text` lists; none without one, or from one that isn't JSON.
-fn ids_in(text: Option<&str>) -> Vec<String> {
-    let document = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
-    document
-        .as_ref()
-        .and_then(|d| d["tasks"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|t| t.get("id").and_then(serde_json::Value::as_str))
-        .map(String::from)
-        .collect()
+    atm_db::tasks_on_base_branch(
+        ours,
+        path,
+        || vcs.default_base(),
+        |branch, file| vcs.file_on_remote_branch(branch, file),
+    )
 }
 
 /// `atm db merge-driver` (git runs it, on three files, outside any opened project): merge the versions of a task file
@@ -80,7 +44,7 @@ pub fn merge_versions(
     runtime: &dyn ProjectRuntime,
 ) -> Result<Vec<String>> {
     merge_versions_on(base, ours, theirs, path, || {
-        tasks_on_base_branch(ours, collection_files(path), here, runtime.git().clone())
+        tasks_on_base_branch(ours, path, here, runtime.git().clone())
     })
 }
 

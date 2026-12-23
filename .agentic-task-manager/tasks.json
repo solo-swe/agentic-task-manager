@@ -27857,16 +27857,16 @@
       "labels": [
         "db"
       ],
-      "description": "`atm-lib/maintenance.rs` reads the task file's text itself to pick out IDs, which breaks the rule that only jsongit knows tasks.json.\n\n## Change\nIt lists the keys through the store (the task and archive reads), with no JSON parsing of its own.\n\n## Tests\nIts unit tests on a memory store.\n",
+      "description": "`atm-lib/maintenance.rs` (the merge driver) parses task files itself to find the base branch and the IDs on it, which breaks the rule that only jsongit knows tasks.json. There is no store there: git hands the driver files.\n\n## Change\n- **`atm_db::tasks_on_base_branch`** (jsongit's maintenance): the branch `ours` names in `meta.workflow.base`, else a default, and the merged collection's task file and archive read there; the remote reads are given as closures, so atm-db needs no atm-vcs.\n- **atm-lib** only passes git's reads (`GitVcs::default_base`, `file_on_remote_branch`): no JSON parsing left in it.\n\n## Tests\nThe collection-files and IDs tests move to atm-db with their code, plus one of the base branch named, defaulted and unreadable.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/maintenance.rs"
       ],
       "created_at": "2026-12-23T03:57:05Z",
-      "updated_at": "2026-12-23T03:57:05Z",
+      "updated_at": "2026-12-23T04:11:58Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27877,7 +27877,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1185
+      "number": 1185,
+      "started_at": "2026-12-23T04:10:10Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-cc4d-7124-9efd-b71eeb419224",

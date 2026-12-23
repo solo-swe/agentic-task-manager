@@ -1,13 +1,13 @@
 //! The merge driver routing each file git merges to its merge, in a test's own folder: a task file, the inbox's too,
-//! to the store's, a review's files to the review merge (the base branch never asked); and the task IDs read from the
-//! base branch's files of the collection merged.
+//! to the store's, a review's files to the review merge (the base branch never asked). What the base branch has is
+//! the store's to read (`atm_db::tasks_on_base_branch`).
 
 use atm_common::pathtext::PathText;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::fs;
 
-use super::{ids_in, merge_versions_on};
+use super::merge_versions_on;
 use atm_common::test_dir::TestDir;
 
 /// Three versions of a file git merges, in the test's folder.
@@ -74,33 +74,6 @@ fn the_inbox_is_merged_as_the_task_file_it_is() {
     let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
     assert_eq!(merged["meta"]["collection"], "inbox");
     assert_eq!(merged["tasks"].as_array().unwrap().len(), 2);
-}
-
-/// The base branch is asked for the IDs in the files of the collection merged: the inbox's for one of its files
-#[test]
-fn the_base_branch_is_asked_for_the_merged_collections_files() {
-    let tasks = ["tasks.json", "tasks-archive.json"];
-    let inbox = ["inbox.json", "inbox-archive.json"];
-    for (path, files) in [
-        (None, tasks),
-        (Some(".agentic-task-manager/tasks.json"), tasks),
-        (Some("tasks-archive.json"), tasks),
-        (Some(".agentic-task-manager/inbox.json"), inbox),
-        (Some("inbox-archive.json"), inbox),
-        (Some("x/inbox.json.bak"), tasks),
-    ] {
-        assert_eq!(super::collection_files(path), files, "{path:?}");
-    }
-}
-
-/// The base branch's task IDs, read from its task file's text: none from a file that isn't JSON, or none at all
-#[test]
-fn the_base_branchs_ids_are_read_from_its_task_file() {
-    const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
-    let text = json!({"tasks": [{"id": C}, {"name": "no ID"}]}).to_string();
-    assert_eq!(ids_in(Some(&text)), [C]);
-    assert_eq!(ids_in(Some("not JSON")), Vec::<String>::new());
-    assert_eq!(ids_in(None), Vec::<String>::new());
 }
 
 #[test]
