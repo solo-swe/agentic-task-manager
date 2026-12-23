@@ -22605,7 +22605,7 @@
       "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §7 decides it.\n\n**Undo is atm's to build.** sidedb declined an undo of one change (SDB-IN-3), so this no longer waits for sidedb. What sidedb 0.3 gives ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 5): each revision's changed field names (`ItemRevision::changed`), `Items::revert` of a whole item, and `Database::at` / `Database::revert` at a sync's revision.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's): who changed what, and when, from the item's revisions, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, at a sync's granularity: read the item at the revision before (`Database::at`) and write back only the fields that change named, so later changes to other fields, a concurrent one from another machine included, are kept. Say plainly what granularity it offers.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n- `Items::revert` stays for restoring a whole item on purpose, `Database::revert` for a whole project.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `InMemoryRepository` and a CLI scenario.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a2a296-bb3e-75cc-ad61-230a867c3c93"
@@ -22617,7 +22617,7 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-23T11:08:49Z",
+      "updated_at": "2026-12-23T11:21:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -22635,7 +22635,13 @@
           "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): history takes a HistoryQuery, newest_first and limit, 2 ms for 20 revisions of 1,000. Check first: one peer’s writes close together list as one revision (101 writes at once: 50 to 57 revisions, 5 ms apart: 101), so a revision is not always one atm command. Undo of one change must plan for it, or ask sidedb.",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-23T11:21:31Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28863-949e-75b1-9984-616cb3879aa1",
