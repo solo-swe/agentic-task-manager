@@ -4,11 +4,8 @@
 
 use std::collections::HashMap;
 
-use atm_common::{
-    Instant, Kind, ProjectRecord, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary,
-};
+use atm_common::{Instant, Kind, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary};
 use serde::Serialize;
-use serde_json::{Value, json};
 
 use super::in_backlog;
 use crate::project::Project;
@@ -183,17 +180,10 @@ fn with_planned<T>(
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
-    // The migration works on the stored document: the record's own, its working tasks included
-    let mut document = json!(store.record()?);
-    let mut archive: Vec<Value> = archived.iter().map(|t| json!(t)).collect();
-    atm_common::phases::phases_to_sprints(&mut document, &mut archive, vocab, project.now());
-    let migrated: ProjectRecord = serde_json::from_value(document).unwrap_or_default();
+    let (migrated, archived) =
+        atm_db::planned_from_phases(store.record()?, &archived, vocab, project.now());
     let (planned, _, _) = Vocabulary::tolerant(migrated.info());
     let working: Vec<Task> = migrated.tasks().to_vec();
-    let archived: Vec<Task> = archive
-        .into_iter()
-        .filter_map(|t| serde_json::from_value(t).ok())
-        .collect();
     let (working, archived): (Vec<&Task>, Vec<&Task>) =
         (working.iter().collect(), archived.iter().collect());
     Ok(f(&planned, &working, &archived, true))

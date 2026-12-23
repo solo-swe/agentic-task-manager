@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1193,
+    "next_number": 1194,
     "review": "async"
   },
   "tasks": [
@@ -27909,10 +27909,10 @@
       "labels": [
         "db"
       ],
-      "description": "atm-common holds helpers on raw JSON that only jsongit needs.\n\n## Change\n- **Into jsongit:** `ids::file_format(&Value)`, `json_text::as_text`, `phases.rs` (the phases-to-sprints migration) and `Vocabulary::of_stored(&Value)`.\n- **`Vocabulary::kind_of(Option<&Value>)` goes:** callers use `kind_of_status` (`stats/progress.rs` no longer builds `json!(status)`).\n- **Sprint views stop migrating phases:** `sprints/views.rs` no longer turns the record and archive into `json!` to run `phases_to_sprints` on every view; unmigrated phases are left to `atm db migrate`, which converts them.\n- **`rules::contains(Option<&Value>)`** removed, or typed if a caller needs it.\n\n## Tests\nThe moved tests move with their code; the sprint views' tests on typed sprints.\n",
+      "description": "atm-common holds helpers on raw JSON that only jsongit needs.\n\n## Change\n- **Into jsongit:** `ids::file_format(&Value)`, `json_text::as_text`, `phases.rs` (the phases-to-sprints migration) and `Vocabulary::of_stored(&Value)`.\n- **`Vocabulary::kind_of(Option<&Value>)` goes:** callers use `kind_of_status` (`stats/progress.rs` no longer builds `json!(status)`).\n- **Sprint views stop building JSON:** `sprints/views.rs` no longer turns the record and archive into `json!` to run `phases_to_sprints`; it calls jsongit's typed `planned_from_phases(&ProjectRecord, &[&Task], …) -> (ProjectRecord, Vec<Task>)`, the JSON kept inside jsongit. Dropping unmigrated phases from the views altogether is ATM-1193 (14 dashboard fixtures and about 20 CLI scenarios still store phases).\n- **`rules::contains(Option<&Value>)`** removed, or typed if a caller needs it.\n\n## Tests\nThe moved tests move with their code; the sprint views' tests on typed sprints.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a10b-a4f6-73d3-9862-1ea8c66536ea"
       ],
@@ -27923,7 +27923,7 @@
         "crates/atm-lib/src/sprints/views.rs"
       ],
       "created_at": "2026-12-23T03:57:14Z",
-      "updated_at": "2026-12-23T03:57:14Z",
+      "updated_at": "2026-12-23T04:18:22Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27934,7 +27934,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1186
+      "number": 1186,
+      "started_at": "2026-12-23T04:13:23Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-ce6d-7169-9210-e653ad8dd587",
@@ -28135,6 +28141,26 @@
       "sprint": "atm on sidedb",
       "review": "batch",
       "number": 1192
+    },
+    {
+      "id": "01a2a11f-2246-733e-a6a0-0ee0117185d9",
+      "name": "Typed data k: the sprint views drop unmigrated phases",
+      "type": "refactor",
+      "priority": "P2",
+      "description": "The sprint views still show an unmigrated project's phases as the sprints `atm db migrate` would make (`from_phases`, read-only on the dashboard), through jsongit's `planned_from_phases`. Dropping that leaves phases to `atm db migrate` alone.\n\n## Needs a decision first\n14 dashboard fixtures (standard, sprints, v4, kanban, large-90, large-500, …) and about 20 CLI scenarios store phases, and the e2e suite reads its sprints from them: each would be migrated to `meta.sprints`, the e2e expectations and screenshots redone.\n\n## Change\n- `sprints/views.rs`: `with_planned` goes; the views count the project's own sprints.\n- `SprintViews.from_phases` goes, from the API schema, `docs/multi-project-api.md`, the dashboard (`SprintModel.derived`, ScopeBar, TaskGrid) and its test helpers.\n- `atm_db::planned_from_phases` goes; `phases_to_sprints` stays for the migration.\n- The fixtures and scenarios move to sprints.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a10b-cc4d-7124-9efd-b71eeb419224"
+      ],
+      "files": [],
+      "created_at": "2026-12-23T04:18:21Z",
+      "updated_at": "2026-12-23T04:18:21Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "review": "batch",
+      "number": 1193
     }
   ]
 }

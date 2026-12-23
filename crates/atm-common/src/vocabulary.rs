@@ -920,20 +920,6 @@ impl Default for Vocabulary {
 }
 
 impl Vocabulary {
-    /// The vocabularies of a task file's document as JSON (`meta`, or none when it isn't an object), for what reads
-    /// the file as it is: the migrations and the merge driver.
-    ///
-    /// # Errors
-    /// When `meta` defines something that can't work; the message names it.
-    pub fn of_stored(document: &Value) -> Result<Vocabulary> {
-        let info = document
-            .get("meta")
-            .filter(|meta| meta.is_object())
-            .and_then(|meta| <ProjectInfo as Deserialize>::deserialize(meta).ok())
-            .unwrap_or_default();
-        Vocabulary::of_info(&info)
-    }
-
     /// The vocabularies of a project's record (its settings, or none).
     ///
     /// # Errors
@@ -1072,13 +1058,6 @@ impl Vocabulary {
     #[must_use]
     pub fn policy(&self) -> crate::collection::Policy {
         self.collection.policy()
-    }
-
-    /// The kind of a stored status, as [`Vocabulary::kind_of_status`] reads it; any value that isn't a status ID has
-    /// none.
-    #[must_use]
-    pub fn kind_of(&self, status: Option<&Value>) -> Option<Kind> {
-        self.kind_of_status(&StatusId::parse(status?.as_str()?).ok()?)
     }
 
     /// The kind of `status`. One the project doesn't list keeps its default kind if it is a default status; any other

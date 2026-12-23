@@ -5,9 +5,7 @@ use std::path::Path;
 
 use atm_common::PathText;
 
-use atm_common::ids::{
-    KEYS_FORMAT, file_format, valid_project_key, valid_task_id, valid_task_uuid,
-};
+use atm_common::ids::{KEYS_FORMAT, valid_project_key, valid_task_id, valid_task_uuid};
 use atm_common::inbox::Inbox;
 use atm_common::quote::quoted;
 use atm_common::timings::phase;
@@ -15,6 +13,7 @@ use atm_common::{Collection, Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use super::paths::Paths;
+use super::stored::file_format;
 use crate::interface::Problems;
 
 /// The file's JSON, or None when it can't be read or parsed (atm treats both as "not valid").
@@ -246,7 +245,7 @@ fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
 
 fn checked_document(document: Value, file: &str) -> Result<StoredTaskFile> {
     let format = checked_format(&document, file)?;
-    let vocabulary = Vocabulary::of_stored(&document)?;
+    let vocabulary = super::stored::vocabulary_of(&document)?;
     if format == KEYS_FORMAT
         && let Some(problem) = meta_key_problem(&document)
     {

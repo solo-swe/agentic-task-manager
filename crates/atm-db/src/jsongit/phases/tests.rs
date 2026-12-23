@@ -1,7 +1,7 @@
 use super::*;
 
 fn vocabulary() -> Vocabulary {
-    Vocabulary::of_stored(&json!({})).unwrap()
+    Vocabulary::default()
 }
 
 fn now() -> Instant {
@@ -101,4 +101,34 @@ fn an_archived_tasks_phase_becomes_its_sprint() {
     assert_eq!(added[0]["start"], json!("2026-02-01T00:00:00Z"));
     assert_eq!(archive[0]["sprint"], json!("Phase 4"));
     assert!(archive[0].get("phase").is_none());
+}
+
+fn task(value: Value) -> Task {
+    serde_json::from_value(value).unwrap()
+}
+
+/// The views' copy: the record's and the archive's phases become sprints, and the given record and tasks are left
+/// as they were; a project without phases keeps its tasks as they are
+#[test]
+fn the_planned_copy_has_the_sprints_its_phases_make() {
+    let record: ProjectRecord = serde_json::from_value(json!({
+        "meta": {"phases": [{"id": 1, "name": "Setup"}]},
+        "tasks": [{"id": "T-1", "phase": 1, "status": "todo"}]
+    }))
+    .unwrap();
+    let archived = task(json!({"id": "T-9", "phase": 2, "status": "done"}));
+    let (planned, archive) = planned_from_phases(&record, &[&archived], &vocabulary(), now());
+    let (vocab, _, _) = Vocabulary::tolerant(planned.info());
+    let sprints: Vec<&str> = vocab.sprints.iter().map(|s| s.id().as_str()).collect();
+    assert_eq!(sprints, ["Setup", "Phase 2"]);
+    assert_eq!(json!(planned.tasks()[0])["sprint"], json!("Setup"));
+    assert_eq!(json!(archive[0])["sprint"], json!("Phase 2"));
+    assert!(record.has_phases() && archived.has_phase(), "a copy");
+
+    let plain: ProjectRecord =
+        serde_json::from_value(json!({"tasks": [{"id": "T-1", "status": "todo"}]})).unwrap();
+    let plain_task = task(json!({"id": "T-2", "status": "done"}));
+    let (same, archive) = planned_from_phases(&plain, &[&plain_task], &vocabulary(), now());
+    assert_eq!(same.tasks(), plain.tasks());
+    assert_eq!(archive, [plain_task]);
 }

@@ -32,7 +32,6 @@ pub mod kind_counts;
 pub mod machine;
 pub mod pathtext;
 pub mod person;
-pub mod phases;
 pub mod processes;
 pub mod project_address;
 pub mod project_config;

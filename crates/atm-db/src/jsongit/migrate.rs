@@ -14,7 +14,7 @@ use atm_common::{PathText, Processes};
 
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
-use atm_common::json_text::{as_text, to_json};
+use atm_common::json_text::to_json;
 use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
@@ -22,9 +22,9 @@ use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
 use super::files::{archive_document, load_stored};
 use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
+use super::phases::phases_to_sprints;
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
-
-use atm_common::phases::phases_to_sprints;
+use super::stored::{as_text, kind_of, vocabulary_of};
 
 pub use keys::{KeysReport, migrated_uuid, to_keys_format};
 
@@ -83,7 +83,7 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         };
         let store: atm_common::CoordinationRecord =
             serde_json::from_value(Value::Object(stored)).unwrap_or_default();
-        Vocabulary::of_stored(&document)?;
+        vocabulary_of(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();
         if archive.is_file() {
@@ -223,7 +223,7 @@ fn clean_up_old_dashboard(paths: &Paths, processes: &dyn Processes) -> Result<Op
 
 /// The field a finished task's finish time goes in, by its status's kind.
 fn finish_field(vocab: &Vocabulary, task: &Value) -> Option<&'static str> {
-    match vocab.kind_of(task.get("status"))? {
+    match kind_of(vocab, task.get("status"))? {
         Kind::Done => Some("completed_at"),
         Kind::Skipped => Some("skipped_at"),
         _ => None,
@@ -348,7 +348,7 @@ fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
         if let Some(meta) = archived.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("phases");
         }
-        Vocabulary::of_stored(&document)?;
+        vocabulary_of(&document)?;
         write_json(&paths.tasks, &document)?;
         let mut written = vec![paths.tasks.clone()];
         if archive.is_file() {
@@ -466,7 +466,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
                     .is_some_and(|l| l.iter().any(|x| x == "interactive"))
                 && !is_text(t.get("with"))
                 && !matches!(
-                    vocab.kind_of(t.get("status")),
+                    kind_of(vocab, t.get("status")),
                     Some(Kind::Done | Kind::Skipped)
                 )
         })

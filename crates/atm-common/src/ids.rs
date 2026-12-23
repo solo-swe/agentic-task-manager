@@ -787,16 +787,6 @@ pub const KEYS_FORMAT: u64 = 2;
 /// The atm version that first wrote [`KEYS_FORMAT`], for the message an older atm can't give (it can only say "newer").
 pub const KEYS_FORMAT_SINCE: &str = "0.38.0";
 
-/// A file's format: `meta.format`, or [`LEGACY_FORMAT`] when it has none. None when `meta.format` isn't a whole number
-/// of at least 1.
-#[must_use]
-pub fn file_format(document: &serde_json::Value) -> Option<u64> {
-    match document.get("meta").and_then(|m| m.get("format")) {
-        None => Some(LEGACY_FORMAT),
-        Some(v) => v.as_u64().filter(|n| *n >= 1),
-    }
-}
-
 /// A new task's UUID: version 7 (its first bits the time, so they sort by creation), in its hyphenated lower-case form.
 #[must_use]
 pub fn new_task_uuid() -> String {
@@ -1448,23 +1438,6 @@ mod tests {
         }
         assert_eq!(task_key("ATM", 527), "ATM-527");
         assert_eq!(task_key("ATM", 1), "ATM-1", "no padding");
-    }
-
-    #[test]
-    fn the_format_is_meta_format_or_1_without_one() {
-        use serde_json::json;
-        assert_eq!(file_format(&json!({"tasks": []})), Some(LEGACY_FORMAT));
-        assert_eq!(
-            file_format(&json!({"meta": {"format": 2}})),
-            Some(KEYS_FORMAT)
-        );
-        for bad in [json!(0), json!("2"), json!(1.5), json!(-1)] {
-            assert_eq!(
-                file_format(&json!({"meta": {"format": bad}})),
-                None,
-                "{bad}"
-            );
-        }
     }
 
     #[test]

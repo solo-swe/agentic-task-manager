@@ -4,8 +4,6 @@
 
 use std::cmp::Ordering;
 
-use serde_json::Value;
-
 use crate::error::{Error, Result};
 use crate::ids::{
     ComponentId, ForeignReference, PriorityId, ReleaseId, SprintId, StatusId, TaskId, TaskReference,
@@ -13,16 +11,6 @@ use crate::ids::{
 use crate::quote::quoted;
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Component, Release, ReviewMode, Sprint, SprintState, Task};
-
-/// Whether `id` is in a list-or-text field: an element of a list, part of a text.
-#[must_use]
-pub fn contains(field: Option<&Value>, id: &str) -> bool {
-    match field {
-        Some(Value::Array(items)) => items.iter().any(|r| r == id),
-        Some(Value::String(text)) => text.contains(id),
-        _ => false,
-    }
-}
 
 impl Vocabulary {
     /// The sprint with this name (compared case-insensitively), if there is one.
@@ -281,7 +269,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn task(value: Value) -> Task {
         serde_json::from_value(value).expect("a task")
@@ -550,13 +538,5 @@ mod tests {
             serde_json::to_value(DependencyStatus::Missing).unwrap(),
             json!("missing")
         );
-    }
-
-    #[test]
-    fn contains_reads_a_list_or_a_text() {
-        assert!(contains(Some(&json!(["a", "b"])), "b"));
-        assert!(contains(Some(&json!("xab")), "ab"));
-        assert!(!contains(Some(&json!(3)), "3"));
-        assert!(!contains(None, "a"));
     }
 }

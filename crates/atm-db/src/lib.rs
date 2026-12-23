@@ -37,6 +37,7 @@ pub use jsongit::maintenance::{
     KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
     TaskPaths, merge_store_file, tasks_on_base_branch,
 };
+pub use jsongit::phases::planned_from_phases;
 pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};

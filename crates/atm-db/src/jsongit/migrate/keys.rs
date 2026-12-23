@@ -291,7 +291,7 @@ pub fn to_keys_format(
     archive: &mut Value,
     claims: &mut Map<String, Value>,
 ) -> Option<KeysReport> {
-    if atm_common::ids::file_format(document) != Some(atm_common::ids::LEGACY_FORMAT) {
+    if crate::jsongit::stored::file_format(document) != Some(atm_common::ids::LEGACY_FORMAT) {
         return None;
     }
     let meta = document

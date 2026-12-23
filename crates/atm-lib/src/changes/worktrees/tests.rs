@@ -26,7 +26,7 @@ fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
 fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value, Option<Value>) {
     let mut task: atm_common::Task =
         serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
-    let vocab = Vocabulary::of_stored(&json!({})).unwrap();
+    let vocab = Vocabulary::default();
     let store: CoordinationRecord = serde_json::from_value(Value::Object(store.clone())).unwrap();
     let waits_in = adopt_waiting(
         &mut task,

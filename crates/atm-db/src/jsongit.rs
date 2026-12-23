@@ -11,7 +11,9 @@ pub mod maintenance;
 pub mod merge;
 pub mod migrate;
 pub mod paths;
+pub mod phases;
 pub mod setup;
+pub mod stored;
 pub mod worktrees;
 
 use std::cell::OnceCell;

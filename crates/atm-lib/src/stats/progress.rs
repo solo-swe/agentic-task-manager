@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use atm_common::{Kind, Sprint, SprintId, StatusId, TypeId, Vocabulary};
 use serde::Serialize;
-use serde_json::json;
 
 use super::Item;
 
@@ -89,8 +88,9 @@ pub(super) fn progress(items: &[&Item], vocab: &Vocabulary) -> Progress {
         by_type.entry(kind.to_string()).or_default().push(item);
     }
     let rank = |status: &str| {
-        vocab
-            .kind_of(Some(&json!(status)))
+        StatusId::parse(status)
+            .ok()
+            .and_then(|status| vocab.kind_of_status(&status))
             .and_then(|k| KIND_ORDER.iter().position(|o| *o == k))
             .unwrap_or(KIND_ORDER.len())
     };

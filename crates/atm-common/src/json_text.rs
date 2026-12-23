@@ -1,7 +1,5 @@
 //! JSON as atm writes it: its files, its `--json` output and its API's bodies.
 
-use serde_json::Value;
-
 /// JSON as atm writes it: two-space indent, `": "` between a key and its value, non-ASCII as it is, keys in their order.
 ///
 /// # Panics
@@ -20,19 +18,10 @@ pub fn to_json_line<T: serde::Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).expect("JSON values always serialize") + "\n"
 }
 
-/// A stored value as a line of text names it: a text as it is, anything else as its JSON (`7`, `null`, `["a"]`).
-#[must_use]
-pub fn as_text(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn json_is_indented_by_two_with_non_ascii_as_it_is() {
@@ -54,20 +43,5 @@ mod tests {
     fn keys_keep_their_order() {
         let value: Value = serde_json::from_str(r#"{"z": 1, "a": 2}"#).unwrap();
         assert_eq!(to_json(&value), "{\n  \"z\": 1,\n  \"a\": 2\n}");
-    }
-
-    #[test]
-    fn a_text_is_itself_and_anything_else_its_json() {
-        for (value, text) in [
-            (json!("a b"), "a b"),
-            (json!(""), ""),
-            (json!(7), "7"),
-            (json!(2.5), "2.5"),
-            (json!(null), "null"),
-            (json!(true), "true"),
-            (json!(["a", 1]), r#"["a",1]"#),
-        ] {
-            assert_eq!(as_text(&value), text, "{value}");
-        }
     }
 }

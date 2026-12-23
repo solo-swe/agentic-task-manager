@@ -75,31 +75,6 @@ fn an_empty_meta_has_the_defaults() {
 }
 
 #[test]
-fn a_document_without_a_meta_object_has_the_defaults() {
-    for document in [json!({"meta": 3}), json!({}), json!([])] {
-        assert_eq!(
-            Vocabulary::of_stored(&document).unwrap(),
-            Vocabulary::default(),
-            "{document}"
-        );
-    }
-    assert_eq!(
-        Vocabulary::of_stored(&json!({"meta": {"review": "x"}}))
-            .unwrap_err()
-            .to_string(),
-        "meta.review must be one of blocker, async, batch, none",
-        "a document's settings are checked"
-    );
-    assert_eq!(
-        Vocabulary::of_stored(&json!({"meta": {"sprints": [{"id": "s1;x"}]}, "tasks": []}))
-            .unwrap_err()
-            .to_string(),
-        "meta.sprints: 's1;x' is not a sprint name: ';' not allowed (letters, digits, spaces and ._-&,:()/+#)",
-        "named as the file has it"
-    );
-}
-
-#[test]
 fn a_label_that_isnt_text_or_is_empty_is_the_id_in_words_as_a_missing_one_is() {
     for label in [
         json!(3),
@@ -138,24 +113,14 @@ fn own_statuses_need_the_kinds_todo_active_and_done() {
     ]})))
     .unwrap();
     assert_eq!(vocab.statuses[0].label, "New one");
-    assert_eq!(vocab.kind_of(Some(&json!("doing"))), Some(Kind::Active));
-    // A default status the project doesn't list keeps its kind; anything else has none
-    assert_eq!(vocab.kind_of(Some(&json!("blocked"))), Some(Kind::Blocked));
-    assert_eq!(vocab.kind_of(Some(&json!("nope"))), None);
-    assert_eq!(vocab.kind_of(None), None);
-    assert_eq!(
-        vocab.kind_of(Some(&json!(3))),
-        None,
-        "a status that isn't text"
-    );
     let status = |s: &str| StatusId::parse(s).unwrap();
     assert_eq!(vocab.kind_of_status(&status("doing")), Some(Kind::Active));
+    // A default status the project doesn't list keeps its kind; anything else has none
     assert_eq!(
         vocab.kind_of_status(&status("blocked")),
         Some(Kind::Blocked)
     );
     assert_eq!(vocab.kind_of_status(&status("nope")), None);
-    assert_eq!(vocab.kind_of(Some(&json!("not an ID"))), None);
 }
 
 #[test]

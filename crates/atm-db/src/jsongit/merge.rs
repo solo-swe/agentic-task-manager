@@ -8,13 +8,14 @@ use std::path::Path;
 use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
-use atm_common::ids::{KEYS_FORMAT, file_format, task_key};
-use atm_common::json_text::{as_text, to_json};
+use atm_common::ids::{KEYS_FORMAT, task_key};
+use atm_common::json_text::to_json;
 use atm_common::quote::quoted_value;
 use atm_common::{Collection, Error, Progress, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
+use crate::jsongit::stored::{as_text, file_format, kind_of, vocabulary_of};
 
 /// Fields that move with the status: they come from the side whose progress wins.
 const PROGRESS_FIELDS: [&str; 20] = [
@@ -43,8 +44,8 @@ const PROGRESS_FIELDS: [&str; 20] = [
 /// The vocabulary to rank statuses by: this branch's, else the other's, else the defaults. A merge never fails over
 /// a vocabulary; the next atm command reports it.
 fn merge_vocabulary(ours: &Value, theirs: &Value) -> Vocabulary {
-    Vocabulary::of_stored(ours)
-        .or_else(|_| Vocabulary::of_stored(theirs))
+    vocabulary_of(ours)
+        .or_else(|_| vocabulary_of(theirs))
         .unwrap_or_default()
 }
 
@@ -73,7 +74,7 @@ fn progress_winner<'t>(
     theirs: &'t Map<String, Value>,
     vocab: &Vocabulary,
 ) -> &'t Map<String, Value> {
-    let rank = |task: &Map<String, Value>| Progress::of(vocab.kind_of(task.get("status")));
+    let rank = |task: &Map<String, Value>| Progress::of(kind_of(vocab, task.get("status")));
     let (rank_o, rank_t) = (rank(ours), rank(theirs));
     if rank_o != rank_t {
         return if rank_o > rank_t { ours } else { theirs };

@@ -1,11 +1,13 @@
 //! Phases become sprints (SR-8.1): each phase a sprint named after it, closed when all its tasks are finished,
-//! planned otherwise, and every task with a phase put in its sprint. The model's rule, on the stored document: the
-//! JSON store's migration writes it, and the sprint views show it on a copy for a project not migrated yet.
+//! planned otherwise, and every task with a phase put in its sprint. Phases are a task file's, from before sprints:
+//! the rule works on the stored document; the JSON store's migration writes it, and the sprint views show it on a copy
+//! for a project not migrated yet ([`planned_from_phases`]).
 
+use atm_common::vocabulary::MAX_SPRINT_NAME;
+use atm_common::{Instant, Kind, ProjectRecord, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
-use crate::vocabulary::MAX_SPRINT_NAME;
-use crate::{Instant, Kind, Vocabulary};
+use super::stored::kind_of;
 
 /// A task's phase (a number, not a boolean), or none: a task without one goes to the backlog.
 fn task_phase(phase: Option<&Value>) -> Option<f64> {
@@ -87,7 +89,7 @@ fn same(a: f64, b: f64) -> bool {
 
 fn finished(vocab: &Vocabulary, task: &Map<String, Value>) -> bool {
     matches!(
-        vocab.kind_of(task.get("status")),
+        kind_of(vocab, task.get("status")),
         Some(Kind::Done | Kind::Skipped)
     )
 }
@@ -126,7 +128,7 @@ fn sprint_from_phase(name: &str, tasks: &[&Map<String, Value>], vocab: &Vocabula
     }
     let done: Vec<Value> = tasks
         .iter()
-        .filter(|t| vocab.kind_of(t.get("status")) == Some(Kind::Done))
+        .filter(|t| kind_of(vocab, t.get("status")) == Some(Kind::Done))
         .filter_map(|t| t.get("id").cloned())
         .collect();
     sprint.insert("report".into(), json!({"done": done, "carried": []}));
@@ -234,6 +236,26 @@ pub fn phases_to_sprints(
     }
     archived.iter_mut().for_each(&mut move_task);
     added
+}
+
+/// `record` and the `archived` tasks with the sprints `atm db migrate` would make of their phases (SR-8.1), on a
+/// copy: what the sprint views show of a project not migrated yet. Without phases, the tasks are as they were.
+#[must_use]
+pub fn planned_from_phases(
+    record: &ProjectRecord,
+    archived: &[&Task],
+    vocab: &Vocabulary,
+    now: Instant,
+) -> (ProjectRecord, Vec<Task>) {
+    let mut document = json!(record);
+    let mut archive: Vec<Value> = archived.iter().map(|t| json!(t)).collect();
+    phases_to_sprints(&mut document, &mut archive, vocab, now);
+    let migrated: ProjectRecord = serde_json::from_value(document).unwrap_or_default();
+    let archived = archive
+        .into_iter()
+        .filter_map(|t| serde_json::from_value(t).ok())
+        .collect();
+    (migrated, archived)
 }
 
 #[cfg(test)]
