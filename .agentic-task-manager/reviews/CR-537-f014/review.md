@@ -2,13 +2,13 @@
 id = "01a2a0f5-93b9-701a-83fa-c2fe581af014"
 number = 537
 title = "The inbox’s add, discard and restore through the task routes"
-status = "open"
+status = "approved"
 tasks = ["ATM-1182"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "72bdb81e19b8709e76ccd1faf4ac43f7f4cab576"
 created = 2026-12-23T03:32:58Z
-updated = 2026-12-23T03:32:58Z
+updated = 2026-12-23T05:30:18Z
 +++
 
 The inbox's add, discard and restore now go through the task routes, as docs/inbox-as-tasks-design.md §6 asks. The inbox has no routes or app commands of its own any more, except *Asked of you*.
