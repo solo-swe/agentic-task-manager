@@ -7,6 +7,11 @@
 //! Every value is checked as it is made and as it is read off the wire (`try_from`), so a call that reaches the
 //! server's handler is one the router can be given, and fits in one corridor message.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 use std::fmt;
 
 use base64::Engine as _;

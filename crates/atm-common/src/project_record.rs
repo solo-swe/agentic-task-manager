@@ -4,9 +4,7 @@
 
 use std::sync::LazyLock;
 
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
 use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey, TaskId};
 use crate::json_record::lenient_object;
@@ -33,24 +31,12 @@ pub struct ProjectRecord {
     )]
     info: Option<ProjectInfo>,
     /// The list's objects: what else it holds is no task.
-    #[serde(default, deserialize_with = "task_objects")]
+    #[serde(default, deserialize_with = "crate::json_record::task_objects")]
     tasks: Vec<Task>,
 }
 
 /// The settings of a record that has none.
 static NO_SETTINGS: LazyLock<ProjectInfo> = LazyLock::new(ProjectInfo::default);
-
-/// A task file's `tasks`: a list, whose objects are its tasks (a task reads from any object).
-fn task_objects<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Task>, D::Error> {
-    let Value::Array(entries) = Value::deserialize(deserializer)? else {
-        return Err(D::Error::custom("a task file's tasks are a list"));
-    };
-    entries
-        .into_iter()
-        .filter(Value::is_object)
-        .map(|task| serde_json::from_value(task).map_err(D::Error::custom))
-        .collect()
-}
 
 impl ProjectRecord {
     /// A record with no settings and no tasks.

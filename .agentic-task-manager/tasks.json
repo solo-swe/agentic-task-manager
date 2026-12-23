@@ -28614,7 +28614,7 @@
       "description": "Library results built as `Value` instead of types.\n\n## Change\n- **atm-docs `served.rs`:** `read_document`, `read_document_at` and `list_documents` return structs; the routes and the app serialize them. Same for atm-common's `Document::to_value`.\n- **A guard:** clippy's `disallowed-types` (or an ast-grep rule) bans `serde_json::Value` outside jsongit, the output modules, agent_hooks and the tests.\n\n## Tests\natm-docs' tests on the structs; the routes' responses unchanged.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a10b-9282-7331-a307-fcf43034d29a",
         "01a2a10b-a4f6-73d3-9862-1ea8c66536ea",
@@ -28632,7 +28632,7 @@
         "crates/atm-common/src/document.rs"
       ],
       "created_at": "2026-12-23T03:57:22Z",
-      "updated_at": "2026-12-23T04:51:02Z",
+      "updated_at": "2026-12-23T20:50:38Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28643,7 +28643,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1192
+      "number": 1192,
+      "started_at": "2026-12-23T20:50:38Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a11f-2246-733e-a6a0-0ee0117185d9",

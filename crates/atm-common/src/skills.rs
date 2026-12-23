@@ -1,10 +1,10 @@
 //! The agent skills, built into atm (`build.rs` embeds `skills/`): what `atm agents install` writes is the version
 //! that runs.
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use serde::{Serialize, Serializer};
-use serde_json::Value;
+use serde::{Deserialize, Serialize, Serializer};
 
 include!(concat!(env!("OUT_DIR"), "/skills.rs"));
 
@@ -18,15 +18,17 @@ pub struct Skill {
     pub text: &'static str,
 }
 
-static ALLOWED_TOOLS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
-    let data: Value =
-        serde_json::from_str(CLAUDE_CODE_JSON).expect("skills/claude-code.json is valid JSON");
-    data["allowed-tools"]
-        .as_object()
-        .expect("skills/claude-code.json has an allowed-tools object")
-        .iter()
-        .map(|(name, tools)| (name.clone(), tools.as_str().unwrap_or_default().to_string()))
-        .collect()
+/// `skills/claude-code.json`: Claude Code's pre-approved commands, by skill.
+#[derive(Deserialize)]
+struct ClaudeCodeSettings {
+    #[serde(rename = "allowed-tools")]
+    allowed_tools: BTreeMap<String, String>,
+}
+
+static ALLOWED_TOOLS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+    serde_json::from_str::<ClaudeCodeSettings>(CLAUDE_CODE_JSON)
+        .expect("skills/claude-code.json has an allowed-tools object of texts")
+        .allowed_tools
 });
 
 impl Skill {
@@ -73,9 +75,8 @@ impl Skill {
     #[must_use]
     pub fn claude_code_allowed_tools(&self) -> Option<&'static str> {
         ALLOWED_TOOLS
-            .iter()
-            .find(|(name, _)| name == self.name)
-            .map(|(_, tools)| tools.as_str())
+            .get(self.name)
+            .map(String::as_str)
             .filter(|tools| !tools.is_empty())
     }
 

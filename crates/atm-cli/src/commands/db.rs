@@ -12,7 +12,6 @@ use atm_lib::reviews::ReviewConversion;
 use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
 use clap::Subcommand;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{Context, WorkingFolder, joined, print_json};
 
@@ -534,19 +533,39 @@ fn conversion_lines(reviews: &[ReviewConversion]) -> Vec<String> {
         .collect()
 }
 
+/// A review `db migrate` left as it was, and why.
+#[derive(serde::Serialize)]
+struct RefusedConversion<'a> {
+    review: &'a str,
+    reason: &'a str,
+}
+
 /// `db migrate --json`'s `reviews`: those converted, and those left as they were with why.
-fn conversions_json(reviews: &[ReviewConversion]) -> Value {
-    let mut converted = Vec::new();
-    let mut refused = Vec::new();
-    for r in reviews {
-        match r {
-            ReviewConversion::Converted(review) => converted.push(Value::from(review.as_str())),
-            ReviewConversion::Refused { review, reason } => {
-                refused.push(serde_json::json!({ "review": review, "reason": reason }));
+#[derive(serde::Serialize)]
+struct ConversionReport<'a> {
+    converted: Vec<&'a str>,
+    refused: Vec<RefusedConversion<'a>>,
+}
+
+impl<'a> ConversionReport<'a> {
+    fn of(reviews: &'a [ReviewConversion]) -> Self {
+        let mut report = Self {
+            converted: Vec::new(),
+            refused: Vec::new(),
+        };
+        for r in reviews {
+            match r {
+                ReviewConversion::Converted(review) => report.converted.push(review.as_str()),
+                ReviewConversion::Refused { review, reason } => {
+                    report.refused.push(RefusedConversion {
+                        review: review.as_str(),
+                        reason,
+                    });
+                }
             }
         }
+        report
     }
-    serde_json::json!({ "converted": converted, "refused": refused })
 }
 
 /// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits, or `migrate` left a review
@@ -578,9 +597,17 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 .iter()
                 .any(|r| matches!(r, ReviewConversion::Refused { .. }));
             if ctx.json {
-                let mut result = migration.result;
-                result.insert("reviews".into(), conversions_json(&reviews));
-                print_json(&Value::Object(result));
+                /// `db migrate --json`: what jsongit's migration reports, and the reviews it converted.
+                #[derive(serde::Serialize)]
+                struct MigrateReport<'a, R: serde::Serialize> {
+                    #[serde(flatten)]
+                    migration: R,
+                    reviews: ConversionReport<'a>,
+                }
+                print_json(&MigrateReport {
+                    migration: migration.result,
+                    reviews: ConversionReport::of(&reviews),
+                });
             } else {
                 for line in migration.lines.iter().chain(&conversion_lines(&reviews)) {
                     say!(project, "{line}");

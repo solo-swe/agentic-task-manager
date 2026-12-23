@@ -11,7 +11,6 @@ use std::sync::Mutex;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::workspaces::WorkspaceOverview;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use specta::Type;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
@@ -120,23 +119,43 @@ impl MenuAction {
     /// The menu item's ID: the action's name, with the project's or workspace's ID after a colon.
     #[must_use]
     pub fn id(&self) -> String {
-        let value = serde_json::to_value(self).unwrap_or(Value::Null);
-        let kind = value["kind"].as_str().unwrap_or_default();
-        match value["id"].as_str() {
-            Some(id) => format!("{kind}:{id}"),
-            None => kind.to_owned(),
+        let item = serde_json::to_string(self)
+            .ok()
+            .and_then(|text| serde_json::from_str::<MenuItemId>(&text).ok())
+            .unwrap_or_default();
+        match item.id {
+            Some(id) => format!("{}:{id}", item.kind),
+            None => item.kind,
         }
     }
 
     /// The action a menu item's ID stands for; none for the system's own items.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
-        let value = match id.split_once(':') {
-            Some((kind, id)) => serde_json::json!({"kind": kind, "id": id}),
-            None => serde_json::json!({"kind": id}),
+        let item = match id.split_once(':') {
+            Some((kind, id)) => MenuItemId {
+                kind: kind.to_owned(),
+                id: Some(id.to_owned()),
+            },
+            None => MenuItemId {
+                kind: id.to_owned(),
+                id: None,
+            },
         };
-        serde_json::from_value(value).ok()
+        serde_json::from_str(&serde_json::to_string(&item).ok()?).ok()
     }
+}
+
+/// A menu item's ID as its action is written: the action's `kind`, and the project's or workspace's `id` it is for.
+#[derive(Default, Serialize, Deserialize)]
+struct MenuItemId {
+    kind: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "atm_common::lenient"
+    )]
+    id: Option<String>,
 }
 
 /// The system's own items, which the OS (macOS) or the page (Windows, Linux) carries out.

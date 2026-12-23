@@ -13,7 +13,6 @@ use atm_common::{Collection, ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use specta::Type;
 use tauri::ipc::Channel;
 
@@ -360,7 +359,7 @@ impl<T> ReloadAnswer<T> {
     /// `body`'s.
     pub(super) fn of(
         known: Option<&str>,
-        parts: &Value,
+        parts: &impl Serialize,
         body: impl FnOnce() -> Result<T, AppError>,
     ) -> Result<Self, AppError> {
         let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(parts).as_bytes());

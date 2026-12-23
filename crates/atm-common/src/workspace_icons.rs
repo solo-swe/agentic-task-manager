@@ -6,15 +6,16 @@ use std::sync::LazyLock;
 /// The list's one source, shared with the dashboard.
 const WORKSPACE_ICONS_JSON: &str = include_str!("../schema/workspace-icons.json");
 
+/// `workspace-icons.json`: the icons' names, in the picker's order.
+#[derive(serde::Deserialize)]
+struct WorkspaceIconList {
+    icons: Vec<String>,
+}
+
 static ICONS: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let list: serde_json::Value =
-        serde_json::from_str(WORKSPACE_ICONS_JSON).expect("workspace-icons.json is JSON");
-    list["icons"]
-        .as_array()
-        .expect("workspace-icons.json has its icons")
-        .iter()
-        .map(|v| v.as_str().expect("an icon's name").to_string())
-        .collect()
+    serde_json::from_str::<WorkspaceIconList>(WORKSPACE_ICONS_JSON)
+        .expect("workspace-icons.json lists the icons' names")
+        .icons
 });
 
 /// The icons' names, in the picker's order.

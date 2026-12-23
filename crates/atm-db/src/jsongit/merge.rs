@@ -10,11 +10,11 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, task_key};
 use atm_common::json_text::to_json;
-use atm_common::quote::quoted_value;
 use atm_common::{Collection, Error, Progress, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
+use crate::jsongit::quoted_value;
 use crate::jsongit::stored::{as_text, file_format, kind_of, vocabulary_of};
 
 /// Fields that move with the status: they come from the side whose progress wins.

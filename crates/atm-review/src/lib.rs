@@ -11,6 +11,11 @@
 //!
 //! A component of its own (§3.1): it knows a task only as a key (a string), and depends on neither atm-db nor atm-lib.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 pub mod code_review;
 pub mod files;
 pub mod folder;

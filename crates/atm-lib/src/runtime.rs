@@ -24,6 +24,10 @@ use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
 
 #[cfg(any(test, feature = "memory"))]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the tests' runtime: seeded with the JSON a test writes"
+)]
 mod memory;
 
 #[cfg(any(test, feature = "memory"))]

@@ -1,0 +1,8 @@
+# Typed data (ATM-1192): what atm reads, keeps and answers is a type of its own (Rust is the one source of the data
+# model, ATM-1198). Raw JSON is allowed only where it is the point: behind jsongit, the JSON store; in `--json` output;
+# in the agent hooks, which read what the harness sends; and in tests. A place that needs it says why, with
+# `#[expect(clippy::disallowed_types, reason = "…")]`.
+disallowed-types = [
+  { path = "serde_json::Value", reason = "raw JSON outside jsongit, --json output, the agent hooks and the tests: use a type (ATM-1192)" },
+  { path = "serde_json::Map", reason = "raw JSON outside jsongit, --json output, the agent hooks and the tests: use a type (ATM-1192)" },
+]

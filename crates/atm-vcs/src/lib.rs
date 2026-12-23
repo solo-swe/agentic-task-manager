@@ -8,6 +8,11 @@
 //! messages, `HEAD`), [`files`] (the working copy's and a commit's files, ignore rules, submodules) and [`remote`]
 //! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out without it.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 use std::path::{Path, PathBuf};
 
 use atm_common::project_config::VCS_KEY;

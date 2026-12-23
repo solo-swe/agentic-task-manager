@@ -2,7 +2,16 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 pub mod actor;
+#[allow(
+    clippy::disallowed_types,
+    reason = "what an agent harness sends a hook and reads back: its JSON, whatever the harness"
+)]
 pub mod agent_hooks;
 pub mod agents;
 pub mod archive;

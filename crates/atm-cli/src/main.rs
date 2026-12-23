@@ -1,6 +1,10 @@
 //! The `atm` binary: the process around atm's command line ([`cli`]), its thread, arguments, current folder and
 //! output's settings. What it does with them is `cli`'s, unit-tested; this is the adapter the CLI suite runs.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
 // The doc comments on the commands, their arguments and options are their help text, shown as written: the lint's
 // backticks would show too (`in_progress`, `ATM_AGENT`)
 #![allow(clippy::doc_markdown)]

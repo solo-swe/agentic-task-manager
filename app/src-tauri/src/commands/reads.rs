@@ -13,7 +13,6 @@ use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
 };
-use serde_json::json;
 use tauri::State;
 
 use super::reviews::review_ref;
@@ -61,7 +60,7 @@ pub fn fresh_projects(
     let found = workspaces.workspace(w)?;
     let _ = workspaces.opened(found.id());
     let listing = found.listing();
-    ReloadAnswer::of(known, &json!(listing.stamp), || {
+    ReloadAnswer::of(known, &listing.stamp, || {
         Ok(WorkspaceProjects {
             projects: listing.projects(),
             remote: listing.remote(),
@@ -98,13 +97,13 @@ fn member_tasks(
     if too_large(&member.stamp) {
         member.tasks(collection, &Filters::default())?;
     }
-    let parts = json!([
-        member.stamp.tasks,
-        member.stamp.archive,
-        member.stamp.inbox,
-        filters,
-        member.others_version()
-    ]);
+    let parts = (
+        &member.stamp.tasks,
+        &member.stamp.archive,
+        &member.stamp.inbox,
+        filters.clone(),
+        member.others_version(),
+    );
     ReloadAnswer::of(known, &parts, || {
         Ok(member.tasks(collection, &filters.into())?)
     })
@@ -123,7 +122,7 @@ pub fn fresh_claims(
 ) -> Result<ReloadAnswer<ClaimList>, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
     let held = member.claims();
-    let parts = json!(["claims", member.stamp.claims, held]);
+    let parts = ("claims", &member.stamp.claims, held.clone());
     ReloadAnswer::of(known, &parts, || Ok(ClaimList { claims: held }))
 }
 
@@ -138,7 +137,7 @@ pub fn fresh_worktrees(
     known: Option<&str>,
 ) -> Result<ReloadAnswer<WorktreeList>, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
-    let parts = json!(["worktrees", member.stamp.copies, member.stamp.claims]);
+    let parts = ("worktrees", &member.stamp.copies, &member.stamp.claims);
     ReloadAnswer::of(known, &parts, || {
         Ok(WorktreeList {
             worktrees: member.worktrees(),

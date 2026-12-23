@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use atm_common::skills::Skill;
 use atm_common::{ConfigEntry, ConfigValues, Result};
 use atm_db::state_files::{config_or_default, move_to_config, write_config};
-use serde_json::{Map, Value};
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 use super::{SkillCopy, SkillFolder, SkillScope, UserFolders};
 
@@ -77,16 +78,18 @@ impl RecordedSkill {
         }
     }
 
-    /// The entry an earlier atm's JSON object is: its fields that are text; none without a path.
-    fn from_json(entry: &Map<String, Value>) -> Option<Self> {
-        let path = entry.get("path")?.as_str()?.to_string();
+    /// The entry an earlier atm's is: its fields that are text; none without a path.
+    fn from_earlier(entry: EarlierSkillEntry) -> Option<Self> {
+        let mut path = None;
         let mut keys = ConfigValues::default();
-        for (field, value) in entry {
-            if let (false, Some(text)) = (field == "path", value.as_str()) {
-                let _ = keys.set(field, text);
+        for (field, text) in entry.texts {
+            if field == "path" {
+                path = Some(text);
+            } else {
+                let _ = keys.set(&field, &text);
             }
         }
-        Some(Self { path, keys })
+        Some(Self { path: path?, keys })
     }
 
     /// Where it is, as atm shows paths: what the record is keyed by.
@@ -116,18 +119,63 @@ pub(super) struct SkillRecord {
     entries: Vec<RecordedSkill>,
 }
 
+/// An entry of an earlier atm's `agents.json`: its fields that are text, in its order (what else it holds is
+/// dropped).
+struct EarlierSkillEntry {
+    texts: Vec<(String, String)>,
+}
+
+impl<'de> Deserialize<'de> for EarlierSkillEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        /// A field's value: a text, or anything else.
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum FieldValue {
+            Text(String),
+            Other(IgnoredAny),
+        }
+        struct EntryVisitor;
+        impl<'de> Visitor<'de> for EntryVisitor {
+            type Value = EarlierSkillEntry;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut texts = Vec::new();
+                while let Some((field, value)) = map.next_entry::<String, FieldValue>()? {
+                    if let FieldValue::Text(text) = value {
+                        texts.push((field, text));
+                    }
+                }
+                Ok(EarlierSkillEntry { texts })
+            }
+        }
+        deserializer.deserialize_map(EntryVisitor)
+    }
+}
+
+/// An earlier atm's `agents.json`: its entries that are objects.
+#[derive(Deserialize)]
+struct EarlierSkillRecord {
+    #[serde(default, deserialize_with = "atm_common::lenient_elements")]
+    installed: Vec<EarlierSkillEntry>,
+}
+
 /// What an earlier atm's `agents.json` text holds as config, to move it: none when it isn't JSON.
 fn config_of_json(text: &str) -> Option<ConfigValues> {
-    let data: Value = serde_json::from_str(text).ok()?;
-    let entries: Vec<ConfigEntry> = data
-        .get(INSTALLED)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .filter_map(RecordedSkill::from_json)
-        .map(|entry| entry.to_config())
-        .collect();
+    let entries: Vec<ConfigEntry> = match serde_json::from_str::<EarlierSkillRecord>(text) {
+        Ok(record) => record.installed,
+        // JSON that isn't an object, or whose `installed` isn't a list: nothing to move
+        Err(error) if error.is_data() => Vec::new(),
+        Err(_) => return None,
+    }
+    .into_iter()
+    .filter_map(RecordedSkill::from_earlier)
+    .map(|entry| entry.to_config())
+    .collect();
     let mut values = ConfigValues::default();
     let _ = values.set_list(INSTALLED, &entries);
     Some(values)

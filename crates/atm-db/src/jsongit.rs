@@ -43,6 +43,15 @@ use files::{
 use paths::Paths;
 use preserve::preserved_text;
 
+/// A stored value as a message names it: a text quoted as [`atm_common::quote::quoted`] quotes it, anything else as
+/// its JSON (`5`, `null`, `{"number":"x"}`).
+fn quoted_value(value: &Value) -> String {
+    match value {
+        Value::String(text) => atm_common::quote::quoted(text),
+        other => other.to_string(),
+    }
+}
+
 /// The project's root `config` says.
 ///
 /// # Errors

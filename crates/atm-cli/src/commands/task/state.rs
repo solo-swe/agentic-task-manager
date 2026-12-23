@@ -236,7 +236,12 @@ pub fn report_decision(
         TaskDecision::OnTask(result) => report(command, result, ctx, folder),
         TaskDecision::InReview(header) => {
             if ctx.json {
-                print_json(&serde_json::json!({ "review": header }));
+                /// `--json`'s report of a decision made in a review.
+                #[derive(serde::Serialize)]
+                struct ReviewDecisionReport<'a, T: serde::Serialize> {
+                    review: &'a T,
+                }
+                print_json(&ReviewDecisionReport { review: header });
                 return;
             }
             folder.say(&format!(

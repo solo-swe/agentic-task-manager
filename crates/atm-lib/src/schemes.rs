@@ -13,6 +13,10 @@ use crate::Project;
 use crate::project::ProjectRuntime;
 
 #[cfg(any(test, feature = "memory"))]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the tests' projects: seeded with the JSON a test writes"
+)]
 mod memory;
 
 #[cfg(any(test, feature = "memory"))]

@@ -3,8 +3,6 @@
 
 use std::fmt::Write;
 
-use serde_json::Value;
-
 /// `text` quoted: in single quotes, or double quotes when it has a single quote and no double one; a backslash, that
 /// quote, and the characters that don't print (control characters, separators other than the space, invisible format
 /// characters) escaped by their code (a newline as `\n`, the bell as `\x07`).
@@ -44,15 +42,6 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
-/// A stored value quoted: a text as [`quoted`] quotes it, anything else as its JSON (`5`, `null`, `{"number":"x"}`).
-#[must_use]
-pub fn quoted_value(value: &Value) -> String {
-    match value {
-        Value::String(text) => quoted(text),
-        other => other.to_string(),
-    }
-}
-
 /// The invisible format characters text can carry (I30, ATM-679): the soft hyphen, zero-width spaces and joiners, the
 /// left-to-right and right-to-left marks, the bidirectional embeddings, overrides and isolates (which can make a line
 /// read in another order than it runs), the word joiner and invisible operators, and the byte-order mark. The one list
@@ -78,7 +67,6 @@ fn printable(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn a_text_is_quoted_with_what_doesnt_print_escaped() {
@@ -96,20 +84,6 @@ mod tests {
             ),
         ] {
             assert_eq!(quoted(text), shown, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn a_stored_value_is_quoted_when_a_text_and_its_json_otherwise() {
-        for (value, shown) in [
-            (json!("soon"), "'soon'"),
-            (json!(5), "5"),
-            (json!(0.5), "0.5"),
-            (json!(null), "null"),
-            (json!(true), "true"),
-            (json!({"number": "x"}), r#"{"number":"x"}"#),
-        ] {
-            assert_eq!(quoted_value(&value), shown, "{value}");
         }
     }
 }

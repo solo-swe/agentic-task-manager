@@ -29,6 +29,20 @@ fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
 }
 
 #[test]
+fn a_stored_value_is_quoted_when_a_text_and_its_json_otherwise() {
+    for (value, shown) in [
+        (json!("soon"), "'soon'"),
+        (json!(5), "5"),
+        (json!(0.5), "0.5"),
+        (json!(null), "null"),
+        (json!(true), "true"),
+        (json!({"number": "x"}), r#"{"number":"x"}"#),
+    ] {
+        assert_eq!(super::quoted_value(&value), shown, "{value}");
+    }
+}
+
+#[test]
 fn its_tasks_are_worked_on_the_shared_branch_only_saying_why() {
     let (_dir, store) = project_with(r#"{"tasks": []}"#);
     let crate::TaskBranchSupport::SharedOnly(why) = store.task_branches() else {

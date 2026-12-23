@@ -51,7 +51,10 @@ pub(crate) fn lenient_object<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 }
 
 /// A list read as those of its elements that are what they should be; one that isn't a list is empty.
-pub(crate) fn lenient_elements<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+///
+/// # Errors
+/// Only when the input isn't JSON at all (the deserializer's own error).
+pub fn lenient_elements<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<Vec<T>, D::Error> {
     Ok(lenient_list(deserializer)?.unwrap_or_default())
@@ -108,6 +111,20 @@ pub(crate) fn lenient_fields<'de, D: Deserializer<'de>, T: DeserializeOwned>(
             .map(|(name, value)| (name, serde_json::from_value(value).ok()))
             .collect(),
     ))
+}
+
+/// A task file's `tasks`: a list, whose objects are its tasks (a task reads from any object).
+pub(crate) fn task_objects<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<crate::Task>, D::Error> {
+    let Value::Array(entries) = Value::deserialize(deserializer)? else {
+        return Err(D::Error::custom("a task file's tasks are a list"));
+    };
+    entries
+        .into_iter()
+        .filter(Value::is_object)
+        .map(|task| serde_json::from_value(task).map_err(D::Error::custom))
+        .collect()
 }
 
 /// A record read by `typed` (its derived reading) from an object only: serde would read a struct from a list too.

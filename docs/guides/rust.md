@@ -55,6 +55,11 @@ The rules in [AGENTS.md](../../AGENTS.md) (Naming and types), as they apply in R
   - **a yes/no about the domain** is an `Option` of what it records or an enum naming the states
     (`resolution: Option<Resolution>`, holding who resolved it and when, not `resolved: bool`), as the next rule says.
   In a design document's sketches too: a type a sketch names is the type the code will have.
+- **No raw JSON** (ATM-1192): what atm reads, keeps and answers is a type of its own, serialized by serde, never a
+  `serde_json::Value` or `Map` built by hand. Clippy refuses both (`disallowed-types` in `clippy.toml`) outside the
+  places where raw JSON is the point, each allowed with its reason: jsongit (the JSON store), the lenient reading
+  (`json_record`), the agent hooks (what a harness sends), the memory store the tests seed, and the tests. `--json`
+  output is a type too, built where it is printed.
 - **A newtype wraps a domain value** (an ID, a path, a version), never a `bool` or a status flag:
   `struct Ran(bool)` is written as a `Result`, an `Option`, or an enum that names the outcomes
   (`enum TaskOutcome { Completed, Skipped }`). A function that "did or didn't" returns that, not a wrapper.

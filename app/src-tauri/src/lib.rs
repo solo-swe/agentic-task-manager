@@ -3,6 +3,11 @@
 //! Its commands are in `commands`; tauri-specta writes their TypeScript types (`.generated/app/bindings.ts`, never
 //! edited by hand). The window may call only the commands its capability lists (`capabilities/main.json`).
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 pub mod assets;
 pub mod badge;
 pub mod commands;
@@ -348,6 +353,10 @@ fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
 
 /// The app's context (`tauri.conf.json`, the capabilities, the dashboard's files), made once: it can be generated only
 /// once in a crate.
+#[allow(
+    clippy::disallowed_types,
+    reason = "Tauri's generated context holds its configuration as JSON"
+)]
 fn context<R: tauri::Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }

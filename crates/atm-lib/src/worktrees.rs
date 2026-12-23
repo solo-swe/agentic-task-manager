@@ -49,9 +49,13 @@ fn facts_or_nothing<S: Serializer>(
 ) -> Result<S::Ok, S::Error> {
     match facts {
         Some(facts) => facts.serialize(serializer),
-        None => serde_json::Map::new().serialize(serializer),
+        None => NoFacts {}.serialize(serializer),
     }
 }
+
+/// What a copy atm derives nothing for has instead: an empty object.
+#[derive(Serialize)]
+struct NoFacts {}
 
 // Their TypeScript types, as their `Serialize` writes them
 const _: () = {

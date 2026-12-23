@@ -7,6 +7,11 @@
 //! A component of its own (docs/code-review-design.md §3.1, ATM-570): no task model in it. atm-lib re-exports it as
 //! `atm_lib::documents`, the front ends' way in.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 use atm_common::document::{Document, DocumentKind};
 use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectPath, Result};
 use atm_vcs::Vcs;

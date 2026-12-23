@@ -6,6 +6,11 @@
 //! the app's binary only, so the tests' executable would start without it and stop at once
 //! (`STATUS_ENTRYPOINT_NOT_FOUND`); the linker embeds it in every executable of the crate instead.
 
+#![allow(
+    clippy::disallowed_types,
+    reason = "the build writes Tauri's configuration, JSON, for the build alone"
+)]
+
 fn main() {
     let compmd = compmd_version();
     // CompMD's bundle (the sandbox's frames and the packs' modules), which the dashboard's build wrote beside its

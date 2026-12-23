@@ -3,6 +3,11 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 pub mod access_record;
 pub mod actor;
 pub mod api_version;
@@ -25,6 +30,10 @@ pub mod home;
 pub mod ids;
 pub mod inbox;
 pub mod instant;
+#[allow(
+    clippy::disallowed_types,
+    reason = "the lenient reading: a stored value of any shape read to see whether it is the type"
+)]
 mod json_record;
 pub mod json_text;
 pub mod keys;
@@ -95,7 +104,9 @@ pub use ids::{
     WorktreePath,
 };
 pub use instant::{Instant, InvalidInstant};
-pub use json_record::{MalformedField, MalformedValue, RecordPlace, field_names, lenient};
+pub use json_record::{
+    MalformedField, MalformedValue, RecordPlace, field_names, lenient, lenient_elements,
+};
 pub use kind_counts::KindCounts;
 pub use machine::{
     Machine, MachineHost, MachineId, MachineOs, MachineRoute, MachineUser, MachinesRecord,

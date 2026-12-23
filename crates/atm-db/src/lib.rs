@@ -2,6 +2,11 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 // Running git, the lock and the folder watcher are atm-fs's, shared with the review store (ATM-563); here under their
 // old paths
 pub use atm_fs::git;
@@ -9,10 +14,18 @@ pub mod collection_parts;
 pub mod customization_store;
 pub mod folder;
 pub mod interface;
+#[allow(
+    clippy::disallowed_types,
+    reason = "the JSON store: its files are JSON, read, merged and migrated as such"
+)]
 pub mod jsongit;
 pub mod local_record;
 pub mod logo;
 pub mod machine_store;
+#[allow(
+    clippy::disallowed_types,
+    reason = "the tests' store: seeded with the JSON a test writes"
+)]
 pub mod memory;
 pub mod open;
 pub mod readme;

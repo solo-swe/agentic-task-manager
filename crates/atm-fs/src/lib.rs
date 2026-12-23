@@ -2,6 +2,11 @@
 //! watcher. The task store (atm-db) and the review store (atm-review) both build on it, so neither depends on the
 //! other (docs/code-review-design.md §3.1).
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 pub mod git;
 pub mod lock;
 pub mod processes;

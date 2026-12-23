@@ -7,13 +7,14 @@ use atm_common::coordination::{Claim, Completion, Resolution, WaitingEntry};
 use atm_common::ids::{ComponentId, ReleaseId, SprintId, TaskId};
 use atm_common::project_info::{TermEntry, Workflow};
 use atm_common::project_record::VocabList;
-use atm_common::quote::quoted_value;
 use atm_common::{
     Component, MalformedField, MalformedValue, ProjectInfo, RecordPlace, Release, Sprint, Task,
     field_names,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+
+use super::quoted_value;
 
 /// The values of a record found so far.
 #[derive(Default)]
@@ -110,8 +111,7 @@ fn read_from(read: &Value, held: &Value) -> bool {
         (Value::Object(read), Value::Object(held)) => {
             (read.is_empty() || read.keys().any(|name| held.contains_key(name)))
                 && read.iter().all(|(name, value)| {
-                    held.get(name)
-                        .is_none_or(|stored| read_from(value, stored))
+                    held.get(name).is_none_or(|stored| read_from(value, stored))
                 })
         }
         (Value::Array(read), Value::Array(held)) => {

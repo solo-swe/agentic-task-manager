@@ -560,7 +560,7 @@ fn migrate_names_each_review_it_converted_and_each_it_left_with_why() {
         ]
     );
     assert_eq!(
-        super::conversions_json(&reviews),
+        serde_json::to_value(super::ConversionReport::of(&reviews)).unwrap(),
         json!({
             "converted": ["CR-1-abcd"],
             "refused": [{"review": "CR-2-beef", "reason": "round 1's diff is missing"}],

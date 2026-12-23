@@ -4,7 +4,6 @@
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::ids::{PriorityId, StatusId, TypeId, valid_branch};
@@ -182,49 +181,52 @@ struct Defaults {
     default_priority: PriorityId,
 }
 
+/// A term of `vocabularies.json`, as written there.
+#[derive(serde::Deserialize)]
+struct DefaultTerm {
+    id: String,
+    label: String,
+    /// A status's; none for a type or a priority.
+    kind: Option<String>,
+}
+
+/// `vocabularies.json`: atm's default vocabularies, the dashboard's too.
+#[derive(serde::Deserialize)]
+struct DefaultVocabularies {
+    statuses: Vec<DefaultTerm>,
+    types: Vec<DefaultTerm>,
+    priorities: Vec<DefaultTerm>,
+    default_priority: String,
+}
+
 static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
-    fn terms<Id>(data: &Value, key: &str, parse: fn(&str) -> Result<Id>) -> Vec<Term<Id>> {
-        data[key]
-            .as_array()
-            .expect("vocabularies.json lists each vocabulary")
-            .iter()
+    fn terms<Id>(written: Vec<DefaultTerm>, parse: fn(&str) -> Result<Id>) -> Vec<Term<Id>> {
+        written
+            .into_iter()
             .map(|t| Term {
-                id: parse(t["id"].as_str().expect("each term has an id"))
-                    .expect("each term's id is an ID"),
-                label: t["label"]
-                    .as_str()
-                    .expect("each term has a label")
-                    .to_string(),
+                id: parse(&t.id).expect("each term's id is an ID"),
+                label: t.label,
             })
             .collect()
     }
-    let data: Value =
-        serde_json::from_str(VOCABULARIES_JSON).expect("vocabularies.json is valid JSON");
-    let statuses = data["statuses"]
-        .as_array()
-        .expect("vocabularies.json lists the statuses")
-        .iter()
+    let data: DefaultVocabularies = serde_json::from_str(VOCABULARIES_JSON)
+        .expect("vocabularies.json lists each vocabulary's terms and the default priority");
+    let statuses = data
+        .statuses
+        .into_iter()
         .map(|s| Status {
-            id: StatusId::parse(s["id"].as_str().expect("each status has an id"))
-                .expect("each status's id is an ID"),
-            label: s["label"]
-                .as_str()
-                .expect("each status has a label")
-                .to_string(),
-            kind: Kind::parse(s["kind"].as_str().expect("each status has a kind"))
+            id: StatusId::parse(&s.id).expect("each status's id is an ID"),
+            kind: Kind::parse(s.kind.as_deref().expect("each status has a kind"))
                 .expect("each status's kind is a kind"),
+            label: s.label,
         })
         .collect();
     Defaults {
         statuses,
-        types: terms(&data, "types", TypeId::parse),
-        priorities: terms(&data, "priorities", PriorityId::parse),
-        default_priority: PriorityId::parse(
-            data["default_priority"]
-                .as_str()
-                .expect("vocabularies.json has a default priority"),
-        )
-        .expect("the default priority is an ID"),
+        types: terms(data.types, TypeId::parse),
+        priorities: terms(data.priorities, PriorityId::parse),
+        default_priority: PriorityId::parse(&data.default_priority)
+            .expect("the default priority is an ID"),
     }
 });
 

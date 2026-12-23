@@ -8,6 +8,11 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 /// Where the page's framework looks for a new deployment of it (`_app/version.json`, `SvelteKit`'s `appDir`)
 const APP_VERSION: &str = "/_app/version.json";
 
@@ -39,7 +44,6 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::Response;
 use dashboard_page::{PAGE, page_csp, script_hashes};
-use serde_json::json;
 
 /// How many ports from the first one the server tries.
 const PORT_TRIES: u16 = 100;
@@ -316,11 +320,23 @@ fn send(
     })
 }
 
+/// An answer that says what went wrong.
+#[derive(serde::Serialize)]
+struct ErrorAnswer<'a> {
+    error: &'a str,
+}
+
+/// What `SvelteKit` reads at `_app/version.json`: the page's version.
+#[derive(serde::Serialize)]
+struct AppVersionAnswer<'a> {
+    version: &'a str,
+}
+
 /// `{"error": message}` with `status`.
 fn send_error(status: StatusCode, message: &str) -> Response {
     send(
         status,
-        to_json(&json!({"error": message})).into_bytes(),
+        to_json(&ErrorAnswer { error: message }).into_bytes(),
         "application/json",
         None,
         &[],
@@ -456,7 +472,10 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         // (vite.config.ts `version.name`), and atm's own whoami decides when to offer a reload
         return send(
             StatusCode::OK,
-            to_json(&json!({"version": served.version()})).into_bytes(),
+            to_json(&AppVersionAnswer {
+                version: served.version(),
+            })
+            .into_bytes(),
             "application/json",
             None,
             &[],
