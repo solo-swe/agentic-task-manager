@@ -2,21 +2,15 @@
 
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::review_pages::{self, ReviewChange};
+use atm_lib::review_requests::{CommentUpdate, Decision, NewComment, ReviewClosing, ReviewOpening};
 use atm_lib::reviews::CommentId;
 use atm_lib::{Project, Workspaces};
 use atm_lib::{review_drafts, review_requests};
-use serde::Deserialize;
 use serde_json::{Value, json};
-use specta::Type;
 use tauri::State;
 
-use super::state::{AppError, AppState, Json, JsonShape};
-
-/// A review request's body, as the page sends it and the REST route takes it (ATM-572; atm-lib's `review_requests`
-/// reads it, refusing what doesn't fit).
-#[derive(Debug, Clone, PartialEq, Deserialize, Type)]
-#[serde(transparent)]
-pub struct ReviewRequest(#[specta(type = JsonShape)] pub Value);
+use super::request_body::RequestBody;
+use super::state::{AppError, AppState, Json};
 
 /// Project `p` of workspace `w`, opened to act as the user (never an agent's identity).
 pub(super) fn as_user(
@@ -54,10 +48,10 @@ pub async fn create_review(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     project: ProjectId,
-    opening: ReviewRequest,
+    opening: RequestBody<ReviewOpening>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let opening = review_requests::request_from(opening.0)?;
+    let opening = opening.request()?;
     header_json(&review_requests::open_review(&mut project, opening)?).map(Json)
 }
 
@@ -72,10 +66,10 @@ pub async fn close_review(
     workspace: WorkspaceId,
     project: ProjectId,
     review: String,
-    closing: ReviewRequest,
+    closing: RequestBody<ReviewClosing>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let closing = review_requests::request_from(closing.0)?;
+    let closing = closing.request()?;
     header_json(&review_requests::close_review(
         &mut project,
         &review_ref(&review),
@@ -142,10 +136,10 @@ pub async fn submit_review_decision(
     workspace: WorkspaceId,
     project: ProjectId,
     review: String,
-    decision: ReviewRequest,
+    decision: RequestBody<Decision>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let decision = review_requests::request_from(decision.0)?;
+    let decision = decision.request()?;
     header_json(&review_requests::submit_decision(
         &mut project,
         &review_ref(&review),
@@ -154,8 +148,8 @@ pub async fn submit_review_decision(
     .map(Json)
 }
 
-/// `POST …/reviews/<CR>/comments`: a new chain; on `live`, an unsaved live view's first comment, which saves it as a
-/// live review (ATM-628), answered with the review saved.
+/// `POST …/reviews/<CR>/comments`: a new chain, on a live review or another alike (an unsaved live view is no review:
+/// the page creates it first).
 ///
 /// # Errors
 /// As [`create_review`].
@@ -166,18 +160,10 @@ pub async fn add_review_comment(
     workspace: WorkspaceId,
     project: ProjectId,
     review: String,
-    comment: ReviewRequest,
+    comment: RequestBody<NewComment>,
 ) -> Result<Json, AppError> {
-    let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    if review == review_pages::UNSAVED_LIVE {
-        let first = review_requests::request_from(comment.0)?;
-        let (header, id) = review_requests::save_live_review(&mut project, &first)?;
-        let change = change_of(&project, &header.reference.0, &id);
-        return Ok(Json(
-            json!({ "review": header.reference, "comment": id, "change": change }),
-        ));
-    }
-    let comment = review_requests::request_from(comment.0)?;
+    let project = as_user(&state.workspaces, &workspace, &project)?;
+    let comment = comment.request()?;
     let id = review_requests::add_comment(&project, &review_ref(&review), comment)?;
     let change = change_of(&project, &review, &id);
     Ok(Json(
@@ -203,10 +189,10 @@ pub async fn update_review_comment(
     project: ProjectId,
     review: String,
     comment: String,
-    update: ReviewRequest,
+    update: RequestBody<CommentUpdate>,
 ) -> Result<Json, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
-    let update = review_requests::request_from(update.0)?;
+    let update = update.request()?;
     review_requests::update_comment(
         &project,
         &review_ref(&review),
@@ -324,10 +310,10 @@ pub async fn add_review_draft(
     workspace: WorkspaceId,
     project: ProjectId,
     review: String,
-    draft: ReviewRequest,
+    draft: RequestBody<review_drafts::NewDraft>,
 ) -> Result<Json, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
-    let draft = review_requests::request_from(draft.0)?;
+    let draft = draft.request()?;
     let made = review_drafts::add_draft(&project, &review_ref(&review), draft)?;
     Ok(Json(draft_json(&made)?))
 }

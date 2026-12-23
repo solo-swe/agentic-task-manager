@@ -245,53 +245,48 @@ fn an_unsaved_live_view_is_served_tagged_and_stores_nothing() {
     );
 }
 
-/// ATM-628: an unsaved live view's first comment saves it as CR-1 with that comment, answered with its reference; a
-/// refused one saves nothing; only a POST is taken there
+/// An unsaved live view is no review: a comment on it is refused and saves nothing; the page creates the live review
+/// first (`POST …/reviews`, `start: live`), then comments on it
 #[test]
-fn an_unsaved_live_views_first_comment_saves_it() {
+fn an_unsaved_live_view_takes_no_comment_of_its_own() {
     let dir = TestDir::new();
     let fixture = fixture(&dir);
-    let empty = send(
-        &fixture,
-        &Method::POST,
-        "/live/comments",
-        json!({"path": "a.txt", "lines": [1, 1], "body": " "}),
-    );
-    assert_eq!(empty.status, StatusCode::BAD_REQUEST, "{}", empty.json());
-    assert_eq!(
-        written(&fixture)["reviews"]["reviews"],
-        json!([]),
-        "nothing saved"
-    );
-    let saved = send(
+    let refused = send(
         &fixture,
         &Method::POST,
         "/live/comments",
         json!({"path": "a.txt", "lines": [1, 1], "body": "Why one?"}),
     );
-    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.json());
-    let body = saved.unstamped();
-    assert_eq!(
-        (&body["review"], &body["comment"]),
-        (&json!("CR-1"), &json!("c1"))
+    assert!(
+        refused.status.is_client_error(),
+        "{} {}",
+        refused.status,
+        refused.json()
     );
+    assert_eq!(
+        written(&fixture)["reviews"]["reviews"],
+        json!([]),
+        "nothing saved"
+    );
+    let opened = send(
+        &fixture,
+        &Method::POST,
+        "",
+        json!({"title": "Live review", "start": "live", "change": {}}),
+    );
+    assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.json());
+    let saved = send(
+        &fixture,
+        &Method::POST,
+        "/CR-1/comments",
+        json!({"path": "a.txt", "lines": [1, 1], "body": "Why one?"}),
+    );
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.json());
     let written = written(&fixture);
     assert_eq!(written["page"]["review"]["status"], "live");
-    assert_eq!(written["page"]["review"]["title"], "Live review");
     assert_eq!(
         written["page"]["chains"][0]["comments"][0]["body"],
         "Why one?"
-    );
-    let unknown = send(
-        &fixture,
-        &Method::POST,
-        "/live/comments",
-        json!({"body": "x", "round": 1}),
-    );
-    assert_eq!(
-        unknown.status,
-        StatusCode::BAD_REQUEST,
-        "a live comment is on no round"
     );
 }
 

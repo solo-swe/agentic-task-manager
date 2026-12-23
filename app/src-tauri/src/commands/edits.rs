@@ -8,21 +8,12 @@ use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::changes::{self, CommentRequest};
 use atm_lib::edit::{TaskEditRequest, edit_by_request};
 use atm_lib::inbox::{NewTask, StatusMove, add_from_page, move_status};
-use atm_lib::review_requests::request_from;
-use serde_json::{Value, json};
+use serde_json::json;
 use tauri::State;
 
-use super::reviews::{ReviewRequest, as_user};
+use super::request_body::RequestBody;
+use super::reviews::as_user;
 use super::state::{AppError, AppState, Json};
-
-/// A request's body: an object, as the routes take it (a list would fill a request's fields in order)
-pub(super) fn object(body: ReviewRequest) -> Result<Value, AppError> {
-    if body.0.is_object() {
-        Ok(body.0)
-    } else {
-        Err(atm_common::Error::Invalid("not this request: the body is an object".into()).into())
-    }
-}
 
 /// `POST …/tasks`: an inbox item added (`{collection: "inbox", text}`), as the user. Answers the item.
 ///
@@ -34,10 +25,10 @@ pub async fn add_task(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     project: ProjectId,
-    task: ReviewRequest,
+    task: RequestBody<NewTask>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let new: NewTask = request_from(object(task)?)?;
+    let new = task.request()?;
     Ok(Json(json!({ "item": add_from_page(&mut project, &new)? })))
 }
 
@@ -52,10 +43,10 @@ pub async fn move_task_status(
     workspace: WorkspaceId,
     project: ProjectId,
     key: String,
-    status: ReviewRequest,
+    status: RequestBody<StatusMove>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let move_to: StatusMove = request_from(object(status)?)?;
+    let move_to = status.request()?;
     Ok(Json(
         json!({ "item": move_status(&mut project, &key, &move_to)? }),
     ))
@@ -73,10 +64,10 @@ pub async fn edit_task(
     workspace: WorkspaceId,
     project: ProjectId,
     key: String,
-    edit: ReviewRequest,
+    edit: RequestBody<TaskEditRequest>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let request: TaskEditRequest = request_from(object(edit)?)?;
+    let request = edit.request()?;
     let task = project.working_task(&key)?;
     let report = edit_by_request(&mut project, &task, &request)?;
     Ok(Json(
@@ -97,10 +88,10 @@ pub async fn comment_on_task(
     workspace: WorkspaceId,
     project: ProjectId,
     key: String,
-    comment: ReviewRequest,
+    comment: RequestBody<CommentRequest>,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
-    let request: CommentRequest = request_from(object(comment)?)?;
+    let request = comment.request()?;
     let task = project.working_task(&key)?;
     let receipt = changes::comment_on_task(&mut project, &task, &request)?;
     Ok(Json(json!({ "thread": receipt.thread() })))

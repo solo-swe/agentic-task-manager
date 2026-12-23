@@ -493,10 +493,9 @@ old parameters from its hash and moves to the new address.
 - `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (`HEAD` when none) as an unsaved live view,
   nothing stored: a live review's page with `review.reference` `live` and `review.number` `0`, its reader allowed
   `comment`, `close` and `baseline` only (the rest `{ok: false, why}`: not saved). Tagged from the working copy's
-  state as a live review's page is. Its first comment, `POST …/reviews/live/comments` with `{base?, path?, lines?,
-  side?, quote?, body}`, saves it as a live review titled *Live review* with that comment, `201`
-  `{review, comment, change?}` (`review` the new reference); a refused comment saves nothing. `live` is never a
-  review's reference (theirs are `CR-N`). In the app, `project_review` with `review: "live"` and `base`, and
+  state as a live review's page is. On its first comment the page creates the live review (`POST …/reviews` with
+  `{title: "Live review", start: live, change: {base?}}`) and then adds the comment to it (`POST …/reviews/<CR>/comments`,
+  ATM-1195); the view itself takes no comment. `live` is never a review's reference (theirs are `CR-N`). In the app, `project_review` with `review: "live"` and `base`, and
   `add_review_comment` on `live`.
 - `GET …/reviews/<CR>?round=&against=`: a review's page for one view, the whole change of round `round` (the latest
   when none) from the review's base, or what changed in it since round `against` (ATM-725: the rounds' increments
@@ -535,7 +534,6 @@ that copy (or nobody yet).
 | `PUT reviews/<CR>/baseline` | `{baseline: <rev>}` | the commit a live review's working copy is compared with (ATM-1123): the revision (a commit or a branch) resolved to its commit before it is kept; refused on a review that isn't live | `200`, its header |
 | `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
 | `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment, change?}` |
-| `POST reviews/live/comments` | `{base?, path?, lines?: [a, b], side?: new\|old, quote?, body}` | an unsaved live view's first comment, saving it as a live review (ATM-628) | `201`, `{review, comment, change?}` |
 | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment, change?}` |
 | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to, change?}` |
 

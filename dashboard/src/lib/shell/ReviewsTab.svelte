@@ -24,15 +24,15 @@
     pokeReview,
     removeDraft,
     reopenReview,
+    openReview,
     replyTo,
     resolveComment,
-    saveLiveReview,
     setReviewBaseline,
     skipReviewTasks,
     submitDecision,
     updateDraft,
     type ChangeResult,
-    type FirstLiveComment,
+    type NewComment,
   } from '../api/review-changes';
   import { latest } from '../latest';
   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
@@ -336,17 +336,23 @@
     return null;
   }
 
-  /** An unsaved live view's first comment (ATM-628): saved as a live review, whose own address then replaces the
-   * view's; or why it was refused, the view as it was */
-  async function saveLive(first: FirstLiveComment): Promise<string | null> {
+  /** An unsaved live view's first comment (ATM-628): the live review is created against the view's base, titled as the
+   * view is, then the comment added to it; the review's own address then replaces the view's. Why either was refused:
+   * the view as it was when the review wasn't created, the review saved when only the comment was refused */
+  async function saveLive(title: string, comment: NewComment): Promise<string | null> {
     if (!project) return 'No project is open.';
     busy = true;
-    const result = await saveLiveReview(project, first);
+    const opened = await openReview(project, { title, start: 'live', change: at.base ? { base: at.base } : {} });
+    const reference = opened.ok ? opened.body.reference : null;
+    if (typeof reference !== 'string') {
+      busy = false;
+      return opened.ok ? 'The live review was saved, but atm didn’t say which it is: reload the page.' : opened.message;
+    }
+    const added = await addComment(project, reference, comment);
     busy = false;
-    if (!result.ok) return result.message;
+    go(withReview(currentAddress(), { ...at, review: reference, base: null }), true);
+    if (!added.ok) return added.message;
     problem = null;
-    const reference = result.body.review;
-    if (typeof reference === 'string') go(withReview(currentAddress(), { ...at, review: reference, base: null }), true);
     return null;
   }
 
@@ -461,8 +467,7 @@
           onviewed={(file) => (viewed = toggleViewed(page.review.id, page.view.round, page.view.against, file))}
           oncomment={({ path, picked, body }) =>
             unsaved
-              ? saveLive({
-                  base: at.base,
+              ? saveLive(page.review.title, {
                   path,
                   lines: picked?.lines ?? null,
                   side: picked?.side ?? 'new',

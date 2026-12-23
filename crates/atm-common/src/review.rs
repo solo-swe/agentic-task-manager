@@ -52,6 +52,7 @@ pub use crate::actor::Actor;
 
 /// Where a review stands (§3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// The author is still putting it together; not waiting on anyone.
@@ -380,6 +381,7 @@ pub struct Patch(pub String);
 
 /// Which side of a file's change a comment is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     /// The round's result (the usual).
@@ -461,6 +463,7 @@ pub struct ChainId(pub String);
 
 /// A comment's ID in its review: `c9`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(transparent)]
 pub struct CommentId(pub String);
 

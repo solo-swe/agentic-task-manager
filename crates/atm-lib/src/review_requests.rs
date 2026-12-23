@@ -10,9 +10,9 @@ mod bodies;
 
 pub(crate) use bodies::checked_text;
 pub use bodies::{
-    ChangeToReview, CommentUpdate, Decision, DecisionKind, FirstLiveComment, MAX_TEXT, NewComment,
-    NewPoke, NewReply, ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart,
-    ReviewTasks, RulesOverride, request_from,
+    ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,
+    ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks,
+    RulesOverride, request_from,
 };
 
 use atm_common::{Error, ObjectId, Result, TaskHandle};
@@ -164,51 +164,6 @@ pub(crate) fn anchored(
         };
     }
     Ok(anchor)
-}
-
-/// An unsaved live view's first comment (ATM-628): it saves the view as a live review against `base` (else `HEAD`),
-/// titled [`crate::review_pages::LIVE_TITLE`], and is its first chain. The comment is checked on the unsaved view
-/// first, so a refused one saves nothing. The review saved, and the comment's ID.
-///
-/// # Errors
-/// The project isn't in git, `base` isn't a commit here, an empty text, an anchor the working copy hasn't, or what the
-/// review's rules refuse.
-pub fn save_live_review(
-    project: &mut Project,
-    first: &FirstLiveComment,
-) -> Result<(ReviewHeader, CommentId)> {
-    let base = first.base.as_deref();
-    let comment = first.comment();
-    checked_text("the comment", &comment.body)?;
-    let unsaved = crate::review_pages::unsaved_live_review(project, base)?;
-    let anchor = Anchor {
-        round: None,
-        path: comment.path.clone(),
-        side: comment.side,
-        lines: comment.lines,
-        quote: comment.quote.clone(),
-        origin: None,
-    };
-    reviews::check_anchor(&unsaved, &anchor)?;
-    let served = atm_review::wire::review(&unsaved);
-    if let Some(vcs) = project.vcs() {
-        reviews::on_working_copy(&served, anchor, &*vcs)?;
-    }
-    let baseline = served
-        .header
-        .baseline
-        .ok_or_else(|| Error::failed("an unsaved live view always has its baseline"))?;
-    let header = reviews::create_live(
-        project,
-        NewLiveReview {
-            title: crate::review_pages::LIVE_TITLE.into(),
-            author: Some(project.review_actor()),
-            reviewers: Vec::new(),
-            baseline,
-        },
-    )?;
-    let id = add_comment(project, &header.reference, comment)?;
-    Ok((header, id))
 }
 
 /// A poke on `review` (`atm review poke`, ATM-611): a nudge its agent hears through its review watch and answers,

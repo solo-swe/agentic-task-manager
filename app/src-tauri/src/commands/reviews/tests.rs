@@ -42,8 +42,8 @@ fn p1() -> ProjectId {
     project_id("p1")
 }
 
-fn request(body: Value) -> ReviewRequest {
-    ReviewRequest(body)
+fn request<T: serde::de::DeserializeOwned>(body: Value) -> RequestBody<T> {
+    RequestBody::from_json(body)
 }
 
 /// `fixture`'s app with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user
@@ -92,29 +92,33 @@ fn page(atm: &MemoryRuntime) -> String {
     .to_string()
 }
 
-/// ATM-628: a comment on `live`, an unsaved live view's first, saves it as a live review with the comment, answered with
-/// the review saved; a refused one saves nothing
+/// An unsaved live view is no review: a comment on `live` is refused and saves nothing; on the live review the page
+/// created, it is an ordinary comment
 #[test]
-fn a_first_comment_on_an_unsaved_live_view_saves_it() {
+fn a_comment_on_an_unsaved_live_view_is_refused_and_on_the_live_review_added() {
     let dir = TestDir::new();
     let atm = fixture(&dir);
     let app = app_on(&atm);
-    let first = |body: &str| {
+    let comment = |review: &str| {
         block_on(add_review_comment(
             app.state(),
             default(),
             p1(),
-            "live".into(),
-            request(json!({"path": "a.txt", "lines": [1, 1], "body": body})),
+            review.into(),
+            request(json!({"path": "a.txt", "lines": [1, 1], "body": "Why one?"})),
         ))
     };
-    assert!(first(" ").is_err());
+    assert!(comment("live").is_err());
     assert!(written(&atm)["page"].is_null(), "nothing saved");
-    let saved = first("Why one?").expect("saved");
-    assert_eq!(
-        (&saved.0["review"], &saved.0["comment"]),
-        (&json!("CR-1"), &json!("c1"))
-    );
+    block_on(create_review(
+        app.state(),
+        default(),
+        p1(),
+        request(json!({"title": "Live review", "start": "live", "change": {}})),
+    ))
+    .expect("the live review");
+    let saved = comment("CR-1").expect("added");
+    assert_eq!(saved.0["comment"], json!("c1"));
     assert_eq!(saved.0["change"]["review"]["status"], "live");
     assert!(page(&atm).contains("Why one?"));
 }

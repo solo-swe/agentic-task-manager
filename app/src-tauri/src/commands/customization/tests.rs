@@ -27,7 +27,7 @@ fn the_page_reads_the_defaults_then_a_change_from_what_it_read_is_kept() {
 
     let kept = block_on(customize(
         app.state(),
-        ReviewRequest(with_list()),
+        RequestBody::from_json(with_list()),
         Some(revision.clone()),
     ))
     .unwrap()
@@ -45,11 +45,16 @@ fn a_change_from_a_revision_another_window_changed_is_a_conflict() {
         .as_str()
         .unwrap()
         .to_string();
-    block_on(customize(app.state(), ReviewRequest(with_list()), None)).unwrap();
+    block_on(customize(
+        app.state(),
+        RequestBody::from_json(with_list()),
+        None,
+    ))
+    .unwrap();
 
     let refused = block_on(customize(
         app.state(),
-        ReviewRequest(json!(Customization::default())),
+        RequestBody::from_json(json!(Customization::default())),
         Some(revision),
     ))
     .unwrap_err();
@@ -75,7 +80,8 @@ fn a_body_that_isnt_a_customization_is_invalid_and_nothing_is_kept() {
     ] {
         let atm = MemoryRuntime::default();
         let app = app_on(&atm);
-        let refused = block_on(customize(app.state(), ReviewRequest(body), None)).unwrap_err();
+        let refused =
+            block_on(customize(app.state(), RequestBody::from_json(body), None)).unwrap_err();
         assert!(
             matches!(refused, AppError::Invalid(_)),
             "{case}: {refused:?}"

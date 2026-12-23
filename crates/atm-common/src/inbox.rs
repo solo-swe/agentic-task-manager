@@ -96,6 +96,7 @@ pub fn checked_body(body: &str) -> Result<String> {
 
 /// Where an item is (docs/inbox-design.md §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "lowercase")]
 pub enum InboxState {
     /// Waiting to be looked at.

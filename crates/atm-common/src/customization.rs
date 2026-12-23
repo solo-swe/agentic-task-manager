@@ -41,6 +41,7 @@ pub const CARD_CHIPS: [&str; 4] = ["priority", "kind", "labels", "components"];
 /// How a card shows a chip: as text, its name (the badge cards have always had), or as color, a swatch of the chip's
 /// color with its name in its tooltip and for screen readers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ChipLook {
     Text,
@@ -49,6 +50,7 @@ pub enum ChipLook {
 
 /// A chip task cards can show, whether they show it, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct CardChip {
     pub chip: String,
     pub shown: bool,
@@ -136,6 +138,7 @@ pub const FEATURES: [&str; 13] = [
 
 /// A feature, and whether its switch is on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct FeatureSwitch {
     pub feature: String,
     pub on: bool,
@@ -193,6 +196,7 @@ fn check_features(features: &[FeatureSwitch]) -> Result<()> {
 
 /// How the Progress and Activity pills at the right of a page's header show (§5.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum PillStyle {
     /// Not at all.
@@ -206,6 +210,7 @@ pub enum PillStyle {
 
 /// A tab of a view, and whether the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ViewTab {
     pub tab: String,
     pub shown: bool,
@@ -295,6 +300,7 @@ impl Page {
 
 /// A user's customization, each view whole: every tab this atm has for it, in the user's order, shown or not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct Customization {
     /// The tabs every project shows.
@@ -313,6 +319,7 @@ pub struct Customization {
     /// feature is on: [`Self::new_project_review`] is the one a new project starts with. Not chosen (and from a page
     /// from before it, which sends none), [`UNCHOSEN_REVIEW`].
     #[serde(default = "unchosen_review")]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub new_project_review: ReviewMode,
 }
 

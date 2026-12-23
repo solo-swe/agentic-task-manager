@@ -16,6 +16,23 @@ macro_rules! fixed_value {
             $($(#[$variant_meta])* $variant),+
         }
 
+        // Its TypeScript type, its words: a twin written with serde's derive, which specta reads the words from
+        #[cfg(feature = "specta")]
+        const _: () = {
+            mod words {
+                #[derive(serde::Serialize, specta::Type)]
+                #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+                pub enum $name {
+                    $(#[serde(rename = $word)] $variant),+
+                }
+            }
+            impl specta::Type for $name {
+                fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+                    <words::$name as specta::Type>::definition(types)
+                }
+            }
+        };
+
         impl $name {
             /// Every one, in the order the task file's schema lists them.
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];

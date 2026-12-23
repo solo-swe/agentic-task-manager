@@ -4642,7 +4642,7 @@ test.describe('a live review (ATM-576)', () => {
       needs_you: false,
     });
 
-  test('New live review opens the working copy at once, saved by its first comment as a review of its own', async ({
+  test('New live review opens the working copy at once, created as a review by its first comment', async ({
     page,
     tasksServer,
   }) => {
@@ -4654,14 +4654,23 @@ test.describe('a live review (ATM-576)', () => {
     await expect(page.locator('.review-title')).toContainText('Live review (not saved)');
     await expect(page.locator('#review-following')).toBeVisible();
     expect(tasksServer.reviewChanges).toHaveLength(0);
-    // Its first comment saves it: the review's own address replaces the view's
-    tasksServer.answerReviewChanges(201, { review: 'CR-5', comment: 'c1' });
+    // Its first comment saves it: the live review created, then the comment added to it, and the review's own address
+    // replaces the view's
+    tasksServer.answerReviewChanges(201, { reference: 'CR-5', review: 'CR-5', comment: 'c1' });
     await page.getByRole('button', { name: 'Comment on the review' }).click();
     await page.locator('#review-comment-body').fill('Keep going.');
     await page.locator('.review-composer').getByRole('button', { name: 'Comment' }).click();
-    await expect
-      .poll(() => tasksServer.reviewChanges.at(-1))
-      .toMatchObject({ method: 'POST', path: '/live/comments', body: { body: 'Keep going.', base: null } });
+    await expect.poll(() => tasksServer.reviewChanges.length).toBe(2);
+    expect(tasksServer.reviewChanges[0]).toMatchObject({
+      method: 'POST',
+      path: '',
+      body: { title: 'Live review', start: 'live', change: {} },
+    });
+    expect(tasksServer.reviewChanges[1]).toMatchObject({
+      method: 'POST',
+      path: '/CR-5/comments',
+      body: { body: 'Keep going.' },
+    });
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/CR-5'));
     await expect(page.locator('.review-title')).not.toContainText('not saved');
   });

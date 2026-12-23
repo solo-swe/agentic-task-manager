@@ -3,12 +3,10 @@
 //! `If-Match`). The app and every browser read the same one, through atm-lib.
 
 use atm_common::{Customization, Revision};
-use atm_lib::review_requests::request_from;
 use serde_json::json;
 use tauri::State;
 
-use super::edits::object;
-use super::reviews::ReviewRequest;
+use super::request_body::RequestBody;
 use super::state::{AppError, AppState, Json};
 
 /// `GET api/v1/customization`: `{customization, revision, kept}`.
@@ -31,10 +29,10 @@ pub async fn customization(state: State<'_, AppState>) -> Result<Json, AppError>
 #[specta::specta]
 pub async fn customize(
     state: State<'_, AppState>,
-    customization: ReviewRequest,
+    customization: RequestBody<Customization>,
     revision: Option<String>,
 ) -> Result<Json, AppError> {
-    let customization: Customization = request_from(object(customization)?)?;
+    let customization = customization.request()?;
     let base = revision.as_deref().map(Revision::from_client);
     Ok(Json(json!(
         state

@@ -416,17 +416,13 @@ fn a_file_is_its_content_type_and_bytes() {
     );
 }
 
-/// The JSON answers and request bodies are the JSON itself, not wrapped
+/// The JSON answers are the JSON itself, not wrapped
 #[test]
-fn json_answers_and_bodies_are_transparent() {
+fn json_answers_are_transparent() {
     let value = json!({"projects": [], "n": 1});
     assert_eq!(
         serde_json::to_value(Json(value.clone())).expect("json"),
         value
-    );
-    assert_eq!(
-        serde_json::from_value::<ReviewRequest>(value.clone()).expect("a body"),
-        ReviewRequest(value)
     );
 }
 

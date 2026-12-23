@@ -11,34 +11,47 @@ use crate::project::Project;
 
 /// What the Edit mode sends: a field not sent stays as it is.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct TaskEditRequest {
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub name: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub description: Option<String>,
     #[serde(default, rename = "type")]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub type_: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub priority: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub add_labels: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub remove_labels: Vec<String>,
     /// Tasks by key or ID, another project's by its key
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub add_dependencies: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub remove_dependencies: Vec<String>,
     /// As the dependencies
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub add_related: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub remove_related: Vec<String>,
     /// Paths from the project's root
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub add_files: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub remove_files: Vec<String>,
 }
 

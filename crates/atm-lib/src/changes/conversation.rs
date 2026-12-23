@@ -12,14 +12,17 @@ use crate::project::Project;
 /// A comment as a command or a route asks for it. A page's body (the REST route, the app's command) is read into it
 /// with only `text`, `reply_to` and `issue`: a page writes as its project's user, never as another project.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct CommentRequest {
     pub text: String,
     /// The thread it replies to (`c3`); none starts one.
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub reply_to: Option<String>,
     /// `--issue` (true) or `--no-issue` (false); none says nothing.
     #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
     pub issue: Option<bool>,
     /// The project whose agent writes it, when another project's does.
     #[serde(skip)]

@@ -42,7 +42,7 @@ fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
         WorkspaceId::default_workspace(),
         project_id("p1"),
         "T-1".into(),
-        ReviewRequest(json!({
+        RequestBody::from_json(json!({
             "name": "One, better", "add_labels": ["api"], "remove_labels": ["ui"], "add_related": ["T-2"]
         })),
     ))
@@ -70,7 +70,7 @@ fn a_tasks_conversation_is_written_as_the_user_and_answered_with_its_thread() {
             WorkspaceId::default_workspace(),
             project_id("p1"),
             "T-1".into(),
-            ReviewRequest(body),
+            RequestBody::from_json(body),
         ))
     };
     let started = comment(json!({"text": "Which one?", "issue": true}))
@@ -124,7 +124,7 @@ fn what_is_refused_is_atm_libs_kind_and_writes_nothing() {
             w,
             project_id(p),
             key.into(),
-            ReviewRequest(body),
+            RequestBody::from_json(body),
         )))
     };
     let default = WorkspaceId::default_workspace;
@@ -188,7 +188,7 @@ fn an_inbox_item_is_added_and_moved_as_the_user() {
         app.state(),
         WorkspaceId::default_workspace(),
         project_id("p1"),
-        ReviewRequest(json!({"collection": "inbox", "text": "Note"})),
+        RequestBody::from_json(json!({"collection": "inbox", "text": "Note"})),
     ))
     .expect("added")
     .0;
@@ -206,7 +206,7 @@ fn an_inbox_item_is_added_and_moved_as_the_user() {
             WorkspaceId::default_workspace(),
             project_id("p1"),
             id.clone(),
-            ReviewRequest(body.clone()),
+            RequestBody::from_json(body.clone()),
         ))
         .expect("moved")
         .0;
@@ -226,7 +226,7 @@ fn an_addition_or_a_move_refused_is_atm_libs_kind_and_writes_nothing() {
         app.state(),
         WorkspaceId::default_workspace(),
         project_id("p1"),
-        ReviewRequest(json!({"collection": "inbox", "text": "Open"})),
+        RequestBody::from_json(json!({"collection": "inbox", "text": "Open"})),
     ))
     .expect("added")
     .0["item"]["id"]
@@ -248,7 +248,7 @@ fn an_addition_or_a_move_refused_is_atm_libs_kind_and_writes_nothing() {
             app.state::<AppState>(),
             w,
             project_id(p),
-            ReviewRequest(body),
+            RequestBody::from_json(body),
         )))
     };
     let move_to = |key: &str, body: Value| {
@@ -257,7 +257,7 @@ fn an_addition_or_a_move_refused_is_atm_libs_kind_and_writes_nothing() {
             WorkspaceId::default_workspace(),
             project_id("p1"),
             key.into(),
-            ReviewRequest(body),
+            RequestBody::from_json(body),
         )))
     };
     let default = WorkspaceId::default_workspace;
