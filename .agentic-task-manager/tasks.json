@@ -19801,7 +19801,7 @@
       "description": "A6 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12): `reviews = sidedb`, a review kept as items in the project's database, no review folder ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1). The folders stay as the other choice.\n\nThe data is [ADR-018](docs/adr/ADR-018-reviews-redesign.md)'s (§3, §7), the same as the folders hold, without diffs:\n- **a review:** its task (`about` link), baseline, state and decisions;\n- **a round:** its commit and its author's note, nothing about its diff (where it starts comes from the round before, or the baseline);\n- **a chain:** its anchor (a blame origin, a live position, a file or the review), the round it was made in, its snippet, its resolution, and its comments, **drafts among them** in the `Draft` state (`CodeReview::approval` reads one list);\n- **the Rewrites** atm recorded (ADR-018 §4.6), keyed by their old and new heads, so every clone applies the same pairs.\n\nWhat stays in git: the round keeps (`refs/atm/rounds/<CR>/<N>`) and the diff cache in the clone's git folder. Commit IDs read from items are checked as full object IDs before they reach the VCS, as from review files today.\n\n## Done when\nThe review suites pass on sidedb and on folders; two machines' comments on one review are both kept, and a draft is seen only by its author on both.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945d4470fc5d",
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
@@ -19813,7 +19813,7 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T18:07:20Z",
+      "updated_at": "2026-12-23T19:54:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19824,17 +19824,28 @@
       ],
       "sprint": "atm on sidedb",
       "number": 1084,
-      "started_at": "2026-12-23T18:05:49Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Reviews in the tasks’ database (ADR-017 §1, for the about link) need one owner of its schema: sidedb’s schema is one chain of versions, and atm-db and atm-review are siblings. Recommend: reviews in a database of their own (atm-reviews), its schema atm-review’s, a review’s tasks kept as keys as the folders keep them, ADR-017 amended. Or: atm-review exports its kinds and atm-lib composes the one schema, atm-db creating the database with kinds it is given. Which?"
+      "blocks": [
+        {
+          "from": "2026-12-23T18:07:20Z",
+          "to": "2026-12-23T19:54:15Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-23T18:07:20Z"
+      "attempts": [
+        {
+          "from": "2026-12-23T18:05:49Z",
+          "to": "2026-12-23T18:07:20Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-23T19:54:15Z",
+          "kind": "answer",
+          "text": "Reviews in the tasks’ database (ADR-017 §1, for the about link) need one owner of its schema: sidedb’s schema is one chain of versions, and atm-db and atm-review are siblings. Recommend: reviews in a database of their own (atm-reviews), its schema atm-review’s, a review’s tasks kept as keys as the folders keep them, ADR-017 amended. Or: atm-review exports its kinds and atm-lib composes the one schema, atm-db creating the database with kinds it is given. Which? → Reviews in a database of their own (atm-reviews), its schema atm-review’s. Task and review keep each other’s IDs as today, no sidedb item link across. No derived values across tasks and reviews: atm-lib computes them. Brief not-synced-yet gaps are shown as such. Amend ADR-017 §1.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946292328b61",
@@ -22637,7 +22648,7 @@
       "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §7 decides it.\n\n**Undo is atm's to build.** sidedb declined an undo of one change (SDB-IN-3), so this no longer waits for sidedb. What sidedb 0.3 gives ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 5): each revision's changed field names (`ItemRevision::changed`), `Items::revert` of a whole item, and `Database::at` / `Database::revert` at a sync's revision.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's): who changed what, and when, from the item's revisions, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, at a sync's granularity: read the item at the revision before (`Database::at`) and write back only the fields that change named, so later changes to other fields, a concurrent one from another machine included, are kept. Say plainly what granularity it offers.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n- `Items::revert` stays for restoring a whole item on purpose, `Database::revert` for a whole project.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `InMemoryRepository` and a CLI scenario.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a2a296-bb3e-75cc-ad61-230a867c3c93"
@@ -22649,7 +22660,7 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-23T19:21:07Z",
+      "updated_at": "2026-12-23T19:51:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -22672,12 +22683,23 @@
           "kind": "answer",
           "text": "Undo at a sync’s granularity misses a write not synced yet, so undo right after a change would undo the one before it. Undo the item’s last revision instead (one peer’s close writes merge into one, the 0.4 spike found)? Or sync first? → Undo the item’s last revision (close writes count as one), synced or not.; On the JSON store: no history and no undo (the commands say so), or history from git’s log? → No: history and undo are sidedb’s, the JSON store has none and the dashboard hides them there.; An undone status change goes through atm’s rules (timestamps, worker), or is written back as the fields were? → Through atm’s rules: an undo is a change like any other, refused with the reason when the rules would not allow it now.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T19:51:06Z",
+          "kind": "answer",
+          "text": "sidedb 0.4 has no read of an item at an item revision: Database::at takes only a sync, and Items::revert writes the whole item back past atm’s rules. Undo through the rules needs the item before its last revision. (a) Ask sidedb for Items::show_at(id, Revision::Item) and wait, history meanwhile. (b) Revert, check the rules on the result, revert back when refused (two revisions of noise). (c) Items::revert, no rules. I recommend (a). Which? → Undo is not a database operation but a UX construct: atm builds its own undo and redo list and capability. The database provides restore, which does not necessarily map to domain-specific undo requirements.",
+          "by": "claude:1e915263"
         }
       ],
       "blocks": [
         {
           "from": "2026-12-23T11:21:32Z",
           "to": "2026-12-23T17:08:03Z",
+          "on": "user"
+        },
+        {
+          "from": "2026-12-23T19:21:07Z",
+          "to": "2026-12-23T19:51:06Z",
           "on": "user"
         }
       ],
@@ -22686,19 +22708,13 @@
           "from": "2026-12-23T11:21:31Z",
           "to": "2026-12-23T11:21:32Z",
           "by": "claude:1e915263"
+        },
+        {
+          "from": "2026-12-23T19:19:40Z",
+          "to": "2026-12-23T19:21:07Z",
+          "by": "claude:1e915263"
         }
-      ],
-      "started_at": "2026-12-23T19:19:40Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "sidedb 0.4 has no read of an item at an item revision: Database::at takes only a sync, and Items::revert writes the whole item back past atm’s rules. Undo through the rules needs the item before its last revision. (a) Ask sidedb for Items::show_at(id, Revision::Item) and wait, history meanwhile. (b) Revert, check the rules on the result, revert back when refused (two revisions of noise). (c) Items::revert, no rules. I recommend (a). Which?"
-      ],
-      "blocked_at": "2026-12-23T19:21:07Z"
+      ]
     },
     {
       "id": "01a28863-949e-75b1-9984-616cb3879aa1",
@@ -28506,7 +28522,7 @@
       "description": "The task-file record types in atm-common keep raw JSON (`Layout`) so jsongit writes back the fields atm doesn't read and the doctor can quote bad values. Once the state folder is config (ATM-1194), jsongit is the only user left, so this becomes jsongit's private detail.\n\n## Change\n- **`Layout` leaves atm-common:** the record types (task, note, comment, history entry, code review link, sprint, release, component, settings and their entries, inbox items and replies, jsongit's claims and completions) lose `json_record!` and their `layout` field, and become plain typed structs.\n- **jsongit keeps what it doesn't read:** on a write it keeps the fields of the document it read that the typed record doesn't give (unknown to this atm, or malformed while the record leaves them unchanged), and their order. Private to jsongit.\n- **A malformed value is its quoted text:** the doctor's malformed reports (`MalformedField.held`) hold a `String`, from jsongit's raw read. `quote::quoted_value` stays only in jsongit.\n- **sidedb's `extra` field** carries only what atm's types serialize. Differences between atm versions are left to sidedb's schema lenses.\n\n## Tests\njsongit's round trip (an unknown field and a malformed one written back as read, the order kept), and the doctor's malformed reports on text.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a2a10b-cc4d-7124-9efd-b71eeb419224",
         "01a2a130-0345-77ec-a905-5adb687c39f2"
@@ -28516,7 +28532,7 @@
         "crates/atm-common/src/project_record.rs"
       ],
       "created_at": "2026-12-23T03:57:22Z",
-      "updated_at": "2026-12-23T18:46:22Z",
+      "updated_at": "2026-12-23T19:54:14Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28533,12 +28549,22 @@
           "from": "2026-12-23T04:21:51Z",
           "to": "2026-12-23T04:36:58Z",
           "on": "user"
+        },
+        {
+          "from": "2026-12-23T18:46:22Z",
+          "to": "2026-12-23T19:54:14Z",
+          "on": "user"
         }
       ],
       "attempts": [
         {
           "from": "2026-12-23T04:21:10Z",
           "to": "2026-12-23T04:21:51Z",
+          "by": "claude:1e915263"
+        },
+        {
+          "from": "2026-12-23T18:41:47Z",
+          "to": "2026-12-23T18:46:22Z",
           "by": "claude:1e915263"
         }
       ],
@@ -28548,20 +28574,15 @@
           "kind": "answer",
           "text": "Layout also keeps unknown fields in atm’s own state files (workspaces, machines, access, remotes, customization), not only task files. a: jsongit keeps them for task files, each state-file store gets a small preserving codec. b: jsongit keeps them, state files stop preserving (an older atm drops a newer one’s fields). c: keep Layout as the one raw-JSON place in atm-common. Which? → Neither a nor b. The state folder becomes config (ATM-1194), which keeps unknown keys and holds malformed values as text. Layout stays only as jsongit’s private detail.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T19:54:14Z",
+          "kind": "answer",
+          "text": "Step 1 is in (8bc60e9): jsongit keeps unread fields by a three-way merge. Blocker: the vocabulary refuses settings holding a value atm can't read (statuses not a list), via Layout. Without it, (a) jsongit's read refuses those itself, or (b) no refusal: the setting reads as absent (defaults), doctor names it, the merge keeps the file. I recommend (b). Doctor's malformed reports then come from a store method (place, field, held text). Which? → Read as missing: the setting reads as absent and the defaults apply, atm doctor names it as an error, and the three-way merge keeps the file’s text untouched until it is fixed. No refusal in jsongit or the vocabulary.",
+          "by": "claude:1e915263"
         }
       ],
-      "started_at": "2026-12-23T18:41:47Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "commit": "8bc60e9bd957f6d40b549d5342635816e4f0c11f",
-      "waiting_on": "user",
-      "questions": [
-        "Step 1 is in (8bc60e9): jsongit keeps unread fields by a three-way merge. Blocker: the vocabulary refuses settings holding a value atm can't read (statuses not a list), via Layout. Without it, (a) jsongit's read refuses those itself, or (b) no refusal: the setting reads as absent (defaults), doctor names it, the merge keeps the file. I recommend (b). Doctor's malformed reports then come from a store method (place, field, held text). Which?"
-      ],
-      "blocked_at": "2026-12-23T18:46:22Z"
+      "commit": "8bc60e9bd957f6d40b549d5342635816e4f0c11f"
     },
     {
       "id": "01a2a10b-eb4a-76f5-9dba-95f57a0173d9",
