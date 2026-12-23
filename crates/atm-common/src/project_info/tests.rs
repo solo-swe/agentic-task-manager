@@ -13,6 +13,25 @@ fn text(info: &ProjectInfo) -> String {
     serde_json::to_string(info).unwrap()
 }
 
+/// A collection without settings of its own takes the format and key as these have them (a malformed one too), and
+/// nothing else; with neither, only its collection
+#[test]
+fn a_collections_settings_are_its_collection_with_their_format_and_key() {
+    let tasks = info(json!({"project": "p", "format": 2, "key": 7, "review": "none"}));
+    assert_eq!(
+        text(&tasks.for_collection(crate::Collection::Inbox)),
+        r#"{"collection":"inbox","format":2,"key":7}"#
+    );
+    assert_eq!(
+        text(&info(json!({"project": "p"})).for_collection(crate::Collection::Inbox)),
+        r#"{"collection":"inbox"}"#
+    );
+    assert_eq!(
+        text(&tasks.for_collection(crate::Collection::Tasks)),
+        r#"{"format":2,"key":7}"#
+    );
+}
+
 /// What a store keeping its lists apart reads: each entry in its place (none for one that isn't one), and the rest
 #[test]
 fn the_listed_entries_read_in_their_places_and_the_rest_without_them() {

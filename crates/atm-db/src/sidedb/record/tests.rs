@@ -5,13 +5,35 @@
 use std::collections::HashMap;
 
 use atm_common::{ProjectRecord, Vocabulary};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sidedb::{ItemId, LinkId};
 
 use super::*;
 
 fn record(document: Value) -> ProjectRecord {
     serde_json::from_value(document).unwrap()
+}
+
+/// A scalar as JSON, to compare
+fn json_of(scalar: &Scalar) -> Value {
+    from_scalar(scalar).unwrap()
+}
+
+/// An item's fields from a JSON object
+fn fields(value: &Value) -> BTreeMap<String, Scalar> {
+    match to_scalar(value).unwrap() {
+        Scalar::Map(fields) => fields,
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// A line as sidedb's import reads it
+fn line(line: &ImportLine) -> Value {
+    serde_json::to_value(line).unwrap()
+}
+
+fn no_fields() -> BTreeMap<String, Scalar> {
+    BTreeMap::new()
 }
 
 fn item_id(n: usize) -> ItemId {
@@ -79,12 +101,17 @@ fn base() -> Value {
     })
 }
 
-fn ops_of(line: &Value) -> Vec<&str> {
-    line["ops"]
-        .as_array()
-        .unwrap()
+fn ops_of(line: &ImportLine) -> Vec<&'static str> {
+    line.ops
         .iter()
-        .map(|op| op["op"].as_str().unwrap())
+        .map(|op| match op {
+            ItemOp::Set { .. } => "set",
+            ItemOp::SetText { .. } => "set_text",
+            ItemOp::Unset { .. } => "unset",
+            ItemOp::Link { .. } => "link",
+            ItemOp::Unlink { .. } => "unlink",
+            ItemOp::Delete => "delete",
+        })
         .collect()
 }
 
@@ -108,12 +135,18 @@ fn a_record_is_kept_as_its_project_its_listed_entries_and_its_tasks() {
     );
     in_context(&record, |context| {
         let two = items[4].1.fields(context);
-        assert_eq!(two["status"], json!({"id": "todo", "kind": "todo"}));
-        assert_eq!(two["key"], "ATM-2");
-        assert_eq!(two["collection"], "tasks");
-        assert_eq!(two[EXTRA], json!({"extra_field": "x"}));
+        assert_eq!(
+            json_of(&two["status"]),
+            json!({"id": "todo", "kind": "todo"})
+        );
+        assert_eq!(json_of(&two["key"]), "ATM-2");
+        assert_eq!(json_of(&two["collection"]), "tasks");
+        assert_eq!(json_of(&two[EXTRA]), json!({"extra_field": "x"}));
         let s2 = items[2].1.fields(context);
-        assert_eq!((&s2[PLACE], &s2[EXTRA]), (&json!(1), &json!({"odd": 1})));
+        assert_eq!(
+            (json_of(&s2[PLACE]), json_of(&s2[EXTRA])),
+            (json!(1), json!({"odd": 1}))
+        );
     });
     assert_eq!(
         items[4].1.links(),
@@ -148,7 +181,11 @@ fn a_record_is_written_as_the_creates_it_needs_its_links_to_new_items_later() {
     let plan = plan_of(&ProjectItems::default(), &ProjectRecord::new(), &record);
     assert_eq!(plan.lines.len(), 5);
     assert_eq!(plan.created.len(), 5);
-    assert!(plan.lines.iter().all(|l| l.get("create").is_some()));
+    assert!(
+        plan.lines
+            .iter()
+            .all(|l| matches!(l.target, LineTarget::Create(_)))
+    );
     assert_eq!(
         plan.later_links,
         [
@@ -188,18 +225,22 @@ fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() 
     assert!(plan.created.is_empty() && plan.later_links.is_empty());
     assert_eq!(plan.lines.len(), 2, "{:?}", plan.lines);
     let two = &plan.lines[0];
-    assert_eq!(two["update"], item_id(5).to_string());
+    assert_eq!(two.target, LineTarget::Update(item_id(5)));
     assert_eq!(
         ops_of(two),
         ["set", "set", "set", "unset", "link", "unlink"],
-        "{two}"
+        "{two:?}"
     );
-    assert_eq!(
-        two["ops"][3]["field"], EXTRA,
+    assert!(
+        two.ops.contains(&ItemOp::Unset {
+            field: EXTRA.into()
+        }),
         "its unknown field gone, so its extra"
     );
-    assert_eq!(plan.lines[1]["update"], item_id(4).to_string());
-    assert_eq!(plan.lines[1]["ops"], json!([{"op": "delete"}]));
+    assert_eq!(
+        line(&plan.lines[1]),
+        json!({"update": item_id(4).to_string(), "ops": [{"op": "delete"}]})
+    );
 }
 
 /// A task's own value unchanged, but the fields the store works out for it changed (a new key): each task's key is
@@ -211,18 +252,15 @@ fn a_new_key_rewrites_each_tasks_key_and_nothing_else_of_it() {
     let mut after = serde_json::to_value(&before).unwrap();
     after["meta"]["key"] = json!("NEW");
     let plan = plan_of(&items, &before, &record(after));
-    let keys: Vec<(&Value, Vec<&str>)> = plan
-        .lines
-        .iter()
-        .map(|l| (&l["update"], ops_of(l)))
-        .collect();
+    let keys: Vec<(&LineTarget, Vec<&str>)> =
+        plan.lines.iter().map(|l| (&l.target, ops_of(l))).collect();
     assert_eq!(keys.len(), 3, "the project and its two tasks: {keys:?}");
     assert_eq!(
-        plan.lines[1]["ops"],
+        line(&plan.lines[1])["ops"],
         json!([{"op": "set", "field": "key", "value": "NEW-1"}])
     );
     assert_eq!(
-        plan.lines[2]["ops"],
+        line(&plan.lines[2])["ops"],
         json!([{"op": "set", "field": "key", "value": "NEW-2"}])
     );
 }
@@ -251,32 +289,37 @@ fn later_links_name_their_items_once_created() {
     .into_iter()
     .collect();
     let lines = link_lines(&later, &ids);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["ops"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        lines.iter().map(line).collect::<Vec<_>>(),
+        [json!({"update": item_id(1).to_string(), "ops": [
+            {"op": "link", "rel": "depends_on", "target": item_id(2).to_string()},
+            {"op": "link", "rel": "in", "target": item_id(3).to_string()}
+        ]})]
+    );
 }
 
 #[test]
 fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted() {
-    assert_eq!(decode("widget", &Map::new(), Vec::new()), None);
-    assert_eq!(decode("task", &Map::new(), Vec::new()), None);
-    assert_eq!(decode("sprint", &Map::new(), Vec::new()), None);
+    assert_eq!(decode("widget", &no_fields(), Vec::new()), None);
+    assert_eq!(decode("task", &no_fields(), Vec::new()), None);
+    assert_eq!(decode("sprint", &no_fields(), Vec::new()), None);
     let mut items = ProjectItems::default();
     items.put(item_id(1), None);
-    items.put(item_id(2), decode("task", &Map::new(), Vec::new()));
+    items.put(item_id(2), decode("task", &no_fields(), Vec::new()));
     assert!(items.names().is_empty());
     let empty = ProjectRecord::new();
     let plan = plan_of(&items, &empty, &empty);
-    let deleted: Vec<&Value> = plan
+    let deleted: Vec<&LineTarget> = plan
         .lines
         .iter()
-        .filter(|l| l["ops"] == json!([{"op": "delete"}]))
-        .map(|l| &l["update"])
+        .filter(|l| l.ops == [ItemOp::Delete])
+        .map(|l| &l.target)
         .collect();
     assert_eq!(
         deleted,
         [
-            &json!(item_id(1).to_string()),
-            &json!(item_id(2).to_string())
+            &LineTarget::Update(item_id(1)),
+            &LineTarget::Update(item_id(2))
         ]
     );
     items.remove(&item_id(1));
@@ -308,10 +351,8 @@ fn entries_and_tasks_the_store_cant_key_are_refused() {
 /// A malformed value reads as missing, as a task file's: the item is still the project's settings
 #[test]
 fn a_malformed_value_reads_as_missing() {
-    let fields: Map<String, Value> = [("format".to_string(), json!("not a number"))]
-        .into_iter()
-        .collect();
-    let Some(ProjectItem::Project(info)) = decode("project", &fields, Vec::new()) else {
+    let held = fields(&json!({"format": "not a number"}));
+    let Some(ProjectItem::Project(info)) = decode("project", &held, Vec::new()) else {
         panic!("a project item");
     };
     assert_eq!(ProjectRecord::of(*info, Vec::new()).format(), None);
@@ -334,11 +375,14 @@ fn statuses_are_kept_in_their_places_with_their_collection() {
     in_context(&record, |context| {
         let shut = record_items(&record).unwrap()[3].1.fields(context);
         assert_eq!(
-            (&shut[PLACE], &shut[COLLECTION]),
-            (&json!(2), &json!("tasks"))
+            (json_of(&shut[PLACE]), json_of(&shut[COLLECTION])),
+            (json!(2), json!("tasks"))
         );
         let task = record_items(&record).unwrap()[4].1.fields(context);
-        assert_eq!(task["status"], json!({"id": "shut", "kind": "done"}));
+        assert_eq!(
+            json_of(&task["status"]),
+            json!({"id": "shut", "kind": "done"})
+        );
     });
 }
 
@@ -353,7 +397,7 @@ fn a_status_the_vocabulary_doesnt_know_is_held_without_a_kind() {
     );
     in_context(&record, |context| {
         let task = record_items(&record).unwrap()[1].1.fields(context);
-        assert_eq!(task["status"], json!({"id": "nowhere"}));
+        assert_eq!(json_of(&task["status"]), json!({"id": "nowhere"}));
     });
 }
 
@@ -361,19 +405,18 @@ fn a_status_the_vocabulary_doesnt_know_is_held_without_a_kind() {
 /// one this atm can't read; a sprint and a release are the tasks', whatever they hold
 #[test]
 fn an_items_collection_is_its_own_field_or_the_tasks() {
-    let fields = |value: Value| value.as_object().cloned().unwrap();
-    let inbox = fields(json!({"collection": "inbox"}));
+    let inbox = fields(&json!({"collection": "inbox"}));
     for (kind, held, collection) in [
         (TASK, inbox.clone(), Collection::Inbox),
         (STATUS, inbox.clone(), Collection::Inbox),
         (PROJECT, inbox.clone(), Collection::Inbox),
-        (TASK, Map::new(), Collection::Tasks),
+        (TASK, no_fields(), Collection::Tasks),
         (
             TASK,
-            fields(json!({"collection": "boards"})),
+            fields(&json!({"collection": "boards"})),
             Collection::Tasks,
         ),
-        (TASK, fields(json!({"collection": 7})), Collection::Tasks),
+        (TASK, fields(&json!({"collection": 7})), Collection::Tasks),
         (SPRINT, inbox.clone(), Collection::Tasks),
         (RELEASE, inbox.clone(), Collection::Tasks),
     ] {

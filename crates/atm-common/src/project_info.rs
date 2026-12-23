@@ -392,6 +392,19 @@ impl ProjectInfo {
         self
     }
 
+    /// The settings of `collection` while it has none of its own (ADR-019): its collection, with these settings' format
+    /// and key, as they have them.
+    #[must_use]
+    pub fn for_collection(&self, collection: Collection) -> Self {
+        let mut info = Self::default().of_collection(collection);
+        for name in ["format", "key"] {
+            if self.names().any(|held| held == name) {
+                info.adopt(self, name);
+            }
+        }
+        info
+    }
+
     /// The labels, in the file's order: each entry that is a text or an object (one that is neither is no label).
     pub fn labels(&self) -> impl Iterator<Item = &LabelEntry> {
         self.labels.iter().flatten()

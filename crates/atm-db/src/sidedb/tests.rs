@@ -12,6 +12,11 @@ use sidedb::{
 use super::*;
 use crate::test_support::told;
 
+/// A field's value as JSON, to compare
+fn json_field(value: &sidedb::Value) -> Value {
+    scalar::from_scalar(&scalar::field_scalar(value)).unwrap()
+}
+
 fn document() -> Value {
     json!({
         "meta": {
@@ -149,7 +154,7 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
         .items()
         .show(&ready)
         .unwrap()
-        .map(|i| convert::field_json(i.unwrap().field("key").unwrap()))
+        .map(|i| json_field(i.unwrap().field("key").unwrap()))
         .collect();
     assert_eq!(
         keys,
@@ -184,7 +189,7 @@ fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String
         .show(&ids)
         .unwrap()
         .map(|i| {
-            convert::field_json(i.unwrap().field("key").unwrap())
+            json_field(i.unwrap().field("key").unwrap())
                 .as_str()
                 .unwrap()
                 .to_owned()
@@ -305,10 +310,7 @@ fn a_change_writes_only_what_it_changed() {
         .changes(&ChangesQuery::new().since(before.unwrap()))
         .unwrap()
         .filter_map(|u| match u.unwrap() {
-            Update::Item { item, .. } => item
-                .field("key")
-                .map(convert::field_json)
-                .map(|k| k.to_string()),
+            Update::Item { item, .. } => item.field("key").map(json_field).map(|k| k.to_string()),
             _ => None,
         })
         .collect();
@@ -393,7 +395,7 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
         .items()
         .show(&waiting)
         .unwrap()
-        .map(|i| convert::field_json(i.unwrap().field("key").unwrap()))
+        .map(|i| json_field(i.unwrap().field("key").unwrap()))
         .collect();
     assert_eq!(keys, [json!("ATM-4")]);
 }

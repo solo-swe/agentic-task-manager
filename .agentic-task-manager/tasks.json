@@ -27966,7 +27966,7 @@
       "labels": [
         "db"
       ],
-      "description": "sidedb's store turns a task into a JSON map and then into sidedb's values: JSON is a middle step.\n\n## Change\n- **A serde bridge** straight between typed records and sidedb's field values, replacing `sidedb/record.rs`'s and `convert.rs`'s JSON maps, `renumber.rs`'s Value work, `import(&[Value])` and the `json!` meta in `sidedb.rs`.\n- **`sidedb/schema.rs`** reads the embedded schema into a typed struct.\n\n## Tests\nThe record round trip for every field (missing, empty, malformed read as missing), import and renumbering on typed records.\n",
+      "description": "sidedb's store turned a task into a JSON map and then into sidedb's values: JSON was a middle step.\n\n## Change\n- **A serde bridge** (`sidedb/scalar.rs`): `to_scalar`, `from_scalar` and `from_fields`, a serializer and a deserializer straight between typed records and sidedb's `Scalar`s, replacing `convert.rs`. An item's fields are read in the schema's order.\n- **Typed import lines** (`record.rs`): `ImportLine`, `LineTarget` and `ItemOp` replace the `json!` lines. They are serialized to sidedb's line format, so a write stays one import (sidedb's typed `Change` has no serialized form, and an item at a time would split it).\n- **Renumbering on typed tasks:** `Task::set_number` and the new `Task::add_alias`.\n- **The inbox's settings:** the new `ProjectInfo::for_collection`, not a `json!` meta.\n- **`sidedb/schema.rs`** reads atm's JSON Schemas into a typed struct.\n- Left to ATM-1188: the archive loader `ChangeData` takes (`Fn() -> Result<Value>`).\n\n## Tests\nThe bridge's round trip for every serde form (a number of each kind, enums, maps' keys, refusals), the record's items through scalars, import lines, renumbering, `add_alias` and `for_collection`.\n",
       "requirements": [],
       "use_cases": [],
       "status": "in_progress",
@@ -27975,7 +27975,7 @@
         "crates/atm-db/src/sidedb/"
       ],
       "created_at": "2026-12-23T03:57:15Z",
-      "updated_at": "2026-12-23T04:21:57Z",
+      "updated_at": "2026-12-23T04:41:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [

@@ -81,6 +81,20 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
     }
 }
 
+/// An alias is added once, after those it has; a task with none gets its first
+#[test]
+fn an_alias_is_added_once() {
+    let alias = |a: &str| crate::TaskAlias::parse(a).unwrap();
+    let mut task: Task = serde_json::from_value(json!({"id": "T-1", "aliases": ["A-1"]})).unwrap();
+    task.add_alias(alias("A-2"));
+    task.add_alias(alias("A-2"));
+    task.add_alias(alias("A-1"));
+    assert_eq!(json!(task), json!({"id": "T-1", "aliases": ["A-1", "A-2"]}));
+    let mut bare = Task::draft("x");
+    bare.add_alias(alias("A-3"));
+    assert_eq!(json!(bare), json!({"name": "x", "aliases": ["A-3"]}));
+}
+
 #[test]
 fn a_field_set_says_whether_it_changed_and_one_unset_whether_it_was_there() {
     let p1 = PriorityId::parse("P1").unwrap();

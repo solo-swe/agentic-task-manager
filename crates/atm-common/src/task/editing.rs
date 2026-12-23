@@ -9,8 +9,8 @@
 use super::writing::named;
 use super::{Collaborator, HistoryEntry, ReviewMode, Task};
 use crate::ids::{
-    ComponentId, Label, PriorityId, ProjectPath, ReleaseId, SprintId, StatusId, TaskId, TaskKey,
-    TaskReference, TypeId,
+    ComponentId, Label, PriorityId, ProjectPath, ReleaseId, SprintId, StatusId, TaskAlias, TaskId,
+    TaskKey, TaskReference, TypeId,
 };
 use crate::json_record::Layout;
 use crate::{Actor, Instant};
@@ -114,6 +114,15 @@ impl Task {
     /// Its number in its project becomes `number`.
     pub fn set_number(&mut self, number: u64) {
         Self::put(&mut self.number, &mut self.layout, "number", number);
+    }
+
+    /// `alias` is one of its aliases, once: a key it was known by, which a reference to it still finds.
+    pub fn add_alias(&mut self, alias: TaskAlias) {
+        let mut aliases = self.aliases.clone().unwrap_or_default();
+        if !aliases.contains(&alias) {
+            aliases.push(alias);
+        }
+        Self::put(&mut self.aliases, &mut self.layout, "aliases", aliases);
     }
 
     /// Its key is `key` where it is served, right after its ID: worked out, never stored ([`crate::keys::with_key`]).

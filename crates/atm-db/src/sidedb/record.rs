@@ -18,12 +18,11 @@ use atm_common::{
     Collection, Error, ProjectInfo, ProjectRecord, Release, Result, Source, Sprint, Task,
     TaskReference, Vocabulary,
 };
-use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value, json};
-use sidedb::{ItemId, LinkId};
+use serde::{Serialize, Serializer};
+use sidedb::{ItemId, LinkId, Scalar};
 
-use super::convert::{field_json, scalar_of};
+use super::scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
     RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
@@ -99,45 +98,46 @@ impl ProjectItem {
     }
 }
 
-/// The value `fields` hold, those `known` names and what is kept in [`EXTRA`], as `T` reads them; none when they make
-/// no `T` (a sprint without its ID).
-fn typed<T: DeserializeOwned>(fields: &Map<String, Value>, known: &[String]) -> Option<T> {
-    let mut object = Map::new();
-    for field in known {
-        if let Some(value) = fields.get(field) {
-            object.insert(field.clone(), value.clone());
+/// The value `fields` hold, those `known` names in their order and then what is kept in [`EXTRA`], as `T` reads them;
+/// none when they make no `T` (a sprint without its ID).
+fn typed<T: DeserializeOwned>(fields: &BTreeMap<String, Scalar>, known: &[String]) -> Option<T> {
+    let mut object: Vec<(&str, &Scalar)> = known
+        .iter()
+        .filter_map(|field| Some((field.as_str(), fields.get(field)?)))
+        .collect();
+    if let Some(Scalar::Map(extra)) = fields.get(EXTRA) {
+        for (name, value) in extra {
+            if !object.iter().any(|(held, _)| held == name) {
+                object.push((name, value));
+            }
         }
     }
-    if let Some(Value::Object(extra)) = fields.get(EXTRA) {
-        for (k, v) in extra {
-            object.entry(k.clone()).or_insert_with(|| v.clone());
-        }
-    }
-    serde_json::from_value(Value::Object(object)).ok()
+    from_fields(object).ok()
 }
 
 /// A task's fields with its status as atm reads it: the ID of the `{id, kind}` the store holds ([`TASK_STATUS`]).
-fn with_status_id(fields: &Map<String, Value>) -> Map<String, Value> {
+fn with_status_id(fields: &BTreeMap<String, Scalar>) -> BTreeMap<String, Scalar> {
     let mut fields = fields.clone();
-    if let Some(id) = fields
-        .get(TASK_STATUS)
-        .and_then(|status| status.get("id"))
-        .cloned()
+    if let Some(Scalar::Map(status)) = fields.get(TASK_STATUS)
+        && let Some(id) = status.get("id").cloned()
     {
         fields.insert(TASK_STATUS.into(), id);
     }
     fields
 }
 
-/// An item of `kind`, from its fields as JSON and its links, as what it is. None for a kind atm doesn't know, or an
-/// entry or a task without an ID: the next write deletes it.
+/// An item of `kind`, from its fields and its links, as what it is. None for a kind atm doesn't know, or an entry or a
+/// task without an ID: the next write deletes it.
 #[must_use]
 pub fn decode(
     kind: &str,
-    fields: &Map<String, Value>,
+    fields: &BTreeMap<String, Scalar>,
     links: Vec<StoredLink>,
 ) -> Option<ProjectItem> {
-    let place = fields.get(PLACE).and_then(Value::as_i64).unwrap_or(0);
+    let place = match fields.get(PLACE) {
+        Some(Scalar::Int(place)) => *place,
+        _ => 0,
+    };
     let item = match kind {
         PROJECT => ProjectItem::Project(Box::new(typed(fields, &PROJECT_FIELDS)?)),
         STATUS => ProjectItem::Status(Placed {
@@ -164,11 +164,11 @@ pub fn decode(
 /// The collection an item of `kind` with these fields is of (ADR-019): a task's, a status's and the settings' own
 /// [`COLLECTION`] field, `tasks` where it has none (or one this atm can't read); a sprint and a release are the tasks'.
 #[must_use]
-pub fn collection_of(kind: &str, fields: &Map<String, Value>) -> Collection {
+pub fn collection_of(kind: &str, fields: &BTreeMap<String, Scalar>) -> Collection {
     match kind {
         TASK | STATUS | PROJECT => fields
             .get(COLLECTION)
-            .and_then(|c| serde_json::from_value(c.clone()).ok())
+            .and_then(|c| from_scalar(c).ok())
             .unwrap_or_default(),
         _ => Collection::Tasks,
     }
@@ -177,9 +177,9 @@ pub fn collection_of(kind: &str, fields: &Map<String, Value>) -> Collection {
 /// A sidedb item's collection and what it is ([`collection_of`], [`decode`]).
 #[must_use]
 pub fn decode_item(item: &sidedb::Item) -> (Collection, Option<ProjectItem>) {
-    let fields: Map<String, Value> = item
+    let fields: BTreeMap<String, Scalar> = item
         .fields()
-        .map(|(name, value)| (name.to_string(), field_json(value)))
+        .map(|(name, value)| (name.to_string(), field_scalar(value)))
         .collect();
     let links = item
         .links()
@@ -194,39 +194,36 @@ pub fn decode_item(item: &sidedb::Item) -> (Collection, Option<ProjectItem>) {
 }
 
 /// A value's fields as its item holds them: those `known` names, the rest in [`EXTRA`] (when there is any).
-fn fields_of<T: Serialize>(value: &T, known: &[String]) -> Map<String, Value> {
-    let object = serde_json::to_value(value)
-        .ok()
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    let mut fields = Map::new();
-    let mut extra = Map::new();
-    for (k, v) in object {
-        if known.contains(&k) {
-            fields.insert(k, v);
-        } else {
-            extra.insert(k, v);
-        }
-    }
+fn fields_of<T: Serialize>(value: &T, known: &[String]) -> BTreeMap<String, Scalar> {
+    let Ok(Scalar::Map(object)) = to_scalar(value) else {
+        return BTreeMap::new();
+    };
+    let (mut fields, extra): (BTreeMap<String, Scalar>, BTreeMap<String, Scalar>) =
+        object.into_iter().partition(|(k, _)| known.contains(k));
     if !extra.is_empty() {
-        fields.insert(EXTRA.into(), Value::Object(extra));
+        fields.insert(EXTRA.into(), Scalar::Map(extra));
     }
     fields
 }
 
 /// The times of `task`'s events ([`schema::TASK_EVENTS`]), by name, in milliseconds since the Unix epoch: those it
 /// records a time for; none when it records none.
-fn event_times(task: &Task) -> Option<Value> {
-    let times: Map<String, Value> = [
+fn event_times(task: &Task) -> Option<Scalar> {
+    let times: BTreeMap<String, Scalar> = [
         ("created", task.created_at()),
         ("started", task.started_at()),
         ("done", task.completed_at()),
         ("skipped", task.skipped_at()),
     ]
     .into_iter()
-    .filter_map(|(event, at)| Some((event.to_owned(), Value::from(at?.unix_millis()))))
+    .filter_map(|(event, at)| Some((event.to_owned(), Scalar::Int(at?.unix_millis()))))
     .collect();
-    (!times.is_empty()).then_some(Value::Object(times))
+    (!times.is_empty()).then_some(Scalar::Map(times))
+}
+
+/// A text as sidedb keeps it.
+fn text(text: impl Into<String>) -> Scalar {
+    Scalar::String(text.into())
 }
 
 /// A record with its vocabulary: what the store's own fields of a task and a status are worked out from.
@@ -239,35 +236,34 @@ pub struct RecordContext<'a> {
 impl RecordContext<'_> {
     /// What the store writes of `task` beyond its own fields: its status with its kind ([`TASK_STATUS`], in place of
     /// the status alone), its key, its collection, its open issues and its events' times.
-    fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Value>); 5] {
+    fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Scalar>); 5] {
+        let open = task.threads().iter().filter(|thread| thread.open).count();
         [
             (
                 TASK_STATUS,
-                task.status().map(|id| match task.kind(self.vocabulary) {
-                    Some(kind) => json!({"id": id.as_str(), "kind": kind.as_str()}),
-                    None => json!({"id": id.as_str()}),
+                task.status().map(|id| {
+                    let mut status = BTreeMap::from([("id".to_owned(), text(id.as_str()))]);
+                    if let Some(kind) = task.kind(self.vocabulary) {
+                        status.insert("kind".to_owned(), text(kind.as_str()));
+                    }
+                    Scalar::Map(status)
                 }),
             ),
             (
                 KEY,
-                atm_common::keys::key_of(self.record, task).map(|key| Value::from(key.to_string())),
+                atm_common::keys::key_of(self.record, task).map(|key| text(key.to_string())),
             ),
-            (
-                COLLECTION,
-                Some(Value::from(self.record.collection().name())),
-            ),
+            (COLLECTION, Some(self.collection())),
             (
                 OPEN_ISSUES,
-                Some(Value::from(
-                    task.threads().iter().filter(|thread| thread.open).count(),
-                )),
+                Some(Scalar::Int(i64::try_from(open).unwrap_or(i64::MAX))),
             ),
             (EVENT_TIMES, event_times(task)),
         ]
     }
 
-    fn collection(&self) -> Value {
-        Value::from(self.record.collection().name())
+    fn collection(&self) -> Scalar {
+        text(self.record.collection().name())
     }
 }
 
@@ -301,12 +297,12 @@ impl RecordItem<'_> {
     }
 
     /// Its fields, in `context`.
-    fn fields(&self, context: RecordContext) -> Map<String, Value> {
+    fn fields(&self, context: RecordContext) -> BTreeMap<String, Scalar> {
         match self {
             Self::Project(info) => fields_of(info.as_ref(), &PROJECT_FIELDS),
             Self::Status(place, entry) => {
                 let mut fields = fields_of(entry, &STATUS_FIELDS);
-                fields.insert(PLACE.into(), Value::from(*place));
+                fields.insert(PLACE.into(), Scalar::Int(*place));
                 fields.insert(COLLECTION.into(), context.collection());
                 fields
             }
@@ -350,14 +346,18 @@ impl RecordItem<'_> {
     }
 }
 
-fn placed_fields<T: Serialize>(entry: &T, known: &[String], place: i64) -> Map<String, Value> {
+fn placed_fields<T: Serialize>(
+    entry: &T,
+    known: &[String],
+    place: i64,
+) -> BTreeMap<String, Scalar> {
     let mut fields = fields_of(entry, known);
-    fields.insert(PLACE.into(), Value::from(place));
+    fields.insert(PLACE.into(), Scalar::Int(place));
     fields
 }
 
 /// What the stored item's value encodes as, in the context it was written in: what its fields are now.
-fn stored_fields(item: &ProjectItem, context: RecordContext) -> Map<String, Value> {
+fn stored_fields(item: &ProjectItem, context: RecordContext) -> BTreeMap<String, Scalar> {
     match item {
         ProjectItem::Project(info) => fields_of(info.as_ref(), &PROJECT_FIELDS),
         ProjectItem::Status(held) => RecordItem::Status(held.place, &held.entry).fields(context),
@@ -418,12 +418,64 @@ fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)
     Ok(items)
 }
 
+/// An ID as its text: how sidedb's import names an item or a link.
+fn as_text<T: std::fmt::Display, S: Serializer>(
+    id: &T,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_str(id)
+}
+
+/// The item a line of an import changes: one it creates, of a kind, or one it updates.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineTarget {
+    Create(&'static str),
+    Update(#[serde(serialize_with = "as_text")] ItemId),
+}
+
+/// One change to an item's fields or links, as sidedb's import reads it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ItemOp {
+    Set {
+        field: String,
+        value: Scalar,
+    },
+    /// A text field, merged character by character.
+    SetText {
+        field: String,
+        text: String,
+    },
+    Unset {
+        field: String,
+    },
+    Link {
+        rel: &'static str,
+        #[serde(serialize_with = "as_text")]
+        target: ItemId,
+    },
+    Unlink {
+        #[serde(serialize_with = "as_text")]
+        link: LinkId,
+    },
+    Delete,
+}
+
+/// One line of an import: the changes to one item.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ImportLine {
+    #[serde(flatten)]
+    pub target: LineTarget,
+    pub ops: Vec<ItemOp>,
+}
+
 /// The item writes that make the items hold a record: the lines of one import, and the links to items those lines
 /// create, written once the import has given them their IDs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WritePlan {
     /// One change a line, as `Items::import` reads them.
-    pub lines: Vec<Value>,
+    pub lines: Vec<ImportLine>,
     /// The items the lines create, by their line.
     pub created: Vec<(usize, ItemName)>,
     /// Links from an item to one the import creates: the item, the relation and the target.
@@ -439,20 +491,22 @@ impl WritePlan {
 }
 
 /// The op that sets `field` to `value`: text as an edit of the text, anything else set whole.
-fn set_op(field: &str, value: &Value) -> Value {
+fn set_op(field: &str, value: &Scalar) -> ItemOp {
     match value {
-        Value::String(text) if schema::is_text(field) => {
-            json!({"op": "set_text", "field": field, "text": text})
-        }
-        _ => {
-            json!({"op": "set", "field": field, "value": serde_json::to_value(scalar_of(value)).unwrap_or(Value::Null)})
-        }
+        Scalar::String(text) if schema::is_text(field) => ItemOp::SetText {
+            field: field.to_owned(),
+            text: text.clone(),
+        },
+        _ => ItemOp::Set {
+            field: field.to_owned(),
+            value: value.clone(),
+        },
     }
 }
 
 /// The ops that make fields `before` into `after`: those that differ set, those gone unset.
-fn field_ops(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<Value> {
-    let mut ops: Vec<Value> = after
+fn field_ops(before: &BTreeMap<String, Scalar>, after: &BTreeMap<String, Scalar>) -> Vec<ItemOp> {
+    let mut ops: Vec<ItemOp> = after
         .iter()
         .filter(|(field, value)| before.get(*field) != Some(value))
         .map(|(field, value)| set_op(field, value))
@@ -461,7 +515,9 @@ fn field_ops(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<Val
         before
             .keys()
             .filter(|field| !after.contains_key(*field))
-            .map(|field| json!({"op": "unset", "field": field})),
+            .map(|field| ItemOp::Unset {
+                field: field.clone(),
+            }),
     );
     ops
 }
@@ -592,7 +648,7 @@ impl ProjectItems {
                     Vec::new()
                 }
                 Some((_, held)) => field_ops(&stored_fields(held, stored), &item.fields(after)),
-                None => field_ops(&Map::new(), &item.fields(after)),
+                None => field_ops(&BTreeMap::new(), &item.fields(after)),
             };
             // The links: those to stored items now, those to items this write creates once it has
             let held_links = match existing {
@@ -608,9 +664,10 @@ impl ProjectItems {
                             .iter()
                             .any(|l| l.rel == rel && l.target == target_id)
                         {
-                            ops.push(
-                                json!({"op": "link", "rel": rel, "target": target_id.to_string()}),
-                            );
+                            ops.push(ItemOp::Link {
+                                rel,
+                                target: target_id,
+                            });
                         }
                     }
                     None if wanted_names.contains(&target) => {
@@ -622,18 +679,23 @@ impl ProjectItems {
             }
             for link in held_links {
                 if !targets.contains(&(link.rel.as_str(), link.target)) {
-                    ops.push(json!({"op": "unlink", "link": link.id.to_string()}));
+                    ops.push(ItemOp::Unlink { link: link.id });
                 }
             }
             match existing {
                 Some((id, _)) if !ops.is_empty() => {
-                    plan.lines
-                        .push(json!({"update": id.to_string(), "ops": ops}));
+                    plan.lines.push(ImportLine {
+                        target: LineTarget::Update(id),
+                        ops,
+                    });
                 }
                 Some(_) => {}
                 None => {
                     plan.created.push((plan.lines.len(), name.clone()));
-                    plan.lines.push(json!({"create": name.kind, "ops": ops}));
+                    plan.lines.push(ImportLine {
+                        target: LineTarget::Create(name.kind),
+                        ops,
+                    });
                 }
             }
         }
@@ -644,8 +706,10 @@ impl ProjectItems {
             .map(|(id, _)| id)
             .chain(&self.unreadable);
         for id in gone {
-            plan.lines
-                .push(json!({"update": id.to_string(), "ops": [{"op": "delete"}]}));
+            plan.lines.push(ImportLine {
+                target: LineTarget::Update(*id),
+                ops: vec![ItemOp::Delete],
+            });
         }
         Ok(plan)
     }
@@ -669,13 +733,13 @@ fn same_store_fields(held: &ProjectItem, stored: RecordContext, after: RecordCon
 pub fn link_lines<S: std::hash::BuildHasher>(
     later: &[(ItemName, &'static str, ItemName)],
     ids: &HashMap<ItemName, ItemId, S>,
-) -> Vec<Value> {
-    let mut by_item: Vec<(ItemId, Vec<Value>)> = Vec::new();
+) -> Vec<ImportLine> {
+    let mut by_item: Vec<(ItemId, Vec<ItemOp>)> = Vec::new();
     for (from, rel, to) in later {
         let (Some(from), Some(to)) = (ids.get(from), ids.get(to)) else {
             continue;
         };
-        let op = json!({"op": "link", "rel": rel, "target": to.to_string()});
+        let op = ItemOp::Link { rel, target: *to };
         match by_item.iter_mut().find(|(id, _)| id == from) {
             Some((_, ops)) => ops.push(op),
             None => by_item.push((*from, vec![op])),
@@ -683,7 +747,10 @@ pub fn link_lines<S: std::hash::BuildHasher>(
     }
     by_item
         .into_iter()
-        .map(|(id, ops)| json!({"update": id.to_string(), "ops": ops}))
+        .map(|(id, ops)| ImportLine {
+            target: LineTarget::Update(id),
+            ops,
+        })
         .collect()
 }
 

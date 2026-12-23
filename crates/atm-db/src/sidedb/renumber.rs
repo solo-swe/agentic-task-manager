@@ -5,30 +5,13 @@
 //! the same values.
 
 use atm_common::keys::{keys_format, number_of};
-use atm_common::{ProjectRecord, Task};
-use serde_json::{Value, json};
+use atm_common::{ProjectRecord, TaskAlias};
 
 /// A task moved off a clashing number: its key before and after.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenumberedKey {
     pub from: String,
     pub to: String,
-}
-
-/// `task` with number `number`, `alias` added to its aliases (once).
-fn moved(task: &Task, number: u64, alias: &str) -> Option<Task> {
-    let mut value = serde_json::to_value(task).ok()?;
-    let mut aliases = value
-        .get("aliases")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    if !aliases.iter().any(|a| a == alias) {
-        aliases.push(json!(alias));
-    }
-    value["number"] = json!(number);
-    value["aliases"] = Value::Array(aliases);
-    serde_json::from_value(value).ok()
 }
 
 /// `record` with no two tasks sharing a number, and what moved; none when no two do (or it has no task keys).
@@ -57,7 +40,8 @@ pub fn renumbered(record: &ProjectRecord) -> Option<(ProjectRecord, Vec<Renumber
             continue;
         }
         let from = format!("{key}-{number}");
-        *task = moved(task, next, &from)?;
+        task.set_number(next);
+        task.add_alias(TaskAlias::parse(&from).ok()?);
         moves.push(RenumberedKey {
             from,
             to: format!("{key}-{next}"),

@@ -18,9 +18,9 @@
 //! it is, and a store writes only its own. A task's `from` is a link, which may reach the other collection (an inbox
 //! item's tasks are read from its other end). No archive (ATM-1083): finished tasks and decided items stay.
 
-pub mod convert;
 pub mod record;
 pub mod renumber;
+pub mod scalar;
 pub mod schema;
 
 use std::cell::OnceCell;
@@ -31,10 +31,10 @@ use std::time::Duration;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::{
-    Collection, Error, Kind, KindCounts, ProjectConfig, ProjectInfo, ProjectRecord, Result,
-    Revision, TASK_DIR, Task, Vocabulary,
+    Collection, Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR,
+    Task, Vocabulary,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
     Repository, RepositoryOptions, Scalar, Settings, Update,
@@ -172,22 +172,14 @@ impl ItemSnapshot {
         if self.inbox.items.settings().is_some() {
             return record;
         }
-        let mut meta = json!({ "collection": Collection::Inbox });
-        let tasks = self
+        let info = self
             .tasks
             .items
             .settings()
-            .and_then(|tasks| serde_json::to_value(tasks).ok());
-        for setting in ["format", "key"] {
-            if let Some(value) = tasks.as_ref().and_then(|t| t.get(setting)) {
-                meta[setting] = value.clone();
-            }
-        }
-        let info: ProjectInfo = serde_json::from_value(meta).unwrap_or_default();
-        ProjectRecord::of(
-            info.of_collection(Collection::Inbox),
-            record.tasks().to_vec(),
-        )
+            .cloned()
+            .unwrap_or_default()
+            .for_collection(Collection::Inbox);
+        ProjectRecord::of(info, record.tasks().to_vec())
     }
 
     /// Read what the feed has after the cursor into the items, and the records again if any changed.
@@ -234,12 +226,15 @@ impl ItemSnapshot {
     }
 }
 
-/// The lines of one import.
-fn import(db: &LoroSqliteDatabase, lines: &[Value]) -> Result<Vec<sidedb::ItemId>> {
+/// The lines of one import, in sidedb's line format.
+fn import(db: &LoroSqliteDatabase, lines: &[record::ImportLine]) -> Result<Vec<sidedb::ItemId>> {
     if lines.is_empty() {
         return Ok(Vec::new());
     }
-    let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+    let text: String = lines
+        .iter()
+        .map(atm_common::json_text::to_json_line)
+        .collect();
     db.items()
         .import(&mut text.as_bytes())
         .map_err(|e| failed(&e))
@@ -462,7 +457,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             let item = item.map_err(|e| failed(&e))?;
             let Some(id) = item
                 .field("id")
-                .and_then(|v| convert::field_json(v).as_str().map(String::from))
+                .and_then(|v| scalar::from_scalar::<String>(&scalar::field_scalar(v)).ok())
                 .and_then(|id| atm_common::SprintId::parse(&id).ok())
             else {
                 continue;
