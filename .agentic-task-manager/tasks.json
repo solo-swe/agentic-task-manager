@@ -27747,10 +27747,10 @@
       "labels": [
         "db"
       ],
-      "description": "No `serde_json::Value` crosses the generic store interface.\n\n## Change\n- **`Store::create` takes a `ProjectRecord`**, not `&Value`: the trait (`interface.rs`) and its implementations (memory, memory/shared, view, sidedb, jsongit).\n- **`settings/init.rs`'s `init_meta`** takes a `ProjectInfo`, not `&Map<String, Value>`; `atm db init`'s meta text (atm-cli `db.rs`) is read with `from_str::<ProjectInfo>`, a malformed one refused as now.\n- **`Store::raw()` and `StoredData` leave the trait**; jsongit keeps its raw read internal. Its callers move to typed reads (the doctor's in the next task).\n- **The memory seams typed:** `MemoryStore::new(meta: &Map)` and `with_claims(&Map)` (memory/local.rs, schemes/memory.rs, runtime/memory.rs) take `ProjectInfo` and the claims record.\n\n## Tests\nThe implementations' create tests on typed records; init's tests (a malformed meta text refused, nothing written).\n",
+      "description": "No `serde_json::Value` crosses the generic store interface.\n\n## Change\n- **`Store::create` takes a `ProjectRecord`**, not `&Value`: the trait (`interface.rs`) and its implementations (memory, memory/shared, view, sidedb, jsongit).\n- **`settings/init.rs`'s `init_meta`** takes a `ProjectInfo`, not `&Map<String, Value>`; `atm db init`'s meta text (atm-cli `db.rs`) is read with `from_str::<ProjectInfo>`, a malformed one refused as now.\n- **`Store::raw()` and `StoredData`** leave the trait in the next task (Typed data b), with the doctor, their only caller.\n- **The memory seams stay:** `MemoryStore::new(meta: &Map)` and `with_claims(&Map)` exist only under the `memory` feature, for tests (about 80 test files build them from JSON fixtures), so they count as test support.\n- **The new project's settings are built in atm-common:** `ProjectRecord::new_project`, and `ProjectInfo::named`, `without_id`, `with_review_unless_named` and `malformed_key` (the app's folder set-up uses `named`).\n\n## Tests\nThe implementations' create tests on typed records; init's tests (a malformed meta text refused, nothing written).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-db/src/interface.rs",
@@ -27758,7 +27758,7 @@
         "crates/atm-cli/src/commands/db.rs"
       ],
       "created_at": "2026-12-23T03:56:59Z",
-      "updated_at": "2026-12-23T03:56:59Z",
+      "updated_at": "2026-12-23T04:03:14Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27769,7 +27769,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1183
+      "number": 1183,
+      "started_at": "2026-12-23T03:57:29Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-a4f6-73d3-9862-1ea8c66536ea",
@@ -27779,7 +27785,7 @@
       "labels": [
         "db"
       ],
-      "description": "The doctor works on typed data, not the raw document.\n\n## Change\n- **`check::check_project`** uses the store's tolerant read, the record and its `Problems` (ATM-1180), not `raw()` and `from_value`.\n- **`reviews/doctor.rs`** (`Vocabulary::of_stored`, `kind_of(task.get(\"status\"))`) and **`reviews/linking.rs`**'s `id_of(&Value)` work on `Task`, `TaskId` and `kind_of_status`.\n- **File-level problems** that only a raw read sees (the format, malformed fields) come from jsongit through `Problems`.\n\n## Tests\nThe doctor's tests on memory stores with problems given; the CLI suite's doctor scenarios unchanged.\n",
+      "description": "The doctor works on typed data, not the raw document.\n\n## Change\n- **`check::check_project`** uses the store's tolerant read, the record and its `Problems` (ATM-1180), not `raw()` and `from_value`.\n- **`reviews/doctor.rs`** (`Vocabulary::of_stored`, `kind_of(task.get(\"status\"))`) and **`reviews/linking.rs`**'s `id_of(&Value)` work on `Task`, `TaskId` and `kind_of_status`.\n- **`Store::raw()` and `StoredData` leave the trait**; jsongit keeps its raw read internal.\n- **File-level problems** that only a raw read sees (the format, malformed fields) come from jsongit through `Problems`.\n\n## Tests\nThe doctor's tests on memory stores with problems given; the CLI suite's doctor scenarios unchanged.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -27792,7 +27798,7 @@
         "crates/atm-lib/src/reviews/linking.rs"
       ],
       "created_at": "2026-12-23T03:57:04Z",
-      "updated_at": "2026-12-23T03:57:04Z",
+      "updated_at": "2026-12-23T03:57:44Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [

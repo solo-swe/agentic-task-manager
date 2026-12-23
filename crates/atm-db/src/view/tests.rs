@@ -1,6 +1,6 @@
 use super::*;
 use crate::MemoryStore;
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task")

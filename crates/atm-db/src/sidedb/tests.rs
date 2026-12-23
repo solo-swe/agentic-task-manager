@@ -40,8 +40,12 @@ fn document() -> Value {
 
 fn store_of(document: &Value) -> SidedbStore<InMemoryRepository> {
     let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
-    store.create(document).unwrap();
+    store.create(&record(document)).unwrap();
     store
+}
+
+fn record(document: &Value) -> ProjectRecord {
+    serde_json::from_value(document.clone()).expect("a record")
 }
 
 fn id(n: u8) -> atm_common::TaskId {
@@ -73,7 +77,7 @@ fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Opti
 fn each_write_is_recorded_as_atms_actor() {
     let mut store = SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(None), None);
     store.write_as(&atm_common::Actor::named("Ada"));
-    store.create(&document()).unwrap();
+    store.create(&record(&document())).unwrap();
     let ada = Some("Ada".to_owned());
     assert!(
         authors(&store)
@@ -432,7 +436,7 @@ fn a_task_without_an_id_or_twice_is_refused_and_nothing_written() {
         let mut store =
             SidedbStore::of(InMemoryRepository::new(), DatabaseName::of(Some("x")), None);
         let refused = store
-            .create(&json!({"meta": {}, "tasks": tasks}))
+            .create(&record(&json!({"meta": {}, "tasks": tasks})))
             .unwrap_err();
         assert!(refused.to_string().contains("sidedb store"), "{refused}");
     }
@@ -447,12 +451,8 @@ fn a_store_without_its_database_has_no_data_until_created() {
     assert!(none.contains("atm db init"), "{none}");
     assert!(store.subscribe(std::sync::Arc::new(|| {})).is_err());
     assert_eq!(store.stamp(), StoreStamp::default());
-    assert!(store.create(&json!([])).is_err(), "not task data");
-    store.create(&json!({"meta": {}, "tasks": []})).unwrap();
-    assert!(
-        store.create(&json!({"meta": {}, "tasks": []})).is_err(),
-        "created once"
-    );
+    store.create(&ProjectRecord::new()).unwrap();
+    assert!(store.create(&ProjectRecord::new()).is_err(), "created once");
     assert!(store.stamp().tasks.is_some());
 }
 
@@ -619,7 +619,7 @@ fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
         let first = InMemoryRepository::new();
         let second = first.replica();
         let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
-        here.create(&all_kinds()).unwrap();
+        here.create(&record(&all_kinds())).unwrap();
         sync(&mut here);
         let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
         sync(&mut there);
@@ -687,7 +687,7 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     let first = InMemoryRepository::new();
     let second = first.replica();
     let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
-    here.create(&document()).unwrap();
+    here.create(&record(&document())).unwrap();
     sync(&mut here);
     let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
     sync(&mut there);
@@ -747,7 +747,7 @@ fn two_replicas() -> (
     let first = InMemoryRepository::new();
     let second = first.replica();
     let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
-    here.create(&document()).unwrap();
+    here.create(&record(&document())).unwrap();
     sync(&mut here);
     let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
     sync(&mut there);
@@ -881,7 +881,7 @@ fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
     let repo = InMemoryRepository::new();
     let mut store = SidedbStore::of(repo, DatabaseName::of(None), None)
         .syncing_every(Some(SyncInterval::parse("300").unwrap()));
-    store.create(&document()).unwrap();
+    store.create(&record(&document())).unwrap();
     rename(&mut store, 2, "Third, renamed");
     assert_eq!(
         store.list_tasks().unwrap()[2].name(),

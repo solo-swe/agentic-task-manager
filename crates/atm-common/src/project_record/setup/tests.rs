@@ -82,6 +82,79 @@ fn the_files_own_settings_are_set_and_the_others_left_alone() {
 }
 
 #[test]
+fn a_new_project_is_made_today_with_the_settings_given_then_its_key_and_task_numbers() {
+    let now = crate::Instant::parse("2026-05-01T10:00:00Z").unwrap();
+    let new =
+        super::ProjectRecord::new_project(&given(json!({"project": "My App", "odd": [1]})), now);
+    assert_eq!(new.tasks(), []);
+    assert_eq!(
+        serde_json::to_string(new.info()).unwrap(),
+        r#"{"created":"2026-05-01","project":"My App","odd":[1],"key":"MYAPP","format":2,"next_number":1}"#
+    );
+    // The key and the day given are kept
+    let own = super::ProjectRecord::new_project(
+        &given(json!({"key": "APP", "created": "2025-01-02"})),
+        now,
+    );
+    assert_eq!(
+        meta_of(&own),
+        json!({"created": "2025-01-02", "key": "APP", "format": 2, "next_number": 1})
+    );
+    // No name: the key no name suggests
+    assert_eq!(
+        super::ProjectRecord::new_project(&ProjectInfo::default(), now)
+            .key()
+            .unwrap()
+            .as_str(),
+        "TASK"
+    );
+}
+
+#[test]
+fn settings_are_named_given_no_id_and_a_review_mode_unless_they_name_one() {
+    assert_eq!(
+        serde_json::to_value(ProjectInfo::named("Atlas")).unwrap(),
+        json!({"project": "Atlas"})
+    );
+    let file = given(json!({"id": "abcd1234", "project": "Atlas"}));
+    assert_eq!(file.names().collect::<Vec<_>>(), ["id", "project"]);
+    assert_eq!(
+        serde_json::to_value(file.clone().without_id()).unwrap(),
+        json!({"project": "Atlas"})
+    );
+    assert_eq!(
+        serde_json::to_value(file.with_review_unless_named("none")).unwrap(),
+        json!({"id": "abcd1234", "project": "Atlas", "review": "none"})
+    );
+    // One named is kept, whatever it holds
+    for named in [json!("async"), json!(5)] {
+        let own = given(json!({ "review": named }));
+        assert_eq!(
+            serde_json::to_value(own.with_review_unless_named("none")).unwrap(),
+            json!({ "review": named })
+        );
+    }
+}
+
+#[test]
+fn a_key_given_that_is_no_project_key_is_named_as_given() {
+    for (key, shown) in [
+        (json!("A"), "'A'"),
+        (json!("TOOLONG1"), "'TOOLONG1'"),
+        (json!(3), "3"),
+        (json!("A-B"), "'A-B'"),
+    ] {
+        assert_eq!(
+            given(json!({ "key": key })).malformed_key().as_deref(),
+            Some(shown),
+            "{key}"
+        );
+    }
+    assert_eq!(given(json!({"key": "ATM"})).malformed_key(), None);
+    assert_eq!(ProjectInfo::default().malformed_key(), None);
+}
+
+#[test]
 fn a_setting_given_of_the_wrong_type_is_set_as_given_for_the_vocabulary_to_refuse() {
     let mut project = with_meta(json!({"statuses": [{"id": "a", "kind": "todo"}]}));
     project.set_given(&given(json!({"statuses": 5, "review": "async"})));

@@ -314,8 +314,51 @@ impl ProjectInfo {
     }
 
     /// The names of the settings, in the file's order, then those set since.
-    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
         self.layout.names()
+    }
+
+    /// Settings giving the project's name only: a project set up in a folder, named after it.
+    #[must_use]
+    pub fn named(name: &str) -> Self {
+        let mut info = Self::default();
+        put(
+            &mut info.project,
+            &mut info.layout,
+            "project",
+            name.to_owned(),
+        );
+        info
+    }
+
+    /// The same without an ID: a setup file's isn't taken, as atm gives each project its own.
+    #[must_use]
+    pub fn without_id(mut self) -> Self {
+        self.remove("id");
+        self
+    }
+
+    /// The same with the review mode `mode`, unless they name one.
+    #[must_use]
+    pub fn with_review_unless_named(mut self, mode: &str) -> Self {
+        if !self.names().any(|name| name == "review") {
+            put(
+                &mut self.review,
+                &mut self.layout,
+                "review",
+                mode.to_owned(),
+            );
+        }
+        self
+    }
+
+    /// A key they give that isn't a project key (ADR-007 §2), quoted as given.
+    #[must_use]
+    pub fn malformed_key(&self) -> Option<String> {
+        self.malformed_fields()
+            .into_iter()
+            .find(|field| field.name() == "key")
+            .map(|field| field.held())
     }
 
     /// The project's workflow with its defaults filled in, or none when it has none.

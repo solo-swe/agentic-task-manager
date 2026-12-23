@@ -72,7 +72,7 @@ pub trait Store {
     ///
     /// # Errors
     /// When it has some already, or it can't be written.
-    fn create(&mut self, document: &Value) -> Result<()>;
+    fn create(&mut self, record: &ProjectRecord) -> Result<()>;
 
     /// The task data as stored, unchecked, for `atm doctor` to report on.
     ///

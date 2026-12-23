@@ -16,7 +16,6 @@ use atm_common::{
     Actor, BranchName, Collection, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId,
     Vocabulary,
 };
-use serde_json::Value;
 
 use crate::interface::{
     ArchiveSupport, Problems, Store, StoredData, StoredSize, TaskBranchSupport,
@@ -191,8 +190,8 @@ impl Store for StoreView {
         self.base().exists()
     }
 
-    fn create(&mut self, document: &Value) -> Result<()> {
-        let done = self.shared.store.borrow_mut().create(document);
+    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
+        let done = self.shared.store.borrow_mut().create(record);
         self.refresh();
         done
     }

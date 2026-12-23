@@ -336,17 +336,14 @@ impl Store for MemoryStore {
         self.exists
     }
 
-    fn create(&mut self, document: &Value) -> Result<()> {
+    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
         if self.exists {
             return Err(atm_common::Error::failed(
                 "the project has task data already",
             ));
         }
-        let record: ProjectRecord = serde_json::from_value(document.clone()).map_err(|_| {
-            atm_common::Error::failed("not task data (an object with a 'tasks' list)")
-        })?;
-        self.vocabulary = Vocabulary::of_record(&record)?;
-        self.record = record;
+        self.vocabulary = Vocabulary::of_record(record)?;
+        self.record = record.clone();
         self.exists = true;
         self.writes.tasks += 1;
         self.listeners.tell();
@@ -452,6 +449,10 @@ mod tests {
         serde_json::from_value(v).expect("a task")
     }
 
+    fn record(v: Value) -> ProjectRecord {
+        serde_json::from_value(v).expect("a record")
+    }
+
     /// A memory store keeps nothing measurable: no size (what every store promises is `interface::tests`)
     #[test]
     fn a_memory_store_has_no_stored_size() {
@@ -497,7 +498,7 @@ mod tests {
         assert_eq!((added.tasks, added.claims), (at(1), None));
         assert!(added.size > first.size);
         let mut created = MemoryStore::without_data();
-        created.create(&json!({"tasks": []})).unwrap();
+        created.create(&record(json!({"tasks": []}))).unwrap();
         assert_eq!(
             created.stamp().tasks,
             at(1),
@@ -600,11 +601,7 @@ mod tests {
         assert!(!store.exists());
         let (on_change, received) = crate::test_support::told();
         let _subscription = store.subscribe(on_change).unwrap();
-        assert_eq!(
-            store.create(&json!([1])).unwrap_err().to_string(),
-            "not task data (an object with a 'tasks' list)"
-        );
-        let bad = json!({"meta": {"types": []}, "tasks": []});
+        let bad = record(json!({"meta": {"types": []}, "tasks": []}));
         assert!(store.create(&bad).is_err());
         assert!(
             !store.exists(),
@@ -612,9 +609,10 @@ mod tests {
         );
         let first =
             json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
-        store.create(&first).unwrap();
+        store.create(&record(first.clone())).unwrap();
         assert!(store.exists() && received.try_recv().is_ok());
         assert_eq!(json!(store.record().unwrap()), first);
+        let first = record(first);
         assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
         assert_eq!(
             store.create(&first).unwrap_err().to_string(),

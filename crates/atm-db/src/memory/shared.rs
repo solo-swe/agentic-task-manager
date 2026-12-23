@@ -7,7 +7,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::{ProjectRecord, Result, Task, Vocabulary};
-use serde_json::Value;
 
 use super::{Listeners, MemoryStore, lock};
 use crate::interface::Store;
@@ -116,9 +115,9 @@ impl Store for MemoryStoreOpening {
         self.snapshot.exists()
     }
 
-    fn create(&mut self, document: &Value) -> Result<()> {
+    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
         let shared = self.shared.clone();
-        shared.write(&mut self.snapshot, |data| data.create(document))
+        shared.write(&mut self.snapshot, |data| data.create(record))
     }
 
     /// What the data is made of now, not when it was opened: as a file store's stamp reads its files now

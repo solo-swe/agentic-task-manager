@@ -4,7 +4,7 @@
 //! writes, `memory::tests` and `memory::shared::tests`), as are the JSON store's files, lock and tolerant reads
 //! (`jsongit::tests`).
 
-use atm_common::{Claim, Error, TASK_DIR, Task, TaskId};
+use atm_common::{Claim, Error, ProjectRecord, TASK_DIR, Task, TaskId};
 use serde_json::{Value, json};
 
 use super::Store;
@@ -225,19 +225,27 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut dyn Store) {
 }
 
 fn a_store_with_data_is_not_created_again(store: &mut dyn Store) {
-    assert!(store.create(&json!({"tasks": [{"id": "X-1"}]})).is_err());
+    assert!(
+        store
+            .create(&record(json!({"tasks": [{"id": "X-1"}]})))
+            .is_err()
+    );
     assert_eq!(listed(store), ["T-1", "T-2"]);
+}
+
+fn record(value: Value) -> ProjectRecord {
+    serde_json::from_value(value).expect("a record")
 }
 
 /// A project's store before `atm db init`: nothing in it, until its first data, written once
 fn the_first_data_is_created_once(store: &mut dyn Store) {
     assert!(!store.exists());
     assert!(!store.stamp().has_tasks(), "no data, no stamp");
-    store.create(&held()).unwrap();
+    store.create(&record(held())).unwrap();
     assert!(store.exists());
     assert_eq!(listed(store), ["T-1", "T-2"]);
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
     assert!(store.stamp().has_tasks());
-    assert!(store.create(&json!({"tasks": []})).is_err(), "once");
+    assert!(store.create(&record(json!({"tasks": []}))).is_err(), "once");
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }

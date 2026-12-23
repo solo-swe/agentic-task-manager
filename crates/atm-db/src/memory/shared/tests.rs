@@ -115,7 +115,10 @@ fn data_created_through_one_open_exists_for_the_next() {
     let data = SharedMemoryStore::new(MemoryStore::without_data());
     assert!(!data.open().exists());
     data.open()
-        .create(&json!({"tasks": [{"id": "T-1"}]}))
+        .create(&atm_common::ProjectRecord::of(
+            atm_common::ProjectInfo::default(),
+            vec![task("T-1")],
+        ))
         .unwrap();
     let next = data.open();
     assert!(next.exists());

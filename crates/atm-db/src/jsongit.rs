@@ -475,7 +475,7 @@ impl Store for JsonGitStore {
         self.paths.tasks.is_file()
     }
 
-    fn create(&mut self, document: &Value) -> Result<()> {
+    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
         let folder = &self.paths.dir;
         let _lock = if folder.is_dir() {
             Some(lock::lock(folder, None)?)
@@ -490,7 +490,7 @@ impl Store for JsonGitStore {
         }
         std::fs::create_dir_all(folder)
             .map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
-        write_text_atomic(&self.paths.tasks, &(to_json(document) + "\n"))
+        write_text_atomic(&self.paths.tasks, &(to_json(record) + "\n"))
             .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))?;
         self.loaded = OnceCell::new();
         Ok(())

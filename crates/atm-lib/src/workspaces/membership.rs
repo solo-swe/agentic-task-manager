@@ -7,7 +7,6 @@ use atm_common::workspace_record::{AddedProject, RemovedProject};
 use atm_common::{Error, PathText, ProjectAddress, ProjectId, Result, WorkspaceId};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::{Map, json};
 
 use atm_fs::git::Git;
 
@@ -177,8 +176,7 @@ impl Workspaces {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let mut meta = Map::new();
-            meta.insert("project".into(), json!(name));
+            let meta = atm_common::ProjectInfo::named(&name);
             crate::settings::set_up_project(self.runtime(), &root, Some(&meta))?;
         }
         let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;

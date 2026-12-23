@@ -3,9 +3,8 @@
 
 use std::path::Path;
 
-use atm_common::{Error, ProjectAddress, ProjectInfo, ProjectUid, Result};
+use atm_common::{Error, ProjectAddress, ProjectInfo, ProjectRecord, ProjectUid, Result};
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value, json};
 
 use crate::AtmRuntime;
 use crate::project::Project;
@@ -34,49 +33,25 @@ fn changed_by(key: &str) -> &'static str {
 ///
 /// # Errors
 /// Vocabularies that can't work, a key an existing project's file may not change, a store error.
-pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(bool, Vec<String>)> {
-    let new: Map<String, Value> = new
-        .iter()
-        .filter(|(k, _)| *k != "id")
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    let mut keys: Vec<String> = new.keys().cloned().collect();
+pub fn init_meta(project: &mut Project, new: &ProjectInfo) -> Result<(bool, Vec<String>)> {
+    let given = new.clone().without_id();
+    let mut keys: Vec<String> = given.names().map(String::from).collect();
     keys.sort();
     // The project's short name, its tasks' key prefix (ADR-007 §2)
-    if let Some(key) = new.get("key")
-        && !key.as_str().is_some_and(atm_common::ids::valid_project_key)
-    {
+    if let Some(key) = given.malformed_key() {
         return Err(Error::Invalid(format!(
-            "meta.key {} isn't a project key: 3 to 6 letters and digits (ATM)",
-            atm_common::quote::quoted_value(key)
+            "meta.key {key} isn't a project key: 3 to 6 letters and digits (ATM)"
         )));
     }
     if !project.store().exists() {
-        let mut meta = Map::new();
-        meta.insert("created".into(), json!(project.now().date()));
-        meta.extend(new);
         // A new project starts with task keys (ADR-007): its key given, else from its name
-        if !meta.contains_key("key") {
-            let name = meta
-                .get("project")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            meta.insert(
-                "key".into(),
-                json!(atm_common::ids::suggested_key(name, None)),
-            );
-        }
-        meta.insert("format".into(), json!(atm_common::ids::KEYS_FORMAT));
-        meta.insert("next_number".into(), json!(1));
-        let document = json!({"meta": meta, "tasks": []});
+        let record = ProjectRecord::new_project(&given, project.now());
         // Refused, naming the problem, before anything is written
-        atm_common::Vocabulary::of_stored(&document)?;
-        project.store_mut().create(&document)?;
+        atm_common::Vocabulary::of_record(&record)?;
+        project.store_mut().create(&record)?;
         return Ok((true, keys));
     }
     // The settings the file gives, typed as the project's are: each compared with the project's and set as given
-    let given: ProjectInfo = serde_json::from_value(Value::Object(new))
-        .map_err(|e| Error::Invalid(format!("--meta-file: {e}")))?;
     let mut set = project.change(|work: &mut ChangeData| {
         let refused: Vec<String> = work
             .record
@@ -171,22 +146,17 @@ pub struct ProjectSetupPlan {
 /// `meta` as a project is set up from it (ATM-1119): for a new one (`exists` false), with the review mode its user
 /// chose for the projects they create (`none` while their Review is off, a new user's), unless `meta` sets one. Written
 /// out whatever it is, as a project naming none is reviewed `async`. An existing project's mode is never changed here.
-fn with_new_project_review(
-    runtime: &AtmRuntime,
-    exists: bool,
-    meta: &Map<String, Value>,
-) -> Map<String, Value> {
-    let mut meta = meta.clone();
-    if !exists && !meta.contains_key("review") {
-        let mode = runtime
-            .customization_store()
-            .customization()
-            .0
-            .customization()
-            .new_project_review();
-        meta.insert("review".into(), json!(mode.name()));
+fn with_new_project_review(runtime: &AtmRuntime, exists: bool, meta: &ProjectInfo) -> ProjectInfo {
+    if exists {
+        return meta.clone();
     }
-    meta
+    let mode = runtime
+        .customization_store()
+        .customization()
+        .0
+        .customization()
+        .new_project_review();
+    meta.clone().with_review_unless_named(mode.name())
 }
 
 /// Whether a setup writes the task folder's README, or only says where it stands.
@@ -229,14 +199,14 @@ fn setup_without_files(
 pub fn plan_project_setup(
     runtime: &AtmRuntime,
     cwd: &Path,
-    meta: Option<&Map<String, Value>>,
+    meta: Option<&ProjectInfo>,
 ) -> Result<ProjectSetupPlan> {
     let address = ProjectAddress::of_folder(cwd);
     let project = runtime.open_project(&address)?;
     let exists = project.store().exists();
     let meta = meta.map(|new| {
-        let new = with_new_project_review(runtime, exists, new);
-        let mut keys: Vec<String> = new.keys().filter(|k| *k != "id").cloned().collect();
+        let new = with_new_project_review(runtime, exists, new).without_id();
+        let mut keys: Vec<String> = new.names().map(String::from).collect();
         keys.sort();
         (!exists, keys)
     });
@@ -284,7 +254,7 @@ pub fn plan_project_setup(
 pub fn set_up_project(
     runtime: &AtmRuntime,
     cwd: &Path,
-    meta: Option<&Map<String, Value>>,
+    meta: Option<&ProjectInfo>,
 ) -> Result<ProjectSetup> {
     let address = ProjectAddress::of_folder(cwd);
     let mut project = runtime.open_project(&address)?;

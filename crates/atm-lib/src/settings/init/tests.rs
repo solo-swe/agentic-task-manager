@@ -1,6 +1,7 @@
 //! `atm db init`: a new project's first data from the meta file (its key from its name, its format and next number),
 //! an existing project's settings set and the keys no file may change refused, and its `meta.id`.
 
+use atm_common::ProjectInfo;
 use serde_json::{Map, Value, json};
 
 use atm_db::MemoryStore;
@@ -12,14 +13,14 @@ use crate::runtime::MemoryRuntime;
 // ATM-1119: the review mode a user chose for the projects they create, from their customization
 #[test]
 fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_none_written_out() {
-    let given = map(&json!({"project": "x"}));
+    let given = settings(&json!({"project": "x"}));
     let customized = |text: &str| {
         MemoryRuntime::of(MemoryStore::without_data())
             .customized(text)
             .runtime()
     };
-    let review = |text: &str, exists: bool, given: &Map<String, Value>| {
-        with_new_project_review(&customized(text), exists, given)
+    let review = |text: &str, exists: bool, given: &ProjectInfo| {
+        json!(with_new_project_review(&customized(text), exists, given))
             .get("review")
             .cloned()
     };
@@ -41,19 +42,20 @@ fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_no
     let unchosen = r#"{"features": [{"feature": "reviews", "on": true}]}"#;
     assert_eq!(review(unchosen, false, &given), Some(json!("async")));
     // The meta file's own mode is kept
-    let own = map(&json!({"project": "x", "review": "async"}));
+    let own = settings(&json!({"project": "x", "review": "async"}));
     assert_eq!(review(on, false, &own), Some(json!("async")));
     // An existing project's mode isn't changed here
     assert_eq!(review(on, true, &given), None);
     // The rest of the meta as given
     assert_eq!(
-        with_new_project_review(&customized(on), false, &given)["project"],
+        json!(with_new_project_review(&customized(on), false, &given))["project"],
         "x"
     );
 }
 
-fn map(value: &Value) -> Map<String, Value> {
-    value.as_object().unwrap().clone()
+/// The settings a meta file gives, read as `atm db init` reads them
+fn settings(value: &Value) -> ProjectInfo {
+    serde_json::from_value(value.clone()).expect("settings")
 }
 
 #[test]
@@ -61,7 +63,7 @@ fn a_new_project_starts_with_task_keys_from_its_name_and_the_keys_given() {
     let mut p = without_data();
     let created = init_meta(
         &mut p,
-        &map(&json!({"project": "My App", "description": "d", "id": "ignored"})),
+        &settings(&json!({"project": "My App", "description": "d", "id": "ignored"})),
     )
     .unwrap();
     assert_eq!(
@@ -92,12 +94,12 @@ fn a_new_project_starts_with_task_keys_from_its_name_and_the_keys_given() {
 #[test]
 fn a_new_projects_key_given_is_kept_and_one_that_isnt_a_key_refused() {
     let mut p = without_data();
-    init_meta(&mut p, &map(&json!({"project": "x", "key": "APP"}))).unwrap();
+    init_meta(&mut p, &settings(&json!({"project": "x", "key": "APP"}))).unwrap();
     assert_eq!(meta(&p)["key"], "APP");
     let mut q = without_data();
     for bad in [json!("A"), json!("TOOLONG1"), json!(3), json!("A-B")] {
         assert!(
-            init_meta(&mut q, &map(&json!({"key": bad})))
+            init_meta(&mut q, &settings(&json!({"key": bad})))
                 .unwrap_err()
                 .to_string()
                 .contains("isn't a project key"),
@@ -110,7 +112,7 @@ fn a_new_projects_key_given_is_kept_and_one_that_isnt_a_key_refused() {
 #[test]
 fn a_new_project_with_vocabularies_that_cant_work_writes_nothing() {
     let mut p = without_data();
-    assert!(init_meta(&mut p, &map(&json!({"project": "x", "types": []}))).is_err());
+    assert!(init_meta(&mut p, &settings(&json!({"project": "x", "types": []}))).is_err());
     assert!(!p.store().exists());
 }
 
@@ -123,7 +125,7 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
     );
     let set = init_meta(
         &mut p,
-        &map(&json!({"project": "New", "review": "async", "key": "OLD"})),
+        &settings(&json!({"project": "New", "review": "async", "key": "OLD"})),
     )
     .unwrap();
     assert_eq!(
@@ -143,7 +145,7 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
         ("whatever", "it isn't a project setting atm knows"),
     ] {
         // A value it hasn't (for the key, a key it could be)
-        let refused = init_meta(&mut p, &map(&json!({"project": "Newer", key: "NEW"})))
+        let refused = init_meta(&mut p, &settings(&json!({"project": "Newer", key: "NEW"})))
             .unwrap_err()
             .to_string();
         assert!(

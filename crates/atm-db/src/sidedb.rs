@@ -575,15 +575,13 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         self.db().is_some()
     }
 
-    fn create(&mut self, document: &Value) -> Result<()> {
+    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
         if self.exists() {
             return Err(Error::failed(format!(
                 "the sidedb store has a database {:?} already",
                 self.database.as_str()
             )));
         }
-        let record: ProjectRecord = serde_json::from_value(document.clone())
-            .map_err(|_| Error::failed("not task data (an object with a 'tasks' list)"))?;
         let db = self
             .repo
             .create(self.database.as_str(), Some(&schema::schema()))
@@ -592,7 +590,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             Some(author) => db.with_author(author.clone()),
             None => db,
         };
-        Self::write(&db, &ItemSnapshot::default(), &record)?;
+        Self::write(&db, &ItemSnapshot::default(), record)?;
         self.db = OnceCell::from(Some(db));
         self.loaded = OnceCell::new();
         Ok(())
