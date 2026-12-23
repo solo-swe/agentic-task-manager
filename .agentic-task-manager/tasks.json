@@ -28447,13 +28447,13 @@
       "description": "The app's commands answer `Json(Value)` built with `json!`, typed for TypeScript as any JSON, and the REST routes answer the same shapes; the dashboard keeps hand-written types for them. This is the first slice of typing them (n1 to n6), and lays the groundwork the others use.\n\n## Change\n- **Groundwork:** specta in the crates the answers' types come from (atm-review, atm-db, atm-vcs, beside atm-common and atm-lib), always on, as ATM-1195 has it; the generated file takes answers too (`page_types` registers them), and the app's `Json` answer type stays only for the commands not typed yet.\n- **This slice:** the workspaces and projects answers: `list_workspaces` (`WorkspaceList`), `workspace_members`, `list_projects` (the project list, `ProjectSummary` and what it is made of), and the routes that answer the same.\n- **The dashboard imports them** from the generated types, its hand-written ones for these gone.\n\n## Tests\nThe commands' answers and the routes' bodies unchanged (their JSON as before); the generated file names the types; the dashboard's tests on the generated types.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a13c-eaa0-7456-8f82-6881c4decca6"
       ],
       "files": [],
       "created_at": "2026-12-23T05:25:41Z",
-      "updated_at": "2026-12-23T06:33:49Z",
+      "updated_at": "2026-12-23T06:59:58Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28478,11 +28478,25 @@
           "kind": "handoff",
           "text": "Not started in code. Scope found: about 55 app commands answer Json(Value), made from atm-lib types whose trees reach atm-review, atm-db and atm-vcs (ProjectSummary alone is about 25 types, plus stats, task views, review pages). Proposed split by area before starting, waiting on Hakan.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T06:59:58Z",
+          "kind": "review",
+          "text": "Workspace list, members and projects answers are atm-lib types (WorkspaceList, WorkspaceMembers, WorkspaceProjects), shared by the app and the REST route. The summary tree is specta-typed and its copy left api.schema.json. Check: summary task IDs may be null on the wire, the page drops those (withIds), and a review link shows only with its ref. The app type WorkspaceLook became NewWorkspaceLook.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-23T06:33:49Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "dace12babb35b877f43792257da1cad8b4706dcb",
+      "completed_at": "2026-12-23T06:59:58Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
