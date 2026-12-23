@@ -34,7 +34,6 @@ use atm_common::{
     Collection, Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR,
     Task, Vocabulary,
 };
-use serde_json::json;
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
     Repository, RepositoryOptions, Scalar, Settings, Update,
@@ -507,7 +506,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             snapshot.record.clone(),
             self.here(),
             atm_common::ByteCount::default(),
-            Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
+            Box::new(|| Ok(ProjectRecord::new())),
         );
         change(&mut work)?;
         if work.changed_archive().is_some() {

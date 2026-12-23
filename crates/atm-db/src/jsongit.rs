@@ -246,8 +246,17 @@ impl JsonGitStore {
     }
 }
 
-/// Both archives as one document: the tasks' settings, its tasks, then the inbox's items, each saying it is the
-/// inbox's.
+/// Both archives as one record: the tasks' settings, its tasks, then the inbox's items, each saying it is the inbox's.
+///
+/// # Errors
+/// When an archive exists but isn't one.
+fn merged_archive(paths: &Paths) -> Result<ProjectRecord> {
+    serde_json::from_value(merged_archive_document(paths)?).map_err(|_| {
+        Error::failed("the archive is not valid (expected an object with a 'tasks' list)")
+    })
+}
+
+/// Both archives as one document, as [`merged_archive`] reads it.
 ///
 /// # Errors
 /// When an archive exists but isn't one.
@@ -372,12 +381,8 @@ impl JsonGitStore {
             branch: checked_out_branch(&root),
         };
         let paths = self.paths.clone();
-        let mut work = ChangeData::new(
-            record,
-            here,
-            size,
-            Box::new(move || merged_archive_document(&paths)),
-        );
+        let mut work =
+            ChangeData::new(record, here, size, Box::new(move || merged_archive(&paths)));
         drop(reading);
         let changing = phase("store: the change's rules");
         change(&mut work)?;

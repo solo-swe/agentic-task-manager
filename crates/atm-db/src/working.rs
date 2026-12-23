@@ -7,7 +7,6 @@ use std::rc::Rc;
 use atm_common::{
     BranchName, Collection, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
 };
-use serde_json::Value;
 
 /// Where a change runs: its working copy and the branch checked out there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +37,7 @@ pub struct ChangeData {
     pub coordination: CoordinationRecord,
     here: WorkLocation,
     size: atm_common::ByteCount,
-    load_archive: Rc<dyn Fn() -> Result<Value>>,
+    load_archive: Rc<dyn Fn() -> Result<ProjectRecord>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
     archive_first: bool,
@@ -53,7 +52,7 @@ impl ChangeData {
         record: ProjectRecord,
         here: WorkLocation,
         size: atm_common::ByteCount,
-        archive: Box<dyn Fn() -> Result<Value>>,
+        archive: Box<dyn Fn() -> Result<ProjectRecord>>,
     ) -> Self {
         Self {
             record,
@@ -88,17 +87,12 @@ impl ChangeData {
     /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
     ///
     /// # Errors
-    /// When the archive exists but can't be read.
+    /// When the archive exists but can't be read, or isn't an archive: the store's loader says which.
     pub fn archive(&mut self) -> Result<&mut ProjectRecord> {
         let archive = if let Some(archive) = self.archive.take() {
             archive
         } else {
-            let archive: ProjectRecord =
-                serde_json::from_value((self.load_archive)()?).map_err(|_| {
-                    Error::failed(
-                        "the archive is not valid (expected an object with a 'tasks' list)",
-                    )
-                })?;
+            let archive = (self.load_archive)()?;
             self.before_archive = Some(archive.clone());
             archive
         };
@@ -147,11 +141,14 @@ impl ChangeData {
             self.here.clone(),
             self.size,
             Box::new(move || {
-                let mut document = load()?;
-                if let Some(tasks) = document.get_mut("tasks").and_then(Value::as_array_mut) {
-                    tasks.retain(|task| collection_of_stored(task) == collection);
-                }
-                Ok(document)
+                let archive = load()?;
+                let tasks = archive
+                    .tasks()
+                    .iter()
+                    .filter(|task| task.collection() == collection)
+                    .cloned()
+                    .collect();
+                Ok(archive.with_tasks(tasks))
             }),
         );
         part.coordination = std::mem::take(&mut self.coordination);
@@ -256,13 +253,6 @@ fn settings_of(record: &ProjectRecord) -> atm_common::ProjectInfo {
     settings.info().clone()
 }
 
-/// The collection a stored task belongs to: its `collection`, `tasks` when it says none or one atm can't read.
-fn collection_of_stored(task: &Value) -> Collection {
-    task.get("collection")
-        .and_then(|c| serde_json::from_value(c.clone()).ok())
-        .unwrap_or_default()
-}
-
 /// `tasks`, each of `collection`: a new one (none said) takes it.
 ///
 /// # Errors
@@ -299,7 +289,7 @@ mod tests {
                 branch: None,
             },
             atm_common::ByteCount::new(10),
-            Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
+            Box::new(|| Ok(ProjectRecord::new())),
         )
     }
 
@@ -315,16 +305,8 @@ mod tests {
             .push(serde_json::from_value::<Task>(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
-        // An archive that isn't task data, or can't be read, is refused
+        // An archive the store can't read is refused, as its loader says
         let mut refused = working();
-        refused.load_archive = Rc::new(|| Ok(json!([1])));
-        assert!(
-            refused
-                .archive()
-                .unwrap_err()
-                .to_string()
-                .contains("the archive is not valid")
-        );
         refused.load_archive = Rc::new(|| Err(Error::failed("unreadable")));
         assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));
     }

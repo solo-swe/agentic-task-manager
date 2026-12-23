@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
 use atm_common::{ProjectInfo, ProjectRecord, Result, Revision, Task, TaskId, Vocabulary};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::interface::Store;
 use crate::stamp::{CopyStamp, StoreStamp};
@@ -379,7 +379,7 @@ impl Store for MemoryStore {
     }
 
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let archive = json!({"meta": {}, "tasks": self.archive});
+        let archive = ProjectRecord::of(atm_common::ProjectInfo::default(), self.archive.clone());
         let mut work = ChangeData::new(
             self.record.clone(),
             self.here.clone(),
@@ -444,6 +444,7 @@ impl Store for MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn task(v: Value) -> Task {
         serde_json::from_value(v).expect("a task")
