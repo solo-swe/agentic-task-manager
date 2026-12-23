@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1207,
+    "next_number": 1208,
     "review": "async"
   },
   "tasks": [
@@ -19959,13 +19959,14 @@
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945f2a6d5530",
         "01a29539-bf8e-7151-86b5-07926c26e230",
-        "01a29539-bf8e-7151-86b5-07932f15660f"
+        "01a29539-bf8e-7151-86b5-07932f15660f",
+        "01a2a296-bb3e-75cc-ad61-230a867c3c93"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T17:06:43Z",
+      "updated_at": "2026-12-23T11:08:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19978,7 +19979,15 @@
       "components": [
         "dashboard"
       ],
-      "number": 1087
+      "number": 1087,
+      "notes": [
+        {
+          "at": "2026-12-23T11:08:50Z",
+          "kind": "note",
+          "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): long lists page by position (50 of 5,000 in 1.9 ms, stable across writes), and recently updated or created is Query::order (20 last updated of 10,000 in 0.5 ms, against 200 ms loading and sorting). Use both for the task list and board rather than loading every task.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9465574b8f13",
@@ -22590,7 +22599,8 @@
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a27c0e-cab4-7358-9a87-945e1b6951bb"
+        "01a27c0e-cab4-7358-9a87-945e1b6951bb",
+        "01a2a296-bb3e-75cc-ad61-230a867c3c93"
       ],
       "files": [
         "crates/atm-db/src/",
@@ -22599,9 +22609,9 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-20T20:53:02Z",
+      "updated_at": "2026-12-23T11:08:49Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -22609,7 +22619,15 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1120
+      "number": 1120,
+      "notes": [
+        {
+          "at": "2026-12-23T11:08:49Z",
+          "kind": "note",
+          "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): history takes a HistoryQuery, newest_first and limit, 2 ms for 20 revisions of 1,000. Check first: one peer’s writes close together list as one revision (101 writes at once: 50 to 57 revisions, 5 ms apart: 101), so a revision is not always one atm command. Undo of one change must plan for it, or ask sidedb.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a28863-949e-75b1-9984-616cb3879aa1",
@@ -26520,7 +26538,8 @@
       "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
-        "01a29539-bf8e-7151-86b5-079121188332"
+        "01a29539-bf8e-7151-86b5-079121188332",
+        "01a2a296-bb3e-75cc-ad61-230a867c3c93"
       ],
       "files": [
         "crates/atm-lib/src/",
@@ -26528,7 +26547,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-22T17:06:44Z",
+      "updated_at": "2026-12-23T11:08:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26538,7 +26557,15 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1166
+      "number": 1166,
+      "notes": [
+        {
+          "at": "2026-12-23T11:08:49Z",
+          "kind": "note",
+          "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): search takes a SearchQuery and returns a page, 1,000 matches by default, with a position to go on from. Read a page and say when more match. A search position is a count of matches read, so a new text can repeat or skip matches (ADR-009).",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a29544-ace9-7298-9a9f-abd2ba4e97fb",
@@ -29011,6 +29038,41 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2a296-bb3e-75cc-ad61-230a867c3c93",
+      "name": "atm on sidedb 0.4.0",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "The 0.4 spike (ATM-1206, `docs/sidedb-0.4-spike.md`) recommends adopting sidedb 0.4.0 now: its paged reads, the list by time from an index and the cheap history are what ATM-1166, ATM-1120 and ATM-1087 build on.\n\n## What to do\n- The workspace's dependency moved from `=0.3.0` to `=0.4.0` (`Cargo.toml`, with its lock file). The same dependencies, so `deny.toml` is unchanged.\n- atm-db's sidedb store on 0.4's API:\n  - `SidedbStore::ready_ids` reads the page's `entries`;\n  - `counts` iterates the sprints' page, with no `Result` for each item.\n- Its tests: `.entries` where IDs go to `Items::show`; an events page iterated with `into_iter`.\n\nThe spike's throwaway worktree did exactly this. atm-db's 389 tests passed on 0.4 unchanged otherwise.\n\n## Done when\n- `cargo nextest run --workspace`, clippy and the CLI suite pass.\n- A project's store written by 0.3 opens: its first open rebuilds the indexes once (1.35 s at 10,000 tasks in the spike).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-db/src/sidedb/tests.rs"
+      ],
+      "created_at": "2026-12-23T11:08:37Z",
+      "updated_at": "2026-12-23T11:08:37Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T11:08:37Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a2a248-f8a2-769c-a28a-e9219a4aeaa1"
+      ],
+      "number": 1207
     }
   ]
 }
