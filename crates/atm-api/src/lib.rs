@@ -421,7 +421,7 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         return serve_checked_review_change(Arc::clone(&served), host, request).await;
     }
     let path = request.uri().path();
-    // A read another site's page sends (ATM-671, audit H5): reads write too (`recent.json`) and run git, so a GET
+    // A read another site's page sends (ATM-671, audit H5): reads write too (`recent.conf`) and run git, so a GET
     // from elsewhere is refused. Opening the page itself from another site is fine, and so are its assets
     if !pages::is_page(path)
         && !path.starts_with(assets::PREFIX)

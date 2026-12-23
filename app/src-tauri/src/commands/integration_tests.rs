@@ -28,7 +28,7 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
         .watch("main", |c| workspace.subscribe(c), channel, message)
         .expect("watching");
     std::thread::sleep(Duration::from_millis(200));
-    std::fs::write(dir.join("workspaces").join("default.json"), "{}").expect("a change");
+    std::fs::write(dir.join("workspaces").join("default.conf"), "").expect("a change");
     let body = received
         .recv_timeout(Duration::from_secs(10))
         .expect("told of the change");

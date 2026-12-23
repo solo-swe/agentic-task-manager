@@ -15,7 +15,7 @@ use atm_common::workspace_record::{
 };
 use atm_common::{
     Error, Instant, Order, PathText, ProjectEntry, ProjectId, ProjectRecord, Result, TASK_DIR,
-    WorkspaceId, WorkspaceListing, WorkspaceRecord,
+    WorkspaceId, WorkspaceRecord,
 };
 
 use crate::workspace_store::files::{
@@ -56,7 +56,8 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     let Ok(held) = lock(home, Some(0.0)) else {
         return Ok(Vec::new());
     };
-    let theirs: WorkspaceListing = std::fs::read_to_string(&source)
+    // An older atm's file, JSON
+    let theirs: WorkspaceRecord = std::fs::read_to_string(&source)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();

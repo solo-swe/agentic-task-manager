@@ -1,123 +1,39 @@
-//! What the user opened, most recently first (`recent.json` in atm's state folder, ADR-013): the workspaces, and in
-//! each the projects, for [`crate::Order::LastAccessed`]. An [`AccessRecord`] is read leniently ([`crate::json_record`]), so
-//! what atm doesn't know is written back as it was; it keeps writing `workspace` and `projects` (the last opened of
-//! each), which an atm from before ADR-013 reads.
+//! What the user opened, most recently first (`recent.conf` in atm's state folder, config; ADR-013): the workspaces,
+//! and in each the projects, for [`crate::Order::LastAccessed`].
+//!
+//! ```text
+//! recent.0 = work
+//! recent.0.projects.0 = p2
+//! recent.0.projects.1 = p1
+//! recent.1 = default
+//! ```
+//!
+//! What isn't an ID is left out when it is read. `recent.json`, from before the state folder was config, is read only to
+//! move it ([`AccessRecord::from_json`]).
 
-use serde::de::{DeserializeOwned, Error as _};
-use serde::ser::SerializeMap;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::Deserialize;
 
-use crate::json_record::{
-    Layout, json_record, lenient, lenient_elements, lenient_fields, lenient_object,
-};
-use crate::{ProjectId, WorkspaceId};
+use crate::json_record::{lenient, lenient_elements, lenient_fields, lenient_object};
+use crate::{ConfigEntry, ConfigValues, ProjectId, WorkspaceId};
 
 /// How many workspaces, and projects per workspace, it remembers: older ones fall off the end.
 const KEPT: usize = 100;
+/// Its list in its file.
+const RECENT: &str = "recent";
+/// A workspace's projects, under its entry.
+const PROJECTS: &str = "projects";
 
 /// The workspaces and projects the user opened, most recently first.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccessRecord {
-    /// The workspace opened last, as an atm from before ADR-013 reads it.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    workspace: Option<WorkspaceId>,
-    /// Each workspace's project opened last, as an atm from before ADR-013 reads them.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    projects: Option<ByWorkspace<ProjectId>>,
-    /// Everything opened, most recently first; none in a file from before ADR-013.
-    #[serde(
-        default,
-        deserialize_with = "lenient_object",
-        skip_serializing_if = "Option::is_none"
-    )]
-    accessed: Option<AccessLists>,
-    #[serde(skip)]
-    layout: Layout,
+    opened: Vec<OpenedWorkspace>,
 }
 
-// Anything but an object is refused: its reader takes that as a record that holds nothing
-json_record!(AccessRecord, Serialize);
-
-/// The lists of what was opened, most recently first: what is in them that isn't an ID is left out.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct AccessLists {
-    #[serde(default, deserialize_with = "lenient_elements")]
-    workspaces: Vec<WorkspaceId>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    projects: Option<ByWorkspace<RecentProjects>>,
-}
-
-/// The projects opened in a workspace, most recently first: what in the stored list isn't a project ID is left out.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-struct RecentProjects(#[serde(deserialize_with = "lenient_elements")] Vec<ProjectId>);
-
-/// A stored object keyed by workspace ID, in the file's order: a key that isn't a workspace ID, or a value that isn't
-/// read, is left out.
-#[derive(Debug, Clone, PartialEq)]
-struct ByWorkspace<T>(Vec<(WorkspaceId, T)>);
-
-impl<T> Default for ByWorkspace<T> {
-    fn default() -> Self {
-        Self(Vec::new())
-    }
-}
-
-impl<T> ByWorkspace<T> {
-    fn get(&self, workspace: &WorkspaceId) -> Option<&T> {
-        self.0.iter().find(|(w, _)| w == workspace).map(|(_, v)| v)
-    }
-
-    /// `value` is `workspace`'s, in its place when it had one, else last.
-    fn insert(&mut self, workspace: WorkspaceId, value: T) {
-        match self.0.iter_mut().find(|(w, _)| *w == workspace) {
-            Some((_, own)) => *own = value,
-            None => self.0.push((workspace, value)),
-        }
-    }
-
-    fn remove(&mut self, workspace: &WorkspaceId) -> Option<T> {
-        let at = self.0.iter().position(|(w, _)| w == workspace)?;
-        Some(self.0.remove(at).1)
-    }
-}
-
-impl<T: Serialize> Serialize for ByWorkspace<T> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for (workspace, value) in &self.0 {
-            map.serialize_entry(workspace, value)?;
-        }
-        map.end()
-    }
-}
-
-impl<'de, T: DeserializeOwned> Deserialize<'de> for ByWorkspace<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let fields = lenient_fields(deserializer)?
-            .ok_or_else(|| D::Error::custom("not an object keyed by workspace"))?;
-        Ok(Self(
-            fields
-                .into_iter()
-                .filter_map(|(workspace, value)| {
-                    Some((WorkspaceId::parse(&workspace).ok()?, value?))
-                })
-                .collect(),
-        ))
-    }
+/// A workspace opened, and its projects opened, most recently first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OpenedWorkspace {
+    workspace: WorkspaceId,
+    projects: Vec<ProjectId>,
 }
 
 /// `list` with `id` first, once, at most [`KEPT`] long.
@@ -129,99 +45,191 @@ fn first<T: PartialEq + Clone>(list: Vec<T>, id: &T) -> Vec<T> {
 }
 
 impl AccessRecord {
-    /// The workspaces opened, most recently first. A file from before ADR-013 gives the last one only.
+    /// What the file's config `values` holds.
     #[must_use]
-    pub fn workspaces(&self) -> Vec<WorkspaceId> {
-        match &self.accessed {
-            Some(accessed) => accessed.workspaces.clone(),
-            None => self.workspace.clone().into_iter().collect(),
-        }
+    pub fn from_config(values: &ConfigValues) -> Self {
+        let opened = values
+            .list(RECENT)
+            .iter()
+            .filter_map(|entry| {
+                Some(OpenedWorkspace {
+                    workspace: WorkspaceId::parse(entry.value.as_deref()?).ok()?,
+                    projects: entry
+                        .keys
+                        .list(PROJECTS)
+                        .iter()
+                        .filter_map(|p| ProjectId::parse(p.value.as_deref()?).ok())
+                        .collect(),
+                })
+            })
+            .collect();
+        Self { opened }
     }
 
-    /// The projects opened in `workspace`, most recently first. A file from before ADR-013 gives the last one only.
+    /// Its config, as its file holds it.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigValues {
+        let entries: Vec<ConfigEntry> = self
+            .opened
+            .iter()
+            .map(|opened| {
+                let projects: Vec<ConfigEntry> = opened
+                    .projects
+                    .iter()
+                    .map(|p| ConfigEntry {
+                        value: Some(p.to_string()),
+                        keys: ConfigValues::default(),
+                    })
+                    .collect();
+                let mut keys = ConfigValues::default();
+                let _ = keys.set_list(PROJECTS, &projects);
+                ConfigEntry {
+                    value: Some(opened.workspace.to_string()),
+                    keys,
+                }
+            })
+            .collect();
+        let mut values = ConfigValues::default();
+        let _ = values.set_list(RECENT, &entries);
+        values
+    }
+
+    /// What `recent.json`'s text holds, read leniently to move it: from before ADR-013 (each workspace's last project,
+    /// the last workspace) or after (the lists). Text that isn't such an object holds nothing.
+    #[must_use]
+    pub fn from_json(text: &str) -> Self {
+        let Ok(file) = serde_json::from_str::<AccessFile>(text) else {
+            return Self::default();
+        };
+        let (workspaces, projects) = match file.accessed {
+            Some(lists) => (lists.workspaces, lists.projects.unwrap_or_default().0),
+            None => (
+                file.workspace.into_iter().collect(),
+                file.projects
+                    .unwrap_or_default()
+                    .0
+                    .into_iter()
+                    .map(|(w, p)| (w, RecentProjects(vec![p])))
+                    .collect(),
+            ),
+        };
+        let mut opened: Vec<OpenedWorkspace> = workspaces
+            .into_iter()
+            .map(|workspace| OpenedWorkspace {
+                workspace,
+                projects: Vec::new(),
+            })
+            .collect();
+        for (workspace, recent) in projects {
+            match opened.iter_mut().find(|o| o.workspace == workspace) {
+                Some(own) => own.projects = recent.0,
+                None => opened.push(OpenedWorkspace {
+                    workspace,
+                    projects: recent.0,
+                }),
+            }
+        }
+        opened.truncate(KEPT);
+        Self { opened }
+    }
+
+    /// The workspaces opened, most recently first.
+    #[must_use]
+    pub fn workspaces(&self) -> Vec<WorkspaceId> {
+        self.opened.iter().map(|o| o.workspace.clone()).collect()
+    }
+
+    /// The projects opened in `workspace`, most recently first.
     #[must_use]
     pub fn projects_in(&self, workspace: &WorkspaceId) -> Vec<ProjectId> {
-        match &self.accessed {
-            Some(accessed) => accessed
-                .projects
-                .as_ref()
-                .and_then(|projects| projects.get(workspace))
-                .map(|recent| recent.0.clone())
-                .unwrap_or_default(),
-            None => self
-                .projects
-                .as_ref()
-                .and_then(|projects| projects.get(workspace))
-                .cloned()
-                .into_iter()
-                .collect(),
-        }
+        self.opened
+            .iter()
+            .find(|o| o.workspace == *workspace)
+            .map(|o| o.projects.clone())
+            .unwrap_or_default()
     }
 
     /// `workspace` was opened, and in it `project` when given: each goes first.
     pub fn open(&mut self, workspace: &WorkspaceId, project: Option<&ProjectId>) {
-        let workspaces = first(self.workspaces(), workspace);
-        let mut projects = self.projects_by_workspace();
+        let mut projects = self.projects_in(workspace);
         if let Some(project) = project {
-            let theirs = first(self.projects_in(workspace), project);
-            projects.insert(workspace.clone(), RecentProjects(theirs));
+            projects = first(projects, project);
         }
-        self.write(workspaces, projects);
+        let this = OpenedWorkspace {
+            workspace: workspace.clone(),
+            projects,
+        };
+        self.opened.retain(|o| o.workspace != *workspace);
+        self.opened.insert(0, this);
+        self.opened.truncate(KEPT);
     }
 
     /// `workspace` is gone, or is called `new` now: its place and its projects' follow it, or go.
     pub fn moved(&mut self, workspace: &WorkspaceId, new: Option<&WorkspaceId>) {
-        let workspaces = self
-            .workspaces()
-            .into_iter()
-            .filter_map(|w| match (&w == workspace, new) {
-                (true, Some(new)) => Some(new.clone()),
-                (true, None) => None,
-                (false, _) => Some(w),
-            })
-            .collect();
-        let mut projects = self.projects_by_workspace();
-        if let Some(theirs) = projects.remove(workspace)
-            && let Some(new) = new
-        {
-            projects.insert(new.clone(), theirs);
-        }
-        self.write(workspaces, projects);
-    }
-
-    /// Each workspace's projects opened, as lists, from what the file holds (a file from before ADR-013: its last).
-    fn projects_by_workspace(&self) -> ByWorkspace<RecentProjects> {
-        match &self.accessed {
-            Some(accessed) => accessed.projects.clone().unwrap_or_default(),
-            None => ByWorkspace(
-                self.projects
-                    .iter()
-                    .flat_map(|last| &last.0)
-                    .map(|(workspace, project)| {
-                        (workspace.clone(), RecentProjects(vec![project.clone()]))
-                    })
-                    .collect(),
-            ),
+        match new {
+            Some(new) => {
+                for opened in &mut self.opened {
+                    if opened.workspace == *workspace {
+                        opened.workspace = new.clone();
+                    }
+                }
+            }
+            None => self.opened.retain(|o| o.workspace != *workspace),
         }
     }
+}
 
-    /// The lists, and the last opened of each as an atm from before ADR-013 reads them.
-    fn write(&mut self, workspaces: Vec<WorkspaceId>, projects: ByWorkspace<RecentProjects>) {
-        self.workspace = workspaces.first().cloned();
-        if self.workspace.is_none() {
-            self.layout.forget("workspace");
-        }
-        self.projects = Some(ByWorkspace(
-            projects
-                .0
-                .iter()
-                .filter_map(|(w, recent)| recent.0.first().map(|p| (w.clone(), p.clone())))
+/// `recent.json`, as atm wrote it before the state folder was config.
+#[derive(Deserialize)]
+struct AccessFile {
+    /// The workspace opened last, before ADR-013.
+    #[serde(default, deserialize_with = "lenient")]
+    workspace: Option<WorkspaceId>,
+    /// Each workspace's project opened last, before ADR-013.
+    #[serde(default, deserialize_with = "lenient")]
+    projects: Option<ByWorkspace<ProjectId>>,
+    /// Everything opened, most recently first, from ADR-013 on.
+    #[serde(default, deserialize_with = "lenient_object")]
+    accessed: Option<AccessLists>,
+}
+
+/// The lists of what was opened, most recently first: what is in them that isn't an ID is left out.
+#[derive(Default, Deserialize)]
+struct AccessLists {
+    #[serde(default, deserialize_with = "lenient_elements")]
+    workspaces: Vec<WorkspaceId>,
+    #[serde(default, deserialize_with = "lenient")]
+    projects: Option<ByWorkspace<RecentProjects>>,
+}
+
+/// The projects opened in a workspace, most recently first: what in the stored list isn't a project ID is left out.
+#[derive(Default, Deserialize)]
+#[serde(transparent)]
+struct RecentProjects(#[serde(deserialize_with = "lenient_elements")] Vec<ProjectId>);
+
+/// A stored object keyed by workspace ID, in the file's order: a key that isn't a workspace ID, or a value that isn't
+/// read, is left out.
+struct ByWorkspace<T>(Vec<(WorkspaceId, T)>);
+
+impl<T> Default for ByWorkspace<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for ByWorkspace<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let fields = lenient_fields(deserializer)?
+            .ok_or_else(|| D::Error::custom("not an object keyed by workspace"))?;
+        Ok(Self(
+            fields
+                .into_iter()
+                .filter_map(|(workspace, value)| {
+                    Some((WorkspaceId::parse(&workspace).ok()?, value?))
+                })
                 .collect(),
-        ));
-        self.accessed = Some(AccessLists {
-            workspaces,
-            projects: Some(projects),
-        });
+        ))
     }
 }
 

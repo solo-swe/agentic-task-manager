@@ -221,11 +221,13 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
     );
     let here = dir.path().to_str().unwrap();
     let other = dir.path().join("other");
-    let listing =
-        |path: &str| json!({"id": "p1", "name": "p", "path": path, "added_at": 5, "custom": 1});
-    let workspace =
-        json!({"version": 1, "projects": [listing(here), listing(other.to_str().unwrap())]});
-    dir.with_file("state/workspaces/default.json", workspace.to_string());
+    let listing = |n: usize, path: &str| {
+        format!(
+            "workspace.projects.{n} = p1\nworkspace.projects.{n}.path = {path}\nworkspace.projects.{n}.added_at = soon\nworkspace.projects.{n}.custom = 1\n"
+        )
+    };
+    let workspace = listing(0, here) + &listing(1, other.to_str().unwrap());
+    dir.with_file("state/workspaces/default.conf", workspace);
     let runtime = MemoryRuntime::default()
         .with_state_dir(dir.path())
         .keeping_workspaces_in_state_folder()
@@ -238,7 +240,7 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
         [said(
             "the workspace default's entry of this project",
             "added_at",
-            "5"
+            "'soon'"
         )]
     );
     // A copy of the project on another working copy's data is found nowhere

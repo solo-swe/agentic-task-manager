@@ -107,7 +107,7 @@ impl Workspace {
 
     /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
     /// missing, …}`. For the Workspaces screen (ATM-844), which lists any workspace's projects: read without the lock,
-    /// never writing, and not opening it (no `recent.json`), unlike [`Self::listing`]'s readers.
+    /// never writing, and not opening it (no `recent.conf`), unlike [`Self::listing`]'s readers.
     #[must_use]
     pub fn members(&self) -> Vec<ListedProject> {
         self.entries()

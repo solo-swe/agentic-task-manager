@@ -67,6 +67,7 @@ pub mod timings;
 pub mod vocabulary;
 pub mod workspace_icons;
 pub mod workspace_ids;
+pub mod workspace_order;
 pub mod workspace_record;
 
 pub use access_record::AccessRecord;
@@ -117,6 +118,7 @@ pub use task::{
 };
 pub use vocabulary::{Kind, MalformedSetting, Progress, SettingsPlace, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
+pub use workspace_order::WorkspaceOrder;
 pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).

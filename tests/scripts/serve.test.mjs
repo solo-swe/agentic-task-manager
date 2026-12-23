@@ -2024,7 +2024,7 @@ describe('serve', () => {
 
     // A second workspace listing the same project (the `atm workspace` commands come with T-493)
     const folder = path.join(atmHome, 'workspaces');
-    fs.copyFileSync(path.join(folder, 'default.json'), path.join(folder, 'work.json'));
+    fs.copyFileSync(path.join(folder, 'default.conf'), path.join(folder, 'work.conf'));
     [, body] = await json('/api/v2/workspaces');
     assert.deepEqual(
       body.workspaces.map((w) => w.id),
@@ -2045,7 +2045,7 @@ describe('serve', () => {
       [['abcd1234', false]],
     );
     assert.equal((await json('/api/v2/workspaces'))[1].recent, 'work');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(atmHome, 'recent.json'), 'utf8')).workspace, 'work');
+    assert.match(fs.readFileSync(path.join(atmHome, 'recent.conf'), 'utf8'), /^recent\.0 = work$/m);
 
     // A project's routes answer as v1's do
     const pairs = [

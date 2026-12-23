@@ -251,10 +251,9 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         .unwrap();
     };
     let listing = || -> Vec<ProjectEntry> {
-        std::fs::read_to_string(registry_file(&home))
-            .ok()
-            .and_then(|text| serde_json::from_str::<WorkspaceListing>(&text).ok())
-            .unwrap_or_default()
+        read_record(&registry_file(&home))
+            .unwrap()
+            .0
             .projects()
             .to_vec()
     };

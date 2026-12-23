@@ -9,7 +9,7 @@
     "args": ["workspace", "projects"],
     "expect": {
       "stdout": "No projects in default. `atm workspace add-project` adds this folder's; atm adds a project when it runs there.\n",
-      "files": { ".atm-home/workspaces/default.json": false }
+      "files": { ".atm-home/workspaces/default.conf": false }
     }
   },
   {
@@ -24,18 +24,7 @@
     "expect": {
       "stdout": "Added to default: abcd1234  Demo  {root}\n",
       "files": {
-        ".atm-home/workspaces/default.json": {
-          "version": 1,
-          "projects": [
-            {
-              "id": "abcd1234",
-              "name": "Demo",
-              "path": "{root}",
-              "added_at": "2026-01-01T00:00:00Z",
-              "seen_at": "2026-01-01T00:00:00Z"
-            }
-          ]
-        }
+        ".atm-home/workspaces/default.conf": "workspace.projects.0 = abcd1234\nworkspace.projects.0.added_at = 2026-01-01T00:00:00Z\nworkspace.projects.0.name = Demo\nworkspace.projects.0.path = {root}\nworkspace.projects.0.seen_at = 2026-01-01T00:00:00Z\n"
       }
     }
   },
@@ -50,18 +39,7 @@
     "env": { "ATM_NOW": "2026-01-01T00:00:00Z" },
     "expect": {
       "files": {
-        ".atm-home/workspaces/default.json": {
-          "version": 1,
-          "projects": [
-            {
-              "id": "abcd1234",
-              "name": "Demo",
-              "path": "{root}",
-              "added_at": "2026-01-01T00:00:00Z",
-              "seen_at": "2026-01-01T00:00:00Z"
-            }
-          ]
-        }
+        ".atm-home/workspaces/default.conf": "workspace.projects.0 = abcd1234\nworkspace.projects.0.added_at = 2026-01-01T00:00:00Z\nworkspace.projects.0.name = Demo\nworkspace.projects.0.path = {root}\nworkspace.projects.0.seen_at = 2026-01-01T00:00:00Z\n"
       }
     }
   },
@@ -77,13 +55,13 @@
     "args": ["db", "migrate"],
     "expect": {
       "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
-      "files": { ".atm-home/workspaces/default.json": true }
+      "files": { ".atm-home/workspaces/default.conf": true }
     }
   },
   {
     "name": "migrate without tasks.json lists nothing",
     "args": ["db", "migrate"],
-    "expect": { "files": { ".atm-home/workspaces/default.json": false } }
+    "expect": { "files": { ".atm-home/workspaces/default.conf": false } }
   },
   {
     "name": "workspace add-project FOLDER from another folder, then it is already there",
@@ -123,11 +101,11 @@
     "expect": {
       "exit": 1,
       "stderrIncludes": ["opts out of the dashboard"],
-      "files": { ".atm-home/workspaces/default.json": false }
+      "files": { ".atm-home/workspaces/default.conf": false }
     }
   },
   {
-    "name": "workspace projects marks a project whose folder is gone, from a projects.json renamed into place (ADR-003)",
+    "name": "workspace projects marks a project whose folder is gone, from a projects.json moved into place as config (ADR-003)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": { "meta": { "id": "abcd1234", "project": "Demo" }, "tasks": [] },
@@ -148,7 +126,7 @@
     "args": ["workspace", "projects"],
     "expect": {
       "stdout": "0ld0ne00  Gone  /nonexistent/atm-test/gone  (not found)\n",
-      "files": { ".atm-home/projects.json": false, ".atm-home/workspaces/default.json": true }
+      "files": { ".atm-home/projects.json": false, ".atm-home/workspaces/default.conf": true }
     }
   },
   {
@@ -209,7 +187,7 @@
     "args": ["workspace", "prune"],
     "expect": {
       "stdout": "Removed from default: 0ld0ne00  Gone  /nonexistent/atm-test/gone\n",
-      "files": { ".atm-home/workspaces/default.json": { "version": 1, "projects": [] } }
+      "files": { ".atm-home/workspaces/default.conf": "" }
     }
   },
   {
@@ -233,7 +211,7 @@
     "args": ["workspace", "remove-project", "0ld0ne00"],
     "expect": {
       "stdout": "Removed from default: 0ld0ne00  Gone  /nonexistent/atm-test/gone\n",
-      "files": { ".atm-home/workspaces/default.json": { "version": 1, "projects": [] } }
+      "files": { ".atm-home/workspaces/default.conf": "" }
     }
   },
   {
@@ -247,7 +225,7 @@
     "args": ["workspace", "remove-project", "default", "app"],
     "expect": {
       "stdout": "Removed from default: abcd1234  Demo  {root}/app\n",
-      "files": { ".atm-home/workspaces/default.json": { "version": 1, "projects": [] } }
+      "files": { ".atm-home/workspaces/default.conf": "" }
     }
   },
   {
@@ -260,7 +238,7 @@
     "args": ["workspace", "add-project"],
     "env": { "ATM_STATE_DIR": "{root}/.state" },
     "expect": {
-      "files": { ".state/workspaces/default.json": true, ".atm-home/workspaces/default.json": false }
+      "files": { ".state/workspaces/default.conf": true, ".atm-home/workspaces/default.conf": false }
     }
   },
   {
@@ -270,16 +248,36 @@
   },
   {
     "name": "an unreadable workspace file is moved aside and replaced",
-    "setup": { "files": { ".atm-home/workspaces/default.json": "{ not json" } },
+    "setup": { "files": { ".atm-home/workspaces/default.conf": "{ not config" } },
     "args": ["workspace", "projects"],
     "env": { "ATM_NOW": "2026-01-01T00:00:00Z" },
     "expect": {
       "stdoutIncludes": [
-        "The workspace default (workspaces/default.json) was unreadable: moved it to {root}/.atm-home/workspaces/default.json.damaged-20260101T000000Z"
+        "The workspace default (workspaces/default.conf) was unreadable: moved it to {root}/.atm-home/workspaces/default.conf.damaged-20260101T000000Z"
       ],
       "files": {
-        ".atm-home/workspaces/default.json.damaged-20260101T000000Z": "{ not json",
-        ".atm-home/workspaces/default.json": { "version": 1, "projects": [] }
+        ".atm-home/workspaces/default.conf.damaged-20260101T000000Z": "{ not config",
+        ".atm-home/workspaces/default.conf": ""
+      }
+    }
+  },
+  {
+    "name": "an earlier atm's JSON workspace file is moved to config, and one it can't read is moved aside",
+    "setup": {
+      "files": {
+        ".atm-home/workspaces/work.json": { "version": 1, "name": "Work", "projects": [{ "id": "p1", "path": "/w/p1" }] },
+        ".atm-home/workspaces/lab.json": "{ not json"
+      }
+    },
+    "args": ["workspace", "list"],
+    "env": { "ATM_NOW": "2026-01-01T00:00:00Z" },
+    "expect": {
+      "stdout": "default  0 projects  (opened last)\nwork     1 project  \"Work\"\n",
+      "files": {
+        ".atm-home/workspaces/work.json": false,
+        ".atm-home/workspaces/work.conf": "workspace.name = Work\nworkspace.projects.0 = p1\nworkspace.projects.0.path = /w/p1\n",
+        ".atm-home/workspaces/lab.json.damaged-20260101T000000Z": "{ not json",
+        ".atm-home/workspaces/lab.conf": false
       }
     }
   },
@@ -291,7 +289,7 @@
     "args": ["workspace", "list"],
     "expect": {
       "stdout": "default      0 projects  (opened last)\nclient-work  0 projects\n",
-      "files": { ".atm-home/workspaces/client-work.json": { "version": 1, "projects": [] } }
+      "files": { ".atm-home/workspaces/client-work.conf": "" }
     }
   },
   {
@@ -323,7 +321,7 @@
     "args": ["workspace", "projects", "work"],
     "expect": {
       "stdout": "abcd1234  Demo  {root}\n",
-      "files": { ".atm-home/workspaces/default.json": { "version": 1, "projects": [] } }
+      "files": { ".atm-home/workspaces/default.conf": "" }
     }
   },
   {
@@ -333,7 +331,7 @@
     "args": ["workspace", "create", "work"],
     "expect": {
       "stdoutIncludes": ["Made the workspace work."],
-      "files": { "configured-state/workspaces/work.json": { "version": 1, "projects": [] } }
+      "files": { "configured-state/workspaces/work.conf": "" }
     }
   },
   {
@@ -366,13 +364,10 @@
     "expect": {
       "stdout": "Renamed the workspace work to client.\n",
       "files": {
-        ".atm-home/workspaces/work.json": false,
-        ".atm-home/workspaces/client.json": { "version": 1, "projects": [] },
-        ".atm-home/recent.json": {
-          "workspace": "client",
-          "projects": {},
-          "accessed": { "workspaces": ["client"], "projects": {} }
-        }
+        ".atm-home/workspaces/work.conf": false,
+        ".atm-home/workspaces/client.conf": "",
+        ".atm-home/recent.json": false,
+        ".atm-home/recent.conf": "recent.0 = client\n"
       }
     }
   },
@@ -390,7 +385,7 @@
     "args": ["workspace", "delete", "work"],
     "expect": {
       "stdout": "Deleted the workspace work; its projects are where they were.\n",
-      "files": { ".atm-home/workspaces/work.json": false, ".agentic-task-manager/tasks.json": true }
+      "files": { ".atm-home/workspaces/work.conf": false, ".agentic-task-manager/tasks.json": true }
     }
   },
   {
@@ -409,7 +404,7 @@
       "files": {
         "deleted.txt": "atm: the default workspace is always there: it can't be deleted\n",
         "renamed.txt": "atm: the default workspace keeps its name, and no other can take it\n",
-        ".atm-home/workspaces/work.json": true
+        ".atm-home/workspaces/work.conf": true
       }
     }
   },
@@ -430,13 +425,7 @@
       "stdout": "default  0 projects  (opened last)\nwork     0 projects  briefcase \"Work\" blue\n",
       "files": {
         "edited.txt": "work: briefcase \"Work\", blue\n",
-        ".atm-home/workspaces/work.json": {
-          "version": 1,
-          "projects": [],
-          "name": "Work",
-          "icon": "briefcase",
-          "color": "blue"
-        }
+        ".atm-home/workspaces/work.conf": "workspace.color = blue\nworkspace.icon = briefcase\nworkspace.name = Work\n"
       }
     }
   },
@@ -451,7 +440,7 @@
     "args": ["workspace", "edit", "work", "--name", "", "--tint", "", "--json"],
     "expect": {
       "json": { "workspace": "work", "icon": "rocket" },
-      "files": { ".atm-home/workspaces/work.json": { "version": 1, "projects": [], "icon": "rocket" } }
+      "files": { ".atm-home/workspaces/work.conf": "workspace.icon = rocket\n" }
     }
   },
   {
@@ -474,7 +463,7 @@
         "icon.txt": "atm: \"W\" isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as briefcase, house or rocket\n",
         "emoji.txt": "atm: \"💼\" isn't a workspace icon: one of the Lucide names the Workspaces screen offers, such as briefcase, house or rocket\n",
         "nothing.txt": "atm: say what to change: --name, --icon or --tint (an empty value clears one)\n",
-        ".atm-home/workspaces/work.json": { "version": 1, "projects": [] }
+        ".atm-home/workspaces/work.conf": ""
       }
     }
   },
@@ -495,7 +484,7 @@
       "files": {
         "moved.txt": "Moved the workspace work before default: work, default, home.\n",
         "end.txt": "Moved the workspace default to the end: work, home, default.\n",
-        ".atm-home/workspaces/.order.json": { "version": 1, "order": ["client", "home", "default"] }
+        ".atm-home/workspaces/.order.conf": "order.0 = client\norder.1 = home\norder.2 = default\n"
       }
     }
   },
@@ -511,7 +500,7 @@
     "expect": {
       "exit": 1,
       "stderrIncludes": ["no workspace nope (see `atm workspace list`)"],
-      "files": { "itself.txt": "atm: work can't move before itself\n", ".atm-home/workspaces/.order.json": false }
+      "files": { "itself.txt": "atm: work can't move before itself\n", ".atm-home/workspaces/.order.conf": false }
     }
   },
   {

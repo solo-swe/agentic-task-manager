@@ -142,7 +142,7 @@ fn describe_entry(entry: &ProjectEntry) -> String {
 fn damaged_notice(workspace: &WorkspaceId, damaged: Option<&str>) {
     if let Some(damaged) = damaged {
         println!(
-            "The workspace {workspace} (workspaces/{workspace}.json) was unreadable: moved it to {damaged} and started an empty one."
+            "The workspace {workspace} (workspaces/{workspace}.conf) was unreadable: moved it to {damaged} and started an empty one."
         );
     }
 }

@@ -48,15 +48,26 @@ interface Api {
  * folder is gone (`atm projects add` refuses such a folder) */
 function listMissing(home: string, projects: string[]) {
   if (!projects.length) return;
-  const file = path.join(home, 'workspaces', 'default.json');
-  const registry = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { version: 1, projects: [] };
+  // The workspace's file is config: its projects are `workspace.projects.<n>`, each with its keys under it
+  const file = path.join(home, 'workspaces', 'default.conf');
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const taken = [...text.matchAll(/^workspace\.projects\.(\d+)/gm)].map((found) => Number(found[1]));
+  let next = taken.length ? Math.max(...taken) + 1 : 0;
   mkdirSync(path.dirname(file), { recursive: true });
   const stamp = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  const lines: string[] = [];
   for (const project of projects) {
     const id = `missing-${path.basename(project).replace(/[^A-Za-z0-9._-]/g, '-')}`.slice(0, 64);
-    registry.projects.push({ id, name: path.basename(project), path: project, added_at: stamp, seen_at: stamp });
+    const key = `workspace.projects.${next++}`;
+    lines.push(
+      `${key} = ${id}`,
+      `${key}.name = ${path.basename(project)}`,
+      `${key}.path = ${project}`,
+      `${key}.added_at = ${stamp}`,
+      `${key}.seen_at = ${stamp}`,
+    );
   }
-  writeFileSync(file, JSON.stringify(registry, null, 2));
+  writeFileSync(file, text + lines.map((line) => `${line}\n`).join(''));
 }
 
 /** Start the API server for `dirs` on a private state folder (ATM_STATE_DIR). Returns how to reach it, restart it and

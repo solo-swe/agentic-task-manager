@@ -179,13 +179,14 @@ fn a_state_with_a_project(name: &str) -> PathBuf {
         "-qm",
         "The project",
     ]);
-    let list = json!({"version": 1, "projects": [
-        {"id": "abcd1234", "name": "App", "path": root.to_string_lossy()}
-    ]});
+    let list = format!(
+        "workspace.projects.0 = abcd1234\nworkspace.projects.0.name = App\nworkspace.projects.0.path = {}\n",
+        root.to_string_lossy()
+    );
     let folder = home.join("workspaces");
     std::fs::create_dir_all(&folder).expect("the workspaces folder");
     for w in ["default", "work"] {
-        std::fs::write(folder.join(format!("{w}.json")), list.to_string()).expect("a workspace");
+        std::fs::write(folder.join(format!("{w}.conf")), &list).expect("a workspace");
     }
     home
 }
@@ -1737,26 +1738,21 @@ fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page
 }
 
 /// The workspaces' files in a state folder, by name, without the times an entry was added and seen
-fn workspace_files(home: &Path) -> std::collections::BTreeMap<String, Value> {
+fn workspace_files(home: &Path) -> std::collections::BTreeMap<String, String> {
     let mut files = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(home.join("workspaces"))
         .expect("the workspaces folder")
         .flatten()
     {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(mut data) = std::fs::read_to_string(entry.path())
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        else {
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
             continue;
         };
-        for project in data["projects"].as_array_mut().into_iter().flatten() {
-            if let Some(project) = project.as_object_mut() {
-                project.remove("added_at");
-                project.remove("seen_at");
-            }
-        }
-        files.insert(name, data);
+        let kept: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.contains(".added_at =") && !line.contains(".seen_at ="))
+            .collect();
+        files.insert(name, kept.join("\n"));
     }
     files
 }
@@ -1768,7 +1764,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
     let home = a_state_with_a_project("ws-flow");
     let twin = scratch("ws-twin");
     std::fs::create_dir_all(twin.join("workspaces")).expect("the twin's workspaces");
-    for name in ["default.json", "work.json"] {
+    for name in ["default.conf", "work.conf"] {
         std::fs::copy(
             home.join("workspaces").join(name),
             twin.join("workspaces").join(name),

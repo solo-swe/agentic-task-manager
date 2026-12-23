@@ -15,7 +15,7 @@ fn id_characters(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-/// A workspace's ID: its file's name, so never starting with `.` (its folder's own files do, `.order.json`).
+/// A workspace's ID: its file's name, so never starting with `.` (its folder's own files do, `.order.conf`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, specta::Type)]
 #[specta(transparent)]
 pub struct WorkspaceId(String);

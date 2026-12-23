@@ -145,7 +145,13 @@ pub(super) fn check_workspace_entries(project: &Project, errors: &mut Vec<String
         for entry in &workspace.entries {
             if entry.address().ok().map(crate::foreign::same_place) == Some(here.clone()) {
                 let record = format!("the workspace {}'s entry of this project", workspace.id);
-                report(&record, &entry.malformed_fields(), errors);
+                errors.extend(entry.malformed().into_iter().map(|(name, held)| {
+                    format!(
+                        "{record}: {} holds {}, which atm can't read and leaves as it is",
+                        quoted(name),
+                        quoted(&held)
+                    )
+                }));
             }
         }
     }

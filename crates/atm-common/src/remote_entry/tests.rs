@@ -1,7 +1,17 @@
-use serde_json::json;
-
 use super::*;
-use crate::json_record::held_by_name;
+
+/// The group list entry of `value` and `keys`
+fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
+    ConfigEntry {
+        value: value.map(String::from),
+        keys: ConfigValues::of(keys).unwrap(),
+    }
+}
+
+/// The remote entry the list entry of `value` and `keys` is
+fn read(value: Option<&str>, keys: &[(&str, &str)]) -> RemoteEntry {
+    RemoteEntry::from_config(&listed(value, keys))
+}
 
 fn at() -> Instant {
     Instant::parse("2026-12-14T08:00:00Z").unwrap()
@@ -29,9 +39,16 @@ fn box_id() -> MachineId {
 fn each_kind_is_written_as_the_design_has_it() {
     let one = project("default", "/home/me/atm");
     assert_eq!(
-        serde_json::to_value(&one).unwrap(),
-        json!({"workspace": "default", "id": "1f3a9c2e", "name": "ATM", "path": "/home/me/atm",
-               "added_at": "2026-12-14T08:00:00Z"})
+        one.to_config(),
+        listed(
+            Some("1f3a9c2e"),
+            &[
+                ("workspace", "default"),
+                ("name", "ATM"),
+                ("path", "/home/me/atm"),
+                ("added_at", "2026-12-14T08:00:00Z")
+            ]
+        )
     );
     assert_eq!(
         one.kind(),
@@ -46,8 +63,15 @@ fn each_kind_is_written_as_the_design_has_it() {
 
     let all = RemoteEntry::all(workspace("work"), at());
     assert_eq!(
-        serde_json::to_value(&all).unwrap(),
-        json!({"workspace": "work", "all": true, "added_at": "2026-12-14T08:00:00Z"})
+        all.to_config(),
+        listed(
+            None,
+            &[
+                ("workspace", "work"),
+                ("all", "true"),
+                ("added_at", "2026-12-14T08:00:00Z")
+            ]
+        )
     );
     assert_eq!(
         (all.kind(), all.workspace(), all.id(), all.name()),
@@ -57,9 +81,7 @@ fn each_kind_is_written_as_the_design_has_it() {
 
 #[test]
 fn an_entry_reads_leniently_and_is_used_only_when_its_kind_is_known() {
-    let read = |value| serde_json::from_value::<RemoteEntry>(value).unwrap();
-
-    let defaulted = read(json!({"path": "/srv/x"}));
+    let defaulted = read(None, &[("path", "/srv/x")]);
     assert_eq!(
         (defaulted.workspace(), defaulted.kind()),
         (
@@ -68,48 +90,54 @@ fn an_entry_reads_leniently_and_is_used_only_when_its_kind_is_known() {
         )
     );
 
-    let all_wins = read(json!({"all": true, "path": "/srv/x"}));
+    let all_wins = read(None, &[("all", "true"), ("path", "/srv/x")]);
     assert_eq!(all_wins.kind(), Some(RemoteEntryKind::All));
 
     for unusable in [
-        json!({}),
-        json!({"all": false}),
-        json!({"all": "yes"}),
-        json!({"path": 5}),
-        json!({"kind": "later"}),
+        read(None, &[]),
+        read(None, &[("all", "false")]),
+        read(None, &[("all", "yes")]),
+        read(None, &[("kind", "later")]),
     ] {
-        assert_eq!(read(unusable.clone()).kind(), None, "{unusable}");
+        assert_eq!(unusable.kind(), None, "{unusable:?}");
     }
 
-    let odd = json!({"workspace": ".hidden", "id": "a b", "name": 3, "path": "/srv/x", "added_at": "soon", "later": 1});
-    let entry = read(odd.clone());
+    let odd = listed(
+        Some("a b"),
+        &[
+            ("workspace", ".hidden"),
+            ("path", "/srv/x"),
+            ("added_at", "soon"),
+            ("later", "1"),
+        ],
+    );
+    let entry = RemoteEntry::from_config(&odd);
     assert_eq!(
-        (
-            entry.workspace(),
-            entry.id(),
-            entry.name(),
-            entry.added_at()
-        ),
-        (workspace("default"), None, None, None)
+        (entry.workspace(), entry.id(), entry.added_at()),
+        (workspace("default"), None, None)
     );
     assert_eq!(
-        held_by_name(&entry.malformed_fields()),
+        entry.malformed(),
         [
-            ("workspace", "'.hidden'".into()),
-            ("id", "'a b'".into()),
-            ("name", "3".into()),
-            ("added_at", "'soon'".into())
+            ("id", "a b".to_string()),
+            ("workspace", ".hidden".to_string()),
+            ("added_at", "soon".to_string())
         ]
     );
-    assert_eq!(
-        serde_json::to_value(&entry).unwrap(),
-        odd,
-        "written back as the file had it"
-    );
-    assert!(
-        serde_json::from_value::<RemoteEntry>(json!("/srv/x")).is_err(),
-        "an entry is an object"
-    );
+    assert_eq!(entry.to_config(), odd, "written back as the file had it");
+}
+
+/// A workspace's file from before the state folder was config is read leniently, to be moved
+#[test]
+fn a_group_of_a_json_file_is_read_to_be_moved() {
+    let group: MachineGroup = serde_json::from_str(
+        r#"{"machine": "build-box", "projects": [{"path": "/a", "name": 3}, "not an entry"]}"#,
+    )
+    .unwrap();
+    assert_eq!(group.machine(), &box_id());
+    assert_eq!(group.entries().len(), 1);
+    assert_eq!(group.entries()[0].name(), None);
+    assert!(serde_json::from_str::<MachineGroup>(r#"{"machine": "-x"}"#).is_err());
 }
 
 #[test]
@@ -124,11 +152,10 @@ fn a_refresh_keeps_the_machines_answer() {
 
 #[test]
 fn the_same_is_all_of_one_workspace_or_one_folder_of_it() {
-    let read = |value| serde_json::from_value::<RemoteEntry>(value).unwrap();
     let a = project("default", "/a");
     assert!(a.lists_same(&project("default", "/a")));
     assert!(
-        a.lists_same(&read(json!({"path": "/a"}))),
+        a.lists_same(&read(None, &[("path", "/a")])),
         "default when not given"
     );
     assert!(!a.lists_same(&project("work", "/a")));
@@ -138,7 +165,7 @@ fn the_same_is_all_of_one_workspace_or_one_folder_of_it() {
     assert!(all.lists_same(&RemoteEntry::all(workspace("work"), at())));
     assert!(!all.lists_same(&RemoteEntry::all(workspace("default"), at())));
     assert!(
-        !read(json!({})).lists_same(&read(json!({}))),
+        !read(None, &[]).lists_same(&read(None, &[])),
         "two it can't use are never the same"
     );
 }
@@ -163,34 +190,27 @@ fn a_group_lists_a_machines_entries_once_each() {
         ]
     );
 
-    assert_eq!(
-        serde_json::to_value(&group).unwrap()["machine"],
-        "build-box"
-    );
+    assert_eq!(group.to_config().value.as_deref(), Some("build-box"));
 }
 
 #[test]
 fn a_group_needs_its_machine_and_keeps_what_it_cant_read() {
-    for refused in [
-        json!({"projects": []}),
-        json!({"machine": "-x"}),
-        json!(["build-box"]),
-    ] {
-        assert!(
-            serde_json::from_value::<MachineGroup>(refused.clone()).is_err(),
-            "{refused}"
-        );
+    for refused in [listed(None, &[]), listed(Some("-x"), &[])] {
+        assert_eq!(MachineGroup::from_config(&refused), None, "{refused:?}");
     }
-    let text = json!({"machine": "build-box", "projects": [{"path": "/a"}, "not an entry"], "pinned": true});
-    let group: MachineGroup = serde_json::from_value(text.clone()).unwrap();
-    assert_eq!(group.entries().len(), 1);
-    assert_eq!(
-        held_by_name(&group.malformed_fields()),
-        [("projects", "'not an entry'".into())]
+    let given = listed(
+        Some("build-box"),
+        &[
+            ("projects.0.path", "/a"),
+            ("projects.1.kind", "later"),
+            ("pinned", "true"),
+        ],
     );
-    assert_eq!(serde_json::to_value(&group).unwrap(), text);
+    let group = MachineGroup::from_config(&given).unwrap();
+    assert_eq!(group.entries().len(), 2, "one it can't use among them");
+    assert_eq!(group.to_config(), given, "written back as the file had it");
 
-    let bare: MachineGroup = serde_json::from_value(json!({"machine": "build-box"})).unwrap();
+    let bare = MachineGroup::from_config(&listed(Some("build-box"), &[])).unwrap();
     assert_eq!(bare.entries(), []);
 }
 
@@ -239,8 +259,7 @@ fn order(group: &MachineGroup) -> Vec<String> {
 fn a_key_names_a_project_by_its_id_or_all_of_a_workspace() {
     let a = pid("a");
     let b = pid("b");
-    let unusable: RemoteEntry =
-        serde_json::from_value(json!({"kind": "later", "id": "a"})).unwrap();
+    let unusable = read(Some("a"), &[("kind", "later")]);
     let cases: [(&str, RemoteEntry, &str, RemoteEntryKey<'_>, bool); 8] = [
         (
             "its project",

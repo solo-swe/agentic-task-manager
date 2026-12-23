@@ -51,7 +51,8 @@ pub(super) fn a_project(home: &Path, name: &str) -> PathBuf {
     a_project_with(home, name, &json!([]))
 }
 
-/// The `default` workspace's file in the state folder `home`, listing `entries`
+/// The `default` workspace's file in the state folder `home`, listing `entries`, as an earlier atm wrote it (JSON,
+/// moved to config when it is first read)
 pub(super) fn listing_in_default(home: &Path, entries: &Value) {
     std::fs::create_dir_all(home.join("workspaces")).unwrap();
     std::fs::write(

@@ -121,7 +121,9 @@ impl ConfigValues {
         Self(
             self.0
                 .iter()
-                .filter_map(|(key, value)| Some((key.strip_prefix(&lead)?.to_string(), value.clone())))
+                .filter_map(|(key, value)| {
+                    Some((key.strip_prefix(&lead)?.to_string(), value.clone()))
+                })
                 .collect(),
         )
     }
@@ -165,13 +167,11 @@ impl ConfigValues {
     /// # Errors
     /// As [`Self::set`].
     pub fn set_or_remove(&mut self, key: &str, value: Option<&str>) -> Result<()> {
-        match value {
-            Some(value) => self.set(key, value),
-            None => {
-                self.0.remove(key);
-                Ok(())
-            }
+        if let Some(value) = value {
+            return self.set(key, value);
         }
+        self.0.remove(key);
+        Ok(())
     }
 
     /// The namespace `prefix` emptied: `prefix` itself and every key under it go.
@@ -187,7 +187,9 @@ impl ConfigValues {
     /// `Invalid`: `prefix` isn't a configuration key.
     pub fn set_section(&mut self, prefix: &str, section: &Self) -> Result<()> {
         if !valid_key(prefix) {
-            return Err(Error::Invalid(format!("{prefix:?} isn't a configuration key")));
+            return Err(Error::Invalid(format!(
+                "{prefix:?} isn't a configuration key"
+            )));
         }
         self.clear(prefix);
         for (key, value) in &section.0 {
@@ -202,7 +204,9 @@ impl ConfigValues {
     /// `Invalid`: `prefix` isn't a configuration key.
     pub fn set_list(&mut self, prefix: &str, entries: &[ConfigEntry]) -> Result<()> {
         if !valid_key(prefix) {
-            return Err(Error::Invalid(format!("{prefix:?} isn't a configuration key")));
+            return Err(Error::Invalid(format!(
+                "{prefix:?} isn't a configuration key"
+            )));
         }
         self.clear(prefix);
         for (index, entry) in entries.iter().enumerate() {
@@ -210,7 +214,8 @@ impl ConfigValues {
                 self.set(&format!("{prefix}.{index}"), value)?;
             }
             for (key, value) in &entry.keys.0 {
-                self.0.insert(format!("{prefix}.{index}.{key}"), value.clone());
+                self.0
+                    .insert(format!("{prefix}.{index}.{key}"), value.clone());
             }
         }
         Ok(())
@@ -219,10 +224,14 @@ impl ConfigValues {
     /// Its text as a config file holds it, a `key = value` line each, by key: what [`Self::parse`] reads back the same.
     #[must_use]
     pub fn to_text(&self) -> String {
-        self.0
-            .iter()
-            .map(|(key, value)| format!("{key} = {value}\n"))
-            .collect()
+        let mut text = String::new();
+        for (key, value) in &self.0 {
+            text.push_str(key);
+            text.push_str(" = ");
+            text.push_str(value);
+            text.push('\n');
+        }
+        text
     }
 }
 

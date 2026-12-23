@@ -1,10 +1,11 @@
-//! A workspace's file is a record only when every entry is a project with a folder; it is written back as it was
-//! read, its projects added and taken in order, and its look given only where it is set and usable.
-
-use serde_json::{Value, json};
+//! A workspace's file is config: it is written back as it was read, its projects added and taken in order, its remote
+//! projects grouped by machine, and its look given only where it is set and usable.
 
 use super::{LookField, WorkspaceListing, WorkspaceLook, WorkspaceRecord};
-use crate::{Instant, MachineGroup, MachineId, ProjectEntry, ProjectId, RemoteEntry, WorkspaceId};
+use crate::{
+    ConfigValues, Instant, MachineGroup, MachineId, ProjectEntry, ProjectId, RemoteEntry,
+    WorkspaceId,
+};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 
@@ -12,13 +13,17 @@ fn at() -> Instant {
     Instant::parse(AT).unwrap()
 }
 
-fn record(stored: Value) -> WorkspaceRecord {
-    serde_json::from_value(stored).expect("a record")
+fn config(pairs: &[(&str, &str)]) -> ConfigValues {
+    ConfigValues::of(pairs).unwrap()
 }
 
-/// What a reader that never writes sees of the file's `stored`.
-fn listing(stored: Value) -> WorkspaceListing {
-    serde_json::from_value(stored).unwrap_or_default()
+fn record(pairs: &[(&str, &str)]) -> WorkspaceRecord {
+    WorkspaceRecord::from_config(&config(pairs))
+}
+
+/// What a reader that never writes sees of the file's `pairs`.
+fn listing(pairs: &[(&str, &str)]) -> WorkspaceListing {
+    WorkspaceListing::from_config(&config(pairs))
 }
 
 fn project_id(id: &str) -> ProjectId {
@@ -42,95 +47,79 @@ fn ids(record: &WorkspaceRecord) -> Vec<&str> {
 }
 
 #[test]
-fn an_empty_workspace_is_the_first_version_with_no_projects() {
+fn an_empty_workspace_has_no_keys() {
     let empty = WorkspaceRecord::empty();
-    assert_eq!(
-        serde_json::to_string(&empty).unwrap(),
-        r#"{"version":1,"projects":[]}"#
-    );
+    assert!(empty.to_config().is_empty());
     assert_eq!(empty, WorkspaceRecord::default());
-    assert_eq!(record(serde_json::to_value(&empty).unwrap()), empty);
+    assert_eq!(WorkspaceRecord::from_config(&empty.to_config()), empty);
     assert!(empty.look().is_empty());
 }
 
 #[test]
-fn a_file_atm_cant_use_is_no_record() {
-    for damaged in [
-        json!([]),
-        json!({}),
-        json!({"projects": {}}),
-        json!({"projects": [{"id": "a"}]}),
-        json!({"projects": [{"id": "a", "path": "/work/a"}, {"id": "b", "path": 7}]}),
-        json!({"projects": ["/work/a"]}),
-    ] {
-        assert!(
-            serde_json::from_value::<WorkspaceRecord>(damaged.clone()).is_err(),
-            "{damaged}"
-        );
-    }
-}
-
-#[test]
 fn a_record_read_and_written_again_is_unchanged_with_what_atm_doesnt_know() {
-    let stored = json!({
-        "name": "Work",
-        "projects": [{"path": "/work/b", "id": "b", "pinned": true}, {"id": "a", "path": "/work/a"}],
-        "version": 1,
-        "extra": [1, 2]
-    });
-    let read = record(stored.clone());
-    assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        serde_json::to_string(&stored).unwrap()
-    );
+    let stored = config(&[
+        ("workspace.name", "Work"),
+        ("workspace.projects.0", "b"),
+        ("workspace.projects.0.path", "/work/b"),
+        ("workspace.projects.0.pinned", "true"),
+        ("workspace.projects.1", "a"),
+        ("workspace.projects.1.path", "/work/a"),
+        ("workspace.extra", "1"),
+        ("later.key", "kept"),
+    ]);
+    let read = WorkspaceRecord::from_config(&stored);
+    assert_eq!(read.to_config(), stored);
     assert_eq!(ids(&read), ["b", "a"]);
 }
 
-/// A field of the wrong type reads as absent and is written back as it was; a look field set over one is written in
-/// its place, and one unset is gone
+/// An entry without a folder is no project: left out, and gone when the list is written
 #[test]
-fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
-    let text = r#"{"version":"one","projects":[],"name":7,"icon":["x"],"color":false}"#;
-    let mut read: WorkspaceRecord = serde_json::from_str(text).unwrap();
-    assert!(read.look().is_empty());
-    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+fn an_entry_without_a_folder_is_no_project() {
+    let read = record(&[
+        ("workspace.projects.0", "a"),
+        ("workspace.projects.1", "b"),
+        ("workspace.projects.1.path", "/work/b"),
+    ]);
+    assert_eq!(ids(&read), ["b"]);
+    assert_eq!(
+        read.to_config(),
+        config(&[
+            ("workspace.projects.0", "b"),
+            ("workspace.projects.0.path", "/work/b")
+        ])
+    );
+}
+
+/// A look key set is written in its place, and one unset is gone
+#[test]
+fn a_look_key_is_set_and_unset() {
+    let mut read = record(&[("workspace.icon", "x"), ("workspace.color", "blue")]);
     read.set_look(LookField::Name, "Work");
     read.unset_look(LookField::Icon);
     assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        r#"{"version":"one","projects":[],"name":"Work","color":false}"#
+        read.to_config(),
+        config(&[("workspace.color", "blue"), ("workspace.name", "Work")])
     );
 }
 
 #[test]
-fn a_file_atm_wrote_is_written_back_byte_for_byte() {
-    let text = format!(
-        r#"{{"version":1,"projects":[{{"id":"a","name":"A","path":"/work/a","added_at":"{AT}","seen_at":"{AT}"}}],"color":"blue","name":"Work"}}"#
-    );
-    let read: WorkspaceRecord = serde_json::from_str(&text).unwrap();
-    assert_eq!(serde_json::to_string(&read).unwrap(), text);
-}
-
-#[test]
-fn a_reader_that_never_writes_sees_the_entries_with_a_folder_of_any_file() {
-    let damaged =
-        json!({"projects": [{"id": "a", "path": "/work/a"}, {"id": "b"}, 4], "name": "Work"});
-    let listed = listing(damaged);
+fn a_reader_that_never_writes_sees_the_entries_with_a_folder() {
+    let listed = listing(&[
+        ("workspace.projects.0", "a"),
+        ("workspace.projects.0.path", "/work/a"),
+        ("workspace.projects.1", "b"),
+        ("workspace.name", "Work"),
+    ]);
     assert_eq!(ids_of(listed.projects()), ["a"]);
+    assert_eq!(listed.look(), record(&[("workspace.name", "Work")]).look());
     assert_eq!(
-        listed.look(),
-        record(json!({"name": "Work", "projects": []})).look()
-    );
-    assert_eq!(
-        listing(json!({"projects": [], "icon": "🚀", "color": 3})).look(),
+        listing(&[("workspace.icon", "🚀")]).look(),
         WorkspaceLook::default(),
-        "an icon that isn't one, a color that isn't a text: none"
+        "an icon that isn't one: none"
     );
-    for nothing in [json!(null), json!([]), json!({"projects": "all"})] {
-        let shown = listing(nothing.clone());
-        assert_eq!(shown.projects(), [], "{nothing}");
-        assert!(shown.look().is_empty(), "{nothing}");
-    }
+    let nothing = listing(&[]);
+    assert_eq!(nothing.projects(), []);
+    assert!(nothing.look().is_empty());
 }
 
 #[test]
@@ -204,7 +193,7 @@ fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
     assert_eq!(
         serde_json::to_string(&workspace.look()).unwrap(),
         r#"{"name":"Work","icon":"rocket","color":"blue"}"#,
-        "in the look's order, whatever the file's"
+        "in the look's order"
     );
     workspace.set_look(LookField::Icon, "🚀");
     assert_eq!(
@@ -217,15 +206,16 @@ fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
         "an emoji from before the icons shows as the initial"
     );
     assert_eq!(
-        serde_json::to_value(&workspace).unwrap()["icon"],
-        "🚀",
+        workspace.to_config().get("workspace.icon"),
+        Some("🚀"),
         "the file keeps what it has"
     );
     workspace.unset_look(LookField::Name);
     workspace.unset_look(LookField::Name);
-    assert_eq!(json!(workspace.look()), json!({"color": "blue"}));
-    let odd = record(json!({"projects": [], "name": 7, "color": null}));
-    assert!(odd.look().is_empty());
+    assert_eq!(
+        serde_json::to_string(&workspace.look()).unwrap(),
+        r#"{"color":"blue"}"#
+    );
 }
 
 #[test]
@@ -233,22 +223,6 @@ fn each_look_field_has_its_name() {
     assert_eq!(
         LookField::ALL.map(LookField::name),
         ["name", "icon", "color"]
-    );
-}
-
-/// Its own fields only: an entry's are the entry's
-#[test]
-fn a_workspace_names_its_malformed_fields_not_those_it_doesnt_know() {
-    let read = record(json!({
-        "version": "1", "projects": [{"path": "/a", "added_at": 5}], "custom": 1, "icon": 5, "color": null
-    }));
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [("version", "'1'".into()), ("icon", "5".into())]
-    );
-    assert_eq!(
-        crate::json_record::held_by_name(&read.projects()[0].malformed_fields()),
-        [("added_at", "5".into())]
     );
 }
 
@@ -295,18 +269,52 @@ fn remote_projects_are_grouped_by_machine_in_the_order_added() {
         "local projects are another list"
     );
 
-    let written = serde_json::to_value(&workspace).unwrap();
+    let written = workspace.to_config();
+    let box_entry = |n: &str, path: &str| {
+        [
+            (
+                format!("workspace.machines.0.projects.{n}"),
+                "p1".to_string(),
+            ),
+            (
+                format!("workspace.machines.0.projects.{n}.added_at"),
+                AT.to_string(),
+            ),
+            (
+                format!("workspace.machines.0.projects.{n}.name"),
+                "P1".to_string(),
+            ),
+            (
+                format!("workspace.machines.0.projects.{n}.path"),
+                path.to_string(),
+            ),
+            (
+                format!("workspace.machines.0.projects.{n}.workspace"),
+                "default".to_string(),
+            ),
+        ]
+    };
+    let mut expected: Vec<(String, String)> =
+        vec![("workspace.machines.0".into(), "build-box".into())];
+    expected.extend(box_entry("0", "/a"));
+    expected.extend(box_entry("1", "/b"));
+    expected.extend([
+        ("workspace.machines.1".into(), "home".into()),
+        ("workspace.machines.1.projects.0.added_at".into(), AT.into()),
+        ("workspace.machines.1.projects.0.all".into(), "true".into()),
+        (
+            "workspace.machines.1.projects.0.workspace".into(),
+            "default".into(),
+        ),
+    ]);
+    let pairs: Vec<(&str, &str)> = expected
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(written, config(&pairs));
+    assert_eq!(WorkspaceRecord::from_config(&written), workspace);
     assert_eq!(
-        written,
-        json!({"version": 1, "projects": [], "machines": [
-            {"machine": "build-box", "projects": [
-                {"workspace": "default", "id": "p1", "name": "P1", "path": "/a", "added_at": AT},
-                {"workspace": "default", "id": "p1", "name": "P1", "path": "/b", "added_at": AT}]},
-            {"machine": "home", "projects": [{"workspace": "default", "all": true, "added_at": AT}]}]})
-    );
-    assert_eq!(record(written.clone()), workspace);
-    assert_eq!(
-        groups(listing(written).machine_groups()),
+        groups(WorkspaceListing::from_config(&written).machine_groups()),
         [("build-box", 2), ("home", 1)]
     );
 
@@ -331,9 +339,8 @@ fn remote_projects_are_grouped_by_machine_in_the_order_added() {
     assert_eq!(groups(workspace.machine_groups()), [("home", 1)]);
 
     workspace.take_remote(&machine("home"), |_| true);
-    assert_eq!(
-        serde_json::to_string(&workspace).unwrap(),
-        r#"{"version":1,"projects":[]}"#,
+    assert!(
+        workspace.to_config().is_empty(),
         "no machines written when there are none"
     );
 }
@@ -394,35 +401,50 @@ fn a_remote_project_moves_within_its_machines_group() {
     }
 }
 
-/// Older atm (0.49 and before) keeps a key it doesn't know as the file had it (Layout): the machines are such a key,
-/// never entries of `projects`, so the file stays one it can use, and nothing of them is pruned as a missing folder.
+/// What this atm can't read of the machines (an entry of a newer kind, a group without a machine's ID) is kept or left
+/// out, and a change of the local projects leaves them be
 #[test]
-fn remote_projects_leave_the_file_one_older_atm_uses_and_keep_what_this_atm_cant_read() {
-    let stored = json!({"version": 1, "projects": [{"id": "p1", "name": "P1", "path": "/work/p1"}], "machines": [
-        {"machine": "build-box", "projects": [{"path": "/srv/a"}, {"kind": "later"}]},
-        {"machine": "-not-an-id", "projects": []},
-        "not a group"]});
-    let read = record(stored.clone());
+fn remote_projects_keep_what_this_atm_cant_read() {
+    let stored = config(&[
+        ("workspace.projects.0", "p1"),
+        ("workspace.projects.0.path", "/work/p1"),
+        ("workspace.machines.0", "build-box"),
+        ("workspace.machines.0.projects.0.path", "/srv/a"),
+        ("workspace.machines.0.projects.1.kind", "later"),
+    ]);
+    let read = WorkspaceRecord::from_config(&stored);
     assert_eq!(ids(&read), ["p1"]);
     assert_eq!(groups(read.machine_groups()), [("build-box", 2)]);
     assert_eq!(read.machine_groups()[0].entries()[1].kind(), None);
-    assert_eq!(
-        serde_json::to_value(&read).unwrap(),
-        stored,
-        "written back as it was"
-    );
+    assert_eq!(read.to_config(), stored, "written back as it was");
 
     let mut changed = read;
     changed.add(entry("p2"));
-    let written = serde_json::to_value(&changed).unwrap();
     assert_eq!(
-        written["machines"], stored["machines"],
+        changed.to_config().section("workspace.machines"),
+        stored.section("workspace.machines"),
         "a change of the local projects leaves them be"
     );
+    let no_id = record(&[("workspace.machines.0", "-not-an-id")]);
+    assert_eq!(no_id.machine_groups(), []);
+}
 
-    for unusable in [json!(5), json!({"machine": "build-box"})] {
-        let read = record(json!({"projects": [], "machines": unusable}));
-        assert_eq!(read.machine_groups(), []);
-        assert_eq!(serde_json::to_value(&read).unwrap()["machines"], unusable);
+/// A workspace's file from before the state folder was config is read leniently, to be moved: its entries without a
+/// folder left out; one without a list of projects is none
+#[test]
+fn a_json_file_is_read_to_be_moved() {
+    let read: WorkspaceRecord = serde_json::from_str(
+        r#"{"version": 1, "name": "Work", "icon": 5, "projects": [{"id": "a", "path": "/work/a"}, {"id": "b"}, 4],
+            "machines": [{"machine": "home", "projects": [{"all": true}]}, "not a group"]}"#,
+    )
+    .unwrap();
+    assert_eq!(ids(&read), ["a"]);
+    assert_eq!(groups(read.machine_groups()), [("home", 1)]);
+    assert_eq!(read.look().name.as_deref(), Some("Work"));
+    for damaged in ["[]", "{}", "not json"] {
+        assert!(
+            serde_json::from_str::<WorkspaceRecord>(damaged).is_err(),
+            "{damaged}"
+        );
     }
 }

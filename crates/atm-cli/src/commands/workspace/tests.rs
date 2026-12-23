@@ -371,16 +371,16 @@ fn an_unreadable_workspace_is_moved_aside_and_said() {
     dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
     let f = folder_in(&dir, json!([]));
     workspace(&f, &["list"], TEXT).unwrap();
-    dir.with_file("state/workspaces/default.json", "{");
+    dir.with_file("state/workspaces/default.conf", "{");
     let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
     assert!(
         added.starts_with(
-            "The workspace default (workspaces/default.json) was unreadable: moved it to "
+            "The workspace default (workspaces/default.conf) was unreadable: moved it to "
         ),
         "{added}"
     );
     std::fs::remove_dir_all(dir.path().join("web")).unwrap();
-    dir.with_file("state/workspaces/default.json", "{");
+    dir.with_file("state/workspaces/default.conf", "{");
     let pruned = workspace(&f, &["prune"], TEXT).unwrap();
     assert!(pruned.contains("was unreadable: moved it to "), "{pruned}");
 }

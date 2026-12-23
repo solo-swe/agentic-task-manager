@@ -108,7 +108,10 @@ fn keys_are_set_cleared_and_written_back_as_lines() {
         .set_section("a.d", &values(&[("e", "1"), ("f", "2")]))
         .unwrap();
     assert_eq!(config.get("a.b"), Some("two lines"), "one line, trimmed");
-    assert_eq!(config.to_text(), "a.b = two lines\na.c = x\na.d.e = 1\na.d.f = 2\n");
+    assert_eq!(
+        config.to_text(),
+        "a.b = two lines\na.c = x\na.d.e = 1\na.d.f = 2\n"
+    );
     assert_eq!(ConfigValues::parse(&config.to_text()).unwrap(), config);
     config.set_or_remove("a.c", None).unwrap();
     config.clear("a.d");

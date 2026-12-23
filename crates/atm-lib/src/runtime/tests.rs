@@ -100,7 +100,7 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
             .create(&workspace_named("work"))
             .unwrap()
     );
-    assert!(dir.path().join("workspaces/work.json").is_file());
+    assert!(dir.path().join("workspaces/work.conf").is_file());
     // ATM-959: what else it keeps for its user, there too, each by its store
     let record = atm_common::ServerRecord::parse(r#"{"pid": 42, "port": 7777}"#).unwrap();
     runtime.server_record().keep(&record).unwrap();

@@ -1,4 +1,4 @@
-// The project registry (the state folder's workspaces/default.json, ADR-003): what scenarios can't express, git
+// The project registry (the state folder's workspaces/default.conf, ADR-003): what scenarios can't express, git
 // worktrees and several processes registering at once.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9,8 +9,20 @@ import { describe, test } from 'node:test';
 import { ATM, baseEnv, git, makeProject, removeDir, runAtm, tempDir } from './helpers.mjs';
 
 const tasks = (id, project) => ({ meta: { id, project }, tasks: [] });
-const REGISTRY = 'workspaces/default.json';
-const registry = (home) => JSON.parse(fs.readFileSync(path.join(home, REGISTRY), 'utf8'));
+const REGISTRY = 'workspaces/default.conf';
+
+/** The `default` workspace's projects in the state folder `home`, each an object of its keys (`id` its entry's value). */
+function registry(home) {
+  const projects = [];
+  for (const line of fs.readFileSync(path.join(home, REGISTRY), 'utf8').split('\n')) {
+    const found = /^workspace\.projects\.(\d+)(?:\.(\w+))? = (.*)$/.exec(line);
+    if (!found) continue;
+    const [, n, key, value] = found;
+    projects[Number(n)] ??= {};
+    projects[Number(n)][key ?? 'id'] = value;
+  }
+  return { projects: projects.filter(Boolean) };
+}
 
 /** Start `atm args...` without waiting; resolves with its exit code and stderr. */
 function startAtm(args, cwd, env) {
