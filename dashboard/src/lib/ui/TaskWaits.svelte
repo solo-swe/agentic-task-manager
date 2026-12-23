@@ -10,7 +10,7 @@
 <div
   class="{name} {wait.kind}-wait"
   class:on-user={wait.onUser}
-  title={wait.note ? markdownPlainText(wait.note.text) : wait.questions.map(markdownPlainText).join('\n')}
+  title={wait.note ? markdownPlainText(wait.note.text ?? '') : wait.questions.map(markdownPlainText).join('\n')}
 >
   {wait.text}
 </div>

@@ -15,7 +15,7 @@ use crate::vocabulary::VocabularyView;
 
 /// The project's tasks as the REST API's v1 route gives them (docs/multi-project-api.md §2.5), in one snapshot, served
 /// in this order.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct TaskSnapshot {
     /// The collection its tasks are of (ADR-019), and the features its policy turns on: what the dashboard shows of
     /// them (an inbox item has no sprint, priority, claim or review).

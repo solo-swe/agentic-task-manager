@@ -37,7 +37,7 @@ use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_obj
 use crate::{Actor, Collection, Instant, Person, PullRequestRef};
 
 /// A task as the project holds it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Task {
     /// Its UUID; in a file from before task keys, its ID (`T-001`).
@@ -46,6 +46,7 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TaskId)]
     id: Option<TaskId>,
     /// The key a served task carries right after its ID: never stored.
     #[serde(
@@ -53,24 +54,28 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TaskKey)]
     key: Option<TaskKey>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u64)]
     number: Option<u64>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<TaskAlias>)]
     aliases: Option<Vec<TaskAlias>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     name: Option<String>,
     #[serde(
         rename = "type",
@@ -78,18 +83,21 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TypeId)]
     type_id: Option<TypeId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = StatusId)]
     status: Option<StatusId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     description: Option<String>,
     /// Before sprints, a number (`atm db migrate` turns phases into sprints).
     #[serde(
@@ -97,72 +105,84 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = f64)]
     phase: Option<Number>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = PriorityId)]
     priority: Option<PriorityId>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Label>)]
     labels: Option<Vec<Label>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<TaskReference>)]
     dependencies: Option<Vec<TaskReference>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<String>)]
     requirements: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<String>)]
     use_cases: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<ProjectPath>)]
     files: Option<Vec<ProjectPath>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     created_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     updated_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     started_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     completed_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     skipped_at: Option<Instant>,
     /// Before v4: who started it (`started_by` now).
     #[serde(
@@ -170,30 +190,35 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     agent: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     created_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     updated_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     started_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     completed_by: Option<Actor>,
     /// The person whose agent (or who, in a terminal) started its work: the working copy's user (ATM-900).
     #[serde(
@@ -201,6 +226,7 @@ pub struct Task {
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Person)]
     started_by_person: Option<Person>,
     /// The person whose agent (or who) finished it.
     #[serde(
@@ -208,54 +234,63 @@ pub struct Task {
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Person)]
     completed_by_person: Option<Person>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = CommitSha)]
     commit: Option<CommitSha>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = PullRequestRef)]
     pr: Option<PullRequestRef>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     merged_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     review_requested_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = BlockedOn)]
     waiting_on: Option<BlockedOn>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Question>)]
     questions: Option<Vec<Question>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     blocked_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<HistoryEntry>)]
     blocks: Option<Vec<HistoryEntry>>,
     /// Its review rounds that ended.
     #[serde(
@@ -264,54 +299,63 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<HistoryEntry>)]
     review_rounds: Option<Vec<HistoryEntry>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<HistoryEntry>)]
     attempts: Option<Vec<HistoryEntry>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<CodeReviewLink>)]
     code_reviews: Option<Vec<CodeReviewLink>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Note>)]
     notes: Option<Vec<Note>>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = HistoryEntry)]
     last_failure: Option<HistoryEntry>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintId)]
     sprint: Option<SprintId>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<HistoryEntry>)]
     sprint_history: Option<Vec<HistoryEntry>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReleaseId)]
     release: Option<ReleaseId>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<ComponentId>)]
     components: Option<Vec<ComponentId>>,
     #[serde(
         rename = "review",
@@ -319,48 +363,56 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReviewMode)]
     review_mode: Option<ReviewMode>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReviewState)]
     review_state: Option<ReviewState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     reviewed_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintReviewState)]
     sprint_review: Option<SprintReviewState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Collaborator)]
     with: Option<Collaborator>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<TaskReference>)]
     related: Option<Vec<TaskReference>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TaskResolution)]
     resolution: Option<TaskResolution>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TaskReference)]
     duplicate_of: Option<TaskReference>,
     /// What it was made from: inbox items, other tasks (§4.2 of docs/inbox-as-tasks-design.md).
     #[serde(
@@ -369,6 +421,7 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Source>)]
     sources: Option<Vec<Source>>,
     /// The project that left it here (`atm inbox add --project`, ATM-772): another project's agent.
     #[serde(
@@ -376,6 +429,7 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ProjectReference)]
     from_project: Option<ProjectReference>,
     /// Its conversation (§4.1): the comments of its threads, in the order they were written.
     #[serde(
@@ -383,6 +437,7 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Comment>)]
     comments: Option<Vec<Comment>>,
     /// The collection it belongs to (ADR-020), set when it is added and never changed: none is `tasks`.
     #[serde(
@@ -390,6 +445,7 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Collection)]
     collection: Option<Collection>,
     #[serde(skip)]
     layout: Layout,

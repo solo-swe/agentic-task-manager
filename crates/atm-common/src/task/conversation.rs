@@ -21,6 +21,13 @@ pub const MAX_COMMENT: usize = 20_000;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CommentId(String);
 
+/// Its TypeScript type: a text, as a code review's comment ID is (a type of its own would take that name).
+impl specta::Type for CommentId {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
+    }
+}
+
 impl CommentId {
     /// `id` as a comment's ID.
     ///
@@ -119,26 +126,29 @@ impl TryFrom<&str> for CommentText {
 
 /// One entry of a conversation as the task file has it, each field read leniently: a thread's first comment, a reply,
 /// or a resolution.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(remote = "Self", rename = "TaskComment")]
 pub struct Comment {
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = CommentId)]
     id: Option<CommentId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     by: Option<String>,
     /// The thread it replies to, or resolves: its first comment's ID. None for a thread's first comment.
     #[serde(
@@ -146,12 +156,14 @@ pub struct Comment {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = CommentId)]
     reply_to: Option<CommentId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     text: Option<String>,
     /// Whether its thread needs an outcome, as of this comment: none when it says nothing of that.
     #[serde(
@@ -159,6 +171,7 @@ pub struct Comment {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = bool)]
     issue: Option<bool>,
     /// A resolution of its thread, not a comment.
     #[serde(
@@ -166,6 +179,7 @@ pub struct Comment {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = bool)]
     resolved: Option<bool>,
     /// The project whose agent wrote it, when another project's did.
     #[serde(
@@ -173,6 +187,7 @@ pub struct Comment {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ProjectReference)]
     from_project: Option<ProjectReference>,
     #[serde(skip)]
     layout: Layout,

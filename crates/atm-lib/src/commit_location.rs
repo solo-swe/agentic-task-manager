@@ -11,12 +11,13 @@ use serde::Serialize;
 use crate::project::Project;
 
 /// Where one task's commit is, as the repository holds it now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct CommitLocation {
     /// The commit recorded on the task, as recorded.
     pub commit: CommitSha,
     /// A local branch that holds it; none when no branch does (a branch deleted after its merge, say).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = BranchName)]
     pub branch: Option<BranchName>,
     /// The project's base branch (`meta.workflow.base`, else the remote's default branch).
     pub base: BranchName,
@@ -24,6 +25,7 @@ pub struct CommitLocation {
     pub in_base: bool,
     /// The first tag that holds it: the release it shipped in.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = TagName)]
     pub release: Option<TagName>,
 }
 

@@ -12,7 +12,7 @@ use crate::json_record::{Layout, json_record, lenient, lenient_elements, set_fie
 
 /// A component as the project's vocabulary checked it. One without paths has none, and says so where it is served,
 /// not in the file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Component {
     id: ComponentId,
@@ -21,9 +21,11 @@ pub struct Component {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     label: Option<String>,
     /// The globs of its files, relative to the project.
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     paths: Vec<String>,
     /// How its tasks are reviewed.
     #[serde(
@@ -31,6 +33,7 @@ pub struct Component {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReviewMode)]
     review: Option<ReviewMode>,
     #[serde(skip)]
     layout: Layout,

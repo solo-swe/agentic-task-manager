@@ -4,7 +4,7 @@ import { BACKLOG } from '../../src/lib/filters';
 import { buildBoard, buildLanes, readiness } from '../../src/lib/kanban';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, vocabulary, withKinds } from './views';
+import { derived, sprintModel, vocabulary, withKinds } from './views';
 import sprintsData from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
 
@@ -30,16 +30,11 @@ const t = (id: string, status: string, extra: Partial<Task> = {}): Task => ({
 const ids = (tasks: { task: Task }[]) => tasks.map((c) => c.task.id);
 const all = { showSkipped: false, statusFilter: new Set<string>() };
 /** A to-do task's derived values as atm gives them: ready, or waiting for these */
-const said = (...waitingFor: string[]): Task['derived'] => ({
-  kind: 'todo',
-  ready: !waitingFor.length,
-  waiting_for: waitingFor,
-  priority: 'P2',
-  archived: false,
-});
+const said = (...waitingFor: string[]): Task['derived'] =>
+  derived({ kind: 'todo', ready: !waitingFor.length, waiting_for: waitingFor, priority: 'P2' });
 
 describe('readiness: atm’s word, for every task (T-366, T-387)', () => {
-  const said = { kind: 'todo', ready: true, waiting_for: [], priority: 'P2', archived: false };
+  const said = derived({ kind: 'todo', ready: true, priority: 'P2' });
 
   it('ready as atm says it: an archived dependency it can’t see is done', () => {
     expect(readiness(t('x', 'todo', { dependencies: ['gone'], derived: said }))).toEqual({ ready: true });

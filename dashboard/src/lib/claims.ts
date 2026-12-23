@@ -1,16 +1,12 @@
 // Live claims (which agent works on which task), from the gitignored claims.json snapshot that `atm` writes next to
 // tasks.json, served as p/<id>/claims.json. The file is optional: a project without one simply has no claims.
+import type { Claim as ServedClaim } from '$generated/api';
 import { formatAgo } from './format';
 import { browserFetch, projectFileUrl, type Fetch } from './api/http';
 
-export interface Claim {
-  task: string;
-  agent: string;
-  branch: string | null;
-  worktree?: string;
-  claimed_at: string;
-  lease_expires_at: string;
-}
+/** A claim as atm serves it (atm-common's `Claim`), with what the dashboard needs of one: its task, its agent and
+ * its times (an entry without them is left out) */
+export type Claim = ServedClaim & { task: string; agent: string; claimed_at: string; lease_expires_at: string };
 
 export type ClaimMap = ReadonlyMap<string, Claim>;
 

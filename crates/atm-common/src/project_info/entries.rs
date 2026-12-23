@@ -9,7 +9,7 @@ use crate::{Date, Instant, Kind};
 
 /// An entry of one of the project's vocabularies (`meta.statuses`, `meta.types`, `meta.priorities`) or of its labels:
 /// its ID, its label, a status's kind. The vocabulary's check says whether it is one it can use.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct TermEntry {
     #[serde(
@@ -17,18 +17,21 @@ pub struct TermEntry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     id: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     label: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Kind)]
     kind: Option<Kind>,
     #[serde(skip)]
     layout: Layout,
@@ -82,7 +85,7 @@ impl TermEntry {
 }
 
 /// An entry of the project's labels (`meta.labels`): the label's ID alone, or an entry with its label.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(untagged)]
 pub enum LabelEntry {
     /// The label's ID, as text.
@@ -121,28 +124,32 @@ impl LabelEntry {
 
 /// What a task deleted for good leaves (`meta.deleted`): its stored ID (`null` for one without), its key, when and by
 /// whom.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Tombstone {
     #[serde(default, deserialize_with = "lenient")]
+    #[specta(type = Option<String>)]
     id: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     key: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     by: Option<String>,
     #[serde(skip)]
     layout: Layout,
@@ -165,7 +172,7 @@ impl Tombstone {
 }
 
 /// Whether the project shows on the dashboard (`meta.dashboard`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct DashboardListing {
     #[serde(
@@ -173,6 +180,7 @@ pub struct DashboardListing {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = bool)]
     pub(crate) listed: Option<bool>,
     #[serde(skip)]
     layout: Layout,
@@ -182,7 +190,7 @@ json_record!(DashboardListing, Serialize);
 
 /// When to suggest archiving, and how long finished tasks stay (`meta.archive`, DM-2): each number as the file writes
 /// it, so it is said as written.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct ArchivePolicy {
     #[serde(
@@ -190,24 +198,28 @@ pub struct ArchivePolicy {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = f64)]
     pub(crate) threshold_kb: Option<Number>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = f64)]
     pub(crate) threshold_tasks: Option<Number>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = f64)]
     pub(crate) keep_days: Option<Number>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = bool)]
     pub(crate) auto: Option<bool>,
     #[serde(skip)]
     layout: Layout,
@@ -217,7 +229,7 @@ json_record!(ArchivePolicy, Serialize);
 
 /// A phase of a project from before sprints (`meta.phases`): its number and name, what `atm db migrate` makes a sprint
 /// of.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct LegacyPhase {
     #[serde(
@@ -225,12 +237,14 @@ pub struct LegacyPhase {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = i64)]
     id: Option<i64>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     name: Option<String>,
     #[serde(skip)]
     layout: Layout,
@@ -254,11 +268,11 @@ impl LegacyPhase {
 
 /// How long a claim lasts (`meta.lease_minutes`), as the file writes it: a number, a text of one, or `true` (one
 /// minute).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(untagged)]
 pub enum LeaseMinutes {
     /// A number.
-    Number(Number),
+    Number(#[specta(type = f64)] Number),
     /// A text, read as a number.
     Text(String),
     /// `true` is one minute, `false` none.
@@ -278,7 +292,7 @@ impl LeaseMinutes {
 }
 
 /// When the project's task data was made (`meta.created`): the day atm writes, or the time an earlier atm wrote.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(untagged)]
 pub enum Creation {
     /// The day.

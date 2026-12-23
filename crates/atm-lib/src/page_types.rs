@@ -3,7 +3,7 @@
 //! (`cargo make types`) into `.generated/dashboard/api.ts` (the dashboard's `$generated/api`) before the dashboard is
 //! built, so the page is checked against what atm reads and writes. Each type named here brings the types it holds.
 
-use atm_common::Customization;
+use atm_common::{Claim, Customization};
 use specta::Types;
 use specta_typescript::Typescript;
 
@@ -15,7 +15,8 @@ use crate::review_requests::{
     CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewBaseline, ReviewClosing,
     ReviewOpening, ReviewReopening, ReviewTasks,
 };
-use crate::workspaces::{WorkspaceList, WorkspaceMembers, WorkspaceProjects};
+use crate::snapshot::TaskSnapshot;
+use crate::workspaces::{SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects};
 
 /// The top of the file written: what made it, and that it isn't edited.
 const HEADER: &str = "// What the dashboard and atm say to each other, written by `cargo make types` from atm-lib's types (ATM-1195).\n\
@@ -47,6 +48,9 @@ pub fn page_types() -> Types {
         .register::<WorkspaceList>()
         .register::<WorkspaceMembers>()
         .register::<WorkspaceProjects>()
+        .register::<TaskSnapshot>()
+        .register::<Claim>()
+        .register::<SearchResults>()
 }
 
 /// [`page_types`] as one TypeScript file.

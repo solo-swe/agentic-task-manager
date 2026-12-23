@@ -8,14 +8,14 @@ use atm_common::{Component, ComponentId, Label, PriorityId, ProjectInfo, ReviewM
 use serde::Serialize;
 
 /// A label a task may carry: `meta.labels`' entry, its text its ID when it has none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LabelTerm {
     pub id: Label,
     pub label: String,
 }
 
 /// A component as the dashboard shows it: its label its ID when it has none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ComponentTerm {
     pub id: ComponentId,
     pub label: String,
@@ -23,18 +23,19 @@ pub struct ComponentTerm {
     pub paths: Vec<String>,
     /// Its own review mode, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReviewMode)]
     pub review: Option<ReviewMode>,
 }
 
 /// A named phase of a project from before sprints (`meta.phases`): what an unmigrated project calls it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct NamedPhase {
     pub id: i64,
     pub name: String,
 }
 
 /// The vocabulary the dashboard works with, served in this order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct VocabularyView {
     /// In order.
     pub statuses: Vec<Status>,

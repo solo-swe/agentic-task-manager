@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// What a task an injected item became is now (ATM-773).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(untagged)]
 pub enum TaskState {
     /// A task of the item's own project, its archive included.

@@ -53,6 +53,23 @@ pub struct ReleaseDetails {
     state: Option<ReleaseState>,
 }
 
+const _: () = {
+    /// As the page reads it: a state always, the stored one or the default.
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "ReleaseDetails")]
+    struct ServedReleaseDetails {
+        #[serde(flatten)]
+        release: Release,
+        state: ReleaseState,
+    }
+
+    impl specta::Type for ReleaseDetails {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedReleaseDetails as specta::Type>::definition(types)
+        }
+    }
+};
+
 impl ReleaseDetails {
     /// What atm serves of `release`.
     #[must_use]
@@ -518,7 +535,7 @@ fn outcome_of(task: &Task) -> Option<String> {
 }
 
 /// A done task in a release's notes. With task keys, its key too (ADR-007): the dashboard shows tasks by it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct NoteTask {
     pub id: Option<TaskId>,
     pub name: Option<String>,
@@ -529,7 +546,7 @@ pub struct NoteTask {
 }
 
 /// A task of a release not finished yet, as its notes list it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct UnfinishedTask {
     pub id: Option<TaskId>,
     pub name: Option<String>,
@@ -539,7 +556,7 @@ pub struct UnfinishedTask {
 }
 
 /// A release's done tasks of one type.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct NoteGroup {
     #[serde(rename = "type")]
     pub task_type: Option<TypeId>,
@@ -550,7 +567,7 @@ pub struct NoteGroup {
 
 /// A draft of a release's notes (§3.3): its done tasks grouped by type, in the project's order of types (types the
 /// project doesn't define after them), and its tasks not finished yet.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct NoteDraft {
     pub groups: Vec<NoteGroup>,
     pub open: Vec<UnfinishedTask>,
@@ -645,7 +662,7 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
 /// A release as the dashboard shows it (ATM-720): its stored fields, the sprints that deliver to it, its tasks but the
 /// skipped (`total`), how many of them are done and of those in a pull request and merged (by the task views' stage
 /// rule), and its notes as `atm release notes` drafts them.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ReleaseView {
     #[serde(flatten)]
     pub release: ReleaseDetails,

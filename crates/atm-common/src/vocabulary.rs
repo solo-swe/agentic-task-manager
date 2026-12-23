@@ -34,6 +34,26 @@ pub enum Kind {
     Skipped,
 }
 
+// Its TypeScript type: its names, as it is served
+const _: () = {
+    #[derive(serde::Serialize, specta::Type)]
+    #[serde(rename = "Kind", rename_all = "lowercase")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum KindName {
+        Todo,
+        Active,
+        Review,
+        Blocked,
+        Done,
+        Skipped,
+    }
+    impl specta::Type for Kind {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <KindName as specta::Type>::definition(types)
+        }
+    }
+};
+
 /// How far along a status's kind is (DM-3.3), in order: the one ranking, for the merge driver's choice between two
 /// copies of a task and for which working copy's copy of a task the board shows (ATM-724).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -111,7 +131,7 @@ impl<'de> Deserialize<'de> for Kind {
 
 /// An entry of a vocabulary: a type (`Term<TypeId>`) or a priority (`Term<PriorityId>`); its ID as the settings list
 /// it, a text, while they are read.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct Term<Id> {
     /// Its ID, as tasks name it.
     pub id: Id,
@@ -120,7 +140,8 @@ pub struct Term<Id> {
 }
 
 /// A status: a term with its kind.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(rename = "StatusTerm")]
 pub struct Status {
     /// Its ID, as tasks name it.
     pub id: StatusId,

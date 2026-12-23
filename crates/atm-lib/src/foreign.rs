@@ -589,7 +589,7 @@ pub fn version(runtime: &dyn ProjectRuntime, ids: &[ProjectUid]) -> ProjectVersi
 
 /// Where a project is registered: a workspace, and the project's ID in it (a dashboard address names a project by
 /// these; none when the workspace's file gives it none).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ProjectPlace {
     pub workspace: WorkspaceId,
     pub project: Option<ProjectId>,
@@ -652,6 +652,64 @@ impl ForeignTask {
         }
     }
 }
+
+// Their TypeScript types: what they are served as
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename_all = "lowercase")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum ForeignReason {
+        Unregistered,
+        Missing,
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "ForeignTask")]
+    struct ServedForeignTask {
+        project: ProjectUid,
+        /// Registered only; null when its settings give it no name.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<String>)]
+        project_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<ProjectPlace>)]
+        places: Option<Vec<ProjectPlace>>,
+        found: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = ForeignReason)]
+        reason: Option<ForeignReason>,
+        /// Found only, as `status` and `archived`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = String)]
+        name: Option<String>,
+        /// Null when the task has none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<StatusId>)]
+        status: Option<StatusId>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = bool)]
+        archived: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Kind)]
+        kind: Option<Kind>,
+        /// With task keys only, as `ambiguous`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = TaskKey)]
+        key: Option<TaskKey>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = bool)]
+        ambiguous: Option<bool>,
+    }
+    impl specta::Type for ForeignTask {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedForeignTask as specta::Type>::definition(types)
+        }
+    }
+    impl specta::Type for ForeignTasks {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <HashMap<String, ForeignTask> as specta::Type>::definition(types)
+        }
+    }
+};
 
 impl Serialize for ForeignTask {
     fn serialize<S: serde::Serializer>(

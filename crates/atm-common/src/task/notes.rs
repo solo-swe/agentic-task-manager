@@ -17,7 +17,7 @@ use crate::{Actor, Instant};
 pub const MAX_NOTE: usize = 20_000;
 
 /// What a note says of the task, as the task file's schema lists them (`notes[].kind`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum NoteKind {
     /// What is done and what is left, for whoever takes the task next.
@@ -123,15 +123,18 @@ macro_rules! note_sized_text {
 }
 
 /// What a new note says: at most [`MAX_NOTE`] characters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, specta::Type)]
+#[specta(transparent)]
 pub struct NoteText(String);
 
 /// A question a blocked task asks: at most [`MAX_NOTE`] characters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, specta::Type)]
+#[specta(transparent)]
 pub struct Question(String);
 
 /// An answer to a blocked task's question: at most [`MAX_NOTE`] characters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, specta::Type)]
+#[specta(transparent)]
 pub struct Answer(String);
 
 note_sized_text!(NoteText);
@@ -140,7 +143,7 @@ note_sized_text!(Answer);
 
 /// A note as the task file has it, each field read leniently: a note written elsewhere may lack any of them, or say
 /// more than [`MAX_NOTE`] characters (a block's answers do).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Note {
     #[serde(
@@ -148,6 +151,7 @@ pub struct Note {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     at: Option<Instant>,
     /// None for a kind this atm doesn't know.
     #[serde(
@@ -155,18 +159,21 @@ pub struct Note {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = NoteKind)]
     kind: Option<NoteKind>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     text: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     by: Option<String>,
     #[serde(skip)]
     layout: Layout,

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
 import { loadWorktrees, mergeWorktrees, type Worktree } from '../../src/lib/worktrees';
-import { withKinds } from './views';
+import { derived as facts, withKinds } from './views';
 
 /** A task as atm serves it: with its kind in `vocab` */
 const task = (id: string, status: string, extra: Partial<Task> = {}, vocab: Vocabulary = DEFAULT_VOCABULARY): Task =>
@@ -80,7 +80,7 @@ describe('mergeWorktrees', () => {
 describe('loadWorktrees', () => {
   it("fetches the project's worktrees.json, conditionally once it has validators", async () => {
     // A linked worktree's copies come as views, with atm's derived values from that worktree (T-387)
-    const derived = { kind: 'done', ready: false, waiting_for: [], priority: 'P2', archived: false, stage: 'done' };
+    const derived = facts({ kind: 'done', priority: 'P2', stage: 'done' });
     const views = [{ task: task('T-1', 'done'), derived }, { derived }, null];
     const body = {
       worktrees: [main, { ...linked('a', []), tasks: views, shown: ['T-1', 7], extra: 1 }, { branch: 'x' }],

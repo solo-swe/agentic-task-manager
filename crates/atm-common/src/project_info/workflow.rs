@@ -8,7 +8,7 @@ use crate::BranchName;
 use crate::json_record::{Layout, json_record, lenient};
 
 /// How the project's work reaches its base branch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkflowType {
     /// Commits pushed straight to the base branch.
@@ -38,7 +38,7 @@ impl WorkflowType {
 }
 
 /// Where a task's commits land (ADR-018 §5.1, `meta.workflow.branches`): any review mode works with either.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum Branches {
     /// One shared branch: each task's commits land on it among the others' (the default, ADR-014).
@@ -69,7 +69,7 @@ impl Branches {
 }
 
 /// The trailer lines a commit must have (`{"require": [...]}`): every line a text.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct TrailerRequirement {
     require: Vec<String>,
@@ -128,6 +128,28 @@ impl<'de> Deserialize<'de> for TrailerRule {
     }
 }
 
+// Its TypeScript type: `"forbid"`, or the lines required, as it is served
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum ForbidWord {
+        #[serde(rename = "forbid")]
+        Forbid,
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "TrailerRule", untagged)]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum TrailerRuleText {
+        Forbid(ForbidWord),
+        Require(Box<TrailerRequirement>),
+    }
+    impl specta::Type for TrailerRule {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <TrailerRuleText as specta::Type>::definition(types)
+        }
+    }
+};
+
 impl Serialize for TrailerRule {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
@@ -154,7 +176,7 @@ pub fn base_refusal() -> crate::Error {
 }
 
 /// The project's workflow as the task file has it; [`Workflow::with_defaults`] fills in what it leaves out.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Workflow {
     #[serde(
@@ -163,48 +185,56 @@ pub struct Workflow {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = WorkflowType)]
     kind: Option<WorkflowType>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = BranchName)]
     base: Option<BranchName>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = bool)]
     verify: Option<bool>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u64)]
     max_rounds: Option<u64>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     commit_template: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TrailerRule)]
     trailers: Option<TrailerRule>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = bool)]
     shared: Option<bool>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Branches)]
     branches: Option<Branches>,
     #[serde(skip)]
     layout: Layout,

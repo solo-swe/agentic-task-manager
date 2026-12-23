@@ -15,13 +15,16 @@ export interface Thread {
   issue: boolean;
 }
 
-/** The task's threads, oldest first; a reply whose thread isn't there is left out */
+/** The task's threads, oldest first; a reply whose thread isn't there is left out, as is a first comment without an
+ * ID (one atm never writes) */
 export function threadsOf(task: Task): Thread[] {
   const comments = Array.isArray(task.comments) ? task.comments : [];
-  const threads = comments.filter((c) => !c.reply_to).map((first) => ({ first, comments: [first] }));
-  const byId = new Map(threads.map((t) => [t.first.id, t]));
+  const threads = comments.flatMap((first) =>
+    !first.reply_to && first.id ? [{ id: first.id, comments: [first] }] : [],
+  );
+  const byId = new Map(threads.map((t) => [t.id, t]));
   for (const c of comments) if (c.reply_to) byId.get(c.reply_to)?.comments.push(c);
-  return threads.map(({ first, comments: entries }) => ({ id: first.id, comments: entries, issue: issueOf(entries) }));
+  return threads.map(({ id, comments: entries }) => ({ id, comments: entries, issue: issueOf(entries) }));
 }
 
 /** Whether a thread's comments leave it an open issue: its latest `issue` ticked, and no resolution after it */

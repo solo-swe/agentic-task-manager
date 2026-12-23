@@ -48,7 +48,8 @@ describe('notDone', () => {
       t('c', 'skipped', { resolution: 'duplicate' }),
       t('d', 'done', { resolution: 'obsolete' }),
       t('e', 'skipped'),
-      t('f', 'skipped', { resolution: 'later' }),
+      // A resolution this page doesn't know (a newer atm's)
+      t('f', 'skipped', { resolution: 'later' as Task['resolution'] }),
       t('g', 'todo'),
     ];
     expect(notDone(tasks)).toEqual([

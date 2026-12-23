@@ -14,37 +14,61 @@ import {
 const schemas = readSchemas(SCHEMA_DIR);
 const types = typescriptTypes(schemas);
 
+/** A schema file of its own type `Item`, with a `Mark` among its $defs and `properties` its own */
+const item = (properties: Record<string, unknown>, required: string[] = []) => ({
+  'item.schema.json': {
+    title: 'Item',
+    type: 'object',
+    required,
+    properties,
+    $defs: { Mark: { type: 'object', properties: { at: { type: 'string' } } } },
+  },
+});
+
 describe('generated types', () => {
+  test("atm-common's schemas give their definitions", () => {
+    expect(types).toContain('export interface Stats {');
+    expect(types).toMatch(/\n {2}time_use: TimeUse \| null;/);
+  });
+
   test('every field, required or not', () => {
-    expect(types).toMatch(/\n {2}id: string;/);
-    expect(types).toMatch(/\n {2}notes\?: Note\[\];/);
-    expect(types).toMatch(/\n {2}pr\?: PullRequest;/);
+    const text = typescriptTypes(
+      item({ id: { type: 'string' }, marks: { type: 'array', items: { $ref: '#/$defs/Mark' } } }, ['id']),
+    );
+    expect(text).toMatch(/\n {2}id: string;/);
+    expect(text).toMatch(/\n {2}marks\?: Mark\[\];/);
   });
 
   test('a field that may be null, and a map (T-382)', () => {
-    expect(types).toMatch(/\n {2}sprint: StatusSprint \| null;/); // anyOf with null
-    expect(types).toMatch(/\n {2}by_status: Record<string, number>;/);
-    // A list of types with null: none of the schemas has one since the summary's types are atm-lib's (ATM-1197)
-    const task = structuredClone(schemas['task.schema.json']) as { properties: Record<string, unknown> };
-    task.properties.picks = { type: ['array', 'null'], items: { $ref: '#/$defs/Note' } };
-    expect(typescriptTypes({ ...schemas, 'task.schema.json': task })).toMatch(/picks\?: Note\[\] \| null;/);
+    const text = typescriptTypes(
+      item({
+        mark: { anyOf: [{ $ref: '#/$defs/Mark' }, { type: 'null' }] },
+        picks: { type: ['array', 'null'], items: { $ref: '#/$defs/Mark' } },
+        counts: { type: 'object', additionalProperties: { type: 'integer' } },
+      }),
+    );
+    expect(text).toMatch(/\n {2}mark\?: Mark \| null;/);
+    expect(text).toMatch(/\n {2}picks\?: Mark\[\] \| null;/);
+    expect(text).toMatch(/\n {2}counts\?: Record<string, number>;/);
+  });
+
+  test('a file without a title of its own gives its definitions only', () => {
+    const text = typescriptTypes({ 'defs.schema.json': { type: 'object', $defs: { Mark: { type: 'object' } } } });
+    expect(text).toContain('export interface Mark {');
+    expect(text).not.toContain('export interface undefined');
   });
 
   test('a type is defined before another file refers to it', () => {
-    expect(types.indexOf('export interface Task {')).toBeLessThan(types.indexOf('export interface TaskViewList {'));
-  });
-
-  test('a new field in a schema is in the types', () => {
-    const task = structuredClone(schemas['task.schema.json']) as { properties: Record<string, unknown> };
-    task.properties.estimate = { type: 'integer' };
-    expect(typescriptTypes({ ...schemas, 'task.schema.json': task })).toMatch(/estimate\?: number;/);
+    const text = typescriptTypes({
+      'a.schema.json': { title: 'A', type: 'object', properties: { b: { $ref: 'b.schema.json' } } },
+      'b.schema.json': { title: 'B', type: 'object', properties: {} },
+    });
+    expect(text.indexOf('export interface B {')).toBeLessThan(text.indexOf('export interface A {'));
   });
 
   test('what the generator does not know is refused, with where it is', () => {
-    const task = structuredClone(schemas['task.schema.json']) as { properties: Record<string, unknown> };
-    task.properties.estimate = { type: ['integer', 'string'] };
-    expect(() => typescriptTypes({ ...schemas, 'task.schema.json': task })).toThrow(
-      new GenerateError('common/schema: Task.estimate: a list of types is one type and null'),
+    expect(() => typescriptTypes(item({ estimate: { type: ['integer', 'string'] } }))).toThrow(
+      new GenerateError('common/schema: Item.estimate: a list of types is one type and null'),
     );
     expect(() =>
       typescriptTypes({

@@ -3,14 +3,13 @@
 // worktree's, as views ({task, derived}) with atm's derived values worked out in that worktree (T-387): a copy is
 // judged by atm, like every other task. A task is shown from the worktree where it got furthest, as atm says
 // (ATM-724: each linked worktree's `shown`, by the merge driver's ranking), with that worktree's branch on its card.
+import type { WorkingCopy } from '$generated/api';
 import { browserFetch, fetchProjectFile, type Fetch, type Validators } from './api/http';
 import { compareTasks } from './keys';
 import type { Task } from './types';
 
-export interface Worktree {
-  path: string;
-  branch: string | null;
-  main: boolean;
+/** A working copy as atm serves it, its tasks as the board reads them */
+export interface Worktree extends WorkingCopy {
   /** Linked worktrees only: the tasks that differ from the main worktree's copy, or that only this one has, each with
    * atm's derived values from that worktree */
   tasks?: Task[];

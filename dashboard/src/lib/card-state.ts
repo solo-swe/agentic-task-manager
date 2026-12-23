@@ -31,8 +31,9 @@ export interface CardState {
   claim: Claim | undefined;
   /** Who it waits on, as atm says it (ATM-717): one line, agreeing with its review's chip */
   wait: ReturnType<typeof waitLine>;
-  /** Its code review, while it is in review (ATM-619): the one it waits on, as atm says it */
-  codeReview: NonNullable<Task['derived']>['review'] | null;
+  /** Its code review, while it is in review (ATM-619): the one it waits on, as atm says it, with the reference people
+   * read */
+  codeReview: (NonNullable<NonNullable<Task['derived']>['review']> & { ref: string }) | null;
 }
 
 export function taskCardState(task: Task, context: CardContext): CardState {
@@ -47,6 +48,12 @@ export function taskCardState(task: Task, context: CardContext): CardState {
     kind,
     claim: kind === 'active' ? context.claims.get(task.id) : undefined,
     wait: waitLine(task, context.loadedAt),
-    codeReview: kind === 'review' ? (task.derived?.review ?? null) : null,
+    codeReview: kind === 'review' ? reviewWithRef(task.derived?.review) : null,
   };
+}
+
+/** `link` when it carries its reference (atm's links always do; a hand-edited one may not) */
+function reviewWithRef(link: NonNullable<Task['derived']>['review']): CardState['codeReview'] {
+  const ref = link?.ref;
+  return link && ref ? { ...link, ref } : null;
 }

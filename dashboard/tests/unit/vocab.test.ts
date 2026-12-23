@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectVocabulary } from '$generated/types';
+import type { VocabularyView } from '$generated/api';
 import {
   DEFAULT_PRIORITIES,
   DEFAULT_STATUSES,
@@ -19,7 +19,7 @@ import {
 } from '../../src/lib/vocab';
 
 // A project's vocabulary as atm serves it (the tasks response's `vocabulary`, ATM-718): atm-lib resolves meta
-const custom: ProjectVocabulary = {
+const custom: VocabularyView = {
   statuses: [
     { id: 'backlog', label: 'Backlog', kind: 'todo' },
     { id: 'doing', label: 'Doing', kind: 'active' },

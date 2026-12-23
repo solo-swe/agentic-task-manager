@@ -24,13 +24,16 @@ gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fail
   the dashboard; then atm-api, the CLI and the app, which embed it. `cargo make build` does all three; every
   dashboard task in `Makefile.toml` writes the types first, so build, check and test the dashboard through cargo
   make, never with pnpm directly
-- `crates/atm-common/schema/` — the data model's JSON Schemas and the default vocabularies, the one source for atm
-  and the dashboard
+- **The Rust types are the one source of the data model and of what atm serves** (ATM-1198): atm-common's records
+  (`Task`, `ProjectInfo`, …) and atm-lib's views, each with specta, a lenient field's type line saying its type.
+  sidedb's schema takes its field lists from them; the dashboard imports their TypeScript
+- `crates/atm-common/schema/` — the default vocabularies and workspace icons (data), and the JSON Schemas of what
+  isn't typed in Rust yet (the stats answers, the inbox's and machines'), each leaving when its answer is typed
 - `.generated/` — what is generated, never committed (gitignored), imported by the dashboard as `$generated/…`:
-  `dashboard/build/generate.ts` writes the schemas' TypeScript into `.generated/dashboard/` (the dashboard's scripts
-  run it), and `cargo make types` writes what the page and atm say to each other, the requests and the answers, from
-  atm-lib's types into `.generated/dashboard/api.ts` (atm-lib's `export-types`, specta). The Rust types are the one
-  source of what atm serves: an answer typed there leaves `api.schema.json` (ATM-1197)
+  `cargo make types` writes what the page and atm say to each other, the data model, the requests and the answers,
+  from atm-lib's types into `.generated/dashboard/api.ts` (atm-lib's `export-types`, specta), and
+  `dashboard/build/generate.ts` writes the remaining schemas' TypeScript into `.generated/dashboard/` (the
+  dashboard's scripts run it)
 - `tests/scripts/` — the CLI suite, run against the binary
 - `spikes/` — spikes kept as they ran, each a workspace of its own outside atm's, never built by CI, its report in
   `docs/` (`loro-item-store/`: ATM-1065, `docs/item-store-spike.md`)

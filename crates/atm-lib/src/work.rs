@@ -11,11 +11,13 @@ use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 /// A stretch of work, its `from` never after its `to`, and who did it. Served as `{from, to, by?}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename = "WorkSpan")]
 pub struct Span {
     pub from: Instant,
     pub to: Instant,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Actor)]
     pub by: Option<Actor>,
 }
 
@@ -38,6 +40,22 @@ impl Work {
             .sum()
     }
 }
+
+// Its TypeScript type: what it is served as
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "Work")]
+    struct ServedWork {
+        minutes: f64,
+        live: bool,
+        spans: Vec<Span>,
+    }
+    impl specta::Type for Work {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedWork as specta::Type>::definition(types)
+        }
+    }
+};
 
 impl Serialize for Work {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

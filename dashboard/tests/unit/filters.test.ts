@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Sprint } from '$generated/api';
 import {
   ACTIVE,
   BACKLOG,
@@ -187,7 +188,7 @@ describe('sprints, releases and components (SR-7.1)', () => {
     expect(ids(filterTasks(tasks, filters({ sprint: [ACTIVE] }), undefined, m))).toEqual(['T-002', 'T-003', 'T-004']);
     expect(facetCounts(tasks, filters({}), undefined, m).sprint.values.get(ACTIVE)).toBe(3);
     const none = sprintModel(
-      { ...file.meta, sprints: (file.meta!.sprints as object[]).map((s) => ({ ...s, state: 'closed' })) },
+      { ...file.meta, sprints: (file.meta!.sprints as Sprint[]).map((s) => ({ ...s, state: 'closed' as const })) },
       tasks,
       DEFAULT_VOCABULARY,
     );

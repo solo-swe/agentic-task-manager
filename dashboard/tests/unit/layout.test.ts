@@ -8,7 +8,9 @@ import {
   truncate,
   type GraphLayout,
 } from '../../src/lib/graph/layout';
+import type { Kind } from '$generated/api';
 import type { Task } from '../../src/lib/types';
+import { derived } from './views';
 import standard from '../fixtures/standard.json';
 import cycle from '../fixtures/cycle.json';
 
@@ -135,8 +137,11 @@ describe('dependencyChain', () => {
 
 // ATM-680 (audit D12): the first view's focus by kind, so a project's own status IDs get one
 describe('graphFocus', () => {
-  const kinded = (id: string, status: string, kind: string) =>
-    ({ ...task(id), status, derived: { kind, ready: true, waiting_for: [], priority: 'P2', archived: false } }) as Task;
+  const kinded = (id: string, status: string, kind: Kind): Task => ({
+    ...task(id),
+    status,
+    derived: derived({ kind, ready: true, priority: 'P2' }),
+  });
 
   it('a matching task at work first, else one to do, by kind whatever the status is called; none else', () => {
     const l = layoutGraph([

@@ -133,6 +133,19 @@ impl Serialize for SearchResults {
     }
 }
 
+// Its TypeScript type: the object it is served as, each project's ID to the IDs of the tasks found there
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "SearchResults")]
+    struct ServedSearchResults(std::collections::HashMap<String, Vec<TaskId>>);
+
+    impl specta::Type for SearchResults {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedSearchResults as specta::Type>::definition(types)
+        }
+    }
+};
+
 /// A workspace's projects as the dashboard lists them, read once: what the list depends on (`stamp`, for an `ETag`)
 /// and, computed only when asked, the list itself.
 pub struct Listing<'a> {

@@ -22,7 +22,7 @@ pub enum Collection {
 }
 
 /// What the rules turn on or off, by collection. Served by its snake-case name, for the dashboard to show what applies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
     /// Claims, workers, leases and the loop (`atm loop next`).

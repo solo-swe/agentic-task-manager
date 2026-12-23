@@ -3,13 +3,13 @@
 // the days to its due date by the project's day), the backlog as `atm sprint list` counts it, and each task's sprint
 // (`derived.sprint`). An unmigrated project's phases come as the sprints `atm db migrate` would make (`fromPhases`,
 // read-only). The dashboard shows them; it counts none of it.
-import type { ServedSprint, ServedSprints } from '$generated/types';
+import type { SprintView, SprintViews } from '$generated/api';
 import type { Task } from './types';
 
-export type SprintState = ServedSprint['state'];
+export type { SprintState } from '$generated/api';
 
 /** A sprint as atm serves it: its stored fields and its figures */
-export type Sprint = ServedSprint;
+export type Sprint = SprintView;
 
 export interface SprintModel {
   sprints: Sprint[];
@@ -26,13 +26,13 @@ export const NO_SPRINTS: SprintModel = { sprints: [], derived: false, backlog: 0
 
 /** The sprints atm serves with the tasks (the response's `sprints`), as the dashboard uses them; none before atm has
  * served any */
-export function fromServedSprints(served: ServedSprints | undefined): SprintModel {
+export function fromServedSprints(served: SprintViews | undefined): SprintModel {
   if (!served) return NO_SPRINTS;
   return {
     sprints: served.sprints,
     derived: served.from_phases,
     backlog: served.backlog,
-    sprintOf: (t) => t.derived?.sprint,
+    sprintOf: (t) => t.derived?.sprint ?? undefined,
   };
 }
 
@@ -52,7 +52,7 @@ export function backlog(model: SprintModel, tasks: Task[]): Task[] {
 /** A task's release, its own else its sprint's (SR-2.6), as atm says it (`derived.effective_release`, T-371; ATM-719:
  * every task the dashboard has comes with atm's values, archived ones and a worktree's copies too) */
 export function effectiveRelease(task: Task): string | undefined {
-  return task.derived?.effective_release;
+  return task.derived?.effective_release ?? undefined;
 }
 
 /** atm's days to a due date (`days_left`) in words: "due in 3 days", "due tomorrow", "due today", "1 day overdue",

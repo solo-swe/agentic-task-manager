@@ -24,6 +24,7 @@ import {
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
+import { derived } from './views';
 
 const WASM = new URL('../../node_modules/@compmd/processor/pkg/compmd_wasm_bg.wasm', import.meta.url);
 
@@ -40,7 +41,7 @@ const task: Task = {
   phase: 0,
   dependencies: ['T-5', 'T-6'],
   labels: ['ux'],
-  derived: { kind: 'todo', ready: false, waiting_for: ['T-6'], priority: 'P2', archived: false },
+  derived: derived({ kind: 'todo', ready: false, waiting_for: ['T-6'], priority: 'P2' }),
 };
 
 const NOW = new Date('2026-11-03T10:00:00Z');

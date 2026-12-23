@@ -4,7 +4,9 @@ use serde::Serialize;
 
 /// Served as a plain number of bytes. Made where a size is measured (a file's length, a text's), and compared, added
 /// and shown as itself, so a size never mixes with a count of tasks or a number of kilobytes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, specta::Type,
+)]
 #[serde(transparent)]
 pub struct ByteCount(u64);
 

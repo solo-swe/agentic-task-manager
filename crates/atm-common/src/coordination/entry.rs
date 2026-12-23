@@ -11,7 +11,7 @@ use crate::task::{Answer, BlockedOn, NoteText, Question, ReviewState};
 use crate::{Actor, BranchName, Instant, StatusId, TaskId, WorktreePath};
 
 /// An agent's claim on a task, from one working copy, until its lease runs out.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Claim {
     #[serde(
@@ -19,32 +19,39 @@ pub struct Claim {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TaskId)]
     task: Option<TaskId>,
     /// Who holds it; none for a claim taken without an actor.
     #[serde(default, deserialize_with = "lenient")]
+    #[specta(type = Option<Actor>)]
     agent: Option<Actor>,
     #[serde(default, deserialize_with = "lenient")]
+    #[specta(type = Option<BranchName>)]
     branch: Option<BranchName>,
     /// The working copy's folder it was taken from, as atm writes a path.
     #[serde(default, deserialize_with = "lenient")]
+    #[specta(type = Option<WorktreePath>)]
     worktree: Option<WorktreePath>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     claimed_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     lease_expires_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     renewed_at: Option<Instant>,
     #[serde(skip)]
     layout: Layout,

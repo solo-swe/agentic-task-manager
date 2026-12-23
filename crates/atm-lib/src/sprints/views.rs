@@ -83,9 +83,11 @@ impl SprintProgress {
 pub struct SprintDeadline {
     /// Days to the due date, by the project's day; negative once it is overdue.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = i64)]
     pub days_left: Option<i64>,
     /// The due date's last local second.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Instant)]
     pub due_end: Option<Instant>,
 }
 
@@ -115,6 +117,23 @@ pub struct SprintDetails {
     state: Option<SprintState>,
 }
 
+const _: () = {
+    /// As the page reads it: a state always, the stored one or the default.
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "SprintDetails")]
+    struct ServedSprintDetails {
+        #[serde(flatten)]
+        sprint: Sprint,
+        state: SprintState,
+    }
+
+    impl specta::Type for SprintDetails {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedSprintDetails as specta::Type>::definition(types)
+        }
+    }
+};
+
 impl SprintDetails {
     /// What atm serves of `sprint`.
     #[must_use]
@@ -133,7 +152,7 @@ impl SprintDetails {
 /// A sprint as the dashboard shows it: its stored fields, its progress, how many of its tasks were pulled in after it
 /// started (`added`), were in another sprint before (`carried`) or wait for the end-of-sprint review
 /// (`review_pending`), and its deadline.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SprintView {
     #[serde(flatten)]
     pub sprint: SprintDetails,
@@ -201,7 +220,7 @@ pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
 /// The project's sprints for the dashboard: each in its order (closed ones too) with its figures over the working
 /// tasks and the archive, how many unfinished tasks are in no sprint, and whether the sprints are an unmigrated
 /// project's phases (which can't be changed until `atm db migrate`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SprintViews {
     pub sprints: Vec<SprintView>,
     pub backlog: usize,

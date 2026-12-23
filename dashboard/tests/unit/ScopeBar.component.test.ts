@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ScopeBar from '../../src/lib/shell/ScopeBar.svelte';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import { dashboard } from '../../src/lib/state.svelte';
+import type { Sprint as StoredSprint } from '$generated/api';
 import type { Task, TasksFile } from '../../src/lib/types';
 import sprintsFile from '../fixtures/sprints.json';
 import { loadIntoDashboard, settled } from './components.helpers';
@@ -104,8 +105,8 @@ describe('ScopeBar (T-323)', () => {
     );
     const meta = {
       ...file.meta,
-      sprints: (file.meta!.sprints as { id: string; state: string }[]).map((s) =>
-        s.id === 'Ada Lovelace' ? { ...s, state: 'closed' } : s,
+      sprints: (file.meta!.sprints as StoredSprint[]).map((s) =>
+        s.id === 'Ada Lovelace' ? { ...s, state: 'closed' as const } : s,
       ),
     };
     load(undefined, meta);
@@ -132,8 +133,8 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it("a closed sprint's release: released once it shipped", async () => {
-    const meta = { ...file.meta, releases: [{ id: '0.9', state: 'released' }] };
-    const sprints = (meta.sprints as { id: string }[]).map((s) =>
+    const meta = { ...file.meta, releases: [{ id: '0.9', state: 'released' as const }] };
+    const sprints = (meta.sprints as StoredSprint[]).map((s) =>
       s.id === 'Foundations' ? { ...s, release: '0.9' } : s,
     );
     load(undefined, { ...meta, sprints });
@@ -182,8 +183,8 @@ describe('ScopeBar (T-323)', () => {
   it('no active sprint: the last closed and the next planned, and how to start it; ACTIVE selects nothing', async () => {
     const meta = {
       ...file.meta,
-      sprints: (file.meta!.sprints as { id: string; state: string }[]).map((s) =>
-        s.id === 'Ada Lovelace' ? { ...s, state: 'closed' } : s,
+      sprints: (file.meta!.sprints as StoredSprint[]).map((s) =>
+        s.id === 'Ada Lovelace' ? { ...s, state: 'closed' as const } : s,
       ),
     };
     load(undefined, meta);

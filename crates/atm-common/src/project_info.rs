@@ -25,8 +25,10 @@ pub use workflow::{
     WorkflowType, base_refusal,
 };
 
-/// The project's settings, as the task file's `meta` has them.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// The project's settings, as the task file's `meta` has them. Its TypeScript type has the settings it types; one it
+/// doesn't is written back but never typed. An entry of a list that isn't one reads as none, and is served as the file
+/// has it: its type says `null` there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct ProjectInfo {
     #[serde(
@@ -34,6 +36,7 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ProjectUid)]
     pub(crate) id: Option<ProjectUid>,
     /// Its name.
     #[serde(
@@ -41,18 +44,21 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) project: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) description: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Creation)]
     pub(crate) created: Option<Creation>,
     /// The task file's format (ADR-007 §6).
     #[serde(
@@ -60,12 +66,14 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u64)]
     pub(crate) format: Option<u64>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ProjectKey)]
     pub(crate) key: Option<ProjectKey>,
     /// The collection the file holds (ADR-019); none: `tasks`.
     #[serde(
@@ -73,6 +81,7 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Collection)]
     pub(crate) collection: Option<Collection>,
     /// The earlier prefixes, oldest first: text, as a prefix from before task keys (`T`) needn't be a key.
     #[serde(
@@ -80,43 +89,59 @@ pub struct ProjectInfo {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<String>)]
     pub(crate) key_history: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u64)]
     pub(crate) next_number: Option<u64>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = i64)]
     pub(crate) next_id: Option<i64>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) repository: Option<String>,
+    /// The host's kind when its address doesn't say (a self-hosted server): `github`, `gitlab`, `bitbucket` or
+    /// `gitea`, for the dashboard's links.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = String)]
+    pub(crate) repository_type: Option<String>,
     /// The image's path, relative to the project: checked where it is read.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) logo: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = DashboardListing)]
     pub(crate) dashboard: Option<DashboardListing>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = LeaseMinutes)]
     pub(crate) lease_minutes: Option<LeaseMinutes>,
     /// How many tasks the archive holds.
     #[serde(
@@ -124,6 +149,7 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u64)]
     pub(crate) archived: Option<u64>,
     /// On an archive's record: when tasks were last moved into it.
     #[serde(
@@ -131,12 +157,14 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     pub(crate) archived_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ArchivePolicy)]
     pub(crate) archive: Option<ArchivePolicy>,
     /// Each in its place, none for one that isn't a phase.
     #[serde(
@@ -144,24 +172,28 @@ pub struct ProjectInfo {
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<LegacyPhase>>)]
     pub(crate) phases: Option<Vec<Option<LegacyPhase>>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<LabelEntry>)]
     pub(crate) labels: Option<Vec<LabelEntry>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Tombstone>)]
     pub(crate) deleted: Option<Vec<Tombstone>>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Workflow)]
     pub(crate) workflow: Option<Workflow>,
     /// The vocabularies' entries, each in its place (none for one that isn't an object), for the check to name the
     /// first it can't use.
@@ -170,24 +202,28 @@ pub struct ProjectInfo {
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<TermEntry>>)]
     pub(crate) statuses: Option<Vec<Option<TermEntry>>>,
     #[serde(
         default,
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<TermEntry>>)]
     pub(crate) types: Option<Vec<Option<TermEntry>>>,
     #[serde(
         default,
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<TermEntry>>)]
     pub(crate) priorities: Option<Vec<Option<TermEntry>>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) default_priority: Option<String>,
     /// Each in its place, none for an entry that isn't a sprint (no name, or one a sprint can't have): the list is
     /// written back as the file had it while it reads the same.
@@ -196,18 +232,21 @@ pub struct ProjectInfo {
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<Sprint>>)]
     pub(crate) sprints: Option<Vec<Option<Sprint>>>,
     #[serde(
         default,
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<Release>>)]
     pub(crate) releases: Option<Vec<Option<Release>>>,
     #[serde(
         default,
         deserialize_with = "lenient_each",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<Option<Component>>)]
     pub(crate) components: Option<Vec<Option<Component>>>,
     /// How new sprints are named.
     #[serde(
@@ -215,6 +254,7 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) sprint_names: Option<String>,
     /// The project's review mode.
     #[serde(
@@ -222,6 +262,7 @@ pub struct ProjectInfo {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub(crate) review: Option<String>,
     #[serde(skip)]
     pub(crate) layout: Layout,
@@ -284,6 +325,7 @@ by_name!(
     next_number,
     next_id,
     repository,
+    repository_type,
     logo,
     dashboard,
     lease_minutes,

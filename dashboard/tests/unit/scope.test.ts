@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Sprint, SprintState } from '$generated/api';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import { countKinds, lastClosed, scopeOf, scopeTasks } from '../../src/lib/scope';
 import { NO_SPRINTS } from '../../src/lib/sprints';
@@ -12,12 +13,11 @@ const tasks = withKinds(file.tasks as Task[]);
 const vocab = DEFAULT_VOCABULARY;
 const model = sprintModel(file.meta, tasks, vocab);
 const ids = (list: Task[]) => list.map((t) => t.id);
-type SprintEntry = { id: string; state: string };
-const withStates = (states: Record<string, string>) =>
+const withStates = (states: Record<string, SprintState>) =>
   sprintModel(
     {
       ...file.meta,
-      sprints: (file.meta!.sprints as SprintEntry[]).map((s) => ({ ...s, state: states[s.id] ?? s.state })),
+      sprints: (file.meta!.sprints as Sprint[]).map((s) => ({ ...s, state: states[s.id] ?? s.state })),
     },
     tasks,
     vocab,

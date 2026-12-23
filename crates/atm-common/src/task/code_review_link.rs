@@ -16,7 +16,7 @@ pub struct CodeReviewLink {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    #[specta(type = Option<ReviewId>)]
+    #[specta(type = ReviewId)]
     id: Option<ReviewId>,
     /// What people read: `CR-7` (or `CR-8.1`).
     #[serde(
@@ -25,7 +25,7 @@ pub struct CodeReviewLink {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    #[specta(type = Option<ReviewRef>)]
+    #[specta(type = ReviewRef)]
     reference: Option<ReviewRef>,
     #[serde(skip)]
     layout: Layout,

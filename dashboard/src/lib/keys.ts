@@ -3,7 +3,7 @@
 // from before task keys has only IDs (`T-001`), shown and matched as they always were. Everything the dashboard shows,
 // orders or looks up a task by goes through here.
 
-import type { ForeignTask } from '$generated/types';
+import type { ForeignTask } from '$generated/api';
 import { formatAddress } from './address';
 import type { Task } from './types';
 import { KINDS, type StatusKind } from './vocab';
@@ -131,9 +131,9 @@ export interface RefView {
 /** The dashboard's address of another project's task: its project in `workspace` when that workspace lists it, else
  * in the first one that does, with the task open by `task` (its key, else its UUID); null when no workspace lists it */
 export function foreignAddress(found: ForeignTask, task: string, workspace: string): string | null {
-  const places = found.places ?? [];
+  const places = (found.places ?? []).filter((p) => p.project);
   const place = places.find((p) => p.workspace === workspace) ?? places[0];
-  if (!place) return null;
+  if (!place?.project) return null;
   const params = new URLSearchParams({ project: place.project, task });
   if (place.workspace !== 'default') params.set('workspace', place.workspace);
   return formatAddress(params);

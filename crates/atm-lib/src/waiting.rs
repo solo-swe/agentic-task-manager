@@ -8,7 +8,7 @@ use atm_common::{BlockedOn, Instant, Kind, ReviewState, Task, TaskReference, Voc
 use serde::Serialize;
 
 /// Who a task waits on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitParty {
     /// Its review waits for a reviewer's decision.
@@ -24,17 +24,18 @@ pub enum WaitParty {
 }
 
 /// Who a task waits on, since when (when known), and its open questions (blocked).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WaitState {
     pub on: WaitParty,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Instant)]
     pub since: Option<Instant>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Question>,
 }
 
 /// Why a task needs the user (the dashboard's needs-you chips, the summary's counts).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum UserNeed {
     /// In review, waiting for the reviewer (or rejected, waiting for what the user does with it).
@@ -205,6 +206,13 @@ const _: () = {
             <StandingWord as specta::Type>::definition(types)
         }
     }
+    impl specta::Type for CodeReviewStatuses {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <std::collections::HashMap<String, CodeReviewStanding> as specta::Type>::definition(
+                types,
+            )
+        }
+    }
 };
 
 /// Where each of a task's code reviews stands, by review ID, in the order the task links them. A review this working
@@ -246,6 +254,7 @@ pub struct ReviewLink {
     #[serde(flatten)]
     pub link: Box<CodeReviewLink>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = CodeReviewStanding)]
     pub status: Option<CodeReviewStanding>,
 }
 

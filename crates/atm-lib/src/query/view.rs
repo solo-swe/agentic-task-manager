@@ -15,7 +15,7 @@ use crate::waiting::{CodeReviewStatuses, ReviewLink, UserNeed, WaitState};
 use crate::work::Work;
 
 /// `{task, derived}`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct TaskView {
     /// With its key beside its UUID, with task keys (ADR-007 §1).
     pub task: Task,
@@ -30,17 +30,20 @@ impl TaskView {
 }
 
 /// What atm derives for a task.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[allow(clippy::struct_excessive_bools)] // reason: each is a fact of the served view, not a state of this struct
 pub struct DerivedFacts {
     /// Its status's kind; none for a status the project doesn't define.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Kind)]
     pub kind: Option<Kind>,
     /// Its work by one rule, every attempt and round (ATM-721).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Work)]
     pub work: Option<Work>,
     /// Its sprint, as the sprints served with the tasks count them (ATM-720).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = SprintId)]
     pub sprint: Option<SprintId>,
     /// How many sprints it was carried through before this one.
     #[serde(skip_serializing_if = "is_zero")]
@@ -49,6 +52,7 @@ pub struct DerivedFacts {
     #[serde(skip_serializing_if = "is_false")]
     pub in_closed_sprint: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = TaskResolution)]
     pub resolution: Option<TaskResolution>,
     /// The tasks that depend on it, relate to it and duplicate it (ATM-719).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -59,6 +63,7 @@ pub struct DerivedFacts {
     pub duplicated_by: Vec<TaskId>,
     /// An inbox item's tasks (docs/inbox-as-tasks-design.md §4.2, read from their end), each as it is now.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Vec<TaskState>)]
     pub made_into: Option<Vec<TaskState>>,
     /// To do, every dependency done, and nothing wrong with it.
     pub ready: bool,
@@ -66,18 +71,23 @@ pub struct DerivedFacts {
     pub waiting_for: Vec<TaskReference>,
     /// What a tolerant read found wrong with it (T-377), as atm-db reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Vec<String>)]
     pub problems: Option<Vec<String>>,
     /// Who a blocked task waits on.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = BlockedOn)]
     pub waiting_on: Option<BlockedOn>,
     pub priority: PriorityId,
     pub effective_review: ReviewMode,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReleaseId)]
     pub effective_release: Option<ReleaseId>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub stage: Option<&'static str>,
     /// Where its commit is (ATM-1165): the branch, the base, the release; none without a commit this clone has.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = CommitLocation)]
     pub commit_location: Option<CommitLocation>,
     /// From the archive.
     pub archived: bool,
@@ -86,13 +96,16 @@ pub struct DerivedFacts {
     pub foreign: ForeignTasks,
     /// Who it waits on, since when (ATM-717).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = WaitState)]
     pub waiting: Option<WaitState>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = UserNeed)]
     pub needs_you: Option<UserNeed>,
     /// Whether agent work is left on it.
     pub agent_work: bool,
     /// The code review it waits on.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReviewLink)]
     pub review: Option<ReviewLink>,
     /// Where each of its code reviews stands (ATM-621).
     #[serde(skip_serializing_if = "CodeReviewStatuses::is_empty")]

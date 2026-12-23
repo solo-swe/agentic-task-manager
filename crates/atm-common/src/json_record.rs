@@ -504,6 +504,14 @@ macro_rules! json_record {
         }
 
         impl $record {
+            /// The fields it types, as its file names them, in its declaration's order: the one list of them (sidedb's
+            /// store makes its kinds' fields from it).
+            #[must_use]
+            #[allow(dead_code, reason = "only the records a store lists need it")]
+            pub fn field_names() -> &'static [&'static str] {
+                $crate::json_record::field_names(Self::deserialize)
+            }
+
             /// What it keeps of its file's object beside its typed fields.
             #[allow(dead_code, reason = "only the records a check reads need it")]
             pub(crate) fn layout(&self) -> &$crate::json_record::Layout {
@@ -515,8 +523,7 @@ macro_rules! json_record {
             #[must_use]
             #[allow(dead_code, reason = "only the records a check reads need it")]
             pub fn malformed_fields(&self) -> Vec<$crate::json_record::MalformedField> {
-                self.layout
-                    .malformed($crate::json_record::field_names(Self::deserialize))
+                self.layout.malformed(Self::field_names())
             }
         }
     };

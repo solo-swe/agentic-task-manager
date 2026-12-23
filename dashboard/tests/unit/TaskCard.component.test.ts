@@ -143,7 +143,7 @@ describe('TaskCard', () => {
 
   it('shows how long a task in review has waited, with the review note on hover', () => {
     dashboard.loadedAt = Date.parse('2026-04-03T13:30:00Z');
-    const fields = {
+    const fields: Task = {
       ...task('T-005'),
       status: 'in_review',
       review_requested_at: '2026-04-03T11:00:00Z',
@@ -160,7 +160,7 @@ describe('TaskCard', () => {
   // ATM-711's card: approved, a task in review is back with its agent, and its card says so, not "Waiting for review"
   it('a task in review that atm says is back with its agent says so, its chip and its line agreeing', () => {
     dashboard.loadedAt = Date.parse('2026-04-03T13:30:00Z');
-    const fields = { ...task('T-005'), status: 'in_review', review_state: 'approved' };
+    const fields: Task = { ...task('T-005'), status: 'in_review', review_state: 'approved' };
     const approved = viewed(fields, { kind: 'review', waiting: { on: 'agent', since: '2026-04-03T12:00:00Z' } });
     const line = render(TaskCard, { task: approved }).container.querySelector('.review-wait')!;
     expect(line).toHaveTextContent('Back with its agent · 1 h');
@@ -170,7 +170,7 @@ describe('TaskCard', () => {
   it('a blocked task says who it waits on, for how long, and how many questions (listed on hover)', () => {
     dashboard.loadedAt = Date.parse('2026-04-03T13:00:00Z');
     const questions = ['REST or GraphQL?', 'Which DB?'];
-    const fields = {
+    const fields: Task = {
       ...task('T-008'),
       status: 'blocked',
       waiting_on: 'user',

@@ -103,14 +103,21 @@
   // (SR-7.6, SR-4.5): shown when it was in more than one; flagged once carried twice or more
   const sprint = $derived(dashboard.sprints.sprintOf(task));
   const release = $derived(effectiveRelease(task));
-  const history = $derived(Array.isArray(task.sprint_history) ? task.sprint_history : []);
+  const history = $derived(
+    (Array.isArray(task.sprint_history) ? task.sprint_history : []).flatMap((e) =>
+      e.from ? [{ ...e, from: e.from }] : [],
+    ),
+  );
   // How many sprints it was carried through, as atm counts it (ATM-720)
   const carried = $derived(task.derived?.carried ?? 0);
   const reviewMode = $derived(effectiveReview(task));
   // Its code reviews (ATM-585: `code_reviews`, oldest first): the one it waits on to open, as atm says it (ATM-717),
   // the others after it, latest first, in the project shown
-  const codeReviews = $derived(task.code_reviews ?? []);
-  const latestReview = $derived(task.derived?.review ?? codeReviews.at(-1) ?? null);
+  // (a link without its UUID or reference, one atm never writes, isn't shown)
+  const wholeLink = (link: { id?: string; ref?: string } | undefined) =>
+    link?.id && link.ref ? [{ id: link.id, ref: link.ref }] : [];
+  const codeReviews = $derived((task.code_reviews ?? []).flatMap(wholeLink));
+  const latestReview = $derived(wholeLink(task.derived?.review)[0] ?? codeReviews.at(-1) ?? null);
   const earlierReviews = $derived(codeReviews.filter((r) => r.id !== latestReview?.id).reverse());
   /** Where a review of the task stands, as its view from atm says (ATM-621) */
   const reviewStatusOf = (id: string) => task.derived?.review_statuses?.[id];
@@ -623,7 +630,7 @@
           <div class="detail-muted">Since {formatDateTime(task.derived.waiting.since)}</div>
         {/if}
         {#if wait.note}<div class="review-note">
-            <CompMd text={wait.note.text} {task} {imageUrl} {readText} onopen={openDocument} />
+            <CompMd text={wait.note.text ?? ''} {task} {imageUrl} {readText} onopen={openDocument} />
           </div>{/if}
       </div>
     </div>

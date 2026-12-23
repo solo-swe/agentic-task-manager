@@ -6,8 +6,9 @@ import { defaultCustomization, everything, withFeature } from '../../src/lib/cus
 import { customization } from '../../src/lib/customization.svelte';
 import { compmdSettled } from './compmd.helpers';
 import { dashboard } from '../../src/lib/state.svelte';
-import type { TaskDerived } from '$generated/types';
+import type { DerivedFacts } from '$generated/api';
 import type { Task, TasksFile } from '../../src/lib/types';
+import { derived } from './views';
 import archiveFile from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
@@ -23,9 +24,7 @@ vi.mock('../../src/lib/compmd', async (actual) => ({
 const archive = archiveFile as unknown as TasksFile;
 
 /** What atm derives for the task, as its tasks route would serve it (stubbed; atm-lib's rules have their own tests) */
-const atmSays = (derived: Partial<TaskDerived>) => ({
-  derived: { kind: '', ready: false, waiting_for: [], priority: '', archived: false, ...derived },
-});
+const atmSays = (facts: Partial<DerivedFacts>) => ({ derived: derived(facts) });
 /** atm's answer for a task in review waiting for its reviewer */
 const forReview = atmSays({ kind: 'review', waiting: { on: 'reviewer' } });
 

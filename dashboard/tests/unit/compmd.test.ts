@@ -44,6 +44,7 @@ import {
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
 import { FakeLink } from './dom.fakes';
+import { derived } from './views';
 
 // The Mermaid pack's version, as the build configuration pins it
 const MERMAID = compmdConfig.packs['@comp-markdown/mermaid'].version;
@@ -56,7 +57,7 @@ const task: Task = {
   description: 'the text',
   phase: 0,
   priority: 'P1',
-  derived: { kind: 'todo', ready: true, waiting_for: [], priority: 'P1', archived: false },
+  derived: derived({ kind: 'todo', ready: true, priority: 'P1' }),
 };
 
 afterEach(() => resetCompmd());

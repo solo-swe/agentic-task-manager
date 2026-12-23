@@ -3,7 +3,7 @@
 // for them. A vocabulary atm reads as broken is served as far as it works, with its problems (the footer shows them).
 // A task's kind is atm's (`derived.kind`). The kinds and the defaults are common's, the data atm uses
 // (crates/atm-common/schema/vocabularies.json, generated into $generated/vocabularies.ts, T-367).
-import type { ProjectVocabulary } from '$generated/types';
+import type { VocabularyView } from '$generated/api';
 import * as common from '$generated/vocabularies';
 import type { StatusKind } from '$generated/vocabularies';
 import type { Component } from './components';
@@ -22,7 +22,8 @@ export interface Term {
 }
 
 export interface Workflow {
-  type: string;
+  /** atm fills in the default where the project leaves it out */
+  type: string | null;
   base?: string;
   verify: boolean;
   commitTemplate?: string;
@@ -64,7 +65,7 @@ export const DEFAULT_VOCABULARY: Vocabulary = {
 
 /** The vocabulary atm serves (the tasks response's `vocabulary`), as the dashboard uses it; the defaults before atm
  * has served one */
-export function fromServed(served: ProjectVocabulary | undefined): Vocabulary {
+export function fromServed(served: VocabularyView | undefined): Vocabulary {
   if (!served) return DEFAULT_VOCABULARY;
   const w = served.workflow;
   return {
@@ -77,11 +78,11 @@ export function fromServed(served: ProjectVocabulary | undefined): Vocabulary {
     components: served.components,
     workflow: w
       ? {
-          type: w.type,
+          type: w.type ?? null,
           base: w.base,
           verify: w.verify !== false,
           commitTemplate: w.commit_template,
-          trailers: w.trailers?.require ?? [],
+          trailers: typeof w.trailers === 'object' && w.trailers ? w.trailers.require : [],
         }
       : null,
   };

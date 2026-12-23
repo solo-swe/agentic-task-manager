@@ -1,10 +1,10 @@
 // Releases (docs/sprints-and-releases-design.md SR-2.2, SR-7.5), as atm serves them with the tasks (ATM-720): each
 // with its sprints, its tasks by stage and its notes, as `atm release notes` drafts them. The dashboard words them.
-import type { ReleaseNotesTask, ServedRelease } from '$generated/types';
+import type { NoteTask, ReleaseView, UnfinishedTask } from '$generated/api';
 
-export type Release = ServedRelease;
+export type Release = ReleaseView;
 
-const label = (t: ReleaseNotesTask) => t.key ?? t.id;
+const label = (t: NoteTask | UnfinishedTask) => t.key ?? t.id;
 
 /** atm's notes for a release (§3.3) in Markdown, as `atm release notes` prints them: the done tasks by type, each with
  * its outcome; then what isn't done yet. Tasks by their keys, with task keys */

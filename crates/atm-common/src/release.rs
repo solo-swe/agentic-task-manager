@@ -11,7 +11,7 @@ use crate::ids::ReleaseId;
 use crate::json_record::{Layout, json_record, lenient, lenient_object, set_field};
 
 /// Where a release stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ReleaseState {
     /// Still to come.
@@ -39,7 +39,7 @@ impl ReleaseState {
 
 /// A pull request as a release (the one whose merge released it) or a task (the one its work is in) names it: its
 /// number, and its address when it is known; read leniently, what else the file has of it kept.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct PullRequestRef {
     number: i64,
@@ -48,6 +48,7 @@ pub struct PullRequestRef {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     url: Option<String>,
     #[serde(skip)]
     layout: Layout,
@@ -86,7 +87,7 @@ impl PullRequestRef {
 
 /// A release as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
 /// not in the file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Release {
     id: ReleaseId,
@@ -95,12 +96,14 @@ pub struct Release {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReleaseState)]
     state: Option<ReleaseState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     name: Option<String>,
     /// The day it is planned for.
     #[serde(
@@ -108,18 +111,21 @@ pub struct Release {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Date)]
     target: Option<Date>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = PullRequestRef)]
     pr: Option<PullRequestRef>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     released_at: Option<Instant>,
     #[serde(skip)]
     layout: Layout,

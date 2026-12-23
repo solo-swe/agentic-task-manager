@@ -2,17 +2,16 @@
 // Who a task waits on, since when, whether it needs the user and whether agent work is left are atm's to decide
 // (`derived.waiting`, `needs_you`, `agent_work`; atm-lib's `waiting`, ATM-717): nothing here works them out.
 import { formatElapsed } from './format';
-import type { TaskWaiting } from '$generated/types';
-import type { TaskForYou } from '$generated/api';
+import type { TaskForYou, WaitState } from '$generated/api';
 import type { Note, Task } from './types';
 
 /** The newest note of `kind`, if any. */
 export function latestNote(task: Task, kind: string): Note | undefined {
-  return (task.notes ?? []).filter((n) => n.kind === kind).sort((a, b) => b.at.localeCompare(a.at))[0];
+  return (task.notes ?? []).filter((n) => n.kind === kind).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))[0];
 }
 
 /** Minutes from `iso` to `now`; null without a time */
-function minutesSince(iso: string | undefined, now: number): number | null {
+function minutesSince(iso: string | null | undefined, now: number): number | null {
   const at = Date.parse(iso ?? '');
   return Number.isNaN(at) ? null : Math.max(0, (now - at) / 60_000);
 }
@@ -34,7 +33,7 @@ export interface WaitLine {
 
 /** The words for atm's `waiting`, for a task of kind `kind` (atm's too): its line's text */
 export function waitText(
-  waiting: Pick<TaskWaiting, 'on' | 'since' | 'questions'>,
+  waiting: Pick<WaitState, 'on' | 'since' | 'questions'>,
   kind: string | undefined,
   now: number,
 ) {
@@ -90,7 +89,7 @@ export function needsYouItems(tasks: Task[], reviews: readonly { id: string }[] 
   return tasks.flatMap((t) => {
     const reason = t.derived?.needs_you;
     if (!reason) return [];
-    if (reason === 'review' && (t.code_reviews ?? []).some((l) => waiting.has(l.id))) return [];
+    if (reason === 'review' && (t.code_reviews ?? []).some((l) => l.id && waiting.has(l.id))) return [];
     return [t.key ? { id: t.id, key: t.key, name: t.name, reason } : { id: t.id, name: t.name, reason }];
   });
 }

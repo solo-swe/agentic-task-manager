@@ -13,8 +13,15 @@ import {
 } from './api/http';
 import { machineOsOf, type MachineOs } from './api/remote';
 import { DEFAULT_WORKSPACE } from './api/workspace';
-import type { ArchiveHint, ProjectVocabulary, ServedSprints } from '$generated/types';
-import type { Board, ProjectSummary, WorkingCopy, WorkspaceProjects } from '$generated/api';
+import type {
+  ArchiveHint,
+  Board,
+  ProjectSummary,
+  SearchResults,
+  TaskSnapshot,
+  WorkingCopy,
+  WorkspaceProjects,
+} from '$generated/api';
 import { collectionOf, EVERY_FEATURE, featuresOf, type Collection, type Feature } from './collections';
 import type { Release } from './releases';
 import { fromServedSprints, NO_SPRINTS, type SprintModel } from './sprints';
@@ -236,7 +243,8 @@ export async function searchProjects(query: string, fetchFn: Fetch = browserFetc
   const url = searchUrl();
   const res = await fetchFn(`${url}?q=${encodeURIComponent(query)}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const data: unknown = await res.json();
+  // atm's SearchResults, beside the answer's stamp; each entry checked all the same
+  const data = (await res.json()) as Partial<SearchResults> | null;
   const found = new Map<string, Set<string>>();
   if (data && typeof data === 'object' && !Array.isArray(data))
     for (const [project, ids] of Object.entries(data))
@@ -327,24 +335,20 @@ export function newBuildReady(pageBuild: string | undefined, server: string | nu
 export type LoadResult = { unchanged: true } | { unchanged: false; loaded: LoadedTasks; validators: Validators };
 
 /** GET api/v1/projects/<id>/tasks (docs/multi-project-api.md §2.5): the tasks, each with what atm derives for it,
- * and the project's meta and size, one snapshot */
-interface TaskViewList {
+ * and the project's meta and size, one snapshot. Read as it may come: an answer that lacks a part (an archive's has
+ * only its tasks) or holds something else reads as without it. */
+type TaskViewList = Partial<Omit<TaskSnapshot, 'collection' | 'features' | 'problems' | 'archive_hint'>> & {
   collection?: unknown;
   features?: unknown;
-  meta?: TasksFile['meta'];
-  vocabulary?: ProjectVocabulary;
-  sprints?: ServedSprints;
-  releases?: Release[];
-  bytes?: number;
-  tasks?: { task: Task; derived?: Task['derived'] }[];
   problems?: unknown;
   archive_hint?: unknown;
-}
+};
 
-/** The tasks of a v1 tasks response, each as stored with what atm derives for it beside its fields (T-366) */
+/** The tasks of a v1 tasks response, each as stored with what atm derives for it beside its fields (T-366). The page
+ * reads a task more narrowly than atm types it (lib/types.ts). */
 function viewedTasks(list: TaskViewList): Task[] {
   return Array.isArray(list.tasks)
-    ? list.tasks.map((view) => (view.derived ? { ...view.task, derived: view.derived } : view.task))
+    ? list.tasks.map((view) => (view.derived ? { ...view.task, derived: view.derived } : view.task) as Task)
     : [];
 }
 

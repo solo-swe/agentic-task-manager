@@ -88,8 +88,8 @@
     {/if}
     {#if note}
       <div class="task-note" data-kind={note.kind}>
-        <span class="task-note-kind">{noteKindLabel(note.kind)}:</span>
-        {markdownPlainText(note.text)}
+        <span class="task-note-kind">{noteKindLabel(note.kind ?? 'note')}:</span>
+        {markdownPlainText(note.text ?? '')}
       </div>
     {/if}
   </div>

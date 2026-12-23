@@ -101,11 +101,11 @@ describe('burndown', () => {
   it("a focused closed sprint ends where it closed; an open sprint's due date is marked", () => {
     const meta = {
       sprints: [
-        { id: 'Old', state: 'closed', start: '2026-04-01T08:00:00Z', end: '2026-04-02T16:00:00Z' },
+        { id: 'Old', state: 'closed' as const, start: '2026-04-01T08:00:00Z', end: '2026-04-02T16:00:00Z' },
         // atm says when its due date has passed (ATM-720: the end of that day, the project's day)
         {
           id: 'Now',
-          state: 'active',
+          state: 'active' as const,
           start: '2026-04-02T16:00:00Z',
           due: '2026-04-08',
           due_end: '2026-04-08T23:59:59Z',

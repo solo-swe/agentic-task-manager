@@ -1,5 +1,6 @@
-// The dashboard's generated TypeScript (T-477; it was atm-cli/build.py's): the interfaces of the data model's types,
-// from atm-common's JSON Schemas (crates/atm-common/schema/*.schema.json), and the status kinds and default
+// The dashboard's generated TypeScript (T-477; it was atm-cli/build.py's): the interfaces of what atm-common's JSON
+// Schemas still describe (crates/atm-common/schema/*.schema.json: the answers atm-lib doesn't type yet; the data model
+// and the rest are atm's Rust types, generated into api.ts by `cargo make types`), and the status kinds and default
 // vocabularies (its vocabularies.json), into .generated/dashboard/ (never committed). `pnpm run generate` runs it.
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -17,7 +18,7 @@ type Schema = { [key: string]: unknown };
 
 export class GenerateError extends Error {}
 
-/** The schemas' `$ref`s to other files (`task.schema.json`), anywhere in a schema. */
+/** The schemas' `$ref`s to other files (`inbox.schema.json`), anywhere in a schema. */
 function fileRefs(value: unknown, found = new Set<string>()): Set<string> {
   if (Array.isArray(value)) for (const item of value) fileRefs(item, found);
   else if (value && typeof value === 'object')
@@ -28,8 +29,8 @@ function fileRefs(value: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
-/** The schemas, by file name, with a file another one refers to before it (task.schema.json before api.schema.json,
- * so a type is defined before its use). */
+/** The schemas, by file name, with a file another one refers to before it (the referred file first, so a type is
+ * defined before its use). */
 export function orderSchemas(schemas: Record<string, Schema>): [string, Schema][] {
   const names = Object.keys(schemas).sort();
   const ordered: string[] = [];
@@ -43,8 +44,8 @@ export function orderSchemas(schemas: Record<string, Schema>): [string, Schema][
   return ordered.map((f) => [f, schemas[f]]);
 }
 
-/** The object types the schemas define, in order: each file's $defs, then the file's own type (its title); and the
- * type each file defines, for $refs between files. */
+/** The object types the schemas define, in order: each file's $defs, then the file's own type (its title; a file
+ * without one only defines its $defs); and the type each file defines, for $refs between files. */
 export function schemaTypes(schemas: Record<string, Schema>): {
   types: [string, Schema][];
   files: Map<string, string>;
@@ -53,9 +54,11 @@ export function schemaTypes(schemas: Record<string, Schema>): {
   const files = new Map<string, string>();
   const seen = new Set<string>();
   for (const [file, schema] of orderSchemas(schemas)) {
-    files.set(file, schema.title as string);
+    const title = typeof schema.title === 'string' ? schema.title : undefined;
+    if (title) files.set(file, title);
     const defs = Object.entries((schema.$defs ?? {}) as Record<string, Schema>);
-    for (const [name, definition] of [...defs, [schema.title as string, schema] as [string, Schema]]) {
+    const own: [string, Schema][] = title ? [[title, schema]] : [];
+    for (const [name, definition] of [...defs, ...own]) {
       if (seen.has(name)) throw new GenerateError(`common/schema/${file}: the type ${name} is defined twice`);
       if (definition.type !== 'object') throw new GenerateError(`common/schema/${file}: ${name} isn't an object type`);
       seen.add(name);

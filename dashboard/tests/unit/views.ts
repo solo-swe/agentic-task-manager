@@ -1,7 +1,7 @@
 // A task as atm's tasks route serves it, for unit tests that stub the API: its fields, and what atm derives for it,
 // as the test says atm answers (atm-lib's rules have their own tests; ATM-717). Only the values a test gives are its
 // answers: the rest are empty, so a component that reads one the test didn't give shows nothing for it.
-import type { ServedSprint, TaskDerived } from '$generated/types';
+import type { DerivedFacts, SprintView } from '$generated/api';
 import type { Sprint, SprintModel } from '../../src/lib/sprints';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
@@ -10,7 +10,7 @@ import progress from '../fixtures/progress.json';
 const FIGURES = { done: 0, total: 0, percent: 100, added: 0, carried: 0, review_pending: 0 };
 
 /** A sprint as atm serves it, with the figures the test gives (the rest zero) */
-export const sprint = (fields: Partial<ServedSprint> & Pick<ServedSprint, 'id'>): Sprint => ({
+export const sprint = (fields: Partial<SprintView> & Pick<SprintView, 'id'>): Sprint => ({
   state: 'planned',
   ...FIGURES,
   ...fields,
@@ -28,7 +28,7 @@ export function sprintModel(
   vocab: Vocabulary = DEFAULT_VOCABULARY,
 ): SprintModel {
   const kind = (t: Task) => vocab.statuses.find((s) => s.id === t.status)?.kind;
-  const listed = (meta as { sprints?: Partial<ServedSprint>[] } | undefined)?.sprints;
+  const listed = (meta as { sprints?: Partial<SprintView>[] } | undefined)?.sprints;
   if (Array.isArray(listed)) {
     const sprints = listed.filter((s) => typeof s?.id === 'string' && s.id).map((s) => sprint({ ...s, id: s.id! }));
     const byName = new Map(sprints.map((s) => [s.id.toLowerCase(), s.id]));
@@ -51,11 +51,19 @@ export function sprintModel(
   return { sprints, derived: true, backlog: 0, sprintOf };
 }
 
-export function viewed(task: Task, derived: Partial<TaskDerived>): Task {
-  return {
-    ...task,
-    derived: { kind: '', ready: false, waiting_for: [], priority: '', archived: false, ...task.derived, ...derived },
-  };
+/** What atm derives for a task, as the test gives it: atm's answers always there are empty or their defaults */
+export const derived = (fields: Partial<DerivedFacts> = {}): DerivedFacts => ({
+  ready: false,
+  waiting_for: [],
+  priority: '',
+  effective_review: 'async',
+  agent_work: false,
+  archived: false,
+  ...fields,
+});
+
+export function viewed(task: Task, facts: Partial<DerivedFacts>): Task {
+  return { ...task, derived: derived({ ...task.derived, ...facts }) };
 }
 
 /** A project's vocabulary as atm serves it (ATM-718): the defaults, with the lists the test gives */
@@ -128,7 +136,7 @@ export function withLinks<T extends Task>(tasks: readonly T[], meta: TasksFile['
  * review request or its finish (to its start while active: the dashboard runs a live one to now). atm's rule (every
  * attempt and round, less reviews and blocks) is atm-lib's `work` table; this only gives the charts something to draw.
  */
-function workOf(t: Task, kind: string | undefined): TaskDerived['work'] {
+function workOf(t: Task, kind: string | undefined): DerivedFacts['work'] {
   const time = (iso: string | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? iso : undefined);
   const from = time(t.started_at);
   if (!from || !['active', 'review', 'done'].includes(kind ?? '')) return undefined;

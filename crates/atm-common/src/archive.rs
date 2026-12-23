@@ -119,7 +119,7 @@ pub fn archivable_by<'a>(
 }
 
 /// The suggestion to archive (CLI-5.1), served as `suggest.archive` (and a snapshot's `archive_hint`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ArchiveHint {
     /// The working task data's size.
     pub bytes: ByteCount,

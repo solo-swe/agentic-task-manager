@@ -43,20 +43,24 @@ impl SprintState {
 /// unfinished and where to (`backlog` for none; absent when none were carried), and those added after it started.
 /// Stored on the sprint as `report`, its fields in this order; a report an older atm stored may have fewer, and is
 /// written back so.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct SprintReport {
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     pub done: Vec<String>,
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     pub carried: Vec<String>,
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     pub added: Vec<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub to: Option<String>,
     #[serde(skip)]
     layout: Layout,
@@ -85,7 +89,7 @@ impl SprintReport {
 
 /// A sprint as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
 /// not in the file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Sprint {
     id: SprintId,
@@ -94,18 +98,21 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintState)]
     state: Option<SprintState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     goal: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReleaseId)]
     release: Option<ReleaseId>,
     /// The day it is due.
     #[serde(
@@ -113,6 +120,7 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Date)]
     due: Option<Date>,
     #[serde(
         rename = "start",
@@ -120,6 +128,7 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     started_at: Option<Instant>,
     #[serde(
         rename = "end",
@@ -127,12 +136,14 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     ended_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintReport)]
     report: Option<SprintReport>,
     #[serde(skip)]
     layout: Layout,

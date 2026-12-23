@@ -1,15 +1,12 @@
-//! atm's data model as sidedb's schema (ADR-017 §3), built from atm's JSON Schemas (atm-common's `data_schemas`, the
-//! one source): each property of a task, of the meta, of a sprint, a release and a status is a field of its kind. The
+//! atm's data model as sidedb's schema (ADR-017 §3), built from atm's types (atm-common's records, the one source):
+//! each field a task, the meta, a sprint, a release and a status type is a field of its kind. The
 //! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`KEY`], [`COLLECTION`], [`OPEN_ISSUES`],
 //! [`EVENT_TIMES`]), which are never part of what atm reads back, and holds a task's status with its kind
 //! ([`TASK_STATUS`]), for its rules and the merge's ([`status_rule`]). A change to the data model is a lens from the
 //! version before.
 
-use std::collections::BTreeMap;
-
-use atm_common::data_schemas::{META_SCHEMA, TASK_SCHEMA};
-use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use atm_common::project_info::TermEntry;
+use atm_common::{ProjectInfo, Release, Sprint, Task};
 use sidedb::{Aggregate, EventRule, FieldType, KindSchema, SchemaChange};
 
 /// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
@@ -148,66 +145,26 @@ fn task_event(event: &str, by: Option<&str>) -> EventRule {
     }
 }
 
-/// What the store reads of a JSON Schema object: its properties' names, in the order it lists them, and its `$defs`.
-#[derive(Debug, Default, Deserialize)]
-struct SchemaObject {
-    #[serde(default, deserialize_with = "names_in_order")]
-    properties: Vec<String>,
-    #[serde(default, rename = "$defs")]
-    defs: BTreeMap<String, SchemaObject>,
+/// `fields` as a list the store owns, but those in `left_out`.
+fn owned(fields: &[&str], left_out: &[&str]) -> Vec<String> {
+    fields
+        .iter()
+        .filter(|f| !left_out.contains(f))
+        .map(|f| (*f).to_owned())
+        .collect()
 }
 
-/// An object's keys, in its order, what they hold left unread.
-fn names_in_order<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
-    struct Names;
-
-    impl<'de> Visitor<'de> for Names {
-        type Value = Vec<String>;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("an object")
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Vec<String>, A::Error> {
-            let mut names = Vec::new();
-            while let Some((name, IgnoredAny)) = map.next_entry::<String, IgnoredAny>()? {
-                names.push(name);
-            }
-            Ok(names)
-        }
-    }
-
-    deserializer.deserialize_map(Names)
-}
-
-/// The names of a JSON Schema object's properties, in the order it lists them: the schema's own (`def` none) or one of
-/// its `$defs`.
-fn properties(schema: &str, def: Option<&str>) -> Vec<String> {
-    let mut schema: SchemaObject =
-        serde_json::from_str(schema).expect("atm's own schema is a JSON Schema");
-    match def {
-        Some(def) => schema.defs.remove(def).unwrap_or_default().properties,
-        None => schema.properties,
-    }
-}
-
-/// A task's own fields: the task schema's properties.
+/// A task's own fields: those atm's task types.
 #[must_use]
 pub fn task_fields() -> Vec<String> {
-    // A task's collection is the store's own field ([`COLLECTION`]), written from the collection's part it is in
-    properties(TASK_SCHEMA, None)
-        .into_iter()
-        .filter(|p| p != COLLECTION)
-        .collect()
+    // Its collection and key are the store's own fields ([`COLLECTION`], [`KEY`]), written from where it is
+    owned(Task::field_names(), &[COLLECTION, KEY])
 }
 
-/// The project item's fields: the meta's properties but those that are items of their own.
+/// The project item's fields: those atm's settings type, but those that are items of their own.
 #[must_use]
 pub fn project_fields() -> Vec<String> {
-    properties(META_SCHEMA, None)
-        .into_iter()
-        .filter(|p| !META_LISTS.contains(&p.as_str()))
-        .collect()
+    owned(ProjectInfo::field_names(), &META_LISTS)
 }
 
 /// The meta's list that holds `kind`'s items, by its property name.
@@ -220,15 +177,15 @@ pub fn meta_list(kind: &str) -> &'static str {
     }
 }
 
-/// The fields of a status, a sprint or a release: its schema's properties.
+/// The fields of a status, a sprint or a release: those atm's type of it types.
 #[must_use]
 pub fn listed_fields(kind: &str) -> Vec<String> {
-    let def = match kind {
-        STATUS => "StatusEntry",
-        SPRINT => "Sprint",
-        _ => "Release",
+    let fields = match kind {
+        STATUS => TermEntry::field_names(),
+        SPRINT => Sprint::field_names(),
+        _ => Release::field_names(),
     };
-    properties(META_SCHEMA, Some(def))
+    owned(fields, &[])
 }
 
 /// Whether a task's field is text, merged character by character.
