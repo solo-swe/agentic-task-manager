@@ -29716,13 +29716,13 @@
       "description": "Part a of [ATM-1087](the dashboard on sidedb, ADR-017 §6): the service reads the project’s change feed and pushes what changed, and the page applies it in place, in place of polling and file ETags. On the review page, others’ updates are held behind the updates icon, as today. Done when: an update from another process shows without a reload (e2e), on a project on sidedb and one on files.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:10Z",
-      "updated_at": "2026-12-23T22:16:45Z",
+      "updated_at": "2026-12-23T22:52:45Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29739,6 +29739,23 @@
       "started_at": "2026-12-23T22:16:45Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "0c21c2571c2cba7d6414d56ac319b33980290344",
+      "review": "batch",
+      "completed_at": "2026-12-23T22:52:45Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T22:52:45Z",
+          "kind": "review",
+          "text": "Browser dashboard follows a long poll, GET workspaces/w/changes, answered 204 on a change or after 25 s. Check: the route, the page loop with its 5 s retry, documents re-read only on a reload started after them, atm service now serves a sidedb project. Browser auto-refresh setting is now unreachable and can be removed.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
