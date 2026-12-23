@@ -2,13 +2,13 @@
 id = "01a2a028-e7fd-71e1-a1a7-be846a6094bb"
 number = 532
 title = "The db layer knows no store implementation"
-status = "open"
+status = "approved"
 tasks = ["ATM-1178"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "4b14bb108b97ebadf86a296a005bedced567034e"
 created = 2026-12-22T23:49:25Z
-updated = 2026-12-22T23:49:25Z
+updated = 2026-12-23T02:58:08Z
 +++
 
 atm-db's generic code no longer knows any store. Git lives only inside jsongit, and the workspaces know nothing of tasks.json.
