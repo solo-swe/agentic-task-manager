@@ -2,13 +2,13 @@
 id = "01a2a085-99aa-74ff-9147-4633322128bf"
 number = 534
 title = "The Inbox page as the inbox collection in the task views"
-status = "open"
+status = "approved"
 tasks = ["ATM-1172"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "a073df0c96e572f802b5ac7b0f45175a08e1da5a"
 created = 2026-12-23T01:30:39Z
-updated = 2026-12-23T01:30:39Z
+updated = 2026-12-23T01:47:30Z
 +++
 
 The Inbox tab is now the inbox collection shown in the task views, not a page of its own: the same board, list, filters and details, with what the inbox's policy leaves out hidden.
