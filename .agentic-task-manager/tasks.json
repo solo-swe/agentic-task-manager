@@ -19837,7 +19837,7 @@
       "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §4), on ATM-974's model. Owners and workers replace claims (the user's decision, 2026-12-23).\n\n- **`owner` and `worker` (`{who, since}`) are plain fields of the common task model**, synced with the task like any other field. No store method reads them and no claim stands behind them. `owner` has no behavior yet: assignment rules (ADR-012) come later.\n- **The `worker` resolve rule in sidedb's schema** (moved here from ATM-1082, with the field): two takes made apart are a concurrent write on `worker`, settled by `KindSchema::resolve` in CEL: the earliest `since` wins. The other session sees at its next command that the worker isn't itself.\n- **The heartbeat.**\n  - sidedb: a `heartbeat` field on the task, renewed by the worker's atm commands at most every 10 minutes, and by a running review watch with a `listening` flag, so another machine sees within a minute whether a review's worker listens (ATM-974's design §2.4, §5 step 6). A worker counts as gone after 30 minutes without one.\n  - jsongit: its private detail, never written to `tasks.json` (git can't carry it in time, and it would be a change every 10 minutes). Kept on the machine: in today's lease file until the local store exists.\n- The loop skips a task with a live worker on another machine, after a sync. A session or a person takes it over in one step, recorded in its history, and the old worker is told at its next command.\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n- `tasks.json` never holds a heartbeat.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945cd135f3b9",
         "01a27c0e-cab4-7358-9a87-945f2a6d5530",
@@ -19848,7 +19848,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T09:57:38Z",
+      "updated_at": "2026-12-23T10:23:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19871,6 +19871,12 @@
           "kind": "answer",
           "text": "Where does atm-lib read who works on a task? My proposal: one Store method, worker(task), giving who, since and heartbeat. json-git fills it from started_by and the local claim’s lease, as today. sidedb fills it from the task item’s fields, written from the claim on each change. The loop and the take-over notice read it beside the local claims. Or should worker and heartbeat be fields of the common Task model instead? Then json-git would have to keep the heartbeat out of tasks.json. → worker and owner are plain fields of the common task model, synced with the task like any other. No store method and no claim behind them. On sidedb two takes made apart are settled by the schema’s CEL resolve rule: the earliest since wins.; Owner: add it now as a task field with no behavior yet, or leave it to the task that implements ADR-012’s assignment? → Now: owner is added as a task field with no behavior yet, beside worker, as half of what replaces claims. Assignment rules (ADR-012) come later.; Heartbeat on sidedb: write it into the task item at each claim renewal (every 10 minutes per active task, synced on sidedb’s schedule), and from the review watch with a listening flag? Or should it be written less often? → sidedb: a heartbeat field on the task, renewed by the worker’s atm commands at most every 10 minutes, and by the review watch with a listening flag. A worker is gone after 30 minutes without one. jsongit keeps it private and on the machine, never in tasks.json: in today’s lease file until the local store exists.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T10:23:07Z",
+          "kind": "review",
+          "text": "Owner and worker are Task fields, a start sets the worker and takes over. sidedb keeps the earliest take on a merge and gives each take a first heartbeat, renewed every 10 min by commands and by the review watch (listening). The loop skips a task with another live worker. tasks.json never holds a heartbeat. API 1.1. Check: the worker kept in review and blocked, and the json-git merge keeping the newer start’s worker",
+          "by": "claude:1e915263"
         }
       ],
       "blocks": [
@@ -19890,6 +19896,15 @@
       "started_at": "2026-12-23T09:57:38Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "3e536c5eed4ad5831a434f10ec70ca05d9f0e131",
+      "review": "batch",
+      "completed_at": "2026-12-23T10:23:07Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
