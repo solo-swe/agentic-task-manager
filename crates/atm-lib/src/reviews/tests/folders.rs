@@ -33,7 +33,7 @@ fn reopen(root: &Path, actor: &str) -> Project {
     MemoryRuntime::default()
         .with_state_dir(root)
         .runtime()
-        .open_project(&ProjectAddress::of_folder(root), false)
+        .open_project(&ProjectAddress::of_folder(root))
         .unwrap()
         .with_actor(Some(actor.into()))
 }

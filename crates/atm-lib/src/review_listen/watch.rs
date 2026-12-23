@@ -252,7 +252,7 @@ fn judge(
     let fresh = root.and_then(|r| {
         project
             .runtime()
-            .open_project(&atm_common::ProjectAddress::of_folder(r), false)
+            .open_project(&atm_common::ProjectAddress::of_folder(r))
             .ok()
     });
     drop(opening);

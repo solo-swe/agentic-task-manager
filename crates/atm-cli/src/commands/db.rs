@@ -352,7 +352,7 @@ fn init(
     }
     let setup = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
     // The dashboard lists every project atm runs in
-    folder.open(cwd, false)?.join_default_workspace()?;
+    folder.open(cwd)?.join_default_workspace()?;
     if ctx.json {
         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
         print_json(&InitAnswer {
@@ -560,7 +560,8 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 );
                 return Ok(0);
             }
-            let project = folder.project()?;
+            // Its task data as it is: migrating doesn't work on the tasks, and a file with problems is moved too
+            let project = folder.project_with_problems()?;
             let migration = maintenance(project)?.migrate()?;
             // Every skill runs migrate first: a project with task data joins its default workspace
             if migration.tasks_exists {

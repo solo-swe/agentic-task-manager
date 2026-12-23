@@ -49,6 +49,31 @@ impl Context {
     }
 }
 
+/// Refused, with the first problem its store found in its data (the file's, else the first task's by ID), when there
+/// is one: what a command says of data it can't work on. Data that can't be read at all is left to the command's own
+/// read, which says why.
+///
+/// # Errors
+/// The first problem, saying to run `atm doctor`, which lists them all.
+fn refused_for_problems(project: &atm_lib::Project) -> atm_common::Result<()> {
+    let Ok(problems) = project.store().problems() else {
+        return Ok(());
+    };
+    let of_a_task = || {
+        problems
+            .tasks
+            .iter()
+            .min_by(|a, b| a.0.cmp(b.0))
+            .map(|(id, own)| format!("task {}: {}", atm_common::quote::quoted(id), own.join("; ")))
+    };
+    match problems.file.first().cloned().or_else(of_a_task) {
+        Some(first) => Err(atm_common::Error::failed(format!(
+            "{first}; run atm doctor"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// The folder a command runs in, the atm it runs in, and the project there, opened the first time the command asks for
 /// it: a command that refuses what it was given, or only says what it would do, opens none, and one that asks again
 /// gets the same project. A unit test gives it a runtime of memory parts and a project in it, and reads the project
@@ -144,18 +169,13 @@ impl<'a> WorkingFolder<'a> {
         self.runtime.as_ref().map_err(Clone::clone)
     }
 
-    /// The project at or above `folder`, opened in its runtime; with `tolerant`, a task file with problems is read as
-    /// the dashboard does.
+    /// The project at or above `folder`, opened in its runtime.
     ///
     /// # Errors
-    /// atm's configuration can't be read; a folder that holds no project, or one whose task file can't be read.
-    pub fn open(
-        &self,
-        folder: &std::path::Path,
-        tolerant: bool,
-    ) -> atm_common::Result<atm_lib::Project> {
+    /// atm's configuration can't be read; a folder that holds no project.
+    pub fn open(&self, folder: &std::path::Path) -> atm_common::Result<atm_lib::Project> {
         self.runtime()?
-            .open_project(&atm_common::ProjectAddress::of_folder(folder), tolerant)
+            .open_project(&atm_common::ProjectAddress::of_folder(folder))
     }
 
     /// The command works on `collection` of its project (`--collection`): the project, once opened, is on it.
@@ -170,34 +190,35 @@ impl<'a> WorkingFolder<'a> {
         Ok(())
     }
 
-    /// Its project as it was opened, or opened now (with `tolerant`, a task file with problems read as the dashboard
-    /// does), on the collection the command works on.
-    fn opened(&mut self, tolerant: bool) -> atm_common::Result<atm_lib::Project> {
+    /// Its project as it was opened, or opened now, on the collection the command works on.
+    fn opened(&mut self) -> atm_common::Result<atm_lib::Project> {
         match self.project.take() {
             Some(project) => Ok(project),
             None => self
                 .runtime()?
-                .open_project(&self.address, tolerant)?
+                .open_project(&self.address)?
                 .on_collection(self.collection),
         }
     }
 
-    /// Its project, opened now if it wasn't yet.
+    /// Its project, opened now if it wasn't yet, refused when its data has problems (T-222: a command never works on
+    /// data it can only read in part).
     ///
     /// # Errors
-    /// A folder that holds no project, or one whose task file can't be read.
+    /// A folder that holds no project; the first problem of its data, saying to run `atm doctor`.
     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = self.opened(false)?;
-        Ok(self.project.insert(project))
+        let project = self.project_with_problems()?;
+        refused_for_problems(project)?;
+        Ok(project)
     }
 
-    /// Its project, opened now if it wasn't yet, reading a task file with problems as the dashboard does rather than
-    /// refusing it.
+    /// Its project, opened now if it wasn't yet, its data read as far as it can be when it has problems: for the
+    /// commands that show it as the dashboard does (T-377), what is wrong with it said by its store.
     ///
     /// # Errors
-    /// A folder that holds no project, or one whose task file can't be read at all.
-    pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = self.opened(true)?;
+    /// A folder that holds no project.
+    pub fn project_with_problems(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+        let project = self.opened()?;
         Ok(self.project.insert(project))
     }
 
@@ -268,7 +289,8 @@ impl<'a> WorkingFolder<'a> {
     /// # Errors
     /// A folder that holds no project, or one whose task file can't be read.
     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = self.opened(false)?;
+        let project = self.opened()?;
+        refused_for_problems(&project)?;
         let actor = self.actor(agent)?;
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }

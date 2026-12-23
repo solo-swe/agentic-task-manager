@@ -232,7 +232,7 @@ pub fn plan_project_setup(
     meta: Option<&Map<String, Value>>,
 ) -> Result<ProjectSetupPlan> {
     let address = ProjectAddress::of_folder(cwd);
-    let project = runtime.open_project(&address, false)?;
+    let project = runtime.open_project(&address)?;
     let exists = project.store().exists();
     let meta = meta.map(|new| {
         let new = with_new_project_review(runtime, exists, new);
@@ -287,13 +287,13 @@ pub fn set_up_project(
     meta: Option<&Map<String, Value>>,
 ) -> Result<ProjectSetup> {
     let address = ProjectAddress::of_folder(cwd);
-    let mut project = runtime.open_project(&address, false)?;
+    let mut project = runtime.open_project(&address)?;
     let meta = match meta {
         Some(new) => {
             let new = with_new_project_review(runtime, project.store().exists(), new);
             let done = init_meta(&mut project, &new)?;
             // The task data as it is now
-            project = runtime.open_project(&address, false)?;
+            project = runtime.open_project(&address)?;
             Some(done)
         }
         None => None,

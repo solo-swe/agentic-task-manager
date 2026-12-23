@@ -106,13 +106,7 @@ impl ProjectScheme for MemoryScheme {
         MEMORY_SCHEME
     }
 
-    /// A memory project has no file to read tolerantly: it is opened the same either way.
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        _tolerant: bool,
-    ) -> Result<Project> {
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project> {
         self.0
             .get(address.location())
             .filter(|_| address.scheme() == MEMORY_SCHEME)

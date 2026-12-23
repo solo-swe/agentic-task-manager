@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 76,
+  "next": 77,
   "items": [
     {
       "id": "IN-37",
@@ -763,6 +763,14 @@
       "created_at": "2026-12-23T01:45:01Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-23T01:45:01Z"
+    },
+    {
+      "id": "IN-76",
+      "text": "atm Cr acreen has a link back to Reviews when review page is opened or refreshed directl, but Reviews tab is an optional feature/tab. Can we make it go back to project default (2hatever the first tab is)",
+      "state": "created",
+      "created_at": "2026-12-23T02:47:19Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T02:47:19Z"
     }
   ]
 }

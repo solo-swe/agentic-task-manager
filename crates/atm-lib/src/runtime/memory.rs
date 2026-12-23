@@ -395,7 +395,7 @@ impl MemoryRuntime {
             ListedProject::Folder(folder) => ProjectAddress::of_folder(folder),
         };
         self.runtime()
-            .open_project(&address, false)
+            .open_project(&address)
             .expect("the project opened")
     }
 

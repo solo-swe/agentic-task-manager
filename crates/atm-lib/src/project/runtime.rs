@@ -48,12 +48,11 @@ pub trait ProjectRuntime: Send + Sync {
     /// The workspaces, each with the projects it lists.
     fn listed_workspaces(&self) -> Vec<ListedWorkspace>;
 
-    /// The project at `address`, opened by its scheme in this runtime; with `tolerant`, a malformed task file is read
-    /// as far as it can be (to show it).
+    /// The project at `address`, opened by its scheme in this runtime.
     ///
     /// # Errors
     /// A scheme it has none of; what the scheme refuses.
-    fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project>;
+    fn open_project(&self, address: &ProjectAddress) -> Result<Project>;
 
     /// What it has read of the projects its workspaces list, for other projects' tasks.
     fn foreign_cache(&self) -> &ForeignProjectCache;

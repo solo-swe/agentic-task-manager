@@ -23,20 +23,15 @@ fn runtime() -> Arc<dyn ProjectRuntime> {
 
 /// A scheme that records the addresses it was asked to open, and opens an empty project
 #[derive(Default)]
-struct RecordingScheme(Mutex<Vec<(String, bool)>>);
+struct RecordingScheme(Mutex<Vec<String>>);
 
 impl ProjectScheme for RecordingScheme {
     fn scheme(&self) -> &'static str {
         "memory"
     }
 
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
-    ) -> Result<Project> {
-        self.0.lock().unwrap().push((address.to_string(), tolerant));
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project> {
+        self.0.lock().unwrap().push(address.to_string());
         Ok(MemoryProject::new(MemoryStore::without_data()).open(runtime, address.clone()))
     }
 }
@@ -45,14 +40,9 @@ impl ProjectScheme for RecordingScheme {
 fn the_registry_opens_an_address_by_its_scheme_and_refuses_one_it_has_none_of() {
     let recording = Arc::new(RecordingScheme::default());
     let schemes = ProjectSchemes::files().with(recording.clone());
-    schemes
-        .open(&address("memory:app"), runtime(), true)
-        .unwrap();
-    assert_eq!(
-        *recording.0.lock().unwrap(),
-        [("memory:app".to_string(), true)]
-    );
-    let refused = ProjectSchemes::files().open(&address("memory:app"), runtime(), false);
+    schemes.open(&address("memory:app"), runtime()).unwrap();
+    assert_eq!(*recording.0.lock().unwrap(), ["memory:app"]);
+    let refused = ProjectSchemes::files().open(&address("memory:app"), runtime());
     assert!(
         matches!(refused, Err(Error::Invalid(why)) if why == "memory:app: atm opens no memory: projects")
     );
@@ -65,9 +55,7 @@ fn a_later_scheme_of_a_name_takes_the_earlier_ones_place() {
     let schemes = ProjectSchemes::files()
         .with(first.clone())
         .with(second.clone());
-    schemes
-        .open(&address("memory:app"), runtime(), false)
-        .unwrap();
+    schemes.open(&address("memory:app"), runtime()).unwrap();
     assert!(first.0.lock().unwrap().is_empty());
     assert_eq!(second.0.lock().unwrap().len(), 1);
 }
@@ -75,7 +63,7 @@ fn a_later_scheme_of_a_name_takes_the_earlier_ones_place() {
 #[test]
 fn the_file_scheme_opens_folders_only() {
     assert_eq!(FileScheme.scheme(), "file");
-    let refused = FileScheme.open(&address("memory:app"), runtime(), false);
+    let refused = FileScheme.open(&address("memory:app"), runtime());
     assert!(
         matches!(refused, Err(Error::Invalid(why)) if why == "memory:app: not a folder's address")
     );
@@ -96,7 +84,7 @@ fn the_file_scheme_opens_the_project_at_the_folders_root() {
     let deep = dir.path().join("src/lib");
     std::fs::create_dir_all(&deep).unwrap();
     let project = FileScheme
-        .open(&ProjectAddress::of_folder(&deep), runtime(), false)
+        .open(&ProjectAddress::of_folder(&deep), runtime())
         .unwrap();
     assert_eq!(project.root(), Some(dir.path()));
     assert_eq!(project.config().unknown_keys(), ["future.key"]);
@@ -108,9 +96,7 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
         MemoryProject::new(MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap());
     let scheme = MemoryScheme::default().with("app", project.clone());
     assert_eq!(scheme.scheme(), "memory");
-    let mut first = scheme
-        .open(&address("memory:app"), runtime(), false)
-        .unwrap();
+    let mut first = scheme.open(&address("memory:app"), runtime()).unwrap();
     first
         .change(|work| {
             work.tasks()
@@ -119,13 +105,9 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
         })
         .unwrap();
     let t1 = atm_common::TaskId::parse("T-1").unwrap();
-    for tolerant in [false, true] {
-        let again = scheme
-            .open(&address("memory:app"), runtime(), tolerant)
-            .unwrap();
-        assert!(again.store().get_task(&t1).unwrap().is_some());
-        assert_eq!(again.address(), Some(address("memory:app")));
-    }
+    let again = scheme.open(&address("memory:app"), runtime()).unwrap();
+    assert!(again.store().get_task(&t1).unwrap().is_some());
+    assert_eq!(again.address(), Some(address("memory:app")));
     assert!(
         project
             .open(runtime(), address("memory:app"))
@@ -137,7 +119,7 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
     for missing in ["memory:other", "file:///app"] {
         assert!(
             matches!(
-                scheme.open(&address(missing), runtime(), false),
+                scheme.open(&address(missing), runtime()),
                 Err(Error::NotFound(_))
             ),
             "{missing}"

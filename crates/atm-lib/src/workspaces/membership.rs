@@ -82,7 +82,7 @@ impl Workspaces {
         let runtime = self.runtime();
         let has_data = |folder: &Path| {
             runtime
-                .open_project(&ProjectAddress::of_folder(folder), true)
+                .open_project(&ProjectAddress::of_folder(folder))
                 .is_ok_and(|project| project.store().exists())
         };
         has_data(root) || has_data(&atm_vcs::main_worktree(root, runtime.git()))

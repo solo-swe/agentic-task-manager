@@ -43,12 +43,7 @@ impl Member {
     /// # Errors
     /// As [`AtmRuntime::open_project`].
     pub fn project(&self) -> Result<Project> {
-        self.runtime.open_project(&self.entry.address()?, false)
-    }
-
-    /// The project, read tolerantly (to show it).
-    fn project_tolerant(&self) -> Result<Project> {
-        self.runtime.open_project(&self.entry.address()?, true)
+        self.runtime.open_project(&self.entry.address()?)
     }
 
     /// The project, opened to act as the user at the machine (the app's and the browser's review requests, ATM-572):
@@ -67,28 +62,24 @@ impl Member {
     }
 
     /// The tasks of its `collection` (ADR-019: its tasks, or its inbox's items) the filters keep, each with its derived
-    /// values, and in the same snapshot that collection's meta and how big its task data is; read tolerantly (a
-    /// malformed task file is shown with what is wrong with it, T-377).
+    /// values, and in the same snapshot that collection's meta and how big its task data is (a malformed task file shown
+    /// with what is wrong with it, T-377).
     ///
     /// # Errors
     /// `TooLarge` for task data over [`MAX_SERVED_BYTES`]; a filter naming no such sprint or release; an unreadable
     /// task file.
     pub fn tasks(&self, collection: Collection, filters: &Filters) -> Result<TaskSnapshot> {
         not_too_large(&self.stamp)?;
-        task_snapshot(
-            &self.project_tolerant()?.on_collection(collection)?,
-            filters,
-        )
+        task_snapshot(&self.project()?.on_collection(collection)?, filters)
     }
 
-    /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]); read
-    /// tolerantly, as its tasks are.
+    /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]).
     ///
     /// # Errors
     /// As [`Member::tasks`].
     pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<crate::stats::ProjectStats> {
         not_too_large(&self.stamp)?;
-        let project = self.project_tolerant()?;
+        let project = self.project()?;
         crate::stats::project_stats(&project, query, project.now())
     }
 
@@ -97,7 +88,7 @@ impl Member {
     /// it can't be opened.
     #[must_use]
     pub fn others_version(&self) -> foreign::ProjectVersions {
-        self.project_tolerant()
+        self.project()
             .map(|p| foreign::named_version(&p))
             .unwrap_or_default()
     }
@@ -122,7 +113,7 @@ impl Member {
     /// Its logo's file and content type, if it has one.
     #[must_use]
     pub fn logo(&self) -> Option<(PathBuf, &'static str)> {
-        logo_of(&self.project_tolerant().ok()?)
+        logo_of(&self.project().ok()?)
     }
 
     /// The version of the file at `path` in its working copy, once atm-docs has checked the path: what a document's
@@ -278,10 +269,8 @@ impl Member {
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
         let (runtime, address) = (self.runtime.clone(), self.entry.address()?);
-        let shown = crate::shown::on_shown_change(
-            move || runtime.open_project(&address, false).ok(),
-            on_change,
-        );
+        let shown =
+            crate::shown::on_shown_change(move || runtime.open_project(&address).ok(), on_change);
         self.project()?.subscribe(shown)
     }
 

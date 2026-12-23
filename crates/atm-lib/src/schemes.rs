@@ -25,17 +25,11 @@ pub trait ProjectScheme: Send + Sync {
     /// The scheme its addresses have.
     fn scheme(&self) -> &'static str;
 
-    /// The project at `address`, of this scheme, run in `runtime`; with `tolerant`, a malformed task file is read as far
-    /// as it can be (to show it, T-377).
+    /// The project at `address`, of this scheme, run in `runtime`.
     ///
     /// # Errors
     /// No project there, or one that can't be opened.
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
-    ) -> Result<Project>;
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project>;
 }
 
 /// The projects in folders: the one whose root its version control names for the folder (atm-vcs), opened as the
@@ -47,18 +41,13 @@ impl ProjectScheme for FileScheme {
         FILE_SCHEME
     }
 
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
-    ) -> Result<Project> {
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project> {
         let folder = address
             .folder()
             .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
         let config = atm_db::project_config(&atm_vcs::project_root(&folder, runtime.git()))?;
         let root = config.root().map(|root| ProjectAddress::of_folder(&root));
-        Project::open(config, runtime, root, tolerant)
+        Project::open(config, runtime, root)
     }
 }
 
@@ -88,7 +77,6 @@ impl ProjectSchemes {
         &self,
         address: &ProjectAddress,
         runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
     ) -> Result<Project> {
         let scheme = self.0.get(address.scheme()).ok_or_else(|| {
             Error::Invalid(format!(
@@ -96,7 +84,7 @@ impl ProjectSchemes {
                 address.scheme()
             ))
         })?;
-        scheme.open(address, runtime, tolerant)
+        scheme.open(address, runtime)
     }
 }
 

@@ -369,7 +369,7 @@ pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
         }
         if project.is_none() {
             project = folder
-                .open(folder.path(), false)
+                .open(folder.path())
                 .ok()
                 .map(|p| p.with_actor(Some(args.agent.as_str().into())));
         }

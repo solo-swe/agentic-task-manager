@@ -104,7 +104,7 @@ fn stats(
         from,
         to,
     };
-    let project = folder.tolerant_project()?;
+    let project = folder.project_with_problems()?;
     let now = project.now();
     print_json(&project_stats(project, &query, now)?);
     Ok(())

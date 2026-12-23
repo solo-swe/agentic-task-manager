@@ -47,25 +47,19 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     std::fs::create_dir_all(&task_dir).unwrap();
     std::fs::write(task_dir.join("tasks.json"), r#"{"tasks": [{"id": "T-1"}]}"#).unwrap();
     let files = ProjectConfig::default().at(dir.path());
-    let (tasks, inbox) = super::collection_views(super::open_store(&files, false, &git).unwrap());
+    let (tasks, inbox) = super::collection_views(super::open_store(&files, &git).unwrap());
     assert_eq!(tasks.list_tasks().unwrap().len(), 1);
     assert_eq!(inbox.list_tasks().unwrap().len(), 0);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     assert!(super::open_local_record(&files, &git).is_ok());
     let sidedb = of(&[(STORE_KEY, "sidedb")]).at(dir.path());
-    let outside = super::open_store(&sidedb, false, &git)
-        .err()
-        .unwrap()
-        .to_string();
+    let outside = super::open_store(&sidedb, &git).err().unwrap().to_string();
     assert!(outside.contains("the sidedb store"), "{outside}");
     assert!(super::open_local_record(&sidedb, &git).is_ok());
     let unknown = of(&[(STORE_KEY, "cloud")]).at(dir.path());
     let known = "the store \"cloud\" isn't one atm knows (json-git, sidedb)";
     assert_eq!(
-        super::open_store(&unknown, false, &git)
-            .err()
-            .unwrap()
-            .to_string(),
+        super::open_store(&unknown, &git).err().unwrap().to_string(),
         known
     );
     assert_eq!(
@@ -77,10 +71,7 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     );
     let nowhere = ProjectConfig::default();
     assert_eq!(
-        super::open_store(&nowhere, false, &git)
-            .err()
-            .unwrap()
-            .to_string(),
+        super::open_store(&nowhere, &git).err().unwrap().to_string(),
         "the configuration of a store `json-git` says no root"
     );
 }
@@ -97,7 +88,7 @@ fn a_project_whose_review_store_refuses_its_folder_isnt_opened() {
     std::os::unix::fs::symlink(elsewhere.path(), task_dir.join("reviews")).unwrap();
     let runtime = Arc::new(MemoryRuntime::default().runtime());
     let config = atm_common::ProjectConfig::default().at(dir.path());
-    let refused = Project::open(config, runtime, None, true).err().unwrap();
+    let refused = Project::open(config, runtime, None).err().unwrap();
     assert!(matches!(refused, Error::Refused(_)), "{refused}");
 }
 
@@ -232,7 +223,7 @@ fn a_change_with_an_unreadable_local_record_writes_nothing() {
     std::fs::write(task_dir.join("claims-store.json"), "[]").unwrap();
     let runtime = Arc::new(MemoryRuntime::default().runtime());
     let config = atm_common::ProjectConfig::default().at(dir.path());
-    let mut project = Project::open(config, runtime, None, false).unwrap();
+    let mut project = Project::open(config, runtime, None).unwrap();
     let mut ran = false;
     let refused = project.change(|work| {
         ran = true;

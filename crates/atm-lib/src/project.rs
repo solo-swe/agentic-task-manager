@@ -53,14 +53,14 @@ pub(crate) struct ProjectParts {
 
 /// The task store `config` names ([`StoreKind`]), of the project at its root: every item of the project, of each
 /// collection (ADR-020), opened by that store's opener, given what it needs: the JSON-in-git store its working copy's
-/// `git` (the runtime's). With `tolerant`, a malformed task file is read as far as it can be (T-377).
+/// `git` (the runtime's).
 ///
 /// # Errors
 /// A store atm doesn't know; what its opener refuses (no root, the task folder's checks, no clone for sidedb).
-fn open_store(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Box<dyn Store>> {
+fn open_store(config: &ProjectConfig, git: &Git) -> Result<Box<dyn Store>> {
     Ok(match StoreKind::of(config)? {
         StoreKind::Sidedb => Box::new(SidedbStore::open(config)?),
-        StoreKind::JsonGit => Box::new(JsonGitStore::open(config, tolerant, git)?),
+        StoreKind::JsonGit => Box::new(JsonGitStore::open(config, git)?),
     })
 }
 
@@ -120,9 +120,8 @@ impl Project {
         }
     }
 
-    /// The project `config` says, its parts built by their factories, run in `runtime`, which found it at `address`;
-    /// with `tolerant`, a malformed task file is read as far as it can be (to show it, T-377). Nothing is read until its
-    /// data is asked for.
+    /// The project `config` says, its parts built by their factories, run in `runtime`, which found it at `address`.
+    /// Nothing is read until its data is asked for.
     ///
     /// # Errors
     /// A part atm doesn't know, or one its factory refuses (the task folder's checks, a symlinked reviews folder).
@@ -130,9 +129,8 @@ impl Project {
         config: ProjectConfig,
         runtime: Arc<dyn ProjectRuntime>,
         address: Option<ProjectAddress>,
-        tolerant: bool,
     ) -> Result<Self> {
-        let (tasks, inbox) = collection_views(open_store(&config, tolerant, runtime.git())?);
+        let (tasks, inbox) = collection_views(open_store(&config, runtime.git())?);
         let parts = ProjectParts {
             store: tasks,
             other: Some(inbox),

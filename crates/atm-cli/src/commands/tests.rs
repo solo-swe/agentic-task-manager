@@ -150,27 +150,51 @@ fn references_where_the_project_cant_be_opened_are_kept_as_ids_or_refused() {
     let opening = f.project().map(|_| ()).unwrap_err();
     assert_eq!(f.resolved_one("T-1").unwrap().to_string(), "T-1");
     assert_eq!(f.resolved_one("not an id").unwrap_err(), opening);
-    assert_eq!(f.tolerant_project().map(|_| ()).unwrap_err(), opening);
+    assert_eq!(f.project_with_problems().map(|_| ()).unwrap_err(), opening);
     assert_eq!(f.labeled(SEVEN), SEVEN);
 }
 
-/// A task file with problems is read as the dashboard reads it
+/// Data with problems: a command working on it is refused with the first, the file's before a task's, and the
+/// first task's by ID; one showing it reads it as far as it can be (T-377)
 #[test]
-fn a_tolerant_project_reads_a_task_file_with_problems() {
+fn a_project_whose_data_has_problems_is_refused_unless_shown() {
+    let cases = [
+        (
+            r#"{"meta": {"priorities": "x"}, "tasks": [1, {"id": "T-1;x"}]}"#,
+            "task #1 isn't a task",
+        ),
+        (
+            r#"{"tasks": [{"id": "T-2;x"}, {"id": "T-1;x"}]}"#,
+            "task 'T-1;x': the ID 'T-1;x' has characters atm doesn't allow",
+        ),
+    ];
+    for (file, first) in cases {
+        let dir = TestDir::new();
+        let mut f = project_folder_in(&dir);
+        dir.with_file(".agentic-task-manager/tasks.json", file);
+        let refused = f.project().map(|_| ()).unwrap_err().to_string();
+        assert!(refused.starts_with(first), "{refused}");
+        assert!(refused.ends_with("; run atm doctor"), "{refused}");
+        assert!(f.project_as(None).is_err());
+        let shown = f.project_with_problems().unwrap();
+        assert!(shown.store().list_tasks().is_ok());
+    }
+}
+
+/// Data with nothing wrong, or none at all (left to the command's own read), is worked on
+#[test]
+fn a_project_whose_data_has_no_problems_is_worked_on() {
     let dir = TestDir::new();
     let mut f = project_folder_in(&dir);
+    assert!(f.project().is_ok());
     dir.with_file(
         ".agentic-task-manager/tasks.json",
-        r#"{"meta": {}, "tasks": [1]}"#,
+        r#"{"tasks": [{"id": "T-1"}]}"#,
     );
+    let mut again = project_folder_in(&dir);
     assert_eq!(
-        f.tolerant_project()
-            .unwrap()
-            .store()
-            .list_tasks()
-            .unwrap()
-            .len(),
-        0
+        again.project().unwrap().store().list_tasks().unwrap().len(),
+        1
     );
 }
 

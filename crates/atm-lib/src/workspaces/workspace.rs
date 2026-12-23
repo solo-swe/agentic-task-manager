@@ -127,10 +127,10 @@ impl Workspace {
     }
 
     /// Whether `entry`'s project isn't there to read now: it can't be opened at its address, or its store holds no task
-    /// data (whichever store it is: the project says, never a file looked at). Read tolerantly: data that is there but
-    /// malformed is a project to show what is wrong with, never one to prune.
+    /// data (whichever store it is: the project says, never a file looked at). Data that is there but malformed is a
+    /// project to show what is wrong with, never one to prune.
     fn is_missing(&self, entry: &ProjectEntry) -> bool {
-        self.project_tolerant(entry)
+        self.project(entry)
             .map_or(true, |project| !project.store().exists())
     }
 
@@ -151,15 +151,7 @@ impl Workspace {
     /// # Errors
     /// An entry that has no address; as [`AtmRuntime::open_project`].
     pub fn project(&self, entry: &ProjectEntry) -> Result<Project> {
-        self.runtime.open_project(&entry.address()?, false)
-    }
-
-    /// The project of `entry`, read tolerantly (to show it).
-    ///
-    /// # Errors
-    /// As [`Workspace::project`].
-    pub fn project_tolerant(&self, entry: &ProjectEntry) -> Result<Project> {
-        self.runtime.open_project(&entry.address()?, true)
+        self.runtime.open_project(&entry.address()?)
     }
 
     /// What the project is made of now, or none when it is missing, refused or has no task file.
@@ -176,7 +168,7 @@ impl Workspace {
     /// The file and content type of a project's logo (`meta.logo`, or one found), if it has one.
     #[must_use]
     pub fn logo(&self, entry: &ProjectEntry) -> Option<(PathBuf, &'static str)> {
-        logo_of(&self.project_tolerant(entry).ok()?)
+        logo_of(&self.project(entry).ok()?)
     }
 
     /// Its project `id`, there and readable: where a request about one project starts.
@@ -204,11 +196,7 @@ impl Workspace {
         let runtime = self.runtime.clone();
         let address = entry.address().ok();
         crate::shown::on_shown_change(
-            move || {
-                address
-                    .as_ref()
-                    .and_then(|a| runtime.open_project(a, false).ok())
-            },
+            move || address.as_ref().and_then(|a| runtime.open_project(a).ok()),
             on_change,
         )
     }
@@ -277,7 +265,7 @@ impl Workspace {
         let root = atm_vcs::project_root(&folder, self.runtime.git());
         let project = self
             .runtime
-            .open_project(&ProjectAddress::of_folder(&root), true)?;
+            .open_project(&ProjectAddress::of_folder(&root))?;
         let path = project.listed_folder().unwrap_or(root);
         let record = project.store().record().map_err(|_| {
             Error::failed(format!(

@@ -125,12 +125,10 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
 #[test]
 fn a_project_opened_through_it_has_its_clock_and_environment() {
     let runtime = of_parts();
-    for tolerant in [false, true] {
-        let project = runtime.open_project(&memory(APP), tolerant).unwrap();
-        assert_eq!(project.now(), CLOCK);
-        assert_eq!(project.var("ATM_AGENT").as_deref(), Some("claude:x"));
-        assert!(project.store().get_task(&tid("T-1")).unwrap().is_some());
-    }
+    let project = runtime.open_project(&memory(APP)).unwrap();
+    assert_eq!(project.now(), CLOCK);
+    assert_eq!(project.var("ATM_AGENT").as_deref(), Some("claude:x"));
+    assert!(project.store().get_task(&tid("T-1")).unwrap().is_some());
     assert_eq!(runtime.clock().now(), CLOCK);
     assert_eq!(
         runtime.environment().var("ATM_AGENT").as_deref(),
@@ -142,7 +140,7 @@ fn a_project_opened_through_it_has_its_clock_and_environment() {
 /// projects it opens; the project is where the runtime found it
 #[test]
 fn a_projects_runtime_is_the_one_that_opened_it() {
-    let project = of_parts().open_project(&memory(APP), false).unwrap();
+    let project = of_parts().open_project(&memory(APP)).unwrap();
     assert_eq!(project.address(), Some(memory(APP)));
     let runtime = project.runtime();
     let listed: Vec<WorkspaceId> = runtime
@@ -159,20 +157,17 @@ fn a_projects_runtime_is_the_one_that_opened_it() {
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")
     );
-    let again = runtime.open_project(&memory(APP), false).unwrap();
+    let again = runtime.open_project(&memory(APP)).unwrap();
     assert!(again.store().get_task(&tid("T-1")).unwrap().is_some());
 }
 
 #[test]
 fn a_scheme_it_has_none_of_or_a_project_its_scheme_hasnt_is_refused() {
     let runtime = of_parts();
-    let none = runtime
-        .open_project(&memory("jira:ACME"), false)
-        .err()
-        .unwrap();
+    let none = runtime.open_project(&memory("jira:ACME")).err().unwrap();
     assert_eq!(none.to_string(), "jira:ACME: atm opens no jira: projects");
     assert!(matches!(none, Error::Invalid(_)));
-    let missing = runtime.open_project(&memory("memory:other"), false);
+    let missing = runtime.open_project(&memory("memory:other"));
     assert!(matches!(missing, Err(Error::NotFound(_))));
     // A runtime of the real parts opens folders only
     let files = on_fakes(AtmRuntime::new(
@@ -180,7 +175,7 @@ fn a_scheme_it_has_none_of_or_a_project_its_scheme_hasnt_is_refused() {
         Arc::new(MemoryWorkspaceStore::new()),
     ));
     assert!(matches!(
-        files.open_project(&memory(APP), false),
+        files.open_project(&memory(APP)),
         Err(Error::Invalid(_))
     ));
 }
@@ -194,13 +189,13 @@ fn a_folders_project_is_opened_as_its_config_file_says() {
     );
     let runtime = of_parts();
     let folder = ProjectAddress::of_folder(&dir.path().join("app"));
-    let project = runtime.open_project(&folder, false).unwrap();
+    let project = runtime.open_project(&folder).unwrap();
     assert_eq!(project.root(), Some(dir.path().join("app").as_path()));
     assert_eq!(project.address(), Some(folder.clone()));
     assert_eq!(project.now(), CLOCK);
     // What opening a folder refuses is refused through it too
     dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");
-    assert!(runtime.open_project(&folder, false).is_err());
+    assert!(runtime.open_project(&folder).is_err());
 }
 
 /// Two workspaces listing one address open one project: what is written through one is read through the other

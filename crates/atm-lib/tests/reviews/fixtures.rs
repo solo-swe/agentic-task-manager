@@ -67,7 +67,7 @@ pub fn reopen(root: &Path, actor: &str) -> Project {
         Arc::new(atm_db::MemoryWorkspaceStore::new()),
     )
     .with_environment(Arc::new(atm_common::FakeEnvironment::default()))
-    .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+    .open_project(&atm_common::ProjectAddress::of_folder(root))
     .unwrap()
     .with_actor(Some(actor.into()))
 }

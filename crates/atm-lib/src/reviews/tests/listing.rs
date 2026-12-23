@@ -51,7 +51,7 @@ fn a_project_in_a_folder_lists_its_folders_reviews() {
     let p = MemoryRuntime::default()
         .with_state_dir(dir.path())
         .runtime()
-        .open_project(&ProjectAddress::of_folder(dir.path()), false)
+        .open_project(&ProjectAddress::of_folder(dir.path()))
         .unwrap()
         .with_actor(Some(HAKAN.into()));
     let mut reviews = store(&p).unwrap();

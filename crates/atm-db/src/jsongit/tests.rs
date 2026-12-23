@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::{JsonGitStore, paths};
 use crate::Store;
+use crate::interface::Problems;
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
@@ -267,21 +268,48 @@ fn after_a_failed_change_the_store_reads_the_file_again() {
     assert_eq!(store.list_tasks().unwrap().len(), 1);
 }
 
-/// A tolerant store reads the file again after a change, to say what is wrong with it
+/// A malformed file is read as far as it can be, to show it (T-377): its tasks, and what is wrong with them
 #[test]
-fn a_tolerant_store_reads_its_problems_again_after_a_change() {
-    let (dir, _) = project_with("{\"tasks\": [{\"id\": \"T-1\", \"dependencies\": 3}]}");
-    let mut store = JsonGitStore::tolerant(paths::paths_at(dir.path(), &outside_git()).unwrap());
-    assert_eq!(store.problems().unwrap().tasks.len(), 1);
-    std::fs::write(
-        &store.paths().tasks,
-        "{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-2\", \"dependencies\": 3}]}",
-    )
-    .unwrap();
-    // The change itself is strict: it refuses the file, and the problems are read from it as it is
-    assert!(store.change(&mut |_| Ok(())).is_err());
+fn a_malformed_file_is_read_with_what_is_wrong_with_it() {
+    let (_dir, store) =
+        project_with("{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-2\", \"dependencies\": 3}]}");
+    assert_eq!(store.list_tasks().unwrap().len(), 2);
     let problems = store.problems().unwrap();
     assert_eq!(problems.tasks.keys().cloned().collect::<Vec<_>>(), ["T-2"]);
+    // A well-formed file has nothing wrong
+    let (_dir, sound) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    assert_eq!(sound.problems().unwrap(), Problems::default());
+}
+
+/// A file the strict read refused, read as far as it can be with no problem found, is still said to be wrong: the
+/// refusal is its problem, never silent
+#[test]
+fn a_refusal_with_no_problem_found_is_the_files_problem() {
+    let (_dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    let snapshot = store
+        .read_as_far_as_it_can_be(&atm_common::Error::failed("refused"))
+        .unwrap();
+    assert_eq!(snapshot.problems.file, ["refused"]);
+    assert!(snapshot.text.is_none());
+}
+
+/// A change to a malformed file is refused with what is wrong, and writes nothing; once the file is put right it
+/// changes, and nothing is wrong
+#[test]
+fn a_change_to_a_malformed_file_is_refused_and_writes_nothing() {
+    let malformed = "{\"tasks\": [{\"id\": \"T-1\", \"dependencies\": 3}]}";
+    let (_dir, mut store) = project_with(malformed);
+    assert_eq!(store.problems().unwrap().tasks.len(), 1);
+    let refused = store.change(&mut |work| {
+        work.tasks().push(task(json!({"id": "T-2"})));
+        Ok(())
+    });
+    assert!(refused.is_err());
+    assert_eq!(
+        std::fs::read_to_string(&store.paths().tasks).unwrap(),
+        malformed
+    );
+    assert_eq!(store.list_tasks().unwrap().len(), 1);
     std::fs::write(&store.paths().tasks, "{\"tasks\": [{\"id\": \"T-1\"}]}").unwrap();
     store
         .change(&mut |work| {
@@ -290,7 +318,7 @@ fn a_tolerant_store_reads_its_problems_again_after_a_change() {
         })
         .unwrap();
     assert_eq!(store.list_tasks().unwrap().len(), 2);
-    assert!(store.problems().unwrap().tasks.is_empty());
+    assert_eq!(store.problems().unwrap(), Problems::default());
 }
 
 #[test]
@@ -502,7 +530,7 @@ fn a_file_holding_another_collection_is_refused() {
     )
     .unwrap();
     let paths = paths::paths_at(dir2.path(), &outside_git()).unwrap();
-    let error = JsonGitStore::new(paths.clone())
+    let error = JsonGitStore::new(paths)
         .list_tasks()
         .unwrap_err()
         .to_string();
@@ -510,8 +538,6 @@ fn a_file_holding_another_collection_is_refused() {
         error.contains("holds the collection 'tasks' where 'inbox' belongs"),
         "{error}"
     );
-    let tolerant = JsonGitStore::tolerant(paths);
-    assert!(tolerant.list_tasks().is_err(), "read tolerantly too");
     drop(dir);
 }
 
@@ -523,7 +549,7 @@ fn an_error_reading_is_the_same_on_every_ask() {
     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
 }
 
-/// Opened from a configuration, its git given by its opener, strictly or tolerantly: every item, an `inbox.json` it
+/// Opened from a configuration, its git given by its opener: every item, an `inbox.json` it
 /// hasn't yet read as no items (ADR-020); and its local record the clone's claims store, empty while there is none;
 /// refused for a configuration that says no root
 #[test]
@@ -533,16 +559,14 @@ fn the_store_opens_from_its_configuration() {
     use atm_common::{CoordinationRecord, ProjectConfig};
     let (dir, _) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let config = ProjectConfig::default().at(dir.path());
-    let strict = JsonGitStore::open(&config, false, &outside_git()).unwrap();
-    assert_eq!(strict.list_tasks().unwrap().len(), 1);
-    let tolerant = JsonGitStore::open(&config, true, &outside_git()).unwrap();
-    assert_eq!(tolerant.list_tasks().unwrap().len(), 1);
+    let store = JsonGitStore::open(&config, &outside_git()).unwrap();
+    assert_eq!(store.list_tasks().unwrap().len(), 1);
     let local = JsonGitLocalRecord::open(&config, &outside_git()).unwrap();
     assert_eq!(local.read(), CoordinationRecord::default());
     let nowhere = ProjectConfig::default();
     let no_root = "the configuration of a store `json-git` says no root";
     assert_eq!(
-        JsonGitStore::open(&nowhere, false, &outside_git())
+        JsonGitStore::open(&nowhere, &outside_git())
             .unwrap_err()
             .to_string(),
         no_root

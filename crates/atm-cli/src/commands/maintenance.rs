@@ -35,7 +35,7 @@ const REAP_WAIT: Duration = Duration::from_secs(2);
 /// # Errors
 /// When there is no task data at all.
 pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
-    let result = check_project(folder.project()?, files)?;
+    let result = check_project(folder.project_with_problems()?, files)?;
     // Messages name tasks as people know them, by key (ATM-557), in --json too (they are text, not data); before
     // grouping, so the lines of keys are packed by the keys' width
     let mut label = |messages: &[String]| -> Vec<String> {
@@ -330,7 +330,7 @@ fn serve_start(
     let mut listed = None;
     if !overview {
         // Opened again after the migration, which may have moved the task file
-        let migration = super::db::maintenance(&folder.open(cwd, false)?)?.migrate()?;
+        let migration = super::db::maintenance(&folder.open(cwd)?)?.migrate()?;
         for line in &migration.lines {
             if line != "Nothing to migrate." {
                 lines.push(line.clone());
@@ -342,7 +342,7 @@ fn serve_start(
                 "no tasks.json to serve. Run /atm-create-tasks first.",
             ));
         }
-        let (id, shown) = folder.open(cwd, false)?.join_default_workspace()?;
+        let (id, shown) = folder.open(cwd)?.join_default_workspace()?;
         listed = Some(shown);
         if shown {
             project = Some(id);

@@ -193,7 +193,7 @@ impl ForeignProjectCache {
         runtime: &dyn ProjectRuntime,
         address: &ProjectAddress,
     ) -> Option<Arc<Snapshot>> {
-        let Ok(project) = runtime.open_project(address, true) else {
+        let Ok(project) = runtime.open_project(address) else {
             self.lock().projects.remove(address);
             return None;
         };
@@ -330,7 +330,7 @@ pub fn registered_project(project: &Project, name: &ProjectReference) -> Result<
         .collect();
     let name = name.as_str();
     match found.as_slice() {
-        [one] => project.runtime().open_project(&one.address, false),
+        [one] => project.runtime().open_project(&one.address),
         [] => {
             let mut names: Vec<&str> = others
                 .iter()
@@ -398,7 +398,7 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
                 continue;
             }
             seen.push(place);
-            let Ok(other) = runtime.open_project(&address, true) else {
+            let Ok(other) = runtime.open_project(&address) else {
                 continue;
             };
             let Ok(record) = other.store().record() else {

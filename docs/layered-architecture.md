@@ -364,9 +364,12 @@ names, because a dependency in another project or a missing one is the rule's to
 `TaskFilter` names only stored fields (IDs, status, sprint or backlog, type, priority, label, component, release,
 `with`); what is derived (ready, waiting, effective review) is atm-lib's. The JSON-in-git store filters in memory.
 
-**Tolerant reads** (T-377, decided with Hakan): a store opened `tolerant` reads malformed data as far as it can, for
-showing it (the REST API's reads for the dashboard), and says what is wrong (`problems()`: the file's, and each
-task's); every task it hands out fits the task schema. Writes are always strict, as are atm's commands.
+**Tolerant reads** (T-377, decided with Hakan; ATM-1180): a store reads malformed data as far as it can, and says what
+is wrong (`problems()`: the file's, and each task's); every task it hands out fits the task schema. How is the store's
+own business (no flag is passed to open one): the JSON-in-git store reads its files strictly, and as far as they can
+be when that refuses them. Writes are always strict. atm's commands refuse data with problems
+(`WorkingFolder::project`, with the first problem), except those that show it (`atm doctor`, `atm db migrate`,
+`atm task list --derived --tolerant`, `atm project stats`); the REST API's reads show it.
 
 Things only one store has stay out of the interface and are reached through that store directly by the code that
 needs them: the JSON-in-git store's merge driver (`atm db merge-driver`, which git runs), its migrations of old layouts

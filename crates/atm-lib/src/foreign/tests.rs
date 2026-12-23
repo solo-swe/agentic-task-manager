@@ -89,7 +89,7 @@ fn address(name: &str) -> ProjectAddress {
 
 /// The project the runtime lists as `name` (`<workspace>.<id>`), opened by it as a front end opens it
 fn open(runtime: &AtmRuntime, name: &str) -> Project {
-    runtime.open_project(&address(name), false).unwrap()
+    runtime.open_project(&address(name)).unwrap()
 }
 
 /// Change B's tasks as another process would: `edit` given its working tasks and its archive
@@ -604,7 +604,7 @@ fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
     );
     let from_work = fixture
         .runtime()
-        .open_project(&ProjectAddress::of_folder(&d), false)
+        .open_project(&ProjectAddress::of_folder(&d))
         .unwrap();
     assert_eq!(others_of(&from_work), ["a-id", "b-id", "c-id"]);
 }

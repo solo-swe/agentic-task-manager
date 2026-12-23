@@ -161,7 +161,7 @@ pub trait Store {
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>>;
 }
 
-/// What a tolerant read found wrong ([`Store::problems`]), in `atm doctor`'s words.
+/// What the store found wrong with its data, read as far as it could be ([`Store::problems`]), in `atm doctor`'s words.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Problems {
     /// About the file as a whole: entries left out, vocabularies that fell back to their defaults.

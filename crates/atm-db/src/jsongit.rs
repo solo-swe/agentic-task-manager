@@ -51,17 +51,19 @@ fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
 /// The task files of one project, read once (one atm command works on one snapshot of them): every item of the
 /// project, each collection's in a file of its own (ADR-020: `tasks.json`, and the inbox's `inbox.json`), read into
 /// one record whose items say their collection, and written back each to its collection's file.
+///
+/// A malformed file is read as far as it can be, to show it (T-377), what is wrong with it said by
+/// [`Store::problems`]; a change to it is refused with what is wrong, as every write reads the files strictly.
 #[derive(Debug)]
 pub struct JsonGitStore {
     /// The tasks' files; the inbox's are [`Paths::of_collection`]'s
     paths: Paths,
-    tolerant: bool,
     loaded: OnceCell<Result<TaskSnapshot>>,
     archive: OnceCell<Result<Vec<Task>>>,
 }
 
-/// The task files as the store's command read them: the record of both, what is wrong with them (read tolerantly),
-/// and, read strictly, the text each was parsed from. A change finding those texts still in the files works on this
+/// The task files as the store's command read them: the record of both, what is wrong with them, and, when they had
+/// nothing wrong, the text each was parsed from. A change finding those texts still in the files works on this
 /// snapshot rather than parsing and checking the files again (ATM-986: a 10,000-task file takes about 200 ms to load).
 #[derive(Debug)]
 struct TaskSnapshot {
@@ -83,37 +85,19 @@ impl JsonGitStore {
     pub fn new(paths: Paths) -> Self {
         Self {
             paths,
-            tolerant: false,
             loaded: OnceCell::new(),
             archive: OnceCell::new(),
         }
     }
 
-    /// The same, reading a malformed task file as far as it can be read and saying what is wrong
-    /// ([`Store::problems`]), instead of refusing it: for showing it (the REST API's reads, T-377). Writes are strict
-    /// either way.
-    #[must_use]
-    pub fn tolerant(paths: Paths) -> Self {
-        Self {
-            tolerant: true,
-            ..Self::new(paths)
-        }
-    }
-
     /// The store of the task files of the project `config` says, its working copy running `git` (given by its opener:
-    /// the runtime's); with `tolerant`, a malformed task file is read as far as it can be (T-377). Nothing is read until
-    /// something is asked for.
+    /// the runtime's). Nothing is read until something is asked for.
     ///
     /// # Errors
     /// A configuration that says no root; the task folder's checks and the store's own (run on every open, so a file
     /// linked after the configuration was read is refused too).
-    pub fn open(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Self> {
-        let paths = paths::paths_at(&root_of(config)?, git)?;
-        Ok(if tolerant {
-            Self::tolerant(paths)
-        } else {
-            Self::new(paths)
-        })
+    pub fn open(config: &ProjectConfig, git: &Git) -> Result<Self> {
+        Ok(Self::new(paths::paths_at(&root_of(config)?, git)?))
     }
 
     /// Where its files are.
@@ -130,44 +114,59 @@ impl JsonGitStore {
     fn read(&self) -> Result<&TaskSnapshot> {
         self.loaded
             .get_or_init(|| {
-                let inbox_paths = self.inbox_paths();
-                if self.tolerant {
-                    let (tasks, mut problems) = load_tasks_tolerant(&self.paths)?;
-                    let (inbox, inbox_problems) = load_tasks_tolerant(&inbox_paths)?;
-                    problems.file.extend(
-                        inbox_problems
-                            .file
-                            .into_iter()
-                            .map(|problem| format!("{}: {problem}", inbox_paths.tasks.shown())),
-                    );
-                    problems.tasks.extend(inbox_problems.tasks);
-                    Ok(TaskSnapshot {
-                        file: TaskFile {
-                            record: merged(tasks.record, &inbox.record),
-                            vocabulary: tasks.vocabulary,
-                        },
-                        problems,
-                        text: None,
-                    })
-                } else {
-                    let text = StoredTexts {
-                        tasks: read_task_text(&self.paths)?,
-                        inbox: read_task_text(&inbox_paths)?,
-                    };
-                    let tasks = tasks_of_text(text.tasks.as_deref(), &self.paths)?;
-                    let inbox = tasks_of_text(text.inbox.as_deref(), &inbox_paths)?;
-                    Ok(TaskSnapshot {
-                        file: TaskFile {
-                            record: merged(tasks.record, &inbox.record),
-                            vocabulary: tasks.vocabulary,
-                        },
-                        problems: Problems::default(),
-                        text: Some(text),
-                    })
-                }
+                self.read_strictly()
+                    .or_else(|refusal| self.read_as_far_as_it_can_be(&refusal))
             })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    /// Both files, with nothing wrong in them, and the texts they were parsed from.
+    fn read_strictly(&self) -> Result<TaskSnapshot> {
+        let inbox_paths = self.inbox_paths();
+        let text = StoredTexts {
+            tasks: read_task_text(&self.paths)?,
+            inbox: read_task_text(&inbox_paths)?,
+        };
+        let tasks = tasks_of_text(text.tasks.as_deref(), &self.paths)?;
+        let inbox = tasks_of_text(text.inbox.as_deref(), &inbox_paths)?;
+        Ok(TaskSnapshot {
+            file: TaskFile {
+                record: merged(tasks.record, &inbox.record),
+                vocabulary: tasks.vocabulary,
+            },
+            problems: Problems::default(),
+            text: Some(text),
+        })
+    }
+
+    /// Both files read as far as they can be (T-377), the strict read having refused them with `refusal`: what is wrong
+    /// with them in the problems, the inbox's named by its file; `refusal` itself when they name nothing.
+    ///
+    /// # Errors
+    /// A file that can't be read at all: no task file, or one that isn't one.
+    fn read_as_far_as_it_can_be(&self, refusal: &Error) -> Result<TaskSnapshot> {
+        let inbox_paths = self.inbox_paths();
+        let (tasks, mut problems) = load_tasks_tolerant(&self.paths)?;
+        let (inbox, inbox_problems) = load_tasks_tolerant(&inbox_paths)?;
+        problems.file.extend(
+            inbox_problems
+                .file
+                .into_iter()
+                .map(|problem| format!("{}: {problem}", inbox_paths.tasks.shown())),
+        );
+        problems.tasks.extend(inbox_problems.tasks);
+        if problems.file.is_empty() && problems.tasks.is_empty() {
+            problems.file.push(refusal.to_string());
+        }
+        Ok(TaskSnapshot {
+            file: TaskFile {
+                record: merged(tasks.record, &inbox.record),
+                vocabulary: tasks.vocabulary,
+            },
+            problems,
+            text: None,
+        })
     }
 
     fn loaded(&self) -> Result<&TaskFile> {
@@ -412,21 +411,19 @@ impl JsonGitStore {
         if inbox_changed || inbox_archive.is_some() {
             setup::ensure_inbox_merge(&inbox_paths)?;
         }
-        // The store's snapshot is what it wrote, which what the command shows next reads without reading the files
-        // again; a tolerant store reads them again, to say what is wrong with them
+        // The store's snapshot is what it wrote (from files read strictly, so with nothing wrong), which what the
+        // command shows next reads without reading the files again
         self.loaded = OnceCell::new();
-        if !self.tolerant {
-            let record = std::mem::take(&mut work.record);
-            if let Ok(vocabulary) = Vocabulary::of_record(&record) {
-                let _ = self.loaded.set(Ok(TaskSnapshot {
-                    file: TaskFile { record, vocabulary },
-                    problems: Problems::default(),
-                    text: Some(StoredTexts {
-                        tasks: Some(text),
-                        inbox: inbox_text,
-                    }),
-                }));
-            }
+        let record = std::mem::take(&mut work.record);
+        if let Ok(vocabulary) = Vocabulary::of_record(&record) {
+            let _ = self.loaded.set(Ok(TaskSnapshot {
+                file: TaskFile { record, vocabulary },
+                problems: Problems::default(),
+                text: Some(StoredTexts {
+                    tasks: Some(text),
+                    inbox: inbox_text,
+                }),
+            }));
         }
         self.archive = OnceCell::new();
         work.take_deferred().map_or(Ok(()), Err)
@@ -593,7 +590,7 @@ impl Store for JsonGitStore {
 
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
         let paths = paths::paths_at(std::path::Path::new(folder), &self.paths.git)?;
-        Ok(Box::new(JsonGitStore::tolerant(paths)))
+        Ok(Box::new(JsonGitStore::new(paths)))
     }
 }
 

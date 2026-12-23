@@ -105,7 +105,7 @@ fn open(root: &Path, actor: &str) -> Project {
     crate::runtime::MemoryRuntime::default()
         .runtime()
         .with_git(atm_db::git::Git::system())
-        .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+        .open_project(&atm_common::ProjectAddress::of_folder(root))
         .unwrap()
         .with_actor(Some(actor.into()))
 }

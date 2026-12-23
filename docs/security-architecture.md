@@ -395,7 +395,10 @@ run. What changes for these invariants:
 agents act on changed, so there is no agent sandbox run; this written review takes its place.
 
 - **Tolerant reads (T-377):** only the v1 route and `atm list --derived --tolerant` read leniently. Every command
-  that writes stays strict, so a malformed file is shown but never acted on. The problems atm finds are text
+  that writes stays strict, so a malformed file is shown but never acted on. Since ATM-1180 the store reads as far as
+  it can for everyone and says what is wrong (`Store::problems`); every other command refuses a project whose data has
+  a problem, with the first one (`WorkingFolder::project`), as the strict read refused it, and every write still reads
+  strictly under its lock. The problems atm finds are text
   (Svelte escapes it, I15), and a task with a problem is never _ready_, so `atm next` never offers it.
 - **New fields the dashboard acts on:** `derived` (readiness, `waiting_for`, review mode, release, stage, problems)
   on the v1 route, and on worktree copies in `worktrees.json` (T-387). atm works them out from the task files it
@@ -826,7 +829,7 @@ when a task here depends on (or is related to) a task there, stored as `<project
 - **Only projects the user registered** (`workspaces/<w>.json` in atm's state folder, as `atm workspace add-project`
   and every skill's `atm db migrate` record them), found by their `meta.id` or `meta.key`; a reference can't name a
   path, so task text can't point atm at a folder (`crates/atm-lib/src/foreign.rs`).
-- **Read through the same store and its checks** (`Workspace::project_tolerant`: the task folder's symlink rules, the
+- **Read through the same store and its checks** (`Workspace::project`: the task folder's symlink rules, the
   file's format check), read only, for the task's status, name and key: nothing in it is run, followed or written.
 - **What can't be found counts as not done**: a project not registered, gone, or the task not there leaves the
   dependency unmet for `atm loop next` and `atm task state … in_progress`, and `atm doctor` warns, so a deleted or

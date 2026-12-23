@@ -328,7 +328,7 @@ fn an_inbox_atm_cant_read_is_an_error() {
         let project = crate::runtime::MemoryRuntime::default()
             .with_state_dir(dir.path())
             .runtime()
-            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
             .unwrap();
         check_project(&project, false).unwrap().errors
     };
@@ -366,7 +366,7 @@ fn a_sync_interval_atm_cant_use_is_an_error() {
         let project = crate::runtime::MemoryRuntime::default()
             .with_state_dir(dir.path())
             .runtime()
-            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
             .unwrap();
         check_project(&project, false).unwrap().errors
     };
@@ -441,7 +441,7 @@ fn a_file_with_no_task_list_is_not_a_task_file() {
     let project = crate::runtime::MemoryRuntime::default()
         .with_state_dir(dir.path())
         .runtime()
-        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), true)
+        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
         .unwrap();
     assert_eq!(
         check_project(&project, false).unwrap(),
@@ -533,7 +533,7 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() 
         .in_environment(environment)
         .with_state_dir(dir.path())
         .runtime()
-        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
         .unwrap();
     let warnings = check_project(&project, false).unwrap().warnings;
     let shown = |file: &std::path::Path| atm_common::PathText::shown(file);

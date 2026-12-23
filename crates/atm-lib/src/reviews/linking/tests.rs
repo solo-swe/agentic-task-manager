@@ -45,7 +45,7 @@ fn the_agent_at_work_is_the_one_whose_claim_is_in_this_folder() {
             .at_iso(NOW)
             .with_state_dir(dir.path())
             .runtime()
-            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
             .unwrap()
     };
     let p = open(json!({

@@ -52,7 +52,7 @@ fn opened(root: &Path) -> Project {
         .with_state_dir(root)
         .runtime()
         .with_git(atm_db::git::Git::system())
-        .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+        .open_project(&atm_common::ProjectAddress::of_folder(root))
         .unwrap()
 }
 /// A review of files (no commit of its own) naming ATM-12

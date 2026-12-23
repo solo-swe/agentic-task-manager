@@ -261,7 +261,7 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     let filters = args.filters();
     if derived && tolerant {
         // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
-        let snapshot = atm_lib::snapshot::task_snapshot(folder.tolerant_project()?, &filters)?;
+        let snapshot = atm_lib::snapshot::task_snapshot(folder.project_with_problems()?, &filters)?;
         print_json(&snapshot.listed());
         return Ok(());
     }

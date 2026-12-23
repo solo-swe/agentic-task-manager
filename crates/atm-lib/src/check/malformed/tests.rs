@@ -231,7 +231,7 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
         .keeping_workspaces_in_state_folder()
         .runtime();
     let project = runtime
-        .open_project(&ProjectAddress::of_folder(dir.path()), false)
+        .open_project(&ProjectAddress::of_folder(dir.path()))
         .unwrap();
     assert_eq!(
         errors_of(|errors| check_workspace_entries(&project, errors)),

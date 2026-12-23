@@ -256,12 +256,12 @@ impl AtmRuntime {
     }
 
     /// The project at `address`, opened by its scheme in this runtime: on this clock and environment and with this
-    /// state folder; with `tolerant`, a malformed task file is read as far as it can be (to show it).
+    /// state folder.
     ///
     /// # Errors
     /// A scheme it has none of; what the scheme refuses.
-    pub fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
-        self.schemes.open(address, Arc::new(self.clone()), tolerant)
+    pub fn open_project(&self, address: &ProjectAddress) -> Result<Project> {
+        self.schemes.open(address, Arc::new(self.clone()))
     }
 }
 
@@ -304,8 +304,8 @@ impl ProjectRuntime for AtmRuntime {
             .collect()
     }
 
-    fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
-        Self::open_project(self, address, tolerant)
+    fn open_project(&self, address: &ProjectAddress) -> Result<Project> {
+        Self::open_project(self, address)
     }
 
     fn foreign_cache(&self) -> &ForeignProjectCache {

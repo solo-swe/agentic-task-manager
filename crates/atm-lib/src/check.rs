@@ -169,7 +169,7 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
                 .address()
                 .ok()
                 .filter(|a| Some(crate::foreign::same_place(a.clone())) != asking)
-                .and_then(|address| runtime.open_project(&address, true).ok())
+                .and_then(|address| runtime.open_project(&address).ok())
             else {
                 continue;
             };
