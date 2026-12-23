@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { commentOnTask, editTask, resolveThread } from '../../src/lib/api/task-edits';
+import { addInboxItem, commentOnTask, editTask, moveItem, resolveThread } from '../../src/lib/api/task-edits';
 
 // A task's edit (lib/api/task-edits.ts, ATM-1171) alone: the changes' transport (review-changes' send) is faked,
 // recording what it was asked and answering what the test says
@@ -40,6 +40,43 @@ describe('editTask', () => {
   it('answers what the transport answered, a refusal too', async () => {
     fakes.answer = { ok: false, message: 'only a person may edit a task in the inbox' };
     expect(await editTask('p1', 'ATM-1', { name: 'x' })).toEqual(fakes.answer);
+  });
+});
+
+// ATM-1182: an inbox item added and moved through the task routes
+describe('the inbox’s changes', () => {
+  it('an addition is the tasks’ POST and add_task; a move the task’s status PUT and move_task_status', async () => {
+    expect(await addInboxItem('p1', 'A note')).toEqual({ ok: true, body: {} });
+    await moveItem('p1', 'IN 1', { status: 'discarded', reason: 'Not now.' });
+    await moveItem('p1', 'ATM-IN-1', { status: 'created' });
+    const added = { collection: 'inbox', text: 'A note' };
+    const discarded = { status: 'discarded', reason: 'Not now.' };
+    expect(fakes.sent).toEqual([
+      ['p1', { method: 'POST', area: 'tasks', resource: '', body: added, command: 'add_task', args: { task: added } }],
+      [
+        'p1',
+        {
+          method: 'PUT',
+          area: 'tasks',
+          resource: '/IN%201/status',
+          body: discarded,
+          command: 'move_task_status',
+          args: { key: 'IN 1', status: discarded },
+        },
+      ],
+      [
+        'p1',
+        expect.objectContaining({
+          resource: '/ATM-IN-1/status',
+          args: { key: 'ATM-IN-1', status: { status: 'created' } },
+        }),
+      ],
+    ]);
+  });
+
+  it('answers what the transport answered, a refusal too', async () => {
+    fakes.answer = { ok: false, message: 'only a discarded item is restored' };
+    expect(await moveItem('p1', 'IN-1', { status: 'created' })).toEqual(fakes.answer);
   });
 });
 

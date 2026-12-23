@@ -1,18 +1,65 @@
-//! A task changed from its details, as the user: its definition from the Edit mode (ATM-1171), the REST route
-//! `PATCH …/tasks/<key>` as a command, and its conversation (ATM-1172), the routes `POST …/tasks/<key>/comments` and
-//! its resolution; each through the same atm-lib call as its route, the request read with only its fields.
+//! A project's tasks changed from the page, as the user: an inbox item added (`POST …/tasks`, ATM-1182), a task's
+//! definition from the Edit mode (`PATCH …/tasks/<key>`, ATM-1171), an inbox item's status (`PUT …/tasks/<key>/status`,
+//! ATM-1182), and a task's conversation (ATM-1172), the routes `POST …/tasks/<key>/comments` and its resolution; each
+//! the REST route of the same work as a command, through the same atm-lib call, the request read with only its fields.
 
 use atm_common::task::CommentId;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::changes::{self, CommentRequest};
 use atm_lib::edit::{TaskEditRequest, edit_by_request};
+use atm_lib::inbox::{NewTask, StatusMove, add_from_page, move_status};
 use atm_lib::review_requests::request_from;
-use serde_json::json;
+use serde_json::{Value, json};
 use tauri::State;
 
-use super::inbox::object;
 use super::reviews::{ReviewRequest, as_user};
 use super::state::{AppError, AppState, Json};
+
+/// A request's body: an object, as the routes take it (a list would fill a request's fields in order)
+pub(super) fn object(body: ReviewRequest) -> Result<Value, AppError> {
+    if body.0.is_object() {
+        Ok(body.0)
+    } else {
+        Err(atm_common::Error::Invalid("not this request: the body is an object".into()).into())
+    }
+}
+
+/// `POST …/tasks`: an inbox item added (`{collection: "inbox", text}`), as the user. Answers the item.
+///
+/// # Errors
+/// No such workspace or project; a body that isn't one; the tasks' collection; what the inbox's rules refuse.
+#[tauri::command]
+#[specta::specta]
+pub async fn add_task(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    task: ReviewRequest,
+) -> Result<Json, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let new: NewTask = request_from(object(task)?)?;
+    Ok(Json(json!({ "item": add_from_page(&mut project, &new)? })))
+}
+
+/// `PUT …/tasks/<key>/status`: an inbox item discarded, with why, or restored, as the user. Answers the item.
+///
+/// # Errors
+/// No such workspace, project or item; a body that isn't a move; what the inbox's rules refuse.
+#[tauri::command]
+#[specta::specta]
+pub async fn move_task_status(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    key: String,
+    status: ReviewRequest,
+) -> Result<Json, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let move_to: StatusMove = request_from(object(status)?)?;
+    Ok(Json(
+        json!({ "item": move_status(&mut project, &key, &move_to)? }),
+    ))
+}
 
 /// `PATCH …/tasks/<key>`: what `atm task edit` takes, as the user. Answers the task as edited and the fields that
 /// changed.

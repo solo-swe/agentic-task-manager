@@ -1,14 +1,17 @@
-//! What a form may change, and by whom, is atm-lib's and its tests' (`edit::form`); the checks before a change reaches
-//! the route (Host, Origin, session token, JSON, its size) are `serve_request`'s. Here, on fixtures: the path the route
-//! takes, what it writes as the user and answers, and the status of each refusal, nothing written.
+//! What a form may change, and who adds or moves an inbox item, is atm-lib's and its tests' (`edit::form`, `inbox`);
+//! the checks before a change reaches the route (Host, Origin, session token, JSON, its size) are `serve_request`'s.
+//! Here, on fixtures: the paths the routes take, which route each method and resource reach, what each writes as the
+//! user and answers, and the status of each refusal, nothing written.
 
 use atm_lib::MemoryStore;
+use atm_lib::inbox::{self, Listing};
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
 
 use super::super::test_support::{Answer, answer, project_with};
 use super::*;
 
+const TASKS: &str = "/api/v2/workspaces/default/projects/p1/tasks";
 const T1: &str = "/api/v2/workspaces/default/projects/p1/tasks/T-1";
 
 fn project() -> MemoryStore {
@@ -22,7 +25,7 @@ fn project() -> MemoryStore {
 }
 
 fn send_to(fixture: &MemoryRuntime, method: &Method, path: &str, body: Value) -> Answer {
-    answer(serve_task_edit(
+    answer(serve_task_change(
         &Projects::of(fixture.workspaces()),
         method,
         path,
@@ -42,21 +45,274 @@ fn stored(fixture: &MemoryRuntime) -> Value {
 }
 
 #[test]
-fn only_one_tasks_path_takes_an_edit() {
+fn only_a_projects_tasks_a_task_and_its_status_take_changes() {
     for (path, ok) in [
+        ("/api/v2/workspaces/w/projects/p1/tasks", true),
         ("/api/v2/workspaces/w/projects/p1/tasks/ATM-3", true),
         ("/api/v2/workspaces/w/projects/p1/tasks/ATM-IN-3", true),
-        ("/api/v2/workspaces/w/projects/p1/tasks", false),
+        (
+            "/api/v2/workspaces/w/projects/p1/tasks/ATM-IN-3/status",
+            true,
+        ),
         ("/api/v2/workspaces/w/projects/p1/tasks/", false),
+        ("/api/v2/workspaces/w/projects/p1/tasks/ATM-3/", false),
         (
             "/api/v2/workspaces/w/projects/p1/tasks/ATM-3/comments",
             false,
         ),
+        (
+            "/api/v2/workspaces/w/projects/p1/tasks/ATM-3/status/x",
+            false,
+        ),
         ("/api/v2/workspaces//projects/p1/tasks/ATM-3", false),
         ("/api/v2/workspaces/w/projects//tasks/ATM-3", false),
+        ("/api/v2/workspaces/w/projects/p1/inbox", false),
         ("/api/v1/projects/p1/tasks/ATM-3", false),
     ] {
         assert_eq!(is_task_path(path), ok, "{path}");
+    }
+}
+
+/// Each method and resource to its route, or 405 for a resource there is, 404 for one there isn't
+#[test]
+fn a_method_and_resource_reach_their_route() {
+    for (method, resource, routed) in [
+        (Method::POST, vec![], Ok(Route::Add)),
+        (Method::PATCH, vec!["T-1"], Ok(Route::Edit("T-1"))),
+        (
+            Method::PUT,
+            vec!["IN-1", "status"],
+            Ok(Route::MoveStatus("IN-1")),
+        ),
+        (Method::GET, vec![], Err(StatusCode::METHOD_NOT_ALLOWED)),
+        (Method::PATCH, vec![], Err(StatusCode::METHOD_NOT_ALLOWED)),
+        (
+            Method::POST,
+            vec!["T-1"],
+            Err(StatusCode::METHOD_NOT_ALLOWED),
+        ),
+        (
+            Method::DELETE,
+            vec!["T-1"],
+            Err(StatusCode::METHOD_NOT_ALLOWED),
+        ),
+        (
+            Method::POST,
+            vec!["IN-1", "status"],
+            Err(StatusCode::METHOD_NOT_ALLOWED),
+        ),
+        (
+            Method::PATCH,
+            vec!["IN-1", "status"],
+            Err(StatusCode::METHOD_NOT_ALLOWED),
+        ),
+        (
+            Method::PUT,
+            vec!["IN-1", "state"],
+            Err(StatusCode::NOT_FOUND),
+        ),
+        (
+            Method::PUT,
+            vec!["IN-1", "status", "x"],
+            Err(StatusCode::NOT_FOUND),
+        ),
+    ] {
+        assert_eq!(
+            route(&method, &resource).map_err(|(status, _)| status),
+            routed,
+            "{method} {resource:?}"
+        );
+    }
+}
+
+/// The task data of a project keyed `APP`, with task T-1, its inbox empty.
+fn app() -> MemoryStore {
+    project_with(
+        &json!([{"id": "T-1", "name": "One", "status": "todo"}]),
+        &json!({"project": "App", "key": "APP"}),
+    )
+}
+
+/// The items of `p1`'s inbox: their IDs, texts and states.
+fn items(fixture: &MemoryRuntime) -> Value {
+    let page = inbox::list(
+        &fixture.member("p1").project().unwrap(),
+        Listing::All,
+        false,
+    )
+    .unwrap();
+    let page = serde_json::to_value(&page).unwrap();
+    json!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| json!([i["id"], i["text"], i["state"]]))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// The page adds an inbox item, as the user (only a person adds to a project's own inbox), and moves it: discarded
+/// with why, restored; each answers the item, 201 or 200, never kept
+#[test]
+fn an_inbox_item_is_added_and_moved_as_the_user() {
+    let fixture = MemoryRuntime::of(app());
+    let added = send_to(
+        &fixture,
+        &Method::POST,
+        TASKS,
+        json!({"collection": "inbox", "text": "Note"}),
+    );
+    assert_eq!(added.status, StatusCode::CREATED, "{:?}", added.unstamped());
+    assert_eq!(added.header("cache-control"), "no-store");
+    let id = added.unstamped()["item"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(items(&fixture), json!([[id, "Note", "created"]]));
+    let status = format!("{TASKS}/APP-{id}/status");
+    for (body, state) in [
+        (
+            json!({"status": "discarded", "reason": "Done already"}),
+            "discarded",
+        ),
+        (json!({"status": "created"}), "created"),
+    ] {
+        let got = send_to(&fixture, &Method::PUT, &status, body.clone());
+        assert_eq!(got.status, StatusCode::OK, "{body}");
+        assert_eq!(got.header("cache-control"), "no-store");
+        assert_eq!(got.unstamped()["item"]["id"], id.as_str());
+        assert_eq!(items(&fixture), json!([[id, "Note", state]]), "{body}");
+    }
+}
+
+/// What the routes or atm-lib refuse of an addition or a move: its status, and nothing written
+#[test]
+#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
+    let fixture = MemoryRuntime::of(app());
+    let open = send_to(
+        &fixture,
+        &Method::POST,
+        TASKS,
+        json!({"collection": "inbox", "text": "Open"}),
+    );
+    let open = open.unstamped()["item"]["id"].as_str().unwrap().to_owned();
+    let before = (items(&fixture), stored(&fixture));
+    let status = |key: &str| format!("{TASKS}/{key}/status");
+    for (method, path, body, refused) in [
+        // The tasks' collection isn't added to from the page
+        (
+            Method::POST,
+            TASKS.to_string(),
+            json!({"collection": "tasks", "text": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            TASKS.to_string(),
+            json!({"collection": "inbox", "text": "  "}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            TASKS.to_string(),
+            json!({"collection": "sprints", "text": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        // An unknown field (deny_unknown_fields), a missing one, a list
+        (
+            Method::POST,
+            TASKS.to_string(),
+            json!({"collection": "inbox", "text": "x", "by": "claude:a"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            TASKS.to_string(),
+            json!({"text": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            TASKS.to_string(),
+            json!(["inbox", "x"]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::PUT,
+            status(&open),
+            json!({"status": "discarded"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::PUT,
+            status(&open),
+            json!({"status": "discarded", "why": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        // Restoring an open item, injecting from the page, a status the inbox hasn't
+        (
+            Method::PUT,
+            status(&open),
+            json!({"status": "created"}),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::PUT,
+            status(&open),
+            json!({"status": "created", "reason": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::PUT,
+            status(&open),
+            json!({"status": "injected"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::PUT,
+            status(&open),
+            json!({"status": "done"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        // A task of the tasks has no status moved here; an item there isn't
+        (
+            Method::PUT,
+            status("T-1"),
+            json!({"status": "discarded", "reason": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::PUT,
+            status("APP-IN-99"),
+            json!({"status": "discarded", "reason": "x"}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::PUT,
+            status("LFB-IN-1"),
+            json!({"status": "discarded", "reason": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::DELETE,
+            status(&open),
+            json!({}),
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+        (
+            Method::POST,
+            "/api/v2/workspaces/default/projects/p9/tasks".to_string(),
+            json!({"collection": "inbox", "text": "x"}),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let got = send_to(&fixture, &method, &path, body.clone());
+        assert_eq!(got.status, refused, "{method} {path} {body}");
+        assert_ne!(got.error(), "", "{method} {path} {body}");
+        assert_eq!(
+            (items(&fixture), stored(&fixture)),
+            before,
+            "{method} {path} {body}"
+        );
     }
 }
 

@@ -27,11 +27,11 @@ export async function token(): Promise<string | null> {
   }
 }
 
-/** One change: its REST method, its resource (under the project's `area`: its reviews, its inbox, ATM-762, or its
- * tasks, ATM-1171), and its command with the arguments past workspace and project */
+/** One change: its REST method, its resource (under the project's `area`: its reviews, or its tasks, the inbox's
+ * items among them, ATM-1171, ATM-1182), and its command with the arguments past workspace and project */
 export interface Change {
   method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  area?: 'reviews' | 'inbox' | 'tasks';
+  area?: 'reviews' | 'tasks';
   resource: string;
   body: unknown;
   command: string;
@@ -41,7 +41,6 @@ export interface Change {
 /** What a change of each area changes, in a refusal's words */
 const AREA_NAMES: Record<NonNullable<Change['area']>, string> = {
   reviews: 'a review',
-  inbox: 'the inbox',
   tasks: 'a task',
 };
 

@@ -6,13 +6,15 @@ import type { TasksFile } from '../../src/lib/types';
 import { loadIntoDashboard } from './components.helpers';
 
 // The Inbox page (ATM-1172): the quick-add box, the board or the list over the items the page holds, and Waiting on
-// you. Adding is the inbox's route (stubbed); Asked of you has its own tests
+// you. Adding is the tasks' route (stubbed, ATM-1182); Asked of you has its own tests
 const sent = vi.hoisted(() => ({
   added: [] as unknown[][],
   answer: { ok: true } as { ok: boolean; message?: string },
 }));
+vi.mock('../../src/lib/api/task-edits', () => ({
+  addInboxItem: async (...args: unknown[]) => (sent.added.push(args), sent.answer),
+}));
 vi.mock('../../src/lib/api/inbox', () => ({
-  addItem: async (...args: unknown[]) => (sent.added.push(args), sent.answer),
   loadAsked: async () => ({ unchanged: false, asked: [], validators: {} }),
 }));
 const prefs = vi.hoisted(() => new Map<string, unknown>());

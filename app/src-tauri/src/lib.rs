@@ -30,10 +30,6 @@ use commands::{
     version, workspace_members, worktrees,
 };
 use commands::{
-    add_inbox_item, comment_on_task, decide_inbox_item, edit_inbox_item, edit_task, inbox_asked,
-    project_inbox, reply_inbox_item, resolve_task_thread,
-};
-use commands::{
     add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
     remove_machine, rename_machine,
 };
@@ -42,6 +38,9 @@ use commands::{
     poke_review, project_annotations, project_review, project_reviews, remove_review_draft,
     reopen_review, reply_to_review_comment, set_review_baseline, set_review_tasks,
     submit_review_decision, update_review_comment, update_review_draft,
+};
+use commands::{
+    add_task, comment_on_task, edit_task, inbox_asked, move_task_status, resolve_task_thread,
 };
 use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
@@ -126,14 +125,11 @@ macro_rules! app_commands {
             add_review_draft,
             update_review_draft,
             remove_review_draft,
-            project_inbox,
             project_documents,
-            add_inbox_item,
-            edit_inbox_item,
-            decide_inbox_item,
-            reply_inbox_item,
             inbox_asked,
+            add_task,
             edit_task,
+            move_task_status,
             comment_on_task,
             resolve_task_thread,
             project_timeline,

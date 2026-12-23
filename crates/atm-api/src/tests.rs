@@ -207,7 +207,8 @@ fn only_this_machines_names_are_served_on_any_port() {
     }
 }
 
-/// Reads only, but for the changes on reviews, the inbox and the workspaces; no preflight is ever answered
+/// Reads only, but for the changes on reviews, tasks and the workspaces; no preflight is ever answered; the inbox's own
+/// routes are gone (ATM-1182)
 #[test]
 fn only_reads_are_taken_but_on_what_may_change() {
     let facts = Arc::new(facts());
@@ -215,7 +216,8 @@ fn only_reads_are_taken_but_on_what_may_change() {
         (Method::OPTIONS, "/api/v2/workspaces"),
         (Method::POST, WHOAMI),
         (Method::DELETE, "/"),
-        (Method::PUT, "/api/v2/workspaces/default/projects/p1/tasks"),
+        (Method::PUT, "/api/v2/workspaces/default/projects/p1/stats"),
+        (Method::POST, "/api/v2/workspaces/default/projects/p1/inbox"),
     ] {
         let answer = take(&facts, request(method.clone(), path, &[], "{}"));
         assert_eq!(
@@ -407,7 +409,7 @@ fn the_page_through_a_tunnels_port_names_that_port_in_its_policy() {
     );
 }
 
-/// A change that passes its checks reaches the inbox's routes, the reviews' or the workspaces', by its path
+/// A change that passes its checks reaches the tasks' routes, the reviews' or the workspaces', by its path
 #[test]
 fn a_change_reaches_the_routes_its_path_names() {
     let facts = Arc::new(facts());
@@ -419,7 +421,7 @@ fn a_change_reaches_the_routes_its_path_names() {
     ];
     let project = "/api/v2/workspaces/default/projects/p1";
     // A method neither route has for the collection: each route's own refusal
-    for path in [format!("{project}/inbox"), format!("{project}/reviews")] {
+    for path in [format!("{project}/tasks"), format!("{project}/reviews")] {
         let answer = take(&facts, request(Method::DELETE, &path, &headers, "{}"));
         assert_eq!(
             (answer.status, answer.json()["error"].clone()),

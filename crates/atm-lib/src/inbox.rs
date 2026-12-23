@@ -822,84 +822,57 @@ pub fn unarchive(project: &mut Project, ids: &[ItemReference]) -> Result<Vec<Ite
     })
 }
 
-/// `POST …/inbox` (ATM-761): an item's text.
+/// `POST …/tasks` (ATM-1182): a task added from the page, of `collection`, its text. The page adds the inbox's items
+/// only: a task of the tasks is added by `atm task add`.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct NewItem {
+pub struct NewTask {
+    pub collection: Collection,
     pub text: String,
 }
 
-/// `PATCH …/inbox/<IN>`: an open item's new text.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ItemEdit {
-    pub text: String,
+/// The task `new` asks for added from the page, as the one acting: an inbox item, by [`add`]'s rules (a person adds to
+/// their own project's inbox).
+///
+/// # Errors
+/// `Invalid` for the tasks' collection; what [`add`] refuses.
+pub fn add_from_page(project: &mut Project, new: &NewTask) -> Result<ChangedItem> {
+    match new.collection {
+        Collection::Inbox => add(project, &new.text, None),
+        Collection::Tasks => Err(Error::Invalid(
+            "only an inbox item is added here: a task is added with atm task add".into(),
+        )),
+    }
 }
 
-/// What a person decides about an item on the page: discard it (with why), or bring a discarded one back. Inject isn't
-/// one: an agent records it, with the tasks it made (docs/inbox-design.md §7).
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum ItemDecisionKind {
-    Discarded,
-    Restored,
-}
-
-/// `POST …/inbox/<IN>/decisions`: a decision, and for a discard its reason.
+/// `PUT …/tasks/<key>/status` (ATM-1182): an inbox item's status moved from the page: `discarded`, with why, or
+/// `created` again. Injected isn't one: an agent records it, with the tasks it made (docs/inbox-design.md §7).
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct ItemDecision {
-    pub decision: ItemDecisionKind,
+pub struct StatusMove {
+    pub status: InboxState,
     #[serde(default)]
     pub reason: Option<String>,
 }
 
-/// A person's decision on item `id`: discarded with its reason, or restored (no reason).
+/// Item `key`'s status moved as `move_to` asks, as the one acting: discarded with its reason ([`discard`]), or
+/// restored with none ([`restore`]: a person restores).
 ///
 /// # Errors
-/// `Invalid` for a discard without a reason or a restore with one; what [`discard`] and [`restore`] refuse.
-pub fn decide(
-    project: &mut Project,
-    id: &ItemReference,
-    decision: &ItemDecision,
-) -> Result<ChangedItem> {
-    match (decision.decision, decision.reason.as_deref()) {
-        (ItemDecisionKind::Discarded, Some(reason)) => discard(project, id, reason),
-        (ItemDecisionKind::Discarded, None) => {
-            Err(Error::Invalid("a discard says why (reason)".into()))
-        }
-        (ItemDecisionKind::Restored, None) => restore(project, id),
-        (ItemDecisionKind::Restored, Some(_)) => {
-            Err(Error::Invalid("a restore takes no reason".into()))
-        }
+/// `Invalid` for a key that names no inbox item, a discard without a reason, a restore with one, or `injected`; what
+/// [`discard`] and [`restore`] refuse.
+pub fn move_status(project: &mut Project, key: &str, move_to: &StatusMove) -> Result<ChangedItem> {
+    let id = item_reference(key)?;
+    match (move_to.status, move_to.reason.as_deref()) {
+        (InboxState::Discarded, Some(reason)) => discard(project, &id, reason),
+        (InboxState::Discarded, None) => Err(Error::Invalid("a discard says why (reason)".into())),
+        (InboxState::Created, None) => restore(project, &id),
+        (InboxState::Created, Some(_)) => Err(Error::Invalid("a restore takes no reason".into())),
+        (InboxState::Injected, _) => Err(Error::Invalid(
+            "an item is injected by the triage skill (atm inbox inject), with the tasks it made"
+                .into(),
+        )),
     }
-}
-
-/// `POST …/inbox/<IN>/replies` (docs/inbox-replies-design.md §5, ATM-811): what the reply is, its text, and for an
-/// answer the question it answers.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ItemReply {
-    pub kind: String,
-    pub body: String,
-    #[serde(default)]
-    pub answers: Option<String>,
-}
-
-/// The page's reply on item `id`, as the one acting in this project (never from another: that is the CLI's
-/// `--project`): [`reply`] with the kind `new.kind` names.
-///
-/// # Errors
-/// `Invalid` for a kind that isn't one; what [`reply`] refuses.
-pub fn reply_to(project: &mut Project, id: &ItemReference, new: &ItemReply) -> Result<InboxReply> {
-    let kind = ReplyKind::parse(&new.kind).ok_or_else(|| {
-        Error::Invalid(format!(
-            "a reply is a note, a question or an answer, not '{}'",
-            new.kind
-        ))
-    })?;
-    let answers = answered_question(new.answers.as_deref())?;
-    reply(project, id, kind, answers.as_ref(), &new.body, None)
 }
 
 /// The question an answer names, as given (`--answer`, a reply's `answers`): trimmed, none when empty.

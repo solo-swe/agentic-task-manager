@@ -240,7 +240,8 @@ async fn serve_checked_review_change(
     };
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
+            // A task's change (ATM-1171, ATM-1182) or its conversation's (ATM-1169), or a workspaces' change
+            // (ATM-841), behind the same checks, to its own routes
             if path == routes::CUSTOMIZATION_PATH {
                 routes::serve_customization_change(
                     &served.projects,
@@ -248,12 +249,10 @@ async fn serve_checked_review_change(
                     &body,
                     if_match.as_deref(),
                 )
-            } else if routes::is_inbox_path(&path) {
-                routes::serve_inbox_change(&served.projects, &method, &path, &body)
             } else if routes::is_conversation_path(&path) {
                 routes::serve_conversation_change(&served.projects, &method, &path, &body)
             } else if routes::is_task_path(&path) {
-                routes::serve_task_edit(&served.projects, &method, &path, &body)
+                routes::serve_task_change(&served.projects, &method, &path, &body)
             } else if routes::is_workspaces_path(&path) {
                 routes::serve_workspace_change(&served.projects, &method, &path, &body)
             } else {
@@ -350,11 +349,11 @@ fn send_conditional(
     send(StatusCode::OK, body(), content_type, Some(etag), headers)
 }
 
-/// Whether `path` takes changes: a project's reviews, its inbox (ATM-761), a task's conversation (ATM-1169) and its
-/// definition (ATM-1171), the workspaces (ATM-841) and the customization (ATM-903). Every other path is read-only.
+/// Whether `path` takes changes: a project's reviews, its tasks (an inbox item added, a task's definition and an inbox
+/// item's status, ATM-1171, ATM-1182) and a task's conversation (ATM-1169), the workspaces (ATM-841) and the
+/// customization (ATM-903). Every other path is read-only.
 fn takes_changes(path: &str) -> bool {
     routes::is_reviews_path(path)
-        || routes::is_inbox_path(path)
         || routes::is_conversation_path(path)
         || routes::is_task_path(path)
         || routes::is_workspaces_path(path)
@@ -394,12 +393,12 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     let changes_reviews = changes_something(&method) && takes_changes(request.uri().path());
     if method != Method::GET && method != Method::HEAD && !changes_reviews {
         // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
-        // every path but a project's reviews, its inbox (ATM-761), its tasks and their conversations (ATM-1169,
-        // ATM-1171), the workspaces (ATM-841) and the customization (ATM-903) is read-only
+        // every path but a project's reviews, its tasks and their conversations (ATM-1169, ATM-1171, ATM-1182), the
+        // workspaces (ATM-841) and the customization (ATM-903) is read-only
         return send_error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, tasks and their comments, \
-             the workspaces and the customization",
+            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, tasks and their comments, the \
+             workspaces and the customization",
         );
     }
     let host = request

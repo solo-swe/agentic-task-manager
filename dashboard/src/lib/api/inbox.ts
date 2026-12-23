@@ -1,8 +1,7 @@
-// A project's inbox (docs/inbox-design.md §6–§7, ATM-762): the page's changes, as the user: add, discard with a
-// reason, restore; and *Asked of you* (ATM-814). Its items are read as the inbox collection's tasks (ATM-1172), and a
-// conversation is a task's. Injecting is an agent's (the triage skill's), never the page's.
+// A project's *Asked of you* (ATM-814): the questions other projects' inboxes ask about what this one left there. Its
+// items are the inbox collection's tasks, read and changed through the task routes (ATM-1172, ATM-1182: `task-edits`),
+// and a conversation is a task's. Injecting is an agent's (the triage skill's), never the page's.
 import { askedUrl, browserFetch, fetchFile, type Fetch, type Validators } from './http';
-import { send, type ChangeResult } from './review-changes';
 
 /** What a task an item became is now, as atm answers it (ATM-773): another project's names its `project` */
 export interface TaskState {
@@ -92,44 +91,4 @@ export async function loadAsked(
       typeof a.item.text === 'string',
   );
   return { unchanged: false, asked, validators: file.validators };
-}
-
-const item = (id: string) => `/${encodeURIComponent(id)}`;
-
-/** A new item, as the user */
-export function addItem(project: string, text: string): Promise<ChangeResult> {
-  return send(project, {
-    method: 'POST',
-    area: 'inbox',
-    resource: '',
-    body: { text },
-    command: 'add_inbox_item',
-    args: { item: { text } },
-  });
-}
-
-/** An item discarded, with why */
-export function discardItem(project: string, id: string, reason: string): Promise<ChangeResult> {
-  const decision = { decision: 'discarded', reason };
-  return send(project, {
-    method: 'POST',
-    area: 'inbox',
-    resource: `${item(id)}/decisions`,
-    body: decision,
-    command: 'decide_inbox_item',
-    args: { id, decision },
-  });
-}
-
-/** A discarded item brought back */
-export function restoreItem(project: string, id: string): Promise<ChangeResult> {
-  const decision = { decision: 'restored' };
-  return send(project, {
-    method: 'POST',
-    area: 'inbox',
-    resource: `${item(id)}/decisions`,
-    body: decision,
-    command: 'decide_inbox_item',
-    args: { id, decision },
-  });
 }

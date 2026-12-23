@@ -5,9 +5,11 @@
 //! - [`tasks`]: a project's tasks with what atm derives for them (`…/<w>/projects/<p>/tasks`);
 //! - [`claims`]: its claims and worktrees; [`logo`]: its logo;
 //! - [`documents`]: its files for the document viewer (`documents?path=`, `files?path=`);
-//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), [`inbox`]: its inbox (ATM-761), a task's
-//!   [`conversation`] (ATM-1169) and its [`edits`] (ATM-1171), the workspaces' changes in [`workspaces`] (ATM-841), and the user's
-//!   [`customization`] (ATM-903), the only routes that change anything, behind the same checks.
+//! - [`inbox`]: *Asked of you*, the questions other projects' inboxes ask about what it left there (ATM-814);
+//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), its tasks' [`edits`] (an inbox item added, a task's
+//!   definition, an inbox item's status; ATM-1171, ATM-1182) and a task's [`conversation`] (ATM-1169), the workspaces'
+//!   changes in [`workspaces`] (ATM-841), and the user's [`customization`] (ATM-903), the only routes that change
+//!   anything, behind the same checks.
 //!
 //! The v1 routes (`/api/projects`, `/api/search`, `/api/v1/projects/<p>/…`, `/p/<p>/…`) are the same for the `default`
 //! workspace. Each through atm-lib, on a snapshot of the project opened for the request; each read with an `ETag`, so
@@ -45,8 +47,7 @@ use super::{send, send_error};
 
 pub use conversation::{is_conversation_path, serve_conversation_change};
 pub use customization::{CUSTOMIZATION_PATH, serve_customization_change};
-pub use edits::{is_task_path, serve_task_edit};
-pub use inbox::{is_inbox_path, serve_inbox_change};
+pub use edits::{is_task_path, serve_task_change};
 use query::Query;
 pub use query::QueryString;
 pub use reviews::{is_reviews_path, serve_review_change};
@@ -272,8 +273,6 @@ enum ProjectRead {
     Review(ReviewRef),
     /// The user's drafts on a review (ATM-612)
     Drafts(ReviewRef),
-    /// Its inbox's items (ATM-761)
-    Inbox,
     /// The questions other projects' inboxes ask about what it left there (ATM-814)
     Asked,
     /// Its timeline (ATM-816)
@@ -300,7 +299,6 @@ impl ProjectRead {
             ["reviews", atm_lib::review_pages::UNSAVED_LIVE] => Self::UnsavedLive,
             ["reviews", cr] if !cr.is_empty() => Self::Review(review(cr)),
             ["reviews", cr, "drafts"] if !cr.is_empty() => Self::Drafts(review(cr)),
-            ["inbox"] => Self::Inbox,
             ["inbox", "asked"] => Self::Asked,
             ["timeline"] => Self::Timeline,
             ["annotations"] => Self::Annotations,
@@ -334,7 +332,6 @@ fn serve_project_read(
         ProjectRead::UnsavedLive => reviews::get_unsaved_live(project, query, request),
         ProjectRead::Review(review) => reviews::get_review(project, &review, query, request),
         ProjectRead::Drafts(review) => reviews::get_drafts(project, &review),
-        ProjectRead::Inbox => inbox::get_inbox(project, query, request),
         ProjectRead::Asked => inbox::get_asked(project, request),
         ProjectRead::Timeline => timeline::get_timeline(project, query, request),
         ProjectRead::Annotations => annotations::get_annotations(project, query),
@@ -420,7 +417,6 @@ pub fn serve(
             | ProjectRead::Files
             | ProjectRead::Reviews
             | ProjectRead::Review(_)
-            | ProjectRead::Inbox
             | ProjectRead::Asked
             | ProjectRead::Timeline),
         ) = ProjectRead::named(&route.split('/').collect::<Vec<_>>())

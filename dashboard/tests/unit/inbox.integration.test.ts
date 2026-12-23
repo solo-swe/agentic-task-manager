@@ -2,11 +2,13 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeDocument } from './browser.fakes';
 import { askedUrl, type Fetch } from '../../src/lib/api/http';
-import { addItem, discardItem, loadAsked, restoreItem } from '../../src/lib/api/inbox';
+import { loadAsked } from '../../src/lib/api/inbox';
 import { callFor } from '../../src/lib/api/ipc';
+import { addInboxItem, moveItem } from '../../src/lib/api/task-edits';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// The inbox's client (lib/api/inbox.ts, ATM-762) with the modules under it together: its address in the page's
+// The inbox's client (lib/api/inbox.ts, and its changes in lib/api/task-edits.ts, ATM-1182) with the modules under it
+// together: its address in the page's
 // (lib/address.ts), the changes' transport (lib/api/review-changes.ts) and the app's commands (lib/api/ipc.ts). Only
 // fetch and the IPC are stubbed. Its own unit tests are api-inbox.test.ts.
 const where = vi.hoisted(() => ({ app: false }));
@@ -65,20 +67,21 @@ describe('loadAsked', () => {
   });
 });
 
+// ATM-1182: an item added and moved through the task routes
 describe('the inbox’s changes', () => {
-  it('in the browser, each is its route under the project’s inbox, with the page’s token, as JSON', async () => {
+  it('in the browser, each is its task route, with the page’s token, as JSON', async () => {
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
       async () => new Response(JSON.stringify({ item: { id: 'IN-1' } }), { status: 200 }),
     );
     vi.stubGlobal('fetch', fetch);
-    await addItem('p1', 'A note');
-    await discardItem('p1', 'IN-1', 'Not now.');
-    await restoreItem('p1', 'IN-1');
-    const inbox = '/api/v2/workspaces/default/projects/p1/inbox';
+    await addInboxItem('p1', 'A note');
+    await moveItem('p1', 'IN-1', { status: 'discarded', reason: 'Not now.' });
+    await moveItem('p1', 'IN-1', { status: 'created' });
+    const tasks = '/api/v2/workspaces/default/projects/p1/tasks';
     expect(fetch.mock.calls.map(([url, init]) => [url, init!.method, JSON.parse(String(init!.body))])).toEqual([
-      [inbox, 'POST', { text: 'A note' }],
-      [`${inbox}/IN-1/decisions`, 'POST', { decision: 'discarded', reason: 'Not now.' }],
-      [`${inbox}/IN-1/decisions`, 'POST', { decision: 'restored' }],
+      [tasks, 'POST', { collection: 'inbox', text: 'A note' }],
+      [`${tasks}/IN-1/status`, 'PUT', { status: 'discarded', reason: 'Not now.' }],
+      [`${tasks}/IN-1/status`, 'PUT', { status: 'created' }],
     ]);
     expect((fetch.mock.calls[0][1]!.headers as Record<string, string>)['X-Atm-Session']).toBe(TOKEN);
   });
@@ -88,13 +91,13 @@ describe('the inbox’s changes', () => {
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ error: 'no such item' }), { status: 404 })),
     );
-    expect(await restoreItem('p1', 'IN-9')).toEqual({ ok: false, message: 'no such item' });
+    expect(await moveItem('p1', 'IN-9', { status: 'created' })).toEqual({ ok: false, message: 'no such item' });
     withToken(null);
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    expect(await addItem('p1', 'x')).toEqual({
+    expect(await addInboxItem('p1', 'x')).toEqual({
       ok: false,
-      message: 'This page wasn’t served by atm, so it can’t change the inbox.',
+      message: 'This page wasn’t served by atm, so it can’t change a task.',
     });
     // Only the dev server asked for its token (a test runs as development does): no change sent
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/__dev/atm-session']);
@@ -108,14 +111,14 @@ describe('the inbox’s changes', () => {
       return { item: { id: 'IN-1' } };
     });
     setApiWorkspace('w');
-    await addItem('p1', 'A note');
-    await discardItem('p1', 'IN-1', 'Not now.');
-    await restoreItem('p1', 'IN-1');
+    await addInboxItem('p1', 'A note');
+    await moveItem('p1', 'IN-1', { status: 'discarded', reason: 'Not now.' });
+    await moveItem('p1', 'IN-1', { status: 'created' });
     const at = { workspace: 'w', project: 'p1' };
     expect(calls).toEqual([
-      ['add_inbox_item', { ...at, item: { text: 'A note' } }],
-      ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'discarded', reason: 'Not now.' } }],
-      ['decide_inbox_item', { ...at, id: 'IN-1', decision: { decision: 'restored' } }],
+      ['add_task', { ...at, task: { collection: 'inbox', text: 'A note' } }],
+      ['move_task_status', { ...at, key: 'IN-1', status: { status: 'discarded', reason: 'Not now.' } }],
+      ['move_task_status', { ...at, key: 'IN-1', status: { status: 'created' } }],
     ]);
   });
 });

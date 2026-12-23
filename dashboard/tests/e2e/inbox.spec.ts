@@ -3,7 +3,8 @@ import { expect, openDashboard, test, type FixtureInboxItem, type TasksServer } 
 import { E2E_SESSION } from './session.mjs';
 
 // The Inbox page (docs/inbox-as-tasks-design.md §5, ATM-1172): the inbox collection's board and list, its items read
-// as tasks through the task route (`?collection=inbox`, atm's own views), changed through the inbox's routes
+// as tasks through the task route (`?collection=inbox`, atm's own views), added and moved through the task routes
+// (ATM-1182)
 
 const ITEMS: FixtureInboxItem[] = [
   { id: 'IN-3', text: 'Look at how others triage', state: 'created', created_by: 'Hakan' },
@@ -56,7 +57,12 @@ test.describe('the Inbox page', () => {
     await expect(box).toHaveValue('');
     await expect(box).toBeFocused();
     expect(tasksServer.inboxChanges).toEqual([
-      { method: 'POST', path: '', body: { text: 'Scroll to the moved card' }, session: E2E_SESSION },
+      {
+        method: 'POST',
+        path: '',
+        body: { collection: 'inbox', text: 'Scroll to the moved card' },
+        session: E2E_SESSION,
+      },
     ]);
   });
 
@@ -100,8 +106,8 @@ test.describe('the Inbox page', () => {
     await details.locator('#detail-restore').click();
     await expect(details.locator('#detail-discard')).toBeVisible();
     expect(tasksServer.inboxChanges.map((c) => [c.method, c.path, c.body])).toEqual([
-      ['POST', '/IN-3/decisions', { decision: 'discarded', reason: 'Not now.' }],
-      ['POST', '/IN-3/decisions', { decision: 'restored' }],
+      ['PUT', '/IN-3/status', { status: 'discarded', reason: 'Not now.' }],
+      ['PUT', '/IN-3/status', { status: 'created' }],
     ]);
   });
 
@@ -181,7 +187,7 @@ test.describe('the Inbox page', () => {
     await box.fill('From the app');
     await box.press('Enter');
     await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(2);
-    expect(tasksServer.inboxChanges.at(-1)).toMatchObject({ method: 'add_inbox_item' });
+    expect(tasksServer.inboxChanges.at(-1)).toMatchObject({ method: 'add_task' });
     expect(tasksServer.httpRequests.filter((p) => p.includes('/inbox') || p.includes('collection='))).toEqual([]);
     // Half written, another tab and back: still there
     await box.fill('Half written');

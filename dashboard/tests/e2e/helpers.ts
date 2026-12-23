@@ -47,8 +47,11 @@ const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/revi
 const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
 /** A task of a project, v2's, where the page's PATCH edits it (ATM-1171) */
 const TASK_EDIT = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)(?:\?.*)?$/;
-/** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
-const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
+/** A project's tasks, where the page's POST adds an inbox item, and a task's status, where its PUT moves one
+ * (ATM-1182), v2's */
+const TASK_CHANGE = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks(?:\/([^/?]+)\/status)?(?:\?.*)?$/;
+/** A project's *Asked of you* (ATM-814), v1's and v2's */
+const INBOX_ASKED = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox\/asked(?:\?.*)?$/;
 
 /** The Settings page, from the ⋯ menu's Settings… (ATM-964) */
 export async function openSettings(page: Page) {
@@ -156,17 +159,6 @@ export interface FixtureInboxItem {
   replies?: { id: string; kind: string; body: string; by?: string; answers?: string; open?: boolean }[];
   open_questions?: string[];
   waiting_on_requester?: boolean;
-}
-
-/** An item's thread as atm answers it: each question open until an answer names it, the open ones, and whether one
- * waits on the requester (the item still open) */
-function withThread(item: FixtureInboxItem): FixtureInboxItem {
-  const replies = item.replies ?? [];
-  const answered = new Set(replies.filter((r) => r.kind === 'answer').map((r) => r.answers));
-  for (const r of replies) if (r.kind === 'question') r.open = !answered.has(r.id);
-  item.open_questions = replies.filter((r) => r.kind === 'question' && r.open).map((r) => r.id);
-  item.waiting_on_requester = item.state === 'created' && item.open_questions.length > 0;
-  return item;
 }
 
 /** A file as the documents route answers it (docs/multi-project-api.md §2.6): Markdown by default, as it is */
@@ -757,49 +749,15 @@ export class TasksServer {
   inboxArchive: FixtureInboxItem[] = [];
   /** What the default project's *Asked of you* answers (ATM-814): items it left in other projects, waiting on it */
   askedOfYou: { project: string; project_name: string; item: FixtureInboxItem }[] = [];
-  /** The inbox listings asked for (their query), and the changes the page sent with their session token */
+  /** The inbox's listings asked for (their URL), and the changes the page sent with their session token */
   inboxRequests: string[] = [];
   inboxChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
 
-  /** The inbox's answer to one operation, as atm's routes and commands give it: `[status, body]` */
+  /** The inbox's answer to an item added or moved, as atm's task routes and commands give it (ATM-1182):
+   * `[status, body]` */
   private answerInbox(
-    op:
-      | { list: { state?: string | null; archived: boolean } }
-      | { add: string }
-      | { edit: [string, string] }
-      | {
-          decide: [string, { decision?: string; reason?: string }];
-        }
-      | { reply: [string, { kind?: string; body?: string; answers?: string }] },
+    op: { add: string } | { move: [string, { status?: string; reason?: string }] },
   ): [number, unknown] {
-    if ('reply' in op) {
-      const [id, reply] = op.reply;
-      const item = this.inbox.find((i) => i.id === id);
-      if (!item) return [404, { error: `no item ${id}` }];
-      if (!reply.body?.trim()) return [400, { error: 'a reply needs some text' }];
-      if (reply.kind === 'question' && item.state !== 'created')
-        return [403, { error: `${id} isn't open: no more questions` }];
-      if (reply.kind === 'answer' && !item.replies?.some((r) => r.id === reply.answers && r.kind === 'question'))
-        return [404, { error: `no question ${reply.answers ?? ''}` }];
-      const replies = (item.replies ??= []);
-      const made = {
-        id: `r${replies.length + 1}`,
-        kind: reply.kind ?? 'note',
-        body: reply.body.trim(),
-        by: 'Ana',
-        ...(reply.answers ? { answers: reply.answers } : {}),
-      };
-      replies.push(made);
-      withThread(item);
-      return [201, { reply: made }];
-    }
-    if ('list' in op) {
-      const all = (op.list.archived ? this.inboxArchive : this.inbox).map(withThread);
-      const state = op.list.state || 'created';
-      const count = (s: string) => all.filter((i) => i.state === s).length;
-      const items = state === 'all' ? all : all.filter((i) => i.state === state);
-      return [200, { items, created: count('created'), discarded: count('discarded'), injected: count('injected') }];
-    }
     if ('add' in op) {
       if (!op.add.trim()) return [400, { error: 'an item needs some text' }];
       const next = Math.max(0, ...[...this.inbox, ...this.inboxArchive].map((i) => Number(i.id.slice(3)))) + 1;
@@ -813,25 +771,20 @@ export class TasksServer {
       this.inbox.unshift(item);
       return [201, { item }];
     }
-    const [id] = 'edit' in op ? op.edit : op.decide;
+    const [key, move] = op.move;
+    const id = /(IN-\d+)$/.exec(key)?.[1] ?? key;
     const item = this.inbox.find((i) => i.id === id);
-    if (!item) return [404, { error: `no item ${id}` }];
-    if ('edit' in op) {
-      if (item.state !== 'created') return [403, { error: `${id} isn't open` }];
-      item.text = op.edit[1];
+    if (!item) return [404, { error: `no item ${key}` }];
+    if (move.status === 'discarded' && item.state === 'created' && move.reason?.trim()) {
+      Object.assign(item, { state: 'discarded', reason: move.reason });
       return [200, { item }];
     }
-    const decision = op.decide[1];
-    if (decision.decision === 'discarded' && item.state === 'created' && decision.reason?.trim()) {
-      Object.assign(item, { state: 'discarded', reason: decision.reason });
-      return [200, { item }];
-    }
-    if (decision.decision === 'restored' && item.state === 'discarded') {
+    if (move.status === 'created' && !move.reason && item.state === 'discarded') {
       item.state = 'created';
       delete item.reason;
       return [200, { item }];
     }
-    return [403, { error: `${id} can't be ${decision.decision} now` }];
+    return [403, { error: `${key} can't be ${move.status ?? 'moved'} now` }];
   }
 
   /** Serve the reviews list (`GET …/reviews`) */
@@ -1416,37 +1369,36 @@ export class TasksServer {
       this.use(data);
       return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, changed: Object.keys(body) });
     });
-    await this.page.route(INBOX, (route) => {
+    await this.page.route(TASK_CHANGE, (route) => {
       const request = route.request();
-      const [, id, rest] = INBOX.exec(request.url())!;
-      if (decodeURIComponent(id) !== this.projectId)
-        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
-      const url = new URL(request.url());
+      const [, id, rawKey] = TASK_CHANGE.exec(request.url())!;
+      const adding = request.method() === 'POST' && !rawKey;
+      const moving = request.method() === 'PUT' && rawKey;
+      if (!adding && !moving) return route.fallback();
       const answer = ([status, body]: [number, unknown]) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-      // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
-      if (request.method() === 'GET' && rest === '/asked') return answer([200, { asked: this.askedOfYou }]);
-      if (request.method() === 'GET') {
-        this.inboxRequests.push(url.search);
-        return answer(
-          this.answerInbox({
-            list: { state: url.searchParams.get('state'), archived: url.searchParams.get('archived') === '1' },
-          }),
-        );
-      }
-      const path = rest ?? '';
-      const body = request.postDataJSON() as { text?: string; decision?: string; reason?: string };
+      if (decodeURIComponent(id) !== this.projectId) return answer([404, { error: 'unknown project' }]);
+      const body = request.postDataJSON() as { collection?: string; text?: string; status?: string; reason?: string };
+      const path = rawKey ? `/${rawKey}/status` : '';
       this.inboxChanges.push({ method: request.method(), path, body, session: request.headers()['x-atm-session'] });
-      const replied = /^\/?([^/]+)\/replies$/.exec(path);
-      if (request.method() === 'POST' && replied)
-        return answer(this.answerInbox({ reply: [decodeURIComponent(replied[1]), body as never] }));
-      const [, item, decisions] = /^\/?([^/]*)(\/decisions)?$/.exec(path) ?? [];
-      if (request.method() === 'POST' && !item) return answer(this.answerInbox({ add: body.text ?? '' }));
-      if (request.method() === 'PATCH' && item && !decisions)
-        return answer(this.answerInbox({ edit: [decodeURIComponent(item), body.text ?? ''] }));
-      if (request.method() === 'POST' && item && decisions)
-        return answer(this.answerInbox({ decide: [decodeURIComponent(item), body] }));
-      return answer([405, { error: 'no such route' }]);
+      if (adding)
+        return answer(
+          body.collection === 'inbox'
+            ? this.answerInbox({ add: body.text ?? '' })
+            : [400, { error: 'only an inbox item is added here' }],
+        );
+      return answer(this.answerInbox({ move: [decodeURIComponent(rawKey), body] }));
+    });
+    // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
+    await this.page.route(INBOX_ASKED, (route) => {
+      const [, id] = INBOX_ASKED.exec(route.request().url())!;
+      if (decodeURIComponent(id) !== this.projectId)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ asked: this.askedOfYou }),
+      });
     });
     await this.page.route(V1_DOCUMENTS, (route) => {
       const url = new URL(route.request().url());
@@ -2173,25 +2125,15 @@ export class TasksServer {
       }
       case 'inbox_asked':
         return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
-      case 'project_inbox':
-      case 'add_inbox_item':
-      case 'edit_inbox_item':
-      case 'decide_inbox_item':
-      case 'reply_inbox_item': {
+      // An inbox item added and moved, as the task routes are (ATM-1182)
+      case 'add_task':
+      case 'move_task_status': {
         if (project !== this.projectId) return unknown;
-        const [status, answered] = this.answerInbox(
-          command === 'project_inbox'
-            ? { list: { state: (args.which as string | undefined) ?? null, archived: args.archived === true } }
-            : command === 'add_inbox_item'
-              ? { add: String((args.item as { text?: string }).text ?? '') }
-              : command === 'edit_inbox_item'
-                ? { edit: [String(args.id), String((args.edit as { text?: string }).text ?? '')] }
-                : command === 'reply_inbox_item'
-                  ? { reply: [String(args.id), args.reply as { kind?: string; body?: string; answers?: string }] }
-                  : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
-        );
-        if (command !== 'project_inbox')
-          this.inboxChanges.push({ method: command, path: String(args.id ?? ''), body: args, session: undefined });
+        const [status, answered] =
+          command === 'add_task'
+            ? this.answerInbox({ add: String((args.task as { text?: string }).text ?? '') })
+            : this.answerInbox({ move: [String(args.key), args.status as { status?: string; reason?: string }] });
+        this.inboxChanges.push({ method: command, path: String(args.key ?? ''), body: args, session: undefined });
         if (status < 300) return { ok: answered };
         const kind = status === 404 ? 'not_found' : status === 400 ? 'invalid' : 'refused';
         return { error: { kind, message: (answered as { error: string }).error } };

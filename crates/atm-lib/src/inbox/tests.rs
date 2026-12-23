@@ -162,12 +162,8 @@ fn reply(
     )
 }
 
-fn reply_to(project: &mut Project, id: &str, new: &ItemReply) -> Result<InboxReply> {
-    super::reply_to(project, &item_reference(id)?, new)
-}
-
-fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<Value> {
-    super::decide(project, &item_reference(id)?, decision).map(|item| json!(item))
+fn move_status(project: &mut Project, key: &str, move_to: &StatusMove) -> Result<Value> {
+    super::move_status(project, key, move_to).map(|item| json!(item))
 }
 
 fn show(project: &Project, id: &str) -> Result<Value> {
@@ -449,12 +445,12 @@ fn a_person_restores_a_discarded_item_which_forgets_its_reason() {
     );
 }
 
-// The page's requests (ATM-761)
+// The page's requests (ATM-1182: through the task routes)
 
 #[test]
-fn a_decision_discards_with_its_reason_or_restores_without_one() {
-    let decision = |decision, reason: Option<&str>| ItemDecision {
-        decision,
+fn a_status_move_discards_with_its_reason_or_restores_without_one() {
+    let move_to = |status, reason: Option<&str>| StatusMove {
+        status,
         reason: reason.map(String::from),
     };
     let mut p = project_with(
@@ -463,58 +459,94 @@ fn a_decision_discards_with_its_reason_or_restores_without_one() {
         PERSON,
     );
     for wrong in [
-        decision(ItemDecisionKind::Discarded, None),
-        decision(ItemDecisionKind::Restored, Some("why")),
+        move_to(InboxState::Discarded, None),
+        move_to(InboxState::Created, Some("why")),
+        move_to(InboxState::Injected, None),
     ] {
         assert!(
-            matches!(decide(&mut p, "IN-1", &wrong), Err(Error::Invalid(_))),
+            matches!(move_status(&mut p, "IN-1", &wrong), Err(Error::Invalid(_))),
             "{wrong:?}"
         );
     }
-    let gone = decide(
+    // A key that names no inbox item: a task's, or nothing
+    for key in ["T-1", "nope"] {
+        assert!(
+            matches!(
+                move_status(&mut p, key, &move_to(InboxState::Discarded, Some("x"))),
+                Err(Error::Invalid(_))
+            ),
+            "{key}"
+        );
+    }
+    let gone = move_status(
         &mut p,
         "IN-1",
-        &decision(ItemDecisionKind::Discarded, Some("Done already")),
+        &move_to(InboxState::Discarded, Some("Done already")),
     )
     .unwrap();
     assert_eq!(
         (gone["state"].as_str(), gone["reason"].as_str()),
         (Some("discarded"), Some("Done already"))
     );
-    let back = decide(&mut p, "IN-1", &decision(ItemDecisionKind::Restored, None)).unwrap();
+    let back = move_status(&mut p, "IN-1", &move_to(InboxState::Created, None)).unwrap();
     assert_eq!(back["state"], "created");
     // A restore is a person's, as restore() is
     let mut agent = as_actor(p, AGENT);
-    decide(
+    move_status(
         &mut agent,
         "IN-1",
-        &decision(ItemDecisionKind::Discarded, Some("x")),
+        &move_to(InboxState::Discarded, Some("x")),
     )
     .unwrap();
     assert!(matches!(
-        decide(
-            &mut agent,
-            "IN-1",
-            &decision(ItemDecisionKind::Restored, None)
-        ),
+        move_status(&mut agent, "IN-1", &move_to(InboxState::Created, None)),
+        Err(Error::Refused(_))
+    ));
+}
+
+/// The page adds to the inbox only, as a person: an agent is refused, as `add` refuses it; a task of the tasks is
+/// added by atm task add
+#[test]
+fn the_page_adds_an_inbox_item_only() {
+    let new = |collection, text: &str| NewTask {
+        collection,
+        text: text.into(),
+    };
+    let mut p = project_with(inbox(&[]), empty_inbox(), PERSON);
+    let added = add_from_page(&mut p, &new(Collection::Inbox, "Note")).unwrap();
+    assert_eq!(json!(added)["text"], "Note");
+    assert!(matches!(
+        add_from_page(&mut p, &new(Collection::Tasks, "Task")),
+        Err(Error::Invalid(_))
+    ));
+    let mut agent = as_actor(p, AGENT);
+    assert!(matches!(
+        add_from_page(&mut agent, &new(Collection::Inbox, "x")),
         Err(Error::Refused(_))
     ));
 }
 
 #[test]
-fn the_page_s_requests_take_their_fields_and_no_other_and_no_injection() {
-    let parsed = |v: Value| serde_json::from_value::<ItemDecision>(v);
-    assert!(parsed(json!({"decision": "discarded", "reason": "x"})).is_ok());
-    assert!(parsed(json!({"decision": "restored"})).is_ok());
+fn the_page_s_requests_take_their_fields_and_no_other_and_no_status_of_another_collection() {
+    let parsed = |v: Value| serde_json::from_value::<StatusMove>(v);
+    assert!(parsed(json!({"status": "discarded", "reason": "x"})).is_ok());
+    assert!(parsed(json!({"status": "created"})).is_ok());
     for refused in [
-        json!({"decision": "injected"}),
-        json!({"decision": "discarded", "reason": "x", "by": "claude:a"}),
+        json!({"status": "done"}),
+        json!({"status": "discarded", "reason": "x", "by": "claude:a"}),
         json!({}),
     ] {
         assert!(parsed(refused.clone()).is_err(), "{refused}");
     }
-    assert!(serde_json::from_value::<NewItem>(json!({"text": "x", "state": "injected"})).is_err());
-    assert!(serde_json::from_value::<ItemEdit>(json!({"text": "x", "id": "IN-9"})).is_err());
+    let new = |v: Value| serde_json::from_value::<NewTask>(v);
+    assert!(new(json!({"collection": "inbox", "text": "x"})).is_ok());
+    for refused in [
+        json!({"collection": "inbox", "text": "x", "status": "injected"}),
+        json!({"collection": "sprints", "text": "x"}),
+        json!({"text": "x"}),
+    ] {
+        assert!(new(refused.clone()).is_err(), "{refused}");
+    }
 }
 
 #[test]
@@ -1443,79 +1475,4 @@ fn a_project_without_an_id_asks_nothing_of_this_one() {
             .len(),
         0
     );
-}
-
-// The page's reply (ATM-811, docs/inbox-replies-design.md §5)
-
-#[test]
-fn the_page_s_reply_takes_its_fields_and_no_other() {
-    let parsed = |v: Value| serde_json::from_value::<ItemReply>(v);
-    assert_eq!(
-        parsed(json!({"kind": "answer", "body": "Yes.", "answers": "r1"})).unwrap(),
-        ItemReply {
-            kind: "answer".into(),
-            body: "Yes.".into(),
-            answers: Some("r1".into()),
-        }
-    );
-    assert_eq!(
-        parsed(json!({"kind": "note", "body": "x"}))
-            .unwrap()
-            .answers,
-        None
-    );
-    for refused in [
-        json!({"kind": "note"}),
-        json!({"body": "x"}),
-        json!({"kind": "note", "body": "x", "from_project": "LFB"}),
-        json!({"kind": "note", "body": "x", "by": "claude:a"}),
-        json!({"kind": 1, "body": "x"}),
-    ] {
-        assert!(parsed(refused.clone()).is_err(), "{refused}");
-    }
-}
-
-#[test]
-fn the_page_s_reply_is_a_reply_of_the_kind_named_as_the_one_acting_here() {
-    let new = |kind: &str, answers: Option<&str>| ItemReply {
-        kind: kind.into(),
-        body: "Text".into(),
-        answers: answers.map(Into::into),
-    };
-    let mut p = one_item("created", PERSON, Some("LFB"), PERSON);
-    let question = reply_to(&mut p, "IN-1", &new("question", None)).unwrap();
-    assert_eq!(
-        (question.id.as_str(), question.kind),
-        ("r1", ReplyKind::Question)
-    );
-    let answer = reply_to(&mut p, "IN-1", &new("answer", Some("r1"))).unwrap();
-    assert_eq!(answer.answers.as_ref().map(ReplyId::as_str), Some("r1"));
-    assert_eq!(
-        answer.from_project, None,
-        "the page answers from this project, never as the item's origin"
-    );
-    for (wrong, why) in [
-        (new("comment", None), "no such kind"),
-        (new("Note", None), "kinds are lowercase"),
-        (new("answer", None), "an answer names its question"),
-        (new("note", Some("r1")), "a note answers nothing"),
-    ] {
-        assert!(
-            matches!(reply_to(&mut p, "IN-1", &wrong), Err(Error::Invalid(_))),
-            "{why}"
-        );
-    }
-    assert!(matches!(
-        reply_to(&mut p, "IN-1", &new("answer", Some("r9"))),
-        Err(Error::NotFound(_))
-    ));
-    assert!(matches!(
-        reply_to(&mut p, "IN-7", &new("note", None)),
-        Err(Error::NotFound(_))
-    ));
-    set_state(&mut p, "discarded");
-    assert!(matches!(
-        reply_to(&mut p, "IN-1", &new("question", None)),
-        Err(Error::Refused(_))
-    ));
 }

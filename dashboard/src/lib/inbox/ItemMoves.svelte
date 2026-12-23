@@ -1,9 +1,9 @@
 <script lang="ts">
   // An inbox item's moves as its details' actions (docs/inbox-as-tasks-design.md §5, ATM-1172): Discard, asking the
-  // reason, while it is open; Restore once it is discarded. Inject stays the triage skill's. Through the inbox's own
-  // routes, as the user; atm decides who may move it (a person restores), and what it refuses is said here.
-  import { discardItem, restoreItem } from '../api/inbox';
+  // reason, while it is open; Restore once it is discarded. Inject stays the triage skill's. A status move on the task's
+  // route (ATM-1182), as the user; atm decides who may move it (a person restores), and what it refuses is said here.
   import type { ChangeResult } from '../api/review-changes';
+  import { moveItem } from '../api/task-edits';
   import { dashboard } from '../state.svelte';
   import type { Task } from '../types';
   import Dialog from '../ui/Dialog.svelte';
@@ -12,7 +12,7 @@
   let { task }: { task: Task } = $props();
 
   const key = $derived(task.key ?? task.id);
-  // What the inbox's routes take: its `IN-<n>`, by its number (or the one its key ends with)
+  // What the route takes: its `IN-<n>`, by its number (or the one its key ends with)
   const item = $derived(`IN-${task.number ?? Number(/-(\d+)$/.exec(key)?.[1] ?? 0)}`);
   const kind = $derived(taskKind(task));
   let discarding = $state(false);
@@ -35,7 +35,7 @@
     const project = dashboard.projectId;
     if (!project || !reason.trim() || busy) return;
     busy = true;
-    if (await changed(await discardItem(project, item, reason.trim()))) {
+    if (await changed(await moveItem(project, item, { status: 'discarded', reason: reason.trim() }))) {
       discarding = false;
       reason = '';
     }
@@ -45,7 +45,7 @@
     const project = dashboard.projectId;
     if (!project || busy) return;
     busy = true;
-    await changed(await restoreItem(project, item));
+    await changed(await moveItem(project, item, { status: 'created' }));
   }
 </script>
 

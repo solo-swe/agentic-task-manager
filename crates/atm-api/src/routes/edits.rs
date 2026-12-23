@@ -1,14 +1,20 @@
-//! A task's definition edited from the details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171), for every
-//! collection: `PATCH …/projects/<p>/tasks/<key>` with what `atm task edit` takes (atm-lib's
-//! [`TaskEditRequest`](atm_lib::edit::TaskEditRequest)), never its status. One atm-lib call (`edit::edit_by_request`),
-//! as the user at the machine, so the collection's policy decides who edits and when; `serve_request` has checked the request first,
-//! as for a review change: the Host, the server's own Origin, the session token, a JSON body of at most 1 MB (I11).
-//! It answers the task as edited and the fields that changed. The task is read through the task routes.
+//! A project's tasks changed from the page, for every collection, as the user at the machine, so the collection's
+//! policy decides who changes what and when; `serve_request` has checked the request first, as for a review change:
+//! the Host, the server's own Origin, the session token, a JSON body of at most 1 MB (I11). Each route is one atm-lib
+//! call. The tasks are read through the task routes.
+//!
+//! | Method | Resource | Does |
+//! |---|---|---|
+//! | POST | `tasks` | an inbox item added (`{collection: "inbox", text}`, ATM-1182; atm-lib's [`NewTask`]) |
+//! | PATCH | `tasks/<key>` | its definition, from the details' Edit mode, with what `atm task edit` takes (ATM-1171; [`TaskEditRequest`]), never its status |
+//! | PUT | `tasks/<key>/status` | an inbox item discarded, with why, or restored (ATM-1182; [`StatusMove`]) |
 
+use atm_common::inbox::ChangedItem;
 use atm_common::json_text::to_json;
-use atm_common::{Collection, Task, TaskId};
+use atm_common::{Collection, Instant, Task, TaskId};
 use atm_lib::Project;
 use atm_lib::edit::{TaskEditRequest, edit_by_request};
+use atm_lib::inbox::{NewTask, StatusMove, add_from_page, move_status};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
@@ -24,8 +30,23 @@ struct EditAnswer {
     changed: Vec<&'static str>,
 }
 
-/// The project and the task a path names: `/api/v2/workspaces/<w>/projects/<p>/tasks/<key>`, each part not empty.
-fn task_of(path: &str) -> Option<(&str, &str, &str)> {
+/// What an inbox item's addition or move answers: the item.
+#[derive(Serialize)]
+struct ItemAnswer {
+    item: ChangedItem,
+}
+
+/// One of the change routes of the table above.
+#[derive(Debug, PartialEq, Eq)]
+enum Route<'a> {
+    Add,
+    Edit(&'a str),
+    MoveStatus(&'a str),
+}
+
+/// The workspace, the project and the resource past them a path names (`/api/v2/workspaces/<w>/projects/<p>/tasks…`),
+/// each part not empty.
+fn tasks_of(path: &str) -> Option<(&str, &str, Vec<&str>)> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
         [
@@ -37,36 +58,97 @@ fn task_of(path: &str) -> Option<(&str, &str, &str)> {
             "projects",
             p,
             "tasks",
-            key,
-        ] if !w.is_empty() && !p.is_empty() && !key.is_empty() => Some((w, p, key)),
+            rest @ ..,
+        ] if !w.is_empty() && !p.is_empty() && rest.iter().all(|part| !part.is_empty()) => {
+            Some((w, p, rest.to_vec()))
+        }
         _ => None,
     }
 }
 
-/// Whether `path` is one task's (`/api/v2/workspaces/<w>/projects/<p>/tasks/<key>`), where a PATCH edits it.
+/// Whether `path` is a project's tasks (`…/tasks`), one task's (`…/tasks/<key>`) or its status (`…/tasks/<key>/status`),
+/// where a change may be made.
 #[must_use]
 pub fn is_task_path(path: &str) -> bool {
-    task_of(path).is_some()
+    tasks_of(path).is_some_and(|(_, _, rest)| matches!(rest.as_slice(), [] | [_] | [_, "status"]))
 }
 
-/// A task's edit: PATCH only; the project is opened only for it.
+/// The route for `method` on `resource` (past `tasks`): a resource no route has is 404, one the method isn't for 405.
+fn route<'a>(
+    method: &Method,
+    resource: &[&'a str],
+) -> Result<Route<'a>, (StatusCode, &'static str)> {
+    Ok(match (method.as_str(), resource) {
+        ("POST", []) => Route::Add,
+        ("PATCH", [key]) => Route::Edit(key),
+        ("PUT", [key, "status"]) => Route::MoveStatus(key),
+        (_, [] | [_] | [_, "status"]) => {
+            return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method"));
+        }
+        _ => return Err((StatusCode::NOT_FOUND, "not found")),
+    })
+}
+
+/// A change of a project's tasks, to its route by method and resource; the project is opened only for a route there is.
 #[must_use]
-pub fn serve_task_edit(
+pub fn serve_task_change(
     projects: &Projects,
     method: &Method,
     path: &str,
     body: &RequestBody,
 ) -> Response {
-    let Some((w, p, key)) = task_of(path) else {
+    let Some((w, p, resource)) = tasks_of(path) else {
         return send_error(StatusCode::NOT_FOUND, "not found");
     };
-    if method != Method::PATCH {
-        return send_error(StatusCode::METHOD_NOT_ALLOWED, "not with this method");
-    }
+    let route = match route(method, &resource) {
+        Ok(route) => route,
+        Err((status, why)) => return send_error(status, why),
+    };
     let (project, now) = match project_as_user(projects, w, p) {
         Ok(opened) => opened,
         Err(refused) => return *refused,
     };
+    match route {
+        Route::Add => item_answer(
+            StatusCode::CREATED,
+            body.object_request::<NewTask>().and_then(|new| {
+                let mut project = project;
+                add_from_page(&mut project, &new)
+            }),
+            now,
+        ),
+        Route::Edit(key) => edit(project, key, body, now),
+        Route::MoveStatus(key) => item_answer(
+            StatusCode::OK,
+            body.object_request::<StatusMove>().and_then(|move_to| {
+                let mut project = project;
+                move_status(&mut project, key, &move_to)
+            }),
+            now,
+        ),
+    }
+}
+
+/// The answer to an inbox item's change at `now`: `status` with the item, or atm-lib's refusal.
+fn item_answer(
+    status: StatusCode,
+    changed: atm_common::Result<ChangedItem>,
+    now: Instant,
+) -> Response {
+    match changed {
+        Ok(item) => send(
+            status,
+            to_json(&stamped(ItemAnswer { item }, now)).into_bytes(),
+            "application/json",
+            None,
+            &[],
+        ),
+        Err(e) => error_response(&e),
+    }
+}
+
+/// Task `key`'s definition edited as the body asks, in the collection holding it.
+fn edit(project: Project, key: &str, body: &RequestBody, now: Instant) -> Response {
     let edited = body
         .object_request::<TaskEditRequest>()
         .and_then(|request| {

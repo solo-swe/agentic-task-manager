@@ -5,15 +5,14 @@ import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import { settled } from './components.helpers';
 
-// An inbox item's moves in its details (ATM-1172): Discard with a reason while open, Restore once discarded, through
-// the inbox's routes (stubbed) by its IN-<n>
+// An inbox item's moves in its details (ATM-1172): Discard with a reason while open, Restore once discarded, a status
+// move on its task route (stubbed, ATM-1182) by its IN-<n>
 const sent = vi.hoisted(() => ({
   calls: [] as unknown[][],
   answer: { ok: true } as { ok: boolean; message?: string },
 }));
-vi.mock('../../src/lib/api/inbox', () => ({
-  discardItem: async (...args: unknown[]) => (sent.calls.push(['discard', ...args]), sent.answer),
-  restoreItem: async (...args: unknown[]) => (sent.calls.push(['restore', ...args]), sent.answer),
+vi.mock('../../src/lib/api/task-edits', () => ({
+  moveItem: async (...args: unknown[]) => (sent.calls.push(args), sent.answer),
 }));
 vi.mock('../../src/lib/vocab', async (original) => ({
   ...(await original<typeof import('../../src/lib/vocab')>()),
@@ -45,14 +44,14 @@ describe('ItemMoves', () => {
     await fireEvent.input(baseElement.querySelector('#inbox-discard-reason')!, { target: { value: ' Not now ' } });
     await fireEvent.click(confirm);
     await waitFor(() => expect(reload).toHaveBeenCalled());
-    expect(sent.calls).toEqual([['discard', 'p1', 'IN-3', 'Not now']]);
+    expect(sent.calls).toEqual([['p1', 'IN-3', { status: 'discarded', reason: 'Not now' }]]);
   });
 
   it('a discarded item is restored; an injected one has neither move', async () => {
     const { container } = render(ItemMoves, { task: item('discarded') });
     expect(container.querySelector('#detail-discard')).toBeNull();
     await fireEvent.click(container.querySelector('#detail-restore')!);
-    await waitFor(() => expect(sent.calls).toEqual([['restore', 'p1', 'IN-3']]));
+    await waitFor(() => expect(sent.calls).toEqual([['p1', 'IN-3', { status: 'created' }]]));
     const injected = render(ItemMoves, { task: item('injected') });
     expect(injected.container.querySelector('#detail-discard, #detail-restore')).toBeNull();
   });
@@ -61,7 +60,7 @@ describe('ItemMoves', () => {
     const task = { id: '00000000-0000-4000-8000-000000000007', number: 7, name: 'N', status: 'discarded' };
     const { container } = render(ItemMoves, { task: task as unknown as Task });
     await fireEvent.click(container.querySelector('#detail-restore')!);
-    await waitFor(() => expect(sent.calls).toEqual([['restore', 'p1', 'IN-7']]));
+    await waitFor(() => expect(sent.calls).toEqual([['p1', 'IN-7', { status: 'created' }]]));
   });
 
   it('a refusal is said, and the page not read again', async () => {

@@ -258,11 +258,12 @@ export async function request<T>(
   return answerOf<T>(resp, conditional);
 }
 
-/** Where the page changes something of a project's (its reviews, or its inbox, ATM-762), in a workspace */
+/** Where the page changes something of a project's (its reviews, or its tasks, the inbox's items among them), in a
+ * workspace */
 export function projectChangeUrl(
   workspace: string,
   project: string,
-  area: 'reviews' | 'inbox' | 'tasks',
+  area: 'reviews' | 'tasks',
   resource: string,
 ): string {
   return `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${resource}`;

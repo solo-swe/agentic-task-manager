@@ -7,7 +7,7 @@ use atm_lib::review_requests::request_from;
 use serde_json::json;
 use tauri::State;
 
-use super::inbox::object;
+use super::edits::object;
 use super::reviews::ReviewRequest;
 use super::state::{AppError, AppState, Json};
 

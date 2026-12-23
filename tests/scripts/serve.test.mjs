@@ -1194,12 +1194,12 @@ describe('serve', () => {
     assert.deepEqual(await get('/tasks.json'), [404, 'not found']);
     assert.deepEqual(await get('/tasks-dashboard.html'), [404, 'not found']);
     assert.deepEqual(await get('/p/'), [404, 'not found']);
-    // Every path but a project's reviews, its inbox, its tasks' comments and the workspaces is read-only (ATM-572,
-    // ATM-761, ATM-1169, ATM-841): a POST, PUT or DELETE anywhere else is refused
+    // Every path but a project's reviews, its tasks and their comments and the workspaces is read-only (ATM-572,
+    // ATM-1182, ATM-1169, ATM-841): a POST, PUT or DELETE anywhere else is refused
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, tasks and their comments, the workspaces and the customization',
+        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, tasks and their comments, the workspaces and the customization',
       ]);
     atm(['service', 'stop'], root);
   });
@@ -1439,7 +1439,7 @@ describe('serve', () => {
     atm(['service', 'stop'], root);
   });
 
-  test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user; replies (ATM-811)', async () => {
+  test('inbox (ATM-1182): an item added and moved through the task routes, only from atm’s own page with its session token, as JSON; as the user', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
     const root = project({
@@ -1452,7 +1452,7 @@ describe('serve', () => {
     const page = await (await fetch(`${origin}/projects/abcd1234/inbox`)).text();
     const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
     assert.ok(token, 'the page has the session token');
-    const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
+    const tasks = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks`;
     const send = (method, url, body, headers = {}) =>
       fetch(url, {
         method,
@@ -1466,134 +1466,71 @@ describe('serve', () => {
       });
     const refused = async (r) => [r.status, (await r.json()).error];
     const items = () => JSON.parse(atm(['inbox', 'list', '--state', 'all', '--json'], root).stdout).items;
-
-    // Empty at first, with an ETag; v1's route is the default workspace's
-    let r = await fetch(inbox);
-    assert.equal(r.status, 200);
-    assert.deepEqual((await r.json()).items, []);
-    const empty = r.headers.get('etag');
-    assert.ok(empty);
-    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': empty } })).status, 304);
-    assert.equal((await fetch(`${origin}/api/v1/projects/abcd1234/inbox`)).status, 200);
+    const status = (key) => `${tasks}/${key}/status`;
 
     // Added as the user at the machine: the inbox refuses an agent, whatever agent's environment started the server
-    r = await send('POST', inbox, { text: 'Remember the **sidebar**' });
+    let r = await send('POST', tasks, { collection: 'inbox', text: 'Remember the sidebar' });
     assert.equal(r.status, 201, await r.clone().text());
     assert.equal((await r.json()).item.id, 'IN-1');
     assert.equal(items()[0].created_by, git(['config', 'user.name'], root).trim());
-    // The poll sees it
-    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': empty } })).status, 200);
-    r = await send('PATCH', `${inbox}/IN-1`, { text: 'Remember the sidebar' });
+    // The inbox's items read as tasks see it
+    r = await fetch(`${origin}/api/v1/projects/abcd1234/tasks?collection=inbox`);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /Remember the sidebar/);
+    // Discarded with why, then restored
+    r = await send('PUT', status('IN-1'), { status: 'discarded', reason: 'Done already' });
     assert.equal(r.status, 200, await r.clone().text());
-    r = await send('POST', `${inbox}/IN-1/decisions`, {
-      decision: 'discarded',
-      reason: 'Done already',
-    });
-    assert.equal(r.status, 201, await r.clone().text());
-    r = await send('POST', `${inbox}/IN-1/decisions`, { decision: 'restored' });
-    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal((await r.json()).item.state, 'discarded');
+    r = await send('PUT', status('IN-1'), { status: 'created' });
+    assert.equal(r.status, 200, await r.clone().text());
     assert.deepEqual(
       items().map((i) => [i.id, i.text, i.state]),
       [['IN-1', 'Remember the sidebar', 'created']],
     );
-    // A question and its answer (ATM-811), as the user; the listing's ETag moves with a reply
-    const before = (await fetch(inbox)).headers.get('etag');
-    r = await send('POST', `${inbox}/IN-1/replies`, {
-      kind: 'question',
-      body: 'Which sidebar?',
-    });
-    assert.equal(r.status, 201, await r.clone().text());
-    assert.equal((await r.json()).reply.id, 'r1');
-    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': before } })).status, 200);
-    r = await send('POST', `${inbox}/IN-1/replies`, {
-      kind: 'answer',
-      body: 'The left one.',
-      answers: 'r1',
-    });
-    assert.equal(r.status, 201, await r.clone().text());
-    const thread = items()[0].replies;
-    assert.deepEqual(
-      thread.map((x) => [x.id, x.kind, x.by]),
-      [
-        ['r1', 'question', git(['config', 'user.name'], root).trim()],
-        ['r2', 'answer', git(['config', 'user.name'], root).trim()],
-      ],
-    );
-    assert.equal(thread[0].open, false);
-    // An answer to no such question, a reply as another project, without the token: refused
-    assert.equal(
-      (
-        await send('POST', `${inbox}/IN-1/replies`, {
-          kind: 'answer',
-          body: 'x',
-          answers: 'r9',
-        })
-      ).status,
-      404,
-    );
-    assert.equal(
-      (
-        await send('POST', `${inbox}/IN-1/replies`, {
-          kind: 'answer',
-          body: 'x',
-          answers: 'r1',
-          from_project: 'LFB',
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'note', body: 'x' }, { 'X-Atm-Session': '' })).status,
-      403,
-    );
-    assert.equal(items()[0].replies.length, 2, 'no refused reply was written');
 
     // Without the token, with another, from another site, or as a form: refused, nothing written
-    const note = { text: 'Not this one' };
-    assert.deepEqual(await refused(await send('POST', inbox, note, { 'X-Atm-Session': '' })), [
+    const note = { collection: 'inbox', text: 'Not this one' };
+    assert.deepEqual(await refused(await send('POST', tasks, note, { 'X-Atm-Session': '' })), [
       403,
       "no session token, or not this server's",
     ]);
-    assert.deepEqual(await refused(await send('POST', inbox, note, { 'X-Atm-Session': 'f'.repeat(64) })), [
+    assert.deepEqual(await refused(await send('POST', tasks, note, { 'X-Atm-Session': 'f'.repeat(64) })), [
       403,
       "no session token, or not this server's",
     ]);
-    assert.deepEqual(await refused(await send('POST', inbox, note, { Origin: 'https://evil.example' })), [
+    assert.deepEqual(await refused(await send('POST', tasks, note, { Origin: 'https://evil.example' })), [
       403,
       "a change comes from atm's own page",
     ]);
     assert.deepEqual(
       await refused(
-        await fetch(inbox, {
+        await fetch(tasks, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
             Origin: origin,
             'X-Atm-Session': token,
           },
-          body: 'text=Not+this+one',
+          body: 'collection=inbox&text=Not+this+one',
         }),
       ),
       [415, 'the body is JSON'],
     );
-    // A field a request doesn't take (another author), a list, an injection (an agent's, never the page's), a route
-    // there isn't, a method a resource doesn't take, and v1's path, which takes no change
-    assert.equal((await send('POST', inbox, { text: 'x', created_by: 'claude:x' })).status, 400);
-    assert.equal((await send('POST', inbox, ['x'])).status, 400);
-    assert.equal(
-      (
-        await send('POST', `${inbox}/IN-1/decisions`, {
-          decision: 'injected',
-          tasks: ['T-1'],
-        })
-      ).status,
-      400,
-    );
-    assert.equal((await send('POST', `${inbox}/IN-1/injections`, {})).status, 404);
-    assert.equal((await send('DELETE', `${inbox}/IN-1`, {})).status, 405);
-    assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/inbox`, note)).status, 405);
+    // A field a request doesn't take (another author), a list, a task of the tasks, a discard without why, an injection
+    // (an agent's, never the page's), the inbox's old routes, a method a resource doesn't take, and v1's path, which
+    // takes no change
+    assert.equal((await send('POST', tasks, { ...note, created_by: 'claude:x' })).status, 400);
+    assert.equal((await send('POST', tasks, ['x'])).status, 400);
+    assert.equal((await send('POST', tasks, { collection: 'tasks', text: 'x' })).status, 400);
+    assert.equal((await send('PUT', status('IN-1'), { status: 'discarded' })).status, 400);
+    assert.equal((await send('PUT', status('IN-1'), { status: 'injected' })).status, 400);
+    const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
+    assert.equal((await send('POST', inbox, { text: 'x' })).status, 405);
+    assert.equal((await send('POST', `${inbox}/IN-1/decisions`, { decision: 'restored' })).status, 405);
+    assert.equal((await send('DELETE', status('IN-1'), {})).status, 405);
+    assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/tasks`, note)).status, 405);
     // Too large a body
-    assert.equal((await send('POST', inbox, { text: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal((await send('POST', tasks, { collection: 'inbox', text: 'x'.repeat(1_100_000) })).status, 413);
     assert.equal(items().length, 1, 'nothing refused was written');
     atm(['service', 'stop'], root);
   });
@@ -1921,11 +1858,11 @@ describe('serve', () => {
     const tag = r.headers.get('etag');
     assert.ok(tag);
     assert.equal((await fetch(asked, { headers: { 'If-None-Match': tag } })).status, 304);
-    // v1's path too; the other project asks nothing of itself; a change is no route here
+    // v1's path too; the other project asks nothing of itself; it takes no change (ATM-1182: read only, as any read)
     assert.equal((await fetch(`${origin}/api/v1/projects/lfb00001/inbox/asked`)).status, 200);
     r = await fetch(`${origin}/api/v2/workspaces/default/projects/atm00001/inbox/asked`);
     assert.deepEqual((await r.json()).asked, []);
-    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 403);
+    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 405);
     atm(['service', 'stop'], root);
   });
 
@@ -2638,13 +2575,13 @@ describe('serve', () => {
       assert.match(r.headers.get('content-security-policy'), new RegExp(`http://localhost:${local}`));
       const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(await r.text())?.[1];
       assert.ok(token, 'the page has the session token');
-      const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
-      assert.equal((await fetch(inbox)).status, 200);
+      const tasks = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks`;
+      assert.equal((await fetch(tasks)).status, 200);
       const add = (from) =>
-        fetch(inbox, {
+        fetch(tasks, {
           method: 'POST',
           headers: { Origin: from, 'Content-Type': 'application/json', 'X-Atm-Session': token },
-          body: JSON.stringify({ text: 'Through the tunnel' }),
+          body: JSON.stringify({ collection: 'inbox', text: 'Through the tunnel' }),
         });
       let added = await add(origin);
       assert.equal(added.status, 201, await added.clone().text());

@@ -101,7 +101,7 @@ describe('request', () => {
     expect(projectChangeUrl('my w', 'p/1', 'reviews', '/CR-1/comments')).toBe(
       '/api/v2/workspaces/my%20w/projects/p%2F1/reviews/CR-1/comments',
     );
-    expect(projectChangeUrl('w', 'p', 'inbox', '')).toBe('/api/v2/workspaces/w/projects/p/inbox');
+    expect(projectChangeUrl('w', 'p', 'tasks', '')).toBe('/api/v2/workspaces/w/projects/p/tasks');
     expect(workspacesUrl('/w/members')).toBe('/api/v2/workspaces/w/members');
   });
 });

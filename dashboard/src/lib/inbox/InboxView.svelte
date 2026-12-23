@@ -6,8 +6,8 @@
   // keeps the focus (its draft kept on its tab). *Waiting on you* lists the items with a question for you; *Asked of
   // you* what other projects ask about what this one left there.
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { addItem } from '../api/inbox';
   import { inApp } from '../api/http';
+  import { addInboxItem } from '../api/task-edits';
   import { appTabs } from '../app-tabs.svelte';
   import { conversationMark } from '../conversation';
   import KanbanBoard from '../kanban/KanbanBoard.svelte';
@@ -61,7 +61,7 @@
     const text = draft.trim();
     if (!text || !project || adding) return;
     adding = true;
-    const result = await addItem(project, text);
+    const result = await addInboxItem(project, text);
     if (result.ok) {
       problem = null;
       draft = '';

@@ -11,8 +11,9 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 - The server binds to `127.0.0.1` only.
 - **Host check.** A request whose `Host` header isn't `localhost:<port>` or `127.0.0.1:<port>` (the server's own port)
   gets `403` with `{"error": "unexpected Host header"}`, whatever the path. This blocks DNS rebinding.
-- `GET` and `HEAD`; `POST`, `PATCH` and `PUT` only on a project's reviews, from atm's own page (§2.9). Anything else
-  gets `405` (`OPTIONS` too: no CORS preflight is answered).
+- `GET` and `HEAD`; `POST`, `PATCH`, `PUT` and `DELETE` only on a project's reviews and tasks (§2.9, §2.10), the
+  workspaces (§2.8) and the customization (§2.11), from atm's own page. Anything else gets `405` (`OPTIONS` too: no
+  CORS preflight is answered).
 - Every response has `Cache-Control: no-store`, except a project's logo (§2.3). No CORS headers are sent.
 - Error responses are JSON, `{"error": "<what went wrong>"}`, with `Content-Type: application/json`.
 - **Conditional requests.** Responses marked *ETag* below carry a strong `ETag`. A request with a matching
@@ -50,6 +51,8 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v2/workspaces/<w>/projects/<id>/reviews`, `reviews/<CR>` | as the v1 review routes (§2.9) | no |
 | `GET /api/v2/workspaces/<w>/projects/<id>/annotations?path=<p>` | what is behind a file's lines: their tasks, review rounds and comments (§2.6a, ATM-1133); `&at=<commit>`, `&lines=<first>-<last>` | no |
 | `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/reviews/…` | a change to that project's code reviews, from atm's own page (§2.9) | no |
+| `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/tasks…` | a change to that project's tasks, the inbox's items among them, from atm's own page (§2.10) | no |
+| `GET /api/v2/workspaces/<w>/projects/<id>/inbox/asked` (and `api/v1/projects/<id>/inbox/asked`) | *Asked of you* (§2.10) | yes |
 | `GET /api/v1/customization` | the user's customization: which tabs their pages show (§2.11) | yes, its revision |
 | `PUT /api/v1/customization` | the user's customization replaced, from atm's own page, if still at `If-Match` (§2.11) | yes, its new revision |
 | anything else | `404` | |
@@ -564,31 +567,29 @@ page has them as `drafts` too, a draft comment placed in the round shown (`place
   `reply_to_review_comment`, `poke_review`, `reopen_review` (`{reason}`), and the drafts' `list_review_drafts`, `add_review_draft`,
   `update_review_draft` and `remove_review_draft`.
 
-### 2.10 A project's inbox (ATM-761)
+### 2.10 A project's tasks changed, the inbox's items among them (ATM-1171, ATM-1172, ATM-1182)
 
-The project's inbox (docs/inbox-design.md): `IN-<n>` items a person notes for later, each `created`, then `discarded`
-with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p>/`:
+The inbox's `IN-<n>` items (docs/inbox-design.md) are the inbox collection's tasks (docs/inbox-as-tasks-design.md):
+read as tasks (`?collection=inbox`, §2.5), and changed through the task routes, as every task is; the inbox has no
+routes of its own but *Asked of you*. Under `api/v2/workspaces/<w>/projects/<p>/`:
 
 | Route | Body | Does | Answer |
 |---|---|---|---|
-| `GET inbox?state=&archived=` | — | the items `state` names (`created`, the open ones, by default; `discarded`, `injected`, `all`), of the archive with `archived=1`, newest first; also at `api/v1/projects/<p>/inbox` | `200`, `{items, created, discarded, injected}` (the counts are the whole inbox's or archive's), with an `ETag`: `304` while it is unchanged |
+| `POST tasks` | `{collection: "inbox", text}` | an item added to the inbox, as the user (`atm inbox add`); a task of the tasks is refused (`atm task add` adds one) | `201`, `{item}` |
+| `PATCH tasks/<key>` | what `atm task edit` takes, as text (`name`, `description`, `add_labels`, …; ATM-1171) | a task's definition edited, as the user, by its collection's rule (a person edits an inbox item) | `200`, `{generated_at, task, changed}` |
+| `PUT tasks/<key>/status` | `{status: "discarded", reason}` or `{status: "created"}` | an inbox item moved, as the user (`atm inbox discard`, `restore`): its key (`ATM-IN-3`) or `IN-<n>` | `200`, `{item}` |
+| `POST tasks/<key>/comments`, `POST tasks/<key>/comments/<thread>/resolution` | `{text, reply_to?, issue?}`; `{}` | its conversation (ATM-1169, ATM-1172): a comment, a thread resolved | `201`, `{generated_at, thread}`, the thread as it is now |
 | `GET inbox/asked` | — | *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): across the user's registered projects, the open items this project left there (`from_project`) with a question waiting on it; read only; also at `api/v1/projects/<p>/inbox/asked` | `200`, `{asked: [{project, project_name, item}]}` (the project's ID, its key or name, the item with its thread), with an `ETag`: `304` while it is unchanged |
-| `POST inbox` | `{text}` | an item added, as the user (`atm inbox add`) | `201`, `{item}` |
-| `PATCH inbox/<IN>` | `{text}` | an open item's text (`atm inbox edit`) | `200`, `{item}` |
-| `POST inbox/<IN>/decisions` | `{decision: "discarded", reason}` or `{decision: "restored"}` | a person's decision (`atm inbox discard`, `restore`) | `201`, `{item}` |
-| `POST inbox/<IN>/replies` | `{kind: "note" \| "question" \| "answer", body, answers?}` | a reply on the item, as the user (`atm inbox reply`, ATM-811; docs/inbox-replies-design.md §3): a note in any state, a question while it is open, an answer naming the question it answers (`answers: "r1"`) | `201`, `{reply}` (its `id`, `r<n>`, `kind`, `body`, `by`, `at`, `answers`) |
 
 - **The same checks as the review routes** (§2.9): the server's own `Origin`, the session token, JSON (at most 1 MB),
   each body an object with exactly its fields, acting as the user at the machine: so the inbox's own rule, that an
   agent doesn't add, edit or restore, holds whatever environment started the server. v1's path takes no change.
-- **No route injects an item**: the tasks an item became are an agent's to record (`atm inbox inject`), in the triage
-  skill, with the user.
-- **A reply is this project's**: the body names no author and no origin (`from_project` is refused), so the page
-  never answers as the project an item came from; that is `atm inbox reply --project`, run in that project. The
-  listing's items carry their `replies`, each question with its `open`, and the item's `open_questions` and
-  `waiting_on_requester`; a reply changes the listing's `ETag`.
-- The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
-  `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
+- **No route injects an item**: a move to `injected` is refused; the tasks an item became are an agent's to record
+  (`atm inbox inject`), in the triage skill, with the user.
+- **A comment is this project's**: the body names no author and no origin (`from_project` is refused), so the page
+  never answers as the project an item came from; that is `atm inbox reply --project`, run in that project.
+- The app's commands do the same, one each: `add_task` (with `task`), `edit_task` (with `key` and `edit`),
+  `move_task_status` (with `key` and `status`), `comment_on_task`, `resolve_task_thread` and `inbox_asked` (ATM-814).
 
 ### 2.11 The user's customization (ATM-903)
 

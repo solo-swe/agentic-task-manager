@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Fetch } from '../../src/lib/api/http';
-import { addItem, discardItem, loadAsked, restoreItem } from '../../src/lib/api/inbox';
+import { loadAsked } from '../../src/lib/api/inbox';
 
-// The inbox's client (lib/api/inbox.ts, ATM-762) alone: the request (http's fetchFile) and the changes' transport
-// (review-changes' send) are faked, recording what they were asked; the routes' addresses are http's, kept. The
-// modules together: inbox.integration.test.ts
+// The inbox's client (lib/api/inbox.ts, ATM-814) alone: the request (http's fetchFile) is faked, recording what it
+// was asked; the routes' addresses are http's, kept. The modules together: inbox.integration.test.ts
 const fakes = vi.hoisted(() => ({
   files: [] as unknown[][],
   answer: { unchanged: true } as unknown,
-  sent: [] as unknown[][],
   browserFetch: (() => Promise.resolve(new Response())) as unknown,
 }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
@@ -18,9 +16,6 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
   },
   fetchFile: async (...args: unknown[]) => (fakes.files.push(args), fakes.answer),
 }));
-vi.mock('../../src/lib/api/review-changes', () => ({
-  send: async (...args: unknown[]) => (fakes.sent.push(args), { ok: true }),
-}));
 
 const fetch = (() => Promise.resolve(new Response())) as unknown as Fetch;
 const answered = (data: unknown) => {
@@ -29,7 +24,6 @@ const answered = (data: unknown) => {
 
 beforeEach(() => {
   fakes.files = [];
-  fakes.sent = [];
   fakes.answer = { unchanged: true };
 });
 
@@ -64,28 +58,5 @@ describe('loadAsked', () => {
       answered(data);
       expect(await loadAsked('p1')).toMatchObject({ asked: [] });
     }
-  });
-});
-
-describe('the inbox’s changes', () => {
-  it('each is sent as its route under the project’s inbox and its app command, with what it carries', async () => {
-    expect(await addItem('p1', 'A note')).toEqual({ ok: true });
-    await discardItem('p1', 'IN 1', 'Not now.');
-    await restoreItem('p1', 'IN-1');
-    const change = (method: string, resource: string, body: unknown, command: string, args: unknown) => [
-      'p1',
-      { method, area: 'inbox', resource, body, command, args },
-    ];
-    expect(fakes.sent).toEqual([
-      change('POST', '', { text: 'A note' }, 'add_inbox_item', { item: { text: 'A note' } }),
-      change('POST', '/IN%201/decisions', { decision: 'discarded', reason: 'Not now.' }, 'decide_inbox_item', {
-        id: 'IN 1',
-        decision: { decision: 'discarded', reason: 'Not now.' },
-      }),
-      change('POST', '/IN-1/decisions', { decision: 'restored' }, 'decide_inbox_item', {
-        id: 'IN-1',
-        decision: { decision: 'restored' },
-      }),
-    ]);
   });
 });
