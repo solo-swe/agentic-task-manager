@@ -29827,7 +29827,7 @@
       "description": "Part d of [ATM-1087](the dashboard on sidedb): a sync line from sidedb’s sync status (when the project last synced, whether it is offline), and conflicts shown for a person to resolve (ATM-1082’s conflicts entries), both kept current by the change feed (part a). Done when: e2e specs cover the sync line and a conflict resolved from the page.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a2a4f9-e718-721e-adaa-10772ce3c359"
       ],
@@ -29835,7 +29835,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:23Z",
-      "updated_at": "2026-12-23T22:16:23Z",
+      "updated_at": "2026-12-23T23:11:30Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29849,7 +29849,13 @@
         "01a27c0e-cab4-7358-9a87-946442a94b19",
         "01a27c0e-cab4-7358-9a87-945f2a6d5530"
       ],
-      "number": 1215
+      "number": 1215,
+      "waiting_on": "user",
+      "questions": [
+        "Conflicts: sidedb 0.4 keeps clashes (Update::Clash in the feed) but has no call to list the unsettled ones and none to settle one, and its docs don’t say whether writing the field again clears a clash. Ask sidedb for a clashes list and a resolve call first (I file it in its inbox), and do the sync line alone now? Or have the page read clashes from the feed from its start and settle one by writing the chosen value?",
+        "The sync line: sidedb says the last success, the failures in a row, the last failure’s message, the next sync due and whether writes are waiting to go out, but nothing called offline. Show offline when the last failure is later than the last success, with its message as the tooltip?"
+      ],
+      "blocked_at": "2026-12-23T23:11:30Z"
     },
     {
       "id": "01a2a4fa-19fb-7425-a12d-17ded137a83e",
