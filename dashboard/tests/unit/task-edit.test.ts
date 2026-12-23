@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  collectionOf,
   draftOf,
   draftProblem,
   editable,
@@ -130,12 +129,7 @@ describe('editable', () => {
 });
 
 describe('the collection', () => {
-  it('is the tasks unless the file says inbox', () => {
-    expect(collectionOf(undefined)).toBe('tasks');
-    expect(collectionOf({})).toBe('tasks');
-    expect(collectionOf({ collection: 'tasks' })).toBe('tasks');
-    expect(collectionOf({ collection: 'inbox' })).toBe('inbox');
-    expect(collectionOf({ collection: 3 })).toBe('tasks');
+  it('has types and priorities for the tasks only', () => {
     expect([hasTypes('tasks'), hasTypes('inbox')]).toEqual([true, false]);
   });
 });

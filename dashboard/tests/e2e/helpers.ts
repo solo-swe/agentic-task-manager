@@ -276,6 +276,97 @@ function atmViews(
     for (const folder of [dir, ...others]) rmSync(folder, { recursive: true, force: true });
   }
 }
+/** The task an inbox item is, as `atm db migrate` writes it (atm-common's `InboxItem::to_task`, ATM-1170): its text
+ * its description and its first line its name, its state its status, its thread its conversation */
+function itemTask(item: FixtureInboxItem, at: string): Record<string, unknown> {
+  const number = Number(item.id.slice(3));
+  const created = item.created_at ?? at;
+  const comments: Record<string, unknown>[] = [];
+  const threads = new Map<string, string>();
+  for (const reply of item.replies ?? []) {
+    const id = `c${comments.length + 1}`;
+    const thread = reply.kind === 'answer' ? threads.get(reply.answers ?? '') : undefined;
+    if (reply.kind === 'answer' && !thread) continue;
+    comments.push({
+      id,
+      at: created,
+      ...(reply.by ? { by: reply.by } : {}),
+      text: reply.body,
+      ...(thread ? { reply_to: thread, issue: false } : { issue: reply.kind === 'question' }),
+    });
+    if (reply.kind === 'question') threads.set(reply.id, id);
+  }
+  const name =
+    item.text
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? '';
+  return {
+    id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
+    number,
+    name,
+    description: item.text,
+    status: item.state,
+    created_at: created,
+    ...(item.created_by ? { created_by: item.created_by } : {}),
+    ...(item.from_project ? { from_project: item.from_project } : {}),
+    ...(item.state === 'injected' ? { completed_at: created } : {}),
+    ...(item.state === 'discarded'
+      ? {
+          skipped_at: created,
+          notes: item.reason ? [{ at: created, kind: 'outcome', text: item.reason }] : [],
+        }
+      : {}),
+    ...(comments.length ? { comments } : {}),
+  };
+}
+
+/** The inbox collection's task file of `items` (ATM-1172), its format and key the project's `body` has */
+export function inboxFile(body: string, items: readonly FixtureInboxItem[]): string {
+  const meta = (JSON.parse(body) as { meta?: Record<string, unknown> }).meta ?? {};
+  const next = Math.max(0, ...items.map((i) => Number(i.id.slice(3)))) + 1;
+  return JSON.stringify({
+    meta: {
+      collection: 'inbox',
+      next_number: next,
+      ...(meta.format !== undefined ? { format: meta.format } : {}),
+      ...(meta.key !== undefined ? { key: meta.key } : {}),
+    },
+    tasks: items.map((i) => itemTask(i, '2026-01-01T00:00:00Z')),
+  });
+}
+
+/**
+ * GET api/v1/projects/<id>/tasks?collection=inbox (ATM-1172) for a project holding `body` as its tasks.json and
+ * `inbox` as its inbox.json: the inbox's items as task views, atm's own (`atm task list --collection inbox --derived`)
+ */
+export function asInboxViews(body: string, inbox: string): string {
+  const key = JSON.stringify(['inbox', body, inbox, atmNow]);
+  const cached = viewCache.get(key);
+  if (cached !== undefined) return cached;
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-inbox-'));
+  try {
+    mkdirSync(path.join(dir, '.agentic-task-manager'));
+    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    writeFileSync(path.join(dir, '.agentic-task-manager/inbox.json'), inbox);
+    const [program, ...args] = atm(['task', 'list', '--collection', 'inbox', '--derived', '--tolerant']);
+    const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, env: atmEnv(dir) });
+    if (r.status !== 0) throw new Error(`atm task list --collection inbox failed: ${r.error?.message ?? r.stderr}`);
+    // The route's snapshot names its collection and what its policy turns on (none for the inbox), as atm serve's does
+    const views = JSON.stringify({
+      generated_at: '2026-01-01T00:00:00Z',
+      bytes: inbox.length,
+      collection: 'inbox',
+      features: [],
+      ...(JSON.parse(r.stdout) as Record<string, unknown>),
+    });
+    viewCache.set(key, views);
+    return views;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Whether `body` is a task file atm reads (an object with a list of tasks) */
 function isTaskFile(body: string): boolean {
   try {
@@ -1144,8 +1235,21 @@ export class TasksServer {
     };
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
     await this.page.route(V1_TASKS, (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      // ?collection=inbox: the default project's inbox items as task views (ATM-1172), its archive's with ?archived
+      if (query.get('collection') === 'inbox') {
+        const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
+        if (!mine || this.body === null) return route.fulfill({ status: 404, body: 'not found' });
+        this.inboxRequests.push(route.request().url());
+        const items = query.get('archived') === 'true' ? this.inboxArchive : this.inbox;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: asInboxViews(this.body, inboxFile(this.body, items)),
+        });
+      }
       // ?archived=true: the archive's tasks (T-372), as tasks-archive.json was served: counted, a 404 without one
-      if (new URL(route.request().url()).searchParams.get('archived') === 'true') {
+      if (query.get('archived') === 'true') {
         const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
         if (mine) this.archiveRequests++;
         return this.archiveBody === null || !mine || this.body === null
@@ -1982,7 +2086,12 @@ export class TasksServer {
       case 'project_tasks': {
         this.projectTaskRequests++;
         if (!body) return unknown;
-        const archived = (args.filters as { archived?: boolean } | undefined)?.archived;
+        const filters = args.filters as { archived?: boolean; collection?: string } | undefined;
+        if (filters?.collection === 'inbox')
+          return project !== this.projectId
+            ? unknown
+            : { ok: views(asInboxViews(body, inboxFile(body, filters.archived ? this.inboxArchive : this.inbox))) };
+        const archived = filters?.archived;
         if (archived)
           return this.archiveBody === null || project !== this.projectId
             ? { error: { kind: 'not_found', message: 'not found' } }

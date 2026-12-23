@@ -103,6 +103,21 @@
         "release": { "type": "string", "description": "The first tag that holds it: the release it shipped in" }
       }
     },
+    "MadeTask": {
+      "type": "object",
+      "description": "A task an inbox item became, as it is now (ATM-773): `found` false for one atm can't find, which has its key alone",
+      "required": ["key", "found"],
+      "properties": {
+        "key": { "type": "string", "description": "Its key (its ID without one)" },
+        "found": { "type": "boolean" },
+        "name": { "type": "string" },
+        "status": { "type": "string" },
+        "kind": { "enum": ["todo", "active", "review", "blocked", "done", "skipped", null] },
+        "archived": { "type": "boolean", "description": "From the archive: done, unless skipped" },
+        "sprint": { "type": "string", "description": "The sprint it is in, when it is in one" },
+        "project": { "type": "string", "description": "Another project's: that project's name" }
+      }
+    },
     "WorkSpan": {
       "type": "object",
       "required": ["from", "to"],
@@ -329,6 +344,11 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "The tasks that duplicate it (ATM-719); absent when none"
+        },
+        "made_into": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MadeTask" },
+          "description": "An inbox item's tasks, those whose `from` names it, each as it is now (docs/inbox-as-tasks-design.md §4.2, ATM-1172); absent when none"
         },
         "archived": { "type": "boolean", "description": "From the archive" },
         "problems": {

@@ -66,10 +66,15 @@
   // Tab-focused, the app's title bar carries the tab's bar (ATM-830): no row of its own under it
   const hosted = $derived(hostsPageBars());
   // There, the tasks' search, counts and pills only where they are about the tasks shown: a project's Board, List and
-  // Dependencies, not its Timeline, Overview or a task's or a document's own page (which put their own title there);
-  // a reviews list keeps its search (Hakan, CR-228)
+  // Dependencies, and its Inbox's board and list (ATM-1172), not its Timeline, Overview or a task's or a document's own
+  // page (which put their own title there); a reviews list keeps its search (Hakan, CR-228)
   const onTaskViews = $derived(
-    onProject && !ownPage && (dashboard.tab === 'kanban' || dashboard.tab === 'list' || dashboard.tab === 'graph'),
+    onProject &&
+      !ownPage &&
+      (dashboard.tab === 'kanban' ||
+        dashboard.tab === 'list' ||
+        dashboard.tab === 'graph' ||
+        dashboard.tab === 'inbox'),
   );
   // All projects': its Overview, Board and List (its search on those two)
   const onAllShown = $derived(route.page === 'overview' && (onAllTasks || dashboard.overviewTab === 'projects'));

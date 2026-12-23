@@ -1,6 +1,6 @@
 //! One of a workspace's projects: found by its ID with its data there, and its reads.
 
-use atm_common::{Error, ObjectId, Revision};
+use atm_common::{Collection, Error, ObjectId, Revision};
 use serde_json::json;
 
 use super::super::test_support::{a_project_with, in_folder, project_named, workspace_named};
@@ -54,8 +54,11 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
 fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     let home = TestDir::new();
     let found = member(&home);
-    let tasks = found.tasks(&Filters::default()).unwrap();
+    let tasks = found.tasks(Collection::Tasks, &Filters::default()).unwrap();
     assert_eq!(tasks.tasks.len(), 2);
+    // Its inbox, a collection of its own: empty until something is noted
+    let inbox = found.tasks(Collection::Inbox, &Filters::default()).unwrap();
+    assert!(inbox.tasks.is_empty());
     assert!(found.stats(&crate::stats::StatsQuery::default()).is_ok());
     assert!(found.claims().is_empty() && found.logo().is_none());
     assert!(
@@ -68,7 +71,12 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
         runtime: found.runtime.clone(),
     };
     let too_large = Error::TooLarge("larger than 100 MB".into());
-    assert_eq!(large.tasks(&Filters::default()).unwrap_err(), too_large);
+    assert_eq!(
+        large
+            .tasks(Collection::Tasks, &Filters::default())
+            .unwrap_err(),
+        too_large
+    );
     assert_eq!(
         large
             .stats(&crate::stats::StatsQuery::default())

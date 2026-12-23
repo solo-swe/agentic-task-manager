@@ -177,6 +177,8 @@ const task = (id: string, more: Partial<Task> = {}): Task =>
 /** A project's tasks as load.ts would give them */
 function loaded(name: string, tasks: Task[], more: Partial<LoadedTasks> = {}): LoadedTasks {
   return {
+    collection: 'tasks',
+    features: ['claims', 'sprints', 'reviews', 'types_and_priorities'],
     tasks,
     taskMap: new Map(tasks.map((t) => [t.id, t])),
     projectName: name,
@@ -263,7 +265,7 @@ describe('loading', () => {
     const s = new DashboardState();
     await s.loader.load();
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', undefined);
-    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
+    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
     expect(f.loadClaims).toHaveBeenCalledWith('p1');
     expect(f.loadWorktrees).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
     expect(f.loadStats).toHaveBeenCalledWith('p1');
@@ -300,7 +302,7 @@ describe('loading', () => {
     f.loadWorktrees.mockResolvedValue({ unchanged: false, worktrees: [{ branch: 'b' }], validators: { etag: '"w"' } });
     await s.loader.reload();
     expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
+    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
     expect(s.tasks).toBe(tasks);
     expect(s.claims).toBe(claims);
     expect(f.mergeWorktrees).toHaveBeenLastCalledWith(tasks, [{ branch: 'b' }]);
@@ -400,7 +402,7 @@ describe('loading', () => {
     const loading = s.loader.load();
     await settle();
     // Shown from the list kept, before atm answered
-    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
+    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
     expect(s.loaded).toBe(true);
     answer(listed(project('p1')));
     await loading;
@@ -487,7 +489,7 @@ describe('loading', () => {
       await s.loader.load();
       await settle();
       expect(s.projects.map((p) => p.id)).toEqual(['p1', 'atm@box']);
-      expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
+      expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined, 'tasks');
     });
 
     it('a machine that doesn’t answer in time shows what the workspace names', async () => {
@@ -511,7 +513,7 @@ describe('loading', () => {
       f.listRemote.mockResolvedValue(there('atm'));
       const s = new DashboardState();
       await s.loader.load();
-      expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
+      expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined, 'tasks');
       expect(s.projectName).toBe('One @ Build box');
       expect(s.remoteDown).toBe(false);
       machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
@@ -656,7 +658,7 @@ describe('a project shown again (T-525)', () => {
     expect([s.projectId, s.projectName, s.loaded]).toEqual(['p1', 'One', true]);
     answer({ unchanged: true });
     await settle();
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
+    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
   });
 
   it('a card tab’s task (ATM-1110): from the project shown, or one kept; none from a project not loaded', async () => {

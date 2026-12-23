@@ -1,7 +1,7 @@
-// A project's inbox (docs/inbox-design.md §6–§7, ATM-762): its items, read as the other routes are (conditionally, by
-// `ETag`), and the page's changes, as the user: add, edit, discard with a reason, restore. Injecting is an agent's
-// (the triage skill's), never the page's.
-import { askedUrl, browserFetch, fetchFile, inboxUrl, type Fetch, type InboxState, type Validators } from './http';
+// A project's inbox (docs/inbox-design.md §6–§7, ATM-762): the page's changes, as the user: add, discard with a
+// reason, restore; and *Asked of you* (ATM-814). Its items are read as the inbox collection's tasks (ATM-1172), and a
+// conversation is a task's. Injecting is an agent's (the triage skill's), never the page's.
+import { askedUrl, browserFetch, fetchFile, type Fetch, type Validators } from './http';
 import { send, type ChangeResult } from './review-changes';
 
 /** What a task an item became is now, as atm answers it (ATM-773): another project's names its `project` */
@@ -61,44 +61,6 @@ export interface InboxItem {
   waiting_on_requester?: boolean;
 }
 
-/** A listing: its items, newest first, and how many there are in each state */
-export interface InboxListing {
-  items: InboxItem[];
-  created: number;
-  discarded: number;
-  injected: number;
-}
-
-export type InboxResult = { unchanged: true } | { unchanged: false; listing: InboxListing; validators: Validators };
-
-const count = (n: unknown) => (typeof n === 'number' && n >= 0 ? n : 0);
-
-/** The items of `state`, of the archive with `archived`; anything unexpected in the answer left out */
-export async function loadInbox(
-  project: string,
-  state: InboxState = 'created',
-  archived = false,
-  fetchFn: Fetch = browserFetch,
-  since?: Validators,
-): Promise<InboxResult> {
-  const file = await fetchFile(inboxUrl(project, state, archived), fetchFn, since);
-  if (file.unchanged) return file;
-  const data = (file.data ?? {}) as Partial<Record<keyof InboxListing, unknown>>;
-  const items = (Array.isArray(data.items) ? data.items : []).filter(
-    (i): i is InboxItem => !!i && typeof i === 'object' && typeof i.id === 'string' && typeof i.text === 'string',
-  );
-  return {
-    unchanged: false,
-    listing: {
-      items,
-      created: count(data.created),
-      discarded: count(data.discarded),
-      injected: count(data.injected),
-    },
-    validators: file.validators,
-  };
-}
-
 /** An item this project left in another project, with a question waiting on it (ATM-814, *Asked of you*) */
 export interface AskedItem {
   /** The project it is in: its ID, and its key or name */
@@ -146,18 +108,6 @@ export function addItem(project: string, text: string): Promise<ChangeResult> {
   });
 }
 
-/** An open item's new text */
-export function editItem(project: string, id: string, text: string): Promise<ChangeResult> {
-  return send(project, {
-    method: 'PATCH',
-    area: 'inbox',
-    resource: item(id),
-    body: { text },
-    command: 'edit_inbox_item',
-    args: { id, edit: { text } },
-  });
-}
-
 /** An item discarded, with why */
 export function discardItem(project: string, id: string, reason: string): Promise<ChangeResult> {
   const decision = { decision: 'discarded', reason };
@@ -168,22 +118,6 @@ export function discardItem(project: string, id: string, reason: string): Promis
     body: decision,
     command: 'decide_inbox_item',
     args: { id, decision },
-  });
-}
-
-/** A reply on an item, as the user (ATM-812): a note, a question while it is open, or an answer naming its question */
-export function replyToItem(
-  project: string,
-  id: string,
-  reply: { kind: ReplyKind; body: string; answers?: string },
-): Promise<ChangeResult> {
-  return send(project, {
-    method: 'POST',
-    area: 'inbox',
-    resource: `${item(id)}/replies`,
-    body: reply,
-    command: 'reply_inbox_item',
-    args: { id, reply },
   });
 }
 

@@ -38,6 +38,8 @@ export interface Prefs {
   boardQuery: string;
   /** The All projects board shows the active sprints' tasks ('active', the default) or every task ('all'; T-340) */
   boardScope: string;
+  /** The Inbox page shows its board ('board', the default) or its list ('list'; ATM-1172) */
+  inboxLayout: string;
   /** Where the document viewer is and how big (lib/documents.ts ViewerGeometry), or null for its default */
   documentViewer: { x: number; y: number; w: number; h: number } | null;
   /** The document viewer's zoom, in percent, by where it shows (ATM-864): `panel` (the window) and `page` */

@@ -80,6 +80,12 @@ describe('filterOptions', () => {
     ]);
   });
 
+  it('offers no type for a task without one (an inbox item, ATM-1172)', () => {
+    const items = [{ id: 'u1', name: 'A note', status: 'created' }] as unknown as Task[];
+    expect(filterOptions(items).type).toEqual([]);
+    expect(filterOptions([...items, standard[0]]).type.map((x) => x.value)).toEqual([standard[0].type]);
+  });
+
   it('offers every status of the vocabulary, also when all tasks have the same one', () => {
     const allDone = standard.map((t) => ({ ...t, status: 'done' }));
     expect(filterOptions(allDone).status.map((x) => x.value)).toEqual([

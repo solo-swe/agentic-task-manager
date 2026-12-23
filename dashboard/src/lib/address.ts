@@ -15,7 +15,6 @@
 // `view`, then the query's own), so the helpers that change one (tabs.ts, dialogs.ts, …) don't need to know which
 // part of the address it lives in. An old link (`#project=x&view=list`) has the same parameters in its hash: it is
 // read as such, and the page replaces it with its new address. The route files under `src/routes/` are these paths.
-import { isInboxFilter, type InboxFilter } from './inbox-outcome';
 
 /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
  * (ATM-752), every project's progress (T-329), agents (T-333) or sprints and releases over time (ATM-818), and all
@@ -467,34 +466,6 @@ export function withReviewList(address: string, query: ReviewListAddress): strin
     const value = field === 'status' ? query.status.join(',') : query[field];
     if (value) params.set(key, value);
   }
-  return formatAddress(params);
-}
-
-/** The Inbox page's filter (docs/inbox-design.md §6, ATM-762): which items (by what became of them, ATM-798:
- * lib/inbox-outcome.ts), and whether of the archive */
-export interface InboxListAddress {
-  state: InboxFilter;
-  archived: boolean;
-}
-
-/** The Inbox page's filter `address` names (`?state=all&archived=1`): the open items, not archived, by default; a
- * state that isn't one is the default */
-export function inboxListOf(address: string): InboxListAddress {
-  const params = addressParams(address);
-  const state = params.get('state');
-  return {
-    state: state && isInboxFilter(state) ? state : 'created',
-    archived: ['1', 'true'].includes(params.get('archived') ?? ''),
-  };
-}
-
-/** `address` (the Inbox page's) listing by `list`: the defaults left out */
-export function withInboxList(address: string, list: InboxListAddress): string {
-  const params = addressParams(address);
-  params.delete('state');
-  params.delete('archived');
-  if (list.state !== 'created') params.set('state', list.state);
-  if (list.archived) params.set('archived', '1');
   return formatAddress(params);
 }
 

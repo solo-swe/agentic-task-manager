@@ -123,6 +123,8 @@ describe('lookups', () => {
     expect(statusLabel(v, 'on_hold')).toBe('On hold');
     expect(typeLabel(v, 'chore')).toBe('Chore');
     expect(typeLabel(v, 'bug')).toBe('Bug');
+    // A task without a type (an inbox item, ATM-1172) has no label
+    expect(typeLabel(v, undefined)).toBe('');
     expect(phaseLabel(v, 1)).toBe('Phase 1 · Foundations');
     expect(phaseLabel(v, 2)).toBe('Phase 2');
     expect(humanize('in_progress')).toBe('In progress');

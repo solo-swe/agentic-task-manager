@@ -177,6 +177,7 @@ describe('the IPC transport (T-457)', () => {
   it('reads a tasks route’s flags as true only for "true" or "1", any case, and its single filters empty as none', () => {
     const filters = (query: string) => callFor(`/api/v1/projects/p1/tasks${query}`)!.args.filters;
     expect(filters('')).toEqual({
+      collection: 'tasks',
       sprint: [],
       backlog: false,
       release: undefined,
@@ -203,6 +204,8 @@ describe('the IPC transport (T-457)', () => {
     ] as const)
       for (const flag of ['backlog', 'ready', 'blocked', 'in_pr', 'with_user', 'archived'])
         expect((filters(`?${flag}=${value}`) as Record<string, unknown>)[flag], `${flag}=${value}`).toBe(set);
+    // The collection, as the command takes it: the inbox's items when the query names it
+    expect(filters('?collection=inbox')).toMatchObject({ collection: 'inbox' });
     expect(
       filters('?release=0.41.0&component=api&type=bug&priority=high&agent=claude%3Aa&label=x&label=y&release=0.42.0'),
     ).toMatchObject({

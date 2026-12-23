@@ -204,7 +204,10 @@ export function filterOptions(
 ): Record<FilterGroup, FilterOption[]> {
   const values = (group: FilterGroup) =>
     [...new Set(tasks.flatMap((t) => valuesOf(group, t, vocab, model)))].sort((a, b) => a.localeCompare(b));
-  const types = [...new Set(tasks.map((t) => t.type))].sort(byVocabulary(vocab.types.map((t) => t.id)));
+  // A task without a type (an inbox item, ATM-1172) offers none
+  const types = [...new Set(tasks.flatMap((t) => (t.type ? [t.type] : [])))].sort(
+    byVocabulary(vocab.types.map((t) => t.id)),
+  );
   // Every status of the project, also those no task has now, then any unknown one a task uses
   const statuses = [...new Set([...vocab.statuses.map((s) => s.id), ...tasks.map((t) => t.status)])].sort(
     (a, b) => statusRank(vocab, a) - statusRank(vocab, b) || a.localeCompare(b),

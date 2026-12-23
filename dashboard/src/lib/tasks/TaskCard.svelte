@@ -1,5 +1,7 @@
 <script lang="ts">
   import { claimSummary } from '../claims';
+  import { CONVERSATION_MARKS, conversationMark } from '../conversation';
+  import MadeInto from '../ui/MadeInto.svelte';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
   import { followInPlace } from '../new-tab-clicks';
@@ -33,6 +35,8 @@
   const note = $derived(cardNote(task));
   const facts = $derived(cardFacts(task, dashboard.loadedAt));
   const ROLE = { created: 'Created by', worked: 'Worked on by', finished: 'Finished by' } as const;
+  // An open issue in its conversation (ATM-1172)
+  const mark = $derived(conversationMark(task));
 </script>
 
 <div class="task-card status-{task.status} kind-{kind ?? 'none'}" id="task-{task.id}" data-id={task.id}>
@@ -47,13 +51,14 @@
     >
     {#if excerpt}<div class="task-excerpt">{excerpt}</div>{/if}
     <div class="task-meta">
-      {#if showSprint}
+      {#if showSprint && dashboard.has('sprints')}
         <SprintBadge {sprint} color={pc} {stranded} name="task-card-sprint" />
       {/if}
       <!-- What describes it, as the user chose (ATM-905); then where it stands -->
-      <CardChips {task} />
+      <CardChips {task} typed={dashboard.has('types_and_priorities')} />
       <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
       <StageChip {task} />
+      {#if mark}<span class="badge conversation-mark" data-mark={mark}>{CONVERSATION_MARKS[mark]}</span>{/if}
       <BranchChip {task} />
       {#if deps.length}
         <span class="deps-label">needs:</span>
@@ -69,13 +74,14 @@
         {/each}
       {/if}
     </div>
-    {#if claim}
+    {#if claim && dashboard.has('claims')}
       <div class="task-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>
     {/if}
     {#if wait}
       <TaskWaits {wait} name="task-waiting" />
     {/if}
-    {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
+    <MadeInto {task} />
+    {#if codeReview && dashboard.has('reviews') && dashboard.projectId && featureOn(customization.value, 'reviews')}
       <div class="card-review">
         <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
       </div>

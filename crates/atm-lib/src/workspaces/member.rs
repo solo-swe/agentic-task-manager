@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
-use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result};
+use atm_common::{Collection, DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result};
 use atm_db::{OnChange, StoreStamp, Subscription};
 
 use super::MAX_SERVED_BYTES;
@@ -66,15 +66,19 @@ impl Member {
         Ok(project.with_actor(Some(user)))
     }
 
-    /// Its tasks the filters keep, each with its derived values, and in the same snapshot its meta and how big its
-    /// task data is; read tolerantly (a malformed task file is shown with what is wrong with it, T-377).
+    /// The tasks of its `collection` (ADR-019: its tasks, or its inbox's items) the filters keep, each with its derived
+    /// values, and in the same snapshot that collection's meta and how big its task data is; read tolerantly (a
+    /// malformed task file is shown with what is wrong with it, T-377).
     ///
     /// # Errors
     /// `TooLarge` for task data over [`MAX_SERVED_BYTES`]; a filter naming no such sprint or release; an unreadable
     /// task file.
-    pub fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot> {
+    pub fn tasks(&self, collection: Collection, filters: &Filters) -> Result<TaskSnapshot> {
         not_too_large(&self.stamp)?;
-        task_snapshot(&self.project_tolerant()?, filters)
+        task_snapshot(
+            &self.project_tolerant()?.on_collection(collection)?,
+            filters,
+        )
     }
 
     /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]); read

@@ -2,13 +2,17 @@ import type { Page } from '@playwright/test';
 import { expect, openDashboard, test, type FixtureInboxItem, type TasksServer } from './helpers';
 import { E2E_SESSION } from './session.mjs';
 
-// The Inbox page (docs/inbox-design.md §6, ATM-762), with the fixture playing atm's inbox routes and commands
+// The Inbox page (docs/inbox-as-tasks-design.md §5, ATM-1172): the inbox collection's board and list, its items read
+// as tasks through the task route (`?collection=inbox`, atm's own views), changed through the inbox's routes
 
 const ITEMS: FixtureInboxItem[] = [
   { id: 'IN-3', text: 'Look at how others triage', state: 'created', created_by: 'Hakan' },
   { id: 'IN-2', text: 'a dark sidebar?', state: 'discarded', reason: 'The themes set it.', created_by: 'Hakan' },
-  { id: 'IN-1', text: 'Remember the diff position', state: 'injected', tasks: ['T-004'], created_by: 'Hakan' },
+  { id: 'IN-1', text: 'Remember the diff position', state: 'injected', created_by: 'Hakan' },
 ];
+
+/** An item's task ID, as the fixture writes it (helpers.ts's `itemTask`) */
+const idOf = (item: string) => `00000000-0000-4000-8000-${item.slice(3).padStart(12, '0')}`;
 
 async function openInbox(page: Page, tasksServer: TasksServer, items = ITEMS) {
   tasksServer.inbox = items.map((i) => ({ ...i }));
@@ -16,25 +20,39 @@ async function openInbox(page: Page, tasksServer: TasksServer, items = ITEMS) {
   await expect(page.locator('#inbox-page')).toBeVisible();
 }
 
-const rows = (page: Page) => page.locator('#inbox-items .inbox-item');
+const column = (page: Page, status: string) => page.locator(`#inbox-page .kanban-column[data-status="${status}"]`);
+const card = (page: Page, item: string) => page.locator(`#inbox-page .kanban-card[data-id="${idOf(item)}"]`);
 
 test.describe('the Inbox page', () => {
-  test('lists the open items; Enter in the box adds one, as the user, keeping the box focused', async ({
+  test('a board of the inbox’s statuses, Discarded behind Show skipped; no sprint, priority or claim on a card', async ({
     page,
     tasksServer,
   }) => {
     await openInbox(page, tasksServer);
-    await expect(rows(page)).toHaveCount(1);
-    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveText('Not processed1');
-    // The injected item, its tasks not started (ATM-798)
-    await expect(page.locator('.inbox-chip[data-state="tasks"]')).toHaveText('Tasks created1');
+    await expect(page.locator('#inbox-page #kanban')).toBeVisible();
+    // One board on the page: the Kanban tab's isn't mounted under it
+    await expect(page.locator('#kanban')).toHaveCount(1);
+    await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(1);
+    await expect(column(page, 'injected').locator('.kanban-card')).toHaveCount(1);
+    await expect(column(page, 'discarded')).toHaveCount(0);
+    await page.locator('#kanban-show-skipped').check();
+    await expect(column(page, 'discarded').locator('.kanban-card')).toHaveCount(1);
+    const open = card(page, 'IN-3');
+    await expect(open).toContainText('Look at how others triage');
+    await expect(open.locator('.kanban-card-sprint, .priority-badge, .kanban-claim, .kanban-next-up')).toHaveCount(0);
+  });
+
+  test('Enter in the box adds an item, as the user, as a card in Created, keeping the box focused', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openInbox(page, tasksServer);
     const box = page.locator('#inbox-add-text');
     await expect(box).toBeFocused();
     await box.fill('Scroll to the moved card');
     await box.press('Enter');
-    await expect(rows(page)).toHaveCount(2);
-    await expect(rows(page).first()).toContainText('IN-4');
-    await expect(rows(page).first()).toContainText('Scroll to the moved card');
+    await expect(card(page, 'IN-4')).toContainText('Scroll to the moved card');
+    await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(2);
     await expect(box).toHaveValue('');
     await expect(box).toBeFocused();
     expect(tasksServer.inboxChanges).toEqual([
@@ -42,88 +60,48 @@ test.describe('the Inbox page', () => {
     ]);
   });
 
-  test('Discard asks why; the item is then in Discarded with its reason, and Restore brings it back', async ({
+  test('the list instead of the board, every item in it, remembered over a reload', async ({ page, tasksServer }) => {
+    await openInbox(page, tasksServer);
+    await page.locator('#inbox-list').click();
+    await expect(page.locator('#inbox-page .task-card')).toHaveCount(3);
+    await expect(page.locator('#inbox-page #kanban')).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('#inbox-list')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#inbox-page .task-card')).toHaveCount(3);
+  });
+
+  test('an item’s details: its conversation, no type or sprint; Discard asks why, then Restore brings it back', async ({
     page,
     tasksServer,
   }) => {
-    await openInbox(page, tasksServer);
-    await rows(page).first().locator('[data-action="discard"]').click();
+    await openInbox(page, tasksServer, [
+      {
+        id: 'IN-3',
+        text: 'Look at how others triage',
+        state: 'created',
+        replies: [{ id: 'r1', kind: 'question', body: 'Which **board**?', by: 'claude:1' }],
+      },
+    ]);
+    await card(page, 'IN-3').locator('.kanban-card-name, a').first().click();
+    const details = page.locator('#detail-overlay');
+    await expect(details).toHaveClass(/open/);
+    await expect(details.locator('#detail-sprint')).toHaveCount(0);
+    await expect(details.locator('#detail-conversation-mark')).toHaveText('Question for you');
+    const thread = details.locator('.conversation-thread[data-thread="c1"]');
+    await expect(thread).toHaveAttribute('data-issue', 'true');
+    await expect(thread.locator('strong')).toHaveText('board');
+    // Discard, with a reason
+    await details.locator('#detail-discard').click();
     const confirm = page.locator('#inbox-discard-confirm');
     await expect(confirm).toBeDisabled();
     await page.locator('#inbox-discard-reason').fill('Not now.');
     await confirm.click();
-    await expect(page.locator('#inbox-empty')).toBeVisible();
-    // The filter is the address's: Discarded, kept over a reload
-    await page.locator('.inbox-chip[data-state="discarded"]').click();
-    await expect(page).toHaveURL(/\/inbox\?(.*&)?state=discarded$/);
-    await page.reload();
-    await expect(rows(page)).toHaveCount(2);
-    const it = page.locator('[data-item="IN-3"]');
-    await expect(it).toContainText('discarded: Not now.');
-    await it.locator('[data-action="restore"]').click();
-    await expect(rows(page)).toHaveCount(1);
-    // Back: Open again
-    await page.goBack();
-    await expect(page.locator('.inbox-chip[data-state="created"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(rows(page)).toHaveCount(1);
-  });
-
-  test('All lists every state; an injected item links its task, which opens over the page', async ({
-    page,
-    tasksServer,
-  }) => {
-    await openInbox(page, tasksServer);
-    await page.locator('.inbox-chip[data-state="all"]').click();
-    await expect(rows(page)).toHaveCount(3);
-    await page.locator('[data-item="IN-1"] .inbox-tasks a[data-task="T-004"]').click();
-    await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
-    await expect(page).toHaveURL(/\/inbox\?(.*&)?state=all&task=T-004$/);
-  });
-
-  // ATM-812 (docs/inbox-replies-design.md §4, §6): an item's thread, the reply box, Question for you, Waiting on you
-  test('an item opens on its thread: a note, a question and its answer; Question for you and Waiting on you follow', async ({
-    page,
-    tasksServer,
-  }) => {
-    await openInbox(page, tasksServer);
-    const item = page.locator('[data-item="IN-3"]');
-    // Opened: its thread (none yet) and the reply box
-    await item.locator('.inbox-title').click();
-    const thread = page.locator('#inbox-thread-IN-3');
-    await expect(thread).toBeVisible();
-    const kind = thread.locator('.inbox-reply-kind-choice');
-    await expect(kind.locator('option')).toHaveText(['Note', 'Question']);
-    const box = thread.locator('.inbox-reply-text');
-    // A note; Enter sends
-    await box.fill('One task, **probably**.');
-    await box.press('Enter');
-    await expect(thread.locator('.inbox-reply[data-reply="r1"] .inbox-reply-kind')).toHaveText('note');
-    await expect(thread.locator('.inbox-reply[data-reply="r1"] strong')).toHaveText('probably');
-    await expect(box).toHaveValue('');
-    // A question: the item waits on you, the Waiting on you filter appears
-    await kind.selectOption('question');
-    await box.fill('Which board?');
-    await thread.locator('.inbox-reply-send').click();
-    await expect(thread.locator('.inbox-reply[data-reply="r2"]')).toHaveAttribute('data-open', 'true');
-    await expect(item.locator('.inbox-question')).toHaveText('Question for you');
-    const waiting = page.locator('.inbox-chip[data-state="waiting"]');
-    await expect(waiting).toHaveText('Waiting on you1');
-    // Its answer, picked by the question
-    await expect(kind.locator('option')).toHaveText(['Note', 'Question', 'Answer r2']);
-    await kind.selectOption('answer:r2');
-    await box.fill('All of them.');
-    await box.press('Enter');
-    await expect(thread.locator('.inbox-reply[data-reply="r3"] .inbox-reply-kind')).toHaveText('answer to r2');
-    await expect(thread.locator('.inbox-reply[data-reply="r2"]')).toHaveAttribute('data-open', 'false');
-    await expect(item.locator('.inbox-question')).toHaveCount(0);
-    await expect(waiting).toHaveCount(0);
-    // Closed, the item says how many replies it has
-    await item.locator('.inbox-title').click();
-    await expect(item.locator('.inbox-reply-count')).toHaveText('3 replies');
+    await expect(details.locator('#detail-restore')).toBeVisible();
+    await details.locator('#detail-restore').click();
+    await expect(details.locator('#detail-discard')).toBeVisible();
     expect(tasksServer.inboxChanges.map((c) => [c.method, c.path, c.body])).toEqual([
-      ['POST', '/IN-3/replies', { kind: 'note', body: 'One task, **probably**.' }],
-      ['POST', '/IN-3/replies', { kind: 'question', body: 'Which board?' }],
-      ['POST', '/IN-3/replies', { kind: 'answer', answers: 'r2', body: 'All of them.' }],
+      ['POST', '/IN-3/decisions', { decision: 'discarded', reason: 'Not now.' }],
+      ['POST', '/IN-3/decisions', { decision: 'restored' }],
     ]);
   });
 
@@ -137,12 +115,13 @@ test.describe('the Inbox page', () => {
       { id: 'IN-4', text: 'Theirs', state: 'created', from_project: 'LFB', replies: [{ ...question }] },
       ...ITEMS,
     ]);
-    await expect(page.locator('[data-item="IN-5"] .inbox-question')).toHaveText('Question for you');
-    await expect(page.locator('[data-item="IN-4"] .inbox-question')).toHaveText('Waiting on the requester');
-    await page.locator('.inbox-chip[data-state="waiting"]').click();
-    await expect(page).toHaveURL(/\/inbox\?(.*&)?state=waiting$/);
-    await expect(rows(page)).toHaveCount(1);
-    await expect(rows(page).first()).toHaveAttribute('data-item', 'IN-5');
+    await expect(card(page, 'IN-5').locator('.conversation-mark')).toHaveText('Question for you');
+    await expect(card(page, 'IN-4').locator('.conversation-mark')).toHaveText('Waiting on the requester');
+    const waiting = page.locator('#inbox-waiting-filter');
+    await expect(waiting).toHaveText('Waiting on you (1)');
+    await waiting.click();
+    await expect(page.locator('#inbox-waiting .task-card')).toHaveCount(1);
+    await expect(page.locator('#inbox-waiting .task-card')).toHaveAttribute('data-id', idOf('IN-5'));
   });
 
   // ATM-814 (docs/inbox-replies-design.md §4): the requester's project shows what other projects ask of it
@@ -172,40 +151,21 @@ test.describe('the Inbox page', () => {
     await expect(entry.locator('.inbox-asked-project')).toHaveText('SEC');
     await expect(entry.locator('.inbox-asked-title')).toHaveText('Your API drops the sprint');
     await expect(entry.locator('.inbox-asked-question strong')).toHaveText('route');
-    // The link opens that project's inbox, where it is answered
     await entry.locator('.inbox-asked-open').click();
     await expect(page).toHaveURL(/\/projects\/second\/inbox$/);
   });
 
   test('Asked of you: nothing asked, no section', async ({ page, tasksServer }) => {
     await openInbox(page, tasksServer);
-    await expect(page.locator('#inbox-items')).toBeVisible();
+    await expect(page.locator('#inbox-page #kanban')).toBeVisible();
     await expect(page.locator('#inbox-asked')).toHaveCount(0);
   });
 
-  test('a reply atm refuses says why, and the text stays', async ({ page, tasksServer }) => {
+  test('back on the Kanban tab, the project’s tasks again', async ({ page, tasksServer }) => {
     await openInbox(page, tasksServer);
-    await page.locator('.inbox-chip[data-state="discarded"]').click();
-    const item = page.locator('[data-item="IN-2"]');
-    await item.locator('.inbox-title').click();
-    // A decided item offers no question
-    await expect(page.locator('#inbox-thread-IN-2 .inbox-reply-kind-choice option')).toHaveText(['Note']);
-    tasksServer.inbox = [];
-    const box = page.locator('#inbox-thread-IN-2 .inbox-reply-text');
-    await box.fill('Too late');
-    await box.press('Enter');
-    await expect(page.locator('#inbox-problem')).toHaveText('no item IN-2');
-    await expect(box).toHaveValue('Too late');
-  });
-
-  test('Edit changes an open item’s text in place', async ({ page, tasksServer }) => {
-    await openInbox(page, tasksServer);
-    await rows(page).first().locator('[data-action="edit"]').click();
-    const text = page.getByRole('textbox', { name: "The item's text" });
-    await text.fill('Look at how Linear triages');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(rows(page).first()).toContainText('Look at how Linear triages');
-    expect(tasksServer.inboxChanges.at(-1)).toMatchObject({ method: 'PATCH', path: '/IN-3' });
+    await page.locator('#tab-kanban').click();
+    await expect(page.locator('#kanban .kanban-card[data-id^="00000000-0000-4000-8000"]')).toHaveCount(0);
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
   });
 
   test('in the app: through its commands, with no request to a server; the draft kept on its tab', async ({
@@ -216,13 +176,13 @@ test.describe('the Inbox page', () => {
     tasksServer.use('standard');
     tasksServer.inbox = ITEMS.map((i) => ({ ...i }));
     await page.goto(`/projects/${tasksServer.projectId}/inbox`);
-    await expect(rows(page)).toHaveCount(1);
+    await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(1);
     const box = page.locator('#inbox-add-text');
     await box.fill('From the app');
     await box.press('Enter');
-    await expect(rows(page)).toHaveCount(2);
+    await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(2);
     expect(tasksServer.inboxChanges.at(-1)).toMatchObject({ method: 'add_inbox_item' });
-    expect(tasksServer.httpRequests.filter((p) => p.includes('/inbox'))).toEqual([]);
+    expect(tasksServer.httpRequests.filter((p) => p.includes('/inbox') || p.includes('collection='))).toEqual([]);
     // Half written, another tab and back: still there
     await box.fill('Half written');
     await tasksServer.pushLink('/projects');

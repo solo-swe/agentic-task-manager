@@ -47,6 +47,8 @@
     "allow-reply-inbox-item",
     "allow-inbox-asked",
     "allow-edit-task",
+    "allow-comment-on-task",
+    "allow-resolve-task-thread",
     "allow-project-timeline",
     "allow-timeline",
     "allow-customization",

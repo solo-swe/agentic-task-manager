@@ -30,8 +30,8 @@ use commands::{
     version, workspace_members, worktrees,
 };
 use commands::{
-    add_inbox_item, decide_inbox_item, edit_inbox_item, edit_task, inbox_asked, project_inbox,
-    reply_inbox_item,
+    add_inbox_item, comment_on_task, decide_inbox_item, edit_inbox_item, edit_task, inbox_asked,
+    project_inbox, reply_inbox_item, resolve_task_thread,
 };
 use commands::{
     add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
@@ -134,6 +134,8 @@ macro_rules! app_commands {
             reply_inbox_item,
             inbox_asked,
             edit_task,
+            comment_on_task,
+            resolve_task_thread,
             project_timeline,
             timeline,
             customization,

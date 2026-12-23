@@ -14,6 +14,7 @@ import {
 import { machineOsOf, type MachineOs } from './api/remote';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type { ArchiveHint, ProjectBoard, ProjectSummary, ProjectVocabulary, ServedSprints } from '$generated/types';
+import { collectionOf, EVERY_FEATURE, featuresOf, type Collection, type Feature } from './collections';
 import type { Release } from './releases';
 import { fromServedSprints, NO_SPRINTS, type SprintModel } from './sprints';
 import type { Task, TasksFile } from './types';
@@ -45,6 +46,9 @@ export interface ProjectEntry {
 }
 
 export interface LoadedTasks {
+  /** The collection they are of (ADR-019), and what its policy turns on */
+  collection: Collection;
+  features: Feature[];
   tasks: Task[];
   taskMap: Map<string, Task>;
   projectName: string;
@@ -64,6 +68,8 @@ export interface LoadedTasks {
 
 /** What atm serves beside the tasks, for parseTasksFile */
 export interface TaskFileExtras {
+  collection?: Collection;
+  features?: Feature[];
   vocab?: Vocabulary;
   sprints?: SprintModel;
   releases?: Release[];
@@ -78,6 +84,8 @@ export function parseTasksFile(
 ): LoadedTasks {
   const tasks = data.tasks ?? [];
   return {
+    collection: served.collection ?? 'tasks',
+    features: served.features ?? [...EVERY_FEATURE],
     tasks,
     taskMap: new Map(tasks.map((t) => [t.id, t])),
     projectName: data.meta?.project || DEFAULT_PROJECT_NAME,
@@ -314,6 +322,8 @@ export type LoadResult = { unchanged: true } | { unchanged: false; loaded: Loade
 /** GET api/v1/projects/<id>/tasks (docs/multi-project-api.md §2.5): the tasks, each with what atm derives for it,
  * and the project's meta and size, one snapshot */
 interface TaskViewList {
+  collection?: unknown;
+  features?: unknown;
   meta?: TasksFile['meta'];
   vocabulary?: ProjectVocabulary;
   sprints?: ServedSprints;
@@ -332,16 +342,18 @@ function viewedTasks(list: TaskViewList): Task[] {
 }
 
 /**
- * Fetches a project's tasks (from the v1 route, with its meta), conditionally when `since` is given: a 304 means
- * unchanged, and nothing is parsed. Rejects with "HTTP <status>" for error responses and with the JSON error for
- * invalid content.
+ * Fetches a project's tasks of `collection` (from the v1 route, with its meta: its tasks, or its inbox's items),
+ * conditionally when `since` is given: a 304 means unchanged, and nothing is parsed. Rejects with "HTTP <status>" for
+ * error responses and with the JSON error for invalid content.
  */
 export async function loadTasks(
   project: string,
   fetchFn: Fetch = browserFetch,
   since?: Validators,
+  collection: Collection = 'tasks',
 ): Promise<LoadResult> {
-  const file = await fetchFile(v1TasksUrl(project), fetchFn, since);
+  const url = collection === 'tasks' ? v1TasksUrl(project) : `${v1TasksUrl(project)}?collection=${collection}`;
+  const file = await fetchFile(url, fetchFn, since);
   if (file.unchanged) return file;
   const list = (file.data ?? {}) as TaskViewList;
   const problems = Array.isArray(list.problems) ? list.problems.filter((p): p is string => typeof p === 'string') : [];
@@ -354,6 +366,8 @@ export async function loadTasks(
       problems,
       isHint(list.archive_hint) ? list.archive_hint : null,
       {
+        collection: collectionOf(list.collection),
+        features: featuresOf(list.features),
         vocab: fromServed(list.vocabulary),
         sprints: fromServedSprints(list.sprints),
         releases: Array.isArray(list.releases) ? list.releases : [],

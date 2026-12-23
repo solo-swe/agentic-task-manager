@@ -2,6 +2,7 @@
 //! task with its key, and what atm derives for it, so no front end works it out. What doesn't apply is left out, not
 //! null; the fields are served in the order they are declared.
 
+use atm_common::inbox::TaskState;
 use atm_common::{
     BlockedOn, Kind, PriorityId, ReleaseId, ReviewMode, SprintId, Task, TaskId, TaskReference,
     TaskResolution,
@@ -56,6 +57,9 @@ pub struct DerivedFacts {
     pub related_by: Vec<TaskId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub duplicated_by: Vec<TaskId>,
+    /// An inbox item's tasks (docs/inbox-as-tasks-design.md §4.2, read from their end), each as it is now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_into: Option<Vec<TaskState>>,
     /// To do, every dependency done, and nothing wrong with it.
     pub ready: bool,
     /// A to-do task's unfinished dependencies.

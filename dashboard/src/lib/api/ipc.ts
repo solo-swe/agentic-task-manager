@@ -42,6 +42,7 @@ function taskFilters(query: URLSearchParams): Record<string, unknown> {
   const flag = (name: string) => ['true', '1'].includes((query.get(name) ?? '').toLowerCase());
   const first = (name: string) => query.get(name) || undefined;
   return {
+    collection: first('collection') ?? 'tasks',
     sprint: query.getAll('sprint'),
     backlog: flag('backlog'),
     release: first('release'),

@@ -23,6 +23,8 @@ fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
     assert_eq!(
         keys,
         [
+            "collection",
+            "features",
             "meta",
             "vocabulary",
             "sprints",
@@ -92,6 +94,22 @@ fn a_snapshot_holds_the_meta_vocabulary_sprints_releases_tasks_and_problems() {
     assert_eq!(snapshot["problems"], json!([]));
     assert!(snapshot["bytes"].is_u64());
     assert_eq!(snapshot.get("archive_hint"), None);
+}
+
+/// The snapshot names its collection and the features its policy turns on: every one for the tasks, none for the inbox
+#[test]
+fn a_snapshot_names_its_collection_and_what_its_policy_turns_on() {
+    let p = project(&json!([]), &json!([]), &json!({}));
+    let tasks = task_snapshot(&p, &Filters::default()).unwrap();
+    assert_eq!(tasks["collection"], json!("tasks"));
+    assert_eq!(
+        tasks["features"],
+        json!(["claims", "sprints", "reviews", "types_and_priorities"])
+    );
+    let inbox = p.on_collection(atm_common::Collection::Inbox).unwrap();
+    let items = task_snapshot(&inbox, &Filters::default()).unwrap();
+    assert_eq!(items["collection"], json!("inbox"));
+    assert_eq!(items["features"], json!([]));
 }
 
 #[test]

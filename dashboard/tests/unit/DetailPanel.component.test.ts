@@ -47,6 +47,20 @@ describe('DetailPanel', () => {
   const bodyGroups = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#detail-body [data-group]')].map((g) => g.dataset.group);
 
+  // ATM-1172: a task's conversation shown once it has one, or once Comment starts one, so a short task still fits
+  it('a conversation group only with a conversation; Comment starts one', async () => {
+    const quiet = open({});
+    expect(bodyGroups(quiet)).not.toContain('conversation');
+    await fireEvent.click(quiet.querySelector('#detail-comment')!);
+    expect(bodyGroups(quiet)).toContain('conversation');
+    expect(quiet.querySelector('#detail-comment')).toBeNull();
+    expect(quiet.querySelector('#conversation-new')).not.toBeNull();
+    const talked = open({ comments: [{ id: 'c1', at: '2026-01-01T00:00:00Z', text: 'Why?', issue: true }] }, 'T-004');
+    expect(bodyGroups(talked)).toContain('conversation');
+    expect(railGroups(talked)).toContain('conversation');
+    expect(talked.querySelector('#detail-comment')).toBeNull();
+  });
+
   // ATM-680 (audit D11): Escape closes the panel when it is open and nothing else took the key
   it('Escape closes the open panel, not one a composer or menu already handled, and does nothing when closed', () => {
     open({});

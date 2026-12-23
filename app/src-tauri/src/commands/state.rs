@@ -8,7 +8,7 @@ use crate::badge::BadgeTracker;
 use crate::links::Links;
 use crate::menu::Menus;
 use crate::session::Session;
-use atm_common::{ProjectId, WorkspaceId};
+use atm_common::{Collection, ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
 use serde::{Deserialize, Serialize};
@@ -267,6 +267,8 @@ impl From<ReviewFilters> for atm_lib::review_pages::ReviewQuery {
 #[serde(default)]
 #[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags
 pub struct TaskFilters {
+    /// Of this collection (ADR-019): the tasks when not given.
+    pub collection: Collection,
     /// In these sprints.
     pub sprint: Vec<String>,
     /// In no sprint.

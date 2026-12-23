@@ -7,7 +7,9 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::routes::test_support::{add_task, answer, claim, having, plain, project, query};
+use crate::routes::test_support::{
+    add_task, answer, claim, having, plain, project, project_with, query,
+};
 
 #[test]
 fn no_query_keeps_every_task() {
@@ -159,6 +161,35 @@ fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
     ));
     assert_eq!(changed.status, StatusCode::OK);
     assert_eq!(ids(&changed.unstamped()), ["T-1", "T-3"]);
+}
+
+/// `?collection=inbox` lists the inbox's items as the tasks are listed (ADR-019), under a tag of its own; a collection
+/// atm doesn't know is the request's fault
+#[test]
+fn the_collection_query_lists_the_inbox_and_an_unknown_one_is_400() {
+    let fixture = MemoryRuntime::of(project_with(
+        &json!([{"id": "T-1", "name": "One", "status": "todo"}]),
+        &json!({"project": "App", "key": "APP"}),
+    ));
+    let mut user = fixture.member("p1").project_as_user().unwrap();
+    atm_lib::inbox::add(&mut user, "Noted", None).unwrap();
+    let member = fixture.member("p1");
+    let tasks = answer(get_tasks(&member, &query("collection=tasks"), &plain()));
+    assert_eq!(ids(&tasks.unstamped()), ["T-1"]);
+    let inbox = answer(get_tasks(&member, &query("collection=inbox"), &plain()));
+    assert_eq!(inbox.status, StatusCode::OK);
+    let body = inbox.unstamped();
+    let names: Vec<&str> = body["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .filter_map(|t| t["task"]["name"].as_str())
+        .collect();
+    assert_eq!(names, ["Noted"], "{body}");
+    assert_ne!(inbox.tag(), tasks.tag());
+    let refused = answer(get_tasks(&member, &query("collection=nope"), &plain()));
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused.tag(), "");
 }
 
 /// A filter naming no such sprint or release is the request's fault (400, ATM-664), and a refusal isn't tagged

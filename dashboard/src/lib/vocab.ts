@@ -134,7 +134,9 @@ export function statusLabel(vocab: Vocabulary, status: string): string {
   return statusDef(vocab, status)?.label ?? humanize(status);
 }
 
-export function typeLabel(vocab: Vocabulary, type: string): string {
+/** A type's label; none for a task without one (an inbox item has no type, ATM-1172) */
+export function typeLabel(vocab: Vocabulary, type: string | undefined): string {
+  if (!type) return '';
   return vocab.types.find((t) => t.id === type)?.label ?? humanize(type);
 }
 

@@ -253,6 +253,11 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
 - **Filters**, as `atm task list` takes them: `status`, `label` and `sprint` repeatable (`?status=todo&status=blocked`);
   `type`, `priority`, `agent`, `release`, `component`; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user`
   and `archived` (`true` or `1`). Other parameters are ignored. A filter naming no such sprint or release gets `400`.
+- **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
+  and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
+  and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the
+  inbox), which the dashboard's cards and details follow, and an item's view the tasks made from it
+  (`derived.made_into`). Its ETag follows the inbox too.
 - The ETag changes with the project's `tasks.json`, its archive, the query, and the task data of the other projects
   its tasks name in `dependencies`, `related` or `duplicate_of`, the archive's too (T-554,
   [the freshness design](cross-project-freshness-design.md) §5.3 D): a poll sees another project's change that shows

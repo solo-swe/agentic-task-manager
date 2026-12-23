@@ -14,10 +14,15 @@
   import LabelChips from './LabelChips.svelte';
   import PriorityBadge from './PriorityBadge.svelte';
 
-  // `compact`: Kanban's cards, one line, the labels past the first two behind a +N
-  let { task, compact = false }: { task: Task; compact?: boolean } = $props();
-  // The components' chip only with Components on (ATM-964)
-  const chips = $derived(shownChips(availableChips(customization.value)));
+  // `compact`: Kanban's cards, one line, the labels past the first two behind a +N. `typed`: the task's collection has
+  // a priority and a kind (ATM-1172: an inbox item has neither)
+  let { task, compact = false, typed = true }: { task: Task; compact?: boolean; typed?: boolean } = $props();
+  // The components' chip only with Components on (ATM-964); the priority and the kind only where the task has them
+  const chips = $derived(
+    shownChips(availableChips(customization.value)).filter(
+      ({ chip }) => typed || (chip !== 'priority' && chip !== 'kind'),
+    ),
+  );
   const priority = $derived(priorityOf(dashboard.vocab, task));
   const kind = $derived(typeStyle(task.type));
 </script>

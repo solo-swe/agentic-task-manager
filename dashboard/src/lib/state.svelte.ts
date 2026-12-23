@@ -7,6 +7,7 @@ import { absentMachines, onMachine, presentProjects } from './remote-projects';
 import { UpdateOffer } from './update-offer.svelte';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type { ClaimMap } from './claims';
+import { collectionOfTab, EVERY_FEATURE, type Collection, type Feature } from './collections';
 import {
   DEFAULT_PROJECT_NAME,
   type LoadedTasks,
@@ -205,6 +206,18 @@ export class DashboardState {
   meta = $state.raw<LoadedTasks['meta']>(undefined);
   /** The project's vocabularies (statuses with kinds, types, priorities, phase names), defaults where meta has none */
   vocab = $state.raw<Vocabulary>(DEFAULT_VOCABULARY);
+  /** The collection whose tasks the page holds (ADR-019): the Inbox tab's the inbox's items, the other tabs' the
+   * project's tasks */
+  collection = $state<Collection>(collectionOfTab(tabOf(currentAddress())));
+  /** What its policy turns on, as atm served it with them: a view shows a sprint, a priority, a claim or a review only
+   * where it applies */
+  features = $state.raw<Feature[]>([...EVERY_FEATURE]);
+
+  /** Whether the collection shown has `feature`: on a project's page, its policy's; elsewhere (a settings preview of a
+   * card) the tasks' */
+  has(feature: Feature): boolean {
+    return this.route.page !== 'project' || this.features.includes(feature);
+  }
   /** Live claims by task ID (who works on what), from the optional claims.json; empty without it. */
   // Replaced on every (re)load, never mutated (like taskMap)
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -547,17 +560,18 @@ export class DashboardState {
   #showTab(address: string) {
     this.tab = tabOf(address);
     if (this.route.page === 'project' && this.route.id && namesView(address)) rememberTab(this.route.id, this.tab);
+    this.#followCollection();
   }
 
-  /** The key a project is kept under: its workspace's and its own */
-  keptKey(id: string): string {
-    return `${this.workspace}/${id}`;
+  /** The key a project's `collection` is kept under: its workspace's and its own, and the inbox's apart from its tasks */
+  keptKey(id: string, collection: Collection = 'tasks'): string {
+    return collection === 'tasks' ? `${this.workspace}/${id}` : `${this.workspace}/${id}?${collection}`;
   }
 
   /** Show project `id` at once from what was kept of it, with its saved view, the page's view and task from the
    * address (T-525); the load that follows brings what changed. Whether it was kept. */
   private showKept(id: string): boolean {
-    const kept = this.kept.get(this.keptKey(id));
+    const kept = this.kept.get(this.keptKey(id, this.collection));
     if (!kept) return false;
     this.loader.resumeProject(kept);
     this.#worktrees = kept.worktrees;
@@ -584,7 +598,7 @@ export class DashboardState {
   /** Keep project `id` as loaded now, the latest of the few kept */
   #keep(id: string) {
     if (!this.#loaded) return;
-    this.kept.keep(this.keptKey(id), this.#named(id, this.#loaded.projectName), {
+    this.kept.keep(this.keptKey(id, this.#loaded.collection), this.#named(id, this.#loaded.projectName), {
       ...this.loader.projectValidators(),
       loaded: this.#loaded,
       claims: this.claims,
@@ -595,8 +609,23 @@ export class DashboardState {
   /** Forget the shown project's data and view state, so the next load brings in `id`'s files and saved view. */
   private switchProject(id: string) {
     this.projectId = id;
+    // The collection its address's tab shows, kept or loaded
+    this.collection = collectionOfTab(tabOf(currentAddress()));
     this.loaded = false;
     this.loader.forgetProject();
+    this.#forgetCollection();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    this.claims = new Map();
+    this.#worktrees = [];
+    this.stats = null;
+    this.projectName = DEFAULT_PROJECT_NAME;
+    this.detailId = null;
+    this.view.key = null;
+    this.#sprintParam = 'pending';
+  }
+
+  /** Forget the tasks shown, their collection's (ADR-019): the project's tasks, or its inbox's items */
+  #forgetCollection() {
     this.archive = [];
     this.archiveLoaded = false;
     this.includeArchived = false;
@@ -605,22 +634,31 @@ export class DashboardState {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     this.taskMap = new Map();
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    this.claims = new Map();
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
     this.branches = new Map();
     this.#mainTasks = [];
-    this.#worktrees = [];
     this.meta = undefined;
     this.#loaded = undefined;
     this.vocab = DEFAULT_VOCABULARY;
+    this.features = [...EVERY_FEATURE];
     this.sprints = NO_SPRINTS;
     this.releases = [];
-    this.stats = null;
-    this.projectName = DEFAULT_PROJECT_NAME;
     this.detailOpen = false;
-    this.detailId = null;
-    this.view.key = null;
-    this.#sprintParam = 'pending';
+  }
+
+  /** The collection the tab shown shows, its tasks held: another collection's are forgotten, the page shows it from
+   * what was kept of it, and a load brings it (the Inbox's items, the other tabs' tasks: one set of views for both,
+   * docs/inbox-as-tasks-design.md §5) */
+  #followCollection() {
+    const wanted = this.peeking ? 'tasks' : collectionOfTab(this.tab);
+    if (wanted === this.collection) return;
+    this.collection = wanted;
+    const id = this.projectId;
+    if (!id || this.route.page !== 'project') return;
+    this.loaded = false;
+    this.loader.forgetProject();
+    this.#forgetCollection();
+    this.showKept(id);
+    void this.loader.reload();
   }
 
   /** Show project `id`, or the overview for null (a new history entry, so Back returns). With `needsYou`, the project
@@ -678,7 +716,7 @@ export class DashboardState {
         route.page === 'project' &&
         route.id !== this.projectId &&
         workspaceOf(address) === this.workspace &&
-        this.kept.has(this.keptKey(route.id))
+        this.kept.has(this.keptKey(route.id, collectionOfTab(tabOf(address))))
       ) {
         this.route = route;
         this.switchProject(route.id);
@@ -777,7 +815,8 @@ export class DashboardState {
    * change). Its project's data is loaded underneath, as its page would load it, without its saved view: that is
    * applied when the project's page opens. Closing the details, or another page, ends it. */
   async openOnBoard(projectId: string, taskId: string) {
-    if (projectId !== this.projectId) this.switchProject(projectId);
+    // Its tasks, never its inbox's items (the overview's address names no tab: switchProject asks for its tasks)
+    if (projectId !== this.projectId || this.collection !== 'tasks') this.switchProject(projectId);
     this.peeking = true;
     this.#peekTask = taskId;
     await this.loader.peek(projectId);
@@ -1064,6 +1103,7 @@ export class DashboardState {
     if (tab !== this.tab) navigate(withView(currentAddress(), tab));
     this.tab = tab;
     if (this.route.page === 'project' && this.route.id) rememberTab(this.route.id, tab);
+    this.#followCollection();
   }
 
   /** This tab's view of the project shown (ATM-894): its filters, search, sorts and each page's settings, kept for the
@@ -1140,6 +1180,7 @@ export class DashboardState {
     this.meta = loaded.meta;
     this.#loaded = loaded;
     this.vocab = loaded.vocab ?? DEFAULT_VOCABULARY;
+    this.features = loaded.features ?? [...EVERY_FEATURE];
     this.sprints = loaded.sprints ?? NO_SPRINTS;
     this.releases = loaded.releases ?? [];
     this.#mainTasks = loaded.tasks;
@@ -1151,9 +1192,11 @@ export class DashboardState {
     this.loadedAt = Date.now();
   }
 
-  /** Show each task from the worktree where it got furthest (lib/worktrees.ts) */
+  /** Show each task from the worktree where it got furthest (lib/worktrees.ts): the worktrees' copies are of the
+   * project's tasks, so another collection's are shown as loaded */
   private mergeWorktrees() {
-    const merged = mergeWorktrees(this.#mainTasks, this.#worktrees);
+    const copies = (this.#loaded?.collection ?? 'tasks') === 'tasks' ? this.#worktrees : [];
+    const merged = mergeWorktrees(this.#mainTasks, copies);
     if (merged.tasks !== this.tasks) {
       this.tasks = merged.tasks;
       // eslint-disable-next-line svelte/prefer-svelte-reactivity

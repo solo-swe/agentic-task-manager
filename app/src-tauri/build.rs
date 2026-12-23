@@ -77,6 +77,8 @@ const COMMANDS: &[&str] = &[
     "reply_inbox_item",
     "inbox_asked",
     "edit_task",
+    "comment_on_task",
+    "resolve_task_thread",
     "project_timeline",
     "timeline",
     "customization",

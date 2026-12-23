@@ -31,11 +31,17 @@
   import Icon from '../ui/Icon.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskEditor from './TaskEditor.svelte';
-  import { collectionOf, editable } from '../task-edit';
+  import { editable } from '../task-edit';
+  import { CONVERSATION_MARKS, conversationMark, threadsOf } from '../conversation';
+  import ItemMoves from '../inbox/ItemMoves.svelte';
+  import TaskConversation from './TaskConversation.svelte';
   import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
   import { inApp, v1FileUrl } from '../api/http';
   import { projectText } from '../project-documents';
-  import { navigate } from '../navigation';
+  import { currentAddress, navigate } from '../navigation';
+  import { withTask } from '../routes';
+  import { followInPlace } from '../new-tab-clicks';
+  import { withView } from '../tabs';
   import { tabActions, wantsNewTab } from '../tab-actions';
   import type { IconName } from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
@@ -128,12 +134,24 @@
   );
   // Created, started, sent for review, finished, how long the work took, last updated
   const times = $derived(taskTimes(task, dashboard.loadedAt));
+  // Its conversation (ATM-1172): shown once it has one, or once the user starts one (the header's Comment), so a short
+  // task still fits the panel; written in while it is a working task
+  let starting = $state<string | null>(null);
+  const talkable = $derived(threadsOf(task).length > 0 || (!archived && starting === task.id));
+  const mark = $derived(conversationMark(task));
+  // An inbox item's tasks (`derived.made_into`), as they are now
+  const made = $derived(task.derived?.made_into ?? []);
+  // What the collection's policy shows of a task (an inbox item has no type, priority, sprint or review)
+  const typed = $derived(dashboard.has('types_and_priorities'));
+  const inSprints = $derived(dashboard.has('sprints'));
+  const reviewed = $derived(dashboard.has('reviews'));
 
   // The sections in groups, one rail entry each (T-280); only the groups the task has
   const groups = $derived.by(() => {
     const list: { id: string; label: string; icon: IconName }[] = [{ id: 'info', label: 'Info', icon: 'file-text' }];
     if (linked) list.push({ id: 'dependencies', label: 'Dependencies', icon: 'network' });
     if (notes.length) list.push({ id: 'notes', label: 'Notes', icon: 'message-square' });
+    if (talkable) list.push({ id: 'conversation', label: 'Conversation', icon: 'reply' });
     if (claim || actors || attempts.length || task.commit || times.length)
       list.push({ id: 'activity', label: 'Activity', icon: 'history' });
     list.push({ id: 'ref', label: 'Ref', icon: 'paperclip' });
@@ -206,8 +224,10 @@
   }
 
   // The Edit mode (ATM-1171): the sections give way to the form; another task shown leaves it
-  const collection = $derived(collectionOf(dashboard.meta));
+  const collection = $derived(dashboard.collection);
   const canEdit = $derived(editable(task, archived, collection));
+  // An inbox item's moves, Discard and Restore: the inbox's own (its routes), on a working item
+  const moves = $derived(collection === 'inbox' && !archived);
   let editing = $state(false);
 
   // Another task opens at its top; the same task re-rendered (auto-refresh, a reload) keeps its scroll position
@@ -237,8 +257,15 @@
       <span class="detail-muted" id="detail-key"><TaskKey {task} /></span>
       {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
     </h3>
-    {#if actions || onclose || canEdit}
+    {#if actions || onclose || canEdit || moves || !archived}
       <div class="detail-head-actions">
+        {#if moves && !editing}<ItemMoves {task} />{/if}
+        {#if !archived && !editing && !talkable}<button
+            class="detail-edit"
+            id="detail-comment"
+            title="Start a thread in its conversation"
+            onclick={() => (starting = task.id)}>Comment</button
+          >{/if}
         {#if canEdit && !editing}
           <button class="detail-edit" id="detail-edit" title="Edit the task" onclick={() => (editing = true)}>
             <Icon name="pencil" size={14} /><span>Edit</span>
@@ -264,26 +291,39 @@
   </ul>
 {/if}
 <div class="task-meta detail-meta">
-  <span class="badge" style="background:{ts.bg};color:{ts.color}">{task.type}</span>
+  {#if typed}<span class="badge" style="background:{ts.bg};color:{ts.color}">{task.type}</span>{/if}
   <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
-  <span
-    class="phase-badge"
-    id="detail-sprint"
-    title={sprint ? `Sprint ${sprint}` : 'In no sprint: the backlog'}
-    style="background:color-mix(in srgb, {pc} 12.5%, transparent);color:{pc}">{sprint ?? 'Backlog'}</span
-  >
-  {#if release}<span class="badge detail-release" id="detail-release" title="Release {release}">release {release}</span
+  {#if inSprints}
+    <span
+      class="phase-badge"
+      id="detail-sprint"
+      title={sprint ? `Sprint ${sprint}` : 'In no sprint: the backlog'}
+      style="background:color-mix(in srgb, {pc} 12.5%, transparent);color:{pc}">{sprint ?? 'Backlog'}</span
+    >
+    {#if release}<span class="badge detail-release" id="detail-release" title="Release {release}"
+        >release {release}</span
+      >{/if}
+  {/if}
+  {#if reviewed}
+    {#if reviewMode !== DEFAULT_REVIEW}<span
+        class="badge component-chip"
+        id="detail-review-mode"
+        title="How it is reviewed">review: {reviewMode}</span
+      >{/if}
+    {#if task.review_state}<span class="badge review-state-chip" data-review-state={task.review_state}
+        >{REVIEW_STATE_LABELS[task.review_state] ?? task.review_state}</span
+      >{/if}
+    {#if task.sprint_review === 'pending'}<span class="badge review-state-chip" id="detail-sprint-review"
+        >waits for the sprint review</span
+      >{/if}
+  {/if}
+  {#if mark}<span class="badge conversation-mark" id="detail-conversation-mark" data-mark={mark}
+      >{CONVERSATION_MARKS[mark]}</span
     >{/if}
-  {#if reviewMode !== DEFAULT_REVIEW}<span
+  {#if task.from_project}<span
       class="badge component-chip"
-      id="detail-review-mode"
-      title="How it is reviewed">review: {reviewMode}</span
-    >{/if}
-  {#if task.review_state}<span class="badge review-state-chip" data-review-state={task.review_state}
-      >{REVIEW_STATE_LABELS[task.review_state] ?? task.review_state}</span
-    >{/if}
-  {#if task.sprint_review === 'pending'}<span class="badge review-state-chip" id="detail-sprint-review"
-      >waits for the sprint review</span
+      id="detail-from-project"
+      title="Left here by another project">from {task.from_project}</span
     >{/if}
   {#if task.with === 'user'}<span class="badge with-user-chip" id="detail-with-user">with you</span>{/if}
   {#if resolution && resolution !== 'done'}<span
@@ -293,7 +333,7 @@
       title="How it ended">{RESOLUTION_LABELS[resolution] ?? resolution}</span
     >{/if}
   <ComponentChips {task} />
-  <PriorityBadge {task} />
+  {#if typed}<PriorityBadge {task} />{/if}
   <StageChip {task} />
   <BranchChip {task} />
   <LabelChips {task} />
@@ -359,6 +399,28 @@
         <CompMd text={task.description ?? ''} {task} {imageUrl} {readText} onopen={openDocument} />
       </div>
     </div>
+    {#if made.length}
+      <div class="detail-section" id="detail-made">
+        <div class="label">Became</div>
+        <div class="detail-deps">
+          <!-- The project's tasks, another collection than the item's: each opens on the Kanban, its details over it -->
+          {#each made as now (now.key)}
+            <div class="detail-dep-item" data-made={now.key} data-kind={now.found ? (now.kind ?? '') : 'missing'}>
+              <span class="detail-dep-arrow">→</span>
+              {#if now.found && !now.project}
+                {@const href = withTask(withView(currentAddress(), 'kanban'), now.key)}
+                <a {href} onclick={(e) => followInPlace(e, () => navigate(href))}><strong>{now.key}</strong></a>
+              {:else}<strong>{now.key}</strong>{/if}
+              <span class="detail-muted"
+                >· {now.found
+                  ? `${now.name ?? ''} · ${now.archived ? 'archived' : (now.status ?? '')}`
+                  : 'atm can’t find this task'}</span
+              >
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
     {#if history.length > 1}
       <div class="detail-section" id="detail-sprint-history">
         <div class="label">
@@ -457,6 +519,14 @@
             </li>
           {/each}
         </ul>
+      </div>
+    </div>
+  {/if}
+  {#if talkable}
+    <div class="detail-group" data-group="conversation">
+      <div class="detail-section" id="detail-conversation-section">
+        <div class="label">Conversation</div>
+        <TaskConversation {task} writable={!archived} />
       </div>
     </div>
   {/if}

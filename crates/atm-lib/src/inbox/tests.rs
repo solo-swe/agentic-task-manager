@@ -579,6 +579,32 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     ));
 }
 
+/// The inbox's task views (the Inbox page's cards, ATM-1172) derive what each item became, as its tasks are now; an
+/// item no task names derives none, and the tasks' own views never do
+#[test]
+fn an_items_view_derives_the_tasks_made_from_it() {
+    let mut p = project_with(
+        inbox(&[item("IN-1", "created", None), item("IN-2", "created", None)]),
+        empty_inbox(),
+        AGENT,
+    );
+    inject(&mut p, "IN-1", &["T-1".into()], None).unwrap();
+    let tasks = crate::query::task_views(&p, &crate::query::Filters::default()).unwrap();
+    assert!(tasks.iter().all(|v| v.derived.made_into.is_none()));
+    let inbox = p.on_collection(Collection::Inbox).unwrap();
+    let views = crate::query::task_views(&inbox, &crate::query::Filters::default()).unwrap();
+    let made = |number: u64| {
+        let view = views
+            .iter()
+            .find(|v| v.task.number() == Some(number))
+            .unwrap();
+        json!(view.derived)["made_into"].clone()
+    };
+    assert_eq!(made(1)[0]["key"], "T-1");
+    assert_eq!(made(1)[0]["found"], true);
+    assert_eq!(made(2), Value::Null);
+}
+
 #[test]
 fn a_task_made_from_two_items_names_both() {
     let mut p = project_with(

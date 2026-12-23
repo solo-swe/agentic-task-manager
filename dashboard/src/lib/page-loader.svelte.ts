@@ -59,8 +59,9 @@ export class PageLoader {
   #archiveWanted = false;
   /** The old per-project views are removed on the first load (ATM-894) */
   #savedViewsForgotten = false;
-  /** What is shown, by workspace and project: a load's answer applies only while it is (ATM-675) */
-  #shownKey = () => (this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId));
+  /** What is shown, by workspace, project and collection: a load's answer applies only while it is (ATM-675) */
+  #shownKey = () =>
+    this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
   /** The page's loads (a load, a task opened on the Omniboard), the archive's and the overview's: only the latest
    * one's answer is applied, and only while what it was for is shown (ATM-675, audit D1) */
   #loads = latest(this.#shownKey);
@@ -352,10 +353,12 @@ export class PageLoader {
    * or a newer load was asked for (ATM-675) */
   async #loadProjectData(project: string, ticket: Ticket): Promise<boolean> {
     const page = this.#page;
-    const key = page.keptKey(project);
+    const collection = page.collection;
+    const key = page.keptKey(project, collection);
     const loads = Promise.all([
-      // The validators are this project's (forgetProject forgets another's), from its page or the Omniboard
-      loadTasks(project, browserFetch, this.#tasks),
+      // The validators are this project's collection's (forgetProject forgets another's), from its page or the
+      // Omniboard
+      loadTasks(project, browserFetch, this.#tasks, collection),
       loadClaims(project),
       // Worktrees are extra: a failure leaves the board on the main worktree's tasks (logged only)
       loadWorktrees(project, browserFetch, this.#worktrees).catch((e): WorktreesResult => {

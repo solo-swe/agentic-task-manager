@@ -3,11 +3,9 @@
 // list what to add and what to take away, worked out against what the form showed, so an edit never takes away what
 // someone else added meanwhile (CR-527). Who may edit, and when, is the collection's policy, which atm keeps; the page
 // only leaves out what it would refuse.
+import type { Collection } from './collections';
 import { taskKind } from './vocab';
 import type { Task } from './types';
-
-/** The collections of a project's task store (ADR-019) */
-export type Collection = 'tasks' | 'inbox';
 
 /** What the Edit mode's fields hold: the lists as text, labels on one line, the others one entry a line */
 export interface TaskDraft {
@@ -44,11 +42,6 @@ const LISTS = [
   ['related', splitLines],
   ['files', splitLines],
 ] as const;
-
-/** The collection a project's tasks are of, as their file's `meta.collection` names it: the tasks unless it says inbox */
-export function collectionOf(meta: object | undefined): Collection {
-  return (meta as { collection?: unknown } | undefined)?.collection === 'inbox' ? 'inbox' : 'tasks';
-}
 
 /** Whether the collection's tasks have a type and a priority (the inbox's items haven't) */
 export const hasTypes = (collection: Collection) => collection === 'tasks';

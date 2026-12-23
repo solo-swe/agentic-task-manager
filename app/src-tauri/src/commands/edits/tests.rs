@@ -56,6 +56,52 @@ fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
     assert!(!atm_common::actor::is_agent(task["updated_by"].as_str()));
 }
 
+/// A thread started as an issue, a reply in it, and its resolution, each answered with the thread as it is now and
+/// written as the user; a thread that isn't there, and a body with another field, refused
+#[test]
+fn a_tasks_conversation_is_written_as_the_user_and_answered_with_its_thread() {
+    let atm = fixture();
+    let app = app_on(&atm);
+    let comment = |body: Value| {
+        block_on(comment_on_task(
+            app.state(),
+            WorkspaceId::default_workspace(),
+            project_id("p1"),
+            "T-1".into(),
+            ReviewRequest(body),
+        ))
+    };
+    let started = comment(json!({"text": "Which one?", "issue": true}))
+        .expect("started")
+        .0;
+    let thread = started["thread"]["id"]
+        .as_str()
+        .expect("its id")
+        .to_string();
+    comment(json!({"text": "This one", "reply_to": thread})).expect("replied");
+    let resolved = block_on(resolve_task_thread(
+        app.state(),
+        WorkspaceId::default_workspace(),
+        project_id("p1"),
+        "T-1".into(),
+        thread.clone(),
+    ))
+    .expect("resolved")
+    .0;
+    assert_eq!(resolved["thread"]["id"], json!(thread));
+    let comments = stored(&atm)["comments"].clone();
+    assert_eq!(comments.as_array().map(Vec::len), Some(3), "{comments}");
+    assert!(!atm_common::actor::is_agent(comments[0]["by"].as_str()));
+    assert!(matches!(
+        comment(json!({"text": "x", "reply_to": "c9"})),
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        comment(json!({"text": "x", "from_project": "other"})),
+        Err(AppError::Invalid(_))
+    ));
+}
+
 #[test]
 fn what_is_refused_is_atm_libs_kind_and_writes_nothing() {
     let atm = fixture();

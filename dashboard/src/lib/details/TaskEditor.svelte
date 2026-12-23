@@ -7,7 +7,8 @@
   import { untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { editTask } from '../api/task-edits';
-  import { draftOf, draftProblem, hasTypes, isEmpty, requestOf, type Collection, type TaskDraft } from '../task-edit';
+  import type { Collection } from '../collections';
+  import { draftOf, draftProblem, hasTypes, isEmpty, requestOf, type TaskDraft } from '../task-edit';
   import { taskLabel } from '../keys';
   import CompMd from '../documents/CompMd.svelte';
   import type { Task } from '../types';

@@ -55,8 +55,9 @@ pub fn fresh_projects(
     })
 }
 
-/// `GET …/projects/<p>/tasks`, for a reload: none when its task data, its archive, the filters and the other projects
-/// its tasks name are as they were (the tasks route's `ETag`). Task data too large is refused before anything else.
+/// `GET …/projects/<p>/tasks`, for a reload: the tasks of the filters' collection, none when its task data, its
+/// archive, its inbox, the filters and the other projects its tasks name are as they were (the tasks route's `ETag`).
+/// Task data too large is refused before anything else.
 ///
 /// # Errors
 /// No such workspace or project, task data too large, a filter naming no such sprint or release.
@@ -79,16 +80,20 @@ fn member_tasks(
     filters: TaskFilters,
     known: Option<&str>,
 ) -> Result<ReloadAnswer, AppError> {
+    let collection = filters.collection;
     if too_large(&member.stamp) {
-        member.tasks(&Filters::default())?;
+        member.tasks(collection, &Filters::default())?;
     }
     let parts = json!([
         member.stamp.tasks,
         member.stamp.archive,
+        member.stamp.inbox,
         filters,
         member.others_version()
     ]);
-    ReloadAnswer::of(known, &parts, || Ok(json!(member.tasks(&filters.into())?)))
+    ReloadAnswer::of(known, &parts, || {
+        Ok(json!(member.tasks(collection, &filters.into())?))
+    })
 }
 
 /// `GET …/projects/<p>/claims`, for a reload: none when the claims store and the claims held now are as they were (an

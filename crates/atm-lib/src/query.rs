@@ -7,8 +7,8 @@ use atm_common::quote::quoted;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::task::Note;
 use atm_common::{
-    Claim, Error, ForeignReference, Instant, Kind, Label, ReleaseId, Result, SprintId, StatusId,
-    Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
+    Claim, Collection, Error, ForeignReference, Instant, Kind, Label, ReleaseId, Result, SprintId,
+    StatusId, Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
 };
 use serde::Serialize;
 
@@ -346,6 +346,13 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated
     let sprints = crate::sprints::task_sprints(project)?;
     let links = crate::tasks::Backlinks::of(&tasks);
+    // What each inbox item became: the tasks whose `from` names it by its item ID (`IN-<n>`), which names an item of
+    // the inbox and nothing else
+    let made = if project.collection() == Collection::Inbox {
+        Some(crate::inbox::made_from(project)?)
+    } else {
+        None
+    };
     let matching = list_matching(project, filters)?;
     // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
     let mut locations = crate::commit_location::commit_locations(project, &matching);
@@ -387,6 +394,10 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
             required_by: links.required_by(t),
             related_by: links.related_by(t),
             duplicated_by: links.duplicated_by(t),
+            made_into: match &made {
+                Some(made) => crate::inbox::made_into(project, t, made)?,
+                None => None,
+            },
             ready: is_ready,
             problems: problems.cloned(),
             waiting_on: t.waiting_on().filter(|_| kind == Some(Kind::Blocked)),

@@ -2,6 +2,7 @@
 // page it fills are fakes: what is checked is what it asks, with which validators, and what it hands the page
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DashboardState } from '../../src/lib/state.svelte';
+import type { Collection } from '../../src/lib/collections';
 
 const f = vi.hoisted(() => ({
   address: '/projects/p1/kanban',
@@ -54,6 +55,7 @@ const CLAIMS = new Map();
 function fakePage() {
   return {
     projectId: 'p1' as string | null,
+    collection: 'tasks' as Collection,
     workspace: 'default',
     workspaces: [] as unknown[],
     projectsLoaded: false,
@@ -130,7 +132,7 @@ describe('PageLoader', () => {
     f.loadProjects.mockResolvedValue({ unchanged: true });
     await loader.reload();
     expect(f.loadProjects).toHaveBeenLastCalledWith(expect.anything(), { etag: 'list-1' });
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' });
+    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
     expect(page.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, worktrees: null });
     expect(f.forgetSavedViews).toHaveBeenCalledOnce();
   });
@@ -143,7 +145,7 @@ describe('PageLoader', () => {
     expect(loader.projectValidators()).toEqual({ validators: undefined, worktreesValidators: undefined });
     loader.resumeProject({ validators: { etag: 'kept' }, worktreesValidators: { etag: 'trees' } });
     await loader.reload();
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'kept' });
+    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'kept' }, 'tasks');
     expect(f.loadWorktrees).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'trees' });
   });
 

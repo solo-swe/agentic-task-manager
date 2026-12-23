@@ -4,7 +4,7 @@
 //! atm-lib's and its tests'.
 
 use atm_common::test_dir::TestDir;
-use atm_common::{DocumentPath, ObjectId, TASK_DIR};
+use atm_common::{Collection, DocumentPath, ObjectId, TASK_DIR};
 use atm_lib::FakeRepository;
 use atm_lib::query::Filters;
 use atm_lib::runtime::MemoryRuntime;
@@ -227,7 +227,9 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
         None,
     ))
     .expect("its tasks");
-    let lib = member(&atm).tasks(&Filters::default()).expect("its tasks");
+    let lib = member(&atm)
+        .tasks(Collection::Tasks, &Filters::default())
+        .expect("its tasks");
     assert_eq!(first.body, Some(as_json(&lib)));
     let again = block_on(project_tasks(
         app.state(),
@@ -254,7 +256,33 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
     assert_ne!(filtered.tag, first.tag);
     assert_eq!(
         body(filtered),
-        as_json(&member(&atm).tasks(&sprint.into()).expect("its tasks"))
+        as_json(
+            &member(&atm)
+                .tasks(Collection::Tasks, &sprint.into())
+                .expect("its tasks")
+        )
+    );
+    // The inbox's items: another collection, under another tag
+    let inbox = TaskFilters {
+        collection: Collection::Inbox,
+        ..TaskFilters::default()
+    };
+    let items = block_on(project_tasks(
+        app.state(),
+        default(),
+        p1(),
+        inbox.clone(),
+        Some(first.tag.clone()),
+    ))
+    .expect("its items");
+    assert_ne!(items.tag, first.tag);
+    assert_eq!(
+        body(items),
+        as_json(
+            &member(&atm)
+                .tasks(Collection::Inbox, &inbox.into())
+                .expect("its items")
+        )
     );
     // The task data changed: another tag
     atm.open("p1")
@@ -284,7 +312,7 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
         ..TaskFilters::default()
     };
     let refused = member(&atm)
-        .tasks(&nowhere.clone().into())
+        .tasks(Collection::Tasks, &nowhere.clone().into())
         .expect_err("no S9");
     assert_eq!(
         block_on(project_tasks(app.state(), default(), p1(), nowhere, None)),

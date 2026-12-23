@@ -2,8 +2,9 @@
 //! its `ETag`s are made from.
 
 use atm_common::archive::ArchiveHint;
+use atm_common::collection::Feature;
 use atm_common::vocabulary::Vocabulary;
-use atm_common::{ProjectInfo, Result};
+use atm_common::{Collection, ProjectInfo, Result};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -16,6 +17,10 @@ use crate::vocabulary::VocabularyView;
 /// in this order.
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskSnapshot {
+    /// The collection its tasks are of (ADR-019), and the features its policy turns on: what the dashboard shows of
+    /// them (an inbox item has no sprint, priority, claim or review).
+    pub collection: Collection,
+    pub features: &'static [Feature],
     /// The project's settings as read (a tolerant read leaves out what doesn't work), served as the file has them (its
     /// `meta`): an empty object when it is empty or not one.
     pub meta: ProjectInfo,
@@ -42,6 +47,8 @@ impl Default for TaskSnapshot {
         let meta = ProjectInfo::default();
         let vocabulary = Vocabulary::default();
         Self {
+            collection: Collection::Tasks,
+            features: Collection::Tasks.policy().features(),
             vocabulary: crate::vocabulary::served(&vocabulary, &meta),
             meta,
             sprints: SprintViews {
@@ -106,6 +113,8 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         )
     };
     Ok(TaskSnapshot {
+        collection: project.collection(),
+        features: project.collection().policy().features(),
         vocabulary: crate::vocabulary::served(store.vocabulary()?, &meta),
         meta,
         sprints: crate::sprints::sprint_views(project)?,

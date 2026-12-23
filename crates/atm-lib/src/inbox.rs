@@ -72,7 +72,7 @@ pub struct InboxPage {
 
 /// The tasks made from each item of the project's inbox, by the item's number: its tasks, the archived too, whose
 /// `from` names the item, each by its key (its ID without one), in the store's order.
-fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandle>>> {
+pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandle>>> {
     let store = project.collection_store(TASKS)?;
     let record = store.record()?;
     let mut made: BTreeMap<u64, Vec<TaskHandle>> = BTreeMap::new();
@@ -187,6 +187,19 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
         })
         .collect();
     Ok(Some(states))
+}
+
+/// What the inbox's item `task` became (§4.2, read from the other end): each task `made` names for it, as it is now;
+/// none for an item no task's `from` names. What its task view derives, for the Inbox page's cards and details.
+///
+/// # Errors
+/// When the task data can't be read.
+pub(crate) fn made_into(
+    project: &Project,
+    task: &Task,
+    made: &BTreeMap<u64, Vec<TaskHandle>>,
+) -> Result<Option<Vec<TaskState>>> {
+    task_states(project, &item_of(task, made))
 }
 
 /// An item as the project lists and shows it: named with `key`, with what its tasks are now and where its thread

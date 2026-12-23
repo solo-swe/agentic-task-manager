@@ -2405,6 +2405,15 @@ html[data-layout='tab'] .document-page {
   background: color-mix(in srgb, var(--accent) 15%, transparent);
   color: var(--accent);
 }
+/* An open issue in a task's conversation (ATM-1172): on you, in the accent; on another project's requester, muted */
+.conversation-mark {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+.conversation-mark[data-mark='requester'] {
+  border-color: var(--border);
+  color: var(--text-muted);
+}
 .component-chip {
   border: 1px solid var(--border);
   color: var(--text-muted);

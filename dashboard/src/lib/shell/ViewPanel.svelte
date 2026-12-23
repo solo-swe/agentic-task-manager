@@ -14,7 +14,7 @@
   import ProjectTab from './ProjectTab.svelte';
   import ReviewsTab from './ReviewsTab.svelte';
   import DocumentsPage from '../documents-page/DocumentsPage.svelte';
-  import InboxPage from '../inbox/InboxPage.svelte';
+  import InboxView from '../inbox/InboxView.svelte';
   import ScopeBar from './ScopeBar.svelte';
   import ViewTabs from './ViewTabs.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
@@ -72,7 +72,8 @@
       <DepGraph />
     </div>
     <div class="view-panel" id="panel-kanban" role="tabpanel" aria-labelledby="tab-kanban" hidden={view !== 'kanban'}>
-      <KanbanBoard />
+      <!-- Not while the Inbox shows its own board, over its items (one board on the page at a time) -->
+      {#if view !== 'inbox'}<KanbanBoard />{/if}
     </div>
     <div class="view-panel" id="panel-list" role="tabpanel" aria-labelledby="tab-list" hidden={view !== 'list'}>
       <!-- Mounted only while selected, like the Agents tab (T-525): a row per task would otherwise be built again on
@@ -124,8 +125,8 @@
       {#if view === 'reviews'}<ReviewsTab />{/if}
     </div>
     <div class="view-panel" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden={view !== 'inbox'}>
-      <!-- Mounted only while selected: it asks the server for the inbox, and again now and then (ATM-762) -->
-      {#if view === 'inbox'}<InboxPage />{/if}
+      <!-- Mounted only while selected: the inbox collection's board and list, over its items (ATM-1172) -->
+      {#if view === 'inbox'}<InboxView />{/if}
     </div>
     <div
       class="view-panel"

@@ -10,6 +10,7 @@ use crate::{Kind, Result, StatusId};
 /// A collection of the task store; a task belongs to one, for good. Stored by its name (a task file's
 /// `meta.collection`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "lowercase")]
 pub enum Collection {
     /// The project's work: its vocabulary, every feature on.
@@ -19,8 +20,9 @@ pub enum Collection {
     Inbox,
 }
 
-/// What the rules turn on or off, by collection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the rules turn on or off, by collection. Served by its snake-case name, for the dashboard to show what applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Feature {
     /// Claims, workers, leases and the loop (`atm loop next`).
     Claims,
@@ -86,6 +88,12 @@ impl Policy {
     #[must_use]
     pub fn has(&self, feature: Feature) -> bool {
         self.features.contains(&feature)
+    }
+
+    /// Every feature that applies to the collection.
+    #[must_use]
+    pub fn features(&self) -> &'static [Feature] {
+        self.features
     }
 }
 
