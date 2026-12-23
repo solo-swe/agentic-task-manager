@@ -29771,13 +29771,13 @@
       "description": "Part c of [ATM-1087](the dashboard on sidedb): the dashboard’s search answered from sidedb’s full-text index (ATM-1166) on a project on sidedb. Done when: an e2e spec covers a search on a project on sidedb.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:22Z",
-      "updated_at": "2026-12-23T22:54:02Z",
+      "updated_at": "2026-12-23T23:10:00Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29795,6 +29795,23 @@
       "started_at": "2026-12-23T22:54:02Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "cc3ec5831da5139d70c096daa9fe8dbec2878367",
+      "review": "batch",
+      "completed_at": "2026-12-23T23:10:00Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T23:10:00Z",
+          "kind": "review",
+          "text": "The search box asks the tasks route with search, as atm task list --search: the sidedb index on sidedb, the same syntax in memory on files. A key typed whole still finds its task. Check: whole words now, word* for a prefix, labels and types no longer searched, a refused text shown under the box. serve.test covers both stores, e2e the page.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
