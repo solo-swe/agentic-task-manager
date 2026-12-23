@@ -28669,7 +28669,7 @@
       "description": "A review's rendered view didn't give CompMD the project files a document's frontmatter names (`md.data`, `md.import`), so a `data-table` with its rows from a CSV was empty there, or showed only its fallback, while the document viewer drew it.\n\n## Change\n- `completeRequest` in `dashboard/src/lib/compmd.ts`: a text's request with its data files, registry packs and remote data. `CompMd.svelte` and the rendered diff's block pass both use it. The pass had none of them, so a change in a block drawn from data could be folded away.\n- `DiffView.svelte` and `RenderedSide.svelte`: each side reads the files at its own revision, and a link to a document of the project opens it.\n- `docs/security-architecture.md`: the rendered diff reads a document's data files too.\n\n## Tests\n- `dashboard/tests/e2e/reviews.spec.ts`: each side's data file at its revision, the change shown rather than folded, the link.\n- `dashboard/tests/unit/compmd.test.ts`: `completeRequest`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/compmd.ts",
@@ -28681,9 +28681,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-23T07:37:18Z",
-      "updated_at": "2026-12-23T07:40:32Z",
+      "updated_at": "2026-12-23T07:56:29Z",
       "created_by": "claude:eda57247@diff-rendered-compmd",
-      "updated_by": "claude:eda57247@diff-rendered-compmd",
+      "updated_by": "claude:eda57247",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -28710,15 +28710,39 @@
         }
       ],
       "review_requested_at": "2026-12-23T07:40:32Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-23T07:40:32Z",
           "kind": "review",
           "text": "CR-538: Rendered diff: data files, packs and links as in the document viewer",
           "by": "claude:eda57247@diff-rendered-compmd"
+        },
+        {
+          "at": "2026-12-23T07:50:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-538 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-23T07:56:29Z",
+          "kind": "outcome",
+          "text": "The rendered diff reads a document’s data files at each side’s revision, so a data-table from a CSV draws there as in the viewer, and links to documents open. Approved in CR-538.",
+          "by": "claude:eda57247"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-23T07:40:32Z",
+          "to": "2026-12-23T07:50:35Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-23T07:56:29Z",
+      "completed_by": "claude:eda57247",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
