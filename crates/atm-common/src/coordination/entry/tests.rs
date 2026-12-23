@@ -1,5 +1,5 @@
-//! The coordination record's entries: made in the order the record writes them, read by field (absent when missing or of
-//! another type), kept whole with what this atm doesn't know, and a claim's lease judged at a time.
+//! The coordination record's entries: written in their fields' order with the fields they have, read by field (absent
+//! when missing or of another type), and a claim's lease judged at a time.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -52,7 +52,7 @@ fn written(entry: &impl Serialize) -> Value {
 }
 
 #[test]
-fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
+fn a_new_claim_is_stored_in_its_fields_order_with_the_fields_it_has() {
     let claim = Claim::new(
         &task_id("T-1"),
         Some(&actor("claude:1")),
@@ -84,7 +84,7 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
     let bare = Claim::new(&task_id("T-2"), None, (None, None), now(AT), now(UNTIL));
     assert_eq!(
         written(&bare),
-        json!({"task": "T-2", "agent": null, "branch": null, "worktree": null, "claimed_at": AT, "lease_expires_at": UNTIL})
+        json!({"task": "T-2", "claimed_at": AT, "lease_expires_at": UNTIL})
     );
     assert_eq!(
         (bare.agent(), bare.branch(), bare.worktree()),
@@ -129,9 +129,10 @@ fn a_claim_without_a_readable_lease_has_run_out() {
 }
 
 /// The record reads an entry that isn't an object as one with no fields (its tests); the entry itself is an object
+/// (serde reads a list as a struct's fields in order: one whose values it can't read is none of them)
 #[test]
 fn an_entry_is_read_from_an_object_only() {
-    for stored in [json!("x"), json!(3), json!([1]), json!(null)] {
+    for stored in [json!("x"), json!(3), json!(null)] {
         assert!(
             serde_json::from_value::<Claim>(stored.clone()).is_err(),
             "{stored}"
@@ -149,7 +150,7 @@ fn an_entry_is_read_from_an_object_only() {
 }
 
 #[test]
-fn a_field_of_another_type_reads_as_absent_and_is_kept() {
+fn a_field_of_another_type_reads_as_absent() {
     let stored = json!({
         "task": 1, "agent": ["a"], "branch": {}, "worktree": true, "claimed_at": 2, "lease_expires_at": null,
         "renewed_at": 3, "by": "someone else's field"
@@ -172,12 +173,11 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
         ],
         [None; 3]
     );
-    assert_eq!(written(&claim), stored);
-    // A text that isn't a time reads as absent too, and is kept
+    assert_eq!(written(&claim), json!({}));
+    // A text that isn't a time reads as absent too
     let odd = json!({"claimed_at": "soon", "renewed_at": "2026-05-01"});
     let claim: Claim = read(&odd);
     assert_eq!((claim.claimed_at(), claim.renewed_at()), (None, None));
-    assert_eq!(written(&claim), odd);
     // So does a text that is no task's ID, no branch's name or no working copy's folder, and doctor names each
     let odd = json!({"task": "-x", "agent": "claude:a", "branch": "a..b", "worktree": ""});
     let claim: Claim = read(&odd);
@@ -186,15 +186,6 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
         (None, None, None)
     );
     assert_eq!(claim.agent(), Some(&actor("claude:a")));
-    assert_eq!(written(&claim), odd);
-    assert_eq!(
-        crate::json_record::held_by_name(&claim.malformed_fields()),
-        [
-            ("task", "'-x'".to_string()),
-            ("branch", "'a..b'".into()),
-            ("worktree", "''".into())
-        ]
-    );
 }
 
 #[test]
@@ -225,50 +216,37 @@ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
         serde_json::to_string(&serde_json::from_str::<WaitingEntry>(&text).unwrap()).unwrap(),
         text
     );
-    // One another atm wrote without the fields this one writes as null: written back without them
+    // In its fields' order, without an empty list
     let older = r#"{"task":"T-3","answers":[],"command":"approve"}"#;
     assert_eq!(
         serde_json::to_string(&serde_json::from_str::<Resolution>(older).unwrap()).unwrap(),
-        older
+        r#"{"task":"T-3","command":"approve"}"#
     );
 }
 
 #[test]
-fn a_list_with_an_element_of_another_type_is_kept_until_it_changes_and_a_malformed_lease_goes_when_shown()
- {
+fn a_list_reads_the_elements_it_can_and_a_malformed_lease_goes_when_shown() {
     let stored = json!({"task": "T-1", "questions": ["a?", 3], "answers": "yes"});
     let entry: WaitingEntry = read(&stored);
     assert_eq!(texts(entry.questions()), ["a?"]);
-    assert_eq!(written(&entry), stored);
+    assert_eq!(written(&entry), json!({"task": "T-1", "questions": ["a?"]}));
     let resolution: Resolution = read(&stored);
     assert_eq!(resolution.answers().count(), 0);
-    assert_eq!(written(&resolution), stored);
+    assert_eq!(written(&resolution), json!({"task": "T-1"}));
     let claim: Claim = read(&json!({"task": "T-1", "lease_expires_at": 5, "renewed_at": "x"}));
     assert_eq!(written(&claim.without_lease()), json!({"task": "T-1"}));
 }
 
 #[test]
 fn a_renewal_moves_the_lease_and_records_when_keeping_the_rest() {
-    let mut claim: Claim = read(&json!({
-        "task": "T-1", "agent": "a", "lease_expires_at": UNTIL, "other": 1
-    }));
+    let mut claim: Claim = read(&json!({"task": "T-1", "agent": "a", "lease_expires_at": UNTIL}));
     claim.renew(now("2026-05-01T14:00:00Z"), now(AT));
     assert_eq!(
-        written(&claim),
-        json!({"task": "T-1", "agent": "a", "lease_expires_at": "2026-05-01T14:00:00Z", "other": 1, "renewed_at": AT})
+        serde_json::to_string(&claim).unwrap(),
+        r#"{"task":"T-1","agent":"a","lease_expires_at":"2026-05-01T14:00:00Z","renewed_at":"2026-05-01T10:00:00Z"}"#
     );
-    // Again: both fields stay where they are
     claim.renew(now("2026-05-01T16:00:00Z"), now("2026-05-01T11:00:00Z"));
-    let keys: Vec<String> = written(&claim)
-        .as_object()
-        .unwrap()
-        .keys()
-        .cloned()
-        .collect();
-    assert_eq!(
-        keys,
-        ["task", "agent", "lease_expires_at", "other", "renewed_at"]
-    );
+    assert_eq!(claim.lease_expires_at(), Some(now("2026-05-01T16:00:00Z")));
     assert_eq!(claim.renewed_at(), Some(now("2026-05-01T11:00:00Z")));
 }
 
@@ -284,7 +262,7 @@ fn a_claim_shown_has_no_lease_end_nor_renewal() {
     claim.renew(now("2026-05-01T14:00:00Z"), now(AT));
     assert_eq!(
         written(&claim.without_lease()),
-        json!({"task": "T-1", "agent": "a", "branch": "main", "worktree": null, "claimed_at": AT})
+        json!({"task": "T-1", "agent": "a", "branch": "main", "claimed_at": AT})
     );
     assert_eq!(Claim::default().without_lease(), Claim::default());
 }
@@ -299,7 +277,7 @@ fn a_completion_is_stored_in_its_fields_order() {
     );
     assert_eq!(
         serde_json::to_string(&done).unwrap(),
-        r#"{"task":"T-1","agent":"a","branch":null,"worktree":"/w","completed_at":"2026-05-01T10:00:00Z"}"#
+        r#"{"task":"T-1","agent":"a","worktree":"/w","completed_at":"2026-05-01T10:00:00Z"}"#
     );
 }
 
@@ -323,7 +301,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
     );
     assert_eq!(
         serde_json::to_string(&entry).unwrap(),
-        r#"{"task":"T-1","status":"blocked","waiting_on":"user","questions":["Which board?","When?"],"review_state":null,"worktree":"/w","branch":"dev","at":"2026-05-01T10:00:00Z"}"#
+        r#"{"task":"T-1","status":"blocked","waiting_on":"user","questions":["Which board?","When?"],"worktree":"/w","branch":"dev","at":"2026-05-01T10:00:00Z"}"#
     );
     assert_eq!(
         (
@@ -372,7 +350,7 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
     );
     assert_eq!(
         serde_json::to_string(&decided).unwrap(),
-        r#"{"task":"T-1","command":"unblock","answers":["yes"],"reason":null,"by":"ada","at":"2026-05-01T10:00:00Z","worktree":"/w"}"#
+        r#"{"task":"T-1","command":"unblock","answers":["yes"],"by":"ada","at":"2026-05-01T10:00:00Z","worktree":"/w"}"#
     );
     assert_eq!(
         (
@@ -390,11 +368,10 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
         (odd.reason(), odd.worktree()),
         (Some(&NoteText::try_from("r").unwrap()), None)
     );
-    // A reason longer than a note reads as none, and is kept
+    // A reason longer than a note reads as none
     let long = json!({"reason": "r".repeat(crate::task::MAX_NOTE + 1)});
     let resolution: Resolution = read(&long);
     assert_eq!(resolution.reason(), None);
-    assert_eq!(written(&resolution), long);
     assert_eq!(
         read::<Resolution>(&json!({"answers": "a"}))
             .answers()
@@ -403,39 +380,16 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
     );
 }
 
-#[test]
-fn every_entry_serializes_as_it_is_stored() {
-    let stored: Value = json!({"z": 1, "a": [2], "task": "T-1"});
-    assert_eq!(written(&read::<Claim>(&stored)), stored);
-    assert_eq!(written(&read::<Completion>(&stored)), stored);
-    assert_eq!(written(&read::<WaitingEntry>(&stored)), stored);
-    assert_eq!(written(&read::<Resolution>(&stored)), stored);
-}
-
 /// Each entry by its own fields: `task` is every entry's, `agent` a claim's and not a decision's
 #[test]
-fn every_entry_names_its_malformed_fields_not_those_it_doesnt_know() {
-    use crate::json_record::held_by_name;
+fn every_entry_reads_what_it_cant_read_as_absent_and_writes_only_its_own_fields() {
     let stored = json!({"task": 5, "agent": 5, "custom": 1, "at": "soon"});
-    let task = ("task", "5".to_string());
+    assert_eq!(written(&read::<Claim>(&stored)), json!({}));
+    assert_eq!(written(&read::<Completion>(&stored)), json!({}));
+    assert_eq!(written(&read::<WaitingEntry>(&stored)), json!({}));
+    assert_eq!(written(&read::<Resolution>(&stored)), json!({}));
     assert_eq!(
-        held_by_name(&read::<Claim>(&stored).malformed_fields()),
-        [task.clone(), ("agent", "5".into())]
-    );
-    assert_eq!(
-        held_by_name(&read::<Completion>(&stored).malformed_fields()),
-        [task.clone(), ("agent", "5".into())]
-    );
-    assert_eq!(
-        held_by_name(&read::<WaitingEntry>(&stored).malformed_fields()),
-        [task.clone(), ("at", "'soon'".into())]
-    );
-    assert_eq!(
-        held_by_name(&read::<Resolution>(&stored).malformed_fields()),
-        [task, ("at", "'soon'".into())]
-    );
-    assert_eq!(
-        held_by_name(&read::<WaitingEntry>(&json!({"questions": ["ok?", 5]})).malformed_fields()),
-        [("questions", "5".into())]
+        written(&read::<WaitingEntry>(&json!({"questions": ["ok?", 5]}))),
+        json!({"questions": ["ok?"]})
     );
 }

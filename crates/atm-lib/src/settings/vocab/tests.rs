@@ -120,9 +120,10 @@ fn the_projects_own_list_is_renamed_in_place() {
     assert_eq!(
         meta(&p)["types"],
         json!([
-            {"id": "feat", "label": "Feature", "color": "blue"},
-            {"id": "task", "label": "Chore", "hint": "upkeep"}
-        ])
+            {"id": "feat", "label": "Feature"},
+            {"id": "task", "label": "Chore"}
+        ]),
+        "in its place, with what atm knows of each entry"
     );
 }
 

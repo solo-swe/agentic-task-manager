@@ -39,10 +39,10 @@ fn a_document_without_a_meta_object_has_the_defaults() {
         "a document's settings are checked"
     );
     assert_eq!(
-        vocabulary_of(&json!({"meta": {"sprints": [{"id": "s1;x"}]}, "tasks": []}))
+        vocabulary_of(&json!({"meta": {"sprints": [{"id": "A"}, {"id": "a"}]}, "tasks": []}))
             .unwrap_err()
             .to_string(),
-        "meta.sprints: 's1;x' is not a sprint name: ';' not allowed (letters, digits, spaces and ._-&,:()/+#)",
+        "meta.sprints: 'a' is listed twice",
         "named as the file has it"
     );
 }

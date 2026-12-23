@@ -1,16 +1,15 @@
-//! The entries of the project's lists and the objects among its settings, each typed and read leniently, and written
-//! back as the task file had it ([`crate::json_record`]).
+//! The entries of the project's lists and the objects among its settings, each typed and read leniently
+//! ([`crate::json_record`]).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 use crate::{Date, Instant, Kind};
 
 /// An entry of one of the project's vocabularies (`meta.statuses`, `meta.types`, `meta.priorities`) or of its labels:
 /// its ID, its label, a status's kind. The vocabulary's check says whether it is one it can use.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct TermEntry {
     #[serde(
         default,
@@ -33,11 +32,7 @@ pub struct TermEntry {
     )]
     #[specta(type = Kind)]
     kind: Option<Kind>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(TermEntry, Serialize);
 
 impl TermEntry {
     /// An entry with this ID and label, and a status's kind.
@@ -47,7 +42,6 @@ impl TermEntry {
             id: Some(id.to_string()),
             label: Some(label.to_string()),
             kind,
-            layout: Layout::default(),
         }
     }
 
@@ -69,17 +63,13 @@ impl TermEntry {
         self.kind
     }
 
-    /// Its ID is `id`, where it was.
+    /// Its ID is `id`.
     pub fn set_id(&mut self, id: &str) {
-        self.layout.forget("id");
-        self.layout.place("id");
         self.id = Some(id.to_string());
     }
 
-    /// Its label is `label`, where it was (after the rest, for an entry without one).
+    /// Its label is `label`.
     pub fn set_label(&mut self, label: &str) {
-        self.layout.forget("label");
-        self.layout.place("label");
         self.label = Some(label.to_string());
     }
 }
@@ -125,7 +115,6 @@ impl LabelEntry {
 /// What a task deleted for good leaves (`meta.deleted`): its stored ID (`null` for one without), its key, when and by
 /// whom.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct Tombstone {
     #[serde(default, deserialize_with = "lenient")]
     #[specta(type = Option<String>)]
@@ -151,11 +140,7 @@ pub struct Tombstone {
     )]
     #[specta(type = String)]
     by: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(Tombstone, Serialize);
 
 impl Tombstone {
     /// The tombstone of the task stored as `id` (none: it had no ID), shown as `key`, deleted at `at` by `by`.
@@ -166,14 +151,12 @@ impl Tombstone {
             key: Some(key.to_string()),
             at: Some(at),
             by: Some(by.to_string()),
-            layout: Layout::default(),
         }
     }
 }
 
 /// Whether the project shows on the dashboard (`meta.dashboard`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct DashboardListing {
     #[serde(
         default,
@@ -182,16 +165,11 @@ pub struct DashboardListing {
     )]
     #[specta(type = bool)]
     pub(crate) listed: Option<bool>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(DashboardListing, Serialize);
 
 /// When to suggest archiving, and how long finished tasks stay (`meta.archive`, DM-2): each number as the file writes
 /// it, so it is said as written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct ArchivePolicy {
     #[serde(
         default,
@@ -221,16 +199,11 @@ pub struct ArchivePolicy {
     )]
     #[specta(type = bool)]
     pub(crate) auto: Option<bool>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(ArchivePolicy, Serialize);
 
 /// A phase of a project from before sprints (`meta.phases`): its number and name, what `atm db migrate` makes a sprint
 /// of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct LegacyPhase {
     #[serde(
         default,
@@ -246,11 +219,7 @@ pub struct LegacyPhase {
     )]
     #[specta(type = String)]
     name: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(LegacyPhase, Serialize);
 
 impl LegacyPhase {
     /// Its number.

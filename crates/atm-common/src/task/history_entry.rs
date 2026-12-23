@@ -6,13 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{BlockedOn, Outcome};
 use crate::ids::SprintId;
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 use crate::{Actor, Instant};
 
 /// An entry of one of a task's histories; which fields it has depends on the history. Its fields are written in the
 /// order declared here, which is the order the task file has always had them in.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct HistoryEntry {
     #[serde(
         default,
@@ -70,11 +69,7 @@ pub struct HistoryEntry {
     )]
     #[specta(type = String)]
     reason: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(HistoryEntry, Serialize);
 
 impl HistoryEntry {
     /// A stretch from `from` to `to`: who or what it waited on (`on`, a block) or how it ended (`outcome`).
@@ -107,9 +102,9 @@ impl HistoryEntry {
         self.by = Some(by);
     }
 
-    /// Whether it still goes on: no end is written (one that isn't a time is an end still).
+    /// Whether it still goes on: no end it reads is written.
     pub(super) fn is_open(&self) -> bool {
-        self.to.is_none() && !self.layout.had("to")
+        self.to.is_none()
     }
 
     /// It ended at `at`: written after what it had.

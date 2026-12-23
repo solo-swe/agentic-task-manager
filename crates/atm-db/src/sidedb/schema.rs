@@ -6,7 +6,7 @@
 //! version before.
 
 use atm_common::project_info::TermEntry;
-use atm_common::{ProjectInfo, Release, Sprint, Task};
+use atm_common::{ProjectInfo, Release, Sprint, Task, field_names};
 use sidedb::{Aggregate, EventRule, FieldType, KindSchema, SchemaChange};
 
 /// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
@@ -174,13 +174,13 @@ fn owned(fields: &[&str], left_out: &[&str]) -> Vec<String> {
 #[must_use]
 pub fn task_fields() -> Vec<String> {
     // Its collection and key are the store's own fields ([`COLLECTION`], [`KEY`]), written from where it is
-    owned(Task::field_names(), &[COLLECTION, KEY])
+    owned(field_names::<Task>(), &[COLLECTION, KEY])
 }
 
 /// The project item's fields: those atm's settings type, but those that are items of their own.
 #[must_use]
 pub fn project_fields() -> Vec<String> {
-    owned(ProjectInfo::field_names(), &META_LISTS)
+    owned(field_names::<ProjectInfo>(), &META_LISTS)
 }
 
 /// The meta's list that holds `kind`'s items, by its property name.
@@ -197,9 +197,9 @@ pub fn meta_list(kind: &str) -> &'static str {
 #[must_use]
 pub fn listed_fields(kind: &str) -> Vec<String> {
     let fields = match kind {
-        STATUS => TermEntry::field_names(),
-        SPRINT => Sprint::field_names(),
-        _ => Release::field_names(),
+        STATUS => field_names::<TermEntry>(),
+        SPRINT => field_names::<Sprint>(),
+        _ => field_names::<Release>(),
     };
     owned(fields, &[])
 }

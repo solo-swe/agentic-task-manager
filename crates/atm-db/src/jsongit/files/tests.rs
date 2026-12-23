@@ -28,14 +28,10 @@ fn tolerant(text: &str) -> Result<(TaskFile, Problems)> {
 }
 
 #[test]
-fn a_task_file_keeps_its_tasks_and_their_fields_in_order() {
+fn a_task_file_keeps_its_tasks_in_order() {
     let loaded = checked(r#"{"tasks": [{"id": "T-2", "z": 1, "a": 2}, {"id": "T-1"}]}"#).unwrap();
     let ids: Vec<Option<&str>> = loaded.tasks().map(|t| t.id().map(TaskId::as_str)).collect();
     assert_eq!(ids, [Some("T-2"), Some("T-1")]);
-    assert_eq!(
-        serde_json::to_string(loaded.tasks().next().unwrap()).unwrap(),
-        r#"{"id":"T-2","z":1,"a":2}"#
-    );
 }
 
 #[test]
@@ -211,17 +207,17 @@ fn an_unusable_vocabulary_stops_every_command() {
 #[test]
 fn the_last_task_with_an_id_wins() {
     let tasks: Vec<Task> = [
-        json!({"id": "T-1", "v": 1}),
+        json!({"id": "T-1", "name": "one"}),
         json!({"id": "T-2"}),
-        json!({"id": "T-1", "v": 2}),
+        json!({"id": "T-1", "name": "two"}),
     ]
     .into_iter()
     .map(|task| serde_json::from_value(task).unwrap())
     .collect();
     let tid = |id: &str| TaskId::parse(id).unwrap();
     assert_eq!(
-        json!(last_with_id(&tasks, &tid("T-1")).unwrap())["v"],
-        json!(2)
+        last_with_id(&tasks, &tid("T-1")).unwrap().name(),
+        Some("two")
     );
     assert_eq!(last_with_id(&tasks, &tid("T-9")), None);
     assert_eq!(last_with_id(&[], &tid("T-1")), None);

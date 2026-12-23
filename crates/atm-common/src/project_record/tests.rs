@@ -1,5 +1,5 @@
-//! A project's record over what the task file stores: what is one, that storing it again changes nothing, and its
-//! settings and tasks read and changed in place.
+//! A project's record: what is one, how it is stored, and its settings and tasks read and changed in place. What the
+//! file holds that it doesn't read is the store's to keep (ATM-1191).
 
 use serde_json::{Value, json};
 
@@ -11,27 +11,6 @@ fn record(value: Value) -> ProjectRecord {
 }
 
 #[test]
-fn what_the_task_list_holds_that_is_no_task_is_named_with_its_place() {
-    let named = |value: Value| -> Vec<(usize, &'static str, String)> {
-        record(value)
-            .malformed_task_entries()
-            .into_iter()
-            .map(|(at, field)| (at, field.name(), field.held()))
-            .collect()
-    };
-    assert_eq!(
-        named(json!({"tasks": [5, {"id": "T-1"}, "x", null]})),
-        [
-            (1, "tasks", "5".to_owned()),
-            (3, "tasks", "'x'".to_owned()),
-            (4, "tasks", "null".to_owned()),
-        ]
-    );
-    assert_eq!(named(json!({"tasks": [{"id": "T-1"}]})), []);
-    assert_eq!(named(json!({})), []);
-}
-
-#[test]
 fn a_record_is_an_object_whose_tasks_are_a_list() {
     for (value, is_one) in [
         (json!({}), true),
@@ -40,7 +19,6 @@ fn a_record_is_an_object_whose_tasks_are_a_list() {
         (json!({"meta": "odd", "tasks": []}), true),
         (json!({"tasks": [{"id": "T-1"}, "T-2"]}), true),
         (json!(null), false),
-        (json!([]), false),
         (json!({"tasks": {}}), false),
     ] {
         assert_eq!(
@@ -53,83 +31,46 @@ fn a_record_is_an_object_whose_tasks_are_a_list() {
 }
 
 #[test]
-fn a_record_stored_again_is_unchanged_in_its_order_and_its_unknown_fields() {
-    for stored in [
-        r#"{"meta":{"key":"ATM","z":1},"tasks":[{"status":"todo","id":"T-1","new":[1]}]}"#,
-        r#"{"tasks":[],"other":{"b":1,"a":2},"meta":{}}"#,
-        r#"{"meta":{}}"#,
-        r#"{"meta":{"format":"2","id":"","key":"x y","statuses":[3,{"id":"a","kind":"x","more":1}],"workflow":null}}"#,
-        "{}",
+fn a_record_is_stored_as_it_reads_it() {
+    for (stored, written) in [
+        (
+            r#"{"meta":{"key":"ATM","z":1},"tasks":[{"status":"todo","id":"T-1","new":[1]}]}"#,
+            r#"{"meta":{"key":"ATM"},"tasks":[{"id":"T-1","status":"todo"}]}"#,
+        ),
+        (
+            r#"{"tasks":[],"other":{"b":1},"meta":{}}"#,
+            r#"{"meta":{},"tasks":[]}"#,
+        ),
+        (r#"{"meta":"odd"}"#, r#"{"tasks":[]}"#),
+        ("{}", r#"{"tasks":[]}"#),
     ] {
-        let value: Value = serde_json::from_str(stored).unwrap();
-        let read = record(value.clone());
-        assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-        assert_eq!(serde_json::to_value(&read).unwrap(), value);
+        let read = record(serde_json::from_str(stored).unwrap());
+        assert_eq!(serde_json::to_string(&read).unwrap(), written, "{stored}");
     }
 }
 
-/// The same record holding other tasks is stored as it was, but for its tasks: without settings, with fields atm
-/// doesn't know, in its order; holding none, its list stays
 #[test]
-fn a_record_holding_other_tasks_is_stored_as_it_was_but_for_them() {
-    let read = record(json!({"other": 1, "tasks": [{"id": "T-1"}], "z": 2}));
+fn what_the_task_list_holds_that_is_no_task_is_no_task() {
+    let read = record(json!({"tasks": ["junk", {"id": "T-1"}, 7, {"id": "T-2"}, null, []]}));
+    let ids: Vec<&str> = read
+        .tasks()
+        .iter()
+        .filter_map(Task::id)
+        .map(crate::TaskId::as_str)
+        .collect();
+    assert_eq!(ids, ["T-1", "T-2"]);
+}
+
+/// The same record holding other tasks: its settings as they were
+#[test]
+fn a_record_holding_other_tasks_keeps_its_settings() {
+    let read = record(json!({"meta": {"key": "ATM"}, "tasks": [{"id": "T-1"}]}));
     let tasks: Vec<Task> = serde_json::from_value(json!([{"id": "T-2"}, {"id": "T-3"}])).unwrap();
     assert_eq!(
         serde_json::to_string(&read.with_tasks(tasks)).unwrap(),
-        r#"{"other":1,"tasks":[{"id":"T-2"},{"id":"T-3"}],"z":2}"#
-    );
-    assert_eq!(
-        serde_json::to_string(&read.with_tasks(Vec::new())).unwrap(),
-        r#"{"other":1,"tasks":[],"z":2}"#
+        r#"{"meta":{"key":"ATM"},"tasks":[{"id":"T-2"},{"id":"T-3"}]}"#
     );
     assert_eq!(read.tasks().len(), 1, "the record itself as it was");
-}
-
-#[test]
-fn what_the_task_list_holds_that_is_no_task_is_no_task_and_keeps_its_place() {
-    let stored = r#"{"tasks":["junk",{"id":"T-1"},7,{"id":"T-2"},null]}"#;
-    let mut read = record(serde_json::from_str(stored).unwrap());
-    let ids = |r: &ProjectRecord| {
-        r.tasks()
-            .iter()
-            .filter_map(Task::id)
-            .map(crate::TaskId::as_str)
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    assert_eq!(ids(&read), "T-1 T-2");
-    assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-    // With fewer tasks than it was read with, what is left of the others comes after the last task
-    read.tasks_mut().clear();
-    assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        r#"{"tasks":["junk",7,null]}"#
-    );
-    read.tasks_mut()
-        .push(serde_json::from_value::<Task>(json!({"id": "T-3"})).unwrap());
-    assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        r#"{"tasks":["junk",{"id":"T-3"},7,null]}"#
-    );
-}
-
-#[test]
-fn settings_that_arent_an_object_are_kept_until_changed_and_an_emptied_task_list_stays() {
-    let stored = r#"{"x":1,"meta":"odd","tasks":[{"id":"T-1"}]}"#;
-    let mut read = record(serde_json::from_str(stored).unwrap());
-    assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-    read.tasks_mut().clear();
-    assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        r#"{"x":1,"meta":"odd","tasks":[]}"#
-    );
-    read.set_repository("https://example.com/a");
-    assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        r#"{"x":1,"meta":{"repository":"https://example.com/a"},"tasks":[]}"#
-    );
-    // A record with no tasks list and no tasks writes none
-    assert_eq!(serde_json::to_string(&ProjectRecord::new()).unwrap(), "{}");
 }
 
 #[test]
@@ -146,17 +87,6 @@ fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
     assert_eq!(
         serde_json::to_string(&ProjectRecord::of(ProjectInfo::default(), Vec::new())).unwrap(),
         r#"{"meta":{},"tasks":[]}"#
-    );
-}
-
-#[test]
-fn tasks_added_to_a_record_without_any_are_stored_last() {
-    let mut read = record(json!({"meta": {}}));
-    read.tasks_mut()
-        .push(serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap());
-    assert_eq!(
-        serde_json::to_string(&read).unwrap(),
-        r#"{"meta":{},"tasks":[{"id":"T-1"}]}"#
     );
 }
 
@@ -213,8 +143,8 @@ fn the_format_is_metas_and_the_legacy_one_without() {
         (json!({"format": 1}), Some(1), false),
         (json!({"format": 2}), Some(2), true),
         (json!({"format": 0}), None, false),
-        (json!({"format": "2"}), None, false),
-        (json!({"format": null}), None, false),
+        (json!({"format": "2"}), Some(1), false),
+        (json!({"format": null}), Some(1), false),
     ] {
         let read = record(json!({"meta": meta}));
         assert_eq!(

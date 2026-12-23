@@ -34,10 +34,10 @@ fn a_sprint_is_served_as_its_entry_with_its_state_said_once() {
         ),
         (
             r#"{"state":"closed","id":"A"}"#,
-            r#"{"state":"closed","id":"A"}"#,
+            r#"{"id":"A","state":"closed"}"#,
         ),
-        // one the file has but atm can't read is served as the file has it
-        (r#"{"id":"A","state":5}"#, r#"{"id":"A","state":5}"#),
+        // one the file has but atm can't read is none: planned
+        (r#"{"id":"A","state":5}"#, r#"{"id":"A","state":"planned"}"#),
     ] {
         assert_eq!(served(entry), text, "{entry}");
     }

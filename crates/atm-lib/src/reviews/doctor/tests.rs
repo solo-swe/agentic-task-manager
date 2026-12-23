@@ -209,7 +209,7 @@ fn a_task_in_review_with_no_review_waiting_on_it_is_stranded() {
 fn a_task_file_whose_statuses_or_ids_cant_be_read_has_no_stranded_task() {
     let p = project(&tasks(&[]), HAKAN);
     let in_review = json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});
-    let broken_vocabulary = json!({"meta": {"statuses": "none"}, "tasks": [in_review]});
+    let broken_vocabulary = json!({"meta": {"statuses": []}, "tasks": [in_review]});
     assert_eq!(check(&p, &record(&broken_vocabulary)), (vec![], vec![]));
     let unnamed = json!({"tasks": [{"id": "not a key", "name": "a", "type": "feature", "status": "in_review"}]});
     assert_eq!(check(&p, &record(&unnamed)), (vec![], vec![]));

@@ -1,14 +1,12 @@
-//! The fields atm couldn't read in the records it keeps (ATM-936): a field of the wrong type, read as absent and kept
-//! as the file has it, or a list's element left out. This is the one place `atm db doctor` names one (CR-298): each
-//! names its record, the field and what it holds, and each is an error, in every record, whether atm works on without
-//! it or not (atm's own reading still reads it as absent). An optional field that holds an empty text has no value,
-//! which is fine, so it isn't named; a required field missing or empty is [`super::required`]'s.
+//! The values atm couldn't read in the records it keeps (ATM-936, ATM-1191): a field of the wrong type, read as absent
+//! and kept as the store has it, or a list's element left out. The store finds them ([`atm_db::StoredData`]'s and the
+//! local record's `malformed`); this is the one place `atm db doctor` names one (CR-298): each names its record, the
+//! field and what it holds, and each is an error, in every record (atm's own reading reads it as absent). An optional
+//! field that holds an empty text has no value, which is fine, so it isn't named (but in the task list, where it is
+//! no task); a required field missing or empty is [`super::required`]'s.
 
 use atm_common::quote::quoted;
-use atm_common::{
-    CoordinationRecord, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
-    SettingsPlace, Task, Vocabulary,
-};
+use atm_common::{MalformedField, MalformedValue, RecordPlace};
 
 use crate::project::Project;
 
@@ -21,101 +19,67 @@ fn said(record: &str, field: &MalformedField) -> String {
     )
 }
 
-/// Whether `field` holds a value: an empty text in an optional field is none (CR-298).
-fn holds_a_value(field: &MalformedField) -> bool {
-    field.held_text() != Some("")
+/// Whether doctor names `value`: an empty text in an optional field is none (CR-298), but what the task list holds is
+/// no task whatever it is.
+fn named(value: &MalformedValue) -> bool {
+    value.place == RecordPlace::TaskList || value.field.held_text() != Some("")
 }
 
-/// What doctor says of each of a record's `fields` that holds a value, the record named `record`, into `errors`.
-fn report<'f>(
-    record: &str,
-    fields: impl IntoIterator<Item = &'f MalformedField>,
+/// How doctor names the record at `place`.
+pub(super) fn record_name(place: &RecordPlace) -> String {
+    match place {
+        RecordPlace::Settings => "meta".into(),
+        RecordPlace::Workflow => "meta.workflow".into(),
+        RecordPlace::Term {
+            list, id: Some(id), ..
+        } => format!("the entry {} of meta.{}", quoted(id), list.meta_key()),
+        RecordPlace::Term { list, at, id: None } => {
+            format!("entry #{at} of meta.{}", list.meta_key())
+        }
+        RecordPlace::Sprint(id) => format!("the sprint {}", quoted(id.as_str())),
+        RecordPlace::Release(id) => format!("the release {}", quoted(id.as_str())),
+        RecordPlace::Component(id) => format!("the component {}", quoted(id.as_str())),
+        RecordPlace::TaskList => "the task file".into(),
+        RecordPlace::Task { id: Some(id), .. } => id.to_string(),
+        RecordPlace::Task { id: None, at } => format!("task #{at}"),
+        RecordPlace::ArchivedTask { id: Some(id), .. } => format!("{id} in the archive"),
+        RecordPlace::ArchivedTask { id: None, at } => format!("task #{at} in the archive"),
+        RecordPlace::Coordination { section, task } => coordination_entry(section, task),
+    }
+}
+
+/// What doctor says of each of `values` at a place `at` takes, into `errors`.
+pub(super) fn check(
+    values: &[MalformedValue],
+    at: impl Fn(&RecordPlace) -> bool,
     errors: &mut Vec<String>,
 ) {
     errors.extend(
-        fields
-            .into_iter()
-            .filter(|field| holds_a_value(field))
-            .map(|field| said(record, field)),
+        values
+            .iter()
+            .filter(|value| at(&value.place) && named(value))
+            .map(|value| said(&record_name(&value.place), &value.field)),
     );
 }
 
-/// How doctor names a record of the settings.
-fn settings_record(place: &SettingsPlace) -> String {
-    match place {
-        SettingsPlace::Settings => "meta".into(),
-        SettingsPlace::Workflow => "meta.workflow".into(),
-        SettingsPlace::Term {
-            list, id: Some(id), ..
-        } => format!("the entry {} of meta.{}", quoted(id), list.meta_key()),
-        SettingsPlace::Term { list, at, id: None } => {
-            format!("entry #{at} of meta.{}", list.meta_key())
-        }
-        SettingsPlace::Sprint(id) => format!("the sprint {}", quoted(id.as_str())),
-        SettingsPlace::Release(id) => format!("the release {}", quoted(id.as_str())),
-        SettingsPlace::Component(id) => format!("the component {}", quoted(id.as_str())),
-    }
+/// The fields of `values` at `place`.
+pub(super) fn fields_at(values: &[MalformedValue], place: &RecordPlace) -> Vec<MalformedField> {
+    values
+        .iter()
+        .filter(|value| value.place == *place)
+        .map(|value| value.field.clone())
+        .collect()
 }
 
-/// The settings' fields the vocabulary can't use (`unusable`, from its lenient read), an empty text too: atm refuses
-/// the project for each.
-pub(super) fn check_unusable_settings(unusable: &[MalformedSetting], errors: &mut Vec<String>) {
-    for setting in unusable {
-        errors.push(said(&settings_record(&setting.place), &setting.field));
-    }
-}
-
-/// The other fields atm can't read in the settings (`info`) and in the sprints, releases and components the
-/// vocabulary (`vocab`) read. Those the vocabulary can't use (`unusable`) are [`check_unusable_settings`]'s, so each is
-/// named once.
-pub(super) fn check_settings(
-    info: &ProjectInfo,
-    vocab: &Vocabulary,
-    unusable: &[MalformedSetting],
-    errors: &mut Vec<String>,
-) {
-    let mut report_of = |place: &SettingsPlace, fields: Vec<MalformedField>| {
-        let others: Vec<MalformedField> = fields
-            .into_iter()
-            .filter(|field| {
-                !unusable
-                    .iter()
-                    .any(|setting| setting.place == *place && setting.field == *field)
-            })
-            .collect();
-        report(&settings_record(place), &others, errors);
-    };
-    report_of(&SettingsPlace::Settings, info.malformed_fields());
-    for sprint in &vocab.sprints {
-        report_of(
-            &SettingsPlace::Sprint(sprint.id().clone()),
-            sprint.malformed_fields(),
-        );
-    }
-    for release in &vocab.releases {
-        report_of(
-            &SettingsPlace::Release(release.id().clone()),
-            release.malformed_fields(),
-        );
-    }
-    for component in &vocab.components {
-        report_of(
-            &SettingsPlace::Component(component.id().clone()),
-            component.malformed_fields(),
-        );
-    }
-}
-
-/// What the task list holds that is no task, an empty text too (each is kept where it is).
-pub(super) fn check_task_list(record: &ProjectRecord, errors: &mut Vec<String>) {
-    for (_, field) in record.malformed_task_entries() {
-        errors.push(said("the task file", &field));
-    }
-}
-
-/// A task's fields, the task named `record`: a working task's or an archived one's.
-pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
-    report(record, &task.malformed_fields(), errors);
+/// Whether `place` is one of the settings' records (the settings, the workflow, a vocabulary's entry, a sprint, a
+/// release, a component) or the task list.
+pub(super) fn of_the_settings(place: &RecordPlace) -> bool {
+    !matches!(
+        place,
+        RecordPlace::Task { .. }
+            | RecordPlace::ArchivedTask { .. }
+            | RecordPlace::Coordination { .. }
+    )
 }
 
 /// How doctor names the coordination record's entry in `section` (as the file names it) on `task`.
@@ -127,13 +91,6 @@ pub(super) fn coordination_entry(section: &str, task: &str) -> String {
         _ => "decision on",
     };
     format!("the coordination record's {entry} {task}")
-}
-
-/// The coordination record's entries: the claims, completions, waits and decisions.
-pub(super) fn check_coordination(record: &CoordinationRecord, errors: &mut Vec<String>) {
-    for (section, task, field) in record.malformed_fields() {
-        report(&coordination_entry(section, task), [&field], errors);
-    }
 }
 
 /// The entries that list `project` in the workspaces its runtime has.

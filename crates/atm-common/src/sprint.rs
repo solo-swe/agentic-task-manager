@@ -1,16 +1,14 @@
 //! A sprint of the project (`meta.sprints`, docs/sprints-and-releases-design.md): a named batch of the work agents do
 //! next. A [`Sprint`] is one the project's vocabulary checked, so its name is a sprint's, its state one of the three,
-//! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]), it is
-//! written back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
+//! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]). What atm
+//! serves of it, its state said, is atm-lib's view.
 
 use serde::{Deserialize, Serialize};
 
 use crate::Instant;
 use crate::date::Date;
 use crate::ids::{ReleaseId, SprintId};
-use crate::json_record::{
-    Layout, json_record, lenient, lenient_elements, lenient_object, set_field,
-};
+use crate::json_record::{changed, lenient, lenient_elements, lenient_object};
 
 /// Where a sprint stands: one is active at most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -44,7 +42,6 @@ impl SprintState {
 /// Stored on the sprint as `report`, its fields in this order; a report an older atm stored may have fewer, and is
 /// written back so.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct SprintReport {
     #[serde(default, deserialize_with = "lenient_elements")]
     #[specta(type = Vec<String>)]
@@ -62,11 +59,7 @@ pub struct SprintReport {
     )]
     #[specta(type = String)]
     pub to: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(SprintReport, Serialize);
 
 impl SprintReport {
     /// A report of the tasks `done`, `carried` (to `to`) and `added`.
@@ -82,7 +75,6 @@ impl SprintReport {
             carried,
             added,
             to,
-            layout: Layout::default(),
         }
     }
 }
@@ -90,7 +82,6 @@ impl SprintReport {
 /// A sprint as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
 /// not in the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct Sprint {
     id: SprintId,
     #[serde(
@@ -145,22 +136,14 @@ pub struct Sprint {
     )]
     #[specta(type = SprintReport)]
     report: Option<SprintReport>,
-    #[serde(skip)]
-    layout: Layout,
 }
 
-// Read from an object whose `id` is a sprint's name; the vocabulary checks what else it refused
-json_record!(Sprint, Serialize);
-
 impl Sprint {
-    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
-    /// one that doesn't is planned, and what atm serves of it says so.
+    /// Whether its entry in the task file says its state: one that doesn't (or says one atm can't read) is planned,
+    /// and what atm serves of it says so.
     #[must_use]
     pub fn stores_state(&self) -> bool {
-        self.layout.writes(
-            Self::serialize(self, serde_json::value::Serializer),
-            "state",
-        )
+        self.state.is_some()
     }
 
     /// A new sprint called `name`, planned. Whether the name may be used is the sprints' rules' to check, and the
@@ -176,24 +159,23 @@ impl Sprint {
             started_at: None,
             ended_at: None,
             report: None,
-            layout: Layout::default(),
         }
     }
 
     /// What it is for is `goal` now (none: it has none). Whether that changed it.
     pub fn set_goal(&mut self, goal: Option<String>) -> bool {
-        set_field(&mut self.goal, &mut self.layout, "goal", goal)
+        changed(&mut self.goal, goal)
     }
 
     /// It delivers to `release` now (none: to no release). Whether that changed it. Whether the project has the
     /// release is the sprints' rules' to check first.
     pub fn set_release(&mut self, release: Option<ReleaseId>) -> bool {
-        set_field(&mut self.release, &mut self.layout, "release", release)
+        changed(&mut self.release, release)
     }
 
     /// It is due on `due` now (none: it has no due date). Whether that changed it.
     pub fn set_due(&mut self, due: Option<Date>) -> bool {
-        set_field(&mut self.due, &mut self.layout, "due", due)
+        changed(&mut self.due, due)
     }
 
     /// It is called `name` from now on (the tasks that name it follow in the same change).

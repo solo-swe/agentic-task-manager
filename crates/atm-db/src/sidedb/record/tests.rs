@@ -141,12 +141,9 @@ fn a_record_is_kept_as_its_project_its_listed_entries_and_its_tasks() {
         );
         assert_eq!(json_of(&two["key"]), "ATM-2");
         assert_eq!(json_of(&two["collection"]), "tasks");
-        assert_eq!(json_of(&two[EXTRA]), json!({"extra_field": "x"}));
+        assert_eq!(two.get(EXTRA), None, "a record holds only what atm knows");
         let s2 = items[2].1.fields(context);
-        assert_eq!(
-            (json_of(&s2[PLACE]), json_of(&s2[EXTRA])),
-            (json!(1), json!({"odd": 1}))
-        );
+        assert_eq!(json_of(&s2[PLACE]), json!(1));
     });
     assert_eq!(
         items[4].1.links(),
@@ -214,10 +211,6 @@ fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() 
     let items = stored(&before);
     let mut after = serde_json::to_value(&before).unwrap();
     after["tasks"][1]["name"] = json!("renamed");
-    after["tasks"][1]
-        .as_object_mut()
-        .unwrap()
-        .remove("extra_field");
     after["tasks"][1]["dependencies"] = json!([]);
     after["tasks"][1]["sprint"] = json!("S2");
     after["tasks"].as_array_mut().unwrap().remove(0);
@@ -228,14 +221,8 @@ fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() 
     assert_eq!(two.target, LineTarget::Update(item_id(5)));
     assert_eq!(
         ops_of(two),
-        ["set", "set", "set", "unset", "link", "unlink"],
+        ["set", "set", "set", "link", "unlink"],
         "{two:?}"
-    );
-    assert!(
-        two.ops.contains(&ItemOp::Unset {
-            field: EXTRA.into()
-        }),
-        "its unknown field gone, so its extra"
     );
     assert_eq!(
         line(&plan.lines[1]),
@@ -331,17 +318,13 @@ fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted(
 fn entries_and_tasks_the_store_cant_key_are_refused() {
     let refused = |document: Value| record_items(&record(document)).unwrap_err().to_string();
     assert!(
-        refused(json!({"meta": {"sprints": [{"goal": "x"}]}, "tasks": []}))
-            .contains("sprints holds an entry without an id")
-    );
-    assert!(
         refused(json!({"meta": {"statuses": [{"label": "x"}]}, "tasks": []}))
             .contains("statuses holds an entry without an id")
     );
-    assert!(
-        refused(json!({"meta": {"releases": [3]}, "tasks": []}))
-            .contains("releases holds an entry without an id")
-    );
+    // A sprint or a release without its ID is none the record holds (ATM-1191)
+    let unread =
+        record(json!({"meta": {"sprints": [{"goal": "x"}], "releases": [3]}, "tasks": []}));
+    assert_eq!(record_items(&unread).unwrap().len(), 1, "the project alone");
     assert!(refused(json!({"meta": {}, "tasks": [{"name": "x"}]})).contains("without an id"));
     assert!(
         refused(json!({"meta": {}, "tasks": [{"id": "T-1"}, {"id": "T-1"}]})).contains("two tasks")
@@ -355,7 +338,12 @@ fn a_malformed_value_reads_as_missing() {
     let Some(ProjectItem::Project(info)) = decode("project", &held, Vec::new()) else {
         panic!("a project item");
     };
-    assert_eq!(ProjectRecord::of(*info, Vec::new()).format(), None);
+    assert_eq!(serde_json::to_value(&info).unwrap().get("format"), None);
+    assert_eq!(
+        ProjectRecord::of(*info, Vec::new()).format(),
+        Some(1),
+        "a record without a format is of the first"
+    );
 }
 
 /// Statuses are items of their collection, in their places, and come back as the record's statuses

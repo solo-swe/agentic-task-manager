@@ -27,8 +27,7 @@ impl ProjectRecord {
 
     /// The project is known by `id` from now on.
     pub fn set_project_id(&mut self, id: ProjectUid) {
-        let info = self.info_mut();
-        put(&mut info.id, &mut info.layout, "id", id);
+        put(&mut self.info_mut().id, id);
     }
 
     /// What people call the project (`meta.project`).
@@ -70,13 +69,7 @@ impl ProjectRecord {
 
     /// The repository's web address is `address`.
     pub fn set_repository(&mut self, address: &str) {
-        let info = self.info_mut();
-        put(
-            &mut info.repository,
-            &mut info.layout,
-            "repository",
-            address.to_string(),
-        );
+        put(&mut self.info_mut().repository, address.to_string());
     }
 
     /// The image `meta.logo` names, relative to the project: the path is checked where it is read.
@@ -87,27 +80,26 @@ impl ProjectRecord {
 
     /// The logo is the image at `path`, relative to the project.
     pub fn set_logo(&mut self, path: &str) {
-        let info = self.info_mut();
-        put(&mut info.logo, &mut info.layout, "logo", path.to_string());
+        put(&mut self.info_mut().logo, path.to_string());
     }
 
-    /// The project names no logo any more. Whether it named one (or had something else there).
+    /// The project names no logo any more. Whether it named one.
     pub fn unset_logo(&mut self) -> bool {
         self.info.as_mut().is_some_and(|info| info.remove("logo"))
     }
 
     /// The project's lease length in minutes: `meta.lease_minutes` when it is a positive number (or a text of one),
     /// at most a year (ATM-666, audit L9: `inf` or 1e300 made a lease's seconds overflow, and no claim ever ran
-    /// out); [`DEFAULT_LEASE_MINUTES`] otherwise.
+    /// out); [`DEFAULT_LEASE_MINUTES`] otherwise (ATM-1191: a value of another type reads as none).
     #[must_use]
     pub fn lease_minutes(&self) -> f64 {
-        let info = self.info();
-        let minutes = match &info.lease_minutes {
-            Some(given) => given.minutes(),
-            None if info.layout().refused("lease_minutes").is_some() => None,
-            None => Some(DEFAULT_LEASE_MINUTES),
-        };
-        minutes
+        self.info()
+            .lease_minutes
+            .as_ref()
+            .map_or(
+                Some(DEFAULT_LEASE_MINUTES),
+                crate::project_info::LeaseMinutes::minutes,
+            )
             .filter(|m| m.is_finite() && *m > 0.0)
             .map_or(DEFAULT_LEASE_MINUTES, |m| m.min(MAX_LEASE_MINUTES))
     }
@@ -120,17 +112,8 @@ impl ProjectRecord {
     /// The project's short name is `key`, and `history` its earlier ones (none: the file keeps no list of them).
     pub fn set_key(&mut self, key: ProjectKey, history: &[String]) {
         let info = self.info_mut();
-        put(&mut info.key, &mut info.layout, "key", key);
-        if history.is_empty() {
-            info.remove("key_history");
-        } else {
-            put(
-                &mut info.key_history,
-                &mut info.layout,
-                "key_history",
-                history.to_vec(),
-            );
-        }
+        put(&mut info.key, key);
+        info.key_history = (!history.is_empty()).then(|| history.to_vec());
     }
 
     /// The number the next new task gets (`meta.next_number`, a keys-format file's), as the file has it.
@@ -141,8 +124,7 @@ impl ProjectRecord {
 
     /// The next new task gets the number `next`.
     pub fn set_next_number(&mut self, next: u64) {
-        let info = self.info_mut();
-        put(&mut info.next_number, &mut info.layout, "next_number", next);
+        put(&mut self.info_mut().next_number, next);
     }
 
     /// The next new task's number is worked out from the tasks' alone (no `meta.next_number`): a view of a collection
@@ -169,21 +151,18 @@ impl ProjectRecord {
 
     /// The next new task's ID gets the number `next`.
     pub fn set_next_id(&mut self, next: i64) {
-        let info = self.info_mut();
-        put(&mut info.next_id, &mut info.layout, "next_id", next);
+        put(&mut self.info_mut().next_id, next);
     }
 
     /// The archive holds `count` tasks (`meta.archived`): the dashboard shows it without loading the archive
     /// (dashboard D-5.4).
     pub fn set_archived_count(&mut self, count: u64) {
-        let info = self.info_mut();
-        put(&mut info.archived, &mut info.layout, "archived", count);
+        put(&mut self.info_mut().archived, count);
     }
 
     /// On an archive's record: tasks were last moved into it at `at` (`meta.archived_at`).
     pub fn set_archived_at(&mut self, at: Instant) {
-        let info = self.info_mut();
-        put(&mut info.archived_at, &mut info.layout, "archived_at", at);
+        put(&mut self.info_mut().archived_at, at);
     }
 
     /// How many days a finished task stays before it is archived, as the project's file writes the number
@@ -230,12 +209,9 @@ impl ProjectRecord {
         let Some(entries) = info.labels.as_mut() else {
             return;
         };
-        let before = entries.len();
         entries.retain(|e| e.id() != Some(label));
         if entries.is_empty() {
-            info.remove("labels");
-        } else if entries.len() < before {
-            info.layout.forget("labels");
+            info.labels = None;
         }
     }
 
@@ -249,13 +225,8 @@ impl ProjectRecord {
         let Some(entries) = info.labels.as_mut() else {
             return;
         };
-        let mut renamed = false;
         for entry in entries.iter_mut().filter(|e| e.id() == Some(from)) {
             entry.rename(to);
-            renamed = true;
-        }
-        if renamed {
-            info.layout.forget("labels");
         }
     }
 
@@ -263,10 +234,10 @@ impl ProjectRecord {
     /// whom, so a reference to it can say what became of it.
     pub fn bury(&mut self, id: Option<&TaskId>, key: &str, at: Instant, by: &Actor) {
         let tombstone = Tombstone::new(id.map(TaskId::as_str), key, at, &by.to_string());
-        let info = self.info_mut();
-        let mut deleted = info.deleted.take().unwrap_or_default();
-        deleted.push(tombstone);
-        put(&mut info.deleted, &mut info.layout, "deleted", deleted);
+        self.info_mut()
+            .deleted
+            .get_or_insert_with(Vec::new)
+            .push(tombstone);
     }
 
     /// The workflow as the project sets it (`meta.workflow`), without the defaults; none when none is set (or what is
@@ -278,8 +249,7 @@ impl ProjectRecord {
 
     /// The workflow is `workflow`, as given.
     pub fn set_workflow(&mut self, workflow: Workflow) {
-        let info = self.info_mut();
-        put(&mut info.workflow, &mut info.layout, "workflow", workflow);
+        put(&mut self.info_mut().workflow, workflow);
     }
 }
 

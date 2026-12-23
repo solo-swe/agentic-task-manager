@@ -278,17 +278,22 @@ fn an_item_atm_wrote_is_written_back_byte_for_byte() {
     let text = serde_json::to_string(&item).unwrap();
     let read: InboxItem = serde_json::from_str(&text).unwrap();
     assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    // Another's: in its fields' order, with only its own fields
     let older = format!(
         r#"{{"state":"injected","id":"in-3","tasks":["ATM-7"],"x":{{"y":1}},"decided_at":"{AT}","replies":[{{"body":"b","id":"r1","kind":"note","z":2}}]}}"#
     );
     let read: InboxItem = serde_json::from_str(&older).unwrap();
-    assert_eq!(serde_json::to_string(&read).unwrap(), older);
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        format!(
+            r#"{{"id":"in-3","state":"injected","tasks":["ATM-7"],"decided_at":"{AT}","replies":[{{"id":"r1","kind":"note","body":"b"}}]}}"#
+        )
+    );
 }
 
-/// A field of the wrong type reads as absent and is written back as it was, until a change writes it; a restore
-/// forgets a reason and a decision of the wrong type too
+/// A field of the wrong type reads as absent
 #[test]
-fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
+fn a_malformed_field_reads_as_absent() {
     let text = r#"{"id":"IN-1","state":"discarded","text":7,"created_at":"soon","reason":["x"],"decided_by":1,"replies":[{"id":"r1","kind":"riddle","at":3}]}"#;
     let mut read = item(serde_json::from_str(text).unwrap());
     assert_eq!(
@@ -301,12 +306,11 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
         ("", None, None, None)
     );
     assert_eq!(read.thread()[0].kind, None, "a kind atm doesn't know");
-    assert_eq!(serde_json::to_string(&read).unwrap(), text);
     read.restore(&actor("Ada"), at(AT));
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
         format!(
-            r#"{{"id":"IN-1","state":"created","text":7,"created_at":"soon","replies":[{{"id":"r1","kind":"riddle","at":3}}],"updated_at":"{AT}","updated_by":"Ada"}}"#
+            r#"{{"id":"IN-1","state":"created","updated_at":"{AT}","updated_by":"Ada","replies":[{{"id":"r1"}}]}}"#
         )
     );
 }
@@ -359,30 +363,4 @@ fn what_its_tasks_are_now_is_served_after_its_name_when_it_was_read() {
         ]
     );
     assert_eq!(served["waiting_on_requester"], false);
-}
-
-/// The item's own fields, then each reply's by its place: a reply that isn't an object is the thread's malformed entry
-#[test]
-fn an_item_and_its_replies_name_their_malformed_fields_not_those_they_dont_know() {
-    let read = item(json!({
-        "id": "IN-1", "state": "created", "custom": 1, "created_at": 5, "tasks": ["T-1", 2],
-        "replies": [{"id": "r1", "at": "soon", "custom": 1}, 7, {"id": "r3", "kind": "shout"}]
-    }));
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [
-            ("created_at", "5".into()),
-            ("tasks", "2".into()),
-            ("replies", "7".into())
-        ]
-    );
-    let replies: Vec<(usize, &str, String)> = read
-        .malformed_reply_fields()
-        .iter()
-        .map(|(at, field)| (*at, field.name(), field.held()))
-        .collect();
-    assert_eq!(
-        replies,
-        [(1, "at", "'soon'".into()), (3, "kind", "'shout'".into())]
-    );
 }

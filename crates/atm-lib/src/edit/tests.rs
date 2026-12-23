@@ -479,7 +479,7 @@ fn a_placeholder_that_isnt_text_names_its_entry() {
 }
 
 #[test]
-fn a_new_tasks_fields_keep_the_task_files_order() {
+fn a_new_tasks_fields_are_in_the_tasks_order() {
     let mut p = project(json!([{"id": "T-001"}]), json!({}));
     let added = add_new_tasks(
         &mut p,
@@ -498,11 +498,11 @@ fn a_new_tasks_fields_keep_the_task_files_order() {
             "id",
             "name",
             "type",
+            "status",
             "description",
+            "dependencies",
             "requirements",
             "use_cases",
-            "status",
-            "dependencies",
             "files",
             "created_at",
             "updated_at",
@@ -762,7 +762,7 @@ fn an_edit_sets_a_known_type_and_release() {
 fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
     let mut p = project_with_archive(
         json!([
-            {"id": "T-1", "status": "todo", "files": ["a"], "related": ["T-2"], "updated_at": "U"},
+            {"id": "T-1", "status": "todo", "files": ["a"], "related": ["T-2"], "updated_at": "2020-01-01T00:00:00Z"},
             {"id": "T-2", "status": "todo"}
         ]),
         json!([{"id": "T-0"}]),
@@ -780,7 +780,7 @@ fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
     assert_eq!(same.changed.len(), 0);
     assert_eq!(
         document(&p)["tasks"][0]["updated_at"],
-        json!("U"),
+        json!("2020-01-01T00:00:00Z"),
         "nothing written"
     );
     let edited = edit_existing_task(
@@ -838,7 +838,7 @@ fn an_edit_may_name_another_projects_task() {
 fn a_label_is_renamed_on_every_task_and_in_the_vocabulary() {
     let mut p = project_with_archive(
         json!([
-            {"id": "T-1", "labels": ["old", "x"], "updated_at": "U"},
+            {"id": "T-1", "labels": ["old", "x"], "updated_at": "2020-01-01T00:00:00Z"},
             {"id": "T-2", "labels": ["old", "new"]},
             {"id": "T-3", "labels": ["x"]},
             {"id": "T-4"}
@@ -855,7 +855,7 @@ fn a_label_is_renamed_on_every_task_and_in_the_vocabulary() {
     );
     let doc = document(&p);
     assert_eq!(doc["tasks"][0]["labels"], json!(["new", "x"]));
-    assert_eq!(doc["tasks"][0]["updated_at"], json!("U"));
+    assert_eq!(doc["tasks"][0]["updated_at"], json!("2020-01-01T00:00:00Z"));
     assert_eq!(doc["tasks"][1]["labels"], json!(["new"]), "one, not two");
     assert_eq!(
         doc["meta"]["labels"],
@@ -938,11 +938,11 @@ fn placeholders_become_the_new_ids_in_dependencies() {
             "id",
             "name",
             "type",
+            "status",
             "description",
+            "dependencies",
             "requirements",
             "use_cases",
-            "status",
-            "dependencies",
             "files",
             "created_at",
             "updated_at",

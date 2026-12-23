@@ -328,7 +328,7 @@ fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
 }
 
 #[test]
-fn a_record_atm_wrote_is_written_back_byte_for_byte() {
+fn a_record_atm_wrote_is_written_back_byte_for_byte_and_another_in_its_entries_order() {
     let mut s = CoordinationRecord::default();
     s.set_claim(
         &task_id("T-1"),
@@ -350,7 +350,10 @@ fn a_record_atm_wrote_is_written_back_byte_for_byte() {
     assert_eq!(serde_json::to_string(&store(&read)).unwrap(), text);
     let older = r#"{"claims":{"T-1":{"agent":"a","task":"T-1","x":1}},"completed":{},"waiting":{},"resolved":{},"hints":{}}"#;
     let read: Value = serde_json::from_str(older).unwrap();
-    assert_eq!(serde_json::to_string(&store(&read)).unwrap(), older);
+    assert_eq!(
+        serde_json::to_string(&store(&read)).unwrap(),
+        r#"{"claims":{"T-1":{"task":"T-1","agent":"a"}},"completed":{},"waiting":{},"resolved":{},"hints":{}}"#
+    );
 }
 
 #[test]
@@ -359,31 +362,5 @@ fn the_store_serializes_as_its_file_keeps_it() {
     assert_eq!(
         serde_json::to_string(&s).unwrap(),
         r#"{"claims":{"T-1":{"task":"T-1","agent":"a","lease_expires_at":"2026-05-01T12:00:00Z"}},"completed":{},"waiting":{},"resolved":{},"hints":{"archive":"x"}}"#
-    );
-}
-
-/// Section by section in the record's order, whatever the file's, each entry by the task it is kept under
-#[test]
-fn the_entries_malformed_fields_are_named_by_section_and_task() {
-    let s = store(&json!({
-        "resolved": {"T-4": {"answers": 5}},
-        "claims": {"T-1": {"agent": 5, "custom": 1}, "T-5": {"agent": "a"}},
-        "completed": {"T-2": {"completed_at": "soon"}},
-        "waiting": {"T-3": {"at": 5}},
-        "hints": {"h": 5}
-    }));
-    let named: Vec<(&str, &str, &str, String)> = s
-        .malformed_fields()
-        .iter()
-        .map(|(section, task, field)| (*section, *task, field.name(), field.held()))
-        .collect();
-    assert_eq!(
-        named,
-        [
-            ("claims", "T-1", "agent", "5".into()),
-            ("completed", "T-2", "completed_at", "'soon'".into()),
-            ("waiting", "T-3", "at", "5".into()),
-            ("resolved", "T-4", "answers", "5".into()),
-        ]
     );
 }

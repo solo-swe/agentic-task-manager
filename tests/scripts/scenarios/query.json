@@ -122,7 +122,7 @@
     }
   },
   {
-    "name": "show --json: the tasks as they are; an unknown ID is an error",
+    "name": "show --json: the tasks as atm reads them",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -131,7 +131,7 @@
       }
     },
     "args": ["task", "details", "T-1", "--json"],
-    "expect": { "json": [{ "id": "T-1", "status": "todo", "x": 1 }] }
+    "expect": { "json": [{ "id": "T-1", "status": "todo" }] }
   },
   {
     "name": "show of an unknown task",

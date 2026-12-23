@@ -37,12 +37,7 @@ pub fn init_meta(project: &mut Project, new: &ProjectInfo) -> Result<(bool, Vec<
     let given = new.clone().without_id();
     let mut keys: Vec<String> = given.names().map(String::from).collect();
     keys.sort();
-    // The project's short name, its tasks' key prefix (ADR-007 §2)
-    if let Some(key) = given.malformed_key() {
-        return Err(Error::Invalid(format!(
-            "meta.key {key} isn't a project key: 3 to 6 letters and digits (ATM)"
-        )));
-    }
+    // A key that isn't a project key (ADR-007 §2) reads as none (ATM-1191): a new project's is suggested from its name
     if !project.store().exists() {
         // A new project starts with task keys (ADR-007): its key given, else from its name
         let record = ProjectRecord::new_project(&given, project.now());

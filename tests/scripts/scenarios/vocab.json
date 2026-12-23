@@ -291,7 +291,7 @@
     }
   },
   {
-    "name": "an unknown kind is an error naming it, and nothing is written",
+    "name": "a kind atm doesn't know is none, an error naming the status, and nothing is written",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -309,7 +309,7 @@
     "expect": {
       "exit": 1,
       "stderrIncludes": [
-        "atm: meta.statuses: \"waiting\" has the kind 'pending'; use one of todo, active, review, blocked, done, skipped"
+        "atm: meta.statuses: \"waiting\" has the kind none; use one of todo, active, review, blocked, done, skipped"
       ],
       "files": {
         ".agentic-task-manager/tasks.json": {

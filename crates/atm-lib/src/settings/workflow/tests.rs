@@ -152,11 +152,11 @@ fn rounds_that_arent_a_positive_whole_number_are_refused_and_nothing_written() {
 }
 
 #[test]
-fn what_atm_doesnt_know_in_the_workflow_is_kept() {
+fn a_workflow_set_keeps_what_it_isnt_given() {
     let mut p = project_with(
         &json!([]),
         &json!([]),
-        &json!({"workflow": {"type": "direct", "own": 1, "verify": true}}),
+        &json!({"workflow": {"type": "direct", "verify": true, "max_rounds": 2}}),
     );
     let change = WorkflowChange {
         verify: Some(false),
@@ -165,6 +165,6 @@ fn what_atm_doesnt_know_in_the_workflow_is_kept() {
     set_workflow(&mut p, Some("pull-request"), &change).unwrap();
     assert_eq!(
         serde_json::to_string(&meta(&p)["workflow"]).unwrap(),
-        r#"{"type":"pull-request","own":1,"verify":false}"#
+        r#"{"type":"pull-request","verify":false,"max_rounds":2}"#
     );
 }

@@ -177,7 +177,7 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
     assert_eq!(
         store["resolved"]["T-1"],
         json!({
-            "task": "T-1", "command": "unblock", "answers": ["Yes"], "reason": null, "by": "claude:a",
+            "task": "T-1", "command": "unblock", "answers": ["Yes"], "by": "claude:a",
             "at": "2026-05-01T08:00:00Z", "worktree": "/wt/other"
         })
     );
@@ -195,7 +195,7 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
     assert_eq!(
         store["resolved"]["T-1"],
         json!({
-            "task": "T-1", "command": "skip", "answers": [], "reason": "why", "by": "claude:a",
+            "task": "T-1", "command": "skip", "reason": "why", "by": "claude:a",
             "at": "2026-05-01T08:00:00Z", "worktree": "/wt/other"
         })
     );

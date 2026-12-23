@@ -370,8 +370,7 @@ fn stored_fields(item: &ProjectItem, context: RecordContext) -> BTreeMap<String,
 /// The items a record is kept as, in its order: the project's settings, its statuses, sprints and releases, its tasks.
 ///
 /// # Errors
-/// An entry of the settings' lists that isn't one, a task without an ID, two tasks with one ID: the store keeps each by
-/// its ID.
+/// A status without an ID, a task without an ID, two tasks with one ID: the store keeps each by its ID.
 fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)>> {
     let info = record.info();
     let mut items = vec![(
@@ -384,20 +383,16 @@ fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)
         ))
     };
     for (place, entry) in (0..).zip(info.status_entries()) {
-        let (entry, id) = entry
-            .and_then(|e| Some((e, e.id()?)))
-            .ok_or_else(|| no_id("statuses"))?;
+        let id = entry.id().ok_or_else(|| no_id("statuses"))?;
         items.push((ItemName::of(STATUS, id), RecordItem::Status(place, entry)));
     }
     for (place, entry) in (0..).zip(info.sprint_entries()) {
-        let entry = entry.ok_or_else(|| no_id("sprints"))?;
         items.push((
             ItemName::of(SPRINT, entry.id().as_str()),
             RecordItem::Sprint(place, entry),
         ));
     }
     for (place, entry) in (0..).zip(info.release_entries()) {
-        let entry = entry.ok_or_else(|| no_id("releases"))?;
         items.push((
             ItemName::of(RELEASE, entry.id().as_str()),
             RecordItem::Release(place, entry),

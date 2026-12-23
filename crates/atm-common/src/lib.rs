@@ -95,7 +95,7 @@ pub use ids::{
     WorktreePath,
 };
 pub use instant::{Instant, InvalidInstant};
-pub use json_record::{MalformedField, lenient};
+pub use json_record::{MalformedField, MalformedValue, RecordPlace, field_names, lenient};
 pub use kind_counts::KindCounts;
 pub use machine::{
     Machine, MachineHost, MachineId, MachineOs, MachineRoute, MachineUser, MachinesRecord,
@@ -117,7 +117,7 @@ pub use task::{
     BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
     Task, TaskResolution,
 };
-pub use vocabulary::{Kind, MalformedSetting, Progress, SettingsPlace, Vocabulary};
+pub use vocabulary::{Kind, Progress, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
 pub use workspace_order::WorkspaceOrder;
 pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};

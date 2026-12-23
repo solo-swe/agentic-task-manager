@@ -150,7 +150,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "components": [{ "id": "dashboard", "paths": "dashboard/**" }] },
+          "meta": { "components": [{ "id": "dashboard", "paths": [""] }] },
           "tasks": []
         }
       }

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Task;
 use crate::error::{Error, Result};
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 use crate::{Actor, Instant};
 
 /// The longest note, as a description or a comment may be (docs/inbox-as-tasks-design.md §4.1: it was 500, which cut
@@ -144,7 +144,6 @@ note_sized_text!(Answer);
 /// A note as the task file has it, each field read leniently: a note written elsewhere may lack any of them, or say
 /// more than [`MAX_NOTE`] characters (a block's answers do).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct Note {
     #[serde(
         default,
@@ -175,11 +174,7 @@ pub struct Note {
     )]
     #[specta(type = String)]
     by: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(Note, Serialize);
 
 impl Note {
     fn new(kind: NoteKind, text: String, by: Option<&Actor>, at: Instant) -> Self {
@@ -188,7 +183,6 @@ impl Note {
             kind: Some(kind),
             text: Some(text),
             by: by.map(ToString::to_string).filter(|b| !b.is_empty()),
-            layout: Layout::default(),
         }
     }
 
@@ -262,7 +256,6 @@ impl Task {
     /// A note at the end of its notes: their first when it has none, or none that are a list.
     fn push_note(&mut self, note: Note) {
         self.notes.get_or_insert_with(Vec::new).push(note);
-        self.layout.place("notes");
     }
 }
 

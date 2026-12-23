@@ -188,7 +188,6 @@ describe('mergedTasks (T-328)', () => {
     const claim: Claim = {
       task: 'T-2',
       agent: 'claude:x',
-      branch: null,
       claimed_at: '2026-01-02T11:00:00Z',
       lease_expires_at: '2026-01-02T13:00:00Z',
     };

@@ -34,7 +34,6 @@ const worked = (id: string, start: number, end: number | null, agent?: string): 
 const claim = (task: string, agent: string): Claim => ({
   task,
   agent,
-  branch: null,
   claimed_at: iso(T0),
   lease_expires_at: iso(T0 + 600 * M),
 });

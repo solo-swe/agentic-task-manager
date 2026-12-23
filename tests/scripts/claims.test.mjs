@@ -546,7 +546,7 @@ describe('claims', () => {
       assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], root, as('alice')).code, 0);
       const store = JSON.parse(fs.readFileSync(path.join(root, '.agentic-task-manager/claims-store.json'), 'utf8'));
       assert.equal(store.claims['T-002'].agent, 'alice');
-      assert.equal(store.claims['T-002'].branch, null);
+      assert.equal(store.claims['T-002'].branch, undefined, 'no branch outside git');
       // Taken over there too (ATM-1161): the claim in the task folder moves to bob
       assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], root, as('bob')).code, 0, 'taken over');
       const after = JSON.parse(fs.readFileSync(path.join(root, '.agentic-task-manager/claims-store.json'), 'utf8'));

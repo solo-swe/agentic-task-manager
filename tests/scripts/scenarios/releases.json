@@ -554,11 +554,11 @@
     "expect": { "exit": 2, "stderrIncludes": ["no release '2.0'; the releases: 1.0"] }
   },
   {
-    "name": "meta.releases is checked: states, dates and IDs",
+    "name": "meta.releases is checked: one listed twice is refused, a state atm can't read is none (ATM-1191)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "releases": [{ "id": "1.0", "state": "shipped" }] },
+          "meta": { "releases": [{ "id": "1.0", "state": "shipped" }, { "id": "1.0" }] },
           "tasks": []
         }
       }
@@ -566,7 +566,7 @@
     "args": ["release", "list"],
     "expect": {
       "exit": 1,
-      "stderrIncludes": ["meta.releases: '1.0' has the state 'shipped'; use one of planned, released, archived"]
+      "stderrIncludes": ["meta.releases: '1.0' is listed twice"]
     }
   },
   {

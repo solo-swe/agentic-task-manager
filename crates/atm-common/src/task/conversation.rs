@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Task;
 use crate::error::{Error, Result};
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 use crate::{Actor, Instant, ProjectReference};
 
 /// The longest comment, as a description or a note may be.
@@ -127,7 +127,7 @@ impl TryFrom<&str> for CommentText {
 /// One entry of a conversation as the task file has it, each field read leniently: a thread's first comment, a reply,
 /// or a resolution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self", rename = "TaskComment")]
+#[serde(rename = "TaskComment")]
 pub struct Comment {
     #[serde(
         default,
@@ -189,11 +189,7 @@ pub struct Comment {
     )]
     #[specta(type = ProjectReference)]
     from_project: Option<ProjectReference>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(Comment, Serialize);
 
 impl Comment {
     /// Its ID; none when it has none that is one.
@@ -396,7 +392,6 @@ impl Task {
             issue: new.issue,
             resolved: None,
             from_project: new.from_project,
-            layout: Layout::default(),
         });
         Ok(id)
     }
@@ -439,7 +434,6 @@ impl Task {
             issue: None,
             resolved: Some(true),
             from_project: None,
-            layout: Layout::default(),
         });
         Ok(())
     }
@@ -465,7 +459,6 @@ impl Task {
     /// An entry at the end of its conversation: its first when it has none, or none that is a list.
     fn push_comment(&mut self, comment: Comment) {
         self.comments.get_or_insert_with(Vec::new).push(comment);
-        self.layout.place("comments");
     }
 }
 

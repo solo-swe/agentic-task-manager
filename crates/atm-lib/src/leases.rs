@@ -386,7 +386,7 @@ mod tests {
         );
         assert_eq!(
             json!(completion_record(&here, &t1(), None, NOW)),
-            json!({"task": "T-1", "agent": null, "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
+            json!({"task": "T-1", "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
         );
         let task: Task = serde_json::from_value(
             json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"]}),
@@ -396,7 +396,7 @@ mod tests {
             json!(waiting_entry(&here, &task, NOW)),
             json!({
                 "task": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"],
-                "review_state": null, "worktree": "/w", "branch": "dev", "at": "2026-05-01T08:00:00Z"
+                "worktree": "/w", "branch": "dev", "at": "2026-05-01T08:00:00Z"
             })
         );
         // Outside git: no folder, no branch

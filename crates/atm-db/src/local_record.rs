@@ -3,7 +3,7 @@
 //! decided in one working copy and isn't merged yet. It also holds when each hint was last shown. A change of the
 //! project writes it after the task store, under the store's lock, and writes nothing when either fails.
 
-use atm_common::{CoordinationRecord, Result, Revision};
+use atm_common::{CoordinationRecord, MalformedValue, Result, Revision};
 
 use crate::jsongit::lock::Lock;
 use crate::subscription::{OnChange, Subscription};
@@ -15,6 +15,12 @@ pub trait LocalRecord {
     /// The record as kept now, read without a lock (its file is replaced atomically): one that can't be read reads as
     /// empty.
     fn read(&self) -> CoordinationRecord;
+
+    /// The values the record holds that atm couldn't read (read as absent, kept as they are), for `atm doctor`: none
+    /// where it holds nothing atm can't read.
+    fn malformed(&self) -> Vec<MalformedValue> {
+        Vec::new()
+    }
 
     /// The clone's working copies, main first; none where there are none.
     fn working_copies(&self) -> Vec<WorkingCopy>;

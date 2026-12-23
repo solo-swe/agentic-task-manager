@@ -25,9 +25,9 @@ fn a_component_is_served_as_its_entry_with_its_paths_said_once() {
         ),
         (
             r#"{"paths":["a/**"],"id":"ui"}"#,
-            r#"{"paths":["a/**"],"id":"ui"}"#,
+            r#"{"id":"ui","paths":["a/**"]}"#,
         ),
-        (r#"{"id":"ui","paths":5}"#, r#"{"id":"ui","paths":5}"#),
+        (r#"{"id":"ui","paths":5}"#, r#"{"id":"ui","paths":[]}"#),
     ] {
         assert_eq!(served(entry), text, "{entry}");
     }

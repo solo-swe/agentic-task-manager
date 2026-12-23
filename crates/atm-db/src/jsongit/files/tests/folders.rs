@@ -2,7 +2,6 @@
 //! archive read by ID, or missing.
 
 use atm_common::TASK_DIR;
-use serde_json::json;
 
 use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};
 use crate::jsongit::paths::{Paths, paths_at};
@@ -60,13 +59,13 @@ fn the_archive_is_read_by_id_and_may_be_missing() {
     );
     std::fs::write(
         dir.path().join(TASK_DIR).join("tasks-archive.json"),
-        r#"{"tasks": [{"id": "T-1", "v": 1}, "junk", {"id": "T-1", "v": 2}]}"#,
+        r#"{"tasks": [{"id": "T-1", "name": "one"}, "junk", {"id": "T-1", "name": "two"}]}"#,
     )
     .unwrap();
     let archive = load_archive(&paths).unwrap();
     assert_eq!(archive.len(), 2, "the entries that are objects, in order");
     let t1 = atm_common::TaskId::parse("T-1").unwrap();
-    assert_eq!(json!(last_with_id(&archive, &t1).unwrap())["v"], json!(2));
+    assert_eq!(last_with_id(&archive, &t1).unwrap().name(), Some("two"));
     std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "[]").unwrap();
     assert!(
         load_archive(&paths)

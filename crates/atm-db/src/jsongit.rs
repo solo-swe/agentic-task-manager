@@ -8,6 +8,7 @@ pub mod local;
 // atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;
 pub mod maintenance;
+mod malformed;
 pub mod merge;
 pub mod migrate;
 pub mod paths;
@@ -523,17 +524,29 @@ impl Store for JsonGitStore {
                 self.paths.dir.shown()
             )));
         }
-        let record = files::read_json(&self.paths.tasks)
-            .filter(|d| d.is_object() && d.get("tasks").is_some_and(Value::is_array))
+        let document = files::read_json(&self.paths.tasks)
+            .filter(|d| d.is_object() && d.get("tasks").is_some_and(Value::is_array));
+        let record = document
+            .clone()
             .and_then(|document| serde_json::from_value::<ProjectRecord>(document).ok());
+        let mut found = match (&document, &record) {
+            (Some(stored), Some(record)) => {
+                malformed::of_task_file(stored, &serde_json::to_value(record).unwrap_or_default())
+            }
+            _ => Vec::new(),
+        };
         let (archive, archive_error) = match load_archive(&self.paths) {
             Ok(archive) => (archive, None),
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
+        if let Ok(stored) = files::archive_document(&self.paths) {
+            found.extend(malformed::of_archive(&stored, &archive));
+        }
         Ok(StoredData {
             record,
             archive,
             archive_error,
+            malformed: found,
         })
     }
 

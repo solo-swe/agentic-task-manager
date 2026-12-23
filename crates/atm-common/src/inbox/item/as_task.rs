@@ -20,7 +20,6 @@
 
 use super::{InboxItem, ReplyRecord};
 use crate::inbox::{InboxState, ReplyKind};
-use crate::json_record::Layout;
 use crate::task::{CommentId, CommentText, NewComment, NoteKind, NoteText};
 use crate::{Actor, Instant, ItemId, ReplyId, StatusId, Task, TaskHandle, TaskId};
 
@@ -149,7 +148,6 @@ impl InboxItem {
             decided_at,
             decided_by,
             replies: Some(replies_of(task)).filter(|r| !r.is_empty()),
-            layout: Layout::default(),
         }
     }
 }
@@ -239,7 +237,6 @@ fn reply(
         answers: None,
         from_project: None,
         open: None,
-        layout: Layout::default(),
     }
 }
 

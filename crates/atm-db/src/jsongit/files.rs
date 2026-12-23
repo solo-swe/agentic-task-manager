@@ -383,6 +383,7 @@ pub fn load_archive(paths: &Paths) -> Result<Vec<Task>> {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|entry| entry.is_object())
         .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
         .collect())
 }

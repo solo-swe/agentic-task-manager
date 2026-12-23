@@ -115,32 +115,34 @@ fn a_note_on_notes_that_arent_a_list_starts_the_list() {
     );
 }
 
-/// A note written elsewhere is read leniently and written back as it was: its unknown fields, a kind this atm doesn't
-/// know, a field of the wrong type, a text longer than a note
+/// A note written elsewhere is read leniently: a kind this atm doesn't know and a field of the wrong type read as
+/// absent, a text longer than a note as it is
 #[test]
-fn a_stored_note_is_written_back_as_it_was() {
+fn a_stored_note_is_read_leniently() {
     let long = "x".repeat(MAX_NOTE + 1);
     let stored = json!([
         {"kind": "verdict", "text": "ok", "at": "2026-01-01T00:00:00Z", "pinned": true},
         {"at": 5, "kind": "note", "text": long, "by": ["a"]}
     ]);
-    let mut t = task(json!({"id": "T-1", "notes": stored}));
+    let t = task(json!({"id": "T-1", "notes": stored}));
     let notes: Vec<&Note> = t.notes().collect();
     assert_eq!((notes[0].kind(), notes[0].text()), (None, Some("ok")));
     assert_eq!((notes[1].at(), notes[1].by()), (None, None));
     assert_eq!(notes[1].text(), Some(long.as_str()));
-    assert_eq!(json!(t)["notes"], stored);
-    t.add_note(NoteKind::Note, &text("more"), None, Instant::EPOCH);
-    assert_eq!(json!(t)["notes"][0], stored[0], "kept as it was");
-    assert_eq!(json!(t)["notes"][1], stored[1], "kept as it was");
+    assert_eq!(
+        json!(t)["notes"],
+        json!([
+            {"at": "2026-01-01T00:00:00Z", "text": "ok"},
+            {"kind": "note", "text": long}
+        ])
+    );
 }
 
-/// A list's entry that isn't a note object is read as no note, and goes once a note is added
+/// A list's entry that isn't a note object is read as no note
 #[test]
-fn an_entry_that_isnt_a_note_goes_once_the_notes_change() {
+fn an_entry_that_isnt_a_note_is_none() {
     let mut t = task(json!({"notes": ["junk", {"kind": "note", "text": "x"}]}));
     assert_eq!(t.notes().count(), 1);
-    assert_eq!(json!(t)["notes"][0], json!("junk"), "until they change");
     t.add_note(NoteKind::Note, &text("y"), None, Instant::EPOCH);
     assert_eq!(
         json!(t)["notes"],

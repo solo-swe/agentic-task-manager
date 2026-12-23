@@ -2870,7 +2870,7 @@ describe('serve', () => {
       ...extra,
     });
     const root = project({
-      meta: { id: 'dddd4444', project: 'Broken', priorities: 'not a list' },
+      meta: { id: 'dddd4444', project: 'Broken', priorities: [] },
       tasks: [task('T-1'), 'not a task', task('T-2', { dependencies: 'T-1' })],
     });
     assert.equal(atm(['workspace', 'add-project'], root).code, 0);

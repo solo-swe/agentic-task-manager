@@ -1,19 +1,17 @@
 //! A component of the project (`meta.components`, docs/sprints-and-releases-design.md §2, SR-2.7): a part of it, with
 //! the globs of its files. A [`Component`] is one the project's vocabulary checked, so its ID is a short ID, its paths
-//! globs, its review mode one atm knows and its label a text; read leniently ([`crate::json_record`]), it is written
-//! back as the task file had it (its `Serialize`). What atm serves of it, its paths said, is atm-lib's view. Which
-//! files a glob matches is [`crate::components`]'s rule.
+//! globs, its review mode one atm knows and its label a text; read leniently ([`crate::json_record`]). What atm serves
+//! of it, its paths said, is atm-lib's view. Which files a glob matches is [`crate::components`]'s rule.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ReviewMode;
 use crate::ids::{ComponentId, ProjectPath};
-use crate::json_record::{Layout, json_record, lenient, lenient_elements, set_field};
+use crate::json_record::{lenient, lenient_list};
 
 /// A component as the project's vocabulary checked it. One without paths has none, and says so where it is served,
 /// not in the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct Component {
     id: ComponentId,
     #[serde(
@@ -23,10 +21,14 @@ pub struct Component {
     )]
     #[specta(type = String)]
     label: Option<String>,
-    /// The globs of its files, relative to the project.
-    #[serde(default, deserialize_with = "lenient_elements")]
+    /// The globs of its files, relative to the project: none when its entry lists none (or none atm can read).
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[specta(type = Vec<String>)]
-    paths: Vec<String>,
+    paths: Option<Vec<String>>,
     /// How its tasks are reviewed.
     #[serde(
         default,
@@ -35,22 +37,13 @@ pub struct Component {
     )]
     #[specta(type = ReviewMode)]
     review: Option<ReviewMode>,
-    #[serde(skip)]
-    layout: Layout,
 }
 
-// Read from an object whose `id` is a component's ID; the vocabulary checks what else it refused
-json_record!(Component, Serialize);
-
 impl Component {
-    /// Whether its entry in the task file lists its paths (as read, or as the file had them when they couldn't be
-    /// read): one that doesn't has none, and what atm serves of it says so.
+    /// Whether its entry lists its paths: one that doesn't has none, and what atm serves of it says so.
     #[must_use]
     pub fn stores_paths(&self) -> bool {
-        self.layout.writes(
-            Self::serialize(self, serde_json::value::Serializer),
-            "paths",
-        )
+        self.paths.is_some()
     }
 
     /// A new component `id`, called `label` when it has a name of its own, with the globs of its files. Whether the
@@ -61,28 +54,28 @@ impl Component {
         Self {
             id,
             label: label.map(String::from),
-            paths: paths.to_vec(),
+            paths: Some(paths.to_vec()),
             review: None,
-            layout: Layout::default(),
         }
     }
 
     /// People call it `label` now (none: by its ID). Whether that changed it.
     pub fn set_label(&mut self, label: Option<String>) -> bool {
-        set_field(&mut self.label, &mut self.layout, "label", label)
+        crate::json_record::changed(&mut self.label, label)
     }
 
     /// Its tasks are reviewed as `review` says now (none: as the project's). Whether that changed it.
     pub fn set_review(&mut self, review: Option<ReviewMode>) -> bool {
-        set_field(&mut self.review, &mut self.layout, "review", review)
+        crate::json_record::changed(&mut self.review, review)
     }
 
     /// `glob` is one of its globs. Whether it wasn't already.
     pub fn add_path(&mut self, glob: &str) -> bool {
-        if self.paths.iter().any(|own| own == glob) {
+        let paths = self.paths.get_or_insert_with(Vec::new);
+        if paths.iter().any(|own| own == glob) {
             return false;
         }
-        self.paths.push(glob.to_string());
+        paths.push(glob.to_string());
         true
     }
 
@@ -105,7 +98,7 @@ impl Component {
 
     /// The globs of its files, relative to the project.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.paths.iter().map(String::as_str)
+        self.paths.iter().flatten().map(String::as_str)
     }
 
     /// How its tasks are reviewed, when it says (a task's own mode comes first, the project's last).

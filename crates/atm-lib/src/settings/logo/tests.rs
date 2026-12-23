@@ -75,11 +75,10 @@ fn a_logo_is_removed_once() {
 }
 
 #[test]
-fn a_logo_setting_that_isnt_a_path_names_none_and_is_removed_as_any_other() {
+fn a_logo_setting_that_isnt_a_path_is_none() {
     let mut p = project_with(&json!([]), &json!([]), &json!({"logo": 3}));
     assert_eq!(get_logo(&p).unwrap(), (None, None));
-    assert!(unset_logo(&mut p).unwrap(), "what the file had there goes");
-    assert_eq!(meta(&p).get("logo"), None);
+    assert!(!unset_logo(&mut p).unwrap(), "none to remove");
 }
 
 #[test]

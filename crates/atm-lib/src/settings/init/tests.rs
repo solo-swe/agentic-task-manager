@@ -89,21 +89,16 @@ fn a_new_project_starts_with_task_keys_from_its_name_and_the_keys_given() {
 }
 
 #[test]
-fn a_new_projects_key_given_is_kept_and_one_that_isnt_a_key_refused() {
+fn a_new_projects_key_given_is_kept_and_one_that_isnt_a_key_is_none_given() {
     let mut p = without_data();
     init_meta(&mut p, &settings(&json!({"project": "x", "key": "APP"}))).unwrap();
     assert_eq!(meta(&p)["key"], "APP");
-    let mut q = without_data();
+    // One that isn't a key reads as none (ATM-1191): the project gets the key it would without one
     for bad in [json!("A"), json!("TOOLONG1"), json!(3), json!("A-B")] {
-        assert!(
-            init_meta(&mut q, &settings(&json!({"key": bad})))
-                .unwrap_err()
-                .to_string()
-                .contains("isn't a project key"),
-            "{bad}"
-        );
+        let mut q = without_data();
+        init_meta(&mut q, &settings(&json!({"project": "x", "key": bad}))).unwrap();
+        assert_ne!(meta(&q)["key"], bad, "{bad}");
     }
-    assert!(!q.store().exists(), "nothing written");
 }
 
 #[test]
@@ -134,15 +129,14 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
         (&meta(&p)["project"], &meta(&p)["review"]),
         (&json!("New"), &json!("async"))
     );
-    for (key, says) in [
-        ("key", "atm project key set"),
-        ("sprints", "the atm sprint commands"),
-        ("releases", "the atm release commands"),
-        ("next_number", "atm keeps it itself"),
-        ("whatever", "it isn't a project setting atm knows"),
+    for (key, value, says) in [
+        ("key", json!("NEW"), "atm project key set"),
+        ("sprints", json!([]), "the atm sprint commands"),
+        ("releases", json!([]), "the atm release commands"),
+        ("next_number", json!(9), "atm keeps it itself"),
     ] {
         // A value it hasn't (for the key, a key it could be)
-        let refused = init_meta(&mut p, &settings(&json!({"project": "Newer", key: "NEW"})))
+        let refused = init_meta(&mut p, &settings(&json!({"project": "Newer", key: value})))
             .unwrap_err()
             .to_string();
         assert!(
@@ -151,6 +145,11 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
         );
     }
     assert_eq!(meta(&p)["project"], "New", "a refusal writes nothing");
+    // A setting atm doesn't know is none given (ATM-1191)
+    assert_eq!(
+        init_meta(&mut p, &settings(&json!({"project": "New", "whatever": 1}))).unwrap(),
+        (false, vec!["project".into()])
+    );
 }
 
 /// A store without task files (the sidedb store, ADR-017) has nothing set up in git, whether the project is in git or

@@ -644,7 +644,7 @@
     "args": ["task", "state", "T-002", "in_progress"],
     "expect": {
       "files": {
-        ".agentic-task-manager/tasks.json": "{\n  \"meta\": {\n    \"project\": \"Ünïcode ✓\"\n  },\n  \"tasks\": [\n    {\n      \"id\": \"T-001\",\n      \"status\": \"done\",\n      \"name\": \"Erste Aufgabe — fertig\",\n      \"dependencies\": []\n    },\n    {\n      \"status\": \"in_progress\",\n      \"id\": \"T-002\",\n      \"dependencies\": [\n        \"T-001\"\n      ],\n      \"updated_at\": \"2026-05-01T10:00:00Z\",\n      \"updated_by\": \"alice\",\n      \"started_at\": \"2026-05-01T10:00:00Z\",\n      \"started_by\": \"alice\",\n      \"worker\": {\n        \"who\": \"alice\",\n        \"since\": \"2026-05-01T10:00:00Z\"\n      }\n    }\n  ]\n}\n"
+        ".agentic-task-manager/tasks.json": "{\n  \"meta\": {\n    \"project\": \"Ünïcode ✓\"\n  },\n  \"tasks\": [\n    {\n      \"id\": \"T-001\",\n      \"status\": \"done\",\n      \"name\": \"Erste Aufgabe — fertig\",\n      \"dependencies\": []\n    },\n    {\n      \"status\": \"in_progress\",\n      \"id\": \"T-002\",\n      \"dependencies\": [\n        \"T-001\"\n      ],\n      \"updated_at\": \"2026-05-01T10:00:00Z\",\n      \"started_at\": \"2026-05-01T10:00:00Z\",\n      \"updated_by\": \"alice\",\n      \"started_by\": \"alice\",\n      \"worker\": {\n        \"who\": \"alice\",\n        \"since\": \"2026-05-01T10:00:00Z\"\n      }\n    }\n  ]\n}\n"
       }
     }
   },

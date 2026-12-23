@@ -290,7 +290,7 @@ fn an_unknown_sprint_is_refused_with_the_sprints_named() {
 fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
     let mut p = project_with_archive(
         json!([
-            {"id": "T-1", "status": "todo", "sprint": "Old", "updated_at": "U"},
+            {"id": "T-1", "status": "todo", "sprint": "Old", "updated_at": "2020-01-01T00:00:00Z"},
             {"id": "T-2", "status": "todo", "sprint": "B", "sprint_history": [{"sprint": "old", "from": "x"}]},
             {"id": "T-3", "status": "todo"}
         ]),
@@ -315,7 +315,7 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
     assert_eq!(doc["tasks"][0]["sprint"], json!("Renamed"));
     assert_eq!(
         doc["tasks"][0]["updated_at"],
-        json!("U"),
+        json!("2020-01-01T00:00:00Z"),
         "the task isn't touched"
     );
     assert_eq!(
@@ -766,7 +766,7 @@ fn the_library_refuses_a_word_an_option_doesnt_take() {
 #[test]
 fn a_move_to_where_the_task_is_changes_nothing_on_it() {
     let mut p = project(
-        json!([{"id": "T-1", "status": "todo", "sprint": "A", "updated_at": "U"}]),
+        json!([{"id": "T-1", "status": "todo", "sprint": "A", "updated_at": "2020-01-01T00:00:00Z"}]),
         json!({"sprints": [{"id": "A"}]}),
     );
     let moved = move_tasks(&mut p, &tids(&["T-1"]), &to("A")).unwrap();
@@ -774,7 +774,10 @@ fn a_move_to_where_the_task_is_changes_nothing_on_it() {
         serde_json::to_value(&moved).unwrap(),
         json!([{"id": "T-1", "from": "A", "to": "A"}])
     );
-    assert_eq!(document(&p)["tasks"][0]["updated_at"], json!("U"));
+    assert_eq!(
+        document(&p)["tasks"][0]["updated_at"],
+        json!("2020-01-01T00:00:00Z")
+    );
 }
 
 #[test]

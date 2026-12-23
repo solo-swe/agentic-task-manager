@@ -1,11 +1,11 @@
 //! The project's workflow (`meta.workflow`, docs/v4/skills-and-workflows.md §1): direct or pull-request, its base,
-//! verify, CI rounds, commit template and trailer rule. Each setting typed and read leniently: one of the wrong type is
-//! kept as the file has it, and the vocabulary's check names it ([`crate::vocabulary`]).
+//! verify, CI rounds, commit template and trailer rule. Each setting typed and read leniently: one of the wrong type
+//! reads as absent, and `atm db doctor` names it.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::BranchName;
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 
 /// How the project's work reaches its base branch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -70,14 +70,9 @@ impl Branches {
 
 /// The trailer lines a commit must have (`{"require": [...]}`): every line a text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct TrailerRequirement {
     require: Vec<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(TrailerRequirement, Serialize);
 
 impl TrailerRequirement {
     /// The lines.
@@ -101,10 +96,7 @@ impl TrailerRule {
     /// A rule requiring `lines`.
     #[must_use]
     pub fn require(lines: Vec<String>) -> Self {
-        Self::Require(Box::new(TrailerRequirement {
-            require: lines,
-            layout: Layout::default(),
-        }))
+        Self::Require(Box::new(TrailerRequirement { require: lines }))
     }
 }
 
@@ -177,7 +169,6 @@ pub fn base_refusal() -> crate::Error {
 
 /// The project's workflow as the task file has it; [`Workflow::with_defaults`] fills in what it leaves out.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct Workflow {
     #[serde(
         rename = "type",
@@ -236,11 +227,7 @@ pub struct Workflow {
     )]
     #[specta(type = Branches)]
     branches: Option<Branches>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(Workflow, Serialize);
 
 impl Workflow {
     /// Its type, when it has one atm knows.
@@ -302,66 +289,45 @@ impl Workflow {
 
     /// Tasks' commits land as `branches` says.
     pub fn set_branches(&mut self, branches: Branches) {
-        self.layout.forget("branches");
-        self.layout.place("branches");
         self.branches = Some(branches);
     }
 
     /// Whether the branch is shared is `shared`.
     pub fn set_shared(&mut self, shared: bool) {
-        self.layout.forget("shared");
-        self.layout.place("shared");
         self.shared = Some(shared);
     }
 
     /// Its type is `kind`.
     pub fn set_kind(&mut self, kind: WorkflowType) {
-        self.layout.forget("type");
-        self.layout.place("type");
         self.kind = Some(kind);
     }
 
     /// Its base is `base`.
     pub fn set_base(&mut self, base: &BranchName) {
-        self.layout.forget("base");
-        self.layout.place("base");
         self.base = Some(base.clone());
     }
 
     /// Whether verify runs is `verify`.
     pub fn set_verify(&mut self, verify: bool) {
-        self.layout.forget("verify");
-        self.layout.place("verify");
         self.verify = Some(verify);
     }
 
     /// Its CI rounds are `rounds`.
     pub fn set_max_rounds(&mut self, rounds: u64) {
-        self.layout.forget("max_rounds");
-        self.layout.place("max_rounds");
         self.max_rounds = Some(rounds);
     }
 
     /// Its commit template is `template`.
     pub fn set_commit_template(&mut self, template: &str) {
-        self.layout.forget("commit_template");
-        self.layout.place("commit_template");
         self.commit_template = Some(template.to_string());
     }
 
     /// Its trailer rule is `rule`; none removes it.
     pub fn set_trailers(&mut self, rule: Option<TrailerRule>) {
-        if rule.is_some() {
-            self.layout.forget("trailers");
-            self.layout.place("trailers");
-        } else {
-            self.layout.remove("trailers");
-        }
         self.trailers = rule;
     }
 
-    /// The workflow with its defaults filled in (verify, max rounds, the commit template), written first, then
-    /// what it sets.
+    /// The workflow with its defaults filled in (verify, max rounds, the commit template).
     #[must_use]
     pub fn with_defaults(&self) -> Self {
         let mut filled = self.clone();
@@ -370,9 +336,6 @@ impl Workflow {
         filled
             .commit_template
             .get_or_insert_with(|| DEFAULT_COMMIT_TEMPLATE.to_string());
-        filled
-            .layout
-            .lead_with(&["verify", "max_rounds", "commit_template"]);
         filled
     }
 }

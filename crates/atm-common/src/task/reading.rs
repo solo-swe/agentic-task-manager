@@ -57,7 +57,7 @@ impl Task {
     /// Whether it still names a phase: a file from before sprints, which `atm db migrate` turns into them.
     #[must_use]
     pub fn has_phase(&self) -> bool {
-        self.phase.is_some() || self.layout.had("phase")
+        self.phase.is_some()
     }
 
     /// Its type, one of the project's own (`meta.types`).

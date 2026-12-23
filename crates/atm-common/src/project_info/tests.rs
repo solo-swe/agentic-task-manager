@@ -13,14 +13,14 @@ fn text(info: &ProjectInfo) -> String {
     serde_json::to_string(info).unwrap()
 }
 
-/// A collection without settings of its own takes the format and key as these have them (a malformed one too), and
-/// nothing else; with neither, only its collection
+/// A collection without settings of its own takes the format and key as these have them, and nothing else; with
+/// neither, only its collection
 #[test]
 fn a_collections_settings_are_its_collection_with_their_format_and_key() {
-    let tasks = info(json!({"project": "p", "format": 2, "key": 7, "review": "none"}));
+    let tasks = info(json!({"project": "p", "format": 2, "key": "ATM", "review": "none"}));
     assert_eq!(
         text(&tasks.for_collection(crate::Collection::Inbox)),
-        r#"{"collection":"inbox","format":2,"key":7}"#
+        r#"{"format":2,"key":"ATM","collection":"inbox"}"#
     );
     assert_eq!(
         text(&info(json!({"project": "p"})).for_collection(crate::Collection::Inbox)),
@@ -28,13 +28,13 @@ fn a_collections_settings_are_its_collection_with_their_format_and_key() {
     );
     assert_eq!(
         text(&tasks.for_collection(crate::Collection::Tasks)),
-        r#"{"format":2,"key":7}"#
+        r#"{"format":2,"key":"ATM"}"#
     );
 }
 
-/// What a store keeping its lists apart reads: each entry in its place (none for one that isn't one), and the rest
+/// What a store keeping its lists apart reads: each entry it can read, in order, and the rest
 #[test]
-fn the_listed_entries_read_in_their_places_and_the_rest_without_them() {
+fn the_listed_entries_read_in_their_order_and_the_rest_without_them() {
     let settings = info(json!({
         "key": "ATM",
         "statuses": [{"id": "todo", "kind": "todo"}, 3],
@@ -42,21 +42,15 @@ fn the_listed_entries_read_in_their_places_and_the_rest_without_them() {
         "releases": [{"id": "v1"}],
         "review": "async"
     }));
-    let statuses: Vec<Option<&str>> = settings
-        .status_entries()
-        .map(|e| e.and_then(|e| e.id()))
-        .collect();
-    assert_eq!(statuses, [Some("todo"), None]);
-    let sprints: Vec<Option<&str>> = settings
-        .sprint_entries()
-        .map(|s| s.map(|s| s.id().as_str()))
-        .collect();
-    assert_eq!(sprints, [Some("S1"), None]);
-    let releases: Vec<Option<&str>> = settings
+    let statuses: Vec<Option<&str>> = settings.status_entries().map(|e| e.id()).collect();
+    assert_eq!(statuses, [Some("todo")]);
+    let sprints: Vec<&str> = settings.sprint_entries().map(|s| s.id().as_str()).collect();
+    assert_eq!(sprints, ["S1"]);
+    let releases: Vec<&str> = settings
         .release_entries()
-        .map(|r| r.map(|r| r.id().as_str()))
+        .map(|r| r.id().as_str())
         .collect();
-    assert_eq!(releases, [Some("v1")]);
+    assert_eq!(releases, ["v1"]);
     assert_eq!(
         text(&settings.without_listed()),
         r#"{"key":"ATM","review":"async"}"#
@@ -64,8 +58,9 @@ fn the_listed_entries_read_in_their_places_and_the_rest_without_them() {
     assert_eq!(info(json!({})).sprint_entries().count(), 0);
 }
 
+/// What atm wrote of any settings, read again, is written byte for byte
 #[test]
-fn settings_are_written_back_byte_for_byte() {
+fn settings_atm_wrote_are_written_back_byte_for_byte() {
     for stored in [
         "{}",
         r#"{"project":"Atlas","key":"ATM","format":2,"id":"ab12","created":"2026-01-02","next_number":7}"#,
@@ -76,9 +71,17 @@ fn settings_are_written_back_byte_for_byte() {
         r#"{"lease_minutes":" 45 ","archived":3,"archived_at":"2026-12-09T10:00:00Z","logo":"art/x.svg","phases":[{"id":1,"name":"P"},2]}"#,
         r#"{"created":"2026-01-02T03:04:05Z","review":"async","sprint_names":"time","repository":"https://x/y"}"#,
     ] {
-        let read: ProjectInfo = serde_json::from_str(stored).unwrap();
-        assert_eq!(text(&read), stored);
+        let written = text(&serde_json::from_str::<ProjectInfo>(stored).unwrap());
+        let again: ProjectInfo = serde_json::from_str(&written).unwrap();
+        assert_eq!(text(&again), written, "{stored}");
     }
+    assert_eq!(
+        text(&info(
+            json!({"project": "Atlas", "key": "ATM", "format": 2, "id": "ab12"})
+        )),
+        r#"{"id":"ab12","project":"Atlas","format":2,"key":"ATM"}"#,
+        "in the order its type declares the settings"
+    );
 }
 
 #[test]
@@ -102,9 +105,7 @@ fn a_setting_of_the_wrong_type_reads_as_absent_and_is_kept_as_the_file_has_it() 
     assert_eq!(read.archive, None);
     assert_eq!(read.lease_minutes, None);
     assert_eq!(read.review, None);
-    assert_eq!(text(&read), stored);
-    assert!(!read.is_empty(), "what the file had is kept");
-    assert_eq!(read.layout.refused("key"), Some(&json!("x y")));
+    assert!(read.is_empty(), "nothing it reads");
 }
 
 #[test]
@@ -153,72 +154,51 @@ fn each_setting_reads_as_its_type() {
 fn empty_settings_say_nothing() {
     assert!(ProjectInfo::default().is_empty());
     assert!(info(json!({})).is_empty());
-    for something in [json!({"x": 1}), json!({"key": "ATM"}), json!({"key": 3})] {
-        assert!(!info(something.clone()).is_empty(), "{something}");
+    assert!(!info(json!({"key": "ATM"})).is_empty());
+    for nothing_read in [json!({"x": 1}), json!({"key": 3})] {
+        assert!(info(nothing_read.clone()).is_empty(), "{nothing_read}");
     }
 }
 
 #[test]
-fn a_setting_put_keeps_its_place_and_a_new_one_comes_last() {
-    let mut read = info(json!({"project": "A", "next_number": "x", "z": 1}));
-    put(&mut read.next_number, &mut read.layout, "next_number", 4);
-    put(
-        &mut read.review,
-        &mut read.layout,
-        "review",
-        "async".to_string(),
-    );
-    assert_eq!(
-        text(&read),
-        r#"{"project":"A","next_number":4,"z":1,"review":"async"}"#
-    );
+fn settings_are_named_in_the_order_their_type_declares_them() {
+    let mut read = info(json!({"review": "none", "next_number": "x", "z": 1, "project": "A"}));
+    put(&mut read.next_number, 4);
     assert_eq!(
         read.names().collect::<Vec<_>>(),
-        ["project", "next_number", "z", "review"]
+        ["project", "next_number", "review"]
     );
 }
 
 #[test]
-fn a_setting_removed_goes_typed_or_as_the_file_had_it() {
+fn a_setting_removed_goes() {
     let mut read = info(json!({"logo": "a.svg", "key": 3, "own": 1, "project": "P"}));
     assert!(read.remove("logo"));
-    assert!(read.remove("key"), "kept as the file had it");
-    assert!(read.remove("own"), "one this atm doesn't type");
+    assert!(!read.remove("key"), "read as absent");
+    assert!(!read.remove("own"), "one this atm doesn't type");
     assert!(!read.remove("logo"), "gone already");
-    assert!(!read.remove("missing"));
-    assert_eq!(text(&read), r#"{"project":"P"}"#);
+    assert_eq!(read.names().collect::<Vec<_>>(), ["project"]);
 }
 
 #[test]
 fn a_setting_adopted_is_the_others_as_they_have_it() {
-    let given = info(json!({"labels": ["api"], "review": 5, "own": {"a": 1}}));
+    let given = info(json!({"labels": ["api"], "review": 5}));
     let mut read = info(json!({"review": "async", "labels": ["ux"], "key": "ATM"}));
-    for name in ["labels", "review", "own", "description"] {
+    for name in ["labels", "review", "description"] {
         read.adopt(&given, name);
     }
-    assert_eq!(
-        text(&read),
-        r#"{"review":5,"labels":["api"],"key":"ATM","own":{"a":1}}"#
-    );
-    assert_eq!(read.review, None, "of the wrong type there too");
+    assert_eq!(read.names().collect::<Vec<_>>(), ["key", "labels"]);
+    assert_eq!(read.review, None, "absent there");
 }
 
 #[test]
-fn settings_are_the_same_by_name_typed_or_as_their_files_had_them() {
-    let one = info(json!({"key": "ATM", "format": "2", "own": 1, "labels": ["ux"]}));
-    let other = info(json!({"key": "ATM", "format": "3", "own": 2, "labels": ["ux", 5]}));
+fn settings_are_the_same_by_name() {
+    let one = info(json!({"key": "ATM", "format": 2, "labels": ["ux"]}));
+    let other = info(json!({"key": "ATM", "format": 3, "labels": ["ux", 5]}));
     assert!(one.same_as(&other, "key"));
-    assert!(
-        !one.same_as(&other, "format"),
-        "both refused, but not the same"
-    );
-    assert!(!one.same_as(&other, "own"));
+    assert!(!one.same_as(&other, "format"));
     assert!(one.same_as(&other, "missing"));
-    assert!(
-        !one.same_as(&other, "labels"),
-        "the same labels, but not the same list in the file"
-    );
-    assert!(one.same_as(&info(json!({"labels": ["ux"]})), "labels"));
+    assert!(one.same_as(&other, "labels"), "5 is read as no label");
     assert!(!one.same_as(&info(json!({})), "key"));
 }
 
@@ -236,21 +216,5 @@ fn the_workflow_is_checked_and_its_defaults_filled_in() {
             .unwrap_err()
             .to_string(),
         "meta.workflow.type must be one of direct, pull-request"
-    );
-}
-
-/// A setting of the wrong type, or an entry of a vocabulary that isn't one; never a setting atm doesn't know
-#[test]
-fn the_settings_name_their_malformed_fields_not_those_they_dont_know() {
-    let read = info(json!({
-        "project": "p", "next_id": "x", "custom": 1, "statuses": [{"id": "todo", "kind": "todo"}, 5], "key": "x y"
-    }));
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [
-            ("next_id", "'x'".into()),
-            ("statuses", "5".into()),
-            ("key", "'x y'".into()),
-        ]
     );
 }

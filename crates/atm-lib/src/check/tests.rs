@@ -1,16 +1,38 @@
 //! `atm doctor`'s checks of a document as a whole: what spans its tasks (repeated IDs, the archive, closed sprints,
 //! cycles), each task checked in it, and a project as its store holds it. One task's own checks are `task`'s tests.
 
-use atm_common::ForeignReference;
+use atm_common::ids::SprintId;
+use atm_common::project_record::VocabList;
 use atm_common::rules::ForeignDependency;
+use atm_common::{ForeignReference, MalformedField, MalformedValue, RecordPlace, TaskId};
 use serde_json::{Map, Value, json};
 
 use super::test_support::{record, task, typed_task};
 use super::{DoctorReport, check_data, check_project};
 
-/// The errors and warnings for a record with these tasks (and `meta`), nothing archived
+/// The errors and warnings for a record with these tasks (and `meta`), nothing archived, nothing the store couldn't
+/// read
 fn checked(meta: &Value, tasks: &Value) -> (Vec<String>, Vec<String>) {
-    check_data(&record(meta, tasks), None, false, &[], &no_other)
+    check_data((&record(meta, tasks), &[]), None, false, &[], &no_other)
+}
+
+/// The value `held` (`text` when it is a text) at `place` that the store couldn't read, in its field `name`
+fn malformed(place: RecordPlace, name: &'static str, held: &str) -> MalformedValue {
+    let text = held
+        .strip_prefix('\'')
+        .and_then(|held| held.strip_suffix('\''))
+        .map(String::from);
+    MalformedValue {
+        place,
+        field: MalformedField::new(name, held.to_string(), text),
+    }
+}
+
+fn task_at(id: Option<&str>, at: usize) -> RecordPlace {
+    RecordPlace::Task {
+        id: id.map(|id| TaskId::parse(id).unwrap()),
+        at,
+    }
 }
 
 /// No other project's task is found (a task's checks of one are `task`'s tests)
@@ -37,9 +59,9 @@ fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
         )
     ]);
     let data = record(&json!({}), &tasks);
-    let (_, warnings) = check_data(&data, Some(dir.path()), true, &[], &no_other);
+    let (_, warnings) = check_data((&data, &[]), Some(dir.path()), true, &[], &no_other);
     assert_eq!(warnings, ["T-1: the file src/gone.rs doesn't exist"]);
-    let (_, unasked) = check_data(&data, Some(dir.path()), false, &[], &no_other);
+    let (_, unasked) = check_data((&data, &[]), Some(dir.path()), false, &[], &no_other);
     assert_eq!(unasked, Vec::<String>::new());
 }
 
@@ -52,7 +74,7 @@ fn a_good_file_has_nothing_to_say() {
     let archived = [typed_task("T-0", &json!({"status": "done"}))];
     assert_eq!(
         check_data(
-            &record(&json!({}), &tasks),
+            (&record(&json!({}), &tasks), &[]),
             None,
             false,
             &archived,
@@ -77,7 +99,6 @@ fn errors_and_warnings_are_named_in_order_across_the_tasks() {
         [
             "T-1: the ID is used by 2 tasks",
             "T-1: the status 'nope' is not one of the project's statuses",
-            "T-1: 'labels' holds 'Bad', which atm can't read and leaves as it is",
             "T-2: has a resolution (done) but isn't done or skipped",
             "task #4: needs an \"id\" (a non-empty string)",
             "task #4: needs a 'type' (a non-empty string)",
@@ -109,13 +130,19 @@ fn an_unusable_vocabulary_is_an_error_and_the_defaults_check_the_rest() {
     );
 }
 
-/// A field atm can't read is named once, as one; what isn't a task is kept, and counted in the places
+/// A field atm can't read is named once, as one, by the store's report; a task by its place among the tasks
 #[test]
 fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
-    let (errors, warnings) = checked(
+    let data = record(
         &json!({}),
         &json!([task("T-1", &json!({})), {"id": ""}, "not a task", {"id": 3, "name": 4}, {}]),
     );
+    let unreadable = [
+        malformed(RecordPlace::TaskList, "tasks", "'not a task'"),
+        malformed(task_at(None, 3), "id", "3"),
+        malformed(task_at(None, 3), "name", "4"),
+    ];
+    let (errors, warnings) = check_data((&data, &unreadable), None, false, &[], &no_other);
     let needs = |place: usize, fields: &[&str]| -> Vec<String> {
         fields
             .iter()
@@ -125,9 +152,9 @@ fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
     let every = ["an \"id\"", "a 'name'", "a 'type'", "a 'status'"];
     let mut expected = vec![unread("the task file", "tasks", "'not a task'")];
     expected.extend(needs(2, &every));
-    expected.extend(needs(4, &every[2..]));
-    expected.extend([unread("task #4", "id", "3"), unread("task #4", "name", "4")]);
-    expected.extend(needs(5, &every));
+    expected.extend(needs(3, &every[2..]));
+    expected.extend([unread("task #3", "id", "3"), unread("task #3", "name", "4")]);
+    expected.extend(needs(4, &every));
     assert_eq!(errors, expected);
     assert_eq!(warnings, Vec::<String>::new());
 }
@@ -150,7 +177,7 @@ fn a_repeated_id_is_named_once_with_its_count() {
 fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
     let archived = [typed_task("T-1", &json!({"status": "done"}))];
     let tasks = record(&json!({}), &json!([task("T-1", &json!({}))]));
-    let (errors, _) = check_data(&tasks, None, false, &archived, &no_other);
+    let (errors, _) = check_data((&tasks, &[]), None, false, &archived, &no_other);
     assert_eq!(
         errors,
         ["T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)"]
@@ -203,31 +230,38 @@ fn unread(record: &str, field: &str, held: &str) -> String {
     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
 }
 
-/// Each is named once, as a field atm can't read: an error, in every record, even where atm works on without it
+/// Each value the store couldn't read is named once: an error, in every record, even where atm works on without it;
+/// the settings' first, each task's after its own checks, the archive's last
 #[test]
-fn the_fields_atm_cant_read_are_errors_named_with_their_records() {
-    let meta = json!({
-        "next_id": "x",
-        "releases": [{"id": "1.0", "released_at": "soon"}],
-        "sprints": [{"id": "S1", "release": "x y", "start": "soon"}]
-    });
-    let tasks = json!([task(
-        "T-1",
-        &json!({"created_at": 5, "labels": "a", "sprint": 5})
-    )]);
-    let archived = [typed_task("T-0", &json!({"status": 5}))];
+fn the_values_the_store_couldnt_read_are_errors_named_with_their_records() {
+    let meta = json!({"sprints": [{"id": "S1"}]});
+    let tasks = json!([task("T-1", &json!({}))]);
+    let archived = [typed_task("T-0", &json!({"status": "done"}))];
+    let sprint = RecordPlace::Sprint(SprintId::parse("S1").unwrap());
+    let archived_place = RecordPlace::ArchivedTask {
+        id: Some(TaskId::parse("T-0").unwrap()),
+        at: 1,
+    };
+    let unreadable = [
+        malformed(archived_place, "priority", "5"),
+        malformed(task_at(Some("T-1"), 1), "created_at", "5"),
+        malformed(RecordPlace::Settings, "next_id", "'x'"),
+        malformed(sprint, "start", "'soon'"),
+    ];
     assert_eq!(
-        check_data(&record(&meta, &tasks), None, false, &archived, &no_other),
+        check_data(
+            (&record(&meta, &tasks), &unreadable),
+            None,
+            false,
+            &archived,
+            &no_other
+        ),
         (
             vec![
                 unread("meta", "next_id", "'x'"),
-                unread("the sprint 'S1'", "release", "'x y'"),
                 unread("the sprint 'S1'", "start", "'soon'"),
-                unread("the release '1.0'", "released_at", "'soon'"),
                 unread("T-1", "created_at", "5"),
-                unread("T-1", "labels", "'a'"),
-                unread("T-1", "sprint", "5"),
-                unread("T-0 in the archive", "status", "5"),
+                unread("T-0 in the archive", "priority", "5"),
             ],
             Vec::new()
         )
@@ -245,7 +279,7 @@ fn an_archived_task_needs_its_required_fields() {
         .unwrap(),
     ];
     let (errors, _) = check_data(
-        &record(&json!({}), &json!([])),
+        (&record(&json!({}), &json!([])), &[]),
         None,
         false,
         &archived,
@@ -261,37 +295,34 @@ fn an_archived_task_needs_its_required_fields() {
     );
 }
 
-/// A setting the vocabulary can't use (atm refuses the project) is named once, before what it makes of the rest
+/// The settings' values the store couldn't read are named before what the vocabulary makes of the rest, which reads
+/// each as absent
 #[test]
-fn the_settings_the_vocabulary_cant_use_are_named_first() {
+fn the_settings_the_store_couldnt_read_are_named_first() {
     let meta = json!({"statuses": [
         {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": 5}
     ]});
-    let tasks = json!([task("T-1", &json!({"status": 5}))]);
+    let tasks = json!([task("T-1", &json!({}))]);
+    let entry = RecordPlace::Term {
+        list: VocabList::Status,
+        at: 3,
+        id: Some("done".into()),
+    };
+    let unreadable = [malformed(entry, "kind", "5")];
     assert_eq!(
-        checked(&meta, &tasks),
+        check_data((&record(&meta, &tasks), &unreadable), None, false, &[], &no_other),
         (
             vec![
                 unread("the entry 'done' of meta.statuses", "kind", "5"),
-                "meta.statuses needs at least one status of the kind 'done'".to_owned(),
-                unread("T-1", "status", "5"),
+                "meta.statuses: \"done\" has the kind none; use one of todo, active, review, blocked, done, skipped"
+                    .to_owned(),
             ],
             Vec::new()
         )
     );
-    // Without a refusal of what they mean, the rest is read: what the vocabulary can't use first, then the rest
-    let meta = json!({"sprints": [{"id": "S1", "goal": 5, "start": "soon"}], "review": 5});
-    assert_eq!(
-        checked(&meta, &json!([])),
-        (
-            vec![
-                unread("the sprint 'S1'", "goal", "5"),
-                unread("meta", "review", "5"),
-                unread("the sprint 'S1'", "start", "'soon'"),
-            ],
-            Vec::new()
-        )
-    );
+    // Read as absent, a setting of the wrong type is its default
+    let meta = json!({"sprints": [{"id": "S1", "goal": 5}], "review": 5});
+    assert_eq!(checked(&meta, &json!([])), (Vec::new(), Vec::new()));
 }
 
 #[test]
@@ -302,13 +333,10 @@ fn a_projects_coordination_record_is_checked_with_it() {
         .with_claims("p1", claims.as_object().unwrap())
         .open("p1");
     let report = check_project(&project, false).unwrap();
+    // What a local record in memory couldn't read is none: jsongit's names what its file holds
     assert_eq!(
         report.errors,
-        [
-            "the coordination record's decision on T-2: needs a 'command' (a non-empty string)"
-                .to_owned(),
-            unread("the coordination record's claim on T-1", "agent", "5"),
-        ]
+        ["the coordination record's decision on T-2: needs a 'command' (a non-empty string)"]
     );
     assert_eq!(report.warnings, Vec::<String>::new());
 }
@@ -466,13 +494,7 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
             task("T-4", &json!({"dependencies": "T-1"}))
         ]),
     );
-    assert_eq!(
-        errors,
-        [
-            unread("T-4", "dependencies", "'T-1'"),
-            "dependency cycle: T-1 -> T-2 -> T-3 -> T-1".to_owned()
-        ]
-    );
+    assert_eq!(errors, ["dependency cycle: T-1 -> T-2 -> T-3 -> T-1"]);
     assert_eq!(warnings, Vec::<String>::new());
 }
 

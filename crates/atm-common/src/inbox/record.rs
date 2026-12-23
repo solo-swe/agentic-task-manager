@@ -1,19 +1,15 @@
 //! The inbox as its file keeps it (`{version, next, items}`, docs/inbox-design.md §2): the items in their order and
 //! the next free number. An [`Inbox`] is one that passed the inbox's checks, so every item of it has an ID and a known
-//! state; it owns what the file holds, and what this atm doesn't know is written back as it was. The archive of an
-//! inbox is one too.
+//! state. The archive of an inbox is one too.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{INBOX_VERSION, InboxItem};
-use crate::json_record::{Layout, json_record, lenient, lenient_list};
+use crate::json_record::{lenient, lenient_list};
 use crate::{Error, Result};
-
-const ITEMS: &str = "items";
 
 /// A project's inbox, or the archive of one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 pub struct Inbox {
     /// The file format's version: none in a file from before versions.
     #[serde(
@@ -32,12 +28,7 @@ pub struct Inbox {
     /// Its items, those that are objects; one in a checked inbox.
     #[serde(default, deserialize_with = "lenient_list")]
     items: Option<Vec<InboxItem>>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-// Read from any object; `Inbox::read` checks it
-json_record!(Inbox, Serialize);
 
 impl Default for Inbox {
     fn default() -> Self {
@@ -53,12 +44,12 @@ impl Inbox {
             version: Some(INBOX_VERSION),
             next: Some(1),
             items: Some(Vec::new()),
-            layout: Layout::default(),
         }
     }
 
-    /// The inbox its file's JSON is, or why it is none: an object with an `items` list, each item an object with an
-    /// `IN-<n>` `id` and a known `state`, no ID twice, and a `version` atm knows (or none, the first).
+    /// The inbox its file's JSON is, or why it is none: an object with an `items` list, each item with an `IN-<n>`
+    /// `id` and a known `state`, no ID twice, and a `version` atm knows (or none, the first: a version that isn't a
+    /// number reads as none). What else the list holds, an entry that isn't an item, is no item.
     ///
     /// # Errors
     /// `Invalid`, naming what is wrong.
@@ -75,11 +66,7 @@ impl Inbox {
 
     /// What its reading refused, first found first.
     fn check(&self) -> Result<()> {
-        let version = match (self.version, self.layout.refused("version")) {
-            (Some(version), _) => Some(version.to_string()),
-            (None, refused) => refused.map(ToString::to_string),
-        };
-        if let Some(version) = version.filter(|v| *v != INBOX_VERSION.to_string()) {
+        if let Some(version) = self.version.filter(|v| *v != INBOX_VERSION) {
             return Err(Self::refusal(&format!(
                 "version {version}, which this atm doesn't know"
             )));
@@ -90,10 +77,7 @@ impl Inbox {
         let mut seen = std::collections::HashSet::new();
         for item in items {
             let Some(id) = item.id() else {
-                return Err(Self::refusal(&match item.refused_id() {
-                    Some(given) => format!("{given:?} is no item ID (IN-<n>)"),
-                    None => "an item without an ID".to_owned(),
-                }));
+                return Err(Self::refusal("an item without an ID (IN-<n>)"));
             };
             if !seen.insert(id.number()) {
                 return Err(Self::refusal(&format!("{id} twice")));
@@ -103,10 +87,6 @@ impl Inbox {
                     "{id}'s state isn't created, discarded or injected"
                 )));
             }
-        }
-        // A list it read fewer items of than it holds: one of them isn't an object
-        if self.layout.refused(ITEMS).is_some() {
-            return Err(Self::refusal("an item without an ID"));
         }
         Ok(())
     }

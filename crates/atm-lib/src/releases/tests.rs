@@ -195,11 +195,11 @@ fn a_release_is_served_as_its_entry_with_its_state_said_once() {
         ),
         (
             r#"{"state":"archived","id":"1.0"}"#,
-            r#"{"state":"archived","id":"1.0"}"#,
+            r#"{"id":"1.0","state":"archived"}"#,
         ),
         (
             r#"{"id":"1.0","state":"gone"}"#,
-            r#"{"id":"1.0","state":"gone"}"#,
+            r#"{"id":"1.0","state":"planned"}"#,
         ),
     ] {
         assert_eq!(served(entry), text, "{entry}");
@@ -253,7 +253,7 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
 fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
     let mut p = project_with_archive(
         json!([
-            {"id": "T-1", "status": "todo", "release": "1.0", "updated_at": "U"},
+            {"id": "T-1", "status": "todo", "release": "1.0", "updated_at": "2020-01-01T00:00:00Z"},
             {"id": "T-2", "status": "todo", "release": "2.0"},
             {"id": "T-3", "status": "todo", "sprint": "S"}
         ]),
@@ -280,7 +280,7 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
         json!({"id": "1.1", "name": "One", "state": "released"})
     );
     assert_eq!(doc["tasks"][0]["release"], json!("1.1"));
-    assert_eq!(doc["tasks"][0]["updated_at"], json!("U"));
+    assert_eq!(doc["tasks"][0]["updated_at"], json!("2020-01-01T00:00:00Z"));
     assert_eq!(doc["meta"]["sprints"][0]["release"], json!("1.1"));
     assert_eq!(
         p.store().list_archived().unwrap()[0]

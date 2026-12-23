@@ -1,11 +1,12 @@
 //! The JSON-in-git store's local record ([`LocalRecord`], ATM-1079): its claims store (`claims.json` in the clone's git
 //! folder, shared by all its worktrees; outside git, in the task folder) and the clone's worktrees.
 
-use atm_common::{CoordinationRecord, FileStamp, ProjectConfig, Result, Revision};
+use atm_common::{CoordinationRecord, FileStamp, MalformedValue, ProjectConfig, Result, Revision};
 
 use crate::git::Git;
 
 use super::claims::{claims_dir, claims_store_path, load_store, read_store, write_store};
+use super::files::read_json;
 use super::lock::lock;
 use super::paths::Paths;
 use super::worktrees::worktrees;
@@ -41,6 +42,14 @@ impl JsonGitLocalRecord {
 impl LocalRecord for JsonGitLocalRecord {
     fn read(&self) -> CoordinationRecord {
         read_store(&self.paths)
+    }
+
+    fn malformed(&self) -> Vec<MalformedValue> {
+        let Some(stored) = read_json(&claims_store_path(&self.paths)) else {
+            return Vec::new();
+        };
+        let read = serde_json::to_value(self.read()).unwrap_or_default();
+        super::malformed::of_coordination(&stored, &read)
     }
 
     fn working_copies(&self) -> Vec<WorkingCopy> {

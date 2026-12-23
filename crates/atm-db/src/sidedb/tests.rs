@@ -118,9 +118,9 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
     assert!(store.exists());
     let record = serde_json::to_value(store.record().unwrap()).unwrap();
     assert_eq!(
-        record["meta"]["future"],
-        json!({"kept": true}),
-        "what the schema doesn't know is kept"
+        record["meta"].get("future"),
+        None,
+        "a record holds only what atm knows"
     );
     assert_eq!(
         record["meta"]["statuses"],
@@ -130,7 +130,6 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
     assert_eq!(record["tasks"].as_array().unwrap().len(), 3);
     let first = &record["tasks"][0];
     assert_eq!(first["description"], "Done *first*");
-    assert_eq!(first["odd"], json!([1, 2]));
     assert_eq!(
         (first.get("key"), &first["status"]),
         (None, &json!("done")),

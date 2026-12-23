@@ -19,8 +19,8 @@ use atm_common::ids::ProjectKey;
 use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task, TaskId,
-    Vocabulary, WorkspaceId,
+    ForeignReference, MalformedValue, ProjectId, ProjectRecord, RecordPlace, Result, StatusId,
+    Task, TaskId, Vocabulary, WorkspaceId,
 };
 
 use crate::edit::find_cycle;
@@ -41,25 +41,22 @@ pub struct DoctorReport {
 /// on them are fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is
 /// looked up by `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a
 /// finished task lists that doesn't exist under `root` (often just history: files get renamed and deleted later). A
-/// required field missing or empty is an error ([`required`]), and so is a field atm can't read, named once by the
-/// typed report ([`malformed`]); the other checks are of what the values mean.
+/// required field missing or empty is an error ([`required`]), and so is each of the values the store couldn't read
+/// (`malformed`, [`malformed`]); the other checks are of what the values mean.
 #[must_use]
 pub fn check_data(
-    record: &ProjectRecord,
+    (record, malformed): (&ProjectRecord, &[MalformedValue]),
     root: Option<&Path>,
     files: bool,
     archived: &[Task],
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    let (vocab, unusable) = Vocabulary::of_info_lenient(record.info());
-    malformed::check_unusable_settings(&unusable, &mut errors);
-    let vocab = vocab.unwrap_or_else(|e| {
+    malformed::check(malformed, malformed::of_the_settings, &mut errors);
+    let vocab = Vocabulary::of_info(record.info()).unwrap_or_else(|e| {
         errors.push(e.to_string());
         Vocabulary::default()
     });
-    malformed::check_settings(record.info(), &vocab, &unusable, &mut errors);
-    malformed::check_task_list(record, &mut errors);
     let tasks = record.tasks();
     let mut ids: Vec<&TaskId> = tasks.iter().filter_map(Task::id).collect();
     ids.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -79,17 +76,15 @@ pub fn check_data(
         ));
     }
     let known: HashSet<&TaskId> = live_ids.union(&archived_ids).copied().collect();
-    // A task's place in the list, what isn't a task counted
-    let strays: Vec<usize> = record
-        .malformed_task_entries()
-        .into_iter()
-        .map(|(at, _)| at)
-        .collect();
-    let places = (1..).filter(|place| !strays.contains(place));
-    for (task, place) in tasks.iter().zip(places) {
+    for (at, task) in tasks.iter().enumerate() {
         let id = task.id();
-        let record = id.map_or_else(|| format!("task #{place}"), ToString::to_string);
-        required::check_task(&record, task, &mut errors);
+        let place = RecordPlace::Task {
+            id: id.cloned(),
+            at: at + 1,
+        };
+        let record = malformed::record_name(&place);
+        let fields = malformed::fields_at(malformed, &place);
+        required::check_task(&record, task, &fields, &mut errors);
         if let Some(id) = id {
             task::check_task(
                 &vocab,
@@ -102,16 +97,18 @@ pub fn check_data(
                 &mut warnings,
             );
         }
-        malformed::check_task(&record, task, &mut errors);
+        malformed::check(malformed, |at| *at == place, &mut errors);
     }
     // The archived tasks, whole: no other check reads them
     for (at, task) in archived.iter().enumerate() {
-        let record = match task.id() {
-            Some(id) => format!("{id} in the archive"),
-            None => format!("task #{} in the archive", at + 1),
+        let place = RecordPlace::ArchivedTask {
+            id: task.id().cloned(),
+            at: at + 1,
         };
-        required::check_task(&record, task, &mut errors);
-        malformed::check_task(&record, task, &mut errors);
+        let record = malformed::record_name(&place);
+        let fields = malformed::fields_at(malformed, &place);
+        required::check_task(&record, task, &fields, &mut errors);
+        malformed::check(malformed, |at| *at == place, &mut errors);
     }
     for t in open_in_closed_sprints(&vocab, record) {
         let Some(id) = t.id.as_ref() else {
@@ -205,19 +202,18 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     };
     let runtime = project.runtime();
     let (mut found, mut warnings) = check_data(
-        &record,
+        (&record, &raw.malformed),
         project.store().working_copy(),
         files,
         &raw.archive,
         &|other| crate::foreign::status(runtime, other),
     );
     // The key as stored, whatever text it is: the doctor names a key that isn't one too
-    let malformed = record.info().malformed_fields();
     let key = record.key().map(ProjectKey::as_str).or_else(|| {
-        malformed
+        raw.malformed
             .iter()
-            .find(|field| field.name() == "key")
-            .and_then(MalformedField::held_text)
+            .find(|value| value.place == RecordPlace::Settings && value.field.name() == "key")
+            .and_then(|value| value.field.held_text())
     });
     warnings.extend(shared_key_warning(project, key));
     // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
@@ -253,9 +249,10 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             Err(e) => found.push(e.to_string()),
         }
     }
-    let coordination = project.local_record().read();
-    required::check_coordination(&coordination, &mut found);
-    malformed::check_coordination(&coordination, &mut found);
+    let local = project.local_record();
+    let local_malformed = local.malformed();
+    required::check_coordination(&local.read(), &local_malformed, &mut found);
+    malformed::check(&local_malformed, |_| true, &mut found);
     malformed::check_workspace_entries(project, &mut found);
     let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
     errors.extend(found);
@@ -265,7 +262,14 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     Ok(DoctorReport {
         errors,
         warnings,
-        count: Some(record.tasks().len() + record.malformed_task_entries().len()),
+        count: Some(
+            record.tasks().len()
+                + raw
+                    .malformed
+                    .iter()
+                    .filter(|value| value.place == RecordPlace::TaskList)
+                    .count(),
+        ),
     })
 }
 

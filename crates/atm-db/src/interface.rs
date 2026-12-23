@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use atm_common::search::SearchText;
-use atm_common::{Actor, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
+use atm_common::{
+    Actor, KindCounts, MalformedValue, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
+};
 
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
@@ -82,6 +84,7 @@ pub trait Store {
             record: Some(self.record()?.clone()),
             archive: self.list_archived()?.into_iter().cloned().collect(),
             archive_error: None,
+            malformed: Vec::new(),
         })
     }
 
@@ -217,6 +220,9 @@ pub struct StoredData {
     pub archive: Vec<Task>,
     /// Why the archive can't be read, if it can't.
     pub archive_error: Option<String>,
+    /// The values the store holds that atm couldn't read (read as absent, kept as they are): none for a store that
+    /// holds nothing atm can't read.
+    pub malformed: Vec<MalformedValue>,
 }
 
 #[cfg(test)]

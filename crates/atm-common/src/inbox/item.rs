@@ -1,7 +1,7 @@
 //! One item of the inbox (docs/inbox-design.md §2–§3): what someone noted for later, open until it is discarded with a
 //! reason or injected into the tasks made from it, with the thread of replies under it (docs/inbox-replies-design.md).
 //! An [`InboxItem`] is one the inbox checked, so it has an `IN-<n>` ID and a state atm knows; read leniently
-//! ([`crate::json_record`]), it is written back as the file had it, what this atm doesn't know of it kept.
+//! ([`crate::json_record`]).
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -9,8 +9,8 @@ use super::{InboxState, ReplyKind, ThreadReply};
 
 mod as_task;
 
-use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
-use crate::{Actor, Instant, ItemId, MalformedField, ProjectReference, ReplyId, TaskHandle};
+use crate::json_record::{lenient, lenient_each, lenient_list};
+use crate::{Actor, Instant, ItemId, ProjectReference, ReplyId, TaskHandle};
 pub use as_task::{issue_of, name_of};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
@@ -44,13 +44,12 @@ pub struct InboxReply {
 /// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
 impl Serialize for InboxReply {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        ReplyRecord::of(self).serialize(serializer)
+        Serialize::serialize(&ReplyRecord::of(self), serializer)
     }
 }
 
 /// A reply as the thread's file has it, each field read leniently: one written elsewhere may lack any of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 struct ReplyRecord {
     #[serde(
         default,
@@ -98,11 +97,7 @@ struct ReplyRecord {
     /// For a question where the item is shown: whether no answer names it yet. Derived, never stored.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     open: Option<bool>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(ReplyRecord, Serialize);
 
 /// A reply's TypeScript type, as atm writes it: each field when it has it, a question's `open` where it is shown.
 #[derive(Serialize, specta::Type)]
@@ -145,7 +140,6 @@ impl ReplyRecord {
             answers: reply.answers.clone(),
             from_project: reply.from_project.clone(),
             open: None,
-            layout: Layout::default(),
         }
     }
 
@@ -156,7 +150,6 @@ impl ReplyRecord {
 
 /// An inbox item as the inbox checked it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct InboxItem {
     /// `IN-12`, as the file keeps it (any case); one in every item of a checked inbox ([`super::Inbox::read`]).
     #[serde(
@@ -253,12 +246,7 @@ pub struct InboxItem {
     )]
     #[specta(type = Vec<ServedReply>)]
     replies: Option<Vec<ReplyRecord>>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-// Read from any object: its inbox checks it has an ID and a state
-json_record!(InboxItem, Serialize);
 
 /// A thread as stored: every entry a reply, one that isn't an object one with no fields; none when it isn't a list.
 fn lenient_replies<'de, D: Deserializer<'de>>(
@@ -298,25 +286,7 @@ impl InboxItem {
             decided_at: None,
             decided_by: None,
             replies: None,
-            layout: Layout::default(),
         }
-    }
-
-    /// The fields its thread's replies have but couldn't read ([`MalformedField`]), each with its reply's place in the
-    /// thread, from 1, in the thread's order.
-    #[must_use]
-    pub fn malformed_reply_fields(&self) -> Vec<(usize, MalformedField)> {
-        self.replies
-            .iter()
-            .flatten()
-            .enumerate()
-            .flat_map(|(at, reply)| {
-                reply
-                    .malformed_fields()
-                    .into_iter()
-                    .map(move |field| (at + 1, field))
-            })
-            .collect()
     }
 
     /// Its ID in its project (`IN-12`), as the file keeps it: one in every item of a checked inbox
@@ -324,13 +294,6 @@ impl InboxItem {
     #[must_use]
     pub fn id(&self) -> Option<&ItemId> {
         self.id.as_ref()
-    }
-
-    /// The text the file gives as its ID when that is no item's ID: what the inbox's check names.
-    pub(super) fn refused_id(&self) -> Option<&str> {
-        self.layout
-            .refused("id")
-            .and_then(serde_json::Value::as_str)
     }
 
     /// Its state, none when the file gives none atm knows: what the inbox's check reads.
@@ -480,9 +443,6 @@ impl InboxItem {
     /// It is open again, as `by` brought it back at `at`: its reason and its decision go.
     pub fn restore(&mut self, by: &Actor, at: Instant) {
         (self.reason, self.decided_at, self.decided_by) = (None, None, None);
-        for gone in ["reason", "decided_at", "decided_by"] {
-            self.layout.forget(gone);
-        }
         self.state = Some(InboxState::Created);
         self.updated_at = Some(at);
         self.updated_by = Some(by.clone());

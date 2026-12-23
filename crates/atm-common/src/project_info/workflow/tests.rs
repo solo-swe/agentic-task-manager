@@ -1,5 +1,5 @@
-//! A workflow read as the file has it, its trailer rule a word or the lines required, its defaults filled in first,
-//! and each setting changed in its place.
+//! A workflow read by setting, its trailer rule a word or the lines required, its defaults filled in, and each
+//! setting changed and written in its place.
 
 use serde_json::{Value, json};
 
@@ -47,16 +47,23 @@ fn a_trailer_rule_is_forbid_or_the_lines_required() {
 }
 
 #[test]
-fn a_workflow_is_written_back_as_the_file_had_it() {
-    for stored in [
-        r#"{"type":"direct"}"#,
-        r#"{"base":"main","type":"pull-request","own":[1],"trailers":{"require":["A: b"],"why":"x"}}"#,
-        r#"{"type":"rebase","verify":"yes","max_rounds":0,"trailers":"allow"}"#,
-        "{}",
+fn a_workflow_is_written_in_its_settings_order_with_what_it_reads() {
+    for (stored, written) in [
+        (r#"{"type":"direct"}"#, r#"{"type":"direct"}"#),
+        (
+            r#"{"base":"main","type":"pull-request","own":[1],"trailers":{"require":["A: b"],"why":"x"}}"#,
+            r#"{"type":"pull-request","base":"main","trailers":{"require":["A: b"]}}"#,
+        ),
+        (
+            r#"{"type":"rebase","verify":"yes","max_rounds":0,"trailers":"allow"}"#,
+            r#"{"max_rounds":0}"#,
+        ),
+        ("{}", "{}"),
     ] {
         assert_eq!(
             text(&workflow(serde_json::from_str(stored).unwrap())),
-            stored
+            written,
+            "{stored}"
         );
     }
 }
@@ -86,19 +93,18 @@ fn its_defaults_are_filled_in_first_and_what_it_sets_kept() {
     let filled = workflow(json!({"type": "direct", "base": "main"})).with_defaults();
     assert_eq!(
         text(&filled),
-        r#"{"verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"direct","base":"main"}"#
+        r#"{"type":"direct","base":"main","verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}"}"#
     );
     let own = workflow(json!({"max_rounds": 5, "type": "direct", "verify": false})).with_defaults();
     assert_eq!(
         text(&own),
-        r#"{"verify":false,"max_rounds":5,"commit_template":"feat({id}): {name}","type":"direct"}"#
+        r#"{"type":"direct","verify":false,"max_rounds":5,"commit_template":"feat({id}): {name}"}"#
     );
 }
 
 #[test]
-fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
-    let mut read =
-        workflow(json!({"base": "main", "type": "direct", "trailers": "forbid", "own": 1}));
+fn a_setting_changed_is_written_in_its_place() {
+    let mut read = workflow(json!({"base": "main", "type": "direct", "trailers": "forbid"}));
     read.set_base(&crate::BranchName::parse("dev").unwrap());
     read.set_kind(WorkflowType::PullRequest);
     read.set_verify(false);
@@ -106,16 +112,16 @@ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
     read.set_commit_template("fix({id})");
     assert_eq!(
         text(&read),
-        r#"{"base":"dev","type":"pull-request","trailers":"forbid","own":1,"verify":false,"max_rounds":4,"commit_template":"fix({id})"}"#
+        r#"{"type":"pull-request","base":"dev","verify":false,"max_rounds":4,"commit_template":"fix({id})","trailers":"forbid"}"#
     );
     read.set_shared(true);
     assert_eq!(read.shared(), Some(true));
-    assert!(text(&read).ends_with(r#""shared":true}"#));
+    assert!(text(&read).ends_with(r#""trailers":"forbid","shared":true}"#));
     read.set_trailers(None);
     assert_eq!(read.trailers(), None);
     assert!(!text(&read).contains("trailers"));
     read.set_trailers(Some(TrailerRule::require(vec!["A: b".into()])));
-    assert!(text(&read).ends_with(r#""trailers":{"require":["A: b"]}}"#));
+    assert!(text(&read).ends_with(r#""trailers":{"require":["A: b"]},"shared":true}"#));
     let mut refused = workflow(json!({"max_rounds": "x"}));
     refused.set_max_rounds(2);
     assert_eq!(
@@ -159,11 +165,6 @@ fn the_branches_setting_is_shared_unless_it_says_task() {
         let workflow = workflow(stored.clone());
         assert_eq!(workflow.branches(), read, "{case}");
         assert_eq!(workflow.branches_or_default(), way, "{case}");
-        assert_eq!(
-            serde_json::to_value(&workflow).unwrap(),
-            stored,
-            "{case}: written back as the file had it"
-        );
     }
 }
 
@@ -177,7 +178,7 @@ fn a_way_of_branching_is_named_and_parsed_by_its_name_and_set_in_its_place() {
     assert_eq!(Branches::default(), Branches::Shared);
     let mut read = workflow(json!({"branches": "x", "type": "direct"}));
     read.set_branches(Branches::Task);
-    assert_eq!(text(&read), r#"{"branches":"task","type":"direct"}"#);
+    assert_eq!(text(&read), r#"{"type":"direct","branches":"task"}"#);
     let mut new = workflow(json!({"type": "direct"}));
     new.set_branches(Branches::Shared);
     assert_eq!(text(&new), r#"{"type":"direct","branches":"shared"}"#);

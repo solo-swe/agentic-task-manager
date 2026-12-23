@@ -335,11 +335,11 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
         review_of(&task(json!({})), &statuses(&[("a", "waiting")])),
         None
     );
-    // The link as the task has it, beside its status; one without an ID isn't one to follow
+    // The link as atm reads it, beside its status; one without an ID isn't one to follow
     let odd = task(json!({"code_reviews": [{"id": "d", "other": 1}, {"ref": "CR-9"}]}));
     assert_eq!(
         review_of(&odd, &statuses(&[("d", "live")])),
-        Some(json!({"id": "d", "other": 1, "status": "live"}))
+        Some(json!({"id": "d", "status": "live"}))
     );
 }
 

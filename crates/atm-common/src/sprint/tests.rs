@@ -84,9 +84,9 @@ fn a_sprint_is_started_closed_and_renamed_where_it_is() {
     assert_eq!(
         serde_json::to_string(&s).unwrap(),
         format!(
-            r#"{{"id":"First","goal":"Ship","state":"closed","start":"{AT}","end":"{AT}","report":{{"done":["T-1"],"carried":["T-2"],"added":[],"to":"Gamma"}}}}"#
+            r#"{{"id":"First","state":"closed","goal":"Ship","start":"{AT}","end":"{AT}","report":{{"done":["T-1"],"carried":["T-2"],"added":[],"to":"Gamma"}}}}"#
         ),
-        "its name stays first"
+        "its name first"
     );
 }
 
@@ -112,8 +112,8 @@ fn a_sprint_that_carried_nothing_names_no_sprint_to_rename() {
     assert_eq!(none.carried_to(), None);
     assert_eq!(
         entry(&none),
-        r#"{"id":"A","report":{"done":[]}}"#,
-        "an older report keeps the lists it had"
+        r#"{"id":"A","report":{"done":[],"carried":[],"added":[]}}"#,
+        "an older report is written with every list"
     );
     let mut open = sprint(json!({"id": "A"}));
     open.rename_carried_to("B");
@@ -130,12 +130,13 @@ fn a_sprint_without_a_state_is_planned_and_its_entry_says_none() {
 
 #[test]
 fn a_sprint_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
+    assert!(sprint(json!({"id": "A", "state": "closed"})).stores_state());
+    // A state that isn't one reads as none
     for stored in [
-        json!({"id": "A", "state": "closed"}),
         json!({"id": "A", "state": 5}),
         json!({"id": "A", "state": null}),
     ] {
-        assert!(sprint(stored.clone()).stores_state(), "{stored}");
+        assert!(!sprint(stored.clone()).stores_state(), "{stored}");
     }
     let mut started = sprint(json!({"id": "A"}));
     started.start(at(AT));
@@ -207,8 +208,8 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
     );
     assert_eq!(
         json!(full)["report"],
-        report,
-        "an older report kept as it is"
+        json!({"done": [], "carried": [], "added": []}),
+        "a report's lists that aren't lists read as empty"
     );
     let bare = sprint(json!({"id": "S"}));
     assert_eq!((bare.goal(), bare.due()), (None, None));
@@ -223,9 +224,6 @@ fn a_sprint_atm_wrote_is_written_back_byte_for_byte() {
         format!(
             r#"{{"id":"First","state":"closed","goal":"Ship","release":"1.0","due":"2026-12-01","start":"{AT}","end":"{AT}","report":{{"done":["T-1"],"carried":[],"added":[],"to":"backlog"}}}}"#
         ),
-        format!(
-            r#"{{"id":"Old","state":"closed","due":"2026-12-01","goal":"Ship","x":1,"report":{{"done":["T-1"],"carried":[]}},"start":"{AT}"}}"#
-        ),
         r#"{"id":"A"}"#.into(),
     ] {
         let read = sprint(serde_json::from_str(&text).unwrap());
@@ -233,41 +231,17 @@ fn a_sprint_atm_wrote_is_written_back_byte_for_byte() {
     }
 }
 
-/// A field of the wrong type reads as absent and is written back as it was, until it is set or removed
+/// A field of the wrong type reads as absent: the store keeps what it held (ATM-1191)
 #[test]
-fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
-    let text = r#"{"id":"A","goal":7,"release":"not a release","start":"a","due":"soon"}"#;
+fn a_malformed_field_reads_as_absent() {
+    let text =
+        r#"{"id":"A","goal":7,"release":"not a release","start":"a","due":"soon","custom":1}"#;
     let mut read = sprint(serde_json::from_str(text).unwrap());
     assert_eq!(
         (read.goal(), read.release(), read.started_at(), read.due()),
         (None, None, None, None)
     );
-    assert_eq!(
-        read.layout().refused("due"),
-        Some(&json!("soon")),
-        "what its check reports"
-    );
-    assert_eq!(entry(&read), text);
+    assert_eq!(entry(&read), r#"{"id":"A"}"#);
     assert!(read.set_goal(Some("Ship".into())));
     assert!(!read.set_release(None), "it had no release it read");
-    read.start(at(AT));
-    assert_eq!(
-        entry(&read),
-        format!(r#"{{"id":"A","goal":"Ship","start":"{AT}","due":"soon","state":"active"}}"#)
-    );
-}
-
-/// Its fields by the names its file has them under (`start`, not the struct's `started_at`)
-#[test]
-fn a_sprint_names_its_malformed_fields_not_those_it_doesnt_know() {
-    let text = r#"{"id":"A","custom":1,"release":"not a release","start":"a","report":5}"#;
-    let read = sprint(serde_json::from_str(text).unwrap());
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [
-            ("release", "'not a release'".into()),
-            ("start", "'a'".into()),
-            ("report", "5".into()),
-        ]
-    );
 }

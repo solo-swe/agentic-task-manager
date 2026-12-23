@@ -71,6 +71,6 @@ describe('labels', () => {
 
   it('claimSummary: agent · branch · when', () => {
     expect(claimSummary(claim('T-1'), NOW)).toBe('claude:e5ea9db0 · agent-2 · 12 m ago');
-    expect(claimSummary(claim('T-1', { branch: null }), NOW)).toBe('claude:e5ea9db0 · 12 m ago');
+    expect(claimSummary(claim('T-1', { branch: undefined }), NOW)).toBe('claude:e5ea9db0 · 12 m ago');
   });
 });

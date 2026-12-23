@@ -1,7 +1,7 @@
 //! The fields a record can't do without: a task's ID, name, type and status and a decision's command, each an error
 //! when missing or empty, and left to the typed report when atm can't read it.
 
-use atm_common::{CoordinationRecord, Task};
+use atm_common::{CoordinationRecord, MalformedField, MalformedValue, RecordPlace, Task};
 use serde_json::{Value, json};
 
 use super::{check_coordination, check_task};
@@ -12,10 +12,22 @@ fn errors_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
     errors
 }
 
-/// What doctor says of a task stored as `stored`, named `T-1`
+/// The field `name` atm couldn't read, holding `held`
+fn unread(name: &'static str, held: &Value) -> MalformedField {
+    MalformedField::new(name, held.to_string(), held.as_str().map(String::from))
+}
+
+/// What doctor says of a task stored as `stored`, named `T-1`, whose fields its store couldn't read are those of
+/// `stored` that aren't null and read as none
 fn task_said(stored: &Value) -> Vec<String> {
     let task: Task = serde_json::from_value(stored.clone()).unwrap();
-    errors_of(|errors| check_task("T-1", &task, errors))
+    let read = serde_json::to_value(&task).unwrap();
+    let malformed: Vec<MalformedField> = ["id", "name", "type", "status"]
+        .into_iter()
+        .filter(|name| !stored[*name].is_null() && read.get(*name).is_none())
+        .map(|name| unread(name, &stored[name]))
+        .collect();
+    errors_of(|errors| check_task("T-1", &task, &malformed, errors))
 }
 
 #[test]
@@ -67,13 +79,21 @@ fn a_decision_needs_a_non_empty_command() {
         }
     }))
     .unwrap();
+    // The store couldn't read T-8's command: its report names it
+    let malformed = [MalformedValue {
+        place: RecordPlace::Coordination {
+            section: "resolved",
+            task: "T-8".into(),
+        },
+        field: unread("command", &json!(5)),
+    }];
     let needs = |task: &str| {
         format!(
             "the coordination record's decision on {task}: needs a 'command' (a non-empty string)"
         )
     };
     assert_eq!(
-        errors_of(|errors| check_coordination(&record, errors)),
+        errors_of(|errors| check_coordination(&record, &malformed, errors)),
         [needs("T-5"), needs("T-6"), needs("T-7")]
     );
 }

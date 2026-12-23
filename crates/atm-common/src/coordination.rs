@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::json_record::{from_object, lenient_fields};
-use crate::{Instant, MalformedField, TaskId};
+use crate::{Instant, TaskId};
 
 /// The record, each section in this order whatever the file's, every one written; what else the file holds is dropped.
 /// Read from any object (a section that isn't one is empty) and nothing else; its reader takes anything else as an
@@ -244,34 +244,6 @@ impl CoordinationRecord {
         self.resolved.insert(task.as_str(), resolution.clone());
     }
 
-    /// The fields its entries have but couldn't read ([`MalformedField`]), each with the section its entry is in, as the
-    /// file names it (`claims`, `completed`, `waiting`, `resolved`), and the task the entry is kept under: section by
-    /// section, each in its order.
-    #[must_use]
-    pub fn malformed_fields(&self) -> Vec<(&'static str, &str, MalformedField)> {
-        let mut found = Vec::new();
-        malformed_in("claims", &self.claims, Claim::malformed_fields, &mut found);
-        malformed_in(
-            "completed",
-            &self.completed,
-            Completion::malformed_fields,
-            &mut found,
-        );
-        malformed_in(
-            "waiting",
-            &self.waiting,
-            WaitingEntry::malformed_fields,
-            &mut found,
-        );
-        malformed_in(
-            "resolved",
-            &self.resolved,
-            Resolution::malformed_fields,
-            &mut found,
-        );
-        found
-    }
-
     /// When hint `name` was last shown, as written.
     #[must_use]
     pub fn hint(&self, name: &str) -> Option<&str> {
@@ -295,22 +267,6 @@ fn by_task_id<T: Clone>(section: &Section<T>) -> Vec<(TaskId, T)> {
         .iter()
         .filter_map(|(key, entry)| Some((TaskId::parse(key).ok()?, entry.clone())))
         .collect()
-}
-
-/// The malformed fields of `section`'s entries (named `name`), as `fields` gives each entry's, added to `found`.
-fn malformed_in<'r, T>(
-    name: &'static str,
-    section: &'r Section<T>,
-    fields: fn(&T) -> Vec<MalformedField>,
-    found: &mut Vec<(&'static str, &'r str, MalformedField)>,
-) {
-    for (task, entry) in &section.0 {
-        found.extend(
-            fields(entry)
-                .into_iter()
-                .map(|field| (name, task.as_str(), field)),
-        );
-    }
 }
 
 #[cfg(test)]

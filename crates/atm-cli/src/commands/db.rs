@@ -321,7 +321,12 @@ fn init(
     let new = match meta_file.filter(|m| !m.is_empty()) {
         Some(meta_file) => {
             let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
-            let Ok(new) = serde_json::from_str::<atm_common::ProjectInfo>(&text) else {
+            // serde reads a struct from a list too, its fields in order: only an object is the keys to set
+            let object = text.trim_start().starts_with('{');
+            let Some(new) = serde_json::from_str::<atm_common::ProjectInfo>(&text)
+                .ok()
+                .filter(|_| object)
+            else {
                 return Err(Error::Invalid(format!(
                     "{meta_file} must hold a JSON object: the meta keys to set"
                 )));

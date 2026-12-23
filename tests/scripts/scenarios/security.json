@@ -19,12 +19,12 @@
     "expect": { "exit": 1, "stderrIncludes": ["meta.statuses: 'done$(x)' is not an ID atm takes"] }
   },
   {
-    "name": "a sprint name with shell characters is refused on load (ATM-665)",
+    "name": "a sprint name with shell characters is none atm reads, never shown or used (ATM-665, ATM-1191)",
     "setup": {
       "files": { ".agentic-task-manager/tasks.json": { "meta": { "sprints": [{ "id": "s1;x" }] }, "tasks": [] } }
     },
     "args": ["sprint", "list"],
-    "expect": { "exit": 1, "stderrIncludes": ["meta.sprints: 's1;x' is not a sprint name: ';' not allowed"] }
+    "expect": { "stdout": "No sprints yet: atm sprint add creates one.\nbacklog  0 tasks  (atm sprint backlog)\n" }
   },
   {
     "name": "sprint add refuses a name with shell characters, and writes nothing (ATM-665)",
@@ -63,7 +63,7 @@
     "expect": { "exit": 1, "stderrIncludes": ["meta.workflow.base must be a branch name"] }
   },
   {
-    "name": "workflow reports a pulled base branch with shell characters",
+    "name": "a pulled base branch with shell characters is none atm reads, never shown or used (ATM-1191)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -73,7 +73,9 @@
       }
     },
     "args": ["project", "workflow", "--json"],
-    "expect": { "exit": 1, "stderrIncludes": ["meta.workflow.base must be a branch name"] }
+    "expect": {
+      "json": { "type": "pull-request", "verify": true, "max_rounds": 3, "commit_template": "feat({id}): {name}" }
+    }
   },
   {
     "name": "a branch name with slashes, dots and dashes is fine",

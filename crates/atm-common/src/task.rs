@@ -37,12 +37,12 @@ use crate::ids::{
     CommitSha, ComponentId, Label, PriorityId, ProjectPath, ProjectReference, ReleaseId, Source,
     SprintId, StatusId, TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
 };
-use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
+use crate::json_record::{lenient, lenient_list, lenient_object};
 use crate::{Actor, Collection, Instant, Person, PullRequestRef};
 
-/// A task as the project holds it.
+/// A task as the project holds it. Read from any object: no field is required, and each reads anything (as absent when
+/// it is of the wrong type).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(remote = "Self")]
 pub struct Task {
     /// Its UUID; in a file from before task keys, its ID (`T-001`).
     #[serde(
@@ -475,12 +475,7 @@ pub struct Task {
     )]
     #[specta(type = Heartbeat)]
     heartbeat: Option<Heartbeat>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-// Read from any object: no field is required, and each reads anything (as absent when it is of the wrong type)
-json_record!(Task, Serialize);
 
 impl Task {
     /// A task with no fields yet.
@@ -521,39 +516,13 @@ impl Task {
 
     /// It belongs to `collection` (`tasks` writes no field). Only a store sets it, when the task is added.
     pub fn set_collection(&mut self, collection: Collection) {
-        if collection == Collection::Tasks {
-            Self::take(&mut self.collection, &mut self.layout, "collection");
-        } else {
-            Self::put(
-                &mut self.collection,
-                &mut self.layout,
-                "collection",
-                collection,
-            );
-        }
+        self.collection = (collection != Collection::Tasks).then_some(collection);
     }
 
     /// Whether nothing is stored.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.layout
-            .writes_nothing(Self::serialize(self, serde_json::value::Serializer))
-    }
-}
-
-/// How a change sets a field: the field takes its place among those the task has (the last, for one it didn't have),
-/// and goes with it when it is unset.
-impl Task {
-    /// `slot` (the field `name`) becomes `value`.
-    fn put<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str, value: T) {
-        *slot = Some(value);
-        layout.place(name);
-    }
-
-    /// `slot` (the field `name`) goes, typed or as stored. Whether the task had it.
-    fn take<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str) -> bool {
-        let typed = slot.take().is_some();
-        layout.remove(name) || typed
+        *self == Self::default()
     }
 }
 

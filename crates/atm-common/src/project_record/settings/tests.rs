@@ -77,14 +77,14 @@ fn a_project_is_on_the_dashboard_unless_it_opted_out() {
 }
 
 #[test]
-fn a_setting_written_keeps_the_others_and_their_order() {
+fn a_setting_written_keeps_the_others() {
     let mut project = with_meta(json!({"project": "Atlas", "logo": 3, "key": "ATL"}));
     project.set_project_id(ProjectUid::parse("ab12cd34").unwrap());
     project.set_repository("https://example.com/a/b");
     project.set_logo("art/logo.svg");
     assert_eq!(
         serde_json::to_string(project.info()).unwrap(),
-        r#"{"project":"Atlas","logo":"art/logo.svg","key":"ATL","id":"ab12cd34","repository":"https://example.com/a/b"}"#
+        r#"{"id":"ab12cd34","project":"Atlas","key":"ATL","repository":"https://example.com/a/b","logo":"art/logo.svg"}"#
     );
     let mut bare = record(json!({"tasks": []}));
     bare.set_project_id(ProjectUid::parse("ab12cd34").unwrap());
@@ -115,8 +115,7 @@ fn the_repository_is_the_address_set_and_none_for_an_empty_one() {
 fn the_logo_is_the_path_the_file_names_until_it_is_unset() {
     let mut odd = with_meta(json!({"logo": 3}));
     assert_eq!(odd.logo(), None, "a number names no image");
-    assert!(odd.unset_logo(), "what the file had there goes");
-    assert_eq!(meta_of(&odd), json!({}));
+    assert!(!odd.unset_logo(), "none to unset");
     let mut project = with_meta(json!({}));
     project.set_logo("art/logo.svg");
     assert_eq!(project.logo(), Some("art/logo.svg"));
@@ -284,31 +283,26 @@ fn a_label_dropped_leaves_the_others_and_the_last_one_takes_the_list_with_it() {
     project.drop_label(&lbl("other"));
     assert_eq!(
         meta_of(&project),
-        json!({"labels": ["ux", {"id": "api", "label": "The API"}, {"id": "docs"}, 4]}),
-        "nothing dropped: the list as the file has it"
+        json!({"labels": ["ux", {"id": "api", "label": "The API"}, {"id": "docs"}]}),
+        "nothing dropped: the labels it reads"
     );
     project.drop_label(&lbl("api"));
-    assert_eq!(
-        meta_of(&project),
-        json!({"labels": ["ux", {"id": "docs"}]}),
-        "an entry that is no label goes once the list changes"
-    );
-    let mut one = with_meta(json!({"labels": ["ux"], "key": "K"}));
+    assert_eq!(meta_of(&project), json!({"labels": ["ux", {"id": "docs"}]}));
+    let mut one = with_meta(json!({"labels": ["ux"], "key": "KEY"}));
     one.drop_label(&lbl("ux"));
-    assert_eq!(meta_of(&one), json!({"key": "K"}));
+    assert_eq!(meta_of(&one), json!({"key": "KEY"}));
 }
 
 #[test]
 fn a_label_renamed_keeps_its_place_and_what_else_its_entry_says() {
-    let mut project = with_meta(
-        json!({"labels": ["ux", {"id": "api", "label": "The API", "x": 1}, {"id": "docs"}]}),
-    );
+    let mut project =
+        with_meta(json!({"labels": ["ux", {"id": "api", "label": "The API"}, {"id": "docs"}]}));
     project.rename_label(&lbl("ux"), &lbl("design"));
     project.rename_label(&lbl("api"), &lbl("rest"));
     project.rename_label(&lbl("other"), &lbl("none"));
     assert_eq!(
         meta_of(&project),
-        json!({"labels": ["design", {"id": "rest", "label": "The API", "x": 1}, {"id": "docs"}]})
+        json!({"labels": ["design", {"id": "rest", "label": "The API"}, {"id": "docs"}]})
     );
 }
 
@@ -316,8 +310,7 @@ fn a_label_renamed_keeps_its_place_and_what_else_its_entry_says() {
 fn a_project_that_lists_no_labels_gets_no_list_for_a_drop_or_a_rename() {
     for stored in [
         json!({"tasks": []}),
-        json!({"meta": {"key": "K"}}),
-        json!({"meta": {"labels": "ux"}}),
+        json!({"meta": {"key": "KEY"}, "tasks": []}),
     ] {
         let mut project = record(stored.clone());
         project.drop_label(&lbl("ux"));
@@ -369,8 +362,8 @@ fn the_workflow_is_read_with_its_defaults_and_stored_as_given() {
     let read = project.info().workflow().unwrap().expect("a workflow");
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
-        r#"{"verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"direct"}"#,
-        "its defaults are filled in, first"
+        r#"{"type":"direct","verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}"}"#,
+        "its defaults are filled in"
     );
     let unknown = with_meta(json!({"workflow": {"type": "rebase"}}));
     assert!(unknown.info().workflow().is_err());
@@ -384,6 +377,6 @@ fn the_workflow_is_read_with_its_defaults_and_stored_as_given() {
     ruled.set_workflow(workflow);
     assert_eq!(
         serde_json::to_string(&ruled.info().workflow().unwrap()).unwrap(),
-        r#"{"verify":false,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"direct","own":1,"trailers":"forbid"}"#
+        r#"{"type":"direct","verify":false,"max_rounds":3,"commit_template":"feat({id}): {name}","trailers":"forbid"}"#
     );
 }

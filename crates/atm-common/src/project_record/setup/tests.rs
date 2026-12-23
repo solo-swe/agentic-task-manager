@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::super::test_support::{meta_of, record, with_meta};
 use super::GIVEN_SETTINGS;
-use crate::{ProjectInfo, Vocabulary};
+use crate::ProjectInfo;
 
 fn given(settings: Value) -> ProjectInfo {
     assert!(settings.is_object(), "not an object: {settings}");
@@ -39,8 +39,8 @@ fn a_setting_outside_the_files_own_is_refused_only_when_it_would_change() {
     }));
     assert_eq!(
         project.settings_not_given(&file),
-        ["format", "sprints", "made_up"],
-        "the key it already has, and what it has the same, is left as it is"
+        ["format", "sprints"],
+        "the key it already has, and what it has the same, is left as it is; what atm doesn't know isn't read"
     );
     assert_eq!(
         project.settings_not_given(&given(json!({"project": "Other", "labels": ["ux"]}))),
@@ -48,8 +48,8 @@ fn a_setting_outside_the_files_own_is_refused_only_when_it_would_change() {
     );
     assert_eq!(
         project.settings_not_given(&given(json!({"format": "2", "key": "x"}))),
-        ["format", "key"],
-        "of another type: not what the project has"
+        [""; 0],
+        "of another type: none given"
     );
     let bare = record(json!({"tasks": []}));
     assert_eq!(
@@ -65,10 +65,10 @@ fn the_files_own_settings_are_set_and_the_others_left_alone() {
         "labels": ["api"], "key": "NEW", "description": "Maps", "project": "Atlas",
         "repository_type": "git"
     })));
-    assert_eq!(set, ["labels", "description", "project", "repository_type"]);
+    assert_eq!(set, ["project", "description", "repository_type", "labels"]);
     assert_eq!(
-        serde_json::to_string(project.info()).unwrap(),
-        r#"{"key":"ATM","project":"Atlas","labels":["api"],"description":"Maps","repository_type":"git"}"#
+        meta_of(&project),
+        json!({"key": "ATM", "project": "Atlas", "labels": ["api"], "description": "Maps", "repository_type": "git"})
     );
     let mut bare = record(json!({"tasks": []}));
     assert_eq!(bare.set_given(&ProjectInfo::default()), [""; 0]);
@@ -89,7 +89,7 @@ fn a_new_project_is_made_today_with_the_settings_given_then_its_key_and_task_num
     assert_eq!(new.tasks(), []);
     assert_eq!(
         serde_json::to_string(new.info()).unwrap(),
-        r#"{"created":"2026-05-01","project":"My App","odd":[1],"key":"MYAPP","format":2,"next_number":1}"#
+        r#"{"project":"My App","created":"2026-05-01","format":2,"key":"MYAPP","next_number":1}"#
     );
     // The key and the day given are kept
     let own = super::ProjectRecord::new_project(
@@ -126,41 +126,22 @@ fn settings_are_named_given_no_id_and_a_review_mode_unless_they_name_one() {
         serde_json::to_value(file.with_review_unless_named("none")).unwrap(),
         json!({"id": "abcd1234", "project": "Atlas", "review": "none"})
     );
-    // One named is kept, whatever it holds
-    for named in [json!("async"), json!(5)] {
+    // One named is kept; one of the wrong type is none
+    for (named, kept) in [(json!("async"), "async"), (json!(5), "none")] {
         let own = given(json!({ "review": named }));
         assert_eq!(
             serde_json::to_value(own.with_review_unless_named("none")).unwrap(),
-            json!({ "review": named })
+            json!({ "review": kept })
         );
     }
 }
 
 #[test]
-fn a_key_given_that_is_no_project_key_is_named_as_given() {
-    for (key, shown) in [
-        (json!("A"), "'A'"),
-        (json!("TOOLONG1"), "'TOOLONG1'"),
-        (json!(3), "3"),
-        (json!("A-B"), "'A-B'"),
-    ] {
-        assert_eq!(
-            given(json!({ "key": key })).malformed_key().as_deref(),
-            Some(shown),
-            "{key}"
-        );
-    }
-    assert_eq!(given(json!({"key": "ATM"})).malformed_key(), None);
-    assert_eq!(ProjectInfo::default().malformed_key(), None);
-}
-
-#[test]
-fn a_setting_given_of_the_wrong_type_is_set_as_given_for_the_vocabulary_to_refuse() {
+fn a_setting_given_of_the_wrong_type_is_none_given() {
     let mut project = with_meta(json!({"statuses": [{"id": "a", "kind": "todo"}]}));
     project.set_given(&given(json!({"statuses": 5, "review": "async"})));
-    assert_eq!(meta_of(&project), json!({"statuses": 5, "review": "async"}));
     assert_eq!(
-        Vocabulary::of_record(&project).unwrap_err().to_string(),
-        "meta.statuses must be a non-empty list"
+        meta_of(&project),
+        json!({"statuses": [{"id": "a", "kind": "todo"}], "review": "async"})
     );
 }

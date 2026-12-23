@@ -142,8 +142,8 @@ fn the_workflow_has_its_defaults_filled_in() {
     assert_eq!(v["workflow"]["verify"], json!(true));
     assert_eq!(
         serde_json::to_string(&v["workflow"]).unwrap(),
-        r#"{"verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"pull-request","base":"main"}"#,
-        "the defaults first, as the dashboard has had it"
+        r#"{"type":"pull-request","base":"main","verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}"}"#,
+        "in the workflow's order"
     );
 }
 

@@ -1,5 +1,5 @@
-//! Sprints, releases and components stored again as the file had them: what a command didn't change is unchanged, and
-//! the list keeps its place among the settings.
+//! Sprints, releases and components stored again: what a command didn't change is unchanged, and the other settings
+//! stay.
 
 use serde_json::json;
 
@@ -17,16 +17,16 @@ fn release(id: &str) -> Release {
 #[test]
 fn sprints_read_and_stored_again_leave_the_record_as_it_was() {
     let stored = json!({
-        "meta": {"project": "P", "sprints": [{"id": "A", "x": 1}, {"goal": "G", "id": "B", "state": "active"}], "key": "K"},
+        "meta": {"project": "P", "sprints": [{"id": "A"}, {"goal": "G", "id": "B", "state": "active"}], "key": "KEY"},
         "tasks": []
     });
     let mut project = record(stored.clone());
     let sprints = Vocabulary::of_record(&project).unwrap().sprints;
     project.set_sprints(&sprints);
     assert_eq!(
-        serde_json::to_string(&project).unwrap(),
-        serde_json::to_string(&stored).unwrap(),
-        "no state is written for the sprint that had none, and every field keeps its place"
+        serde_json::to_value(&project).unwrap(),
+        stored,
+        "no state is written for the sprint that had none"
     );
 }
 
@@ -45,7 +45,7 @@ fn a_changed_and_a_new_sprint_are_stored_in_the_order_given() {
 
 #[test]
 fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
-    let stored = json!({"meta": {"releases": [{"id": "1.0", "x": 1}, {"id": "2.0", "state": "released"}]}, "tasks": []});
+    let stored = json!({"meta": {"releases": [{"id": "1.0"}, {"id": "2.0", "state": "released"}]}, "tasks": []});
     let mut project = record(stored.clone());
     let mut releases = Vocabulary::of_record(&project).unwrap().releases;
     project.set_releases(&releases);
@@ -60,7 +60,7 @@ fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
     assert_eq!(
         meta_of(&project)["releases"],
         json!([
-            {"id": "1.0", "x": 1, "state": "archived"},
+            {"id": "1.0", "state": "archived"},
             {"id": "2.0", "state": "released"},
             {"id": "3.0", "state": "planned"}
         ])
@@ -115,10 +115,10 @@ fn a_project_without_sprints_gets_the_list() {
 
 #[test]
 fn a_list_that_wasnt_one_of_sprints_is_replaced_whole() {
-    let mut project = record(json!({"meta": {"sprints": [{"id": "A"}, 4], "key": "K"}}));
+    let mut project = record(json!({"meta": {"sprints": [{"id": "A"}, 4], "key": "KEY"}}));
     project.set_sprints(&[sprint("B")]);
     assert_eq!(
         meta_of(&project),
-        json!({"sprints": [{"id": "B", "state": "planned"}], "key": "K"})
+        json!({"sprints": [{"id": "B", "state": "planned"}], "key": "KEY"})
     );
 }
