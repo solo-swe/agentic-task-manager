@@ -27804,7 +27804,7 @@
       "description": "The doctor works on typed data, not the raw document.\n\n## Change\n- **`Store::raw()` gives a typed record:** `StoredData.record: Option<ProjectRecord>`, read leniently (a value of the wrong type kept as it is), none when the data isn't task data. It stays on the trait: the tolerant read (`record()` with `Problems`) leaves out broken vocabularies and entries without an ID, which the doctor must name, so the doctor still reads the data unchecked. jsongit parses its file into the record itself.\n- **`check::check_project`** takes that record, no `from_value`.\n- **`reviews/doctor.rs`** (`stranded`, `left_open`, `check`) works on `ProjectRecord` and `Task`: `Vocabulary::of_record`, `Task::kind`, `review_state`, `review_rounds`, `code_reviews`. `reviews/linking.rs`'s `id_of(&Value)` goes.\n\n## Tests\nThe review doctor's unit and integration tests on records; jsongit's raw read keeps a vocabulary that can't work; the CLI suite's doctor scenarios unchanged.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a10b-9282-7331-a307-fcf43034d29a"
       ],
@@ -27814,7 +27814,7 @@
         "crates/atm-lib/src/reviews/linking.rs"
       ],
       "created_at": "2026-12-23T03:57:04Z",
-      "updated_at": "2026-12-23T04:08:51Z",
+      "updated_at": "2026-12-23T04:10:04Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27829,6 +27829,22 @@
       "started_at": "2026-12-23T04:05:33Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "1215862d9600d26e25e3fc2ad0868a6cb7b733fa",
+      "completed_at": "2026-12-23T04:10:04Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T04:10:04Z",
+          "kind": "review",
+          "text": "raw() gives a typed ProjectRecord, the review doctor works on Task. raw stays on the trait, as the tolerant read drops what the doctor names.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
