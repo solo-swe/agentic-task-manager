@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1208,
+    "next_number": 1209,
     "review": "async"
   },
   "tasks": [
@@ -22605,7 +22605,7 @@
       "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §7 decides it.\n\n**Undo is atm's to build.** sidedb declined an undo of one change (SDB-IN-3), so this no longer waits for sidedb. What sidedb 0.3 gives ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 5): each revision's changed field names (`ItemRevision::changed`), `Items::revert` of a whole item, and `Database::at` / `Database::revert` at a sync's revision.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's): who changed what, and when, from the item's revisions, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, at a sync's granularity: read the item at the revision before (`Database::at`) and write back only the fields that change named, so later changes to other fields, a concurrent one from another machine included, are kept. Say plainly what granularity it offers.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n- `Items::revert` stays for restoring a whole item on purpose, `Database::revert` for a whole project.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `InMemoryRepository` and a CLI scenario.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a2a296-bb3e-75cc-ad61-230a867c3c93"
@@ -22617,7 +22617,7 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-23T11:21:32Z",
+      "updated_at": "2026-12-23T17:08:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -22634,21 +22634,28 @@
           "kind": "note",
           "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): history takes a HistoryQuery, newest_first and limit, 2 ms for 20 revisions of 1,000. Check first: one peer’s writes close together list as one revision (101 writes at once: 50 to 57 revisions, 5 ms apart: 101), so a revision is not always one atm command. Undo of one change must plan for it, or ask sidedb.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T17:08:03Z",
+          "kind": "answer",
+          "text": "Undo at a sync’s granularity misses a write not synced yet, so undo right after a change would undo the one before it. Undo the item’s last revision instead (one peer’s close writes merge into one, the 0.4 spike found)? Or sync first? → Undo the item’s last revision (close writes count as one), synced or not.; On the JSON store: no history and no undo (the commands say so), or history from git’s log? → No: history and undo are sidedb’s, the JSON store has none and the dashboard hides them there.; An undone status change goes through atm’s rules (timestamps, worker), or is written back as the fields were? → Through atm’s rules: an undo is a change like any other, refused with the reason when the rules would not allow it now.",
+          "by": "claude:1e915263"
         }
       ],
-      "started_at": "2026-12-23T11:21:31Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Undo at a sync’s granularity misses a write not synced yet, so undo right after a change would undo the one before it. Undo the item’s last revision instead (one peer’s close writes merge into one, the 0.4 spike found)? Or sync first?",
-        "On the JSON store: no history and no undo (the commands say so), or history from git’s log?",
-        "An undone status change goes through atm’s rules (timestamps, worker), or is written back as the fields were?"
+      "blocks": [
+        {
+          "from": "2026-12-23T11:21:32Z",
+          "to": "2026-12-23T17:08:03Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-23T11:21:32Z"
+      "attempts": [
+        {
+          "from": "2026-12-23T11:21:31Z",
+          "to": "2026-12-23T11:21:32Z",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a28863-949e-75b1-9984-616cb3879aa1",
@@ -26556,7 +26563,7 @@
       "description": "Split from ATM-1081. On a project on sidedb, search comes from sidedb's full-text index over task names and descriptions, inbox texts and review comments ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md), the design's §2.1).\n\n## Change\n- `atm task list --search <text>` (and `atm inbox list --search`), its matches counted with `Items::count` and listed with `Items::ids`, loading only what is printed.\n- On the JSON store the same option searches names and descriptions in memory, so the command works on both.\n- The dashboard's search uses it in ATM-1087.\n\n## Done when\nCLI scenarios on both stores; a search over 10,000 tasks on sidedb stays within the benchmark's limits (ATM-1090).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a29539-bf8e-7151-86b5-079121188332",
@@ -26568,7 +26575,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-23T11:13:56Z",
+      "updated_at": "2026-12-23T17:18:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26585,19 +26592,28 @@
           "kind": "note",
           "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): search takes a SearchQuery and returns a page, 1,000 matches by default, with a position to go on from. Read a page and say when more match. A search position is a count of matches read, so a new text can repeat or skip matches (ADR-009).",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T17:18:45Z",
+          "kind": "answer",
+          "text": "Search means two things now. Today (T-258): substrings, dash finds dashboard, in ID, name, description, type, labels, notes. sidedb’s index: whole words, name and description only. (a) One meaning on both stores: words, each prefix-matched (dash finds dashboard), over name, description, labels and notes, ID and type matched exactly. (b) Each store its own. (c) The task as written: name and description only, on both. I recommend (a). → FTS5 syntax: atm task list --search and the dashboard take it, sidedb answers from its index over name and description keeping only tasks, jsongit answers the same syntax with its own matcher over the same fields. Ask sidedb to search list fields (labels, notes) too. Search everywhere (reviews, tasks, comments, done and archived apart, with a shortcut) is a backlog task needing design.",
+          "by": "claude:1e915263"
         }
       ],
-      "started_at": "2026-12-23T11:13:51Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Search means two things now. Today (T-258): substrings, dash finds dashboard, in ID, name, description, type, labels, notes. sidedb’s index: whole words, name and description only. (a) One meaning on both stores: words, each prefix-matched (dash finds dashboard), over name, description, labels and notes, ID and type matched exactly. (b) Each store its own. (c) The task as written: name and description only, on both. I recommend (a)."
+      "blocks": [
+        {
+          "from": "2026-12-23T11:13:56Z",
+          "to": "2026-12-23T17:18:45Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-23T11:13:56Z"
+      "attempts": [
+        {
+          "from": "2026-12-23T11:13:51Z",
+          "to": "2026-12-23T11:13:56Z",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a29544-ace9-7298-9a9f-abd2ba4e97fb",
@@ -27194,7 +27210,7 @@
       "description": "[The design](docs/inbox-as-tasks-design.md) §5.1 and §10.6.\n\n## Change\n- **The dialog:** a project picker set to the last project used (remembered on this machine) and a text box with the focus; Enter adds the item (its first line its name) and closes, Shift+Enter a new line, Esc closes. It adds through the inbox's add route, so nothing new is allowed.\n- **In the dashboard:** a key no shortcut uses yet opens it on any page, listed in the `?` keys.\n- **In the app:** a system-wide shortcut opens it over whatever has the focus. This needs Tauri's global-shortcut plugin, **a new dependency: ask the user to approve it before adding it** (block the task on the user with that question if it isn't approved yet).\n\n## Tests\nComponent tests of the dialog, an e2e spec for the key, and the app's command tested as the Tauri guide says.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01c165e798e7"
       ],
@@ -27204,7 +27220,7 @@
         "app/src-tauri/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-23T11:21:13Z",
+      "updated_at": "2026-12-23T16:56:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27218,18 +27234,35 @@
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb"
       ],
       "number": 1173,
-      "started_at": "2026-12-23T11:14:53Z",
+      "commit": "4791ef4bc47eb2aa9564e881b5e0b3501d4b4693",
+      "blocks": [
+        {
+          "from": "2026-12-23T11:21:13Z",
+          "to": "2026-12-23T16:56:38Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-23T11:14:53Z",
+          "to": "2026-12-23T11:21:13Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-23T16:56:38Z",
+          "kind": "answer",
+          "text": "The dashboard part is done (q on any page, committed 4791ef4). The app’s system-wide shortcut needs tauri-plugin-global-shortcut, Tauri’s own plugin: a new dependency. Approve adding it? And which shortcut: I suggest Ctrl+Alt+Space (⌃⌥Space on a Mac), as ⌘⇧I and ⌥⌘I are the browsers’ developer tools and Ctrl+Shift+Space switches input sources on some systems. → Add tauri-plugin-global-shortcut. The shortcut is configurable in settings, default Ctrl+Alt+Space (⌃⌥Space on a Mac).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "started_at": "2026-12-23T16:56:38Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "commit": "4791ef4bc47eb2aa9564e881b5e0b3501d4b4693",
-      "waiting_on": "user",
-      "questions": [
-        "The dashboard part is done (q on any page, committed 4791ef4). The app’s system-wide shortcut needs tauri-plugin-global-shortcut, Tauri’s own plugin: a new dependency. Approve adding it? And which shortcut: I suggest Ctrl+Alt+Space (⌃⌥Space on a Mac), as ⌘⇧I and ⌥⌘I are the browsers’ developer tools and Ctrl+Shift+Space switches input sources on some systems."
-      ],
-      "blocked_at": "2026-12-23T11:21:13Z"
+      }
     },
     {
       "id": "01a29613-fd99-723c-a17c-237cba83bd36",
@@ -27496,7 +27529,7 @@
       "description": "Step 4g of [ATM-1080](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)'s work on ADR-018's review model (CR-520; step 6 of the plan in c9): the old review types are removed, so ADR-018's model is the only one below atm-lib.\n\n## What to do\n- The rules and atm-lib's commands take what a review is opened from in the model, so `NewReview`, `NewLiveReview` and `NewRound` go from atm-review's store and from `records::opening` and `round_content`. The front ends build the model's opening values through atm-lib.\n- `ReviewHeader` and the old `Review`, `Chain`, `Comment` and `Round` shapes stay only as atm-lib's REST and JSON shapes, mapped from the model there. `wire.rs` moves to atm-lib or shrinks to that mapping.\n- The revisions carry model values: `HeaderRevision` becomes `ReviewRevision` (the review's data and version), and `ChainRevision` and `RoundRevision` return the model's chain and round.\n- The tests that build reviews through the old types build them in the model.\n\n## Done when\nNo old review type is used in atm-review or in atm-lib below its REST mapping, every suite is green, and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a29f5a-c6e6-7008-9b64-cf78a7eb6fd8"
       ],
@@ -27506,7 +27539,7 @@
         "crates/atm-lib/src/reviews.rs"
       ],
       "created_at": "2026-12-22T20:04:19Z",
-      "updated_at": "2026-12-23T10:58:36Z",
+      "updated_at": "2026-12-23T17:19:56Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27520,19 +27553,29 @@
         "01a27c0e-cab4-7358-9a87-945d4470fc5d"
       ],
       "number": 1177,
-      "started_at": "2026-12-23T10:49:33Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "2cf957d55bad397beb9aef94e7e2868df57919ac",
-      "waiting_on": "user",
-      "questions": [
-        "Step 1 is in (2cf957d): revisions carry model values. Step 2, what replaces NewRound? (a) a model value Increment (version, submodule, note, by) in atm-review, made by rounds::from_range and the others, taken by the rules and atm-lib, the front ends too, or (b) NewReview and NewRound kept as atm-lib’s request shapes, made into CodeReview and RoundContent inside atm-lib, front ends unchanged?",
-        "With (a) a round lists no files: should create --dry-run drop its file count, or diff for it?"
+      "blocks": [
+        {
+          "from": "2026-12-23T10:58:36Z",
+          "to": "2026-12-23T17:19:56Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-23T10:58:36Z"
+      "attempts": [
+        {
+          "from": "2026-12-23T10:49:33Z",
+          "to": "2026-12-23T10:58:36Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-23T17:19:56Z",
+          "kind": "answer",
+          "text": "Step 1 is in (2cf957d): revisions carry model values. Step 2, what replaces NewRound? (a) a model value Increment (version, submodule, note, by) in atm-review, made by rounds::from_range and the others, taken by the rules and atm-lib, the front ends too, or (b) NewReview and NewRound kept as atm-lib’s request shapes, made into CodeReview and RoundContent inside atm-lib, front ends unchanged? → (a) a model value Increment (version, submodule, note, by) in atm-review, built through atm-lib, taken by the rules, atm-lib and the front ends: NewReview and NewRound go.; With (a) a round lists no files: should create --dry-run drop its file count, or diff for it? → The dry run diffs for the count, so its output stays as it is.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a008-2dd1-726d-a91d-2285f46b76f0",
@@ -28461,7 +28504,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-23T04:36:48Z",
-      "updated_at": "2026-12-23T04:43:17Z",
+      "updated_at": "2026-12-23T17:18:45Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28476,7 +28519,15 @@
       "related": [
         "01a2a072-69ac-7017-a340-0bc2a5b0ff34"
       ],
-      "number": 1194
+      "number": 1194,
+      "notes": [
+        {
+          "at": "2026-12-23T17:18:45Z",
+          "kind": "note",
+          "text": "Decided by Hakan: ordered lists in config are indexed keys, workspace.projects.0 = p1, workspace.projects.1 = p2, the order the index, each entry able to have sub-keys (workspace.projects.0.name).",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a13c-eaa0-7456-8f82-6881c4decca6",
@@ -29157,6 +29208,30 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2a3ea-cfbd-7024-8124-8149d92ca27a",
+      "name": "Search everywhere: one search over tasks, reviews, comments and more",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "storage"
+      ],
+      "description": "Search across everything atm keeps, from one place, opened with a shortcut: tasks, code reviews and live reviews, comments and their replies, notes, the inbox, sprints and releases. Done and archived matches are listed apart from the open ones.\n\n## Needs design first\n- What is searched in each kind, and how matches are grouped and ranked (by kind, by project, best match first).\n- The query language: the FTS5 syntax `atm task list --search` takes (ATM-1166), on sidedb and jsongit alike.\n- Where it lives: a dialog over any page (like the quick add), its shortcut, and what opening a match does.\n- Across projects: the workspace’s projects, or every project.\n- What sidedb gives (one search over every kind, no kind or field filter, no snippets: atm filters and builds them) and what it should be asked for.\n\n## Done when\nA design is reviewed with Hakan and split into tasks.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-23T17:20:04Z",
+      "updated_at": "2026-12-23T17:20:04Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "related": [
+        "01a29539-bf8e-7151-86b5-07932f15660f"
+      ],
+      "number": 1208
     }
   ]
 }
