@@ -19801,7 +19801,7 @@
       "description": "A6 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12): `reviews = sidedb`, a review kept as items in the project's database, no review folder ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1). The folders stay as the other choice.\n\nThe data is [ADR-018](docs/adr/ADR-018-reviews-redesign.md)'s (§3, §7), the same as the folders hold, without diffs:\n- **a review:** its task (`about` link), baseline, state and decisions;\n- **a round:** its commit and its author's note, nothing about its diff (where it starts comes from the round before, or the baseline);\n- **a chain:** its anchor (a blame origin, a live position, a file or the review), the round it was made in, its snippet, its resolution, and its comments, **drafts among them** in the `Draft` state (`CodeReview::approval` reads one list);\n- **the Rewrites** atm recorded (ADR-018 §4.6), keyed by their old and new heads, so every clone applies the same pairs.\n\nWhat stays in git: the round keeps (`refs/atm/rounds/<CR>/<N>`) and the diff cache in the clone's git folder. Commit IDs read from items are checked as full object IDs before they reach the VCS, as from review files today.\n\n## Done when\nThe review suites pass on sidedb and on folders; two machines' comments on one review are both kept, and a draft is seen only by its author on both.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945d4470fc5d",
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
@@ -19813,7 +19813,7 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-22T20:04:26Z",
+      "updated_at": "2026-12-23T18:07:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19823,7 +19823,18 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1084
+      "number": 1084,
+      "started_at": "2026-12-23T18:05:49Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Reviews in the tasks’ database (ADR-017 §1, for the about link) need one owner of its schema: sidedb’s schema is one chain of versions, and atm-db and atm-review are siblings. Recommend: reviews in a database of their own (atm-reviews), its schema atm-review’s, a review’s tasks kept as keys as the folders keep them, ADR-017 amended. Or: atm-review exports its kinds and atm-lib composes the one schema, atm-db creating the database with kinds it is given. Which?"
+      ],
+      "blocked_at": "2026-12-23T18:07:20Z"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946292328b61",
