@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1209,
+    "next_number": 1213,
     "review": "async"
   },
   "tasks": [
@@ -19806,14 +19806,15 @@
         "01a27c0e-cab4-7358-9a87-945d4470fc5d",
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
-        "01a29f5a-d544-73e8-aaf6-014f25652301"
+        "01a29f5a-d544-73e8-aaf6-014f25652301",
+        "01a2a4b7-0ef0-738b-acfc-c3ec0a77aaa0"
       ],
       "files": [
         "crates/atm-review/src/",
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T19:54:15Z",
+      "updated_at": "2026-12-23T21:03:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29447,6 +29448,144 @@
         "01a29539-bf8e-7151-86b5-07932f15660f"
       ],
       "number": 1208
+    },
+    {
+      "id": "01a2a4b6-e5fb-7467-a930-19787340dac3",
+      "name": "Reviews on sidedb a: the reviews as items",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Part a of [ATM-1084](the review store on sidedb): the reviews as sidedb items, in atm-review, with no store yet.\n\n## Change\n- **atm-review's `sidedb` module:** the schema of the reviews' database (`atm-reviews`, its schema atm-review's own: ATM-1084's answer), its kinds built from atm-review's types as atm-db's is from atm-common's:\n  - **review:** identity (ID, number), its tasks as keys (`covers`, as the folders keep them; no item link to the tasks' database), baseline, data (title, summary, status, author, worker, reviewers, times) and decisions;\n  - **round:** its review, number, commit and its author's note, nothing about its diff;\n  - **chain:** its review, ID, anchor, the round it was made in, snippet and resolution;\n  - **comment:** its chain, ID, author, body, state (drafts among them, the `Draft` state) and times;\n  - **rewrite:** keyed by its old and new heads.\n- **The mapping both ways:** a `ReviewModel` as items, and the items read back as the `ReviewModel` (commit IDs checked as full object IDs on the way in, as from review files).\n- `sidedb` as atm-review's dependency (the workspace's, already approved for atm-db).\n\n## Tests\nUnit tests: each kind's fields; a code review and a live review with rounds, chains, replies, drafts and a resolution, as items and back, equal; an item with a malformed commit ID read as no round.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/sidedb.rs",
+        "crates/atm-review/Cargo.toml"
+      ],
+      "created_at": "2026-12-23T21:02:59Z",
+      "updated_at": "2026-12-23T21:02:59Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T21:02:59Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946183121dff"
+      ],
+      "number": 1209
+    },
+    {
+      "id": "01a2a4b6-f230-72e3-9379-0f9c8a5d1560",
+      "name": "Reviews on sidedb b: the review store on the database",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Part b of [ATM-1084](the review store on sidedb): `SidedbReviewStore`, every `ReviewStore` method on the reviews' database.\n\n## Change\n- **atm-review's `SidedbReviewStore`:** the store of the reviews as items (part a's mapping) in a sidedb database of the clone: `list`, `review`, `create_code`, `create_live`, `set_data`, `set_covers`, `set_baseline`, `add_round`, `add_chain`, `reply`, `edit_comment`, `remove_comment`, `resolve`, `set_anchor`, `record_rewrite`, `rewrites`, `revision` (the change feed's cursor), `subscribe` (the feed), `problems` and `unreadable` (items it can't read). Each write one import, by atm's actor.\n- **Numbers and IDs taken on two replicas apart** (a review's number, a round's, a chain's or comment's ID): kept as the next free, as the folders keep them (CR-520 c25), settled by the schema's conflict rule.\n- No archive, no `convert_older` (nothing an older atm wrote), no `as_committed` (outside the project's history).\n\n## Tests\natm-review's contract suite (`folder/tests/folders.rs`'s `contract`) passes on it, as on the memory and folder stores; its own cases (a malformed item listed as unreadable, the revision moving with each write).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a4b6-e5fb-7467-a930-19787340dac3"
+      ],
+      "files": [
+        "crates/atm-review/src/sidedb.rs"
+      ],
+      "created_at": "2026-12-23T21:03:02Z",
+      "updated_at": "2026-12-23T21:03:02Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T21:03:02Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946183121dff"
+      ],
+      "number": 1210
+    },
+    {
+      "id": "01a2a4b7-0033-74fe-9f45-e119a7d2aa84",
+      "name": "Reviews on sidedb c: a project opens its reviews on sidedb",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Part c of [ATM-1084](the review store on sidedb): a project opens its reviews on sidedb when its configuration says so.\n\n## Change\n- **The project's configuration:** the review store named like the task store (`reviews = sidedb`, its database and sync interval; folders stay the default), read by the project's scheme, which opens `SidedbReviewStore` for it.\n- **atm-lib** computes what spans tasks and reviews (a task's reviews, a review's tasks) from the IDs each keeps, never a link across the databases; a gap not synced yet is shown as such.\n- **ADR-017 §1 amended:** reviews in a database of their own, not the tasks'.\n- `atm docs` (the store topic) and `docs/security-architecture.md` (a new store of review data: commit IDs from items checked before they reach the VCS).\n\n## Tests\nThe project's scheme opens each store from its configuration; atm-lib's reviews tests on a sidedb review store; the CLI suite's review scenarios with `reviews = sidedb`.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a4b6-f230-72e3-9379-0f9c8a5d1560"
+      ],
+      "files": [
+        "docs/adr/ADR-017-atm-on-sidedb.md",
+        "crates/atm-lib/src/schemes.rs"
+      ],
+      "created_at": "2026-12-23T21:03:06Z",
+      "updated_at": "2026-12-23T21:03:06Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T21:03:06Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946183121dff"
+      ],
+      "number": 1211
+    },
+    {
+      "id": "01a2a4b7-0ef0-738b-acfc-c3ec0a77aaa0",
+      "name": "Reviews on sidedb d: two machines on one review",
+      "type": "test",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "reviews"
+      ],
+      "description": "Part d of [ATM-1084](the review store on sidedb): two machines on one review.\n\n## Change\nAn integration test of two clones of one project, each with its reviews on sidedb, synced through the remote: comments, replies and resolutions made on both while apart are all kept after a sync; a draft is seen only by its author, on both; a round or chain number taken on both is settled to one per item. What it finds missing in parts a to c is fixed here.\n\n## Done when\nATM-1084's: the review suites pass on sidedb and on folders; two machines' comments on one review are both kept, and a draft is seen only by its author on both.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a4b7-0033-74fe-9f45-e119a7d2aa84"
+      ],
+      "files": [],
+      "created_at": "2026-12-23T21:03:10Z",
+      "updated_at": "2026-12-23T21:03:10Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T21:03:10Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946183121dff"
+      ],
+      "number": 1212
     }
   ]
 }
