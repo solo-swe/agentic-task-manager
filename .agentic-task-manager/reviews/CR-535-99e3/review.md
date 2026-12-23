@@ -2,13 +2,13 @@
 id = "01a2a0c1-7daa-71f3-9fd0-58154d5499e3"
 number = 535
 title = "Stores a: the collection as a task attribute, seen through store views"
-status = "open"
+status = "approved"
 tasks = ["ATM-1179"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "0767a03396f266711a4316191c233e2ff9928202"
 created = 2026-12-23T02:36:04Z
-updated = 2026-12-23T02:36:04Z
+updated = 2026-12-23T02:57:48Z
 +++
 
 A task's `collection` is now one of its fields. A project's one store holds every item, and each collection is a filtered view of that store (ADR-020, replacing ADR-019 §3).
