@@ -26314,7 +26314,7 @@
       "description": "Rewritten after [the inbox as a task store](docs/inbox-as-tasks-design.md) (§8, decided in CR-518): the inbox is the task store's `inbox` collection (ATM-1168), so on sidedb it needs no kind of its own. ATM-1081 builds the indexed `collection` field into the `task` kind from the start; this task checks the `inbox` collection works on sidedb.\n\n## Change\n- The `inbox` collection on a project whose `store` is `sidedb`: its items are `task` items with `collection = inbox`, its statuses items of their collection, its keys `ATM-IN-N` from its own counter.\n- The conversation's threads and notes (ATM-1169) on sidedb; `from` as a link, read from both ends (an item's tasks by the link's other end).\n- No inbox archive on sidedb: a decided item stays, lists come from the index.\n- A sprint's aggregates count only `tasks`.\n- Unit tests on `InMemoryRepository`.\n\n## Done when\nThe inbox's CLI scenarios pass on a project with `store = sidedb`; an item injected into tasks is linked from them by `from`; no inbox file is written.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a29544-ace9-7298-9a9f-abd2ba4e97fb",
@@ -26328,7 +26328,7 @@
         "docs/inbox-as-tasks-design.md"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-22T23:51:41Z",
+      "updated_at": "2026-12-23T00:00:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26352,6 +26352,12 @@
           "kind": "handoff",
           "text": "Paused right after starting, nothing done: ATM-1082 taken back first",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T00:00:34Z",
+          "kind": "review",
+          "text": "CR-533: The inbox on sidedb: the same database, its own collection",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-22T23:51:41Z",
@@ -26359,7 +26365,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "e8bcb129eb063e944511487915eee52eeed485cc",
+      "code_reviews": [
+        {
+          "id": "01a2a033-1e54-7158-a38a-921b682fbb20",
+          "ref": "CR-533"
+        }
+      ],
+      "review_requested_at": "2026-12-23T00:00:34Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a29539-bf8e-7151-86b5-07926c26e230",
