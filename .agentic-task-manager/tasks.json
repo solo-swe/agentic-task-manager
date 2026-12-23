@@ -28512,13 +28512,13 @@
       "description": "On ATM-1197's groundwork: the answers of `project_tasks` (the task views and what atm derives for them), `claims`, `worktrees` and `search`, and the routes answering the same, are types deriving `specta::Type`, registered in the generated file; the dashboard imports them, its hand-written types for them gone.\n\n## Tests\nThe answers' JSON unchanged; the generated file names the types; the dashboard's tests on them.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a15c-c485-7372-9157-01a5c602ed98"
       ],
       "files": [],
       "created_at": "2026-12-23T06:33:45Z",
-      "updated_at": "2026-12-23T06:33:45Z",
+      "updated_at": "2026-12-23T07:00:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28529,7 +28529,13 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1198
+      "number": 1198,
+      "started_at": "2026-12-23T07:00:15Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a19b-1613-723b-9d75-7aaffb70f0eb",
