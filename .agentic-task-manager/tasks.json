@@ -28076,7 +28076,7 @@
       "description": "Inputs were parsed through `Value` before they reached a type.\n\n## Change\n- **A new task's fields** (`edit/new_task.rs`) are read through `InputValue` (`edit/input_value.rs`): a text, a list, null, or another value kept as its JSON for the refusal, with the same messages (`files 5: expected a text`).\n- **`task add`'s batch file** (`add.rs`) is checked for its shape (a list of objects, or `{\"tasks\": [...]}`) and then read straight into `NewTask`s; a field's refusal now names the file and where in it (`bad.json: files 5: expected a text at line 1 column 86`).\n- **The app's `workspace_or_none`** reads a text or anything else (none) without `Value`.\n- The app's commands' typed bodies are ATM-1195.\n\n## Tests\n`InputValue`'s table (each JSON value read and shown), the entry tables, the batch file's refusal in both shapes.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/edit/new_task.rs",
@@ -28084,7 +28084,7 @@
         "crates/atm-lib/src/edit/input_value.rs"
       ],
       "created_at": "2026-12-23T03:57:16Z",
-      "updated_at": "2026-12-23T04:51:02Z",
+      "updated_at": "2026-12-23T04:52:58Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28099,6 +28099,22 @@
       "started_at": "2026-12-23T04:45:04Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "514731af9404751d476d64484441e94b431846c9",
+      "completed_at": "2026-12-23T04:52:58Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T04:52:58Z",
+          "kind": "review",
+          "text": "New task fields read through InputValue, same messages. task add --json-file checks the shape then reads NewTasks straight, a refusal now naming the file and position (check you agree). App workspace_or_none without Value. App command bodies split to ATM-1195 with its open questions.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
