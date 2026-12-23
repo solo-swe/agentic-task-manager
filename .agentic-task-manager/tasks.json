@@ -28614,7 +28614,7 @@
       "description": "Library results built as `Value` instead of types.\n\n## Change\n- **atm-docs `served.rs`:** `read_document`, `read_document_at` and `list_documents` return structs; the routes and the app serialize them. Same for atm-common's `Document::to_value`.\n- **A guard:** clippy's `disallowed-types` (or an ast-grep rule) bans `serde_json::Value` outside jsongit, the output modules, agent_hooks and the tests.\n\n## Tests\natm-docs' tests on the structs; the routes' responses unchanged.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a10b-9282-7331-a307-fcf43034d29a",
         "01a2a10b-a4f6-73d3-9862-1ea8c66536ea",
@@ -28632,7 +28632,7 @@
         "crates/atm-common/src/document.rs"
       ],
       "created_at": "2026-12-23T03:57:22Z",
-      "updated_at": "2026-12-23T20:50:38Z",
+      "updated_at": "2026-12-23T21:01:48Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28647,6 +28647,22 @@
       "started_at": "2026-12-23T20:50:38Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "076cc34b1d22f2c358f826dd39e8f7cfa93e6ff6",
+      "completed_at": "2026-12-23T21:01:48Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T21:01:48Z",
+          "kind": "review",
+          "text": "clippy.toml bans serde_json Value and Map. Allowed with a reason: jsongit, json_record, agent_hooks, the memory stores, tests, the app build script and Tauri context. Embedded data files, menu IDs, the app reload parts and the error and version answers are typed. db migrate --json still flattens jsongit’s report map.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
