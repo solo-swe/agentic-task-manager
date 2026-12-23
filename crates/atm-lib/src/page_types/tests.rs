@@ -1,5 +1,48 @@
 use super::*;
 
+/// The types' TypeScript without its comments, as FNV-1a: a fingerprint that moves when a type does, and not when
+/// only what a comment says changes.
+fn types_fingerprint() -> u64 {
+    let text = types_typescript().expect("exported");
+    let code = text.lines().filter(|line| {
+        let line = line.trim_start();
+        !(line.starts_with("//") || line.starts_with("/*") || line.starts_with('*'))
+    });
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for line in code {
+        for byte in line.bytes().chain(*b"\n") {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+/// ATM-1196: the requests and answers are the version of the change API they say. When this fails, a type the page
+/// and atm exchange changed: move `API_VERSION` (atm-common's `api_version.rs`): its major for a change an older page
+/// or atm can't read (a field removed, renamed or made required, a type changed), its minor for one it can (a field or
+/// a request added). Then write the version and the new fingerprint here.
+#[test]
+fn the_types_are_the_api_version_they_say() {
+    assert_eq!(
+        (
+            API_VERSION.to_string(),
+            format!("{:016x}", types_fingerprint())
+        ),
+        ("1.0".to_string(), "f56af482ed1fe200".to_string()),
+        "a request or answer type changed: move API_VERSION, then update this test's version and fingerprint"
+    );
+}
+
+#[test]
+fn the_api_version_is_written() {
+    let written = page_typescript().expect("exported");
+    assert!(
+        written.ends_with(&format!("export const API_VERSION = \"{API_VERSION}\";\n")),
+        "{written}"
+    );
+}
+
 #[test]
 fn every_request_and_the_types_it_holds_are_written() {
     let written = page_typescript().expect("exported");

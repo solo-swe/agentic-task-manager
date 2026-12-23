@@ -774,7 +774,8 @@ above, the priority the project's default when a task has none), plus `by` (the 
 ## 4. `GET /__atm/whoami`
 
 ```json
-{ "atm": true, "pid": 41235, "port": 8765, "version": "0.15.0", "build": "3f9a1c0d", "home": "9c1e0f44a2b7d813" }
+{ "atm": true, "pid": 41235, "port": 8765, "version": "0.15.0", "build": "3f9a1c0d", "home": "9c1e0f44a2b7d813",
+  "os": "linux", "arch": "x86_64", "api": "1.0" }
 ```
 
 `home` identifies the atm folder (`ATM_HOME`) the server serves: the first 16 hex digits of the SHA-256 of its real
@@ -794,6 +795,15 @@ with an older version, or with the same version but another build of the **same*
 record; the dashboard was rebuilt). Another install of the same version (the plugin cache, a development checkout, a
 worktree) is left alone, or two installs would restart the server in turn and every open page would offer a reload.
 The open dashboard compares `build` with its own to offer a reload.
+
+`os` and `arch` name the platform it runs on (ATM-1042), and `api` the version of the change API it speaks, `MAJOR.MINOR`
+(ATM-1196): the request bodies and answers the page and the app send and read, apart from atm's version. Its major
+moves on an incompatible change, its minor on an added one (atm-common's `API_VERSION`, written into the dashboard's
+generated types; atm-lib's `the_types_are_the_api_version_they_say` fails when a type changes and it doesn't). A server
+fits a page of the same major whose minor is at most the server's. A browser tab whose server no longer fits holds its
+changes back and says "atm was updated: reload to keep editing" until it reloads; the app holds back its changes to a
+remote machine that doesn't fit, or says no `api` (an atm from before versions), saying which one to update. Reading
+goes on in both.
 
 The old per-project servers (0.10.0–0.14.0) answer `{atm, folder, pid}`. The `folder` key identifies one, which is how
 `atm db migrate` recognizes and stops it.

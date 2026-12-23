@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
+import { API_VERSION } from '../../../.generated/dashboard/api';
 import { compmdVersion } from '../../build/compmd';
 import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
@@ -1754,8 +1755,14 @@ export class TasksServer {
   }[] = [];
   /** The machines `list_machines` answers (ATM-1038) */
   machines: { id: string; name: string; host: string; user?: string; port?: number; route?: string }[] = [];
-  /** What atm on a machine answers to whoami through `remote_request` (ATM-1042) */
-  machineWhoami: Record<string, unknown> = { atm: true, version: '0.50.0', os: 'linux', arch: 'aarch64' };
+  /** What atm on a machine answers to whoami through `remote_request` (ATM-1042), the change API this page's (ATM-1196) */
+  machineWhoami: Record<string, unknown> = {
+    atm: true,
+    version: '0.50.0',
+    os: 'linux',
+    arch: 'aarch64',
+    api: API_VERSION,
+  };
   /** What `machine_projects` answers, by machine ID: its workspaces with their projects */
   machineCatalogs: Record<string, { workspaces: unknown[] }> = {};
   /** The machine commands the page called, with their arguments (the channel left out) */

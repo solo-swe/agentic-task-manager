@@ -86,6 +86,8 @@ export interface MachineFacts {
   version: string;
   os: string | null;
   arch: string | null;
+  /** The change API it speaks (ATM-1196); null from an atm before versions */
+  api: string | null;
 }
 
 /** What atm on machine `machine` answers to whoami, through its connection; null when it can't be asked */
@@ -102,6 +104,7 @@ export async function machineFacts(machine: string): Promise<MachineFacts | null
       version: who.version,
       os: typeof who.os === 'string' ? who.os : null,
       arch: typeof who.arch === 'string' ? who.arch : null,
+      api: typeof who.api === 'string' ? who.api : null,
     };
   } catch {
     return null;

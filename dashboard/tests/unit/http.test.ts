@@ -14,6 +14,7 @@ import {
   v1FileUrl,
   v1TasksUrl,
   workspacesUrl,
+  UNREADABLE_CHANGE,
   type Fetch,
   type Validators,
 } from '../../src/lib/api/http';
@@ -95,6 +96,26 @@ describe('request', () => {
     }) as Fetch;
     expect(await request('/r', {}, down)).toEqual({ ok: false, status: 0, message: 'network down' });
     await expect(request('/r', {}, answering(200, '{').fetchFn)).rejects.toThrow(SyntaxError);
+  });
+
+  it('a change atm couldn’t read is a bug: said as one, its detail logged (ATM-1196)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const error of ["the body isn't JSON", 'not this request: missing field `body`']) {
+      const answer = await request('/r', { method: 'POST' }, answering(400, JSON.stringify({ error })).fetchFn);
+      expect(answer, error).toEqual({ ok: false, status: 400, message: UNREADABLE_CHANGE });
+      expect(logged).toHaveBeenLastCalledWith('atm couldn’t read a change the page sent:', error);
+    }
+    expect(UNREADABLE_CHANGE).toBe('Something went wrong saving this change');
+    // Another refusal, or those words with another status, stay as atm said them
+    logged.mockClear();
+    expect(await request('/r', {}, answering(400, '{"error":"the comment is empty"}').fetchFn)).toMatchObject({
+      message: 'the comment is empty',
+    });
+    expect(await request('/r', {}, answering(500, '{"error":"not this request"}').fetchFn)).toMatchObject({
+      message: 'not this request',
+    });
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it('builds the change routes’ URLs, each ID escaped', () => {
@@ -220,6 +241,22 @@ describe('browserFetch', () => {
     expect(http.inApp).toBe(false);
     expect(await (await http.browserFetch('/a')).text()).toBe('net');
     expect(fakes.asked).toEqual(['fetch /a']);
+  });
+
+  it('in the browser, a change is held back while atm speaks another change API, a read never (ATM-1196)', async () => {
+    vi.stubGlobal('fetch', async (input: string) => (fakes.asked.push(`fetch ${input}`), new Response('net')));
+    vi.resetModules();
+    const http = await import('../../src/lib/api/http');
+    http.holdChanges('reload');
+    for (const method of ['POST', 'PATCH', 'PUT', 'delete']) {
+      const held = await http.browserFetch('/c', { method });
+      expect([held.status, await held.json()], method).toEqual([426, { error: 'reload' }]);
+    }
+    expect(await (await http.browserFetch('/a')).text()).toBe('net');
+    expect(await (await http.browserFetch('/a', { method: 'HEAD' })).text()).toBe('net');
+    http.holdChanges(null);
+    expect(await (await http.browserFetch('/c', { method: 'POST' })).text()).toBe('net');
+    expect(fakes.asked).toEqual(['fetch /a', 'fetch /a', 'fetch /c']);
   });
 
   it('in the app, its commands', async () => {

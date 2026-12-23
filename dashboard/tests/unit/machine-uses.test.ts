@@ -79,10 +79,10 @@ describe('a machine’s detail line', () => {
   it('adds what atm there says once it has said it', () => {
     expect(machineLine(machine, null)).toBe('SSH · build-box.lan');
     expect(machineLine({ ...machine, route: undefined }, null)).toBe('SSH · build-box.lan');
-    expect(machineLine({ ...machine, user: 'me' }, { version: '0.48.0', os: 'linux', arch: 'aarch64' })).toBe(
-      'SSH · me@build-box.lan · atm 0.48.0 · Linux arm64',
-    );
-    expect(machineLine(machine, { version: '0.47.0', os: null, arch: null })).toBe('SSH · build-box.lan · atm 0.47.0');
+    const facts = { version: '0.48.0', os: 'linux', arch: 'aarch64', api: '1.0' };
+    expect(machineLine({ ...machine, user: 'me' }, facts)).toBe('SSH · me@build-box.lan · atm 0.48.0 · Linux arm64');
+    const older = { version: '0.47.0', os: null, arch: null, api: null };
+    expect(machineLine(machine, older)).toBe('SSH · build-box.lan · atm 0.47.0');
   });
 
   it.each([
@@ -93,7 +93,7 @@ describe('a machine’s detail line', () => {
     [{ os: 'linux', arch: null }, 'Linux'],
     [{ os: null, arch: 'x86_64' }, null],
   ])('names the platform %o %s', (platform, named) => {
-    expect(platformName({ version: '1', ...platform })).toBe(named);
+    expect(platformName({ version: '1', api: null, ...platform })).toBe(named);
   });
 
   it('names no platform without facts', () => {

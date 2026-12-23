@@ -51,14 +51,15 @@ describe('parseTasksFile', () => {
 });
 
 describe('a new dashboard build on the server', () => {
-  it("reads the server's build and version from __atm/whoami; anything else is unknown", async () => {
-    const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ atm: true, build: 'b2', version: '0.48.0' }));
-    expect(await serverBuild(fetchFn)).toEqual({ build: 'b2', version: '0.48.0' });
+  it("reads the server's build, version and change API from __atm/whoami; anything else is unknown", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ atm: true, build: 'b2', version: '0.48.0', api: '1.0' }));
+    expect(await serverBuild(fetchFn)).toEqual({ build: 'b2', version: '0.48.0', api: '1.0' });
     expect(fetchFn).toHaveBeenCalledWith('/__atm/whoami', { cache: 'no-store' });
-    // A build without a version (an older server): the build alone
-    expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', version: 7 })))).toEqual({
+    // A build without a version or an API (an older server): the build alone
+    expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', version: 7, api: 1 })))).toEqual({
       build: 'b2',
       version: null,
+      api: null,
     });
     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse('nope', 404)))).toBeNull();
     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ atm: true })))).toBeNull();

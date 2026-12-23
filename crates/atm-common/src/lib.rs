@@ -5,6 +5,7 @@
 
 pub mod access_record;
 pub mod actor;
+pub mod api_version;
 pub mod archive;
 pub mod byte_count;
 pub mod clock;
@@ -70,6 +71,7 @@ pub mod workspace_record;
 
 pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
+pub use api_version::{API_VERSION, ApiFit, ApiVersion, MalformedApiVersion};
 pub use byte_count::ByteCount;
 pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
 pub use collection::Collection;

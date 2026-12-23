@@ -13,10 +13,13 @@ const {
   remoteHome,
   remotePageId,
   remoteRoute,
+  setMachineApi,
   setMachineConnected,
   setRemoteHomes,
   writeMayBeLost,
 } = await import('../../src/lib/api/remote');
+const { API_VERSION } = await import('$generated/api');
+const { machineChangesHeld } = await import('../../src/lib/api-version');
 const { v1DocumentUrl } = await import('../../src/lib/api/http');
 const { referenceTo } = await import('../../src/lib/documents');
 
@@ -34,6 +37,7 @@ beforeEach(() => {
   onWriteLost(lost);
   setRemoteHomes([[remotePageId('atm', 'box'), home]]);
   setMachineConnected('box', true);
+  setMachineApi('box', API_VERSION);
 });
 
 describe('the remote projects the page lists', () => {
@@ -134,6 +138,28 @@ describe('a remote request', () => {
     expect(app.invoke).not.toHaveBeenCalled();
     app.invoke.mockResolvedValueOnce(answer(200, '{}'));
     expect((await remoteFetch(route)).status).toBe(200);
+  });
+
+  it('a write while atm there speaks another change API is refused before it leaves; a read still goes (ATM-1196)', async () => {
+    const [major, minor] = API_VERSION.split('.').map(Number);
+    const cases: [string | null, string][] = [
+      [`${major + 1}.0`, machineChangesHeld('Build box', 'server-newer')],
+      [`${major - 1}.${minor}`, machineChangesHeld('Build box', 'server-older')],
+      // An atm from before versions says none: older
+      [null, machineChangesHeld('Build box', 'server-older')],
+    ];
+    for (const [api, words] of cases) {
+      setMachineApi('box', api);
+      const res = await remoteFetch(route, { method: 'POST', body: '{}' });
+      expect([res.status, await res.json()], String(api)).toEqual([426, { error: words }]);
+    }
+    expect(app.invoke).not.toHaveBeenCalled();
+    app.invoke.mockResolvedValueOnce(answer(200, '{}'));
+    expect((await remoteFetch(route)).status).toBe(200);
+    // Once it fits, writes go again
+    setMachineApi('box', `${major}.${minor + 1}`);
+    app.invoke.mockResolvedValueOnce(answer(200, '{}'));
+    expect((await remoteFetch(route, { method: 'POST', body: '{}' })).status).toBe(200);
   });
 
   it('a write whose link dropped says it may not have been made, and the page reloads', async () => {

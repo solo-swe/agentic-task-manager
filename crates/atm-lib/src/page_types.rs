@@ -5,7 +5,7 @@
 
 use atm_common::document::{Document, DocumentList};
 use atm_common::workspace_record::{AddedProject, PrunedProjects, RemovedProject};
-use atm_common::{Claim, Customization};
+use atm_common::{API_VERSION, Claim, Customization};
 use specta::Types;
 use specta_typescript::Typescript;
 
@@ -112,11 +112,21 @@ pub fn page_types() -> Types {
         .register::<CustomizationAnswer>()
 }
 
-/// [`page_types`] as one TypeScript file.
+/// [`page_types`] as one TypeScript file, and the change API version they are (ATM-1196): `API_VERSION`, which the
+/// page checks against whoami's before it sends a change.
 ///
 /// # Errors
 /// `Failed` with the exporter's message: a type TypeScript can't hold.
 pub fn page_typescript() -> atm_common::Result<String> {
+    let types = types_typescript()?;
+    Ok(format!(
+        "{types}\n/** The change API these types are (ATM-1196): a server of the same major, and at least this minor, reads them */\n\
+         export const API_VERSION = \"{API_VERSION}\";\n"
+    ))
+}
+
+/// [`page_types`] as TypeScript.
+fn types_typescript() -> atm_common::Result<String> {
     // atm's counts, sizes and times in ms (usize, i64) as JavaScript's number, which holds them exactly: none comes
     // near 2^53. specta refuses them otherwise, for numbers that could
     let types = specta_util::Remapper::new()

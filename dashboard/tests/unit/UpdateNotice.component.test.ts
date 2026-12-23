@@ -21,6 +21,7 @@ describe('UpdateNotice', () => {
   afterEach(() => {
     dashboard.updates.appUpdate = null;
     dashboard.updates.newVersionReady = false;
+    dashboard.updates.changesHeld = false;
     vi.restoreAllMocks();
   });
 
@@ -54,6 +55,14 @@ describe('UpdateNotice', () => {
     dashboard.updates.newVersionReady = true;
     const { container } = render(UpdateNotice);
     expect(parts(container)).toEqual(['A new version of the dashboard is ready', 'Update', 'Not now']);
+  });
+
+  it('changes held (ATM-1196): says why, Reload, and no × to put it off, over the dashboard’s offer', () => {
+    dashboard.updates.changesHeld = true;
+    dashboard.updates.newVersionReady = true;
+    const { container } = render(UpdateNotice);
+    expect(parts(container)).toEqual(['atm was updated: reload to keep editing', 'Reload']);
+    expect(container.querySelector('#changes-held')?.getAttribute('role')).toBe('alert');
   });
 
   it('× on the dashboard’s: put off', async () => {

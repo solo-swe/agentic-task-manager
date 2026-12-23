@@ -32,6 +32,7 @@ use std::sync::Arc;
 
 use atm_common::dashboard::{WHOAMI, home_id, page_tags};
 use atm_common::json_text::to_json;
+use atm_common::{API_VERSION, ApiVersion};
 use atm_common::{Instant, ServerIdentity, ServerRecord};
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -363,7 +364,8 @@ fn takes_changes(path: &str) -> bool {
 }
 
 /// whoami's answer: that it is an atm server, and who; the platform it runs on, which the app shows for a machine
-/// (ATM-1042, docs/remote-projects-design.md §6).
+/// (ATM-1042, docs/remote-projects-design.md §6); and the change API it speaks (ATM-1196), which a page or an app of
+/// another release checks before it sends a change.
 fn whoami(identity: &ServerIdentity) -> Response {
     #[derive(serde::Serialize)]
     struct WhoamiAnswer<'a> {
@@ -372,12 +374,14 @@ fn whoami(identity: &ServerIdentity) -> Response {
         identity: &'a ServerIdentity,
         os: &'static str,
         arch: &'static str,
+        api: ApiVersion,
     }
     let info = WhoamiAnswer {
         atm: true,
         identity,
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+        api: API_VERSION,
     };
     send(
         StatusCode::OK,

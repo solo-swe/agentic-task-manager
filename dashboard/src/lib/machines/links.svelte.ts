@@ -3,8 +3,8 @@
 // connected (a write waits for it: api/remote.ts). *Retry now* connects again, and moves `generation` on, so what
 // watched the old connection watches the new one.
 import type { LinkState } from '$generated/api';
-import { retryMachine, watchMachine } from '../api/machines';
-import { setMachineConnected } from '../api/remote';
+import { machineFacts, retryMachine, watchMachine } from '../api/machines';
+import { setMachineApi, setMachineConnected } from '../api/remote';
 
 /** A machine's connection as last told: its state, the words for it, and when it was told (ms; a retry's time is
  * counted from it, ATM-1055) */
@@ -26,7 +26,11 @@ class MachineLinks {
   watch(machines: readonly string[]): () => void {
     const ends = machines.map((machine) =>
       watchMachine(machine, (notice) => {
-        setMachineConnected(notice.machine, notice.state.kind === 'connected');
+        const connected = notice.state.kind === 'connected';
+        const before = this.states[notice.machine]?.state.kind;
+        setMachineConnected(notice.machine, connected);
+        // Each new connection: what atm there speaks (ATM-1196), so its changes wait when it doesn't fit this app's
+        if (connected && before !== 'connected') void this.#askApi(notice.machine);
         this.states = {
           ...this.states,
           [notice.machine]: { state: notice.state, words: notice.words, toldAt: Date.now() },
@@ -36,6 +40,12 @@ class MachineLinks {
     return () => {
       for (const end of ends) end();
     };
+  }
+
+  /** Ask atm on `machine` which change API it speaks: kept when it answers */
+  async #askApi(machine: string) {
+    const facts = await machineFacts(machine);
+    if (facts) setMachineApi(machine, facts.api);
   }
 
   /** Machine `machine`'s connection, when told */

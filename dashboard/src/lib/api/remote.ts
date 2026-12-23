@@ -4,9 +4,10 @@
 // answered here (api/ipc.ts turns them off to this module). Its routes there are the v2 ones of its own workspace
 // there. While its machine isn't connected the page keeps what it showed and makes no change (§5.2): a write is refused
 // before it leaves, and one in flight when the link drops says it may not have been made, as corridor never sends it
-// again.
+// again. A write is refused the same way while atm there speaks another change API than this app (ATM-1196).
 import { invoke } from '@tauri-apps/api/core';
 import type { MachineOs, RemoteReply } from '$generated/api';
+import { apiFit, holdsChanges, machineChangesHeld, type ApiFit } from '../api-version';
 import { idSegment } from './id-segment';
 
 /** The systems atm names a machine's by (atm-common's `MachineOs`), as its connection last said: checked at runtime,
@@ -54,6 +55,16 @@ const connected = new Map<string, boolean>();
 /** Machine `machine`'s connection is (`true`) or isn't connected now */
 export function setMachineConnected(machine: string, now: boolean) {
   connected.set(machine, now);
+}
+
+/** How each machine's change API fits this app's (ATM-1196), from what its whoami said; one not asked yet is taken as
+ * fitting, as before its first answer the page can't tell */
+const apiFits = new Map<string, ApiFit>();
+
+/** What atm on machine `machine` said its change API is: its `api`, or null for an atm that doesn't say it (one from
+ * before versions, so older) */
+export function setMachineApi(machine: string, api: string | null) {
+  apiFits.set(machine, api === null ? 'server-older' : apiFit(api));
 }
 
 /** What a write lost in flight does once said: the page reloads (set by the page's state) */
@@ -129,6 +140,8 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
   const method = (init?.method ?? 'GET').toUpperCase();
   const writes = method !== 'GET' && method !== 'HEAD';
   if (writes && connected.get(home.machine) === false) return errorAnswer(offlineWrite(home.machineName), 503);
+  const fit = apiFits.get(home.machine) ?? 'unknown';
+  if (writes && holdsChanges(fit)) return errorAnswer(machineChangesHeld(home.machineName, fit), 426);
   const headers = [...new Headers(init?.headers).entries()];
   try {
     const answer = await invoke<RemoteReply>('remote_request', {

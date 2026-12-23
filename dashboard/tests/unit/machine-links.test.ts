@@ -7,6 +7,8 @@ const f = vi.hoisted(() => ({
   ended: [] as string[],
   retry: vi.fn(),
   connected: vi.fn(),
+  facts: vi.fn(),
+  api: vi.fn(),
 }));
 vi.mock('../../src/lib/api/machines', () => ({
   watchMachine: (machine: string, onNotice: (n: MachineNotice) => void) => {
@@ -14,8 +16,9 @@ vi.mock('../../src/lib/api/machines', () => ({
     return () => void f.ended.push(machine);
   },
   retryMachine: f.retry,
+  machineFacts: f.facts,
 }));
-vi.mock('../../src/lib/api/remote', () => ({ setMachineConnected: f.connected }));
+vi.mock('../../src/lib/api/remote', () => ({ setMachineConnected: f.connected, setMachineApi: f.api }));
 
 const { machineLinks } = await import('../../src/lib/machines/links.svelte');
 
@@ -24,6 +27,8 @@ beforeEach(() => {
   f.ended = [];
   f.retry.mockReset();
   f.connected.mockReset();
+  f.facts.mockReset().mockResolvedValue(null);
+  f.api.mockReset();
   machineLinks.states = {};
   machineLinks.problem = null;
 });
@@ -46,6 +51,25 @@ describe('the machines’ connections', () => {
     ]);
     end();
     expect(f.ended).toEqual(['box', 'mini']);
+  });
+
+  it('each new connection asks atm there its change API, for the transport (ATM-1196); one that can’t say, nothing', async () => {
+    f.facts.mockResolvedValue({ version: '0.60.0', os: 'linux', arch: 'x86_64', api: '2.1' });
+    machineLinks.watch(['box', 'mini']);
+    const connected = { machine: 'box', state: { kind: 'connected' }, words: null } as MachineNotice;
+    f.told.get('box')!(connected);
+    // Told again while connected: not asked again
+    f.told.get('box')!(connected);
+    await vi.waitFor(() => expect(f.api).toHaveBeenCalledWith('box', '2.1'));
+    expect(f.facts.mock.calls).toEqual([['box']]);
+    // Offline then connected again: a new connection, asked again
+    f.told.get('box')!({ machine: 'box', state: { kind: 'offline' }, words: null });
+    f.told.get('box')!(connected);
+    await vi.waitFor(() => expect(f.facts).toHaveBeenCalledTimes(2));
+    f.facts.mockResolvedValueOnce(null);
+    f.told.get('mini')!({ machine: 'mini', state: { kind: 'connected' }, words: null });
+    await vi.waitFor(() => expect(f.facts).toHaveBeenCalledTimes(3));
+    expect(f.api.mock.calls.map(([machine]) => machine)).toEqual(['box', 'box']);
   });
 
   it('Retry now: a new connection, the watches started again; a refusal says why until the next', async () => {

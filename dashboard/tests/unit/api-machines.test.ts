@@ -186,16 +186,17 @@ describe('the Workspaces screen’s machines (ATM-1042)', () => {
     body: [...new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body))],
   });
 
-  it('asks atm on a machine what it is through its connection: its version and platform', async () => {
-    app.invoke.mockResolvedValueOnce(answer(200, { atm: true, version: '0.50.0', os: 'linux', arch: 'aarch64' }));
-    expect(await machineFacts('box')).toEqual({ version: '0.50.0', os: 'linux', arch: 'aarch64' });
+  it('asks atm on a machine what it is through its connection: its version, platform and change API', async () => {
+    const said = { atm: true, version: '0.50.0', os: 'linux', arch: 'aarch64', api: '1.2' };
+    app.invoke.mockResolvedValueOnce(answer(200, said));
+    expect(await machineFacts('box')).toEqual({ version: '0.50.0', os: 'linux', arch: 'aarch64', api: '1.2' });
     expect(app.invoke).toHaveBeenCalledWith('remote_request', {
       machine: 'box',
       request: { method: 'GET', path: '__atm/whoami', headers: [], body: [] },
     });
-    // An older atm says no platform
+    // An older atm says no platform, nor change API
     app.invoke.mockResolvedValueOnce(answer(200, { atm: true, version: '0.49.0' }));
-    expect(await machineFacts('box')).toEqual({ version: '0.49.0', os: null, arch: null });
+    expect(await machineFacts('box')).toEqual({ version: '0.49.0', os: null, arch: null, api: null });
   });
 
   it.each([

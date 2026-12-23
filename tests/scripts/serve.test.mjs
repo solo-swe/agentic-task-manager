@@ -25,6 +25,14 @@ import {
 import { pageCsp } from '../../dashboard/tests/e2e/csp.mjs';
 
 const TASKS = { meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] };
+
+/** The change API this atm speaks (ATM-1196), as atm-common's `API_VERSION` says it: `MAJOR.MINOR` */
+function whoamiApi() {
+  const source = fs.readFileSync(path.join(REPO, 'crates/atm-common/src/api_version.rs'), 'utf8');
+  const found = /API_VERSION: ApiVersion = ApiVersion::new\((\d+), (\d+)\)/.exec(source);
+  assert.ok(found, 'API_VERSION is written as ApiVersion::new(major, minor)');
+  return `${found[1]}.${found[2]}`;
+}
 // A different range per run: ports of the previous run can still be in TIME_WAIT, and the server deliberately doesn't
 // use SO_REUSEADDR (on macOS it would let it share a port another server is listening on).
 // Below 32768, where Linux starts handing out ports to outgoing connections (32768–60999; macOS from 49152): the
@@ -148,6 +156,8 @@ describe('serve', () => {
       // The platform it runs on, as Rust names it (ATM-1042: the app shows it for a machine)
       os: { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform,
       arch: { x64: 'x86_64', arm64: 'aarch64' }[process.arch] ?? process.arch,
+      // The change API it speaks (ATM-1196): a page or app of another release checks it before a change
+      api: whoamiApi(),
     });
     assert.equal(r.home, homeId(atmHome));
 

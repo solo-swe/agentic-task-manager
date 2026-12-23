@@ -18,10 +18,36 @@ export type Fetch = typeof fetch;
  * commands (api/ipc.ts), not HTTP */
 export const inApp = typeof window !== 'undefined' && isTauri();
 
-/** The transport: the browser's fetch to atm serve, or in the app the IPC one, a remote project's route sent to its
- * machine (api/remote.ts, ATM-1039) */
+/** Why the page's changes to its own atm are held back, or null while they aren't (ATM-1196: its atm speaks another
+ * change API, after an update under the open page) */
+let changesHeld: string | null = null;
+
+/** Hold the page's changes back, saying `reason`, or (null) send them again */
+export function holdChanges(reason: string | null) {
+  changesHeld = reason;
+}
+
+/** Whether `init` asks for a change rather than a read */
+function isWrite(init?: RequestInit): boolean {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  return method !== 'GET' && method !== 'HEAD';
+}
+
+/** A JSON error, as the page's `fetch` would get it from atm serve */
+function errorResponse(message: string, status: number): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** The transport: the browser's fetch to atm serve, a change held back while its atm speaks another change API; or in
+ * the app the IPC one, a remote project's route sent to its machine (api/remote.ts, ATM-1039) */
 export const browserFetch: Fetch = (input, init) => {
-  if (!inApp) return fetch(input, init);
+  if (!inApp) {
+    if (changesHeld && isWrite(init)) return Promise.resolve(errorResponse(changesHeld, 426));
+    return fetch(input, init);
+  }
   const route = remoteRoute(urlOf(input));
   return route ? remoteFetch(route, init) : ipcFetch(input, init);
 };
@@ -220,7 +246,8 @@ export async function answerOf<T>(resp: Response, conditional = false): Promise<
   if (!resp.ok) {
     const body: unknown = await resp.json().catch(() => null);
     const error = (body as { error?: unknown } | null)?.error;
-    return { ok: false, status: resp.status, message: typeof error === 'string' ? error : `HTTP ${resp.status}` };
+    const message = typeof error === 'string' ? error : `HTTP ${resp.status}`;
+    return { ok: false, status: resp.status, message: unreadableChange(resp.status, message) ?? message };
   }
   return {
     ok: true,
@@ -230,6 +257,17 @@ export async function answerOf<T>(resp: Response, conditional = false): Promise<
     etag: resp.headers?.get('ETag') ?? null,
     lastModified: resp.headers?.get('Last-Modified') ?? null,
   };
+}
+
+/** What the page says of a change atm couldn't read (ATM-1196): with the change API's versions checked, that is a
+ * bug, not something the user did, so it says so, the detail in the log; null for any other answer */
+export const UNREADABLE_CHANGE = 'Something went wrong saving this change';
+/** atm's words for a body it couldn't read: not JSON, or not the request its route takes */
+const UNREADABLE = [/^the body isn't JSON$/, /^not this request\b/];
+function unreadableChange(status: number, message: string): string | null {
+  if (status !== 400 || !UNREADABLE.some((words) => words.test(message))) return null;
+  console.error('atm couldn’t read a change the page sent:', message);
+  return UNREADABLE_CHANGE;
 }
 
 /** One request to atm's API through `fetchFn`, its answer as `Answer`: the one way the dashboard asks atm (ATM-745).

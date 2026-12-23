@@ -10,6 +10,7 @@ const f = vi.hoisted(() => ({
   checkAppUpdate: vi.fn(),
   installAppUpdate: vi.fn(),
   restartApp: vi.fn(),
+  holdChanges: vi.fn(),
 }));
 vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in f.prefs ? f.prefs[key] : fallback),
@@ -17,6 +18,13 @@ vi.mock('../../src/lib/prefs', () => ({
 }));
 vi.mock('../../src/lib/release-notes', () => ({ dashboardBuild: () => f.build }));
 vi.mock('../../src/lib/load', () => ({ serverBuild: f.serverBuild, newBuildReady: f.newBuildReady }));
+// The change API's rule (api-version.ts) and the transport's hold (http.ts), faked: a server at `9.0` doesn't fit
+vi.mock('../../src/lib/api-version', () => ({
+  apiFit: (api: unknown) => (api === '9.0' ? 'server-newer' : 'compatible'),
+  holdsChanges: (fit: string) => fit === 'server-newer',
+  PAGE_CHANGES_HELD: 'reload',
+}));
+vi.mock('../../src/lib/api/http', () => ({ holdChanges: f.holdChanges }));
 vi.mock('../../src/lib/api/updates', () => ({
   UPDATE_CHECK_MS: 1000,
   RESTART_WAIT_MS: 50,
@@ -39,6 +47,7 @@ beforeEach(() => {
   f.checkAppUpdate.mockReset().mockResolvedValue({ status: 'up_to_date', current_version: '1.0.0' });
   f.installAppUpdate.mockReset();
   f.restartApp.mockReset().mockResolvedValue(undefined);
+  f.holdChanges.mockReset();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -64,6 +73,24 @@ describe('a newer dashboard on the server', () => {
     const offer = inBrowser();
     await offer.checkServerBuild();
     expect([offer.newVersionReady, offer.newVersion, f.newBuildReady.mock.calls.length]).toEqual([false, null, 0]);
+    expect([offer.changesHeld, f.holdChanges.mock.calls.length]).toEqual([false, 0]);
+  });
+
+  it('a server of another change API holds the tab’s changes until it fits again (ATM-1196)', async () => {
+    const offer = inBrowser();
+    f.serverBuild.mockResolvedValue({ build: 'b2', version: '2.0.0', api: '9.0' });
+    await offer.checkServerBuild();
+    expect([offer.changesHeld, f.holdChanges.mock.lastCall]).toEqual([true, ['reload']]);
+    f.serverBuild.mockResolvedValue({ build: 'b1', version: '1.0.0', api: '1.0' });
+    await offer.checkServerBuild();
+    expect([offer.changesHeld, f.holdChanges.mock.lastCall]).toEqual([false, [null]]);
+  });
+
+  it('in the app nothing is held: the page is its own atm’s', async () => {
+    const offer = inApp();
+    f.serverBuild.mockResolvedValue({ build: 'b2', version: '2.0.0', api: '9.0' });
+    await offer.checkServerBuild();
+    expect([offer.changesHeld, f.holdChanges.mock.lastCall]).toEqual([false, [null]]);
   });
 
   it('dismissed before the server named one: nothing kept', () => {
