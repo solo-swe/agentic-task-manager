@@ -266,6 +266,23 @@ fn number_references(held: &mut [StoredReview]) {
     crate::store::number_references(&mut reviews);
 }
 
+/// The reviews' folder in `task_dir`, `reviews/`, where their store keeps them or its lock (I6).
+///
+/// # Errors
+/// `Refused` when the task folder or `reviews/` is a symlink.
+pub(crate) fn reviews_folder(task_dir: &Path) -> Result<PathBuf> {
+    let reviews_dir = task_dir.join(REVIEWS_DIR);
+    for path in [task_dir, reviews_dir.as_path()] {
+        if is_symlink(path) {
+            return Err(Error::Refused(format!(
+                "{} is a symlink; atm keeps reviews only in a real folder",
+                path.shown()
+            )));
+        }
+    }
+    Ok(reviews_dir)
+}
+
 impl FileStore {
     /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`), to read; one that changes
     /// them needs its clock ([`Self::with_clock`]), and one that numbers new reviews its git too ([`Self::with_git`]).
@@ -273,17 +290,8 @@ impl FileStore {
     /// # Errors
     /// The task folder, or its `reviews/`, is a symlink (I6).
     pub fn open(task_dir: &Path) -> Result<Self> {
-        let reviews_dir = task_dir.join(REVIEWS_DIR);
-        for path in [task_dir, reviews_dir.as_path()] {
-            if is_symlink(path) {
-                return Err(Error::Refused(format!(
-                    "{} is a symlink; atm keeps reviews only in a real folder",
-                    path.shown()
-                )));
-            }
-        }
         Ok(Self {
-            reviews_dir,
+            reviews_dir: reviews_folder(task_dir)?,
             counter_dir: Arc::default(),
             clock: None,
             git: None,

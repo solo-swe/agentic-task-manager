@@ -8,23 +8,28 @@ use atm_common::{Clock, Error, ProjectConfig, Result, TASK_DIR};
 
 use crate::ReviewStore;
 use crate::folder::FileStore;
+use crate::sidedb::store::SidedbReviewStore;
 
 /// The review stores atm knows, by the name a project's configuration gives them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewStoreKind {
     /// The task folder's `reviews/`, committed with the code (`folder`, [`FileStore`]): the default.
     Folder,
+    /// A database of the clone's sidedb repository, the same in every working copy and branch (`sidedb`,
+    /// [`SidedbReviewStore`], ADR-017 §1).
+    Sidedb,
 }
 
 impl ReviewStoreKind {
     /// Every kind, by name.
-    pub const ALL: [Self; 1] = [Self::Folder];
+    pub const ALL: [Self; 2] = [Self::Folder, Self::Sidedb];
 
     /// Its name in a configuration.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Folder => "folder",
+            Self::Sidedb => SidedbReviewStore::KEY,
         }
     }
 
@@ -53,8 +58,8 @@ impl ReviewStoreKind {
 /// shared by everything that reads or writes the project's reviews.
 ///
 /// # Errors
-/// A kind atm doesn't know; a configuration that says no root; what the store refuses of its place (the folder store:
-/// a symlinked task folder or `reviews/`, I6).
+/// A kind atm doesn't know; a configuration that says no root; what the store refuses of its place (a symlinked task
+/// folder or `reviews/`, I6; for sidedb, a folder with no clone).
 pub fn open(
     config: &ProjectConfig,
     clock: Arc<dyn Clock>,
@@ -70,6 +75,9 @@ pub fn open(
                 .with_git(git);
             Ok(Arc::new(Mutex::new(store)))
         }
+        ReviewStoreKind::Sidedb => Ok(Arc::new(Mutex::new(SidedbReviewStore::open(
+            config, clock,
+        )?))),
     }
 }
 

@@ -2331,6 +2331,30 @@ the syncing is sidedb's own: atm adds no sync command and starts none itself.
 - **Tests:** atm-db `sidedb/tests.rs` (the status rule's cases and keys settled alike, on two in-memory clones; the
   interval), `sidedb/record/tests.rs`, `sidedb/renumber/tests.rs`, atm-lib `check/tests.rs`.
 
+**Reviews on sidedb (ATM-1084: ATM-1209 to ATM-1212, ADR-017 §1).** A project whose config says `reviews = sidedb`
+keeps its reviews in a database of its own in the clone's sidedb repository (`atm-reviews`, `reviews.database`;
+`reviews.sync_interval` as the tasks' interval above), synced as task items are: no new route, command or file, and no
+folder of reviews in the working tree. A new store of review data, so:
+- **Commit IDs are checked before they reach the VCS:** a round's commit, a stored change's base, a review's
+  baseline and an anchor's commit are read into `CommitId`s, a full hex object ID, so an item that names `HEAD`, a
+  ref or an option (`--output=x`) doesn't read at all; it is listed as unreadable (`atm doctor`), never handed to git.
+- **What pulled items say is data,** as task text is (I1): titles, summaries, comment bodies and notes are served and
+  shown as the folder store's are, and an agent's review watch reads them as data.
+- **Who wrote:** each write is one import, recorded as atm's actor; a draft is still its author's alone (ATM-1175),
+  left out of everything served to others, though anyone with the clone's database can read it, as anyone with the
+  repository could read a folder's.
+- **Taken apart on two clones:** a round number, chain ID or comment ID two clones took is settled as it is read, the
+  later item taking the next free one, the same on every clone, and written so at the next write; two reviews with one
+  number are `CR-n.1` and `CR-n.2`, and `CR-n` alone names both and is refused. A reply whose chain was removed on
+  the other clone is left out, and deleted at the next write. Nothing in an item chooses which.
+- **Its place:** the store's writers lock the task folder's `reviews/` (one at a time on this machine), refused when it
+  or the task folder is a symlink (I6), as the folder store is.
+- **A task and its reviews** keep each other's IDs, never a link across the databases (ADR-017 §1); a review a task
+  names that this clone hasn't synced yet is served as `not_synced`, and grants nothing.
+- **Tests:** atm-review `sidedb/items/tests.rs` (commit IDs refused, settling, the plan of a write),
+  `sidedb/store/tests.rs` (the contract suite, unreadable items, two replicas), `open/tests.rs` (the symlink refused),
+  atm-lib `query/tests.rs` (`not_synced`), `check/tests.rs` (the interval), `tests/scripts/reviews/sidedb.test.mjs`.
+
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:
 

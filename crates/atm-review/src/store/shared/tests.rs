@@ -146,6 +146,12 @@ fn every_review_whole_and_no_problems_by_default() {
     assert_eq!(all[1].chains().len(), 1, "whole: with its comments");
     assert_eq!(store.problems().unwrap(), Vec::<String>::new());
     assert_eq!(all[0].identity().id, b.id);
+    assert_eq!(
+        store.reach(),
+        crate::ReviewReach::WorkingCopy,
+        "this copy's"
+    );
+    assert_eq!(shared().reach(), crate::ReviewReach::WorkingCopy);
 }
 
 #[test]

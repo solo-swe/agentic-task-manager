@@ -8,6 +8,7 @@
 //! # store = sidedb, and store.database = atm, store.sync_interval = 60 (ADR-017)
 //! vcs = git
 //! reviews = folder
+//! # reviews = sidedb, and reviews.database = atm-reviews, reviews.sync_interval = 60 (ADR-017 §1)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -25,15 +26,23 @@ pub const STORE_SYNC_INTERVAL_KEY: &str = "store.sync_interval";
 pub const VCS_KEY: &str = "vcs";
 /// The key naming the project's review store.
 pub const REVIEWS_KEY: &str = "reviews";
+/// The key naming the sidedb database a `sidedb` review store keeps the project's reviews in (ADR-017 §1, ATM-1084):
+/// `atm-reviews` when left out.
+pub const REVIEWS_DATABASE_KEY: &str = "reviews.database";
+/// The key setting how often a `sidedb` review store syncs on this machine, in whole seconds: sidedb's own schedule
+/// when left out.
+pub const REVIEWS_SYNC_INTERVAL_KEY: &str = "reviews.sync_interval";
 /// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
 pub const ROOT_KEY: &str = "root";
 /// The keys a project's config file may have.
-pub const FILE_KEYS: [&str; 5] = [
+pub const FILE_KEYS: [&str; 7] = [
     STORE_KEY,
     STORE_DATABASE_KEY,
     STORE_SYNC_INTERVAL_KEY,
     VCS_KEY,
     REVIEWS_KEY,
+    REVIEWS_DATABASE_KEY,
+    REVIEWS_SYNC_INTERVAL_KEY,
 ];
 
 /// A project's configuration: keys and their values.

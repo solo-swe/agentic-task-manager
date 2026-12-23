@@ -29576,7 +29576,7 @@
       "description": "Part c of [ATM-1084](the review store on sidedb): a project opens its reviews on sidedb when its configuration says so.\n\n## Change\n- **The project's configuration:** the review store named like the task store (`reviews = sidedb`, its database and sync interval; folders stay the default), read by the project's scheme, which opens `SidedbReviewStore` for it.\n- **atm-lib** computes what spans tasks and reviews (a task's reviews, a review's tasks) from the IDs each keeps, never a link across the databases; a gap not synced yet is shown as such.\n- **ADR-017 §1 amended:** reviews in a database of their own, not the tasks'.\n- `atm docs` (the store topic) and `docs/security-architecture.md` (a new store of review data: commit IDs from items checked before they reach the VCS).\n\n## Tests\nThe project's scheme opens each store from its configuration; atm-lib's reviews tests on a sidedb review store; the CLI suite's review scenarios with `reviews = sidedb`.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a4b6-f230-72e3-9379-0f9c8a5d1560"
       ],
@@ -29585,7 +29585,7 @@
         "crates/atm-lib/src/schemes.rs"
       ],
       "created_at": "2026-12-23T21:03:06Z",
-      "updated_at": "2026-12-23T21:03:06Z",
+      "updated_at": "2026-12-23T21:42:49Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29598,7 +29598,13 @@
       "related": [
         "01a27c0e-cab4-7358-9a87-946183121dff"
       ],
-      "number": 1211
+      "number": 1211,
+      "started_at": "2026-12-23T21:42:49Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a4b7-0ef0-738b-acfc-c3ec0a77aaa0",

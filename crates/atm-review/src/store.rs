@@ -434,6 +434,21 @@ pub trait ReviewStore {
     /// # Errors
     /// When the reviews can't be listed; a review that can't be converted is [`ReviewConversion::Refused`].
     fn convert_older(&mut self, vcs: &Vcs) -> Result<Vec<ReviewConversion>>;
+
+    /// Where the reviews it holds are the same: in this working copy alone (committed with the code, a branch's own),
+    /// or in every copy of the project, so one a task names that it hasn't is one not synced here yet.
+    fn reach(&self) -> ReviewReach {
+        ReviewReach::WorkingCopy
+    }
+}
+
+/// Where a review store's reviews are the same ([`ReviewStore::reach`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewReach {
+    /// This working copy's: another branch may have reviews this one hasn't.
+    WorkingCopy,
+    /// Every copy's, kept apart until synced (a sidedb database).
+    EveryCopy,
 }
 
 /// What converting one review an older atm wrote did.

@@ -23,12 +23,11 @@ pub mod renumber;
 pub mod schema;
 
 use atm_fs::sidedb::lines::{ImportLine, import};
-use atm_fs::sidedb::{DatabaseName, feed, scalar};
+use atm_fs::sidedb::{DatabaseName, SyncInterval, feed, scalar};
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::search::SearchText;
@@ -38,7 +37,7 @@ use atm_common::{
 };
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
-    Repository, RepositoryOptions, Scalar, SearchQuery, Settings, Update,
+    Repository, RepositoryOptions, Scalar, SearchQuery, Update,
 };
 
 /// The lines of one import, written whole or not at all.
@@ -61,39 +60,6 @@ pub const DEFAULT_DATABASE: &str = "atm";
 /// Why a project on sidedb has no archive, as the archive's commands say it.
 const NO_ARCHIVE: &str = "a project whose tasks are on sidedb needs no archive: finished tasks stay where they are, \
     and its lists come from sidedb's index";
-
-/// How often a sidedb store syncs on this machine (`store.sync_interval`, ADR-017 §6): the replica's schedule, kept by
-/// sidedb per replica and never synced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SyncInterval(Duration);
-
-impl SyncInterval {
-    /// The interval `text` gives, in whole seconds.
-    ///
-    /// # Errors
-    /// `Invalid` for text that isn't a whole number of seconds, or one shorter than sidedb's shortest interval.
-    pub fn parse(text: &str) -> Result<Self> {
-        let shortest = sidedb::SyncPolicy::MIN_INTERVAL;
-        let interval = text
-            .trim()
-            .parse::<u64>()
-            .map(Duration::from_secs)
-            .map_err(|_| Error::Invalid(format!("{text:?} isn't a whole number of seconds")))?;
-        if interval < shortest {
-            return Err(Error::Invalid(format!(
-                "{text:?} is shorter than sidedb's shortest interval, {} s",
-                shortest.as_secs()
-            )));
-        }
-        Ok(Self(interval))
-    }
-
-    /// Its length.
-    #[must_use]
-    pub fn duration(self) -> Duration {
-        self.0
-    }
-}
 
 /// sidedb's error as atm's.
 fn failed(e: &sidedb::Error) -> Error {
@@ -247,24 +213,9 @@ impl SidedbStore<GitRepository> {
         check_task_folder(&root, &root.join(TASK_DIR))?;
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
         let database = DatabaseName::or(config.get(STORE_DATABASE_KEY), DEFAULT_DATABASE);
-        Ok(Self::of(repo, database, Some(root)).syncing_every(sync_interval(config)))
+        let interval = SyncInterval::of(config, STORE_SYNC_INTERVAL_KEY);
+        Ok(Self::of(repo, database, Some(root)).syncing_every(interval))
     }
-}
-
-/// The sync interval `config` sets (`store.sync_interval`): none when it sets none, or a value that isn't one, read as
-/// missing (`atm doctor` names it, [`sync_interval_problem`]).
-#[must_use]
-pub fn sync_interval(config: &ProjectConfig) -> Option<SyncInterval> {
-    SyncInterval::parse(config.get(STORE_SYNC_INTERVAL_KEY)?).ok()
-}
-
-/// What is wrong with the sync interval `config` sets, in `atm doctor`'s words; none when it sets none or a good one.
-#[must_use]
-pub fn sync_interval_problem(config: &ProjectConfig) -> Option<String> {
-    let text = config.get(STORE_SYNC_INTERVAL_KEY)?;
-    SyncInterval::parse(text)
-        .err()
-        .map(|e| format!("{STORE_SYNC_INTERVAL_KEY}: {e}"))
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
@@ -294,21 +245,13 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self.db
             .get_or_init(|| {
                 let db = self.repo.database(Some(self.database.as_str())).ok()?;
-                self.schedule(&db);
+                SyncInterval::schedule(self.interval, &db);
                 Some(match &self.author {
                     Some(author) => db.with_author(author.clone()),
                     None => db,
                 })
             })
             .as_ref()
-    }
-
-    /// Put the replica of `db` on the configured schedule. A replica that can't take it (read-only) keeps its own:
-    /// the schedule only says when syncs run, and never stops a command.
-    fn schedule(&self, db: &LoroSqliteDatabase) {
-        if let Some(interval) = self.interval {
-            let _ = db.update(&Settings::new().sync_every(interval.duration()));
-        }
     }
 
     fn no_data(&self) -> Error {

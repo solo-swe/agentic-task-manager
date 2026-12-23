@@ -403,6 +403,13 @@ fn an_item_that_doesnt_read_as_its_kind_is_none() {
         );
         assert_eq!(ReviewItem::decode(ROUND, &round), None, "{commit}");
     }
+    // Nor does a chain's anchor naming its commit so
+    let mut chain = items[4].fields().unwrap();
+    let Some(Scalar::Map(anchor)) = chain.get_mut("anchor") else {
+        panic!("an anchor is an object");
+    };
+    anchor.insert("commit".into(), Scalar::String("HEAD".into()));
+    assert_eq!(ReviewItem::decode(CHAIN, &chain), None);
     let fields = items[0].fields().unwrap();
     assert_eq!(
         ReviewItem::decode("task", &fields),

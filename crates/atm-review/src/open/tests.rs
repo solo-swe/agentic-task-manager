@@ -23,7 +23,14 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
         ReviewStoreKind::of(&ProjectConfig::default()).unwrap(),
         ReviewStoreKind::Folder
     );
-    assert_eq!(ReviewStoreKind::ALL.map(ReviewStoreKind::name), ["folder"]);
+    assert_eq!(
+        ReviewStoreKind::ALL.map(ReviewStoreKind::name),
+        ["folder", "sidedb"]
+    );
+    assert_eq!(
+        ReviewStoreKind::of(&named("sidedb", dir.path())).unwrap(),
+        ReviewStoreKind::Sidedb
+    );
     let clock = Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z"));
     for config in [
         ProjectConfig::default().at(dir.path()),
@@ -53,7 +60,7 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
     assert_eq!(
         open(&named("cloud", dir.path()), clock(), outside_git()).err(),
         Some(Error::Invalid(
-            "the review store \"cloud\" isn't one atm knows (folder)".into()
+            "the review store \"cloud\" isn't one atm knows (folder, sidedb)".into()
         ))
     );
     assert_eq!(
@@ -62,12 +69,26 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
             "a review folder's configuration says no root".into()
         ))
     );
+    let sidedb = ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, "sidedb")]).unwrap());
+    assert_eq!(
+        open(&sidedb, clock(), outside_git()).err(),
+        Some(Error::Invalid(
+            "the configuration of a review store `sidedb` says no root".into()
+        ))
+    );
+    // A folder with no clone has no sidedb repository (opened in one: the CLI suite's reviews on sidedb)
+    let outside = open(&named("sidedb", dir.path()), clock(), outside_git())
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(outside.starts_with("the reviews on sidedb: "), "{outside}");
 }
 
-/// The folder store's own rule (I6): it keeps reviews only in a real folder, so it refuses to be built on a symlink
+/// The stores' own rule (I6): they keep reviews, or their lock, only in a real folder, so they refuse to be built on
+/// a symlink
 #[cfg(unix)]
 #[test]
-fn the_folder_store_refuses_a_symlinked_reviews_folder() {
+fn a_review_store_refuses_a_symlinked_reviews_folder() {
     let dir = TestDir::new();
     let elsewhere = TestDir::new();
     std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
@@ -76,12 +97,14 @@ fn the_folder_store_refuses_a_symlinked_reviews_folder() {
         dir.path().join(TASK_DIR).join(REVIEWS_DIR),
     )
     .unwrap();
-    let refused = open(
-        &named("folder", dir.path()),
-        Arc::new(FixedClock::at(Instant::EPOCH)),
-        outside_git(),
-    )
-    .err()
-    .unwrap();
-    assert!(matches!(refused, Error::Refused(_)), "{refused}");
+    for kind in ["folder", "sidedb"] {
+        let refused = open(
+            &named(kind, dir.path()),
+            Arc::new(FixedClock::at(Instant::EPOCH)),
+            outside_git(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(refused, Error::Refused(_)), "{kind}: {refused}");
+    }
 }

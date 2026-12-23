@@ -228,8 +228,13 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             &root.join(atm_common::TASK_DIR),
         ));
     }
-    // A sync interval atm can't use: read as none, so sidedb's own schedule runs instead
-    found.extend(atm_db::sidedb::sync_interval_problem(project.config()));
+    // A sync interval atm can't use, the tasks' or the reviews': read as none, so sidedb's own schedule runs instead
+    for key in [
+        atm_common::project_config::STORE_SYNC_INTERVAL_KEY,
+        atm_common::project_config::REVIEWS_SYNC_INTERVAL_KEY,
+    ] {
+        found.extend(atm_fs::sidedb::SyncInterval::problem(project.config(), key));
+    }
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));

@@ -5,12 +5,27 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 
 /// ATM-621: a task's code reviews stand as the project's reviews say, read once: its status, or unreadable (ATM-617);
-/// a link without an ID, or to a review this copy doesn't have, isn't one
+/// a link without an ID isn't one, and one to a review this copy doesn't have is another branch's (left out) or, when
+/// every copy has the same reviews, one not synced here yet (ATM-1084)
 #[test]
 fn a_tasks_code_reviews_stand_as_the_reviews_say() {
+    assert_eq!(
+        standings(ReviewReach::WorkingCopy),
+        json!({"r1": "waiting", "r2": "unreadable"})
+    );
+    assert_eq!(
+        standings(ReviewReach::EveryCopy),
+        json!({"r1": "waiting", "r2": "unreadable", "r3": "not_synced"})
+    );
+}
+
+/// The standings of a task linked to CR-1 (waiting), CR-2 (unreadable), CR-3 (not here) and CR-4 (no ID), in a review
+/// store of `reach`
+fn standings(reach: ReviewReach) -> Value {
     use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
     use crate::reviews::{ReviewFilter, Status};
     let mut reviews = atm_review::MockReviewStore::new();
+    reviews.expect_reach().return_const(reach);
     let header = |id: &str, reference: &str| crate::reviews::ReviewHeader {
         id: ReviewId(id.into()),
         reference: crate::reviews::ReviewRef(reference.into()),
@@ -51,11 +66,7 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
         std::sync::Arc::new(std::sync::Mutex::new(reviews)),
     );
     let task: Task = serde_json::from_value(linked).unwrap();
-    let standing = ReviewStatuses::of(&p).of_task(&task);
-    assert_eq!(
-        json!(standing),
-        json!({"r1": "waiting", "r2": "unreadable"})
-    );
+    json!(ReviewStatuses::of(&p).of_task(&task))
 }
 
 fn task(value: Value) -> Task {

@@ -181,6 +181,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.convert_older(vcs)
             }
+            fn reach(&self) -> super::ReviewReach {
+                let $this = self;
+                $get.reach()
+            }
         }
     };
 }

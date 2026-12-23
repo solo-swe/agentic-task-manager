@@ -41,6 +41,17 @@ describe('ReviewLink', () => {
     expect(status(c)).toBeNull();
   });
 
+  // ATM-1084: reviews on sidedb are the same in every copy, so one the task names that this copy hasn't is on its way
+  it('a review this copy hasn’t synced yet says so, until the page learns of it', () => {
+    const c = link({ reference: 'CR-11', status: 'not_synced' });
+    expect(c.querySelector('.review-link-not-synced')?.textContent).toBe('not synced yet');
+    expect(status(c)).toBeNull();
+    learnReviews('p', [{ reference: 'CR-12', status: 'waiting' }]);
+    const learned = link({ reference: 'CR-12', status: 'not_synced' });
+    expect(learned.querySelector('.review-link-not-synced')).toBeNull();
+    expect(status(learned)?.textContent).toBe('Waiting for review');
+  });
+
   it('what the page learned since the task’s view came wins: an approval seen on the Reviews tab', () => {
     learnReviews('p', [{ reference: 'CR-10', status: 'approved' }]);
     expect(status(link({ reference: 'CR-10', status: 'waiting' }))?.textContent).toBe('Approved');

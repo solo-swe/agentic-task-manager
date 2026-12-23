@@ -154,22 +154,25 @@ pub fn in_active_scope(vocab: &Vocabulary, task: &Task) -> bool {
     active.is_none_or(|a| vocab.sprint_of(task).is_some_and(|s| s.id() == a.id()))
 }
 
-/// Where a task's code review stands here: its status, or `unreadable` when this working copy has its folder but can't
-/// read it. Served as the status's name.
+/// Where a task's code review stands here: its status, `unreadable` when this working copy has it but can't read it, or
+/// `not_synced` when its reviews are the same in every copy and this one hasn't got it yet. Served as the status's
+/// name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodeReviewStanding {
     Review(Status),
     Unreadable,
+    NotSynced,
 }
 
 impl CodeReviewStanding {
-    /// Its name as served: the status's (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`), or
-    /// `unreadable`.
+    /// Its name as served: the status's (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`),
+    /// `unreadable` or `not_synced`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Review(status) => status.name(),
             Self::Unreadable => "unreadable",
+            Self::NotSynced => "not_synced",
         }
     }
 
@@ -186,13 +189,16 @@ impl Serialize for CodeReviewStanding {
     }
 }
 
-// Its TypeScript type: a status's word, or `unreadable`; a twin written with serde's derive, which specta reads
+// Its TypeScript type: a status's word, `unreadable` or `not_synced`; a twin written with serde's derive, which specta
+// reads
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[expect(dead_code, reason = "only its type is read, for TypeScript")]
     enum UnreadableWord {
         #[serde(rename = "unreadable")]
         Unreadable,
+        #[serde(rename = "not_synced")]
+        NotSynced,
     }
     #[derive(Serialize, specta::Type)]
     #[serde(untagged)]
@@ -216,7 +222,8 @@ const _: () = {
 };
 
 /// Where each of a task's code reviews stands, by review ID, in the order the task links them. A review this working
-/// copy doesn't have (another branch's) isn't listed. Served as an object.
+/// copy doesn't have isn't listed when it is another branch's (reviews kept with the code), and is `not_synced` when
+/// the reviews are the same in every copy. Served as an object.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeReviewStatuses(Vec<(ReviewId, CodeReviewStanding)>);
 

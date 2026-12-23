@@ -398,12 +398,14 @@ fn a_sync_interval_atm_cant_use_is_an_error() {
             .unwrap();
         check_project(&project, false).unwrap().errors
     };
-    for bad in ["soon", "0", "-5", "1.5"] {
-        let found = errors(&format!("store.sync_interval = {bad}\n"));
-        assert_eq!(found.len(), 1, "{bad}: {found:?}");
-        assert!(found[0].starts_with("store.sync_interval: "), "{found:?}");
+    for key in ["store.sync_interval", "reviews.sync_interval"] {
+        for bad in ["soon", "0", "-5", "1.5"] {
+            let found = errors(&format!("{key} = {bad}\n"));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert!(found[0].starts_with(&format!("{key}: ")), "{found:?}");
+        }
+        assert_eq!(errors(&format!("{key} = 300\n")), Vec::<String>::new());
     }
-    assert_eq!(errors("store.sync_interval = 300\n"), Vec::<String>::new());
     assert_eq!(errors("store = json-git\n"), Vec::<String>::new());
 }
 

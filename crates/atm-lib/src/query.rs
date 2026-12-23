@@ -17,6 +17,7 @@ use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
 use crate::waiting::{CodeReviewStanding, CodeReviewStatuses};
 use atm_common::review::{ReviewId, Status};
+use atm_review::ReviewReach;
 
 mod view;
 
@@ -317,10 +318,11 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTas
 
 /// Where the project's code reviews stand (ATM-621), read once for all the task views: each review's status by its
 /// ID, and the references of those atm can't read (ATM-617). None in a project without reviews.
-#[derive(Default)]
 pub(crate) struct ReviewStatuses {
     by_id: std::collections::HashMap<ReviewId, Status>,
     unreadable: HashSet<String>,
+    /// Where the store's reviews are the same: whether one it hasn't is another branch's or not synced yet
+    reach: ReviewReach,
 }
 
 impl ReviewStatuses {
@@ -339,11 +341,16 @@ impl ReviewStatuses {
             .into_iter()
             .map(|u| u.reference)
             .collect();
-        Self { by_id, unreadable }
+        Self {
+            by_id,
+            unreadable,
+            reach: store.reach(),
+        }
     }
 
     /// The statuses of task `t`'s code reviews (`code_reviews`: their IDs and references), by review ID: its status,
-    /// or `unreadable`; one this working copy doesn't have (another branch's) is left out
+    /// or `unreadable`; one this working copy doesn't have is left out when it is another branch's, and is
+    /// `not_synced` when every copy has the same reviews
     pub(crate) fn of_task(&self, t: &Task) -> CodeReviewStatuses {
         let mut out = CodeReviewStatuses::default();
         for link in t.code_reviews() {
@@ -357,6 +364,8 @@ impl ReviewStatuses {
                 .is_some_and(|r| self.unreadable.contains(r.0.as_str()))
             {
                 out.insert(id, CodeReviewStanding::Unreadable);
+            } else if self.reach == ReviewReach::EveryCopy {
+                out.insert(id, CodeReviewStanding::NotSynced);
             }
         }
         out

@@ -12,27 +12,31 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY};
 use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Actor, Clock, Error, Result, Revision, TaskHandle};
+use atm_common::{Actor, Clock, Error, ProjectConfig, Result, Revision, TASK_DIR, TaskHandle};
 use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
 use atm_fs::sidedb::scalar::field_scalar;
-use atm_fs::sidedb::{DatabaseName, feed};
+use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 use sidedb::{
-    Author, ChangesQuery, Cursor, Database, ItemId, LoroSqliteDatabase, Repository, Scalar, Update,
+    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, LoroSqliteDatabase, Repository,
+    RepositoryOptions, Scalar, Update,
 };
 
 use super::items::{HeldReview, ReviewItem, RewriteFields, SettledReview, new_review_lines};
-use super::schema::{REWRITE, is_text, schema};
+use super::schema::{DEFAULT_DATABASE, REWRITE, is_text, schema};
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData, ReviewModel,
     Rewrite, RoundContent,
 };
 use crate::folder::format::ReviewRecord;
+use crate::folder::reviews_folder;
 use crate::model::{CommentId, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, ReviewConversion, ReviewFilter, ReviewRevision, ReviewStore, RewriteRecording,
-    RoundRevision, UnreadableReview, find_review, newest_first, number_references,
+    ChainRevision, ReviewConversion, ReviewFilter, ReviewReach, ReviewRevision, ReviewStore,
+    RewriteRecording, RoundRevision, UnreadableReview, find_review, newest_first,
+    number_references,
 };
 
 /// sidedb's error as atm's.
@@ -159,8 +163,34 @@ pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
     clock: Arc<dyn Clock>,
     /// Who its writes are by, once atm's actor is known: the repository's own author until then
     author: Option<Author>,
-    db: OnceLock<Option<LoroSqliteDatabase>>,
+    /// The replica's schedule the project's configuration sets: sidedb's own when none
+    interval: Option<SyncInterval>,
+    /// The database's handle once it exists, writing as `author`
+    db: OnceLock<LoroSqliteDatabase>,
     snapshot: Mutex<ItemSnapshot>,
+}
+
+impl SidedbReviewStore<GitRepository> {
+    /// The review store `config` names by this key (`reviews`).
+    pub const KEY: &'static str = "sidedb";
+
+    /// The reviews of the project `config` says, in its clone's database (`reviews.database`), its replica syncing on
+    /// the interval it sets (`reviews.sync_interval`), stamped by `clock`, its writers locking the task folder's
+    /// `reviews/`. Nothing is read until something is asked for.
+    ///
+    /// # Errors
+    /// A configuration that says no root; a symlinked task folder or `reviews/` (I6); the clone's sidedb repository
+    /// can't be opened.
+    pub fn open(config: &ProjectConfig, clock: Arc<dyn Clock>) -> Result<Self> {
+        let root = config.root().ok_or_else(|| {
+            Error::Invalid("the configuration of a review store `sidedb` says no root".into())
+        })?;
+        let lock_dir = reviews_folder(&root.join(TASK_DIR))?;
+        let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
+        let database = DatabaseName::or(config.get(REVIEWS_DATABASE_KEY), DEFAULT_DATABASE);
+        Ok(Self::of(repo, database, Some(lock_dir), clock)
+            .syncing_every(SyncInterval::of(config, REVIEWS_SYNC_INTERVAL_KEY)))
+    }
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbReviewStore<R> {
@@ -187,9 +217,17 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             lock_dir,
             clock,
             author: None,
+            interval: None,
             db: OnceLock::new(),
             snapshot: Mutex::new(ItemSnapshot::default()),
         }
+    }
+
+    /// The same, its replica syncing every `interval` (sidedb's own schedule with none).
+    #[must_use]
+    pub fn syncing_every(mut self, interval: Option<SyncInterval>) -> Self {
+        self.interval = interval;
+        self
     }
 
     /// Each change sidedb records is by `author`, by name: the handle is opened again as that author.
@@ -198,65 +236,51 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self.db = OnceLock::new();
     }
 
-    /// Whether its database exists.
-    #[must_use]
-    pub fn exists(&self) -> bool {
-        self.db().is_some()
+    /// `db` held as the store's handle, writing as its author, its replica on the configured schedule.
+    fn hold(&self, db: LoroSqliteDatabase) -> &LoroSqliteDatabase {
+        SyncInterval::schedule(self.interval, &db);
+        self.db.get_or_init(|| match &self.author {
+            Some(author) => db.with_author(author.clone()),
+            None => db,
+        })
     }
 
-    /// Create its database, empty, with the reviews' schema.
-    ///
-    /// # Errors
-    /// It exists already, or sidedb can't create it.
-    pub fn create(&mut self) -> Result<()> {
-        if self.exists() {
-            return Err(Error::failed(format!(
-                "the reviews have a database {:?} already",
-                self.database.as_str()
-            )));
-        }
-        self.repo
-            .create(self.database.as_str(), Some(&schema()))
-            .map_err(|e| failed(&e))?;
-        self.db = OnceLock::new();
-        Ok(())
-    }
-
-    /// The database, when it exists, writing as the store's author.
+    /// The database, once it exists.
     fn db(&self) -> Option<&LoroSqliteDatabase> {
-        self.db
-            .get_or_init(|| {
-                let db = self.repo.database(Some(self.database.as_str())).ok()?;
-                Some(match &self.author {
-                    Some(author) => db.with_author(author.clone()),
-                    None => db,
-                })
-            })
-            .as_ref()
+        match self.db.get() {
+            Some(db) => Some(db),
+            None => Some(self.hold(self.repo.database(Some(self.database.as_str())).ok()?)),
+        }
     }
 
-    fn no_database(&self) -> Error {
-        Error::failed(format!(
-            "the reviews have no database {:?} yet",
-            self.database.as_str()
-        ))
+    /// The database, created with the reviews' schema when it doesn't exist yet: a project's reviews have none
+    /// until they are first written or followed.
+    fn database(&self) -> Result<&LoroSqliteDatabase> {
+        match self.db() {
+            Some(db) => Ok(db),
+            None => self
+                .repo
+                .create(self.database.as_str(), Some(&schema()))
+                .map(|db| self.hold(db))
+                .map_err(|e| failed(&e)),
+        }
     }
 
-    /// The items, read up to the feed's latest change, given to `read`.
+    /// The items, read up to the feed's latest change, given to `read`: none without a database.
     fn read<T>(&self, read: impl FnOnce(&ItemSnapshot) -> T) -> Result<T> {
-        let db = self.db().ok_or_else(|| self.no_database())?;
         let mut snapshot = self
             .snapshot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        snapshot.refresh(db)?;
+        if let Some(db) = self.db() {
+            snapshot.refresh(db)?;
+        }
         Ok(read(&snapshot))
     }
 
     /// Write `lines` as one import, under the store's lock taken by the caller.
     fn write(&self, lines: &[ImportLine]) -> Result<Vec<ItemId>> {
-        let db = self.db().ok_or_else(|| self.no_database())?;
-        import(db, lines).map_err(|e| failed(&e))
+        import(self.database()?, lines).map_err(|e| failed(&e))
     }
 
     /// The store's lock, while it writes: none for a store with no folder to lock.
@@ -468,12 +492,14 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         Ok(rewrites)
     }
 
-    /// The change feed followed on a handle of its own, on a thread of its own, from its latest change on.
+    /// The change feed followed on a handle of its own, on a thread of its own, from its latest change on: of the
+    /// database, created to be followed when it doesn't exist yet.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+        self.database()?;
         let db = self
             .repo
             .database(Some(self.database.as_str()))
-            .map_err(|_| self.no_database())?;
+            .map_err(|e| failed(&e))?;
         let start = self.read(|snapshot| snapshot.cursor)?;
         feed::subscribe(db, start, on_change, "atm-reviews-feed")
     }
@@ -511,6 +537,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
     /// Nothing an older atm wrote is in a database of reviews.
     fn convert_older(&mut self, _: &atm_vcs::Vcs) -> Result<Vec<ReviewConversion>> {
         Ok(Vec::new())
+    }
+
+    /// The same in every copy, once synced.
+    fn reach(&self) -> ReviewReach {
+        ReviewReach::EveryCopy
     }
 }
 

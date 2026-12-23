@@ -29,11 +29,9 @@ fn store_in(repo: InMemoryRepository) -> Store {
     )
 }
 
-/// A store with its database
+/// A store, its database made by its first write
 fn store() -> Store {
-    let mut store = store_in(InMemoryRepository::new());
-    store.create().unwrap();
-    store
+    store_in(InMemoryRepository::new())
 }
 
 #[test]
@@ -165,21 +163,43 @@ fn created(kind: &'static str, fields: &[(&str, Scalar)]) -> ImportLine {
     }
 }
 
+/// A project's reviews have no database until they are first written or followed: until then there are none, and
+/// nothing is created by a read
 #[test]
-fn without_its_database_nothing_is_read_until_it_is_created() {
-    let mut store = store_in(InMemoryRepository::new());
-    assert!(!store.exists());
-    let none = store
-        .list(&ReviewFilter::default())
-        .unwrap_err()
-        .to_string();
-    assert!(none.contains("no database \"atm-reviews\""), "{none}");
-    assert!(store.subscribe(Arc::new(|| {})).is_err());
-    assert_eq!(store.revision(), Revision::counted(0));
-    store.create().unwrap();
-    assert!(store.exists());
-    assert!(store.create().is_err(), "created once");
+fn its_database_is_made_by_its_first_write_or_subscription() {
+    let mut store = store();
     assert_eq!(store.list(&ReviewFilter::default()).unwrap(), []);
+    assert_eq!(store.unreadable().unwrap(), []);
+    assert_eq!(store.revision(), Revision::counted(0));
+    assert!(
+        store.repo.database(Some(DEFAULT_DATABASE)).is_err(),
+        "a read creates nothing"
+    );
+    keep_review(&mut store, "One");
+    assert!(store.repo.database(Some(DEFAULT_DATABASE)).is_ok());
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
+    // Followed before it was written: created to be followed
+    let followed = store_in(InMemoryRepository::new());
+    drop(followed.subscribe(Arc::new(|| {})).unwrap());
+    assert!(followed.db().is_some());
+    // A rewrite recorded first creates it too
+    let mut rewritten = store_in(InMemoryRepository::new());
+    rewritten.record_rewrite(&rewrite()).unwrap();
+    assert_eq!(rewritten.rewrites().unwrap(), [rewrite()]);
+}
+
+/// A rewrite of one commit
+fn rewrite() -> Rewrite {
+    Rewrite {
+        source: crate::code_review::RewriteSource::Hook {
+            edit: crate::code_review::HistoryEdit::Amend,
+        },
+        pairs: vec![crate::code_review::CommitPair {
+            old: CommitId::new(atm_vcs::fake::id("a")),
+            new: Some(CommitId::new(atm_vcs::fake::id("b"))),
+            line_moves: crate::code_review::LineMoves::default(),
+        }],
+    }
 }
 
 /// Every write moves the revision; a read, or a write refused, doesn't
@@ -292,7 +312,6 @@ fn a_store_with_a_lock_folder_writes_under_its_lock() {
         Some(dir.path().join("locks")),
         fixed_clock(),
     );
-    store.create().unwrap();
     let review = keep_review(&mut store, "One");
     start(&mut store, &review, "t1", "c1");
     assert!(dir.path().join("locks").is_dir());
@@ -305,6 +324,7 @@ fn a_store_with_a_lock_folder_writes_under_its_lock() {
 fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
     let mut store = store();
     assert!(format!("{store:?}").contains("atm-reviews"));
+    assert_eq!(store.reach(), ReviewReach::EveryCopy);
     keep_review(&mut store, "One");
     let before = store.revision();
     let refused = store
@@ -326,11 +346,34 @@ fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
         Some(file.join("locks")),
         fixed_clock(),
     );
-    locked.create().unwrap();
-    let review = opened("Two", Status::Waiting, &[], Some(&by()), Some(&"a1".repeat(20)));
+    let review = opened(
+        "Two",
+        Status::Waiting,
+        &[],
+        Some(&by()),
+        Some(&"a1".repeat(20)),
+    );
     let first = round_content(&review, &stored_round(None, "", &by())).unwrap();
     assert!(locked.create_code(review, first).is_err());
     assert_eq!(locked.list(&ReviewFilter::default()).unwrap(), []);
+    // A database of that name that isn't the reviews' (its schema has no rewrites): a rewrite refused
+    let mut other = store_in(InMemoryRepository::new());
+    let notes = sidedb::SchemaChange::first().kind("note", sidedb::KindSchema::new());
+    other.repo.create(DEFAULT_DATABASE, Some(&notes)).unwrap();
+    assert!(other.record_rewrite(&rewrite()).is_err());
+    assert_eq!(other.rewrites().unwrap(), []);
+}
+
+/// A store on a schedule of its own reads and writes as without
+#[test]
+fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
+    let mut store = store().syncing_every(Some(SyncInterval::parse("300").unwrap()));
+    let review = keep_review(&mut store, "One");
+    start(&mut store, &review, "t1", "c1");
+    assert_eq!(
+        store.by_id(&review.identity().id).unwrap().chains().len(),
+        1
+    );
 }
 
 /// Each change sidedb records is by atm's actor, once the store writes as one
@@ -361,7 +404,6 @@ fn replicas() -> (Store, Store, ReviewModel) {
     let first = InMemoryRepository::new();
     let second = first.replica();
     let mut here = store_in(first);
-    here.create().unwrap();
     let review = keep_review(&mut here, "Shared");
     sync(&mut here);
     let mut there = store_in(second);

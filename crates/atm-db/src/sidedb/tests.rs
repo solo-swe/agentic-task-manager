@@ -577,33 +577,6 @@ fn the_store_opens_from_its_configuration_in_a_clone() {
         .unwrap_err()
         .to_string();
     assert!(outside.contains("the sidedb store"), "{outside}");
-    let odd = of(&[("store", "sidedb"), (STORE_SYNC_INTERVAL_KEY, "soon")]);
-    assert_eq!(sync_interval(&odd), None);
-    assert!(sync_interval_problem(&odd).is_some_and(|p| p.starts_with(STORE_SYNC_INTERVAL_KEY)));
-    let good = of(&[(STORE_SYNC_INTERVAL_KEY, "300")]);
-    assert_eq!(
-        sync_interval(&good).map(|i| i.duration().as_secs()),
-        Some(300)
-    );
-    assert_eq!(sync_interval_problem(&good), None);
-    assert_eq!(sync_interval_problem(&of(&[])), None);
-}
-
-/// ATM-1082: `store.sync_interval` is a whole number of seconds, no shorter than sidedb's shortest interval
-#[test]
-fn a_sync_interval_is_whole_seconds_no_shorter_than_sidedbs_shortest() {
-    let shortest = sidedb::SyncPolicy::MIN_INTERVAL.as_secs();
-    for good in [shortest.to_string(), "300".into(), " 3600 ".into()] {
-        let interval = SyncInterval::parse(&good).unwrap();
-        assert_eq!(
-            interval.duration().as_secs(),
-            good.trim().parse::<u64>().unwrap()
-        );
-    }
-    let too_short = (shortest.saturating_sub(1)).to_string();
-    for bad in ["", "soon", "1.5", "-60", "60s", too_short.as_str()] {
-        assert!(SyncInterval::parse(bad).is_err(), "{bad:?}");
-    }
 }
 
 /// Sync the clone of `store` as sidedb does, outside atm (its schedule, or `sidedb sync`), then read it again

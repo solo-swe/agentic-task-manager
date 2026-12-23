@@ -22,7 +22,8 @@
     reference: string;
     /** The one to look at: drawn larger */
     prominent?: boolean;
-    /** Where it stands, as the task's view says (`derived.review_statuses`, ATM-621): a status, or `unreadable` */
+    /** Where it stands, as the task's view says (`derived.review_statuses`, ATM-621): a status, `unreadable`, or
+     * `not_synced` (reviews on sidedb, ATM-1084: this copy hasn't got it yet) */
     status?: string | null;
   }
   let { project, reference, prominent = false, status: given = null }: Props = $props();
@@ -36,6 +37,8 @@
   const unreadable = $derived(
     knownUnreadable(project, reference) ?? (given === 'unreadable' ? "atm can't read this review" : null),
   );
+  // A review the task names that this copy hasn't synced yet, unless the page has learned of it since
+  const notSynced = $derived(!status && !unreadable && given === 'not_synced');
   const waiting = $derived(
     dashboard.projects
       .find((p) => p.id === project)
@@ -67,6 +70,9 @@
   >{#if unreadable}<span class="review-link-unreadable" title={unreadable}>can't be read</span>{:else if status}<span
       class="review-link-status"
       data-status={status}>{STATUS_LABELS[status]}</span
+    >{:else if notSynced}<span
+      class="review-link-not-synced"
+      title="This review hasn't reached this copy yet: it shows once its database syncs">not synced yet</span
     >{/if}{#if waiting}<span class="review-link-needs">needs you</span>{/if}</a
 >
 
@@ -115,8 +121,14 @@
   .review-link-status[data-status='changes_requested'] {
     color: var(--red);
   }
-  .review-link-status::before {
+  .review-link-status::before,
+  .review-link-not-synced::before {
     content: '· ';
+  }
+  .review-link-not-synced {
+    color: var(--text-muted);
+    font-style: italic;
+    font-weight: 400;
   }
   .review-link-unreadable {
     color: var(--red);
