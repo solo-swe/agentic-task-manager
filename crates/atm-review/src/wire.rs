@@ -164,7 +164,8 @@ fn comment(kept: &Comment, top: Option<bool>) -> WireComment {
 }
 
 /// A chain as served; none for one begun by a draft (its author's alone).
-fn chain(chain: &Chain, live: bool) -> Option<WireChain> {
+#[must_use]
+pub fn chain(chain: &Chain, live: bool) -> Option<WireChain> {
     if chain.first.content.state == CommentState::Draft {
         return None;
     }
@@ -186,41 +187,32 @@ fn chain(chain: &Chain, live: bool) -> Option<WireChain> {
 #[must_use]
 pub fn anchor(chain: &Chain, live: bool) -> WireAnchor {
     let round = (!live).then(|| chain.place.made_in.get());
-    let snippet = chain.place.snippet.as_ref().map(|s| s.text().to_owned());
-    let spans = |first: u32| {
-        let count = snippet.as_deref().map_or(1, |s| s.lines().count().max(1));
-        (first, first + u32::try_from(count - 1).unwrap_or(0))
-    };
     let on = WireAnchor {
         round,
         side: Side::New,
         ..WireAnchor::default()
     };
-    match &chain.place.anchor {
-        Anchor::Line(origin) => WireAnchor {
-            path: Some(origin.path.to_string()),
-            lines: Some(spans(origin.line.0)),
-            quote: snippet.clone(),
-            origin: std::num::NonZeroU32::new(origin.line.0).map(|line| BlameOrigin {
-                commit: origin.commit.clone(),
-                path: origin.path.clone(),
-                line,
-            }),
+    if let Some(at) = chain.place.lines() {
+        return WireAnchor {
+            path: Some(at.path.to_string()),
+            lines: Some(at.lines),
+            quote: at.quote,
+            origin: match &chain.place.anchor {
+                Anchor::Line(origin) => {
+                    std::num::NonZeroU32::new(origin.line.0).map(|line| BlameOrigin {
+                        commit: origin.commit.clone(),
+                        path: origin.path.clone(),
+                        line,
+                    })
+                }
+                _ => None,
+            },
             ..on
-        },
-        Anchor::Live(position) => WireAnchor {
-            path: Some(position.path.to_string()),
-            lines: Some(spans(position.line.0)),
-            quote: snippet
-                .clone()
-                .or_else(|| Some(position.content.clone()).filter(|c| !c.is_empty())),
-            ..on
-        },
-        Anchor::File(file) => WireAnchor {
-            path: Some(file.path.to_string()),
-            ..on
-        },
-        Anchor::Review => on,
+        };
+    }
+    WireAnchor {
+        path: chain.place.anchor.path().map(ToString::to_string),
+        ..on
     }
 }
 

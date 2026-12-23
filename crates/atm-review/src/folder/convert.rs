@@ -283,7 +283,7 @@ fn version_of(
 }
 
 /// `patch` without the files git listed as binary, whose content it never held.
-fn without_binaries(patch: &str) -> String {
+pub(crate) fn without_binaries(patch: &str) -> String {
     let mut kept = String::with_capacity(patch.len());
     let mut section = String::new();
     let flush = |section: &mut String, kept: &mut String| {

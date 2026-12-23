@@ -116,14 +116,6 @@ fn a_review_mentions_the_query_when_every_word_is_in_its_title_or_summary() {
 }
 
 #[test]
-fn a_round_the_review_doesnt_have_is_not_found() {
-    let r = review("T", "", Vec::new());
-    let error = round_of(&r, 2).unwrap_err();
-    assert!(matches!(error, Error::NotFound(_)), "{error:?}");
-    assert_eq!(error.to_string(), "CR-1 has no round 2");
-}
-
-#[test]
 fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
     let memory = crate::runtime::MemoryRuntime::of(
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),

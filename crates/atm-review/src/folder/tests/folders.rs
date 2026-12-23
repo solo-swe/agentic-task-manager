@@ -13,9 +13,9 @@ use crate::model::{
     Status,
 };
 use crate::records::{change_data, keep_opened, round_content, start_chain};
-use crate::rounds::RoundDiffs;
 use crate::rules::{Reviews, Verdict};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::test_support::stored_change;
 use crate::test_support::{file_store, fixed_clock, identity_of, served};
 use atm_common::test_dir::TestDir;
 
@@ -108,10 +108,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
     assert_eq!(review.rounds.len(), 2);
     assert_eq!(review.chains[0].comments[0].replies[0].body, "Because.");
     assert_eq!(
-        again
-            .review(&header.reference)
-            .unwrap()
-            .diff_of(2)
+        stored_change(&again.review(&header.reference).unwrap(), 2)
             .unwrap()
             .0,
         "diff --git a/x b/x\n+two\n"
@@ -193,7 +190,7 @@ fn a_commit_round_is_kept_with_no_diff() {
         "another kind's kept"
     );
     assert!(matches!(
-        again.review(&header.reference).unwrap().diff_of(2),
+        stored_change(&again.review(&header.reference).unwrap(), 2),
         Err(atm_common::Error::NotFound(_))
     ));
     assert_eq!(again.problems().unwrap(), Vec::<String>::new());

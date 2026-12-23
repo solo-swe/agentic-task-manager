@@ -714,7 +714,7 @@ fn a_chain_is_anchored_anew() {
 
 /// The change round `number` of `record`'s review stored, as comparing its rounds reads it
 fn stored_change(record: &ReviewRecord, number: u32) -> Option<Patch> {
-    crate::rounds::RoundDiffs::diff_of(&record.review, number).ok()
+    crate::test_support::stored_change(&record.review, number).ok()
 }
 
 /// A stored change is a round's from before rounds were commits; a commit round's is derived, and a round the review
@@ -728,12 +728,6 @@ fn only_a_stored_rounds_change_is_kept() {
     for number in [0, 2, 3] {
         assert_eq!(stored_change(&record, number), None, "{number}");
     }
-    assert_eq!(
-        crate::rounds::RoundDiffs::diff_of(&record.review, 2),
-        Err(Error::NotFound(
-            "CR-7 has no stored change for round 2".into()
-        ))
-    );
 }
 
 /// What the writers over a store make: a chain started under the review's next IDs, its text trimmed; a reply in the

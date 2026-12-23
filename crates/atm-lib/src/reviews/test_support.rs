@@ -214,6 +214,66 @@ pub(crate) fn model_of(header: &super::ReviewHeader) -> atm_review::code_review:
     }
 }
 
+/// A waiting code review, CR-1, of `tasks`, its work starting at `baseline`, its rounds `versions` in order, by
+/// [`AGENT`], at [`NOW`]: the model as a store reads it back.
+pub(crate) fn code_review(
+    tasks: &[&str],
+    baseline: Box<dyn atm_review::code_review::CodeVersion>,
+    versions: Vec<Box<dyn atm_review::code_review::CodeVersion>>,
+) -> atm_review::code_review::CodeReview {
+    use atm_review::code_review::{
+        CodeReview, Markdown, ReviewData, ReviewIdentity, ReviewTitle, Round, RoundContent,
+    };
+    let now = atm_common::Instant::parse(NOW).unwrap();
+    let data = ReviewData {
+        title: ReviewTitle::new("t"),
+        summary: Markdown::new(""),
+        status: Status::Waiting,
+        author: None,
+        worker: None,
+        reviewers: Vec::new(),
+        created: now,
+        updated: now,
+    };
+    let covers = tasks
+        .iter()
+        .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+        .collect();
+    let identity = ReviewIdentity::numbered(super::ReviewId("r".into()), 1);
+    let mut review = CodeReview::starting_at(identity, data, covers, baseline);
+    for version in versions {
+        let number = review.next_round();
+        let content = RoundContent {
+            number,
+            version,
+            note: Markdown::new(""),
+            by: Actor::from(AGENT),
+        };
+        review.restore_round(Round { content, at: now }).unwrap();
+    }
+    review
+}
+
+/// The code at the commit `commit`.
+pub(crate) fn at_commit(
+    commit: &atm_common::ObjectId,
+) -> Box<dyn atm_review::code_review::CodeVersion> {
+    Box::new(atm_review::code_review::CommitCodeVersion {
+        commit: atm_review::code_review::CommitId::new(commit.clone()),
+    })
+}
+
+/// A change `patch` stored on the commit `base`, or on no files (files reviewed whole).
+pub(crate) fn stored(
+    base: Option<&atm_common::ObjectId>,
+    patch: &str,
+) -> Box<dyn atm_review::code_review::CodeVersion> {
+    Box::new(atm_review::code_review::DiffCodeVersion {
+        base: base.cloned().map(atm_review::code_review::CommitId::new),
+        patch: Patch(patch.into()),
+    })
+}
+
 /// `new` kept in `store` as it is, in any status, whatever the rules and the tasks say (a review that came to it so):
 /// its header
 pub(crate) fn open_in<S: ReviewStore + ?Sized>(

@@ -3,7 +3,7 @@
 //! the approval rule, a command) sees one list of chains with nothing joined in from elsewhere (CR-467 c9).
 
 use atm_common::review::{ChainId, CommentId};
-use atm_common::{Actor, Error, Instant, Result};
+use atm_common::{Actor, Error, Instant, ProjectPath, Result};
 
 use super::{Anchor, Markdown, RoundNumber, Snippet};
 
@@ -54,6 +54,40 @@ pub struct ChainPlace {
     pub anchor: Anchor,
     pub made_in: RoundNumber,
     pub snippet: Option<Snippet>,
+}
+
+/// The lines a chain is on, where it was made: its file, its first and last line (as many as its snippet has), and the
+/// text they had, to find them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainLines {
+    pub path: ProjectPath,
+    pub lines: (u32, u32),
+    pub quote: Option<String>,
+}
+
+impl ChainPlace {
+    /// Its lines; none for a chain about a whole file or the whole review.
+    #[must_use]
+    pub fn lines(&self) -> Option<ChainLines> {
+        let snippet = self.snippet.as_ref().map(|s| s.text().to_owned());
+        let span = |first: u32| {
+            let count = snippet.as_deref().map_or(1, |s| s.lines().count().max(1));
+            (first, first + u32::try_from(count - 1).unwrap_or(0))
+        };
+        match &self.anchor {
+            Anchor::Line(origin) => Some(ChainLines {
+                path: origin.path.clone(),
+                lines: span(origin.line.0),
+                quote: snippet,
+            }),
+            Anchor::Live(position) => Some(ChainLines {
+                path: position.path.clone(),
+                lines: span(position.line.0),
+                quote: snippet.or_else(|| Some(position.content.clone()).filter(|c| !c.is_empty())),
+            }),
+            Anchor::File(_) | Anchor::Review => None,
+        }
+    }
 }
 
 /// A thread of comments at one place. Its first comment is who began it, a draft until its author publishes it; an

@@ -31,6 +31,24 @@ pub(crate) fn served(
     Ok(crate::wire::review(&store.review(reference)?))
 }
 
+/// The change round `round` of `review` stored (a round from before rounds were commits); `NotFound` for a live
+/// review, no such round, or one at a commit, which stores none.
+pub(crate) fn stored_change(
+    review: &crate::code_review::ReviewModel,
+    round: u32,
+) -> atm_common::Result<crate::model::Patch> {
+    let crate::code_review::ReviewModel::Code(code) = review else {
+        return Err(atm_common::Error::NotFound(
+            "a live review has no rounds".into(),
+        ));
+    };
+    crate::code_review::RoundNumber::new(round)
+        .and_then(|n| code.round(n).ok())
+        .and_then(crate::code_review::Round::stored_change)
+        .cloned()
+        .ok_or_else(|| atm_common::Error::NotFound(format!("no stored change for round {round}")))
+}
+
 /// Who the review a store answered a write with is: its ID, number and reference (the writes answer in atm's shapes
 /// until they take the model's).
 pub(crate) fn identity_of(header: &ReviewHeader) -> ReviewIdentity {

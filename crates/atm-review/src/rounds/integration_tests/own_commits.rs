@@ -3,8 +3,9 @@
 //! commits an older atm recorded (ATM-786) is read as it is, its binary files from its commits (ATM-1027).
 
 use super::super::{
-    RangeRound, RoundStart, as_increment, between, file_changes, from_range, round_tree,
+    RangeRound, RoundStart, RoundTrees, RoundView, as_increment, between, file_changes, from_range,
 };
+use super::code;
 use crate::code_review::Resolution;
 use crate::folder::convert::{LegacyReview, convert};
 use crate::folder::format::ReviewRecord;
@@ -91,7 +92,8 @@ impl Repo {
     /// stored. What it said
     fn add(&self, store: &mut MemoryStore, range: (usize, usize)) -> Option<String> {
         let made = self.range(range.0, range.1);
-        let (round, said) = as_increment(&self.vcs, &current(store), made.round, Some(&made.base));
+        let model = rounds_of(store);
+        let (round, said) = as_increment(&self.vcs, code(&model), made.round, Some(&made.base));
         Reviews::new(store)
             .add_round(&ReviewRef::numbered(1), &round)
             .unwrap();
@@ -177,11 +179,14 @@ fn added(patch: &str) -> Vec<&str> {
     lines
 }
 
+/// The view of round `to` since `since` of the review `store` holds.
+fn view_of(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> RoundView {
+    let model = rounds_of(store);
+    between(&repo.vcs, &RoundTrees::new(code(&model)), since, to).unwrap()
+}
+
 fn view(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> String {
-    between(&repo.vcs, &rounds_of(store), &current(store), since, to)
-        .unwrap()
-        .diff
-        .patch
+    view_of(repo, store, since, to).diff.patch
 }
 
 /// Task A (ATM-1) and task B (ATM-2) on one branch: A's first change, B's commit, A's fix, B's again, A's again
@@ -213,16 +218,7 @@ fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_be
         }
     );
     // B's commit is in it: its file in the view (a commit round's files are derived, never listed), and its line
-    let view_files = between(
-        &repo.vcs,
-        &rounds_of(&store),
-        &review,
-        RoundStart::Round(1),
-        2,
-    )
-    .unwrap()
-    .diff
-    .files;
+    let view_files = view_of(&repo, &store, RoundStart::Round(1), 2).diff.files;
     let files: Vec<&str> = view_files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["a.rs", "b.rs"]);
     assert_eq!(
@@ -277,7 +273,10 @@ fn with_screenshots() -> Repo {
 
 /// What round `number`'s tree has at `path`
 fn in_round(repo: &Repo, store: &MemoryStore, number: u32, path: &str) -> Option<String> {
-    let tree = round_tree(&repo.vcs, &rounds_of(store), &current(store), number).unwrap();
+    let model = rounds_of(store);
+    let tree = RoundTrees::new(code(&model))
+        .tree(&repo.vcs, number)
+        .unwrap();
     repo.vcs.file_in(&tree, path)
 }
 
@@ -301,15 +300,7 @@ fn a_round_of_own_commits_carries_the_binary_files_they_change() {
         Some("PNG\0old")
     );
     // And in the view since round 1
-    let since = between(
-        &repo.vcs,
-        &rounds_of(&store),
-        &current(&store),
-        RoundStart::Round(1),
-        2,
-    )
-    .unwrap()
-    .diff;
+    let since = view_of(&repo, &store, RoundStart::Round(1), 2).diff;
     let mut paths: Vec<&str> = since.files.iter().map(|f| f.path.as_str()).collect();
     paths.sort_unstable();
     assert_eq!(paths, ["a.rs", "added.png", "shot.png"]);

@@ -1,18 +1,27 @@
 //! The rounds' integration tests: rounds made from throwaway repositories, through git. Reading hunks and following
 //! anchors on values is `tests`.
 
-use super::Placement;
+use super::{Placement, RoundTrees};
+use crate::code_review::{CodeReview, ReviewModel};
 use atm_vcs::Rev;
 
 mod own_commits;
 mod views;
+
+/// The code review `model` is.
+fn code(model: &ReviewModel) -> &CodeReview {
+    match model {
+        ReviewModel::Code(code) => code,
+        ReviewModel::Live(_) => panic!("a code review"),
+    }
+}
 
 /// A repository with `a.rs` committed, and two rounds of uncommitted changes to it in a review.
 #[test]
 fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     use super::{compare, from_working, place};
     use crate::memory::MemoryStore;
-    use crate::model::{Actor, Anchor, ReviewRef, Status};
+    use crate::model::{Actor, ReviewRef, Status};
     use crate::rules::Reviews;
     use crate::store::NewReview;
 
@@ -57,13 +66,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
             first: from_working(&vcs, "HEAD", &agent).unwrap(),
         })
         .unwrap();
-    let on = |lines: (u32, u32), quote: &str| Anchor {
-        round: Some(1),
-        path: Some("a.rs".into()),
-        lines: Some(lines),
-        quote: Some(quote.into()),
-        ..Anchor::default()
-    };
+    let on = |line: u32, quote: &str| super::tests::chain_place(1, "a.rs", line, quote);
 
     // Round 2: two lines added at the top, line 3 rewritten again
     std::fs::write(
@@ -77,9 +80,9 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
             &from_working(&vcs, "HEAD", &agent).unwrap(),
         )
         .unwrap();
-    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let rounds = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
-    let between = compare(&vcs, &rounds, &review, 1, 2).unwrap();
+    let model = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
+    let trees = RoundTrees::new(code(&model));
+    let between = compare(&vcs, &trees, 1, 2).unwrap();
     assert!(
         between.0.contains("+// one") && between.0.contains("+let shell = shell_pid();"),
         "{}",
@@ -92,11 +95,11 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
 
     // `fn b` untouched: moved down two lines; `let shell = 1;` rewritten: drifted
     assert_eq!(
-        place(&vcs, &rounds, &review, &on((2, 2), "fn b() {}"), 2).unwrap(),
+        place(&vcs, &trees, &on(2, "fn b() {}"), 1, 2).unwrap(),
         Placement::At((4, 4))
     );
     assert_eq!(
-        place(&vcs, &rounds, &review, &on((3, 3), "let shell = 1;"), 2).unwrap(),
+        place(&vcs, &trees, &on(3, "let shell = 1;"), 1, 2).unwrap(),
         Placement::Drifted {
             last: (5, 5),
             made_on: 1,
@@ -153,8 +156,8 @@ fn changes(round: &crate::store::NewRound) -> Vec<(String, crate::model::FileSta
 
 #[test]
 fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
-    use super::{from_range, tree};
-    use crate::model::{Actor, FileStatus, Round, RoundKind};
+    use super::from_range;
+    use crate::model::{Actor, FileStatus, RoundKind};
 
     let old = b"one\ntwo\nthree\nfour\nfive\n";
     let (dir, vcs) = repo(&[
@@ -213,16 +216,11 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     // No diff stored (ADR-018 §7)
     assert_eq!(round.patch, crate::model::Patch::default());
     // Its tree is the head commit's
-    let first = Round {
-        number: 1,
-        kind: round.kind.clone(),
-        submodule: round.submodule.clone(),
-        files: round.files.clone(),
-        by: by.clone(),
-        at: atm_common::Instant::EPOCH,
-        note: None,
-    };
-    let head_tree = tree(&vcs, &first, &round.patch).unwrap();
+    let review = super::tests::code_review(
+        super::tests::at_object(&made.base),
+        vec![super::tests::version_of(&round.kind, &round.patch)],
+    );
+    let head_tree = RoundTrees::new(&review).tree(&vcs, 1).unwrap();
     assert_eq!(head_tree, Rev::of(&vcs.tree_of(&Rev::head()).unwrap()));
     assert_eq!(
         vcs.file_in(&head_tree, "c.rs").as_deref(),
@@ -239,8 +237,8 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
 
 #[test]
 fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt() {
-    use super::{from_working, tree};
-    use crate::model::{Actor, FileStatus, Round, RoundKind};
+    use super::from_working;
+    use crate::model::{Actor, FileStatus, RoundKind};
 
     let (dir, vcs) = repo(&[("a.rs", b"fn a() {}\n"), (TASKS, b"{}\n")]);
     let root = dir.path();
@@ -275,16 +273,11 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
         .unwrap();
     assert!(status.contains("?? src/"), "{status}");
     // Rebuilt from its base and its diff, the binary file left as the base had it (not at all)
-    let first = Round {
-        number: 1,
-        kind: round.kind.clone(),
-        submodule: round.submodule.clone(),
-        files: round.files.clone(),
-        by,
-        at: atm_common::Instant::EPOCH,
-        note: None,
-    };
-    let rebuilt = tree(&vcs, &first, &round.patch).unwrap();
+    let review = super::tests::code_review(
+        super::tests::stored(None, &crate::model::Patch::default()),
+        vec![super::tests::version_of(&round.kind, &round.patch)],
+    );
+    let rebuilt = RoundTrees::new(&review).tree(&vcs, 1).unwrap();
     assert_eq!(
         vcs.file_in(&rebuilt, "src/new.rs").as_deref(),
         Some("fn new() {}\n")
@@ -353,9 +346,8 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
             .unwrap(),
         )
         .unwrap();
-    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let rounds = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
-    let between = compare(&vcs, &rounds, &review, 1, 2).unwrap();
+    let model = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
+    let between = compare(&vcs, &RoundTrees::new(code(&model)), 1, 2).unwrap();
     // The one line that changed, and nothing about the file round 2 didn't name
     assert!(
         between.0.contains("-Old step.") && between.0.contains("+New step."),
@@ -368,9 +360,9 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
 
 #[test]
 fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
-    use super::{compare, from_files, place, tree};
+    use super::{compare, from_files, place};
     use crate::memory::MemoryStore;
-    use crate::model::{Actor, Anchor, FileStatus, ReviewRef, RoundKind, Status};
+    use crate::model::{Actor, FileStatus, ReviewRef, RoundKind, Status};
     use crate::rules::Reviews;
     use crate::store::{NewReview, ReviewStore};
 
@@ -433,18 +425,13 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
             .unwrap(),
         )
         .unwrap();
-    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let rounds = store.review(&ReviewRef::numbered(1)).unwrap();
+    let model = store.review(&ReviewRef::numbered(1)).unwrap();
+    let trees = RoundTrees::new(code(&model));
     // Rebuilt from nothing: the named files only
-    let rebuilt = tree(
-        &vcs,
-        &review.rounds[0],
-        &super::RoundDiffs::diff_of(&rounds, 1).unwrap(),
-    )
-    .unwrap();
+    let rebuilt = trees.tree(&vcs, 1).unwrap();
     assert!(vcs.file_in(&rebuilt, "docs/plan.md").is_some());
     assert_eq!(vcs.file_in(&rebuilt, "a.rs"), None);
-    let between = compare(&vcs, &rounds, &review, 1, 2).unwrap();
+    let between = compare(&vcs, &trees, 1, 2).unwrap();
     assert!(
         between.0.contains("-Old step.") && between.0.contains("+New step."),
         "{}",
@@ -452,15 +439,9 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     );
     assert!(!between.0.contains("+# Plan"), "{}", between.0);
     // A comment on the kept line stays on it
-    let kept = Anchor {
-        round: Some(1),
-        path: Some("docs/plan.md".into()),
-        lines: Some((4, 4)),
-        quote: Some("Kept step.".into()),
-        ..Anchor::default()
-    };
+    let kept = super::tests::chain_place(1, "docs/plan.md", 4, "Kept step.");
     assert_eq!(
-        place(&vcs, &rounds, &review, &kept, 2).unwrap(),
+        place(&vcs, &trees, &kept, 1, 2).unwrap(),
         Placement::At((4, 4))
     );
 }

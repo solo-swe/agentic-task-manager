@@ -1,10 +1,104 @@
 //! The rounds' unit tests: reading hunks and following anchors, on values, and the rules on a fake repository
 //! (`repository`). Rounds made from repositories, through git, are `integration_tests`.
 
+use atm_common::review::{Patch, RoundKind};
+use atm_common::{Actor, Instant, ObjectId, ProjectPath};
+use atm_vcs::{LineNumber, LineOrigin};
+
 use super::{Hunk, Placement, follow, hunks};
+use crate::code_review::test_support::{identity, waiting_data};
+use crate::code_review::{
+    Anchor, ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion,
+    Markdown, Round, RoundContent, RoundNumber, Snippet,
+};
 
 mod repository;
 mod scenarios;
+
+/// The fake repository's commit `name`.
+pub(super) fn object(name: &str) -> ObjectId {
+    ObjectId::parse(atm_vcs::fake::id(name).as_ref()).unwrap()
+}
+
+/// A round at the fake repository's commit `name`.
+pub(super) fn at_commit(name: &str) -> Box<dyn CodeVersion> {
+    at_object(&object(name))
+}
+
+/// A round at the commit `commit`.
+pub(super) fn at_object(commit: &ObjectId) -> Box<dyn CodeVersion> {
+    Box::new(CommitCodeVersion {
+        commit: CommitId::new(commit.clone()),
+    })
+}
+
+/// A round from before rounds were commits: `patch` stored on the commit `base` (the working copy's change), or on no
+/// files (files reviewed whole); its binary files left out, as a stored change has none.
+pub(super) fn stored(base: Option<&ObjectId>, patch: &Patch) -> Box<dyn CodeVersion> {
+    Box::new(DiffCodeVersion {
+        base: base.cloned().map(CommitId::new),
+        patch: Patch(crate::folder::convert::without_binaries(&patch.0)),
+    })
+}
+
+/// The version a round of `kind` with `patch` is, as a store reads it back.
+pub(super) fn version_of(kind: &RoundKind, patch: &Patch) -> Box<dyn CodeVersion> {
+    match kind {
+        RoundKind::Commit { commit, .. } => Box::new(CommitCodeVersion {
+            commit: CommitId::new(ObjectId::parse(commit).unwrap()),
+        }),
+        RoundKind::Working { base } => stored(Some(&ObjectId::parse(base).unwrap()), patch),
+        RoundKind::Files => stored(None, patch),
+        RoundKind::Range { .. } | RoundKind::Commits { .. } => {
+            unreachable!("atm makes no such round")
+        }
+    }
+}
+
+/// A code review starting at `baseline`, its rounds `versions`, in order, by an agent.
+pub(super) fn code_review(
+    baseline: Box<dyn CodeVersion>,
+    versions: Vec<Box<dyn CodeVersion>>,
+) -> CodeReview {
+    let mut review =
+        CodeReview::starting_at(identity("CR-1"), waiting_data(), Vec::new(), baseline);
+    for version in versions {
+        let number = review.next_round();
+        review
+            .restore_round(Round {
+                content: RoundContent {
+                    number,
+                    version,
+                    note: Markdown::new(""),
+                    by: Actor::from("claude:A"),
+                },
+                at: Instant::EPOCH,
+            })
+            .unwrap();
+    }
+    review
+}
+
+/// A code review starting at the commit `baseline`, its rounds at the commits `rounds`.
+pub(super) fn commit_review(baseline: &str, rounds: &[&str]) -> CodeReview {
+    code_review(
+        at_commit(baseline),
+        rounds.iter().map(|name| at_commit(name)).collect(),
+    )
+}
+
+/// The place of a chain made on round `made_in`, on line `line` of `path`, which held `quote`.
+pub(super) fn chain_place(made_in: u32, path: &str, line: u32, quote: &str) -> ChainPlace {
+    ChainPlace {
+        anchor: Anchor::Line(LineOrigin {
+            commit: object("origin"),
+            path: ProjectPath::parse(path).unwrap(),
+            line: LineNumber(line),
+        }),
+        made_in: RoundNumber::new(made_in).unwrap(),
+        snippet: Some(Snippet::new(quote)),
+    }
+}
 
 /// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
 fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
@@ -270,58 +364,43 @@ fn a_quote_is_found_nearest_its_last_place_with_its_indentation_ignored() {
 
 #[test]
 fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
-    use super::{compare, place};
-    use crate::memory::MemoryStore;
-    use crate::model::{Actor, Anchor, Patch, ReviewRef, RoundKind, Status};
-    use crate::store::{NewReview, NewRound, ReviewStore};
+    use super::{RoundTrees, compare, place};
+    use crate::code_review::FileVersion;
 
-    let mut store = MemoryStore::new();
-    let by = Actor::from("claude:A");
-    crate::records::keep_opened(
-        &mut store,
-        &NewReview {
-            title: "T".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(by.clone()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Files,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by,
-                note: None,
-            },
-        },
-    )
-    .unwrap();
-    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let rounds = store.review(&ReviewRef::numbered(1)).unwrap();
+    let review = code_review(
+        stored(None, &Patch::default()),
+        vec![stored(None, &Patch::default())],
+    );
+    let trees = RoundTrees::new(&review);
     // None of these asks the repository: a mock with nothing expected fails any call
     let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
-    let on = |path: Option<&str>, lines| Anchor {
-        round: Some(1),
-        path: path.map(String::from),
-        lines,
-        ..Anchor::default()
+    let about = |anchor| ChainPlace {
+        anchor,
+        made_in: RoundNumber::FIRST,
+        snippet: None,
     };
-    for (anchor, to, placed) in [
-        (on(None, None), 3, Placement::Whole),
-        (on(Some("a.rs"), None), 3, Placement::Whole),
-        (on(Some("a.rs"), Some((4, 6))), 1, Placement::At((4, 6))),
+    let whole_file = Anchor::File(FileVersion {
+        commit: CommitId::new(object("a")),
+        path: ProjectPath::parse("a.rs").unwrap(),
+    });
+    let on_lines = ChainPlace {
+        snippet: Some(Snippet::new("4\n5\n6")),
+        ..chain_place(1, "a.rs", 4, "")
+    };
+    for (at, to, placed) in [
+        (about(Anchor::Review), 3, Placement::Whole),
+        (about(whole_file), 3, Placement::Whole),
+        (on_lines.clone(), 1, Placement::At((4, 6))),
     ] {
-        assert_eq!(place(&vcs, &rounds, &review, &anchor, to).unwrap(), placed);
+        assert_eq!(place(&vcs, &trees, &at, 1, to).unwrap(), placed);
     }
     // A round the review hasn't
     assert!(matches!(
-        place(&vcs, &rounds, &review, &on(Some("a.rs"), Some((1, 1))), 2),
+        place(&vcs, &trees, &on_lines, 1, 2),
         Err(atm_common::Error::NotFound(_))
     ));
     assert!(matches!(
-        compare(&vcs, &rounds, &review, 1, 2),
+        compare(&vcs, &trees, 1, 2),
         Err(atm_common::Error::NotFound(_))
     ));
 }

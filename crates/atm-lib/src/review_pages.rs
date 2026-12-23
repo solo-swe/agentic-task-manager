@@ -4,16 +4,15 @@
 //! tree a round is rebuilt to from its diff), and every chain placed in the round shown, or drifted. Both front ends
 //! answer these (the REST API's read routes, the app's commands), with the project opened as the user.
 
-use atm_common::review_draft::{Draft, Place};
+use atm_common::review_draft::Draft;
 use atm_common::{Error, Result};
 use serde::Deserialize;
 
 use crate::project::Project;
 use crate::reviews::{
-    self, Actor, Anchor, Chain, Patch, Review, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
-    ReviewStore, Round, RoundKind, Status, rounds,
+    self, Actor, Anchor, Review, ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore,
+    Round, Status, rounds,
 };
-use atm_review::rounds::RoundDiffs;
 
 fn me(project: &Project) -> Actor {
     project
@@ -34,13 +33,11 @@ pub(crate) use ownership::commit_owners;
 pub use ownership::{ReviewLines, review_lines};
 pub use page::*;
 pub use patches::*;
-#[cfg(test)]
-use view::round_of;
 pub use view::{
     CommentOrigin, ReviewView, ShownChain, ShownComment, ShownDraft, SubmoduleMove, ViewFile,
     ViewPlacement,
 };
-use view::{drafts_of, shown_with};
+use view::{PageRounds, drafts_of, shown_with};
 pub use waiting::*;
 
 #[cfg(test)]

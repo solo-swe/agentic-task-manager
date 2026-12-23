@@ -13,12 +13,12 @@ use crate::model::{
     Actor, Anchor, Chain, CommentId, Patch, ReviewId, ReviewRef, RoundKind, Status,
 };
 use crate::records::{live_opening, opening, place_of, round_content};
-use crate::rounds::RoundDiffs;
 use crate::store::{
     ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
     ReviewStore, ReviewVersion, RewriteRecording,
 };
 use crate::test_support::served;
+use crate::test_support::stored_change;
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")
@@ -279,8 +279,11 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
     );
     // Its stored change, kept as given
     let kept = store.review(&first.reference).unwrap();
-    assert_eq!(kept.diff_of(1).unwrap().0, "diff --git a/x b/x\n+one\n");
-    assert!(matches!(kept.diff_of(2), Err(Error::NotFound(_))));
+    assert_eq!(
+        stored_change(&kept, 1).unwrap().0,
+        "diff --git a/x b/x\n+one\n"
+    );
+    assert!(matches!(stored_change(&kept, 2), Err(Error::NotFound(_))));
     // Found by its ID as well as its reference
     assert_eq!(
         served(&*store, &ReviewRef(second.id.0.clone()))
@@ -452,7 +455,7 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         review.rounds.iter().map(|r| r.number).collect::<Vec<_>>(),
         [1, 2, 3]
     );
-    assert_eq!(kept(store, &id).diff_of(3).unwrap().0, "+three\n");
+    assert_eq!(stored_change(&kept(store, &id), 3).unwrap().0, "+three\n");
     // An empty task list is kept as empty
     store.set_covers(&id, Vec::new()).unwrap();
     assert_eq!(

@@ -10,97 +10,101 @@
 use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
-use crate::code_review::{CodeReview, ReviewModel, RoundNumber, round_keep};
-use crate::model::{
-    Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewRef, Round, RoundKind,
+use crate::code_review::{
+    ChainPlace, CodeReview, DiffCodeVersion, LiveReview, Markdown, Round as CodeRound,
+    RoundContent, RoundNumber, VersionTree, round_keep,
 };
+use crate::model::{Actor, FileChange, FileStatus, Patch, ReviewRef, Round, RoundKind};
 use crate::store::NewRound;
 
-/// What comparing a review's rounds reads: a round's diff. Its rounds as the review holds them, or those and one not
-/// stored: a live review's working copy now, shown before it is a checkpoint (ATM-576).
-pub trait RoundDiffs {
-    /// Round `round`'s diff.
-    ///
-    /// # Errors
-    /// No such round, or one that stored no change (a round at a commit).
-    fn diff_of(&self, round: u32) -> Result<Patch>;
-
-    /// Round `round`'s tree, when [`round_tree`] rebuilt it before and it was kept (ATM-1134); none otherwise.
-    fn kept_tree(&self, _round: u32) -> Option<Rev> {
-        None
-    }
-
-    /// Keeps round `round`'s tree, once [`round_tree`] rebuilt it, so it isn't rebuilt again while it is kept.
-    fn keep_tree(&self, _round: u32, _tree: &Rev) {}
-}
-
-impl RoundDiffs for ReviewModel {
-    fn diff_of(&self, round: u32) -> Result<Patch> {
-        self.rounds()
-            .iter()
-            .find(|r| r.content.number.get() == round)
-            .and_then(crate::code_review::Round::stored_change)
-            .cloned()
-            .ok_or_else(|| {
-                Error::NotFound(format!(
-                    "{} has no stored change for round {round}",
-                    self.identity().reference
-                ))
-            })
-    }
-}
-
-/// A review's rounds read through `S`, each round's tree rebuilt at most once while this lives (ATM-1134): a view and
-/// its chains' places ask for the same rounds' trees over and over, and a round of own commits is rebuilt from every
-/// round before it.
-pub struct RoundTrees<'a, S: RoundDiffs + ?Sized> {
-    rounds: &'a S,
+/// A code review's rounds, each round's files made at most once while this lives (ATM-1134): a view and its chains'
+/// places ask for the same rounds' trees over and over, and a stored change is applied again for each.
+pub struct RoundTrees<'a> {
+    review: &'a CodeReview,
     trees: std::cell::RefCell<std::collections::BTreeMap<u32, Rev>>,
 }
 
-impl<'a, S: RoundDiffs + ?Sized> RoundTrees<'a, S> {
-    /// `rounds`, none of their trees kept yet.
+impl<'a> RoundTrees<'a> {
+    /// `review`'s rounds, none of their trees made yet.
     #[must_use]
-    pub fn new(rounds: &'a S) -> Self {
+    pub fn new(review: &'a CodeReview) -> Self {
         Self {
-            rounds,
+            review,
             trees: std::cell::RefCell::default(),
         }
     }
+
+    /// The review whose rounds they are.
+    #[must_use]
+    pub fn review(&self) -> &'a CodeReview {
+        self.review
+    }
+
+    /// Round `number`.
+    ///
+    /// # Errors
+    /// `NotFound` when the review hasn't it.
+    pub fn round(&self, number: u32) -> Result<&'a CodeRound> {
+        let n = RoundNumber::new(number).ok_or_else(|| {
+            Error::NotFound(format!(
+                "{} has no round 0",
+                self.review.identity().reference
+            ))
+        })?;
+        self.review.round(n)
+    }
+
+    /// Round `number`'s files in `repo`, the review's repository ([`review_repository`]): its commit's, or its stored
+    /// change applied where it was taken.
+    ///
+    /// # Errors
+    /// No such round; version control's, when it can't make them (a base gone from this clone).
+    pub fn tree(&self, repo: &Vcs, number: u32) -> Result<Rev> {
+        if let Some(kept) = self.trees.borrow().get(&number) {
+            return Ok(kept.clone());
+        }
+        // A commit's by its tree, as a stored change's is: the object a view's sides are read from
+        let tree = match self.round(number)?.content.version.tree(&**repo)? {
+            VersionTree::Commit(commit) => Rev::of(&repo.tree_of(&commit.rev())?),
+            VersionTree::Tree(tree) => Rev::of(&tree),
+        };
+        self.trees.borrow_mut().insert(number, tree.clone());
+        Ok(tree)
+    }
 }
 
-impl<S: RoundDiffs + ?Sized> RoundDiffs for RoundTrees<'_, S> {
-    fn diff_of(&self, round: u32) -> Result<Patch> {
-        self.rounds.diff_of(round)
-    }
-
-    fn kept_tree(&self, round: u32) -> Option<Rev> {
-        let kept = self.trees.borrow().get(&round).cloned();
-        kept.or_else(|| self.rounds.kept_tree(round))
-    }
-
-    fn keep_tree(&self, round: u32, tree: &Rev) {
-        self.trees.borrow_mut().insert(round, tree.clone());
-        self.rounds.keep_tree(round, tree);
-    }
-}
-
-/// A review's working copy now as round `number`, after its stored rounds: what a live review shows until a comment
-/// makes it a checkpoint (ATM-576).
+/// A live review with its working copy now as its one round (ADR-018 §4.7, ATM-1123), never stored: what its page
+/// shows, its chains placed in it. A binary file's change is left out of the round's files, as a stored change's is:
+/// a patch never carries its bytes.
 #[must_use]
-pub fn unstored(number: u32, new: NewRound, at: Instant) -> (Round, Patch) {
-    (
-        Round {
-            number,
-            kind: new.kind,
-            submodule: new.submodule,
-            files: new.files,
-            by: new.by,
-            at,
-            note: new.note,
+pub fn with_working_copy(live: &LiveReview, working: NewRound, at: Instant) -> CodeReview {
+    let mut review = CodeReview::new(
+        live.identity.clone(),
+        live.data.clone(),
+        Vec::new(),
+        live.baseline.clone(),
+    );
+    review.submodule = working
+        .submodule
+        .as_deref()
+        .and_then(|folder| ProjectPath::parse(folder).ok());
+    let version = DiffCodeVersion {
+        base: Some(live.baseline.clone()),
+        patch: Patch(crate::folder::convert::without_binaries(&working.patch.0)),
+    };
+    let round = CodeRound {
+        content: RoundContent {
+            number: RoundNumber::FIRST,
+            version: Box::new(version),
+            note: Markdown::new(working.note.unwrap_or_default()),
+            by: working.by,
         },
-        new.patch,
-    )
+        at,
+    };
+    // Round 1 of a review with none: it is the next
+    let _ = review.restore_round(round);
+    review.chains_mut().extend(live.chains.iter().cloned());
+    review
 }
 
 /// The files a diff changes, as a round lists them.
@@ -163,27 +167,6 @@ pub fn review_repository(vcs: &Vcs, review: &CodeReview) -> Result<Vcs> {
             ))
         }),
     }
-}
-
-/// The one repository two rounds are compared in; `Invalid` when they are of different ones (the project's and a
-/// submodule's): their trees are in different repositories.
-fn shared_repository(vcs: &Vcs, a: &Round, b: &Round) -> Result<Vcs> {
-    if a.submodule != b.submodule {
-        let name = |r: &Round| {
-            r.submodule.as_ref().map_or_else(
-                || "the project".to_string(),
-                |f| format!("the submodule {f}"),
-            )
-        };
-        return Err(Error::Invalid(format!(
-            "round {} is of {} and round {} of {}: rounds of different repositories don't compare",
-            a.number,
-            name(a),
-            b.number,
-            name(b)
-        )));
-    }
-    repository(vcs, b)
 }
 
 /// The format a commit round is written in (ADR-018 §7: `rounds/N.json`'s `version`).
@@ -288,147 +271,6 @@ pub fn from_files(vcs: &Vcs, paths: &[ProjectPath], by: &Actor) -> Result<NewRou
     Ok(round(vcs, RoundKind::Files, vcs.diff_files(paths)?, by))
 }
 
-/// A round's tree: a range's head commit's, else its files rebuilt from its base (the empty tree for files reviewed
-/// whole) and its diff, binary files left as they were.
-///
-/// # Errors
-/// The base is gone from this clone, or the diff doesn't apply to it; the round's submodule isn't checked out here.
-pub fn tree(vcs: &Vcs, round: &Round, patch: &Patch) -> Result<Rev> {
-    let vcs = &repository(vcs, round)?;
-    let binary: Vec<String> = round
-        .files
-        .iter()
-        .filter(|f| f.binary)
-        .map(|f| f.path.clone())
-        .collect();
-    let tree = match &round.kind {
-        RoundKind::Range { head, .. } | RoundKind::Commit { commit: head, .. } => {
-            vcs.tree_of(&recorded(head)?)
-        }
-        RoundKind::Working { base } => vcs.tree_after(Some(&recorded(base)?), &patch.0, &binary),
-        RoundKind::Files => vcs.tree_after(None, &patch.0, &binary),
-        RoundKind::Commits { .. } => {
-            return Err(Error::Invalid(format!(
-                "round {} is rebuilt from the round before: read it with round_tree",
-                round.number
-            )));
-        }
-    }?;
-    Ok(Rev::of(&tree))
-}
-
-/// Round `number`'s tree, as [`tree`] has it, and for a round of the review's own commits (ATM-786) the round
-/// before's tree with its diff applied: it is rebuilt from the rounds before it, as far back as they go. One `store`
-/// kept ([`RoundDiffs::kept_tree`]) is taken as it is, and one rebuilt is kept.
-///
-/// # Errors
-/// No such round, or no round before a round of own commits; a tree can't be had here, as [`tree`]'s.
-pub fn round_tree<S: RoundDiffs + ?Sized>(
-    vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    number: u32,
-) -> Result<Rev> {
-    if let Some(kept) = store.kept_tree(number) {
-        return Ok(kept);
-    }
-    let tree = rebuilt_tree(vcs, store, review, number)?;
-    store.keep_tree(number, &tree);
-    Ok(tree)
-}
-
-/// Round `number`'s tree, made as [`round_tree`] says.
-fn rebuilt_tree<S: RoundDiffs + ?Sized>(
-    vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    number: u32,
-) -> Result<Rev> {
-    let round = round_of(review, number)?;
-    let commits = match &round.kind {
-        RoundKind::Commits { commits, .. } => commits,
-        // A commit's tree: its diff isn't read (a commit round has none stored)
-        RoundKind::Range { .. } | RoundKind::Commit { .. } => {
-            return tree(vcs, round, &Patch::default());
-        }
-        RoundKind::Working { .. } | RoundKind::Files => {
-            return tree(vcs, round, &store.diff_of(number)?);
-        }
-    };
-    let patch = store.diff_of(number)?;
-    let before = review
-        .rounds
-        .iter()
-        .filter(|r| r.number < number)
-        .max_by_key(|r| r.number)
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "round {number} is rebuilt from the round before, and there is none"
-            ))
-        })?;
-    let from = round_tree(vcs, store, review, before.number)?;
-    let repo = repository(vcs, round)?;
-    // Each commit's binary files, read from the commits rather than the round's list: a round recorded before
-    // ATM-1027 doesn't list them
-    let changed = commits
-        .iter()
-        .map(|sha| Ok((recorded(sha)?, binaries_changed(&repo, sha)?)))
-        .collect::<Result<Vec<_>>>()?;
-    let mut skip = binary_of(round);
-    skip.extend(
-        changed
-            .iter()
-            .flat_map(|(_, binary)| binary.iter().cloned()),
-    );
-    let mut tree = Rev::of(&repo.tree_after(Some(&from), &patch.0, &skip)?);
-    for (commit, binary) in &changed {
-        tree = with_binaries(&repo, &tree, commit, binary)?;
-    }
-    Ok(tree)
-}
-
-/// The binary files commit `sha` changes (atm's task folder left out), as it changed its first parent.
-fn binaries_changed(repo: &Vcs, sha: &str) -> Result<Vec<String>> {
-    let commit = Rev::new(sha)?;
-    let parent = Rev::new(&format!("{sha}^"))?;
-    Ok(repo
-        .diff_range(&parent, &commit, &[TASK_DIR])?
-        .files
-        .into_iter()
-        .filter(|f| f.binary)
-        .map(|f| f.path)
-        .collect())
-}
-
-/// `tree` with `binary` as `commit` has them (ATM-1027): a patch doesn't carry binary files, so a round rebuilt from
-/// patches takes them from the commit that changed them. `tree` itself when there are none.
-fn with_binaries(repo: &Vcs, tree: &Rev, commit: &Rev, binary: &[String]) -> Result<Rev> {
-    if binary.is_empty() {
-        return Ok(tree.clone());
-    }
-    Ok(Rev::of(&repo.tree_with(tree, commit, binary)?))
-}
-
-/// The binary files a round lists, which its patch doesn't carry.
-fn binary_of(round: &Round) -> Vec<String> {
-    round
-        .files
-        .iter()
-        .filter(|f| f.binary)
-        .map(|f| f.path.clone())
-        .collect()
-}
-
-fn round_of(review: &Review, number: u32) -> Result<&Round> {
-    review
-        .rounds
-        .iter()
-        .find(|r| r.number == number)
-        .ok_or_else(|| {
-            Error::NotFound(format!("{} has no round {number}", review.header.reference))
-        })
-}
-
 /// Where a view of a review starts (ATM-725). A review is a chain of increments, one a round: round 1's from the
 /// review's base to its result, round N's from round N−1's result to its own. A view adds up those between its start
 /// and its round: the whole change of round N from the base, or what changed since round M.
@@ -458,69 +300,43 @@ pub struct RoundView {
 /// for the files it names, not for the others, which its tree doesn't have).
 ///
 /// # Errors
-/// No such round, a start not before `to`, rounds of different repositories, or a round's tree can't be had here (its
-/// base is gone from this clone).
-pub fn between<S: RoundDiffs + ?Sized>(
-    vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    since: RoundStart,
-    to: u32,
-) -> Result<RoundView> {
-    let b = round_of(review, to)?;
-    let first = review
-        .rounds
-        .iter()
-        .min_by_key(|r| r.number)
-        .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
-    let from = match since {
-        RoundStart::Base => first,
-        RoundStart::Round(m) if m >= to => {
+/// No such round, a start not before `to`, the review's submodule not checked out here, or a round's tree can't be
+/// had here (its base is gone from this clone).
+pub fn between(vcs: &Vcs, trees: &RoundTrees, since: RoundStart, to: u32) -> Result<RoundView> {
+    let review = trees.review();
+    let b = trees.round(to)?;
+    if let RoundStart::Round(m) = since {
+        if m >= to {
             return Err(Error::Invalid(format!(
                 "round {to} since round {m}: name an earlier round"
             )));
         }
-        RoundStart::Round(m) => round_of(review, m)?,
-    };
-    let repo = shared_repository(vcs, from, b)?;
-    let after = round_tree(vcs, store, review, to)?;
-    let before = match (since, &first.kind) {
-        (
-            RoundStart::Base,
-            RoundKind::Range { base, .. }
-            | RoundKind::Commits { base, .. }
-            | RoundKind::Working { base },
-        ) => recorded(base)?,
-        (RoundStart::Base, RoundKind::Commit { .. }) => match &review.header.baseline {
-            Some(base) => recorded(base.as_str())?,
-            None => {
-                return Err(Error::Invalid(format!(
-                    "{} records no baseline: where its work starts isn't known",
-                    review.header.reference
-                )));
-            }
-        },
-        (RoundStart::Base, RoundKind::Files) => Rev::of(&repo.empty_tree()?),
-        (RoundStart::Round(m), _) => round_tree(vcs, store, review, m)?,
+        trees.round(m)?;
+    }
+    let repo = review_repository(vcs, review)?;
+    let after = trees.tree(&repo, to)?;
+    let before = match since {
+        RoundStart::Base => baseline_tree(&repo, review)?,
+        RoundStart::Round(m) => trees.tree(&repo, m)?,
     };
     // The rounds the view spans: from the first (the base) or from round M, to round N
     let start = match since {
-        RoundStart::Base => first.number,
+        RoundStart::Base => 1,
         RoundStart::Round(m) => m,
     };
-    let spanned: Vec<&Round> = review
-        .rounds
+    let spanned: Vec<&CodeRound> = review
+        .rounds()
         .iter()
-        .filter(|r| (start..=to).contains(&r.number))
+        .filter(|r| (start..=to).contains(&r.content.number.get()))
         .collect();
-    let only: Vec<String> = if spanned.iter().any(|r| r.kind == RoundKind::Files) {
-        let mut paths: Vec<String> = spanned
-            .iter()
-            .flat_map(|r| r.files.iter().map(|f| f.path.clone()))
-            .collect();
+    let only: Vec<String> = if spanned.iter().any(|r| files_reviewed_whole(r).is_some()) {
+        let mut paths: Vec<String> = Vec::new();
+        for round in &spanned {
+            paths.extend(changed_files(&repo, trees, round)?);
+        }
         // Round N a files round: only its files (one of an earlier round it doesn't name isn't deleted)
-        if b.kind == RoundKind::Files {
-            paths.retain(|p| b.files.iter().any(|f| &f.path == p));
+        if let Some(named) = files_reviewed_whole(b) {
+            paths.retain(|p| named.contains(p));
         }
         paths.sort();
         paths.dedup();
@@ -534,6 +350,53 @@ pub fn between<S: RoundDiffs + ?Sized>(
         after,
         diff,
     })
+}
+
+/// The files a round of files reviewed whole names, from before rounds were commits (a plan, a design: a stored change
+/// on no files); none for any other round.
+fn files_reviewed_whole(round: &CodeRound) -> Option<Vec<String>> {
+    let diff = round
+        .content
+        .version
+        .as_any()
+        .downcast_ref::<DiffCodeVersion>()?;
+    diff.base.is_none().then(|| round_files(round))
+}
+
+/// The files a round changes, atm's task folder left out: its stored change's, or a commit round's, from where it
+/// starts to its commit.
+fn changed_files(repo: &Vcs, trees: &RoundTrees, round: &CodeRound) -> Result<Vec<String>> {
+    if round.stored_change().is_some() {
+        return Ok(round_files(round));
+    }
+    let number = round.content.number.get();
+    let start = match number {
+        1 => baseline_tree(repo, trees.review())?,
+        _ => trees.tree(repo, number - 1)?,
+    };
+    let diff = repo.diff_between(&start, &trees.tree(repo, number)?, &[], &[TASK_DIR])?;
+    Ok(diff.files.into_iter().map(|f| f.path).collect())
+}
+
+/// Where `review`'s work starts, in `repo`: its baseline commit, or the empty tree for files reviewed whole.
+fn baseline_tree(repo: &Vcs, review: &CodeReview) -> Result<Rev> {
+    match review.baseline().history_point() {
+        Some(_) => Ok(review.baseline().tree(&**repo)?.rev()),
+        None => Ok(Rev::of(&repo.empty_tree()?)),
+    }
+}
+
+/// The files a round's stored change changes; none for a round at a commit.
+fn round_files(round: &CodeRound) -> Vec<String> {
+    round
+        .stored_change()
+        .map(|patch| {
+            crate::wire::files_of(&patch.0)
+                .into_iter()
+                .map(|f| f.path)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Whether a comment made on round `made_on` is in the view of round `to` since `since` (ATM-725): the view holds
@@ -556,20 +419,21 @@ pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
 #[must_use]
 pub fn as_increment(
     vcs: &Vcs,
-    review: &Review,
+    review: &CodeReview,
     new: NewRound,
     base: Option<&ObjectId>,
 ) -> (NewRound, Option<String>) {
-    let Some(previous) = review.rounds.iter().max_by_key(|r| r.number) else {
+    let Some(previous) = review.rounds().last() else {
         return (new, None);
     };
     let (Some(last), RoundKind::Commit { commit: head, .. }, Some(base)) =
-        (previous.kind.end_commit(), &new.kind, base)
+        (previous.content.version.commit(), &new.kind, base)
     else {
         return (new, None);
     };
-    let base = base.as_str();
-    if previous.submodule != new.submodule {
+    let (base, last) = (base.as_str(), last.to_string());
+    let last = last.as_str();
+    if review.submodule.as_ref().map(ToString::to_string) != new.submodule {
         return (new, None);
     }
     let short = |sha: &str| sha.chars().take(12).collect::<String>();
@@ -577,13 +441,13 @@ pub fn as_increment(
         format!(
             "its range started at {}, not where round {} ended ({}): recorded from there, so the round is what it changed",
             short(base),
-            previous.number,
+            previous.content.number,
             short(last)
         )
     });
     // The round before's head not in this clone (made in another, or gone): kept as given, the views still add up
     // from the rounds' trees wherever they can be had
-    let Ok(repo) = repository(vcs, previous) else {
+    let Ok(repo) = review_repository(vcs, review) else {
         return (new, None);
     };
     let Ok(diff) = commit(&repo, last)
@@ -600,17 +464,9 @@ pub fn as_increment(
 ///
 /// # Errors
 /// As [`between`]'s.
-pub fn compare<S: RoundDiffs + ?Sized>(
-    vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    from: u32,
-    to: u32,
-) -> Result<Patch> {
+pub fn compare(vcs: &Vcs, trees: &RoundTrees, from: u32, to: u32) -> Result<Patch> {
     Ok(Patch(
-        between(vcs, store, review, RoundStart::Round(from), to)?
-            .diff
-            .patch,
+        between(vcs, trees, RoundStart::Round(from), to)?.diff.patch,
     ))
 }
 
@@ -806,39 +662,34 @@ pub fn follow(
     }
 }
 
-/// Where a chain made on an earlier round shows in round `to`.
+/// Where a chain at `place`, made on round `made_on`, shows in round `to`.
 ///
 /// # Errors
 /// No such round, or a round's tree can't be had here.
-pub fn place<S: RoundDiffs + ?Sized>(
+pub fn place(
     vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    anchor: &Anchor,
+    trees: &RoundTrees,
+    place: &ChainPlace,
+    made_on: u32,
     to: u32,
 ) -> Result<Placement> {
-    let (Some(path), Some(lines)) = (&anchor.path, anchor.lines) else {
+    let Some(at) = place.lines() else {
         return Ok(Placement::Whole);
     };
-    // A live review's chain was made on no round: it is placed in the working copy (ATM-1123), never followed here
-    let Some(made_on) = anchor.round else {
-        return Err(Error::Invalid(
-            "a live review's comment was made on no round to follow it from".into(),
-        ));
-    };
     if made_on == to {
-        return Ok(Placement::At(lines));
+        return Ok(Placement::At(at.lines));
     }
-    let (a, b) = (round_of(review, made_on)?, round_of(review, to)?);
-    let repo = shared_repository(vcs, a, b)?;
-    let tree_a = round_tree(vcs, store, review, a.number)?;
-    let tree_b = round_tree(vcs, store, review, b.number)?;
-    let vcs = &repo;
-    let between = vcs.diff_trees(&tree_a, &tree_b, std::slice::from_ref(path))?;
-    let new_text = vcs.file_in(&tree_b, path);
+    trees.round(made_on)?;
+    trees.round(to)?;
+    let repo = review_repository(vcs, trees.review())?;
+    let tree_a = trees.tree(&repo, made_on)?;
+    let tree_b = trees.tree(&repo, to)?;
+    let path = at.path.to_string();
+    let between = repo.diff_trees(&tree_a, &tree_b, std::slice::from_ref(&path))?;
+    let new_text = repo.file_in(&tree_b, &path);
     Ok(follow(
-        lines,
-        anchor.quote.as_deref(),
+        at.lines,
+        at.quote.as_deref(),
         &hunks(&between),
         new_text.as_deref(),
         made_on,

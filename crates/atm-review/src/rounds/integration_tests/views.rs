@@ -1,8 +1,12 @@
 //! ATM-725: a review's views are its rounds' increments added up, however each round was opened.
 
-use super::super::{RangeRound, RoundStart, between, from_range, from_working};
+use super::super::{
+    RangeRound, RoundStart, RoundTrees, RoundView, between, from_range, from_working,
+};
+use super::code;
+use crate::code_review::ReviewModel;
 use crate::memory::MemoryStore;
-use crate::model::{Actor, Review, ReviewRef, Status};
+use crate::model::{Actor, ReviewRef, Status};
 use crate::rules::Reviews;
 use crate::store::NewReview;
 use atm_common::TASK_DIR;
@@ -62,7 +66,7 @@ impl Repo {
     }
 
     /// A review whose rounds are these ranges (indices into `commits`)
-    fn review(&self, ranges: &[(usize, usize)]) -> (MemoryStore, Review) {
+    fn review(&self, ranges: &[(usize, usize)]) -> (MemoryStore, ReviewModel) {
         let mut store = MemoryStore::new();
         let mut reviews = Reviews::new(&mut store);
         let (first, rest) = ranges.split_first().unwrap();
@@ -84,7 +88,7 @@ impl Repo {
                 .add_round(&ReviewRef::numbered(1), &self.range(*from, *to).round)
                 .unwrap();
         }
-        let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
+        let review = rounds_of(&store);
         (store, review)
     }
 
@@ -101,16 +105,23 @@ impl Repo {
     }
 }
 
-/// CR-1's rounds, as `store` holds them
-fn rounds_of(store: &MemoryStore) -> crate::code_review::ReviewModel {
+/// CR-1, as `store` holds it
+fn rounds_of(store: &MemoryStore) -> ReviewModel {
     crate::store::ReviewStore::review(store, &ReviewRef::numbered(1)).unwrap()
 }
 
-fn view(repo: &Repo, store: &MemoryStore, review: &Review, since: RoundStart, to: u32) -> String {
-    between(&repo.vcs, &rounds_of(store), review, since, to)
-        .unwrap()
-        .diff
-        .patch
+/// The view of round `to` of `review` since `since`.
+fn view_of(
+    repo: &Repo,
+    review: &ReviewModel,
+    since: RoundStart,
+    to: u32,
+) -> atm_common::Result<RoundView> {
+    between(&repo.vcs, &RoundTrees::new(code(review)), since, to)
+}
+
+fn view(repo: &Repo, review: &ReviewModel, since: RoundStart, to: u32) -> String {
+    view_of(repo, review, since, to).unwrap().diff.patch
 }
 
 #[test]
@@ -129,35 +140,26 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
         ),
     ];
     for (how, ranges) in openings {
-        let (store, review) = repo.review(&ranges);
+        let (_store, review) = repo.review(&ranges);
         for n in 1..=3u32 {
             let i = usize::try_from(n).unwrap();
             // The whole change: from the review's base, whatever round N's range started from
             assert_eq!(
-                view(&repo, &store, &review, RoundStart::Base, n),
+                view(&repo, &review, RoundStart::Base, n),
                 repo.expected(0, i),
                 "{how}: whole({n})"
             );
             for m in 1..n {
                 let j = usize::try_from(m).unwrap();
                 assert_eq!(
-                    view(&repo, &store, &review, RoundStart::Round(m), n),
+                    view(&repo, &review, RoundStart::Round(m), n),
                     repo.expected(j, i),
                     "{how}: since({m}, {n})"
                 );
                 // whole(N) = whole(M) + since(M, N): they meet at round M's tree, and end at round N's
-                let whole_m =
-                    between(&repo.vcs, &rounds_of(&store), &review, RoundStart::Base, m).unwrap();
-                let since = between(
-                    &repo.vcs,
-                    &rounds_of(&store),
-                    &review,
-                    RoundStart::Round(m),
-                    n,
-                )
-                .unwrap();
-                let whole_n =
-                    between(&repo.vcs, &rounds_of(&store), &review, RoundStart::Base, n).unwrap();
+                let whole_m = view_of(&repo, &review, RoundStart::Base, m).unwrap();
+                let since = view_of(&repo, &review, RoundStart::Round(m), n).unwrap();
+                let whole_n = view_of(&repo, &review, RoundStart::Base, n).unwrap();
                 assert_eq!(
                     whole_m.after, since.before,
                     "{how}: whole({m}) ends where since({m}, {n}) starts"
@@ -170,12 +172,12 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
         }
         // The task folder is never in a view, though commits 1 and 3 change it
         assert!(
-            !view(&repo, &store, &review, RoundStart::Base, 3).contains(TASK_DIR),
+            !view(&repo, &review, RoundStart::Base, 3).contains(TASK_DIR),
             "{how}"
         );
         // Round 1 is its own increment: the whole change of round 1
         assert!(
-            view(&repo, &store, &review, RoundStart::Base, 1).contains("+b"),
+            view(&repo, &review, RoundStart::Base, 1).contains("+b"),
             "{how}"
         );
     }
@@ -191,13 +193,13 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
     Reviews::new(&mut store)
         .add_round(&ReviewRef::numbered(1), &working)
         .unwrap();
-    let review = crate::test_support::served(&store, &ReviewRef::numbered(1)).unwrap();
-    let since = view(&repo, &store, &review, RoundStart::Round(2), 3);
+    let review = rounds_of(&store);
+    let since = view(&repo, &review, RoundStart::Round(2), 3);
     assert!(
         since.contains("+working") && !since.contains("+2"),
         "{since}"
     );
-    let whole = view(&repo, &store, &review, RoundStart::Base, 3);
+    let whole = view(&repo, &review, RoundStart::Base, 3);
     assert!(
         whole.contains("+2") && whole.contains("+working") && whole.contains("+b"),
         "{whole}"
@@ -210,12 +212,13 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
 fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     use super::super::as_increment;
     let repo = Repo::new();
-    let (_store, review) = repo.review(&[(0, 1), (1, 2)]);
-    let as_range = |review: &Review, range: RangeRound| {
+    let (_store, model) = repo.review(&[(0, 1), (1, 2)]);
+    let review = code(&model);
+    let as_range = |review: &crate::code_review::CodeReview, range: RangeRound| {
         as_increment(&repo.vcs, review, range.round, Some(&range.base))
     };
     // From the base: a commit round from round 2's commit, its files only commit 3's
-    let (cumulative, said) = as_range(&review, repo.range(0, 3));
+    let (cumulative, said) = as_range(review, repo.range(0, 3));
     let at_three = crate::model::RoundKind::Commit {
         commit: repo.commits[3].clone(),
         version: super::super::COMMIT_ROUND_FORMAT,
@@ -228,18 +231,18 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
         "{said}"
     );
     // From round 2's commit already: the same round, nothing said
-    let (incremental, said) = as_range(&review, repo.range(2, 3));
+    let (incremental, said) = as_range(review, repo.range(2, 3));
     assert_eq!((incremental, said), (cumulative, None));
     // A working round: as it is
     let working = from_working(&repo.vcs, "HEAD", &Actor::from("claude:1")).unwrap();
-    let (kept, said) = as_increment(&repo.vcs, &review, working.clone(), None);
+    let (kept, said) = as_increment(&repo.vcs, review, working.clone(), None);
     assert_eq!((kept, said), (working, None));
-    // The round before's head isn't in this clone (made in another): as it is, nothing said
-    let mut elsewhere = review.clone();
-    elsewhere.rounds[1].kind = crate::model::RoundKind::Range {
-        base: "a".repeat(40),
-        head: "b".repeat(40),
-    };
+    // The round before's commit isn't in this clone (made in another): as it is, nothing said
+    let gone = atm_common::ObjectId::parse(&"b".repeat(40)).unwrap();
+    let elsewhere = super::super::tests::code_review(
+        super::super::tests::at_object(&atm_common::ObjectId::parse(&"a".repeat(40)).unwrap()),
+        vec![super::super::tests::at_object(&gone)],
+    );
     let (kept, said) = as_range(&elsewhere, repo.range(0, 3));
     assert_eq!((kept, said), (repo.range(0, 3).round, None));
 }
@@ -265,21 +268,15 @@ fn a_comment_is_in_the_views_that_hold_its_rounds_increment() {
 #[test]
 fn a_view_starts_before_its_round() {
     let repo = Repo::new();
-    let (store, review) = repo.review(&[(0, 1), (1, 2)]);
+    let (_store, review) = repo.review(&[(0, 1), (1, 2)]);
     for m in [2, 3] {
         assert!(matches!(
-            between(
-                &repo.vcs,
-                &rounds_of(&store),
-                &review,
-                RoundStart::Round(m),
-                2
-            ),
+            view_of(&repo, &review, RoundStart::Round(m), 2),
             Err(atm_common::Error::Invalid(_))
         ));
     }
     assert!(matches!(
-        between(&repo.vcs, &rounds_of(&store), &review, RoundStart::Base, 3),
+        view_of(&repo, &review, RoundStart::Base, 3),
         Err(atm_common::Error::NotFound(_))
     ));
 }

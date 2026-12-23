@@ -4,13 +4,60 @@ use serde::Serialize;
 
 use super::patches::FileChangeKind;
 use super::{
-    Anchor, Chain, Draft, Error, FilePatch, Place, Project, Result, Review, Round, RoundDiffs,
-    RoundKind, file_patches, reviews, rounds, with_links,
+    Anchor, Draft, Error, FilePatch, Project, Result, file_patches, reviews, rounds, with_links,
 };
 use atm_common::review::{ChainId, Comment};
-use atm_review::code_review::{self, CommentKind, CommitId};
+use atm_review::code_review::{
+    self, Chain, ChainPlace, CodeReview, CommentKind, CommentState, Round as CodeRound,
+};
+use atm_review::rounds::RoundTrees;
 
 use crate::reviews::{Actor, CommentId};
+
+/// Where a page's rounds come from: the review's own, or a live review's working copy, its one round, never stored
+/// (ADR-018 §4.7, ATM-1123).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RoundSource {
+    Stored,
+    WorkingCopy,
+}
+
+/// The rounds a page shows, each round's files made at most once while it lives (ATM-1134), and where they come from.
+pub(super) struct PageRounds<'a> {
+    trees: RoundTrees<'a>,
+    source: RoundSource,
+}
+
+impl<'a> PageRounds<'a> {
+    /// A code review's own rounds.
+    pub(super) fn stored(review: &'a CodeReview) -> Self {
+        Self {
+            trees: RoundTrees::new(review),
+            source: RoundSource::Stored,
+        }
+    }
+
+    /// A live review's working copy as its one round: `review`, made by [`rounds::with_working_copy`].
+    pub(super) fn working_copy(review: &'a CodeReview) -> Self {
+        Self {
+            trees: RoundTrees::new(review),
+            source: RoundSource::WorkingCopy,
+        }
+    }
+
+    pub(super) fn review(&self) -> &'a CodeReview {
+        self.trees.review()
+    }
+
+    fn round(&self, number: u32) -> Result<&'a CodeRound> {
+        self.trees.round(number)
+    }
+
+    /// Whether they are a live review's working copy, whose chains were made on no stored round.
+    fn live(&self) -> bool {
+        self.source == RoundSource::WorkingCopy
+    }
+}
 
 /// A submodule a view's change moved: the commits it was at and is at (none where it was added or removed), and its
 /// repository's web address, when it has one, for links.
@@ -145,45 +192,30 @@ pub struct ShownDraft {
     pub placement: Option<ViewPlacement>,
 }
 
-pub(super) fn round_of(review: &Review, number: u32) -> Result<&Round> {
-    review
-        .rounds
-        .iter()
-        .find(|r| r.number == number)
-        .ok_or_else(|| {
-            Error::NotFound(format!("{} has no round {number}", review.header.reference))
-        })
-}
-
 /// The files of one view (ATM-725, [`rounds::between`]): the whole change of round `shown`, from the review's base,
 /// or what changed since round `against`, the increments between them added up; each file with its patch and the
 /// objects (a commit, or a tree) its two sides are read from.
-pub(super) fn view<S: RoundDiffs + ?Sized>(
+pub(super) fn view(
     vcs: &atm_vcs::Vcs,
-    store: &S,
-    review: &Review,
+    trees: &PageRounds,
     shown: u32,
     against: Option<u32>,
 ) -> Result<ReviewView> {
-    let round = round_of(review, shown)?;
+    trees.round(shown)?;
     if against == Some(shown) {
         return Err(Error::Invalid(format!(
             "round {shown} against itself: name an earlier round"
         )));
     }
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-    let made = rounds::between(vcs, store, review, since, shown)?;
-    // A files round's whole change starts from nothing: its files' left sides aren't read
-    let first_is_files = review
-        .rounds
-        .iter()
-        .min_by_key(|r| r.number)
-        .is_some_and(|r| r.kind == RoundKind::Files);
-    let before = (!(against.is_none() && first_is_files)).then(|| made.before.to_string());
+    let made = rounds::between(vcs, &trees.trees, since, shown)?;
+    // A whole change from no files (files reviewed whole): its files' left sides aren't read
+    let from_nothing = trees.review().baseline().history_point().is_none();
+    let before = (!(against.is_none() && from_nothing)).then(|| made.before.to_string());
     let after = made.after.to_string();
     let patch = reviews::Patch(made.diff.patch);
     let listed = rounds::file_changes(made.diff.files);
-    let repo = rounds::repository(vcs, round).unwrap_or_else(|_| vcs.clone());
+    let repo = rounds::review_repository(vcs, trees.review()).unwrap_or_else(|_| vcs.clone());
     let patches = with_links(&repo, file_patches(&patch.0), before.as_ref(), &after);
     // A moved submodule's entry: its two commits and its repository's web address, when it has one, for links
     let submodule = |file: &FilePatch| {
@@ -268,48 +300,50 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
     })
 }
 
-/// `chain` placed in the view of round `shown` (since `against`), each comment saying whether `me` may edit it.
-fn shown_chain<S: RoundDiffs + ?Sized>(
+/// `chain` placed in the view of round `shown` (since `against`), each comment saying whether `me` may edit it; none
+/// for one begun by a draft, which only its author sees, as a draft.
+fn shown_chain(
     vcs: &atm_vcs::Vcs,
-    store: &S,
-    review: &Review,
+    trees: &PageRounds,
     chain: &Chain,
     view: (u32, Option<u32>),
     me: &Actor,
-) -> ShownChain {
-    ShownChain {
-        id: chain.id.clone(),
-        anchor: chain.anchor.clone(),
-        comments: chain
+) -> Option<ShownChain> {
+    let live = trees.live();
+    let served = atm_review::wire::chain(chain, live)?;
+    Some(ShownChain {
+        id: served.id,
+        anchor: served.anchor,
+        comments: served
             .comments
             .iter()
             .map(|c| ShownComment::of(c, me))
             .collect(),
-        placement: placement(vcs, store, review, &chain.anchor, view),
-    }
+        placement: placement(vcs, trees, &chain.place, view),
+    })
 }
 
-/// Where `anchor` shows in the view of round `shown` (since `against`), [`rounds::place`] and [`rounds::in_view`].
-pub(super) fn placement<S: RoundDiffs + ?Sized>(
+/// Where a chain at `place` shows in the view of round `shown` (since `against`), [`rounds::place`] and
+/// [`rounds::in_view`].
+pub(super) fn placement(
     vcs: &atm_vcs::Vcs,
-    store: &S,
-    review: &Review,
-    anchor: &Anchor,
+    trees: &PageRounds,
+    place: &ChainPlace,
     (shown, against): (u32, Option<u32>),
 ) -> ViewPlacement {
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-    // Every chain of a review with rounds was made on one (atm-review's rules); one written by hand as a live review's
-    // is read as made on the round shown
-    let made_on = anchor.round.unwrap_or(shown);
-    let anchor = &Anchor {
-        round: Some(made_on),
-        ..anchor.clone()
+    // A live review's chains were made on its working copy, the round shown
+    let made_on = if trees.live() {
+        shown
+    } else {
+        place.made_in.get()
     };
     let in_view = rounds::in_view(since, shown, made_on);
-    if let Some(found) = by_origin(vcs, review, anchor, (shown, made_on)) {
-        return of_origin(anchor, made_on, found, in_view);
+    let lines = place.lines().map(|at| at.lines);
+    if let Some(found) = by_origin(vcs, trees, place, (shown, made_on)) {
+        return of_origin(place, lines, made_on, found, in_view);
     }
-    let (placed, drifted) = match rounds::place(vcs, store, review, anchor, shown) {
+    let (placed, drifted) = match rounds::place(vcs, &trees.trees, place, made_on, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
         Ok(rounds::Placement::At(lines)) => (Some(lines), None),
         Ok(rounds::Placement::Drifted {
@@ -328,7 +362,7 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
             None,
             Some(CommentOrigin {
                 round: made_on,
-                lines: anchor.lines,
+                lines,
             }),
         ),
     };
@@ -347,41 +381,38 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
 /// ending at a commit (a live review's working copy), or version control failing.
 fn by_origin(
     vcs: &atm_vcs::Vcs,
-    review: &Review,
-    anchor: &Anchor,
+    trees: &PageRounds,
+    place: &ChainPlace,
     (shown, made_on): (u32, u32),
 ) -> Option<code_review::Placement> {
-    let origin = anchor.origin.as_ref()?;
-    if anchor.side != reviews::Side::New || shown < made_on {
+    let code_review::Anchor::Line(origin) = &place.anchor else {
+        return None;
+    };
+    if origin.line.0 == 0 || shown < made_on {
         return None;
     }
-    let round = round_of(review, shown).ok()?;
-    let head = CommitId::new(atm_common::ObjectId::parse(round.kind.end_commit()?).ok()?);
-    let repo = rounds::repository(vcs, round).ok()?;
-    let line = atm_vcs::LineOrigin {
-        commit: origin.commit.clone(),
-        path: origin.path.clone(),
-        line: atm_vcs::LineNumber(origin.line.get()),
-    };
-    code_review::place(&line, &head, &*repo).ok()
+    let head = trees.round(shown).ok()?.content.version.commit()?.clone();
+    let repo = rounds::review_repository(vcs, trees.review()).ok()?;
+    code_review::place(origin, &head, &*repo).ok()
 }
 
 /// [`by_origin`]'s placement in the view: on its line (its span kept), or drifted to where it was made, naming the
 /// commit that changed its line when that is why.
 fn of_origin(
-    anchor: &Anchor,
+    place: &ChainPlace,
+    lines: Option<(u32, u32)>,
     made_on: u32,
     found: code_review::Placement,
     in_view: bool,
 ) -> ViewPlacement {
     let made = Some(CommentOrigin {
         round: made_on,
-        lines: anchor.lines,
+        lines,
     });
     let (placed, drifted, path, outdated_by) = match found {
         code_review::Placement::On { path, line } => {
-            let span = anchor.lines.map_or(0, |(first, last)| last - first);
-            let moved = anchor.path.as_deref() != Some(path.as_str());
+            let span = lines.map_or(0, |(first, last)| last - first);
+            let moved = place.anchor.path() != Some(&path);
             (
                 Some((line.0, line.0 + span)),
                 None,
@@ -403,58 +434,41 @@ fn of_origin(
 
 /// A view, its chains placed in it (each comment saying whether `me` may edit it), and the user's drafts (ATM-612): a
 /// draft comment placed as a chain on its anchor is (one on what is there now, on the round shown, the newest).
-pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
+pub(super) fn shown_with(
     vcs: &atm_vcs::Vcs,
-    diffs: &S,
-    review: &Review,
+    trees: &PageRounds,
     (shown, against): (u32, Option<u32>),
     drafts: &[Draft],
     me: &Actor,
 ) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
-    // Each round's tree rebuilt once for the view and every chain and draft placed in it (ATM-1134)
-    let diffs = &rounds::RoundTrees::new(diffs);
     let viewing = atm_common::timings::phase("review page: the round's diff");
-    let view = view(vcs, diffs, review, shown, against)?;
+    let view = view(vcs, trees, shown, against)?;
     drop(viewing);
     let placing = atm_common::timings::phase("review page: each chain placed");
-    let chains = review
-        .chains
+    let all = trees.review().chains();
+    let chains = all
         .iter()
-        .map(|c| shown_chain(vcs, diffs, review, c, (shown, against), me))
+        .filter_map(|c| shown_chain(vcs, trees, c, (shown, against), me))
         .collect();
     drop(placing);
-    let newest = review.rounds.last().map_or(shown, |r| r.number);
+    // A draft that begins a chain is placed as its chain is; a reply is where the comment it answers is
     let drafts = drafts
         .iter()
         .map(|d| ShownDraft {
             draft: d.clone(),
-            placement: match &d.place {
-                Place::Comment {
-                    path,
-                    lines,
-                    side,
-                    quote,
-                    round,
-                } => {
-                    let anchor = Anchor {
-                        round: Some(round.unwrap_or(newest)),
-                        path: path.clone(),
-                        side: *side,
-                        lines: *lines,
-                        quote: quote.clone(),
-                        origin: None,
-                    };
-                    Some(placement(vcs, diffs, review, &anchor, (shown, against)))
-                }
-                Place::Reply { .. } => None,
-            },
+            placement: all
+                .iter()
+                .find(|c| {
+                    c.first.content.id == d.id && c.first.content.state == CommentState::Draft
+                })
+                .map(|c| placement(vcs, trees, &c.place, (shown, against))),
         })
         .collect();
     Ok((view, chains, drafts))
 }
 
-/// The user's drafts on `review` (ATM-612); none for an agent, or when they can't be read (the page shows the review
-/// as it is either way).
-pub(super) fn drafts_of(project: &Project, review: &Review) -> Vec<Draft> {
-    crate::review_drafts::list_drafts(project, &review.header.reference).unwrap_or_default()
+/// The user's drafts on review `reference` (ATM-612); none for an agent, or when they can't be read (the page shows
+/// the review as it is either way).
+pub(super) fn drafts_of(project: &Project, reference: &reviews::ReviewRef) -> Vec<Draft> {
+    crate::review_drafts::list_drafts(project, reference).unwrap_or_default()
 }

@@ -2,15 +2,12 @@
 //! `base` adds a.md (1 2 3) and b.md; `c1`, ATM-1's by its subject, changes a.md's line 2; `c2`, ATM-2's, changes
 //! b.md; `c3`, whose subject names no task but which ATM-1 recorded, changes a.md's line 3; `c4`, ATM-2's, adds c.bin.
 
-use std::num::NonZeroU32;
-
-use atm_common::review::{ReviewHeader, ReviewId, ReviewRef, Round, Status};
-use atm_common::{Actor, Instant};
 use atm_review::code_review::{PointerOwner, SubmodulePointer};
 use atm_vcs::fake::{FakeRepository, id};
 use serde_json::json;
 
 use super::*;
+use crate::reviews::test_support::{at_commit, code_review, stored};
 use crate::runtime::MemoryRuntime;
 
 fn history() -> FakeRepository {
@@ -60,53 +57,13 @@ fn project() -> Project {
     MemoryRuntime::of(store).open("p1")
 }
 
-fn round(number: u32, kind: RoundKind) -> Round {
-    Round {
-        number,
-        kind,
-        submodule: None,
-        files: Vec::new(),
-        by: Actor::named("claude:1234abcd"),
-        at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
-        note: None,
-    }
-}
-
-fn range(number: u32, base: &str, head: &str) -> Round {
-    round(
-        number,
-        RoundKind::Range {
-            base: sha(base),
-            head: sha(head),
-        },
+/// CR-1 of `tasks`, its work starting at `base`, its rounds at the commits `rounds`
+fn review(tasks: &[&str], rounds: &[&str]) -> CodeReview {
+    code_review(
+        tasks,
+        at_commit(&id("base")),
+        rounds.iter().map(|name| at_commit(&id(name))).collect(),
     )
-}
-
-/// CR-1 of `tasks`, with `rounds`, its baseline `base`
-fn review(tasks: &[&str], rounds: Vec<Round>) -> Review {
-    let at = Instant::parse("2026-12-19T10:00:00Z").unwrap();
-    Review {
-        header: ReviewHeader {
-            id: ReviewId("r".into()),
-            reference: ReviewRef("CR-1".into()),
-            number: 1,
-            title: "t".into(),
-            status: Status::Waiting,
-            tasks: tasks
-                .iter()
-                .map(|t| TaskHandle::parse(t).unwrap())
-                .collect(),
-            author: None,
-            worker: None,
-            reviewers: Vec::new(),
-            baseline: Some(id("base")),
-            created: at,
-            updated: at,
-        },
-        summary: String::new(),
-        chains: Vec::new(),
-        rounds,
-    }
 }
 
 /// Each file's row: `path: review|other +added -deleted`
@@ -131,7 +88,6 @@ fn rows(lines: &BTreeMap<String, ReviewLines>) -> Vec<String> {
 fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
     let vcs = history().handle();
     let project = project();
-    let whole = vec![range(1, "base", "c4")];
     for (tasks, wanted) in [
         (
             vec!["ATM-1"],
@@ -158,7 +114,7 @@ fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
             ],
         ),
     ] {
-        let found = review_lines(&project, &vcs, &review(&tasks, whole.clone()), (1, None));
+        let found = review_lines(&project, &vcs, &review(&tasks, &["c4"]), (1, None));
         assert_eq!(rows(&found.unwrap()), wanted, "{tasks:?}");
     }
 }
@@ -201,67 +157,39 @@ fn the_commit_owners_follow_the_recorded_rewrites() {
 fn a_view_since_a_round_or_of_commit_rounds_runs_between_their_commits() {
     let vcs = history().handle();
     let project = project();
-    let two = review(
-        &["ATM-1"],
-        vec![range(1, "base", "c1"), range(2, "c1", "c3")],
-    );
+    let two = review(&["ATM-1"], &["c1", "c3"]);
     assert_eq!(
         rows(&review_lines(&project, &vcs, &two, (2, Some(1))).unwrap()),
         ["a.md: review +[3] -[3]", "b.md: other +[] -[]"]
     );
-    let commit = |number: u32, name: &str| {
-        round(
-            number,
-            RoundKind::Commit {
-                commit: sha(name),
-                version: NonZeroU32::MIN,
-            },
-        )
-    };
-    let commits = review(&["ATM-1"], vec![commit(1, "c1"), commit(2, "c2")]);
+    let commits = review(&["ATM-1"], &["c1", "c2"]);
     assert_eq!(
         rows(&review_lines(&project, &vcs, &commits, (2, None)).unwrap()),
         ["a.md: review +[2] -[2]", "b.md: other +[] -[]"]
     );
 }
 
-/// No split where all of it is the review's, or none can be made: a review of no task; a working tree or files round;
-/// a commit round with no baseline; a round or a commit this clone hasn't
+/// No split where all of it is the review's, or none can be made: a review of no task; a working tree or files round,
+/// or a commit round after one; a round or a commit this clone hasn't
 #[test]
 fn a_view_with_no_tasks_no_commits_or_none_held_has_no_split() {
     let vcs = history().handle();
     let project = project();
-    let working = round(1, RoundKind::Working { base: sha("base") });
-    let mut no_baseline = review(
+    let base = id("base");
+    let working = code_review(&["ATM-1"], at_commit(&base), vec![stored(Some(&base), "")]);
+    let files = code_review(&["ATM-1"], stored(None, ""), vec![stored(None, "")]);
+    let after_files = code_review(
         &["ATM-1"],
-        vec![round(
-            1,
-            RoundKind::Commit {
-                commit: sha("c1"),
-                version: NonZeroU32::MIN,
-            },
-        )],
+        stored(None, ""),
+        vec![stored(None, ""), at_commit(&id("c1"))],
     );
-    no_baseline.header.baseline = None;
     for (case, review, shown) in [
-        ("no task", review(&[], vec![range(1, "base", "c4")]), 1),
-        ("working tree", review(&["ATM-1"], vec![working]), 1),
-        (
-            "files",
-            review(&["ATM-1"], vec![round(1, RoundKind::Files)]),
-            1,
-        ),
-        ("no baseline", no_baseline, 1),
-        (
-            "no such round",
-            review(&["ATM-1"], vec![range(1, "base", "c4")]),
-            2,
-        ),
-        (
-            "a commit not held",
-            review(&["ATM-1"], vec![range(1, "base", "gone")]),
-            1,
-        ),
+        ("no task", review(&[], &["c4"]), 1),
+        ("working tree", working, 1),
+        ("files", files, 1),
+        ("a commit after files", after_files, 2),
+        ("no such round", review(&["ATM-1"], &["c4"]), 2),
+        ("a commit not held", review(&["ATM-1"], &["gone"]), 1),
     ] {
         assert_eq!(
             review_lines(&project, &vcs, &review, (shown, None)),

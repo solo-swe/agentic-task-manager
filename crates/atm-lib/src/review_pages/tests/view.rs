@@ -1,75 +1,57 @@
 //! Where a comment shows in a view, on a repository in memory (atm-vcs's `FakeRepository`): drifted when its quote is
-//! gone from the round shown, where it was made when its round can't be had.
+//! gone from the round shown, where it was made when its round can't be had, followed from its blame origin where the
+//! round is a commit; a draft placed as its chain is.
 
-use atm_common::Result;
-use atm_review::rounds::RoundDiffs;
-use atm_vcs::fake::{FakeRepository, id};
-
-use super::super::view::{CommentOrigin, ViewPlacement, placement, shown_with};
-use crate::reviews::{
-    Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status,
-};
+use atm_common::ProjectPath;
+use atm_common::review::{ChainId, CommentId};
 use atm_common::review_draft::{Draft, Place};
+use atm_review::code_review::{
+    Anchor, Chain, ChainPlace, CodeReview, Comment, CommentContent, CommentKind, CommentState,
+    Markdown, RoundNumber, Snippet,
+};
+use atm_vcs::fake::{FakeRepository, id};
+use atm_vcs::{LineNumber, LineOrigin, Rev};
 
-/// Every round's diff an empty patch: the rounds' trees are their heads'
-struct NoDiffs;
+use super::super::view::{CommentOrigin, PageRounds, ViewPlacement, placement, shown_with};
+use crate::reviews::Actor;
+use crate::reviews::test_support::{at_commit, code_review, stored};
 
-impl RoundDiffs for NoDiffs {
-    fn diff_of(&self, _: u32) -> Result<Patch> {
-        Ok(Patch::default())
-    }
-}
-
-fn round(number: u32, base: &str, head: &str) -> Round {
-    Round {
-        number,
-        kind: RoundKind::Range {
-            base: id(base).to_string(),
-            head: id(head).to_string(),
-        },
-        submodule: None,
-        files: Vec::new(),
-        by: Actor::from("claude:A"),
-        at: atm_common::Instant::EPOCH,
-        note: None,
-    }
-}
-
-/// A review of rounds a..b and b..c, a.rs's second line changed in b and again in c
-fn reviewed() -> (FakeRepository, Review) {
+/// a.rs's second line changed in b and again in c
+fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
     repo.commit_on_head("b", "b", &[("a.rs", Some(b"1\nTWO\n3\n"))]);
     repo.commit_on_head("c", "c", &[("a.rs", Some(b"1\nzwei\n3\n"))]);
-    let review = Review {
-        header: ReviewHeader {
-            id: ReviewId("r".into()),
-            reference: ReviewRef::numbered(1),
-            number: 1,
-            title: "T".into(),
-            status: Status::Waiting,
-            tasks: Vec::new(),
-            author: None,
-            worker: None,
-            reviewers: Vec::new(),
-            baseline: None,
-            created: atm_common::Instant::EPOCH,
-            updated: atm_common::Instant::EPOCH,
-        },
-        summary: String::new(),
-        chains: Vec::new(),
-        rounds: vec![round(1, "a", "b"), round(2, "b", "c")],
-    };
-    (repo, review)
+    repo
 }
 
-fn on_line_two(round: u32) -> Anchor {
-    Anchor {
-        round: Some(round),
-        path: Some("a.rs".into()),
+/// A review from `a`, its rounds at the commits `rounds`
+fn commit_review(rounds: &[&str]) -> CodeReview {
+    code_review(
+        &[],
+        at_commit(&id("a")),
+        rounds.iter().map(|name| at_commit(&id(name))).collect(),
+    )
+}
+
+/// The place of a chain made in round `made_in` on a.rs's line 2, "TWO" there, its blame origin `commit`'s line 2
+fn on_line_two(made_in: u32, commit: &str) -> ChainPlace {
+    ChainPlace {
+        anchor: Anchor::Line(LineOrigin {
+            commit: id(commit),
+            path: ProjectPath::parse("a.rs").unwrap(),
+            line: LineNumber(2),
+        }),
+        made_in: RoundNumber::new(made_in).unwrap(),
+        snippet: Some(Snippet::new("TWO")),
+    }
+}
+
+/// A view's placement of a chain made where it was, its lines not moved
+fn made_there(round: u32) -> CommentOrigin {
+    CommentOrigin {
+        round,
         lines: Some((2, 2)),
-        quote: Some("TWO".into()),
-        ..Anchor::default()
     }
 }
 
@@ -85,30 +67,41 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
     repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
     repo.commit_on_head("b", "b", &[("a.rs", Some(b"1\nTWO\n3\n"))]);
     repo.commit_on_head("c", "c", &[("a.rs", Some(b"1\nTWO\n3\nfour\n"))]);
-    let (_, mut review) = reviewed();
-    review.rounds = vec![round(1, "a", "b"), round(2, "b", "c")];
-    let draft = Draft {
-        id: atm_common::review::CommentId("c5".into()),
+    let me = Actor::from("Hakan");
+    let mut review = commit_review(&["b", "c"]);
+    let draft = Chain {
+        id: ChainId("k5".into()),
+        place: on_line_two(1, "b"),
+        first: Comment {
+            content: CommentContent {
+                id: CommentId("c5".into()),
+                kind: CommentKind::Remark,
+                author: me.clone(),
+                body: Markdown::new("Half a thought"),
+                state: CommentState::Draft,
+            },
+            at: atm_common::Instant::EPOCH,
+        },
+        replies: Vec::new(),
+        resolution: None,
+    };
+    review.add_chain(draft).unwrap();
+    let listed = Draft {
+        id: CommentId("c5".into()),
         at: atm_common::Instant::EPOCH,
         body: "Half a thought".into(),
         place: Place::Comment {
             path: Some("a.rs".into()),
             lines: Some((2, 2)),
-            side: Side::New,
+            side: atm_common::review::Side::New,
             quote: Some("TWO".into()),
             round: Some(1),
         },
     };
-    let me = Actor::from("Hakan");
-    let (_, _, drafts) = shown_with(
-        &repo.handle(),
-        &NoDiffs,
-        &review,
-        (2, Some(1)),
-        &[draft],
-        &me,
-    )
-    .unwrap();
+    let rounds = PageRounds::stored(&review);
+    let (_, chains, drafts) =
+        shown_with(&repo.handle(), &rounds, (2, Some(1)), &[listed], &me).unwrap();
+    assert!(chains.is_empty(), "a draft is no chain on the page");
     assert_eq!(
         drafts[0].placement,
         Some(ViewPlacement {
@@ -121,19 +114,27 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
     );
 }
 
+/// A round that stored its change (from before rounds were commits) is placed by its quote: no commit to follow a
+/// blame origin to
 #[test]
 fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_was_made() {
-    let (repo, review) = reviewed();
+    let repo = history();
     let vcs = repo.handle();
+    let change = vcs
+        .diff_range(&Rev::of(&id("b")), &Rev::of(&id("c")), &[])
+        .unwrap();
+    let review = code_review(
+        &[],
+        at_commit(&id("a")),
+        vec![at_commit(&id("b")), stored(Some(&id("b")), &change.patch)],
+    );
+    let rounds = PageRounds::stored(&review);
     // Its line changed in round 2: shown where it was last, linked to where it was made
     assert_eq!(
-        placement(&vcs, &NoDiffs, &review, &on_line_two(1), (2, None)),
+        placement(&vcs, &rounds, &on_line_two(1, "b"), (2, None)),
         ViewPlacement {
             placed: Some((2, 2)),
-            drifted: Some(CommentOrigin {
-                round: 1,
-                lines: Some((2, 2))
-            }),
+            drifted: Some(made_there(1)),
             in_view: true,
             path: None,
             outdated_by: None,
@@ -141,13 +142,10 @@ fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_w
     );
     // Made on a round the review hasn't: not placed, where it says it was made
     assert_eq!(
-        placement(&vcs, &NoDiffs, &review, &on_line_two(9), (2, None)),
+        placement(&vcs, &rounds, &on_line_two(9, "b"), (2, None)),
         ViewPlacement {
             placed: None,
-            drifted: Some(CommentOrigin {
-                round: 9,
-                lines: Some((2, 2))
-            }),
+            drifted: Some(made_there(9)),
             in_view: false,
             path: None,
             outdated_by: None,
@@ -155,22 +153,10 @@ fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_w
     );
 }
 
-/// `anchor` with the blame origin `commit`'s `path`, line `line`
-fn with_origin(anchor: Anchor, commit: &str, path: &str, line: u32) -> Anchor {
-    Anchor {
-        origin: Some(atm_common::review::BlameOrigin {
-            commit: id(commit),
-            path: atm_common::ProjectPath::parse(path).unwrap(),
-            line: std::num::NonZeroU32::new(line).unwrap(),
-        }),
-        ..anchor
-    }
-}
-
-/// One placement case: the anchor, the round shown, and what the view says
+/// One placement case: the round shown, the origin's commit, and what the view says
 struct OriginCase {
-    anchor: Anchor,
     shown: u32,
+    origin: &'static str,
     placed: Option<(u32, u32)>,
     path: Option<&'static str>,
     outdated_by: Option<&'static str>,
@@ -179,7 +165,7 @@ struct OriginCase {
 /// ATM-1130: a comment with a blame origin is followed from it to the round shown: on its line where it is there (a
 /// line added above it, its file renamed), outdated where a later commit changed or deleted it (naming that commit,
 /// linked to where it was made), lost where its commit isn't in the round's history; placed as before where it can't
-/// be followed (on the old side, a round before its own)
+/// be followed (a round before its own)
 #[test]
 fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
     let mut repo = FakeRepository::default();
@@ -192,73 +178,40 @@ fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
         &[("a.rs", None), ("b.rs", Some(b"0\n1\nTWO\n3\n"))],
     );
     repo.commit_on_head("e", "e", &[("b.rs", Some(b"0\n1\nzwei\n3\n"))]);
-    let (_, mut review) = reviewed();
-    review.rounds = vec![
-        round(1, "a", "b"),
-        round(2, "b", "c"),
-        round(3, "c", "d"),
-        round(4, "d", "e"),
-    ];
-    let two = |round| with_origin(on_line_two(round), "b", "a.rs", 2);
-    let old_side = Anchor {
-        side: Side::Old,
-        ..two(1)
+    let review = commit_review(&["b", "c", "d", "e"]);
+    let rounds = PageRounds::stored(&review);
+    let case = |shown, origin, placed, path, outdated_by| OriginCase {
+        shown,
+        origin,
+        placed,
+        path,
+        outdated_by,
     };
-    let gone = with_origin(on_line_two(1), "nowhere", "a.rs", 2);
     let cases = [
         // Its own round: where it was made
-        OriginCase {
-            anchor: two(1),
-            shown: 1,
-            placed: Some((2, 2)),
-            path: None,
-            outdated_by: None,
-        },
+        case(1, "b", Some((2, 2)), None, None),
         // A line added above it: one down
-        OriginCase {
-            anchor: two(1),
-            shown: 2,
-            placed: Some((3, 3)),
-            path: None,
-            outdated_by: None,
-        },
+        case(2, "b", Some((3, 3)), None, None),
         // Its file renamed: on the new file
-        OriginCase {
-            anchor: two(1),
-            shown: 3,
-            placed: Some((3, 3)),
-            path: Some("b.rs"),
-            outdated_by: None,
-        },
+        case(3, "b", Some((3, 3)), Some("b.rs"), None),
         // Its line changed: outdated by that commit
-        OriginCase {
-            anchor: two(1),
-            shown: 4,
-            placed: None,
-            path: None,
-            outdated_by: Some("e"),
-        },
+        case(4, "b", None, None, Some("e")),
         // Its commit isn't in the round's history: lost, linked to where it was made
-        OriginCase {
-            anchor: gone,
-            shown: 2,
-            placed: None,
-            path: None,
-            outdated_by: None,
-        },
+        case(2, "nowhere", None, None, None),
     ];
     let vcs = repo.handle();
     for case in cases {
-        let got = placement(&vcs, &NoDiffs, &review, &case.anchor, (case.shown, None));
-        let drifted = case.placed.is_none().then_some(CommentOrigin {
-            round: 1,
-            lines: Some((2, 2)),
-        });
+        let got = placement(
+            &vcs,
+            &rounds,
+            &on_line_two(1, case.origin),
+            (case.shown, None),
+        );
         assert_eq!(
             got,
             ViewPlacement {
                 placed: case.placed,
-                drifted,
+                drifted: case.placed.is_none().then_some(made_there(1)),
                 in_view: true,
                 path: case.path.map(String::from),
                 outdated_by: case.outdated_by.map(|c| id(c).to_string()),
@@ -267,9 +220,7 @@ fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
             case.shown
         );
     }
-    // Placed as before, by its quote: on the old side, and on a round before its own
-    let before = placement(&vcs, &NoDiffs, &review, &old_side, (4, None));
-    assert_eq!((before.path, before.outdated_by), (None, None));
-    let earlier = placement(&vcs, &NoDiffs, &review, &two(3), (1, None));
+    // Placed as before, by its quote, on a round before its own
+    let earlier = placement(&vcs, &rounds, &on_line_two(3, "b"), (1, None));
     assert_eq!((earlier.path, earlier.outdated_by), (None, None));
 }

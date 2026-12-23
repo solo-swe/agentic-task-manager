@@ -31,7 +31,7 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
             .map(ToString::to_string),
         Some("b2".repeat(20))
     );
-    assert!(crate::rounds::RoundDiffs::diff_of(&review, 1).is_err());
+    assert!(review.rounds()[0].stored_change().is_none());
 }
 
 #[test]

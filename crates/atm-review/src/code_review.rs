@@ -28,7 +28,7 @@ pub use anchor::{
 };
 mod chain;
 pub use chain::{
-    Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, Resolution,
+    Chain, ChainLines, ChainPlace, Comment, CommentContent, CommentKind, CommentState, Resolution,
 };
 mod review_data;
 pub use review_data::{ReviewData, ReviewTitle};

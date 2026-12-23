@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use atm_common::{ObjectId, TaskHandle, TaskKey};
 use atm_review::code_review::{
-    self, ChangeOwners, CommitId, CommitOwners, DiffRecipe, Owner, RecipeCache, VersionTree,
+    self, ChangeOwners, CodeReview, CommitId, CommitOwners, DiffRecipe, Owner, RecipeCache,
+    RoundNumber, VersionTree,
 };
 use atm_vcs::DiffOptions;
 use serde::Serialize;
 
-use super::view::round_of;
-use super::{Project, Review, RoundKind, rounds};
+use super::{Project, rounds};
 
 /// The lines of one file of a view that its review's tasks wrote.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
@@ -34,15 +34,15 @@ pub struct ReviewLines {
 pub fn review_lines(
     project: &Project,
     vcs: &atm_vcs::Vcs,
-    review: &Review,
+    review: &CodeReview,
     (shown, against): (u32, Option<u32>),
 ) -> Option<BTreeMap<String, ReviewLines>> {
-    let tasks = review_tasks(project, &review.header.tasks);
+    let tasks = review_tasks(project, &review.covers);
     if tasks.is_empty() {
         return None;
     }
     let (from, to) = view_commits(review, shown, against)?;
-    let repo = rounds::repository(vcs, round_of(review, shown).ok()?).ok()?;
+    let repo = rounds::review_repository(vcs, review).ok()?;
     let owners = commit_owners(project);
     let recipe = DiffRecipe::new(
         &VersionTree::Commit(from),
@@ -115,18 +115,23 @@ fn recorded_owners(project: &Project) -> CommitOwners {
     owners
 }
 
-/// The commits a view runs between: from the review's base (a range's or own commits' base, or its baseline before a
-/// commit round), or round `against`'s end, to round `shown`'s end. None where one isn't a commit.
-fn view_commits(review: &Review, shown: u32, against: Option<u32>) -> Option<(CommitId, CommitId)> {
-    let commit = |text: &str| ObjectId::parse(text).ok().map(CommitId::new);
-    let to = commit(round_of(review, shown).ok()?.kind.end_commit()?)?;
-    let from = match against {
-        Some(m) => commit(round_of(review, m).ok()?.kind.end_commit()?)?,
-        None => match &review.rounds.iter().min_by_key(|r| r.number)?.kind {
-            RoundKind::Range { base, .. } | RoundKind::Commits { base, .. } => commit(base)?,
-            RoundKind::Commit { .. } => CommitId::new(review.header.baseline.clone()?),
-            RoundKind::Working { .. } | RoundKind::Files => return None,
-        },
+/// The commits a view runs between: from the review's baseline, when its first round is a commit, or round
+/// `against`'s commit, to round `shown`'s commit. None where one isn't a commit (a round that stored its change).
+fn view_commits(
+    review: &CodeReview,
+    shown: u32,
+    against: Option<u32>,
+) -> Option<(CommitId, CommitId)> {
+    let commit_of = |n: u32| {
+        let round = review.round(RoundNumber::new(n)?).ok()?;
+        round.content.version.commit().cloned()
+    };
+    let to = commit_of(shown)?;
+    let from = if let Some(m) = against {
+        commit_of(m)?
+    } else {
+        commit_of(1)?;
+        review.baseline().commit()?.clone()
     };
     Some((from, to))
 }

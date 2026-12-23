@@ -6,16 +6,16 @@
 
 use std::collections::HashMap;
 
-use atm_common::{ObjectId, ProjectPath, Result};
+use atm_common::{ObjectId, ProjectPath};
 use atm_vcs::fake::{FakeRepository, WorkingCopyFile, id};
 
 use super::super::{
-    Placement, RoundDiffs, RoundStart, as_increment, between, from_files, from_range, from_working,
-    place, round_tree,
+    Placement, RoundStart, RoundTrees, as_increment, between, from_files, from_range, from_working,
+    place,
 };
-use crate::model::{
-    Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status,
-};
+use super::{at_object, chain_place, code_review, stored, version_of};
+use crate::code_review::{ChainPlace, CodeReview, CodeVersion, Markdown, Round, RoundContent};
+use crate::model::{Actor, Patch, RoundKind};
 use crate::store::NewRound;
 
 const OWN: &str = "ATM-1";
@@ -23,23 +23,13 @@ const OTHER: &str = "ATM-2";
 const PNG_ONE: &[u8] = b"PNG\0one";
 const PNG_TWO: &[u8] = b"PNG\0two";
 
-/// A review of ATM-1 being lived: the repository, its baseline (its first round's range's start), the rounds added so
-/// far with their diffs, and what atm said of each.
+/// A review of ATM-1 being lived: the repository, the review as its rounds were added (none before the first), each
+/// round's kind as atm made it, and what atm said of each.
 struct Scenario {
     repo: FakeRepository,
-    baseline: Option<ObjectId>,
-    rounds: Vec<Round>,
-    diffs: HashMap<u32, Patch>,
+    review: Option<CodeReview>,
+    kinds: Vec<RoundKind>,
     said: HashMap<u32, Option<String>>,
-}
-
-impl RoundDiffs for Scenario {
-    fn diff_of(&self, round: u32) -> Result<Patch> {
-        self.diffs
-            .get(&round)
-            .cloned()
-            .ok_or_else(|| atm_common::Error::NotFound(format!("no round {round}")))
-    }
 }
 
 /// A file a commit sets: its path and bytes, none to delete it.
@@ -52,9 +42,8 @@ impl Scenario {
         repo.commit_on_head("base", "base", files);
         Self {
             repo,
-            baseline: None,
-            rounds: Vec::new(),
-            diffs: HashMap::new(),
+            review: None,
+            kinds: Vec::new(),
             said: HashMap::new(),
         }
     }
@@ -92,49 +81,43 @@ impl Scenario {
             .collect();
     }
 
-    fn review(&self) -> Review {
-        Review {
-            header: ReviewHeader {
-                id: ReviewId("r".into()),
-                reference: ReviewRef::numbered(1),
-                number: 1,
-                title: "T".into(),
-                status: Status::Waiting,
-                tasks: Vec::new(),
-                author: None,
-                worker: None,
-                reviewers: Vec::new(),
-                baseline: self.baseline.clone(),
-                created: atm_common::Instant::EPOCH,
-                updated: atm_common::Instant::EPOCH,
-            },
-            summary: String::new(),
-            chains: Vec::new(),
-            rounds: self.rounds.clone(),
-        }
+    fn review(&self) -> &CodeReview {
+        self.review.as_ref().expect("a round added")
     }
 
     /// The round atm records for `new` (`base`, where the range it was made of starts), as `atm review round` adds it:
-    /// its increment, numbered after the others. The first one's `base` is the review's baseline.
+    /// its increment, numbered after the others. The review starts where its first round's range does, else at the
+    /// working copy's base, or at no files.
     fn add(&mut self, new: NewRound, base: Option<&ObjectId>) -> u32 {
         let vcs = self.repo.handle();
-        if self.rounds.is_empty() {
-            self.baseline = base.cloned();
-        }
-        let (made, said) = as_increment(&vcs, &self.review(), new, base);
-        let number = u32::try_from(self.rounds.len()).unwrap() + 1;
-        self.diffs.insert(number, made.patch);
-        self.said.insert(number, said);
-        self.rounds.push(Round {
+        let (made, said) = match &self.review {
+            Some(review) => as_increment(&vcs, review, new, base),
+            None => (new, None),
+        };
+        let baseline: Box<dyn CodeVersion> = match (base, &made.kind) {
+            (Some(base), _) => at_object(base),
+            (None, RoundKind::Working { base }) => at_object(&ObjectId::parse(base).unwrap()),
+            _ => stored(None, &Patch::default()),
+        };
+        let review = self
+            .review
+            .get_or_insert_with(|| code_review(baseline, Vec::new()));
+        let number = review.next_round();
+        let content = RoundContent {
             number,
-            kind: made.kind,
-            submodule: made.submodule,
-            files: made.files,
+            version: version_of(&made.kind, &made.patch),
+            note: Markdown::new(""),
             by: made.by,
-            at: atm_common::Instant::EPOCH,
-            note: None,
-        });
-        number
+        };
+        review
+            .restore_round(Round {
+                content,
+                at: atm_common::Instant::EPOCH,
+            })
+            .unwrap();
+        self.kinds.push(made.kind);
+        self.said.insert(number.get(), said);
+        number.get()
     }
 
     /// `atm review round --range base..head`.
@@ -162,14 +145,25 @@ impl Scenario {
     /// File `path` as round `n` has it.
     fn text(&self, n: u32, path: &str) -> Option<String> {
         let vcs = self.repo.handle();
-        let tree = round_tree(&vcs, self, &self.review(), n).unwrap();
+        let tree = RoundTrees::new(self.review()).tree(&vcs, n).unwrap();
         vcs.file_in(&tree, path)
+    }
+
+    /// The view of round `n` since `since`.
+    fn between(&self, since: RoundStart, n: u32) -> super::super::RoundView {
+        between(
+            &self.repo.handle(),
+            &RoundTrees::new(self.review()),
+            since,
+            n,
+        )
+        .unwrap()
     }
 
     /// The files the view of round `n` since `since` shows, each with git's letter for it.
     fn view(&self, since: RoundStart, n: u32) -> Vec<(String, char)> {
-        let view = between(&self.repo.handle(), self, &self.review(), since, n).unwrap();
-        view.diff
+        self.between(since, n)
+            .diff
             .files
             .into_iter()
             .map(|f| (f.path, f.status))
@@ -177,11 +171,13 @@ impl Scenario {
     }
 
     fn kind(&self, n: u32) -> &RoundKind {
-        &self.rounds[usize::try_from(n - 1).unwrap()].kind
+        &self.kinds[usize::try_from(n - 1).unwrap()]
     }
 
-    fn place(&self, anchor: &Anchor, n: u32) -> Placement {
-        place(&self.repo.handle(), self, &self.review(), anchor, n).unwrap()
+    /// Where a chain at `at` shows in round `n`.
+    fn place(&self, at: &ChainPlace, n: u32) -> Placement {
+        let trees = RoundTrees::new(self.review());
+        place(&self.repo.handle(), &trees, at, at.made_in.get(), n).unwrap()
     }
 }
 
@@ -210,15 +206,8 @@ fn text(s: &str) -> Option<&[u8]> {
     Some(s.as_bytes())
 }
 
-fn anchor(round: u32, path: &str, side: Side, line: u32, quote: &str) -> Anchor {
-    Anchor {
-        round: Some(round),
-        path: Some(path.into()),
-        side,
-        lines: Some((line, line)),
-        quote: Some(quote.into()),
-        origin: None,
-    }
+fn anchor(round: u32, path: &str, line: u32, quote: &str) -> ChainPlace {
+    chain_place(round, path, line, quote)
 }
 
 // Scenario 1: one task, rounds by range, by --file and mixed
@@ -284,7 +273,7 @@ fn files_rounds_follow_a_document_through_its_edits() {
 
 /// The lines a view since `since` adds to `path`, as its patch has them.
 fn added_lines(s: &Scenario, since: RoundStart, n: u32, path: &str) -> Vec<String> {
-    let view = between(&s.repo.handle(), s, &s.review(), since, n).unwrap();
+    let view = s.between(since, n);
     let mut out = Vec::new();
     let mut inside = false;
     for line in view.diff.patch.lines() {
@@ -764,34 +753,8 @@ fn a_comment_on_a_file_a_later_files_round_doesnt_name_stays_where_it_was() {
     let first = s.range("base", "b");
     s.edit(&[("plan.md", text("plan\n"))]);
     let second = s.files(&["plan.md"]);
-    let on_a = anchor(first, "a.rs", Side::New, 2, "2");
+    let on_a = anchor(first, "a.rs", 2, "2");
     assert_eq!(s.place(&on_a, second), Placement::At((2, 2)));
-}
-
-#[test]
-#[ignore = "an old-side comment is followed as if it were on the new text: place reads the anchor's lines in the round's tree whatever its side, so it lands on a line that doesn't hold its quote"]
-fn an_old_side_comment_isnt_placed_on_new_text() {
-    let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n"))]);
-    s.commit("b", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
-    let first = s.range("base", "b");
-    s.commit("c", &own("second"), &[("a.rs", text("one\n2\nthree\n"))]);
-    let second = s.range("b", "c");
-    // On the line round 1 removed
-    let removed = anchor(first, "a.rs", Side::Old, 1, "1");
-    let lines: Vec<String> = s
-        .text(second, "a.rs")
-        .unwrap()
-        .lines()
-        .map(String::from)
-        .collect();
-    match s.place(&removed, second) {
-        Placement::At((start, _)) => assert_eq!(
-            lines[usize::try_from(start - 1).unwrap()],
-            "1",
-            "placed on a line without its quote"
-        ),
-        Placement::Drifted { .. } | Placement::Whole => {}
-    }
 }
 
 #[test]
@@ -801,7 +764,7 @@ fn a_comment_on_an_earlier_round_follows_lines_added_above_it() {
     let first = s.range("base", "b");
     s.commit("c", &own("second"), &[("a.rs", text("0\n1\n2\nthree\n"))]);
     let second = s.range("b", "c");
-    let on_three = anchor(first, "a.rs", Side::New, 3, "three");
+    let on_three = anchor(first, "a.rs", 3, "three");
     assert_eq!(s.place(&on_three, second), Placement::At((4, 4)));
 }
 
@@ -877,7 +840,7 @@ fn a_comment_on_a_file_renamed_in_a_later_round_follows_it() {
         &[("a.rs", None), ("lib/a.rs", text(&ten(3, "three")))],
     );
     let second = s.range("b", "c");
-    let on_three = anchor(first, "a.rs", Side::New, 3, "three");
+    let on_three = anchor(first, "a.rs", 3, "three");
     assert_eq!(s.place(&on_three, second), Placement::At((3, 3)));
 }
 

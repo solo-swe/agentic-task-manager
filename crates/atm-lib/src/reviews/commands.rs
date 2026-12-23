@@ -131,12 +131,15 @@ fn round_added(
         &Event::Round,
         &round.by,
     )?;
-    let before = super::served(project, &reviews.review(reference)?);
+    let model = reviews.review(reference)?;
+    let before = super::served(project, &model);
     // Its note is the author's, whatever atm records its range as (ATM-1115)
     let note = round.note.clone();
-    let (mut round, recorded) = match project.vcs() {
-        Some(vcs) => atm_review::rounds::as_increment(&vcs, &before, round, base),
-        None => (round, None),
+    let (mut round, recorded) = match (project.vcs(), &model) {
+        (Some(vcs), super::ReviewModel::Code(code)) => {
+            atm_review::rounds::as_increment(&vcs, code, round, base)
+        }
+        _ => (round, None),
     };
     round.note = note;
     // History rewritten since the round before (a rebase, an amend): recorded first, its chains moved to the new
