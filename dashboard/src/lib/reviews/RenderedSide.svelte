@@ -1,9 +1,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { ProjectDocument } from '../documents';
-  import { loadCompmd, processText, topBlocks, type Block, type DrawnLine, type GutterRow } from '../compmd';
+  import {
+    completeRequest,
+    loadCompmd,
+    processText,
+    topBlocks,
+    type Block,
+    type DrawnLine,
+    type GutterRow,
+  } from '../compmd';
   import DocumentPage from '../documents/DocumentPage.svelte';
   import { CONTEXT, linesUnder, renderedParts, type RenderedPart } from './diff';
+  import { documentLinks } from './links';
   import type { Chain, LineSelection, Side } from './types';
 
   // One side of a Markdown file in the diff viewer's rendered view (docs/code-review-design.md §3.7, ATM-574): the
@@ -31,6 +40,7 @@
     chainBox,
     composer,
     imageUrl,
+    readText,
     onpick,
   }: {
     /** The whole document, nothing folded: the final view (ATM-731) */
@@ -58,11 +68,15 @@
     zoom?: number;
     /** A project file's address at this side's revision: the document's relative images load from it (ATM-898) */
     imageUrl?: (path: string) => string | null;
+    /** A project file as text at this side's revision: the data and documents the document's frontmatter names */
+    readText?: (path: string) => Promise<string | null>;
     /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
     onpick?: (picked: LineSelection, below: number) => void;
   } = $props();
 
   let pageEl = $state<HTMLElement>();
+  /** What a link to a document of the project does: the review page's, as in its comments */
+  const openLink = documentLinks();
 
   // Folded as the source view is (ATM-591): the document's top-level blocks (CompMD's, from its source lines), those
   // near a change (or the selected chain) shown whole, the unchanged ones between them folded until opened. Each part
@@ -70,11 +84,14 @@
   const text = $derived(doc.text ?? doc.document);
   let blocks = $state.raw<Block[] | null>(null);
   $effect(() => {
-    const [source, path] = [text, doc.path];
+    const [source, path, read] = [text, doc.path, readText];
     let gone = false;
     loadCompmd()
-      .then((compmd) => {
-        if (!gone) blocks = topBlocks(processText(compmd, source, undefined, path).tree);
+      .then(async (compmd) => {
+        // The document the page draws, its data files and packs too: without them a component that draws from them can
+        // be no block at all, and its lines are folded away
+        const request = await completeRequest(compmd, source, { path, readText: read });
+        if (!gone) blocks = topBlocks(processText(compmd, source, undefined, path, {}, false, request).tree);
       })
       // CompMD can't load: the page shows the text as written, whole
       .catch(() => {
@@ -317,6 +334,8 @@
           {text}
           path={doc.path}
           {imageUrl}
+          {readText}
+          onopen={openLink}
           kind="markdown"
           lines={doc.lines}
           {parts}

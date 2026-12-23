@@ -2,23 +2,20 @@
   import { onDestroy } from 'svelte';
   import {
     blocksIn,
+    completeRequest,
     dashboardAddress,
     documentFolder,
     externalLinks,
     hrefOf,
     linkAt,
     loadCompmd,
-    ownFrontmatter,
     processText,
     safeDecode,
-    textRequest,
-    withDocumentFiles,
-    withRemoteData,
-    withRegistryPacks,
     slug,
     taskData,
     taskOfHref,
     type CompmdModule,
+    type textRequest,
     type DestinationKind,
     type TaskLinks,
     type ViewFolder,
@@ -201,19 +198,8 @@
     loadCompmd()
       .then(async (compmd) => {
         if (key !== rendered) return; // a newer text came in while CompMD loaded
-        // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
-        // Its own files too: its data and the documents it imports, from the project (ATM-1070), and its remote data,
-        // from the web (ATM-1101). Task text, notes and comments the same, once they have a frontmatter of their own
-        // to name them (ATM-1102); those without one, nearly all, skip the second pass resolving takes (a review
-        // renders hundreds of them)
-        const asked = textRequest(compmd, text, task, path, !!onlines);
-        const request =
-          path !== undefined || ownFrontmatter(text)
-            ? await withRemoteData(
-                compmd,
-                await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked),
-              )
-            : asked;
+        // What its frontmatter names (its data files and imports, its packs, its remote data): fetched before its turn
+        const request = await completeRequest(compmd, text, { task, path, origins: !!onlines, readText });
         if (key !== rendered) return;
         if (!paced) return draw(compmd, target, request);
         cancelTurn = takeTurn(

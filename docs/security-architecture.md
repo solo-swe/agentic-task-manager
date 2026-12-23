@@ -2180,8 +2180,8 @@ fails unless each succeeded.
   folder and `compmd.config.json`'s registries), `tests/unit/compmd.test.ts` (direct in the app, through the proxy
   under atm serve).
 
-**A document reads its own data files and imports (ATM-1070, Hakan's decision).** The document viewer gives CompMD
-the project's files a document names in its frontmatter (`md.data`'s `from`, an `md.import` of another document of
+**A document reads its own data files and imports (ATM-1070, Hakan's decision).** The document viewer, and each side of
+a review's rendered diff (at that side's revision), give CompMD the project's files a document names in its frontmatter (`md.data`'s `from`, an `md.import` of another document of
 the project, and those documents' own), read as the viewer reads the document itself: its source's documents route
 (I11, I12: the working copy, or a review's revision; in the app, the app's commands or a remote project's machine), so
 a file the viewer wouldn't open (ignored, hidden, too large, a symlink) isn't given either. No new route or command;

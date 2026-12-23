@@ -21,6 +21,8 @@ import {
   linkAt,
   loadCompmd,
   NOWHERE,
+  type CompmdModule,
+  completeRequest,
   registryOptions,
   resetCompmd,
   safeDecode,
@@ -288,6 +290,52 @@ describe('a document’s own files (ATM-1070)', () => {
     const { read, reads } = project({});
     await withDocumentFiles(compmd, request(), read);
     expect(reads).toEqual([]);
+  });
+});
+
+describe('a text’s complete request', () => {
+  /** A module whose every text names `sales.csv`, and whose resolvePacks marks the request it was given */
+  const module = () => {
+    const resolvePacks = vi.fn(async (request: object) => ({
+      request: { ...request, packed: true },
+      modules: () => undefined,
+    }));
+    const compmd = {
+      request: {},
+      registry: {},
+      defaultCache: () => 'the cache',
+      frontmatterOf: () => ({ data: [{ from: './sales.csv' }], settings: {} }),
+      resolvePacks,
+      sources: () => ({ remote: [] }),
+    } as unknown as CompmdModule;
+    return { compmd, resolvePacks };
+  };
+  const readText = async (path: string) => `text of ${path}`;
+
+  it('a document’s has its data files, read from its folder, then its packs', async () => {
+    const { compmd } = module();
+    const request = await completeRequest(compmd, 'the report', { path: 'docs/report.md', readText });
+    expect(request).toMatchObject({
+      path: 'docs/report.md',
+      files: { 'docs/report.md': 'the report', 'docs/sales.csv': 'text of docs/sales.csv' },
+      packed: true,
+    });
+  });
+
+  it('without a reader, a document’s has its packs and no other file', async () => {
+    const { compmd } = module();
+    const request = await completeRequest(compmd, 'the report', { path: 'docs/report.md' });
+    expect(request).toMatchObject({ files: { 'docs/report.md': 'the report' }, packed: true });
+    expect(Object.keys(request.files)).toHaveLength(1);
+  });
+
+  it('a text that isn’t a file’s is completed only with a frontmatter of its own', async () => {
+    const { compmd, resolvePacks } = module();
+    expect(Object.keys((await completeRequest(compmd, 'Just text.', { readText })).files)).toHaveLength(1);
+    expect(resolvePacks).not.toHaveBeenCalled();
+    const own = await completeRequest(compmd, '---\ntitle: Sales\n---\nText.', { readText });
+    expect(own.files).toHaveProperty(['sales.csv'], 'text of sales.csv');
+    expect(resolvePacks).toHaveBeenCalledOnce();
   });
 });
 

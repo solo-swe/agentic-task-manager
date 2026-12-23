@@ -1417,6 +1417,44 @@ test.describe('a review’s page', () => {
     );
   });
 
+  // The diff's page is given what the document viewer's is (`completeRequest`): a table from a data file drew nothing
+  test('Rendered: each side’s data file is read at that side’s revision, a change in what it draws shown, not folded; a link opens its document', async ({
+    page,
+    tasksServer,
+  }) => {
+    const doc = 'docs/report.md';
+    const filler = Array.from({ length: 12 }, (_, i) => `Filler ${i + 1}.`).join('\n\n');
+    // The changed line is more than the context's three lines from any other block: without the data, `each` is none
+    const report = (sold: string) =>
+      '---\nmd:\n  data:\n    - from: ./sales.csv\n      as: sales\n---\n# Sales\n\n' +
+      `[The notes](notes.md)\n\n${filler}\n\n` +
+      `::: each {in=(md.data.sales) as=row}\n**{{row.month}}**\n\nOf the year.\n\n${sold} {{row.amount}}\n::: /each\n`;
+    const csv = (amount: number) => {
+      const text = `month,amount\nJan,${amount}\n`;
+      return projectDocument('docs/sales.csv', text, { kind: 'text', document: '```\n' + text + '```\n' });
+    };
+    const at = report('Sold').split('\n').indexOf('Sold {{row.amount}}') + 1;
+    const patch =
+      `diff --git a/${doc} b/${doc}\n--- a/${doc}\n+++ b/${doc}\n@@ -${at} +${at} @@\n` +
+      '-Made {{row.amount}}\n+Sold {{row.amount}}\n';
+    await openReviews(page, tasksServer);
+    tasksServer
+      .setRevisionDocument('base1', projectDocument(doc, report('Made')))
+      .setRevisionDocument('head3', projectDocument(doc, report('Sold')))
+      .setRevisionDocument('base1', csv(12))
+      .setRevisionDocument('head3', csv(15));
+    tasksServer.setDocument(projectDocument('docs/notes.md', '# Notes\n'));
+    tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file(doc, patch)] } }));
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+    const side = (s: 'old' | 'new') => diffOf(page, doc).locator(`.diff-pane.diff-${s}`);
+    await expect(side('old').getByText('Made 12')).toBeVisible();
+    await expect(side('new').getByText('Sold 15')).toBeVisible();
+    await side('new').locator('.doc-fold').first().click();
+    await side('new').getByRole('link', { name: 'The notes' }).click();
+    await expect(page.locator('#doc-path')).toHaveText('docs/notes.md');
+  });
+
   // ATM-1105 (CR-359 round 3 showed none of its screenshots): a files round's tree holds only the files it names, so a
   // document's image it doesn't name is the working copy's
   test('Rendered: a files round’s document shows an image it doesn’t name, from the working copy', async ({

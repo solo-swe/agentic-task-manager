@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1203,
+    "next_number": 1204,
     "review": "async"
   },
   "tasks": [
@@ -28660,6 +28660,48 @@
       "sprint": "atm on sidedb",
       "review": "batch",
       "number": 1202
+    },
+    {
+      "id": "01a2a1d5-4796-7482-a53e-4caef5733fd8",
+      "name": "Rendered diff: a document’s data files, packs and links as in the document viewer",
+      "type": "bugfix",
+      "priority": "P1",
+      "description": "A review's rendered view didn't give CompMD the project files a document's frontmatter names (`md.data`, `md.import`), so a `data-table` with its rows from a CSV was empty there, or showed only its fallback, while the document viewer drew it.\n\n## Change\n- `completeRequest` in `dashboard/src/lib/compmd.ts`: a text's request with its data files, registry packs and remote data. `CompMd.svelte` and the rendered diff's block pass both use it. The pass had none of them, so a change in a block drawn from data could be folded away.\n- `DiffView.svelte` and `RenderedSide.svelte`: each side reads the files at its own revision, and a link to a document of the project opens it.\n- `docs/security-architecture.md`: the rendered diff reads a document's data files too.\n\n## Tests\n- `dashboard/tests/e2e/reviews.spec.ts`: each side's data file at its revision, the change shown rather than folded, the link.\n- `dashboard/tests/unit/compmd.test.ts`: `completeRequest`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/compmd.ts",
+        "dashboard/src/lib/documents/CompMd.svelte",
+        "dashboard/src/lib/reviews/DiffView.svelte",
+        "dashboard/src/lib/reviews/RenderedSide.svelte",
+        "dashboard/tests/e2e/reviews.spec.ts",
+        "dashboard/tests/unit/compmd.test.ts",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-23T07:37:18Z",
+      "updated_at": "2026-12-23T07:38:10Z",
+      "created_by": "claude:eda57247@diff-rendered-compmd",
+      "updated_by": "claude:eda57247@diff-rendered-compmd",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T07:37:18Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "number": 1203,
+      "started_at": "2026-12-23T07:38:10Z",
+      "started_by": "claude:eda57247@diff-rendered-compmd",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

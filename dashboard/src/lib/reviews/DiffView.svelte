@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { ProjectDocument } from '../documents';
-  import type { DocumentSource } from '../documents/source';
+  import { textOf, type DocumentSource } from '../documents/source';
   import type { FileAnnotator } from './annotations';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
@@ -681,6 +681,10 @@
             {doc}
             side={s}
             imageUrl={(s === 'old' ? before : after)?.imageUrl}
+            readText={async (file) => {
+              const source = s === 'old' ? before : after;
+              return source ? textOf(source, file) : null;
+            }}
             changed={s === 'old' ? changed.old : changed.new}
             selected={selectedChain?.anchor.side === s ? selectedChain.anchor.lines : null}
             selectedChain={selectedId}

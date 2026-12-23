@@ -530,6 +530,29 @@ export function textRequest(compmd: CompmdModule, text: string, task?: Task, pat
     : compmdRequest(compmd.request, text, task, undefined, undefined, origins);
 }
 
+/**
+ * A text's request (textRequest) with everything its frontmatter names, so whatever processes the text gets the same
+ * document (the page that draws it, and a rendered diff that asks which blocks it has): the project's files it reads
+ * (withDocumentFiles, with `readText`; none without it), the packs atm doesn't bundle (withRegistryPacks) and its remote
+ * data (withRemoteData). A text that isn't a file's and has no frontmatter of its own names nothing: nearly all task
+ * text, so it skips the second pass resolving takes (ATM-1102; a review renders hundreds of them).
+ */
+export async function completeRequest(
+  compmd: CompmdModule,
+  text: string,
+  {
+    task,
+    path,
+    origins = false,
+    readText,
+  }: { task?: Task; path?: string; origins?: boolean; readText?: (path: string) => Promise<string | null> } = {},
+): Promise<ReturnType<typeof textRequest>> {
+  const asked = textRequest(compmd, text, task, path, origins);
+  if (path === undefined && !ownFrontmatter(text)) return asked;
+  const withFiles = readText ? await withDocumentFiles(compmd, asked, readText) : asked;
+  return withRemoteData(compmd, await withRegistryPacks(compmd, withFiles));
+}
+
 /** A text processed: its expanded tree, tied to the project (projectTree), and every component it names, as the
  * processor gives them: the sandbox runs each at its trust level. `request`: the text's, with its registry packs
  * already fetched (withRegistryPacks) */
