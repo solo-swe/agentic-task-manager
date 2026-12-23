@@ -685,12 +685,12 @@ export class TasksServer {
   /** The default project's documents' listing (the documents route without a path, ATM-766): the one a test sets,
    * else made from the documents set (`setDocument`), each by its title or file name, tracked; the searches it was
    * asked for, in order ('' for every document) */
-  private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git?: boolean } | null = null;
+  private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git: boolean } | null = null;
   documentListRequests: string[] = [];
   /** The timelines asked for (ATM-817): each request's window and bucket, as its query */
   timelineRequests: string[] = [];
   setDocumentList(listing: { documents: unknown[]; submodules?: unknown[]; more?: number; git?: boolean }) {
-    this.documentList = { submodules: [], more: 0, ...listing };
+    this.documentList = { submodules: [], more: 0, git: true, ...listing };
   }
   private listedDocuments(q: string) {
     const all = this.documentList ?? {
@@ -709,6 +709,7 @@ export class TasksServer {
         }),
       submodules: [],
       more: 0,
+      git: true,
     };
     const query = q.toLowerCase();
     const documents = query

@@ -19,7 +19,7 @@ pub const MIN_HISTORY: usize = 3;
 const MINUTE: f64 = 60_000.0;
 
 /// Minutes per task: the middle of the recent ones, and the quartiles around it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, specta::Type)]
 pub struct Pace {
     pub likely: f64,
     pub low: f64,
@@ -45,7 +45,7 @@ impl<T: Copy> Spread<T> {
 
 /// A sprint's tasks (or the backlog's: `sprint` none), counted, and when they may be done. Served with
 /// `completed_at` and `estimate` (`{minutes, finish_at}`, each a [`Spread`]) only when it has them.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SprintRow {
     pub sprint: Option<SprintId>,
     /// All but the skipped ones.
@@ -60,17 +60,26 @@ pub struct SprintRow {
     pub state: RowProgress,
     /// The last completion, once every task is finished.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = i64)]
     pub completed_at: Option<i64>,
     /// Working minutes until it is done, and the time then, from now: (likely, low, high) each.
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "estimate_fields"
     )]
+    #[specta(type = SprintEstimate)]
     pub estimate: Option<([f64; 3], [i64; 3])>,
 }
 
+/// A row's estimate as it is served: the working minutes until it is done, and the time then (ms).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, specta::Type)]
+pub struct SprintEstimate {
+    pub minutes: Spread<f64>,
+    pub finish_at: Spread<i64>,
+}
+
 /// How far a row's tasks have come.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum RowProgress {
     /// Every task finished.
@@ -85,13 +94,8 @@ fn estimate_fields<S: serde::Serializer>(
     estimate: &Option<([f64; 3], [i64; 3])>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    #[derive(Serialize)]
-    struct Estimate {
-        minutes: Spread<f64>,
-        finish_at: Spread<i64>,
-    }
     estimate
-        .map(|(minutes, at)| Estimate {
+        .map(|(minutes, at)| SprintEstimate {
             minutes: Spread::of(minutes),
             finish_at: Spread::of(at),
         })
@@ -99,7 +103,7 @@ fn estimate_fields<S: serde::Serializer>(
 }
 
 /// The pace and the rows, served as `{pace, sprints}`, the backlog's `sprint` null.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct Forecast {
     pub pace: Option<Pace>,
     #[serde(rename = "sprints")]

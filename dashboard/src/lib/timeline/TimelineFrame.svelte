@@ -25,10 +25,10 @@
     windowText,
     withTimelineWindow,
     zoomTimeline,
-    type Bucket,
     type RangeName,
     type TimelineView,
   } from '../project-timeline';
+  import type { Bucket } from '$generated/api';
   import { dashboard } from '../state.svelte';
   import type { TimeWindow } from '../time-window';
 

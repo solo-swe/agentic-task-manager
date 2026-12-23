@@ -24,7 +24,8 @@ use crate::project::Project;
 use crate::workspaces::Workspace;
 
 /// How task events are summed: per UTC day, or per week from Monday.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
 pub enum Bucket {
     Day,
     Week,
@@ -129,7 +130,7 @@ fn day(date: Option<&Date>) -> Option<Instant> {
 }
 
 /// A sprint, from its start to its end.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintSpan {
     pub id: String,
     /// Its name: its ID.
@@ -142,7 +143,7 @@ pub struct SprintSpan {
 }
 
 /// A release made, or planned (its target).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReleaseMark {
     pub id: String,
     /// Its name, else its ID.
@@ -154,7 +155,7 @@ pub struct ReleaseMark {
 }
 
 /// What happened to a task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskEventKind {
     Started,
@@ -173,7 +174,7 @@ impl TaskEventKind {
 }
 
 /// A task started or done.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct TaskEvent {
     pub at: Instant,
     pub kind: TaskEventKind,
@@ -182,7 +183,7 @@ pub struct TaskEvent {
 }
 
 /// The tasks started and done in a bucket starting at `start`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct TaskCount {
     pub start: Instant,
     pub started: u64,
@@ -190,7 +191,7 @@ pub struct TaskCount {
 }
 
 /// The tasks' events: each one, or with a bucket their counts per bucket (served as a list either way).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(untagged)]
 pub enum TaskEvents {
     Each(Vec<TaskEvent>),
@@ -204,7 +205,7 @@ impl Default for TaskEvents {
 }
 
 /// A review, open from `opened` until `decided` (none: not decided yet), with its rounds in the window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewSpan {
     pub reference: String,
     pub title: String,
@@ -215,7 +216,7 @@ pub struct ReviewSpan {
 }
 
 /// An inbox item added, injected or discarded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct InboxEvent {
     pub at: Instant,
     /// `added`, or the state it was decided into.
@@ -227,11 +228,11 @@ pub struct InboxEvent {
 
 /// A project's timeline in a window (ATM-815): its sprints and releases, its tasks' events, its reviews and its inbox's
 /// events. The default is an empty one at the start of 1970.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Timeline {
     pub from: Instant,
     pub to: Instant,
-    pub bucket: Option<&'static str>,
+    pub bucket: Option<Bucket>,
     pub sprints: Vec<SprintSpan>,
     pub releases: Vec<ReleaseMark>,
     pub tasks: TaskEvents,
@@ -255,7 +256,7 @@ impl Default for Timeline {
 }
 
 /// A project on all projects' timeline: its sprints and releases only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ProjectPlan {
     pub id: ProjectId,
     pub name: String,
@@ -264,7 +265,7 @@ pub struct ProjectPlan {
 }
 
 /// All projects' timeline in a window (ATM-816).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ProjectsTimeline {
     pub from: Instant,
     pub to: Instant,
@@ -285,7 +286,7 @@ pub fn events_in(
     Timeline {
         from: window.from,
         to: window.to,
-        bucket: bucket.map(Bucket::as_str),
+        bucket,
         sprints: sprints_in(&sources.sprints, window, now),
         releases: releases_in(&sources.releases, window),
         tasks: tasks_in(&sources.tasks, kind_of, key_of, window, bucket),
@@ -671,7 +672,7 @@ pub fn lines(timeline: &Timeline) -> Vec<(Instant, String)> {
             }
         }
         TaskEvents::Counted(counts) => {
-            let per = timeline.bucket.unwrap_or("day");
+            let per = timeline.bucket.unwrap_or(Bucket::Day).as_str();
             for count in counts {
                 lines.push((
                     count.start,

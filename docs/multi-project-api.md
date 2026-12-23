@@ -273,7 +273,7 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
 atm-lib's `stats::project_stats` (ATM-722, docs/dashboard-derived-state.md group F): what the Progress tab, the Progress
 widget and the Project tab show, by atm's rules, so the dashboard draws them and works none of them out. The query:
 `tasks` a slice (IDs or keys, comma-separated or repeated; none, the whole project) and `from`, `to` a period (ms since
-1970; a `to` before `from` is `400`). The answer (`Stats` in `api.schema.json`), times in ms:
+1970; a `to` before `from` is `400`). The answer (atm-lib's `ProjectStats`, in the generated `api.ts`), times in ms:
 
 - of the slice: `progress` (`overall`, `archived`, `by_status`, `by_type`, `by_sprint`, archived tasks counted as what
   they are), `forecast` (`pace`, `sprints` in the loop's order with their counts and estimates, the whole project's

@@ -11,7 +11,7 @@ use super::Item;
 use super::time::time_use;
 
 /// A person, with how many tasks they created, started and completed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct PersonCounts {
     /// Who, as the tasks record them.
     pub name: Actor,
@@ -32,7 +32,7 @@ impl PersonCounts {
 }
 
 /// The agents, together.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct AgentCounts {
     /// How many agent sessions created, started or completed a task.
     pub sessions: usize,
@@ -45,7 +45,7 @@ pub struct AgentCounts {
 }
 
 /// Who worked on the project: the people, most active first (by name on a tie), and the agents.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Actors {
     pub people: Vec<PersonCounts>,
     pub agents: AgentCounts,

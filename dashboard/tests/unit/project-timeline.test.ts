@@ -24,9 +24,8 @@ import {
   windowText,
   withTimelineWindow,
   zoomTimeline,
-  type TimelineReview,
-  type TimelineSprint,
 } from '../../src/lib/project-timeline';
+import type { ReviewSpan, SprintSpan } from '$generated/api';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -314,20 +313,20 @@ describe('timelineTicks', () => {
 });
 
 describe('the events’ text', () => {
-  const sprint: TimelineSprint = {
+  const sprint: SprintSpan = {
     id: 'S1',
     name: 'First',
     state: 'closed',
     start: '2026-11-02T09:00:00Z',
     end: '2026-11-09T09:00:00Z',
-    due: '',
+    due: null,
     release: '1.0',
   };
 
   it('a sprint: its name, dates and release; one going runs to now; a planned one to its due date', () => {
     expect(sprintText(sprint, NOW)).toMatch(/^Sprint First: .+ – .+, release 1\.0$/);
     expect(sprintText({ ...sprint, state: 'active', end: '2026-11-20T12:00:00Z' }, NOW)).toMatch(/ – now/);
-    expect(sprintText({ ...sprint, state: 'planned', due: '2026-12-10', release: '' }, NOW)).toMatch(
+    expect(sprintText({ ...sprint, state: 'planned', due: '2026-12-10', release: null }, NOW)).toMatch(
       /^Sprint First: planned, .+ – 2026-12-10$/,
     );
   });
@@ -349,7 +348,7 @@ describe('the events’ text', () => {
   });
 
   it('a review: decided, or where it stands, with its rounds', () => {
-    const review: TimelineReview = {
+    const review: ReviewSpan = {
       reference: 'CR-7',
       title: 'Timeline',
       status: 'approved',
@@ -369,9 +368,7 @@ describe('the events’ text', () => {
     );
   });
 
-  it('an inbox item', () => {
-    expect(inboxText({ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1' }, NOW)).toMatch(/^IN-1 added /);
-    // By its name, with its project's key, when atm gives one (ATM-831)
+  it('an inbox item, by its name with its project’s key (ATM-831)', () => {
     expect(inboxText({ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1', key: 'ATM-IN-1' }, NOW)).toMatch(
       /^ATM-IN-1 added /,
     );

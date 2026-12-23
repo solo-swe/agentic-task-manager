@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DiffView from '../../src/lib/reviews/DiffView.svelte';
-import type { DocumentResult, ProjectDocument } from '../../src/lib/documents';
+import type { ProjectDocument } from '$generated/api';
+import type { DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import type { LineAnnotations } from '$generated/api';
 import type { Chain } from '../../src/lib/reviews/types';

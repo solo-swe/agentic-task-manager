@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Timeline } from '$generated/api';
 import { allTimelineUrl, timelineUrl, type Fetch } from '../../src/lib/api/http';
 import { callFor } from '../../src/lib/api/ipc';
 import { loadAllTimeline, loadTimeline } from '../../src/lib/api/timeline';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// The timeline's client (lib/api/timeline.ts, ATM-817): its route, and its answer read as far as it is one. The
-// transport is stubbed: fetch.
+// The timeline's client (lib/api/timeline.ts, ATM-817): its route, and its answer: this server's as atm types it, a
+// workspace's (maybe another machine's) read as far as it is one. The transport is stubbed: fetch.
 afterEach(() => setApiWorkspace('default'));
 
 const FROM = '2026-11-01T00:00:00.000Z';
@@ -35,18 +36,18 @@ describe('timelineUrl', () => {
 });
 
 describe('loadTimeline', () => {
-  const full = {
+  const full: Timeline = {
     from: FROM,
     to: TO,
     bucket: null,
-    sprints: [{ id: 'S1', name: 'First', state: 'closed', start: FROM, end: TO, due: '', release: '' }],
+    sprints: [{ id: 'S1', name: 'First', state: 'closed', start: FROM, end: TO, due: null, release: null }],
     releases: [{ id: '1.0', name: '1.0', state: 'released', at: TO, planned: false }],
     tasks: [{ at: FROM, kind: 'started', key: 'T-1', name: 'A' }],
     reviews: [{ reference: 'CR-1', title: 'A', status: 'approved', opened: FROM, decided: TO, rounds: [FROM] }],
-    inbox: [{ at: FROM, kind: 'added', id: 'IN-1' }],
+    inbox: [{ at: FROM, kind: 'added', id: 'IN-1', key: 'ATM-IN-1' }],
   };
 
-  it('each kind, as atm answers it, with its validators', async () => {
+  it('each kind, as atm answers it (its own type, ATM-1200), with its validators', async () => {
     const fetch = answering(full);
     expect(await loadTimeline('p1', FROM, TO, null, fetch)).toEqual({
       unchanged: false,
@@ -60,35 +61,6 @@ describe('loadTimeline', () => {
     const tasks = [{ start: FROM, started: 2, done: 1 }];
     const result = await loadTimeline('p1', FROM, TO, 'week', answering({ ...full, bucket: 'week', tasks }));
     expect(result).toMatchObject({ timeline: { bucket: 'week', tasks } });
-  });
-
-  it('anything unexpected left out: each entry that isn’t one, a list that isn’t one, a bucket that isn’t one', async () => {
-    const result = await loadTimeline(
-      'p1',
-      FROM,
-      TO,
-      null,
-      answering({
-        from: 1,
-        bucket: 'month',
-        sprints: [null, { name: 'No start' }, full.sprints[0]],
-        releases: 'none',
-        tasks: [{ at: FROM, kind: 'reopened', key: 'T-2' }, { start: FROM, started: '2', done: 1 }, full.tasks[0]],
-        reviews: [{ reference: 'CR-2', opened: FROM }, full.reviews[0]],
-        inbox: [{ at: FROM, id: 'IN-2' }, full.inbox[0]],
-      }),
-    );
-    expect(result).toEqual({
-      unchanged: false,
-      timeline: { ...full, releases: [] },
-      validators: { etag: '"t1"' },
-    });
-  });
-
-  it('an answer that isn’t an object: an empty timeline of the window asked for', async () => {
-    expect(await loadTimeline('p1', FROM, TO, null, answering([1, 2]))).toMatchObject({
-      timeline: { from: FROM, to: TO, bucket: null, sprints: [], releases: [], tasks: [], reviews: [], inbox: [] },
-    });
   });
 
   it('asked again with its validators: a 304 is unchanged; an error rejects', async () => {

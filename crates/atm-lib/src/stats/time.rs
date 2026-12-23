@@ -19,7 +19,7 @@ pub const MIN_IDLE_MS: i64 = 10 * 60_000;
 /// tasks), waiting on you (no agent working while a task is in review or blocked on the user), idle (the rest, in
 /// stretches of at least [`MIN_IDLE_MS`]).
 /// Served with `waiting` and `idle` as `[start, end]` pairs, for a chart's buckets.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct TimeUse {
     pub from: i64,
     pub to: i64,
@@ -31,8 +31,10 @@ pub struct TimeUse {
     /// The most agents working at the same moment.
     pub max_agents: usize,
     #[serde(serialize_with = "pairs")]
+    #[specta(type = Vec<[i64; 2]>)]
     pub waiting: Vec<Interval>,
     #[serde(serialize_with = "pairs")]
+    #[specta(type = Vec<[i64; 2]>)]
     pub idle: Vec<Interval>,
 }
 
@@ -42,7 +44,7 @@ fn pairs<S: serde::Serializer>(list: &Vec<Interval>, serializer: S) -> Result<S:
 }
 
 /// When the project ran: from its first start to now while tasks are open, else to its last completion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ActiveSpan {
     pub from: i64,
     pub to: i64,
@@ -51,7 +53,7 @@ pub struct ActiveSpan {
 }
 
 /// The tasks, counted.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct TaskCounts {
     pub total: usize,
     pub done: usize,
@@ -61,14 +63,14 @@ pub struct TaskCounts {
 }
 
 /// The sprints, counted.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintCounts {
     pub total: usize,
     pub closed: usize,
 }
 
 /// The project's numbers over its whole history (T-253).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct ProjectNumbers {
     /// Its first task's creation, else the task data's.
     pub started: Option<i64>,
@@ -91,7 +93,7 @@ pub struct ProjectNumbers {
 }
 
 /// A done task's work time, in a histogram's bin or among the slowest.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct TimedTask {
     pub id: TaskId,
     pub key: Option<TaskKey>,
@@ -102,7 +104,7 @@ pub struct TimedTask {
 }
 
 /// A histogram's bin: the tasks whose minutes are from `from` up to `to` (none: no end), alone and with you apart.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct TimeBin {
     pub from: u32,
     pub to: Option<u32>,
@@ -113,7 +115,7 @@ pub struct TimeBin {
 
 /// Every done task's work time, binned (T-254), with its medians, range, average and the five slowest tasks; tasks with
 /// no work are left out.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct Histogram {
     pub bins: Vec<TimeBin>,
     pub median_alone: Option<f64>,

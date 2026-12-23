@@ -1,11 +1,13 @@
 //! The reads: the workspaces, projects, tasks, claims, worktrees, documents, files and logos, each the same atm-lib
 //! call as its REST route (I27); and the plain functions both use.
 
+use atm_common::document::{Document, DocumentList};
 use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
+use atm_lib::stats::ProjectStats;
 use atm_lib::workspaces::{Member, WorkspaceList, WorkspaceMembers, WorkspaceProjects, too_large};
 use serde_json::{Value, json};
 use tauri::State;
@@ -157,7 +159,7 @@ pub fn stats_of(
     tasks: Option<Vec<String>>,
     from: Option<f64>,
     to: Option<f64>,
-) -> Result<Value, AppError> {
+) -> Result<ProjectStats, AppError> {
     #[allow(clippy::cast_possible_truncation)]
     // reason: ms since 1970 from the page, far inside i64
     let ms = |t: Option<f64>| t.filter(|v| v.is_finite()).map(|v| v as i64);
@@ -172,7 +174,7 @@ pub fn stats_of(
         from,
         to,
     };
-    Ok(json!(workspaces.workspace(w)?.member(p)?.stats(&query)?))
+    Ok(workspaces.workspace(w)?.member(p)?.stats(&query)?)
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
@@ -185,13 +187,12 @@ pub fn document_of(
     p: &ProjectId,
     path: &DocumentPath,
     at: Option<&ObjectId>,
-) -> Result<Value, AppError> {
+) -> Result<Document, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
-    let document = match at {
+    Ok(match at {
         Some(revision) => member.document_at(path, revision)?,
         None => member.document(path)?,
-    };
-    Ok(document.to_value())
+    })
 }
 
 /// `GET …/projects/<p>/documents` without a path (`?q=`): its documents, its submodules, and how many more past the
@@ -204,8 +205,8 @@ pub fn documents_of(
     w: &WorkspaceId,
     p: &ProjectId,
     q: &str,
-) -> Result<Value, AppError> {
-    Ok(workspaces.workspace(w)?.member(p)?.documents(q)?.to_value())
+) -> Result<DocumentList, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.documents(q)?)
 }
 
 /// `GET …/projects/<p>/reviews`: its reviews the filters keep, which need the user.
@@ -391,8 +392,8 @@ pub async fn project_stats(
     tasks: Option<Vec<String>>,
     from: Option<f64>,
     to: Option<f64>,
-) -> Result<Json, AppError> {
-    stats_of(&state.workspaces, &workspace, &project, tasks, from, to).map(Json)
+) -> Result<ProjectStats, AppError> {
+    stats_of(&state.workspaces, &workspace, &project, tasks, from, to)
 }
 
 /// A project's live claims; none when `known` is still their tag.
@@ -437,10 +438,10 @@ pub async fn document(
     project: ProjectId,
     path: String,
     at: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<Document, AppError> {
     let path = DocumentPath::parse(&path)?;
     let at = revision(at.as_deref())?;
-    document_of(&state.workspaces, &workspace, &project, &path, at.as_ref()).map(Json)
+    document_of(&state.workspaces, &workspace, &project, &path, at.as_ref())
 }
 
 /// A project's documents, for the Documents page (ATM-765): those `q` names (titles and paths), at most 500.
@@ -454,14 +455,13 @@ pub async fn project_documents(
     workspace: WorkspaceId,
     project: ProjectId,
     q: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<DocumentList, AppError> {
     documents_of(
         &state.workspaces,
         &workspace,
         &project,
         q.as_deref().unwrap_or_default(),
     )
-    .map(Json)
 }
 
 /// A project's reviews, for the reviews page.

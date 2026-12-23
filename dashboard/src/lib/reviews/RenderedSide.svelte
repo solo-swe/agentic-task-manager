@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { ProjectDocument } from '../documents';
+  import type { ProjectDocument } from '$generated/api';
   import {
     completeRequest,
     loadCompmd,

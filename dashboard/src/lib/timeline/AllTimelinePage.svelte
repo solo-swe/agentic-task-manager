@@ -18,10 +18,9 @@
     releaseText,
     shownNames,
     sprintText,
-    type AllTimeline,
-    type Bucket,
     type TimelineView,
   } from '../project-timeline';
+  import type { Bucket, ProjectsTimeline } from '$generated/api';
   import { sprintBoardAddress } from '../sprint-param';
   import { dashboard } from '../state.svelte';
   import { projectPage } from '../tabs';
@@ -56,19 +55,19 @@
   /** Each project shown, in the page's order, with its sprints and releases placed: once per answer (and per minute,
    * for what runs to now, and per choice of projects), kept, so the lanes and whether the window is empty share it */
   let kept: {
-    data: AllTimeline | null;
+    data: ProjectsTimeline | null;
     now: number;
     projects: readonly ProjectEntry[];
     colors: Map<string, number>;
     lanes: ReturnType<typeof layOut>;
   } | null = null;
-  function laid(view: TimelineView<AllTimeline>) {
+  function laid(view: TimelineView<ProjectsTimeline>) {
     const { data, now } = view;
     if (kept?.data !== data || kept.now !== now || kept.projects !== projects || kept.colors !== colors)
       kept = { data, now, projects, colors, lanes: layOut(view) };
     return kept.lanes;
   }
-  function layOut(view: TimelineView<AllTimeline>) {
+  function layOut(view: TimelineView<ProjectsTimeline>) {
     const { data, now, hours } = view;
     const answered = new Map((data?.projects ?? []).map((p) => [p.id, p]));
     return projects.map((project) => {
@@ -98,7 +97,7 @@
   }
 
   /** The burndown's line over atm's answer: its path, the most open tasks in it (the lane's top), and the count now */
-  function line(view: TimelineView<AllTimeline>) {
+  function line(view: TimelineView<ProjectsTimeline>) {
     const data = view.data;
     if (!data) return null;
     const [from, to] = [at(data.from), at(data.to)];
@@ -116,7 +115,7 @@
     };
   }
 
-  function isEmpty(_: AllTimeline, view: TimelineView<AllTimeline>) {
+  function isEmpty(_: ProjectsTimeline, view: TimelineView<ProjectsTimeline>) {
     const { shown } = view;
     return laid(view).every(
       (lane) => !lane.sprints.some((s) => shown(s.start, s.end)) && !lane.releases.some((r) => shown(r.time)),
@@ -139,7 +138,7 @@
   Drag the lanes to move in time &middot; Ctrl/&#8984; + scroll to zoom &middot; a project's name opens its own timeline
 {/snippet}
 
-{#snippet lanes(view: TimelineView<AllTimeline>, strip: Snippet<[Snippet]>, backdrop: Snippet)}
+{#snippet lanes(view: TimelineView<ProjectsTimeline>, strip: Snippet<[Snippet]>, backdrop: Snippet)}
   {@const all = laid(view)}
   {@const shown = view.shown}
   {@const burn = line(view)}

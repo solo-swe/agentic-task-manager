@@ -13,9 +13,9 @@
     VIEWER_NARROW,
     type DocumentError,
     type DocumentRef,
-    type ProjectDocument,
     type ViewerGeometry,
   } from '../documents';
+  import type { ProjectDocument } from '$generated/api';
   import { getPref, setPref } from '../prefs';
   import { slug, type DrawnLine, type GutterRow } from '../compmd';
   import { compactAt } from '../scroll';

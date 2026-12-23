@@ -677,7 +677,7 @@ fn the_plain_list_has_a_line_per_bucket_and_only_the_windows_own_events() {
     let weekly = Timeline {
         from: november().from,
         to: november().to,
-        bucket: Some("week"),
+        bucket: Some(Bucket::Week),
         tasks: TaskEvents::Counted(vec![TaskCount {
             start: t("2026-11-02T00:00:00Z"),
             started: 3,

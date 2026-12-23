@@ -174,13 +174,13 @@ pub struct ProgressOverview {
 }
 
 /// Where the loop works next, by the whole project's forecast: a sprint, or none for the backlog.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LoopPlace {
     pub sprint: Option<SprintId>,
 }
 
 /// The forecast the stats serve: the slice's, with the row the loop works on next (none when nothing is left).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct StatsForecast {
     #[serde(flatten)]
     pub forecast: Forecast,
@@ -189,7 +189,7 @@ pub struct StatsForecast {
 
 /// The project's stats for a slice and period: its progress, forecast and time use, and the whole project's numbers,
 /// histogram and actors (they describe it, not the slice). The default is a project without tasks'.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct ProjectStats {
     pub progress: Progress,
     pub forecast: StatsForecast,

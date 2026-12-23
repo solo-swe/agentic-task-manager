@@ -7,7 +7,8 @@
   // in the preferences. A click opens the document in the viewer over this page (`?doc=`, a step Back undoes);
   // ⌘-click a new tab. Asked again now and then while in view, by its `ETag`.
   import { onDestroy, untrack } from 'svelte';
-  import { loadDocuments, type DocumentEntry, type DocumentsListing } from '../api/documents';
+  import type { DocumentList, DocumentSummary } from '$generated/api';
+  import { loadDocuments } from '../api/documents';
   import { inApp, type Validators } from '../api/http';
   import {
     byRecent,
@@ -34,7 +35,7 @@
   const tabs = tabActions();
 
   // The whole listing (every document atm lists, at most 500), asked again by its validators
-  let listing = $state.raw<DocumentsListing | null>(null);
+  let listing = $state.raw<DocumentList | null>(null);
   let problem = $state<string | null>(null);
   let validators: Validators | undefined;
   let listed: string | null = null;
@@ -70,7 +71,7 @@
   onDestroy(() => clearInterval(timer));
 
   // A search when atm cut the list at 500: atm's answer for it, which searches every document
-  let searched = $state.raw<{ q: string; listing: DocumentsListing } | null>(null);
+  let searched = $state.raw<{ q: string; listing: DocumentList } | null>(null);
   const searches = latest();
   async function searchAtm(id: string, q: string) {
     const ask = searches.ask();
@@ -93,7 +94,7 @@
   });
 
   // What is shown: the documents the search keeps (atm's answer when the list was cut), or none while it is asked
-  const shown = $derived.by((): DocumentEntry[] | null => {
+  const shown = $derived.by((): DocumentSummary[] | null => {
     if (!listing) return null;
     if (!list.q) return listing.documents;
     if (cut) return searched?.q === list.q ? searched.listing.documents : null;
@@ -150,10 +151,10 @@
     else navigate(hrefOf(path));
   }
 
-  const ago = (at: string | null) => (at ? formatAgoOrDate(at, Date.now()) : '');
+  const ago = (at: string) => formatAgoOrDate(at, Date.now());
 </script>
 
-{#snippet documentRow(doc: DocumentEntry, depth: number)}
+{#snippet documentRow(doc: DocumentSummary, depth: number)}
   <li class="documents-row" style:--depth={depth}>
     <a
       class="documents-link"
@@ -168,7 +169,7 @@
       <span class="documents-mark"
         >{#if !doc.tracked}<span class="documents-new" title="Not committed yet">new</span>{/if}</span
       >
-      <span class="documents-ago" title={doc.modified_at ?? ''}>{ago(doc.modified_at)}</span>
+      <span class="documents-ago" title={doc.modified_at}>{ago(doc.modified_at)}</span>
     </a>
   </li>
 {/snippet}

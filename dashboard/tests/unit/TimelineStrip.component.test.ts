@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Timeline } from '../../src/lib/project-timeline';
+import type { Timeline } from '$generated/api';
 import TimelineStrip from '../../src/lib/timeline/TimelineStrip.svelte';
 
 // The Overview's last two weeks (lib/timeline/TimelineStrip.svelte, ATM-819, docs/timeline-design.md §5): the client
@@ -32,7 +32,15 @@ const TIMELINE: Timeline = {
       due: '',
       release: '1.0',
     },
-    { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', end: null, due: '', release: '' },
+    {
+      id: 'S2',
+      name: 'Second',
+      state: 'active',
+      start: '2026-11-10T09:00:00Z',
+      end: '2026-11-20T12:00:00Z',
+      due: '',
+      release: '',
+    },
     // Planned, from now: not in the last two weeks
     {
       id: 'S3',

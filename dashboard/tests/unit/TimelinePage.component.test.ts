@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Timeline } from '../../src/lib/project-timeline';
+import type { Timeline } from '$generated/api';
 import { dashboard } from '../../src/lib/state.svelte';
 import TimelinePage from '../../src/lib/timeline/TimelinePage.svelte';
 import standard from '../fixtures/standard.json';
@@ -35,7 +35,15 @@ const TIMELINE: Timeline = {
       due: '',
       release: '1.0',
     },
-    { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', end: null, due: '', release: '' },
+    {
+      id: 'S2',
+      name: 'Second',
+      state: 'active',
+      start: '2026-11-10T09:00:00Z',
+      end: '2026-11-20T12:00:00Z',
+      due: '',
+      release: '',
+    },
     {
       id: 'S3',
       name: 'Next',
@@ -70,7 +78,7 @@ const TIMELINE: Timeline = {
       rounds: ['2026-11-04T12:00:00Z'],
     },
   ],
-  inbox: [{ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1' }],
+  inbox: [{ at: '2026-11-06T08:00:00Z', kind: 'added', id: 'IN-1', key: 'IN-1' }],
 };
 const answer = (timeline: Partial<Timeline>) => ({
   unchanged: false,

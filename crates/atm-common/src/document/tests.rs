@@ -20,6 +20,11 @@ fn sha(digit: char) -> String {
     digit.to_string().repeat(40)
 }
 
+/// An answer as the JSON it is sent as
+fn sent(answer: &impl serde::Serialize) -> serde_json::Value {
+    serde_json::to_value(answer).unwrap()
+}
+
 fn working_copy_file() -> Document {
     Document {
         path: DocumentPath::parse("docs/a.md").unwrap(),
@@ -58,7 +63,7 @@ fn each_kind_is_served_by_its_name() {
 #[test]
 fn a_working_copys_file_is_served_without_a_revision() {
     assert_eq!(
-        working_copy_file().to_value(),
+        sent(&working_copy_file()),
         json!({
             "path": "docs/a.md", "kind": "markdown", "language": null, "text": "# A\n", "document": "# A\n",
             "line_offset": 0, "lines": 1, "bytes": 4, "modified_at": "2026-12-09T10:00:00Z", "tracked": true,
@@ -82,7 +87,7 @@ fn a_file_read_from_a_commit_says_which_and_has_no_time_of_its_own() {
         }),
         ..working_copy_file()
     };
-    let served = at.to_value();
+    let served = sent(&at);
     assert_eq!(
         (
             &served["revision"],
@@ -120,7 +125,7 @@ fn a_list_is_served_with_its_documents_and_how_many_more_there_are() {
         }],
     };
     assert_eq!(
-        list.to_value(),
+        sent(&list),
         json!({
             "git": true, "more": 2,
             "documents": [{
@@ -131,7 +136,7 @@ fn a_list_is_served_with_its_documents_and_how_many_more_there_are() {
         })
     );
     assert_eq!(
-        DocumentList::without_git().to_value(),
+        sent(&DocumentList::without_git()),
         json!({"git": false, "more": 0, "documents": [], "submodules": []})
     );
 }

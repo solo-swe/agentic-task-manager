@@ -1,6 +1,6 @@
 // The Project tab's Information (docs/project-stats-proposal.md §3, T-252): who worked on the project, how it pushes,
 // and its vocabularies with how many tasks use each entry. From the history (archived tasks too), whatever the filters.
-import type { Stats } from '$generated/types';
+import type { ProjectStats } from '$generated/api';
 import { NO_SPRINTS, type SprintModel, type SprintState } from './sprints';
 import type { Task } from './types';
 import {
@@ -36,10 +36,8 @@ const count = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 
 
 /** The people and the agents, as atm counts them (ATM-722: the stats route's `actors`): the people with the tasks they
  * created, started and completed, most active first; the agents in one summary. None before atm has answered */
-export function actorsOf(stats: Stats | null | undefined): { people: Person[]; agents: AgentsSummary } {
-  const served = stats?.actors as
-    | { people?: Person[]; agents?: { sessions: number; started: number; completed: number; agent_ms: number } }
-    | undefined;
+export function actorsOf(stats: ProjectStats | null | undefined): { people: Person[]; agents: AgentsSummary } {
+  const served = stats?.actors;
   const agents = served?.agents;
   return {
     people: served?.people ?? [],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ForecastRow } from '$generated/types';
+import type { SprintRow } from '$generated/api';
 import { burndown, rangeStart } from '../../src/lib/burndown';
 import { fromServed, NO_FORECAST, type Forecast } from '../../src/lib/forecast';
 import type { SprintModel } from '../../src/lib/sprints';
@@ -22,7 +22,7 @@ function forecastWith(
   rows: [string | null, [number, number, number]?][],
   next: string | null = rows[0]?.[0] ?? null,
 ): Forecast {
-  const row = ([sprint, minutes]: [string | null, [number, number, number]?]): ForecastRow => ({
+  const row = ([sprint, minutes]: [string | null, [number, number, number]?]): SprintRow => ({
     sprint,
     total: 1,
     done: 0,

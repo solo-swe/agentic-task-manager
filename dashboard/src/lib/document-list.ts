@@ -2,7 +2,7 @@
 // change, the search over titles and paths, and the page's address (`?list=recent&q=sidebar`: `list`, as `view` is
 // the address's own name for the project's page).
 import { addressParams, formatAddress } from './address';
-import type { DocumentEntry, Submodule } from './api/documents';
+import type { DocumentSummary, ListedSubmodule } from '$generated/api';
 
 export type DocumentsView = 'tree' | 'recent';
 
@@ -29,15 +29,15 @@ export function withDocumentsList(address: string, list: DocumentsListAddress): 
 }
 
 /** The documents whose title or path holds `q` (any case), as atm's route keeps them; every one without */
-export function matching(documents: readonly DocumentEntry[], q: string): DocumentEntry[] {
+export function matching(documents: readonly DocumentSummary[], q: string): DocumentSummary[] {
   const query = q.trim().toLowerCase();
   if (!query) return [...documents];
   return documents.filter((d) => d.title.toLowerCase().includes(query) || d.path.toLowerCase().includes(query));
 }
 
-/** Every document by its last change, newest first (one without a time last), then by path */
-export function byRecent(documents: readonly DocumentEntry[]): DocumentEntry[] {
-  const at = (d: DocumentEntry) => (d.modified_at ? Date.parse(d.modified_at) : Number.NEGATIVE_INFINITY);
+/** Every document by its last change, newest first, then by path */
+export function byRecent(documents: readonly DocumentSummary[]): DocumentSummary[] {
+  const at = (d: DocumentSummary) => Date.parse(d.modified_at);
   return [...documents].sort((a, b) => at(b) - at(a) || a.path.localeCompare(b.path));
 }
 
@@ -47,7 +47,7 @@ export interface Folder {
   name: string;
   path: string;
   folders: Folder[];
-  files: DocumentEntry[];
+  files: DocumentSummary[];
   count: number;
   submodule: { checked_out: boolean } | null;
 }
@@ -57,7 +57,7 @@ export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** The documents as a tree by folder, from the project's root: each folder's folders first, then its files, each by
  * name; a submodule is a folder marked as one, there even when it holds no document (not checked out) */
-export function treeOf(documents: readonly DocumentEntry[], submodules: readonly Submodule[] = []): Folder {
+export function treeOf(documents: readonly DocumentSummary[], submodules: readonly ListedSubmodule[] = []): Folder {
   const root: Folder = { name: '', path: '', folders: [], files: [], count: 0, submodule: null };
   const folderAt = (path: string): Folder => {
     let at = root;

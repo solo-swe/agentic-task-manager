@@ -1,7 +1,7 @@
 // A project's stats, progress and forecast, as atm works them out (ATM-722: GET …/projects/<id>/stats, atm-lib's
 // `stats`), for the whole project or a slice of it and a period. The dashboard draws them: this module loads them and
 // gives them the shapes the charts read.
-import type { Progress, Stats, TimeUse as ServedTimeUse } from '$generated/types';
+import type { Progress, ProjectStats, TimeUse as ServedTimeUse } from '$generated/api';
 import { browserFetch, statsUrl, type Fetch, type StatsRequest } from './api/http';
 
 /** atm's stats for `request` (the whole project without one) */
@@ -9,10 +9,10 @@ export async function loadStats(
   project: string,
   request: StatsRequest = {},
   fetchFn: Fetch = browserFetch,
-): Promise<Stats> {
+): Promise<ProjectStats> {
   const resp = await fetchFn(statsUrl(project, request), { cache: 'no-store' });
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
-  return (await resp.json()) as Stats;
+  return (await resp.json()) as ProjectStats;
 }
 
 /** A group's completion: done of all but the skipped */
@@ -46,7 +46,8 @@ export const NO_PROGRESS: ProgressBreakdown = {
 /** atm's progress as the widget reads it */
 export function progressOf(served: Progress | undefined): ProgressBreakdown {
   if (!served) return NO_PROGRESS;
-  const share = (s: Progress['overall']): Share => ({ ...s, key: s.key ?? '' });
+  // A ratio is null only when it isn't a number (serde's NaN)
+  const share = (s: Progress['overall']): Share => ({ ...s, key: s.key ?? '', ratio: s.ratio ?? 0 });
   return {
     overall: share(served.overall),
     archived: served.archived,

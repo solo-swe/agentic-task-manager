@@ -3,6 +3,7 @@
 //! (`cargo make types`) into `.generated/dashboard/api.ts` (the dashboard's `$generated/api`) before the dashboard is
 //! built, so the page is checked against what atm reads and writes. Each type named here brings the types it holds.
 
+use atm_common::document::{Document, DocumentList};
 use atm_common::{Claim, Customization};
 use specta::Types;
 use specta_typescript::Typescript;
@@ -19,6 +20,8 @@ use crate::review_requests::{
 };
 use crate::reviews::{Annotations, ReviewHeader};
 use crate::snapshot::TaskSnapshot;
+use crate::stats::ProjectStats;
+use crate::timeline::{ProjectsTimeline, Timeline};
 use crate::workspaces::{SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects};
 
 /// The top of the file written: what made it, and that it isn't edited.
@@ -62,6 +65,11 @@ pub fn page_types() -> Types {
         .register::<PokeAnswer>()
         .register::<ReviewDrafts>()
         .register::<DraftRemoval>()
+        .register::<Document>()
+        .register::<DocumentList>()
+        .register::<ProjectStats>()
+        .register::<Timeline>()
+        .register::<ProjectsTimeline>()
 }
 
 /// [`page_types`] as one TypeScript file.

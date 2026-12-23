@@ -35,15 +35,13 @@ fn a_projects_timeline_is_atm_libs_for_the_window_and_bucket() {
     let now = minute(&atm);
     let project = atm.open("p1");
     let lib = |from: Option<&str>, to: Option<&str>, bucket: Option<Bucket>| {
-        Json(json!(
-            timeline::timeline(
-                &project,
-                window_of(from, to, now).expect("a window"),
-                bucket,
-                now
-            )
-            .expect("its timeline")
-        ))
+        timeline::timeline(
+            &project,
+            window_of(from, to, now).expect("a window"),
+            bucket,
+            now,
+        )
+        .expect("its timeline")
     };
     let asked = |from: Option<&str>, to: Option<&str>, bucket: Option<&str>| {
         block_on(project_timeline(
@@ -76,11 +74,11 @@ fn all_projects_timeline_is_atm_libs() {
     let workspace = atm.workspaces().workspace(&default()).expect("default");
     assert_eq!(
         block_on(timeline(app.state(), default(), None, None)),
-        Ok(Json(json!(timeline::of_workspace(
+        Ok(timeline::of_workspace(
             &workspace,
             window_of(None, None, now).expect("a window"),
             now
-        ))))
+        ))
     );
 }
 

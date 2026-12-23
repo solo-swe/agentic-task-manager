@@ -1,7 +1,7 @@
 // The Project tab's Stats (docs/project-stats-proposal.md §4, T-253): the project's numbers over its whole history, and
 // the time per task, as atm works them out (ATM-722: the stats route's `stats` and `histogram`, atm-lib's
 // `stats::time`). No git calls: commits and PRs are what atm recorded on tasks.
-import type { Stats } from '$generated/types';
+import type { ProjectStats as StatsAnswer, TimedTask as ServedTimedTask } from '$generated/api';
 
 export interface ProjectStats {
   /** The earliest created_at, else meta.created; null when neither is known */
@@ -41,26 +41,22 @@ export const NO_STATS: ProjectStats = {
   parallelism: null,
 };
 
-type StatsRecord = Record<string, unknown>;
-const num = (v: unknown, or = 0) => (typeof v === 'number' ? v : or);
-
 /** atm's numbers as the Stats panel reads them */
-export function numbersOf(stats: Stats | null | undefined): ProjectStats {
-  const s = stats?.stats as StatsRecord | undefined;
+export function numbersOf(stats: StatsAnswer | null | undefined): ProjectStats {
+  const s = stats?.stats;
   if (!s) return NO_STATS;
-  const duration = s.duration as { from: number; to: number; ongoing: boolean } | null;
   return {
-    started: typeof s.started === 'number' ? s.started : null,
-    duration: duration ?? null,
-    tasks: s.tasks as ProjectStats['tasks'],
-    sprints: s.sprints as ProjectStats['sprints'],
-    taskCommits: num(s.task_commits),
-    pullRequests: typeof s.pull_requests === 'number' ? s.pull_requests : null,
-    agentMs: num(s.agent_ms),
-    aloneMs: num(s.alone_ms),
-    withYouMs: num(s.with_you_ms),
-    maxAgents: num(s.max_agents),
-    parallelism: typeof s.parallelism === 'number' ? s.parallelism : null,
+    started: s.started,
+    duration: s.duration,
+    tasks: s.tasks,
+    sprints: s.sprints,
+    taskCommits: s.task_commits,
+    pullRequests: s.pull_requests,
+    agentMs: s.agent_ms,
+    aloneMs: s.alone_ms,
+    withYouMs: s.with_you_ms,
+    maxAgents: s.max_agents,
+    parallelism: s.parallelism,
   };
 }
 
@@ -98,34 +94,33 @@ export interface TimeHistogram {
   slowest: TimedTask[];
 }
 
-const timed = (t: StatsRecord): TimedTask => ({
-  id: String(t.id),
-  ...(typeof t.key === 'string' ? { key: t.key } : {}),
-  name: typeof t.name === 'string' ? t.name : '',
-  minutes: num(t.minutes),
-  withYou: t.with_you === true,
+const timed = (t: ServedTimedTask): TimedTask => ({
+  id: t.id,
+  ...(t.key !== null ? { key: t.key } : {}),
+  name: t.name ?? '',
+  // Null only when it isn't a number (serde's NaN)
+  minutes: t.minutes ?? 0,
+  withYou: t.with_you,
 });
 
 /** atm's time per task as the histogram reads it; none before atm has answered */
-export function histogramOf(stats: Stats | null | undefined): TimeHistogram | null {
-  const h = stats?.histogram as StatsRecord | undefined;
+export function histogramOf(stats: StatsAnswer | null | undefined): TimeHistogram | null {
+  const h = stats?.histogram;
   if (!h) return null;
-  const list = (v: unknown) => (Array.isArray(v) ? (v as StatsRecord[]).map(timed) : []);
-  const orNull = (v: unknown) => (typeof v === 'number' ? v : null);
   return {
-    bins: (h.bins as StatsRecord[]).map((b) => ({
-      from: num(b.from),
+    bins: h.bins.map((b) => ({
+      from: b.from,
       // The last bin has no upper bound
-      to: typeof b.to === 'number' ? b.to : Infinity,
-      label: String(b.label),
-      alone: list(b.alone),
-      withYou: list(b.with_you),
+      to: b.to ?? Infinity,
+      label: b.label,
+      alone: b.alone.map(timed),
+      withYou: b.with_you.map(timed),
     })),
-    medianAlone: orNull(h.median_alone),
-    medianWithYou: orNull(h.median_with_you),
-    min: orNull(h.min),
-    max: orNull(h.max),
-    average: orNull(h.average),
-    slowest: list(h.slowest),
+    medianAlone: h.median_alone,
+    medianWithYou: h.median_with_you,
+    min: h.min,
+    max: h.max,
+    average: h.average,
+    slowest: h.slowest.map(timed),
   };
 }

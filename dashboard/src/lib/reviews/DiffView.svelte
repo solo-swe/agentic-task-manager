@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { ProjectDocument } from '../documents';
+  import type { ProjectDocument } from '$generated/api';
   import { textOf, type DocumentSource } from '../documents/source';
   import type { FileAnnotator } from './annotations';
   import ChainBox from './ChainBox.svelte';

@@ -27,8 +27,8 @@ const item = (properties: Record<string, unknown>, required: string[] = []) => (
 
 describe('generated types', () => {
   test("atm-common's schemas give their definitions", () => {
-    expect(types).toContain('export interface Stats {');
-    expect(types).toMatch(/\n {2}time_use: TimeUse \| null;/);
+    expect(types).toContain('export interface InboxItem {');
+    expect(types).toMatch(/\n {2}state: 'created' \| 'discarded' \| 'injected';/);
   });
 
   test('every field, required or not', () => {

@@ -2,7 +2,8 @@
 // its own, which knows no task and no dashboard state. Whoever shows it passes a source: the task manager its
 // project's working copy (lib/project-documents.ts), a review a round's files at their revision.
 import type { Validators } from '../api/http';
-import type { DocumentRef, DocumentResult, ProjectDocument } from '../documents';
+import type { ProjectDocument } from '$generated/api';
+import type { DocumentRef, DocumentResult } from '../documents';
 
 export interface DocumentSource {
   /** What it reads (a project, a review's round): another one, and the viewer loads the file afresh */

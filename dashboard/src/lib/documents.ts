@@ -1,34 +1,11 @@
 // The document viewer (docs/compmd-viewer-design.md): which file a reference names, the address parameter that says
 // what is open (?doc=<path>:L<n>), and loading a file through the documents route (T-392). atm renders nothing itself:
 // the route gives the CompMD document atm wrapped the file in, and CompMd.svelte renders it.
+import type { ProjectDocument } from '$generated/api';
 import { type Fetch, request, v1DocumentAtUrl, v1DocumentUrl, type Validators } from './api/http';
 import { addressParams, formatAddress } from './address';
 import { normalized, rangeOf, textIndex } from './find';
 import { markdownPlainText } from './plain-text';
-
-/** What the documents route answers (docs/multi-project-api.md §2.6) */
-export interface ProjectDocument {
-  path: string;
-  kind: 'markdown' | 'code' | 'image' | 'binary' | 'text';
-  language: string | null;
-  /** The file as it is; null for an image or a binary file */
-  text: string | null;
-  /** The CompMD document to render */
-  document: string;
-  /** Lines the wrapping adds before the file's first (a fence's opening line) */
-  line_offset: number;
-  lines: number;
-  bytes: number;
-  /** When the working copy's file last changed; null for a file at a revision (atm-docs, ATM-570) */
-  modified_at: string | null;
-  /** Whether git tracks the file; null outside git */
-  tracked: boolean | null;
-  /** The current commit; null outside git */
-  commit: string | null;
-  /** For a file in a git submodule: the submodule's folder, its own commit and its web address (null when atm can't
-   * tell); null for any other file (T-408). Optional: a server older than 0.30.0 doesn't send it */
-  submodule?: { path: string; commit: string | null; repository: string | null } | null;
-}
 
 /** Where *Open on GitHub* takes a file: the project's repository at its commit, or, for a file in a submodule, the
  * submodule's own repository at its commit, with the path inside it (T-408); null when there is nowhere to go */

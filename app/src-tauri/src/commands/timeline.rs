@@ -2,11 +2,10 @@
 //! timeline in a window, and All projects' (each project's sprints and releases). Read only.
 
 use atm_common::{Instant, ProjectId, WorkspaceId};
-use atm_lib::timeline::{self, Bucket, window_of};
-use serde_json::json;
+use atm_lib::timeline::{self, Bucket, ProjectsTimeline, Timeline, window_of};
 use tauri::State;
 
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// The runtime's now, to the minute, as the routes take it
 fn this_minute(state: &AppState) -> Instant {
@@ -28,7 +27,7 @@ pub async fn project_timeline(
     from: Option<String>,
     to: Option<String>,
     bucket: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<Timeline, AppError> {
     let now = this_minute(&state);
     let window = window_of(from.as_deref(), to.as_deref(), now)?;
     let bucket = bucket
@@ -40,9 +39,7 @@ pub async fn project_timeline(
         .workspace(&workspace)?
         .member(&project)?
         .project()?;
-    Ok(Json(json!(timeline::timeline(
-        &project, window, bucket, now
-    )?)))
+    Ok(timeline::timeline(&project, window, bucket, now)?)
 }
 
 /// `GET <w>/timeline?from=&to=`: All projects' timeline, each listed project's sprints and releases in the window; a
@@ -57,11 +54,11 @@ pub async fn timeline(
     workspace: WorkspaceId,
     from: Option<String>,
     to: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<ProjectsTimeline, AppError> {
     let now = this_minute(&state);
     let window = window_of(from.as_deref(), to.as_deref(), now)?;
     let workspace = state.workspaces.workspace(&workspace)?;
-    Ok(Json(json!(timeline::of_workspace(&workspace, window, now))))
+    Ok(timeline::of_workspace(&workspace, window, now))
 }
 
 #[cfg(test)]

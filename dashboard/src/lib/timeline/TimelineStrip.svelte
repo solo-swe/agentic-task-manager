@@ -6,15 +6,8 @@
   import { loadTimeline } from '../api/timeline';
   import { latest } from '../latest';
   import { currentAddress, navigate } from '../navigation';
-  import {
-    isTaskCount,
-    recentWindow,
-    releaseText,
-    sprintText,
-    withTimelineWindow,
-    type Timeline,
-    type TimelineTaskCount,
-  } from '../project-timeline';
+  import { isTaskCount, recentWindow, releaseText, sprintText, withTimelineWindow } from '../project-timeline';
+  import type { TaskCount, TaskEvent, Timeline } from '$generated/api';
   import { projectPage } from '../tabs';
   import RecentStrip from './RecentStrip.svelte';
 
@@ -69,7 +62,9 @@
       .filter((r) => at(r.at) <= win.end && at(r.at) >= win.start)
       .map((r) => ({ key: r.id + r.at, release: r, row: 0, text: releaseText(r, now) })),
   );
-  const days = $derived((timeline?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t)));
+  const days = $derived(
+    ((timeline?.tasks ?? []) as (TaskEvent | TaskCount)[]).filter((t): t is TaskCount => isTaskCount(t)),
+  );
 
   const href = $derived(withTimelineWindow(projectPage(currentAddress(), 'timeline'), win));
 </script>

@@ -19,7 +19,7 @@ const KIND_ORDER: [Kind; 6] = [
 ];
 
 /// A group of tasks' completion.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct Share {
     /// The group: `all`, a type, a sprint's ID; none for the backlog.
     pub key: Option<String>,
@@ -33,7 +33,7 @@ pub struct Share {
 }
 
 /// How many tasks have a status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct StatusCount {
     pub status: String,
     pub count: usize,
@@ -41,7 +41,7 @@ pub struct StatusCount {
 
 /// How far along the tasks are: overall, by status (by kind, finished first; statuses without a kind last), by type,
 /// and by sprint (the sprints in the project's order, then the backlog, each only with tasks).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct Progress {
     pub overall: Share,
     /// How many are archived.

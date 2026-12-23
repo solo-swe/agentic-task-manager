@@ -11,15 +11,8 @@
   import type { ProjectEntry } from '../load';
   import { currentAddress, navigate } from '../navigation';
   import { projectColor, projectColors } from '../project-colors';
-  import {
-    isTaskCount,
-    recentWindow,
-    releaseText,
-    sprintText,
-    withTimelineWindow,
-    type Timeline,
-    type TimelineTaskCount,
-  } from '../project-timeline';
+  import { isTaskCount, recentWindow, releaseText, sprintText, withTimelineWindow } from '../project-timeline';
+  import type { TaskCount, Timeline } from '$generated/api';
   import { dashboard } from '../state.svelte';
   import RecentStrip, { type StripRelease, type StripSprint } from './RecentStrip.svelte';
 
@@ -119,7 +112,7 @@
   });
   /** The tasks started and done each day, summed over the projects shown */
   const days = $derived.by(() => {
-    const byDay: Record<string, TimelineTaskCount> = {};
+    const byDay: Record<string, TaskCount> = {};
     for (const id of ids)
       for (const t of timelines[id]?.tasks ?? []) {
         if (!isTaskCount(t)) continue;

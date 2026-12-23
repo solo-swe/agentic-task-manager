@@ -3,12 +3,11 @@
 //! the files, and what may be read, is atm-docs'.
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::{DocumentPath, Instant, ObjectId, ProjectPath};
 
 /// What a file is, for the viewer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum DocumentKind {
     /// A Markdown file, rendered as it is.
@@ -38,7 +37,9 @@ impl DocumentKind {
 }
 
 /// A file of the project for the viewer, from the working copy or as a commit or a tree has it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// Named `ProjectDocument` in TypeScript, where `Document` is the browser's page.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(rename = "ProjectDocument")]
 pub struct Document {
     pub path: DocumentPath,
     pub kind: DocumentKind,
@@ -62,13 +63,14 @@ pub struct Document {
     pub commit: Option<ObjectId>,
     /// The commit or tree it was read from, when one was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ObjectId)]
     pub revision: Option<ObjectId>,
     /// For a file in a submodule, the innermost one it is in (T-408).
     pub submodule: Option<DocumentSubmodule>,
 }
 
 /// The submodule a file of the viewer is in, so the page can link to the file where the submodule is hosted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct DocumentSubmodule {
     /// Its folder from the project's root, the folders of the submodules it is nested in first.
     pub path: ProjectPath,
@@ -80,26 +82,15 @@ pub struct DocumentSubmodule {
 
 /// A submodule a repository records (mode 160000), and whether it is checked out here (its folder has a checkout of
 /// its own): one that isn't has no files to list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ListedSubmodule {
     /// Its folder: from the repository's root as git lists it, from the project's root in a [`DocumentList`].
     pub path: ProjectPath,
     pub checked_out: bool,
 }
 
-impl Document {
-    /// The document as it is served.
-    ///
-    /// # Panics
-    /// Never: a document holds texts, numbers and JSON values only, which always serialize.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        serde_json::to_value(self).expect("a document of JSON values serializes")
-    }
-}
-
 /// One document in the Documents page's list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct DocumentSummary {
     pub path: DocumentPath,
     /// Its first level-one heading, else its file's name.
@@ -110,7 +101,7 @@ pub struct DocumentSummary {
 }
 
 /// The project's documents as the Documents page lists them.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct DocumentList {
     /// Whether the project is in a git repository: without one there are no documents, and the page says why.
     pub git: bool,
@@ -132,15 +123,6 @@ impl DocumentList {
             documents: Vec::new(),
             submodules: Vec::new(),
         }
-    }
-
-    /// The list as it is served.
-    ///
-    /// # Panics
-    /// Never: a list holds texts, numbers and JSON values only, which always serialize.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        serde_json::to_value(self).expect("a list of JSON values serializes")
     }
 }
 

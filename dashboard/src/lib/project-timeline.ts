@@ -1,6 +1,8 @@
 // A project's timeline (docs/timeline-design.md §2–§3, ATM-817): what atm answers for a window (ATM-816), the window
 // itself (in the address, from a preset or zoomed and panned), the bucket its zoom asks for, and how the lanes lay it
-// out: overlapping bars in rows, the axis's ticks, each event's text for its hover and for a screen reader.
+// out: overlapping bars in rows, the axis's ticks, each event's text for its hover and for a screen reader. The answers'
+// types are atm's own (`$generated/api`, ATM-1200).
+import type { Bucket, InboxEvent, ReleaseMark, ReviewSpan, SprintSpan, TaskCount, TaskEvent } from '$generated/api';
 import { addressParams, formatAddress } from './address';
 import { timeTickLabel, timeTicks } from './chart';
 import { formatWhen } from './format';
@@ -9,91 +11,7 @@ import { panWindow, zoomWindow, type TimeWindow } from './time-window';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** A sprint the window overlaps: from its start to its close (to now while it runs); a planned one only with dates */
-export interface TimelineSprint {
-  id: string;
-  name: string;
-  state: string;
-  start: string;
-  end: string | null;
-  due: string;
-  release: string;
-}
-
-/** A release made in the window, or planned in it (its target) */
-export interface TimelineRelease {
-  id: string;
-  name: string;
-  state: string;
-  at: string;
-  planned: boolean;
-}
-
-/** A task started or done in the window */
-export interface TimelineTaskEvent {
-  at: string;
-  kind: 'started' | 'done';
-  key: string;
-  name: string;
-}
-
-/** The tasks started and done in one bucket (a day or a week from `start`) */
-export interface TimelineTaskCount {
-  start: string;
-  started: number;
-  done: number;
-}
-
-/** A review open at some time in the window, its rounds in it, and its decision */
-export interface TimelineReview {
-  reference: string;
-  title: string;
-  status: string;
-  opened: string;
-  decided: string | null;
-  rounds: string[];
-}
-
-/** An inbox item added, injected or discarded in the window */
-export interface TimelineInboxEvent {
-  at: string;
-  kind: string;
-  id: string;
-  /** Its name, with its project's key (`ATM-IN-3`, ATM-831) */
-  key?: string;
-}
-
-export type Bucket = 'day' | 'week';
-
-/** A project's timeline for a window, as its route answers it */
-export interface Timeline {
-  from: string;
-  to: string;
-  bucket: Bucket | null;
-  sprints: TimelineSprint[];
-  releases: TimelineRelease[];
-  /** Each event without a bucket; the counts per bucket with one */
-  tasks: (TimelineTaskEvent | TimelineTaskCount)[];
-  reviews: TimelineReview[];
-  inbox: TimelineInboxEvent[];
-}
-
-export const isTaskCount = (t: TimelineTaskEvent | TimelineTaskCount): t is TimelineTaskCount => 'start' in t;
-
-/** A project on All projects' timeline (ATM-818): its sprints and releases only; `name` its key, else its name */
-export interface ProjectTimeline {
-  id: string;
-  name: string;
-  sprints: TimelineSprint[];
-  releases: TimelineRelease[];
-}
-
-/** All projects' timeline for a window, as its route answers it */
-export interface AllTimeline {
-  from: string;
-  to: string;
-  projects: ProjectTimeline[];
-}
+export const isTaskCount = (t: TaskEvent | TaskCount): t is TaskCount => 'start' in t;
 
 /** What a timeline's lanes are drawn with (lib/timeline/TimelineFrame.svelte): the answer, the window, and where an
  * event goes */
@@ -318,24 +236,24 @@ export function timelineTicks(start: number, end: number): { t: number; label: s
 const when = (iso: string, now: number) => formatWhen(Date.parse(iso), now);
 
 /** A sprint's hover text: its name, dates and state */
-export function sprintText(s: TimelineSprint, now: number): string {
+export function sprintText(s: SprintSpan, now: number): string {
   const planned = s.state === 'planned';
-  const until = planned ? s.due || when(s.start, now) : s.end && s.state !== 'active' ? when(s.end, now) : 'now';
+  const until = planned ? s.due || when(s.start, now) : s.state !== 'active' ? when(s.end, now) : 'now';
   return `Sprint ${s.name}: ${planned ? 'planned, ' : ''}${when(s.start, now)} – ${until}${
     s.release ? `, release ${s.release}` : ''
   }`;
 }
 
-export function releaseText(r: TimelineRelease, now: number): string {
+export function releaseText(r: ReleaseMark, now: number): string {
   return `Release ${r.name}: ${r.planned ? 'planned for' : 'made'} ${when(r.at, now)}`;
 }
 
-export function taskEventText(e: TimelineTaskEvent, now: number): string {
+export function taskEventText(e: TaskEvent, now: number): string {
   return `${e.key} ${e.name}: ${e.kind === 'done' ? 'done' : 'started'} ${when(e.at, now)}`;
 }
 
 /** A bucket's counts: its day (or week) as atm counts them, in UTC */
-export function taskCountText(c: TimelineTaskCount, bucket: Bucket): string {
+export function taskCountText(c: TaskCount, bucket: Bucket): string {
   const day = new Date(Date.parse(c.start)).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -344,14 +262,14 @@ export function taskCountText(c: TimelineTaskCount, bucket: Bucket): string {
   return `${bucket === 'week' ? `Week of ${day}` : day}: ${c.started} started, ${c.done} done`;
 }
 
-export function reviewText(r: TimelineReview, now: number): string {
+export function reviewText(r: ReviewSpan, now: number): string {
   const state = r.decided ? `, ${r.status} ${when(r.decided, now)}` : `, ${r.status.replace(/_/g, ' ')}`;
   const rounds = r.rounds.length ? `, ${r.rounds.length} round${r.rounds.length === 1 ? '' : 's'}` : '';
   return `${r.reference} ${r.title}: opened ${when(r.opened, now)}${state}${rounds}`;
 }
 
-export function inboxText(i: TimelineInboxEvent, now: number): string {
-  return `${i.key ?? i.id} ${i.kind} ${when(i.at, now)}`;
+export function inboxText(i: InboxEvent, now: number): string {
+  return `${i.key} ${i.kind} ${when(i.at, now)}`;
 }
 
 /** The window's dates, as its header names them: in UTC, as the address and atm count days */

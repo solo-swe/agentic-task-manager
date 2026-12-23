@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Stats } from '$generated/types';
+  import type { ProjectStats } from '$generated/api';
   import { BURNDOWN_RANGES, burndown, rangeSprint, rangeStart } from '../burndown';
   import { ACTIVE, BACKLOG, FILTER_GROUPS } from '../filters';
   import { fromServed } from '../forecast';
@@ -42,7 +42,7 @@
   // atm's forecast (ATM-722): the whole project's, from the state; with filters on, the slice's, with the whole
   // project's estimates, asked for below with the burndown's period
   const whole = $derived(fromServed(dashboard.stats?.forecast, model));
-  let served = $state.raw<Stats | null>(null);
+  let served = $state.raw<ProjectStats | null>(null);
   const forecast = $derived(filtered && served ? fromServed(served.forecast, model) : whole);
   // Clicking a sprint row focuses the burndown on that sprint (FR-4.6); a filter that hides it resets the focus
   // The focused sprint is part of the project's saved view (dashboard state)

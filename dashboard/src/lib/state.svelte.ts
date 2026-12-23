@@ -105,7 +105,7 @@ import type { BoardScope } from './allboard';
 import type { ActivityRange } from './insights';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
-import type { Stats } from '$generated/types';
+import type { ProjectStats } from '$generated/api';
 import type { ForeignTask } from '$generated/api';
 import { findTask, refView, taskLabel, type OtherProject, type RefView } from './keys';
 import type { ListGroupBy } from './list-groups';
@@ -359,7 +359,7 @@ export class DashboardState {
   /** The project's releases, with their figures, as atm serves them (ATM-720) */
   releases = $state.raw<Release[]>([]);
   /** The whole project's stats, progress and forecast, as atm serves them (ATM-722); null before they come */
-  stats = $state.raw<Stats | null>(null);
+  stats = $state.raw<ProjectStats | null>(null);
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
   /** Open tasks left in closed sprints, which no loop takes until they are moved (T-323), as atm says it (ATM-719) */

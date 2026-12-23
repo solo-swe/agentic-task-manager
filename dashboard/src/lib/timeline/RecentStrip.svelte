@@ -1,10 +1,10 @@
 <script lang="ts" module>
-  import type { TimelineRelease, TimelineSprint, TimelineTaskCount } from '../project-timeline';
+  import type { ReleaseMark, SprintSpan, TaskCount } from '$generated/api';
 
   /** A sprint on the strip: its row (one per project on All's), its color (its project's), its hover text */
   export interface StripSprint {
     key: string;
-    sprint: TimelineSprint;
+    sprint: SprintSpan;
     row: number;
     color?: string;
     text: string;
@@ -12,7 +12,7 @@
   /** A release on the strip, in its sprint's row */
   export interface StripRelease {
     key: string;
-    release: TimelineRelease;
+    release: ReleaseMark;
     row: number;
     color?: string;
     text: string;
@@ -43,7 +43,7 @@
     problem: string | null;
     sprints: StripSprint[];
     releases: StripRelease[];
-    days: TimelineTaskCount[];
+    days: TaskCount[];
     /** The Timeline at the two weeks */
     href: string;
     /** The link followed in place (a click with ⌘ or Ctrl is the link's own) */

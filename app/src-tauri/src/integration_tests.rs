@@ -322,12 +322,14 @@ fn the_documents_listing_answers_what_its_rest_route_does() {
     let p = "/api/v2/workspaces/work/projects/abcd1234/documents";
     for query in ["", "q=read", "q=nothing"] {
         let q = query.strip_prefix("q=").unwrap_or_default();
-        let listed = documents_of(&workspaces, &work, &app, q).expect("the documents");
+        let listed =
+            serde_json::to_value(documents_of(&workspaces, &work, &app, q).expect("the documents"))
+                .expect("json");
         let (status, body, _) = rest(&home, p, query);
         assert_eq!((status, body), (200, listed), "{query}");
     }
     let all = documents_of(&workspaces, &work, &app, "").expect("the documents");
-    assert_eq!(all["documents"][0]["path"], json!("README.md"), "{all}");
+    assert_eq!(all.documents[0].path, "README.md", "{all:?}");
     let long = "x".repeat(201);
     assert!(matches!(
         documents_of(&workspaces, &work, &app, &long),
@@ -391,8 +393,11 @@ fn each_command_answers_what_its_rest_route_does() {
     );
     assert_eq!(
         ok(rest(&home, &format!("{p}/documents"), "path=README.md")),
-        document_of(&workspaces, &work, &app, &document_at("README.md"), None)
-            .expect("the document")
+        serde_json::to_value(
+            document_of(&workspaces, &work, &app, &document_at("README.md"), None)
+                .expect("the document")
+        )
+        .expect("json")
     );
     let listed = serde_json::to_value(
         reviews_of(&workspaces, &work, &app, ReviewFilters::default()).expect("the reviews"),
@@ -532,15 +537,18 @@ fn expected_answers(
         (
             "project_stats",
             with(json!({"tasks": ["T-1"], "from": null, "to": null})),
-            stats_of(
-                workspaces,
-                &work,
-                &app,
-                Some(vec!["T-1".into()]),
-                None,
-                None,
+            serde_json::to_value(
+                stats_of(
+                    workspaces,
+                    &work,
+                    &app,
+                    Some(vec!["T-1".into()]),
+                    None,
+                    None,
+                )
+                .expect("stats"),
             )
-            .expect("stats"),
+            .expect("json"),
         ),
         (
             "claims",
@@ -555,12 +563,16 @@ fn expected_answers(
         (
             "document",
             with(json!({"path": "README.md"})),
-            document_of(workspaces, &work, &app, &readme, None).expect("document"),
+            serde_json::to_value(
+                document_of(workspaces, &work, &app, &readme, None).expect("document"),
+            )
+            .expect("json"),
         ),
         (
             "project_documents",
             with(json!({"q": "read"})),
-            documents_of(workspaces, &work, &app, "read").expect("documents"),
+            serde_json::to_value(documents_of(workspaces, &work, &app, "read").expect("documents"))
+                .expect("json"),
         ),
         (
             "project_reviews",

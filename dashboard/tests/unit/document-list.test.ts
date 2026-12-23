@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DocumentEntry } from '../../src/lib/api/documents';
+import type { DocumentSummary } from '$generated/api';
 import {
   byRecent,
   documentsListOf,
@@ -16,9 +16,9 @@ import {
 const doc = (
   path: string,
   title = fileName(path),
-  modified_at: string | null = null,
+  modified_at = '2026-11-01T10:00:00Z',
   tracked = true,
-): DocumentEntry => ({
+): DocumentSummary => ({
   path,
   title,
   bytes: 10,
@@ -56,14 +56,14 @@ describe('the search', () => {
 });
 
 describe('Recent', () => {
-  it('by last change, newest first; one without a time last; a tie by path', () => {
+  it('by last change, newest first; a tie by path', () => {
     const docs = [
       doc('b.md', 'B', '2026-11-20T10:00:00Z'),
-      doc('none.md', 'None', null),
+      doc('old.md', 'Old', '2026-11-01T10:00:00Z'),
       doc('a.md', 'A', '2026-11-24T10:00:00Z'),
       doc('c.md', 'C', '2026-11-20T10:00:00Z'),
     ];
-    expect(byRecent(docs).map((d) => d.path)).toEqual(['a.md', 'b.md', 'c.md', 'none.md']);
+    expect(byRecent(docs).map((d) => d.path)).toEqual(['a.md', 'b.md', 'c.md', 'old.md']);
     // The listing as it was
     expect(docs[0].path).toBe('b.md');
   });

@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectEntry } from '../../src/lib/load';
-import type { AllTimeline } from '../../src/lib/project-timeline';
+import type { ProjectsTimeline, SprintSpan } from '$generated/api';
 import { dashboard } from '../../src/lib/state.svelte';
 import AllTimelinePage from '../../src/lib/timeline/AllTimelinePage.svelte';
 
@@ -22,17 +22,18 @@ const loadAllTimeline = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/api/timeline', () => ({ loadAllTimeline }));
 
 const NOVEMBER = '/timeline?from=2026-11-01&to=2026-11-30';
-const sprint = (id: string, start: string, end: string | null, extra = {}) => ({
+/** A sprint, closed at `end`, or active to now (where atm ends one going) */
+const sprint = (id: string, start: string, end: string | null, extra = {}): SprintSpan => ({
   id,
   name: `Sprint ${id}`,
   state: end ? 'closed' : 'active',
   start,
-  end,
-  due: '',
-  release: '',
+  end: end ?? new Date(NOW).toISOString(),
+  due: null,
+  release: null,
   ...extra,
 });
-const TIMELINE: AllTimeline = {
+const TIMELINE: ProjectsTimeline = {
   from: '2026-11-01T00:00:00Z',
   to: '2026-11-30T23:59:00Z',
   projects: [
@@ -55,7 +56,7 @@ const TIMELINE: AllTimeline = {
     { id: 'p3', name: 'OUT', sprints: [sprint('O1', '2026-11-05T00:00:00Z', null)], releases: [] },
   ],
 };
-const answer = (timeline: Partial<AllTimeline> = {}) => ({
+const answer = (timeline: Partial<ProjectsTimeline> = {}) => ({
   unchanged: false,
   timeline: { ...TIMELINE, ...timeline },
   validators: { etag: '"t1"' },

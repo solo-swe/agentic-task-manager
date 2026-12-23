@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectEntry } from '../../src/lib/load';
-import type { Timeline } from '../../src/lib/project-timeline';
+import type { Timeline } from '$generated/api';
 import AllTimelineStrip from '../../src/lib/timeline/AllTimelineStrip.svelte';
 
 // All projects' last two weeks (lib/timeline/AllTimelineStrip.svelte, ATM-829): each project shown asked for its own,
@@ -32,14 +32,22 @@ const TIMELINES: Record<string, Timeline> = {
   atm: {
     ...base,
     sprints: [
-      { id: 'S1', name: 'Tabs', state: 'active', start: '2026-11-10T09:00:00Z', end: null, due: '', release: '' },
+      {
+        id: 'S1',
+        name: 'Tabs',
+        state: 'active',
+        start: '2026-11-10T09:00:00Z',
+        end: '2026-11-20T12:00:00Z',
+        due: '',
+        release: '',
+      },
       // Planned from now: not drawn
       {
         id: 'S2',
         name: 'Next',
         state: 'planned',
         start: '2026-11-21T00:00:00Z',
-        end: null,
+        end: '2026-11-30T00:00:00Z',
         due: '2026-11-30',
         release: '',
       },

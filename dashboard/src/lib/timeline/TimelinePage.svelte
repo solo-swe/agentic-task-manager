@@ -17,12 +17,9 @@
     sprintText,
     taskCountText,
     taskEventText,
-    type Bucket,
-    type Timeline,
-    type TimelineTaskCount,
-    type TimelineTaskEvent,
     type TimelineView,
   } from '../project-timeline';
+  import type { Bucket, TaskCount, TaskEvent, Timeline } from '$generated/api';
   import { withTask } from '../routes';
   import { sprintBoardAddress } from '../sprint-param';
   import { dashboard } from '../state.svelte';
@@ -61,12 +58,10 @@
   }
   function layOut(view: TimelineView<Timeline>) {
     const { data, now, hours } = view;
-    const sprints = packRows(data?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(
-      ({ item, row }) => {
-        const [start, end] = [at(item.start), item.end ? at(item.end) : now];
-        return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
-      },
-    );
+    const sprints = packRows(data?.sprints ?? [], (s) => [at(s.start), at(s.end)], 3).map(({ item, row }) => {
+      const [start, end] = [at(item.start), at(item.end)];
+      return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
+    });
     const reviews = packRows(data?.reviews ?? [], (r) => [at(r.opened), r.decided ? at(r.decided) : now], 4).map(
       ({ item, row }) => {
         const [start, end] = [at(item.opened), item.decided ? at(item.decided) : now];
@@ -84,11 +79,12 @@
         };
       },
     );
-    const taskEvents = (data?.tasks ?? [])
-      .filter((t): t is TimelineTaskEvent => !isTaskCount(t))
+    const tasks: (TaskEvent | TaskCount)[] = data?.tasks ?? [];
+    const taskEvents = tasks
+      .filter((t): t is TaskEvent => !isTaskCount(t))
       .map((event) => ({ event, time: at(event.at), t: hours(at(event.at)), text: taskEventText(event, now) }));
     const bucketSpan = data?.bucket === 'week' ? 7 * DAY : DAY;
-    const counts = (data?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
+    const counts = tasks.filter((t): t is TaskCount => isTaskCount(t));
     const most = Math.max(1, ...counts.map((c) => c.started + c.done));
     const taskCounts = counts.map((count) => ({
       count,

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DocumentViewer from '../../src/lib/documents/DocumentViewer.svelte';
-import type { DocumentRef, DocumentResult, ProjectDocument } from '../../src/lib/documents';
+import type { ProjectDocument } from '$generated/api';
+import type { DocumentRef, DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 
 // The document viewer as a component of its own (docs/code-review-design.md §3.1, ATM-571): it reads its files from

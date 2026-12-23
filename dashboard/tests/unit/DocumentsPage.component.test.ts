@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { DocumentEntry, DocumentsListing } from '../../src/lib/api/documents';
+import type { DocumentList, DocumentSummary } from '$generated/api';
 import DocumentsPage from '../../src/lib/documents-page/DocumentsPage.svelte';
 import { getPref, setPref } from '../../src/lib/prefs';
 import { offeredReviewSearch } from '../../src/lib/reviews/search.svelte';
@@ -32,27 +32,27 @@ vi.mock('../../src/lib/tab-actions', async (actual) => ({
   tabActions: () => tabs,
 }));
 
-const doc = (path: string, title: string, modified_at: string | null, tracked = true): DocumentEntry => ({
+const doc = (path: string, title: string, modified_at: string, tracked = true): DocumentSummary => ({
   path,
   title,
   bytes: 10,
   modified_at,
   tracked,
 });
-const DOCS: DocumentEntry[] = [
+const DOCS: DocumentSummary[] = [
   doc('README.md', 'Agentic Task Manager', '2026-11-20T10:00:00Z'),
   doc('docs/sidebar.md', 'The sidebar overhaul', '2026-11-24T08:00:00Z'),
   doc('docs/adr/ADR-003.md', 'Layered crates', '2026-11-01T10:00:00Z'),
   doc('docs/draft.md', 'A draft', '2026-11-24T09:00:00Z', false),
 ];
-const listing = (over: Partial<DocumentsListing> = {}): DocumentsListing => ({
+const listing = (over: Partial<DocumentList> = {}): DocumentList => ({
   documents: DOCS,
   submodules: [{ path: 'vendor/compmd', checked_out: false }],
   more: 0,
   git: true,
   ...over,
 });
-const answer = (l: DocumentsListing) => ({ unchanged: false, listing: l, validators: { etag: '"d1"' } });
+const answer = (l: DocumentList) => ({ unchanged: false, listing: l, validators: { etag: '"d1"' } });
 
 const at = (address: string) => {
   where.address = address;
@@ -156,7 +156,11 @@ describe('DocumentsPage', () => {
 
   it('a list atm cut at 500: says how many more, and a search asks atm, which searches every document', async () => {
     api.loadDocuments.mockImplementation(async (_p: string, q: string) =>
-      answer(q ? listing({ documents: [doc('far/away.md', 'Far away', null)], more: 0 }) : listing({ more: 12 })),
+      answer(
+        q
+          ? listing({ documents: [doc('far/away.md', 'Far away', '2026-11-02T10:00:00Z')], more: 0 })
+          : listing({ more: 12 }),
+      ),
     );
     const { container } = render(DocumentsPage);
     await waitFor(() => expect(container.querySelector('#documents-more')).toHaveTextContent('And 12 more'));

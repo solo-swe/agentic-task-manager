@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Progress } from '$generated/types';
+import type { Progress, TimeUse } from '$generated/api';
 import { statsUrl } from '../../src/lib/api/http';
 import { callFor } from '../../src/lib/api/ipc';
 import { coveredMs, loadStats, NO_PROGRESS, progressOf, timeUseOf } from '../../src/lib/stats';
@@ -53,7 +53,7 @@ describe('progressOf', () => {
 });
 
 describe('timeUseOf', () => {
-  const served = {
+  const served: TimeUse = {
     from: 0,
     to: 100,
     working_ms: 40,

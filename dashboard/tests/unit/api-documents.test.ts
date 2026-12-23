@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DocumentList } from '$generated/api';
 import { loadDocuments } from '../../src/lib/api/documents';
 import { documentsUrl, type Fetch } from '../../src/lib/api/http';
 import { callFor } from '../../src/lib/api/ipc';
@@ -30,42 +31,21 @@ describe('the listing’s route', () => {
 });
 
 describe('loadDocuments', () => {
-  it('the documents, submodules and how many more, with its validators; anything unexpected left out', async () => {
-    const fetch = answering({
+  it('atm’s listing as it answers it (its own type, ATM-1200), with its validators', async () => {
+    const listing: DocumentList = {
+      git: true,
+      more: 3,
       documents: [
         { path: 'README.md', title: 'Read me', bytes: 12, modified_at: '2026-11-24T10:00:00Z', tracked: true },
-        { path: 'docs/new.md', title: '', bytes: 'x', tracked: false },
-        { title: 'no path' },
-        null,
       ],
-      submodules: [{ path: 'vendor/lib', checked_out: false }, { checked_out: true }],
-      more: 3,
-    });
+      submodules: [{ path: 'vendor/lib', checked_out: false }],
+    };
+    const fetch = answering(listing);
     const result = await loadDocuments('p1', 'read', fetch);
     expect((fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0]).toBe(
       '/api/v1/projects/p1/documents?q=read',
     );
-    expect(result).toEqual({
-      unchanged: false,
-      listing: {
-        documents: [
-          { path: 'README.md', title: 'Read me', bytes: 12, modified_at: '2026-11-24T10:00:00Z', tracked: true },
-          // No title: its file's name
-          { path: 'docs/new.md', title: 'new.md', bytes: 0, modified_at: null, tracked: false },
-        ],
-        submodules: [{ path: 'vendor/lib', checked_out: false }],
-        more: 3,
-        git: true,
-      },
-      validators: { etag: '"d1"' },
-    });
-  });
-
-  it('a project outside git says so; a body of no shape is an empty listing', async () => {
-    const none = await loadDocuments('p1', '', answering({ git: false, documents: [], submodules: [], more: 0 }));
-    expect(none.unchanged ? null : none.listing.git).toBe(false);
-    const odd = await loadDocuments('p1', '', answering({ documents: 'x', more: -2 }));
-    expect(odd.unchanged ? null : odd.listing).toEqual({ documents: [], submodules: [], more: 0, git: true });
+    expect(result).toEqual({ unchanged: false, listing, validators: { etag: '"d1"' } });
   });
 
   it('asked again with its validators: a 304 is unchanged; an error rejects', async () => {

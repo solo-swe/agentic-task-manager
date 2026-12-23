@@ -361,15 +361,13 @@ fn the_stats_are_atm_libs_for_the_slice_and_period() {
         block_on(project_stats(app.state(), default(), p1(), tasks, from, to))
     };
     let lib = |tasks: Option<Vec<String>>, from: Option<i64>, to: Option<i64>| {
-        as_json(
-            &member(&atm)
-                .stats(&atm_lib::stats::StatsQuery {
-                    tasks: tasks.map(|t| t.into_iter().collect()),
-                    from,
-                    to,
-                })
-                .expect("stats"),
-        )
+        member(&atm)
+            .stats(&atm_lib::stats::StatsQuery {
+                tasks: tasks.map(|t| t.into_iter().collect()),
+                from,
+                to,
+            })
+            .expect("stats")
     };
     assert_eq!(stats(None, None, None), Ok(lib(None, None, None)));
     assert_eq!(
@@ -442,22 +440,14 @@ fn a_document_is_atm_libs_from_the_working_copy_or_a_commit() {
             at,
         ))
     };
-    let now = Json(
-        member(&atm)
-            .document(&path)
-            .expect("the document")
-            .to_value(),
-    );
+    let now = member(&atm).document(&path).expect("the document");
     assert_eq!(read(None), Ok(now.clone()));
     assert_eq!(read(Some(String::new())), Ok(now));
     assert_eq!(
         read(Some(r1.to_string())),
-        Ok(Json(
-            member(&atm)
-                .document_at(&path, &r1)
-                .expect("the document at r1")
-                .to_value()
-        ))
+        Ok(member(&atm)
+            .document_at(&path, &r1)
+            .expect("the document at r1"))
     );
 }
 
@@ -497,7 +487,7 @@ fn a_projects_documents_are_atm_libs_for_the_words() {
     let repo = repository();
     let atm = in_git(&repo);
     let app = app_on(&atm);
-    let listed = |q: &str| Json(member(&atm).documents(q).expect("its documents").to_value());
+    let listed = |q: &str| member(&atm).documents(q).expect("its documents");
     assert_eq!(
         block_on(project_documents(app.state(), default(), p1(), None)),
         Ok(listed(""))

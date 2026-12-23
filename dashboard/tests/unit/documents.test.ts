@@ -18,8 +18,8 @@ import {
   resolvePath,
   VIEWER_MIN,
   withDoc,
-  type ProjectDocument,
 } from '../../src/lib/documents';
+import type { ProjectDocument } from '$generated/api';
 import type { Fetch } from '../../src/lib/api/http';
 import { fileRef } from '../../src/lib/repo';
 import { dashboard } from '../../src/lib/state.svelte';
@@ -199,6 +199,7 @@ describe('loading a file', () => {
     modified_at: '2026-11-03T10:00:00Z',
     tracked: true,
     commit: 'a'.repeat(40),
+    submodule: null,
   };
   const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     vi.fn<Fetch>(async () => new Response(status === 304 ? null : JSON.stringify(body), { status, headers }));
@@ -350,10 +351,10 @@ describe('Open on GitHub: a file at a commit, in the repository’s web view', (
       path: 'docs/x.md',
     });
     // Nowhere to go: untracked, a submodule without a web address, no commit
-    expect(repositoryFile({ tracked: false, commit: sha }, 'docs/x.md', meta)).toBeNull();
+    expect(repositoryFile({ tracked: false, commit: sha, submodule: null }, 'docs/x.md', meta)).toBeNull();
     expect(
       repositoryFile({ tracked: true, commit: sha, submodule: { ...sub, repository: null } }, 'vendor/lib/x.md', meta),
     ).toBeNull();
-    expect(repositoryFile({ tracked: true, commit: null }, 'docs/x.md', meta)).toBeNull();
+    expect(repositoryFile({ tracked: true, commit: null, submodule: null }, 'docs/x.md', meta)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectDocument } from '../../src/lib/documents';
+import type { ProjectDocument } from '$generated/api';
 import { projectDocuments, projectText } from '../../src/lib/project-documents';
 
 // The task manager's document source (ATM-571): a project's working copy, as the viewer reads it. Loading a document,

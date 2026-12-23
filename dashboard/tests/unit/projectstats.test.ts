@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Stats } from '$generated/types';
+import type { ProjectStats } from '$generated/api';
 import { histogramOf, NO_STATS, numbersOf } from '../../src/lib/projectstats';
 
 // The project's numbers and the time per task are atm's (ATM-722: atm-lib's stats::time, tested there); the Project
-// tab reads its answer
+// tab reads its answer. Only the parts read are given
 const served = (stats: Record<string, unknown>, histogram: Record<string, unknown>) =>
-  ({ stats, histogram }) as unknown as Stats;
+  ({ stats, histogram }) as unknown as ProjectStats;
 
 describe('numbersOf', () => {
   it('atm’s numbers in the panel’s names', () => {
@@ -74,6 +74,25 @@ describe('histogramOf', () => {
     expect(h.slowest).toEqual([{ id: 'T-1', key: 'ATM-1', name: 'One', minutes: 3, withYou: false }]);
     expect(h.bins[1].withYou[0].withYou).toBe(true);
     expect([h.medianAlone, h.medianWithYou, h.min, h.max, h.average]).toEqual([3, null, 3, 300, 151.5]);
+  });
+
+  it('a task without a key or a name, and minutes that aren’t a number (served as null)', () => {
+    const task = { id: 'T-1', key: null, name: null, minutes: null, with_you: false };
+    const h = histogramOf(
+      served(
+        {},
+        {
+          bins: [],
+          median_alone: null,
+          median_with_you: null,
+          min: null,
+          max: null,
+          average: null,
+          slowest: [task],
+        },
+      ),
+    )!;
+    expect(h.slowest).toEqual([{ id: 'T-1', name: '', minutes: 0, withYou: false }]);
   });
 
   it('none before atm answers', () => {
