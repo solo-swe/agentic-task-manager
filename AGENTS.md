@@ -28,8 +28,9 @@ gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fail
   and the dashboard
 - `.generated/` — what is generated, never committed (gitignored), imported by the dashboard as `$generated/…`:
   `dashboard/build/generate.ts` writes the schemas' TypeScript into `.generated/dashboard/` (the dashboard's scripts
-  run it), and `cargo make types` writes the requests the page sends, atm-lib's types, into
-  `.generated/dashboard/requests.ts` (atm-lib's `export-types`, specta)
+  run it), and `cargo make types` writes what the page and atm say to each other, the requests and the answers, from
+  atm-lib's types into `.generated/dashboard/api.ts` (atm-lib's `export-types`, specta). The Rust types are the one
+  source of what atm serves: an answer typed there leaves `api.schema.json` (ATM-1197)
 - `tests/scripts/` — the CLI suite, run against the binary
 - `spikes/` — spikes kept as they ran, each a workspace of its own outside atm's, never built by CI, its report in
   `docs/` (`loro-item-store/`: ATM-1065, `docs/item-store-spike.md`)
@@ -110,7 +111,7 @@ The pre-port dashboard is frozen at `dashboard/tests/legacy/tasks-dashboard.v0.4
 
 Commands, from the repository root through cargo make (ATM-1195: each writes atm-lib's types first, which a pnpm
 script alone doesn't; the pnpm script each runs is named after it, for what it does):
-- `cargo make types` — atm-lib's request types as TypeScript, `.generated/dashboard/requests.ts`
+- `cargo make types` — atm-lib's requests and answers as TypeScript, `.generated/dashboard/api.ts`
 - `cargo make dashboard` (`pnpm run build`) — the dashboard built, its packages installed first
 - `cargo make build` — the whole build in order: the types, the dashboard, then the workspace
 - `cargo make dashboard-dev` (`pnpm run dev`) — Vite dev server, with the real REST API: this checkout's Rust atm (`cargo build` first; its

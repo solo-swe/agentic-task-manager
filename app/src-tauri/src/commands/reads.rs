@@ -4,7 +4,7 @@
 use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
-use atm_lib::workspaces::{Member, too_large};
+use atm_lib::workspaces::{Member, WorkspaceList, WorkspaceMembers, WorkspaceProjects, too_large};
 use serde_json::{Value, json};
 use tauri::State;
 
@@ -22,8 +22,8 @@ fn revision(at: Option<&str>) -> Result<Option<ObjectId>, AppError> {
 
 /// `GET /api/v2/workspaces`: the workspaces, how many projects each lists, and the one opened last.
 #[must_use]
-pub fn workspaces_of(workspaces: &Workspaces) -> Value {
-    json!(workspaces.summary())
+pub fn workspaces_of(workspaces: &Workspaces) -> WorkspaceList {
+    workspaces.summary()
 }
 
 /// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, and its
@@ -31,9 +31,12 @@ pub fn workspaces_of(workspaces: &Workspaces) -> Value {
 ///
 /// # Errors
 /// No such workspace.
-pub fn members_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
+pub fn members_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<WorkspaceMembers, AppError> {
     let workspace = workspaces.workspace(w)?;
-    Ok(json!({"members": workspace.members(), "remote": workspace.remote_members()}))
+    Ok(WorkspaceMembers {
+        members: workspace.members(),
+        remote: workspace.remote_members(),
+    })
 }
 
 /// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos, for a reload
@@ -46,12 +49,15 @@ pub fn fresh_projects(
     workspaces: &Workspaces,
     w: &WorkspaceId,
     known: Option<&str>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<WorkspaceProjects>, AppError> {
     let found = workspaces.workspace(w)?;
     let _ = workspaces.opened(found.id());
     let listing = found.listing();
     ReloadAnswer::of(known, &json!(listing.stamp), || {
-        Ok(json!({"projects": listing.projects(), "remote": listing.remote()}))
+        Ok(WorkspaceProjects {
+            projects: listing.projects(),
+            remote: listing.remote(),
+        })
     })
 }
 
@@ -67,7 +73,7 @@ pub fn fresh_tasks(
     p: &ProjectId,
     filters: TaskFilters,
     known: Option<&str>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     member_tasks(&workspaces.workspace(w)?.member(p)?, filters, known)
 }
 
@@ -79,7 +85,7 @@ fn member_tasks(
     member: &Member,
     filters: TaskFilters,
     known: Option<&str>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     let collection = filters.collection;
     if too_large(&member.stamp) {
         member.tasks(collection, &Filters::default())?;
@@ -92,7 +98,7 @@ fn member_tasks(
         member.others_version()
     ]);
     ReloadAnswer::of(known, &parts, || {
-        Ok(json!(member.tasks(collection, &filters.into())?))
+        Ok(Json(json!(member.tasks(collection, &filters.into())?)))
     })
 }
 
@@ -106,11 +112,11 @@ pub fn fresh_claims(
     w: &WorkspaceId,
     p: &ProjectId,
     known: Option<&str>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
     let held = member.claims();
     let parts = json!(["claims", member.stamp.claims, held]);
-    ReloadAnswer::of(known, &parts, || Ok(json!({"claims": held})))
+    ReloadAnswer::of(known, &parts, || Ok(Json(json!({"claims": held}))))
 }
 
 /// `GET …/projects/<p>/worktrees`, for a reload: none when the working copies and the claims are as they were.
@@ -122,11 +128,11 @@ pub fn fresh_worktrees(
     w: &WorkspaceId,
     p: &ProjectId,
     known: Option<&str>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
     let parts = json!(["worktrees", member.stamp.copies, member.stamp.claims]);
     ReloadAnswer::of(known, &parts, || {
-        Ok(json!({"worktrees": member.worktrees()}))
+        Ok(Json(json!({"worktrees": member.worktrees()})))
     })
 }
 
@@ -302,8 +308,8 @@ pub fn version() -> String {
 /// None: a `Result`, as every async command with state is.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_workspaces(state: State<'_, AppState>) -> Result<Json, AppError> {
-    Ok(Json(workspaces_of(&state.workspaces)))
+pub async fn list_workspaces(state: State<'_, AppState>) -> Result<WorkspaceList, AppError> {
+    Ok(workspaces_of(&state.workspaces))
 }
 
 /// A workspace's projects, with their summaries; it becomes the last opened. `known`: the tag the page last got, so
@@ -317,7 +323,7 @@ pub async fn list_projects(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     known: Option<String>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<WorkspaceProjects>, AppError> {
     fresh_projects(&state.workspaces, &workspace, known.as_deref())
 }
 
@@ -330,8 +336,8 @@ pub async fn list_projects(
 pub async fn workspace_members(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
-) -> Result<Json, AppError> {
-    members_of(&state.workspaces, &workspace).map(Json)
+) -> Result<WorkspaceMembers, AppError> {
+    members_of(&state.workspaces, &workspace)
 }
 
 /// Search a workspace's projects' tasks.
@@ -360,7 +366,7 @@ pub async fn project_tasks(
     project: ProjectId,
     filters: TaskFilters,
     known: Option<String>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     fresh_tasks(
         &state.workspaces,
         &workspace,
@@ -398,7 +404,7 @@ pub async fn claims(
     workspace: WorkspaceId,
     project: ProjectId,
     known: Option<String>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     fresh_claims(&state.workspaces, &workspace, &project, known.as_deref())
 }
 
@@ -413,7 +419,7 @@ pub async fn worktrees(
     workspace: WorkspaceId,
     project: ProjectId,
     known: Option<String>,
-) -> Result<ReloadAnswer, AppError> {
+) -> Result<ReloadAnswer<Json>, AppError> {
     fresh_worktrees(&state.workspaces, &workspace, &project, known.as_deref())
 }
 

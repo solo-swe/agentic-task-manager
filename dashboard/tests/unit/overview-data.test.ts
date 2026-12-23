@@ -14,7 +14,7 @@ import {
   withArchive,
   type ProjectSource,
 } from '../../src/lib/overview-data';
-import type { OverviewProgress, ProjectSummary } from '$generated/types';
+import type { ProgressOverview, ProjectSummary } from '$generated/api';
 import { summary } from './summary.helpers';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
@@ -235,7 +235,7 @@ describe('mergedTasks (T-328)', () => {
 describe('the overview’s Progress from summaries (T-329, ATM-722)', () => {
   const DAY = 86_400_000;
   const today = Math.floor(NOW / DAY);
-  const withProgress = (id: string, progress: Partial<OverviewProgress>, fields: Partial<ProjectSummary> = {}) => ({
+  const withProgress = (id: string, progress: Partial<ProgressOverview>, fields: Partial<ProjectSummary> = {}) => ({
     ...project(id),
     summary: summary({
       ...fields,

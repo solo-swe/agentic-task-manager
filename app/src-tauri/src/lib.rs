@@ -188,6 +188,8 @@ macro_rules! app_commands {
             needs_you::<$runtime>,
             open_url::<$runtime>,
         ])
+        // Counts are `usize`, which TypeScript reads as `number`: none comes near 2^53 (as the page's types, ATM-1197)
+        .dangerously_cast_bigints_to_number()
     };
 }
 

@@ -28,7 +28,7 @@ pub struct Pace {
 }
 
 /// A likely value and the range around it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, specta::Type)]
 pub struct Spread<T> {
     pub likely: T,
     pub low: T,

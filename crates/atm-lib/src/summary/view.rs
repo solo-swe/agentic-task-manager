@@ -13,7 +13,7 @@ use crate::stats::ProgressOverview;
 use crate::waiting::ReviewLink;
 
 /// A sprint on the overview's rings and cards: its progress by the one rule, and its deadline while open.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintNumbers {
     pub id: SprintId,
     pub state: SprintState,
@@ -26,7 +26,7 @@ pub struct SprintNumbers {
 }
 
 /// The active sprint, with its goal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ActiveSprint {
     #[serde(flatten)]
     pub numbers: SprintNumbers,
@@ -34,7 +34,7 @@ pub struct ActiveSprint {
 }
 
 /// A live claim: the task an agent works on, and where. A claim whose task isn't one atm can read names none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct AgentAtWork {
     pub task: Option<TaskId>,
     /// The task's name, capped; empty for a task not in the list.
@@ -47,7 +47,7 @@ pub struct AgentAtWork {
 }
 
 /// A task named by the summary: what the loop takes next.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct NamedTask {
     pub id: Option<TaskId>,
     pub name: String,
@@ -56,7 +56,7 @@ pub struct NamedTask {
 }
 
 /// The task finished last.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct FinishedTask {
     pub id: Option<TaskId>,
     pub name: String,
@@ -66,7 +66,7 @@ pub struct FinishedTask {
 }
 
 /// Why a task needs the user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum UserNeedReason {
     Review,
@@ -75,7 +75,7 @@ pub enum UserNeedReason {
 }
 
 /// A task that needs the user.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct TaskForYou {
     pub id: Option<TaskId>,
     pub name: String,
@@ -85,7 +85,7 @@ pub struct TaskForYou {
 }
 
 /// How many things need the user, by why.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct NeedsYouCounts {
     pub review: usize,
     pub blocked_on_user: usize,
@@ -115,14 +115,14 @@ impl NeedsYouCounts {
 /// What needs the user counted in each of Settings' scopes (ATM-1094): every task's, and the active sprint's only (every
 /// task's without an active sprint). Work to do together counts in either once it is ready, its dependencies done; a
 /// code review counts in the active sprint's when one of its tasks is there, or it reviews no task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct NeedsYouByScope {
     pub all: NeedsYouCounts,
     pub active_sprint: NeedsYouCounts,
 }
 
 /// A code review waiting on the user.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewForYou {
     pub id: ReviewId,
     pub reference: ReviewRef,
@@ -131,7 +131,7 @@ pub struct ReviewForYou {
 }
 
 /// A pull request recorded on the project's tasks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct PullRequestLine {
     pub number: i64,
     /// Its web address; none when no task recorded one that is a web address.
@@ -140,7 +140,7 @@ pub struct PullRequestLine {
 }
 
 /// Where a pull request recorded on the tasks stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PullRequestState {
     Open,
@@ -149,7 +149,7 @@ pub enum PullRequestState {
 }
 
 /// The project card's git line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct GitLine {
     pub branch: Option<atm_common::BranchName>,
     /// The latest pull request (the highest number).
@@ -157,7 +157,7 @@ pub struct GitLine {
 }
 
 /// What a card shows besides the task's own fields, by the column it is in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(untagged)]
 pub enum CardFacts {
     Todo {
@@ -190,7 +190,7 @@ pub enum CardFacts {
 }
 
 /// What a project's Kanban card shows, nothing more.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct BoardCard {
     pub id: Option<TaskId>,
     pub name: String,
@@ -206,14 +206,14 @@ pub struct BoardCard {
 }
 
 /// A column: its first cards, and how many there are in all (for "+ N more").
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct BoardColumn {
     pub count: usize,
     pub cards: Vec<BoardCard>,
 }
 
 /// The project's cards on All projects' board, a column per kind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Board {
     pub todo: BoardColumn,
     pub active: BoardColumn,
@@ -223,7 +223,7 @@ pub struct Board {
 }
 
 /// The overview card's line: since when, how many tasks, the agent time.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct CardStats {
     pub started: Option<Instant>,
     pub tasks: usize,
@@ -231,7 +231,7 @@ pub struct CardStats {
 }
 
 /// The Inbox item's badge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct InboxBadge {
     /// Items waiting to be triaged.
     pub open: usize,
@@ -240,7 +240,7 @@ pub struct InboxBadge {
 }
 
 /// A project's summary for the dashboard's overview, project selector and All projects board.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ProjectSummary {
     pub total: usize,
     pub done: usize,

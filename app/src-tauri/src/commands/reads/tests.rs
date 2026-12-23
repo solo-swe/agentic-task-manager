@@ -72,7 +72,7 @@ fn p1() -> ProjectId {
 }
 
 /// A reload's answer had a body
-fn body(answer: ReloadAnswer) -> Json {
+fn body<T>(answer: ReloadAnswer<T>) -> T {
     answer.body.expect("a body")
 }
 
@@ -82,7 +82,7 @@ fn the_workspaces_are_atm_libs_summary() {
     let app = app_on(&atm);
     assert_eq!(
         block_on(list_workspaces(app.state())),
-        Ok(as_json(&atm.workspaces().summary()))
+        Ok(atm.workspaces().summary())
     );
 }
 
@@ -101,7 +101,10 @@ fn a_workspaces_projects_are_its_listing_and_a_reload_nothing_until_it_changes()
     // Its remote projects beside them (ATM-1043): none here
     assert_eq!(
         first.body,
-        Some(as_json(&json!({"projects": listing, "remote": []})))
+        Some(WorkspaceProjects {
+            projects: listing,
+            remote: vec![]
+        })
     );
     let again = block_on(list_projects(
         app.state(),
@@ -134,7 +137,10 @@ fn a_workspaces_members_are_its_files_list() {
         .members();
     assert_eq!(
         block_on(workspace_members(app.state(), default())),
-        Ok(as_json(&json!({"members": members, "remote": []})))
+        Ok(WorkspaceMembers {
+            members,
+            remote: vec![]
+        })
     );
 }
 

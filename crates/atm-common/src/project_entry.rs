@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::json_record::{Layout, json_record, lenient};
 use crate::{Instant, ProjectAddress, ProjectId};
 
-/// One project of a workspace's list.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One project of a workspace's list. Its TypeScript type has its known fields; what the file has besides is written
+/// back but never served as typed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct ProjectEntry {
     #[serde(
@@ -19,12 +20,14 @@ pub struct ProjectEntry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<ProjectId>)]
     id: Option<ProjectId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     name: Option<String>,
     /// The project's address as the file writes it, kept as text so a plain folder's path is written back as it was.
     path: String,
@@ -33,12 +36,14 @@ pub struct ProjectEntry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<Instant>)]
     added_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<Instant>)]
     seen_at: Option<Instant>,
     #[serde(skip)]
     layout: Layout,

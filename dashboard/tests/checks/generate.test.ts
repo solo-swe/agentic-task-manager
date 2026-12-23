@@ -22,9 +22,12 @@ describe('generated types', () => {
   });
 
   test('a field that may be null, and a map (T-382)', () => {
-    expect(types).toMatch(/\n {2}active_sprint: ActiveSprint \| null;/); // anyOf with null
-    expect(types).toMatch(/\n {2}recent_sprints: SprintNumbers\[\] \| null;/); // a list of types with null
+    expect(types).toMatch(/\n {2}sprint: StatusSprint \| null;/); // anyOf with null
     expect(types).toMatch(/\n {2}by_status: Record<string, number>;/);
+    // A list of types with null: none of the schemas has one since the summary's types are atm-lib's (ATM-1197)
+    const task = structuredClone(schemas['task.schema.json']) as { properties: Record<string, unknown> };
+    task.properties.picks = { type: ['array', 'null'], items: { $ref: '#/$defs/Note' } };
+    expect(typescriptTypes({ ...schemas, 'task.schema.json': task })).toMatch(/picks\?: Note\[\] \| null;/);
   });
 
   test('a type is defined before another file refers to it', () => {

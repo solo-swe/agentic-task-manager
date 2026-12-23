@@ -408,6 +408,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sidedb",
+ "specta",
  "uuid",
 ]
 
@@ -454,6 +455,7 @@ dependencies = [
  "specta",
  "specta-serde",
  "specta-typescript",
+ "specta-util",
  "sysinfo",
  "tokio",
 ]
@@ -479,6 +481,7 @@ dependencies = [
  "mockall",
  "serde",
  "serde_json",
+ "specta",
  "toml 1.2.3+spec-1.1.0",
  "uuid",
 ]

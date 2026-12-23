@@ -68,7 +68,7 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
       # atm-lib's types, which the dashboard imports (ATM-1195, `cargo make types`), from atm's own code only
-      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/requests.ts
+      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/api.ts
       - run: pnpm install --frozen-lockfile
         working-directory: dashboard
       - run: pnpm run build
@@ -129,7 +129,7 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
       # atm-lib's types, which the dashboard imports (ATM-1195), from atm's own code only
-      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/requests.ts
+      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/api.ts
       - run: pnpm install --frozen-lockfile
         working-directory: dashboard
       - run: pnpm run build
@@ -226,7 +226,7 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
       # atm-lib's types, which the dashboard imports (ATM-1195), from atm's own code only
-      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/requests.ts
+      - run: cargo run --locked --quiet -p atm-lib --bin export-types -- .generated/dashboard/api.ts
       - run: pnpm install --frozen-lockfile
         working-directory: dashboard
       - run: pnpm run build

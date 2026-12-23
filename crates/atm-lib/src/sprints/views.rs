@@ -51,7 +51,7 @@ fn carried_through(task: &Task, sprint: &str) -> usize {
 
 /// Done of a sprint's tasks but the skipped. The one percent rule (ATM-720): a sprint with none left to count is
 /// 100 %, in the sprint views and the summary alike.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintProgress {
     pub done: usize,
     /// Its tasks but the skipped.
@@ -79,7 +79,7 @@ impl SprintProgress {
 
 /// How long an open sprint has to its due date: none for a closed one or one without a due date. Each field is left
 /// out where it is served when it has no value.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintDeadline {
     /// Days to the due date, by the project's day; negative once it is overdue.
     #[serde(skip_serializing_if = "Option::is_none")]

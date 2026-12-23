@@ -1,7 +1,7 @@
 <script lang="ts">
   // One project on the overview (docs/multi-project-dashboard-proposal.md 3.5), from its server summary
   import { formatAgo, formatDateTime } from '../format';
-  import type { ProjectEntry } from '../load';
+  import { withIds, type ProjectEntry } from '../load';
   import { needsYou, statsLine } from '../projects';
   import { dashboard } from '../state.svelte';
   import { dueText } from '../sprints';
@@ -19,7 +19,7 @@
 
   const s = $derived(project.summary);
   const need = $derived(needsYou(project));
-  const needItems = $derived(project.missing ? [] : (s?.needs_you_tasks ?? []));
+  const needItems = $derived(project.missing ? [] : withIds(s?.needs_you_tasks ?? []));
   // Its reviews waiting on the user (ATM-575), in the same chip after the tasks
   const needReviews = $derived(project.missing ? [] : (s?.needs_you_reviews ?? []));
   const counted = $derived(s ? s.total - s.skipped : 0);
@@ -27,7 +27,7 @@
   const sprints = $derived(s?.recent_sprints ?? null);
   const active = $derived(s?.active_sprint ?? null);
   // Days to its due date, as atm counts them (ATM-720: the project's day)
-  const dueIn = $derived(active?.days_left);
+  const dueIn = $derived(active?.days_left ?? undefined);
   // The whole project's count, in the rings' tooltip
   const overall = $derived(
     s ? `${s.done} / ${counted} done${s.skipped ? ` · ${s.skipped} skipped` : ''} (${s.percent}%)` : '',
@@ -38,7 +38,7 @@
   // mini task card on a stack of the others (T-335: up to two cards' edges behind it, and "+N more"). A server before
   // 0.18 sends neither: the foot then counts the agents instead.
   const working = $derived(s?.working ?? []);
-  const nextUp = $derived(s?.next ?? []);
+  const nextUp = $derived(withIds(s?.next ?? []));
   const byName = $derived(s?.working !== undefined);
   const queue = $derived(working.length ? working : nextUp);
   const top = $derived(queue[0]);
@@ -60,14 +60,15 @@
     Array.from({ length: stack }, (_, i) => {
       const depth = stack - i;
       const t = queue[depth];
-      return { depth, tilt: tiltOf(t ? ('task' in t ? t.task : t.id) : String(depth)) || (depth % 2 ? 1.5 : -1.5) };
+      const key = t ? ('task' in t ? t.task : t.id) : null;
+      return { depth, tilt: tiltOf(key ?? String(depth)) || (depth % 2 ? 1.5 : -1.5) };
     }),
   );
   // The git line and the task finished last (T-208; absent from servers before 0.18)
   const git = $derived(s?.git);
   // Only an http(s) address becomes a link (T-225)
   const prUrl = $derived(safeUrl(git?.pr?.url));
-  const lastDone = $derived(s?.last_done);
+  const lastDone = $derived(withIds(s?.last_done ? [s.last_done] : [])[0]);
 
   // Completions per day over the last 14 days: thin bars, like the Activity widget (narrow, so the last finished
   // task's name has room beside it)
@@ -234,9 +235,13 @@
         {/each}
         {#if top}
           {@const id = 'task' in top ? top.task : top.id}
-          {@const shown = { id, key: top.key }}
+          <!-- An agent's claim on a task whose ID atm can't read names none: its name alone -->
+          {@const shown = id ? { id, key: top.key } : undefined}
           {@const who = 'agent' in top ? [top.agent, top.branch].filter(Boolean).join(' · ') : 'next up'}
-          <li class="project-card-work-line project-card-task" title="{taskLabel(shown)} {top.name} — {who}">
+          <li
+            class="project-card-work-line project-card-task"
+            title="{shown ? `${taskLabel(shown)} ` : ''}{top.name} — {who}"
+          >
             <div class="project-card-task-top">
               {#if working.length}
                 <span class="project-card-label">Now</span>
@@ -292,7 +297,7 @@
         >
           <!-- When, in the quiet label style (T-335) -->
           <span class="project-card-label project-card-last-when"
-            >{formatAgo(lastDone.completed_at, dashboard.loadedAt)}</span
+            >{lastDone.completed_at ? formatAgo(lastDone.completed_at, dashboard.loadedAt) : ''}</span
           >
           <Icon name="check" size={13} />
           <span class="project-card-work-id"><TaskKey task={lastDone} /></span>

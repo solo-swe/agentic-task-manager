@@ -46,7 +46,7 @@ impl LookField {
 }
 
 /// How a workspace looks (ATM-839), each part only when it has one; served flattened into what names the workspace.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct WorkspaceLook {
     /// What it is called, when that isn't its ID.
     #[serde(
@@ -54,6 +54,7 @@ pub struct WorkspaceLook {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     pub name: Option<String>,
     /// One of the workspace icons, a Lucide name (ATM-885).
     #[serde(
@@ -61,6 +62,7 @@ pub struct WorkspaceLook {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     pub icon: Option<String>,
     /// One of the workspace colors.
     #[serde(
@@ -68,6 +70,7 @@ pub struct WorkspaceLook {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     pub color: Option<String>,
 }
 

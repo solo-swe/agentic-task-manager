@@ -57,7 +57,7 @@
               <span class="project-card-label">Sprint</span>
               <strong>{row.sprint.id}</strong>
               <span>{row.sprint.done} / {row.sprint.total}</span>
-              {#if row.sprint.days_left !== undefined}<span class="muted" class:overdue={row.sprint.days_left < 0}
+              {#if row.sprint.days_left != null}<span class="muted" class:overdue={row.sprint.days_left < 0}
                   >· {dueText(row.sprint.days_left)}</span
                 >{/if}
             {:else}

@@ -56,9 +56,8 @@ describe('SummaryChips', () => {
     expect(container.querySelector<HTMLElement>('[data-label="ux"]')!.style.background).toBe(tagColor('ux'));
   });
 
-  it('what the card hasn’t, no chip: no kind, no priority, no labels', () => {
-    expect(show(['kind', 'priority', 'labels'], 'text', { ...CARD, type: null, priority: null, labels: [] })).toEqual(
-      [],
-    );
+  // A card always has a priority: atm serves the project's default for a task without one
+  it('what the card hasn’t, no chip: no kind, no labels', () => {
+    expect(show(['kind', 'labels'], 'text', { ...CARD, type: null, labels: [] })).toEqual([]);
   });
 });

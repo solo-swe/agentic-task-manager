@@ -7,7 +7,7 @@ use crate::json_record::{Layout, json_record, lenient};
 use crate::review::{ReviewId, ReviewRef};
 
 /// A link to a code review, as the task file has it, each field read leniently.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct CodeReviewLink {
     /// The review's UUID: a CR's number can change on a clash, this can't.
@@ -16,6 +16,7 @@ pub struct CodeReviewLink {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<ReviewId>)]
     id: Option<ReviewId>,
     /// What people read: `CR-7` (or `CR-8.1`).
     #[serde(
@@ -24,6 +25,7 @@ pub struct CodeReviewLink {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<ReviewRef>)]
     reference: Option<ReviewRef>,
     #[serde(skip)]
     layout: Layout,

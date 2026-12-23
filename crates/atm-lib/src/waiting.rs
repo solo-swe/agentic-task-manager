@@ -185,6 +185,28 @@ impl Serialize for CodeReviewStanding {
     }
 }
 
+// Its TypeScript type: a status's word, or `unreadable`; a twin written with serde's derive, which specta reads
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum UnreadableWord {
+        #[serde(rename = "unreadable")]
+        Unreadable,
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(untagged)]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum StandingWord {
+        Review(Status),
+        Unreadable(UnreadableWord),
+    }
+    impl specta::Type for CodeReviewStanding {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <StandingWord as specta::Type>::definition(types)
+        }
+    }
+};
+
 /// Where each of a task's code reviews stands, by review ID, in the order the task links them. A review this working
 /// copy doesn't have (another branch's) isn't listed. Served as an object.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -219,7 +241,7 @@ impl Serialize for CodeReviewStatuses {
 /// The code review a task waits on: the task's link to it (`{id, ref}`, as the task has it), and its `status` beside
 /// it, none when this working copy doesn't have the review. The link is boxed: a stored record keeps its layout, and a
 /// board card's facts hold one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewLink {
     #[serde(flatten)]
     pub link: Box<CodeReviewLink>,

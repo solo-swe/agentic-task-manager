@@ -13,9 +13,19 @@ use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// A reload's answer with no tag known: always its body
-fn body_of(answer: Result<ReloadAnswer, AppError>) -> Result<Value, AppError> {
-    answer.map(|a| a.body.expect("a body with no tag known").0)
+/// A reload's answer with no tag known: always its body, as the JSON the page gets
+fn body_of<T: serde::Serialize>(
+    answer: Result<ReloadAnswer<T>, AppError>,
+) -> Result<Value, AppError> {
+    answer.map(|a| json!(a.body.expect("a body with no tag known")))
+}
+
+/// A reload's answer, its body as the JSON the page gets
+fn as_page_gets<T: serde::Serialize>(answer: ReloadAnswer<T>) -> ReloadAnswer<Value> {
+    ReloadAnswer {
+        tag: answer.tag,
+        body: answer.body.map(|body| json!(body)),
+    }
 }
 
 /// The projects route's answer
@@ -83,7 +93,7 @@ fn an_empty_state_folder_has_only_default_with_no_projects() {
     let home = scratch("empty");
     let workspaces = workspaces_in(&home);
     assert_eq!(
-        workspaces_of(&workspaces),
+        json!(workspaces_of(&workspaces)),
         json!({"workspaces": [{"id": "default", "projects": 0}], "recent": "default"})
     );
     assert_eq!(
@@ -226,12 +236,12 @@ fn a_reload_with_nothing_new_carries_no_body() {
         status: vec!["todo".into()],
         ..TaskFilters::default()
     };
-    let reads = |known: Option<&str>| -> Vec<ReloadAnswer> {
+    let reads = |known: Option<&str>| -> Vec<ReloadAnswer<Value>> {
         vec![
-            fresh_projects(&workspaces, &work, known).expect("the projects"),
-            fresh_tasks(&workspaces, &work, &app, todo(), known).expect("the tasks"),
-            fresh_claims(&workspaces, &work, &app, known).expect("the claims"),
-            fresh_worktrees(&workspaces, &work, &app, known).expect("the worktrees"),
+            as_page_gets(fresh_projects(&workspaces, &work, known).expect("the projects")),
+            as_page_gets(fresh_tasks(&workspaces, &work, &app, todo(), known).expect("the tasks")),
+            as_page_gets(fresh_claims(&workspaces, &work, &app, known).expect("the claims")),
+            as_page_gets(fresh_worktrees(&workspaces, &work, &app, known).expect("the worktrees")),
         ]
     };
     // None given: each answers what its plain read does
@@ -243,7 +253,7 @@ fn a_reload_with_nothing_new_carries_no_body() {
         worktrees_of(&workspaces, &work, &app).expect("the worktrees"),
     ];
     for (answer, plain) in first.iter().zip(&plain) {
-        assert_eq!(answer.body.as_ref().map(|b| &b.0), Some(plain));
+        assert_eq!(answer.body.as_ref(), Some(plain));
         assert!(
             answer.tag.starts_with('"') && answer.tag.len() == 18,
             "{}",
@@ -346,14 +356,14 @@ fn each_command_answers_what_its_rest_route_does() {
 
     assert_eq!(
         ok(rest(&home, "/api/v2/workspaces", "")),
-        workspaces_of(&workspaces)
+        json!(workspaces_of(&workspaces))
     );
     let listed = projects_of(&workspaces, &work).expect("the projects");
     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
     // A workspace's members (ATM-844): the same answer, and neither opens it
     let recent = workspaces.recent();
-    let members = members_of(&workspaces, &work).expect("the members");
+    let members = json!(members_of(&workspaces, &work).expect("the members"));
     assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
     assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
     workspaces
@@ -488,11 +498,15 @@ fn expected_answers(
     vec![
         ("version", json!({}), json!(atm_common::VERSION)),
         ("shell", json!({}), json!(windows::shell_of())),
-        ("list_workspaces", json!({}), workspaces_of(workspaces)),
+        (
+            "list_workspaces",
+            json!({}),
+            json!(workspaces_of(workspaces)),
+        ),
         (
             "workspace_members",
             json!({"workspace": "work"}),
-            members_of(workspaces, &work).expect("the members"),
+            json!(members_of(workspaces, &work).expect("the members")),
         ),
         (
             "search",
@@ -580,7 +594,7 @@ fn expected_answers(
 }
 
 /// A reload's answer as JSON
-fn fresh(answer: Result<ReloadAnswer, AppError>) -> Value {
+fn fresh<T: serde::Serialize>(answer: Result<ReloadAnswer<T>, AppError>) -> Value {
     serde_json::to_value(answer.expect("a reload's answer")).expect("json")
 }
 

@@ -4,7 +4,7 @@
 // ?archived=true for the archive, and p/<id>/claims.json), loaded while the overview is shown; a refresh asks
 // conditionally, so an unchanged answer costs a 304. The charts a project's page has then run over every project's
 // tasks (mergedTasks), or per project and combined (combinedTimeline).
-import type { ActiveSprint } from '$generated/types';
+import type { ActiveSprint } from '$generated/api';
 import { agentTimeline, UNATTRIBUTED, type AgentBar, type AgentLane, type AgentTimeline } from './agents';
 import type { Burndown } from './burndown';
 import { loadClaims, type Claim, type ClaimMap } from './claims';
@@ -177,7 +177,8 @@ export function overviewBurndown(projects: readonly ProjectEntry[], now: number,
   const forecasts = series.flatMap((s) => (s.forecast ? [s.forecast] : []));
   const current = points.at(-1);
   const waiting = forecasts.reduce((n, f) => n + f.waiting, 0);
-  const minutes = (key: 'likely' | 'low' | 'high') => forecasts.reduce((n, f) => n + f.minutes[key], 0);
+  // A minute count that isn't a number (served as null) adds none
+  const minutes = (key: 'likely' | 'low' | 'high') => forecasts.reduce((n, f) => n + (f.minutes[key] ?? 0), 0);
   return {
     points,
     ...(current && forecasts.length && current.remaining > waiting

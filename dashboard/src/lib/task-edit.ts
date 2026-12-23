@@ -5,7 +5,7 @@
 // only leaves out what it would refuse.
 // What atm takes (a field left out stays as it is, a list's entries to add and to take away) is atm's own type
 // (ATM-1195), written from atm-lib's by `cargo make types`.
-import type { TaskEditRequest } from '$generated/requests';
+import type { TaskEditRequest } from '$generated/api';
 import type { Collection } from './collections';
 import { taskKind } from './vocab';
 import type { Task } from './types';

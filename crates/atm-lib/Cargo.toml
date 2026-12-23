@@ -33,6 +33,7 @@ sysinfo.workspace = true
 specta.workspace = true
 specta-serde.workspace = true
 specta-typescript.workspace = true
+specta-util.workspace = true
 
 [features]
 # The in-memory stores and the mock version control, re-exported for a front end's unit tests (ATM-918): only their

@@ -5,7 +5,7 @@
 // its conversation (§4.1, ATM-1172), `POST …/tasks/<key>/comments` and a thread's resolution, the app's
 // `comment_on_task` and `resolve_task_thread`. atm decides who may do each (a person adds to the inbox and restores).
 // The requests are atm's own types (ATM-1195), written from atm-lib's by `cargo make types`.
-import type { CommentRequest, NewTask, StatusMove, TaskEditRequest } from '$generated/requests';
+import type { CommentRequest, NewTask, StatusMove, TaskEditRequest } from '$generated/api';
 import { send, type ChangeResult } from './review-changes';
 
 const task = (key: string) => `/${encodeURIComponent(key)}`;

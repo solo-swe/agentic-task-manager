@@ -173,7 +173,7 @@ pub enum MachineRoute {
 
 /// The operating system a machine runs, as its connection last said (corridor's host information, ATM-1092): its
 /// header's icon in the sidebar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum MachineOs {
     Linux,

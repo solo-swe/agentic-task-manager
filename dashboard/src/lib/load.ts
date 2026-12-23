@@ -13,7 +13,8 @@ import {
 } from './api/http';
 import { machineOsOf, type MachineOs } from './api/remote';
 import { DEFAULT_WORKSPACE } from './api/workspace';
-import type { ArchiveHint, ProjectBoard, ProjectSummary, ProjectVocabulary, ServedSprints } from '$generated/types';
+import type { ArchiveHint, ProjectVocabulary, ServedSprints } from '$generated/types';
+import type { Board, ProjectSummary, WorkingCopy, WorkspaceProjects } from '$generated/api';
 import { collectionOf, EVERY_FEATURE, featuresOf, type Collection, type Feature } from './collections';
 import type { Release } from './releases';
 import { fromServedSprints, NO_SPRINTS, type SprintModel } from './sprints';
@@ -26,10 +27,15 @@ export const DEFAULT_PROJECT_NAME = 'Task Dashboard';
 /** The `default` workspace's projects (another workspace's: api/http.ts projectsUrl) */
 export const PROJECTS_URL = '/api/projects';
 
-// A project's summary, as the server computes it (api.schema.json, generated: T-382)
-export type { BoardCard, ProjectBoard, ProjectSummary, SprintNumbers } from '$generated/types';
+// A project's summary, as the server computes it (atm-lib's types, generated: ATM-1197)
+export type { Board, BoardCard, ProjectSummary, SprintNumbers } from '$generated/api';
 
-export type BoardColumnId = keyof ProjectBoard;
+export type BoardColumnId = keyof Board;
+
+/** Of a summary's tasks, those the page can open: one whose ID atm can't read is listed with none, and left out */
+export function withIds<T extends { id: string | null }>(tasks: readonly T[]): (T & { id: string })[] {
+  return tasks.filter((t): t is T & { id: string } => t.id !== null);
+}
 
 /** A registered project, as api/projects lists it */
 export interface ProjectEntry {
@@ -40,7 +46,7 @@ export interface ProjectEntry {
   missing: boolean;
   summary: ProjectSummary | null;
   /** Its git worktrees, main first (empty outside git, or for a missing project) */
-  worktrees?: { path: string; branch: string | null; main: boolean }[];
+  worktrees?: WorkingCopy[];
   /** Where its logo is served (p/<id>/logo), or null without one; older servers don't send it */
   logo?: string | null;
 }
@@ -187,7 +193,8 @@ export type ProjectsResult =
 export async function loadProjects(fetchFn: Fetch = browserFetch, since?: Validators): Promise<ProjectsResult> {
   const file = await fetchFile(projectsUrl(), fetchFn, since);
   if (file.unchanged) return file;
-  const data = file.data as { projects?: unknown; remote?: unknown } | null;
+  // Read as unknown all the same: an older server's answer, or a broken one, is checked entry by entry
+  const data = file.data as Partial<Record<keyof WorkspaceProjects, unknown>> | null;
   const listed = data?.projects;
   return {
     unchanged: false,

@@ -129,7 +129,7 @@
               </div>
             {/if}
             <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
-            {#if column.id === 'review' && card.review && reviewsOn}
+            {#if column.id === 'review' && card.review?.ref && reviewsOn}
               <div class="card-review">
                 <ReviewLink
                   project={item.project.id}

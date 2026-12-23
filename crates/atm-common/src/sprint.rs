@@ -13,7 +13,7 @@ use crate::json_record::{
 };
 
 /// Where a sprint stands: one is active at most.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SprintState {
     /// Not started yet.

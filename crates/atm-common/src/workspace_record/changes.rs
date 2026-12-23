@@ -36,7 +36,7 @@ impl Registration {
 }
 
 /// A project as a listing gives it: its entry, and whether its folder has no readable task file now.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ListedProject {
     #[serde(flatten)]
     pub entry: ProjectEntry,

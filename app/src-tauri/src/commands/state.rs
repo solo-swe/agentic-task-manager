@@ -352,14 +352,14 @@ pub struct Json(#[specta(type = JsonShape)] pub Value);
 /// answer, or none when the tag the page gave (`known`, the one it last got) still matches: the browser's `304`, so an
 /// unchanged reload carries no body across.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
-pub struct ReloadAnswer {
+pub struct ReloadAnswer<T> {
     /// What the answer depends on, hashed: the page gives it back on its next reload.
     pub tag: String,
     /// The answer; none when the page has it already.
-    pub body: Option<Json>,
+    pub body: Option<T>,
 }
 
-impl ReloadAnswer {
+impl<T> ReloadAnswer<T> {
     /// The answer of what depends on `parts`: none when `known` is still its tag, else `body`'s, worked out only then.
     ///
     /// # Errors
@@ -367,7 +367,7 @@ impl ReloadAnswer {
     pub(super) fn of(
         known: Option<&str>,
         parts: &Value,
-        body: impl FnOnce() -> Result<Value, AppError>,
+        body: impl FnOnce() -> Result<T, AppError>,
     ) -> Result<Self, AppError> {
         let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(parts).as_bytes());
         let tag = format!("\"{}\"", &digest[..16]);
@@ -375,7 +375,7 @@ impl ReloadAnswer {
             return Ok(Self { tag, body: None });
         }
         Ok(Self {
-            body: Some(Json(body()?)),
+            body: Some(body()?),
             tag,
         })
     }

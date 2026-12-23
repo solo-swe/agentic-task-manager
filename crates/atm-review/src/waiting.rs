@@ -7,7 +7,7 @@ use crate::code_review::{CommentState, ReviewData, ReviewModel};
 use crate::model::{Actor, Status};
 
 /// Why a review waits on someone, served as `"review"` or `"answered"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum WaitReason {
     /// Its decision or its next round is theirs ([`needs`]).

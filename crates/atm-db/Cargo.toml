@@ -13,6 +13,8 @@ atm-common.workspace = true
 atm-fs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The TypeScript types of what it serves, which atm-lib's export-types writes for the dashboard (ATM-1197)
+specta.workspace = true
 sidedb.workspace = true
 uuid.workspace = true
 

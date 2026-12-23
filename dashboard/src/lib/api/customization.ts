@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 // What atm takes: its own type (ATM-1195, `cargo make types`), which the page's own model, with its narrower names,
 // must fit
-import type { Customization } from '$generated/requests';
+import type { Customization } from '$generated/api';
 import { CUSTOMIZATION_URL, browserFetch, inApp, request, type Fetch } from './http';
 import { token } from './review-changes';
 

@@ -20,7 +20,8 @@ use atm_common::json_text::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
 use atm_lib::workspaces::{
-    KnownProject, NewWorkspace, ProjectPlace, WorkspaceChange, project_id, workspace_id,
+    KnownProject, NewWorkspace, ProjectPlace, WorkspaceChange, WorkspaceMembers, WorkspaceProjects,
+    project_id, workspace_id,
 };
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
@@ -79,20 +80,6 @@ fn route<'a>(
 struct WorkspaceDeletion<'a> {
     workspace: &'a str,
     deleted: bool,
-}
-
-/// `GET …/<w>/projects`'s body: its projects, and its remote ones (ATM-1043), which this server only lists.
-#[derive(Serialize)]
-struct ProjectsAnswer<T, R> {
-    projects: T,
-    remote: R,
-}
-
-/// `GET …/<w>/members`'s body: its projects, and its remote ones as its file lists them (ATM-1053).
-#[derive(Serialize)]
-struct MembersAnswer<T, R> {
-    members: T,
-    remote: R,
 }
 
 /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
@@ -212,7 +199,7 @@ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Respon
     let tag = etag(&listing.stamp);
     let body = move || {
         let (projects, remote) = (listing.projects(), listing.remote());
-        to_json(&stamped(ProjectsAnswer { projects, remote }, now)).into_bytes()
+        to_json(&stamped(WorkspaceProjects { projects, remote }, now)).into_bytes()
     };
     send_conditional(request, &tag, body, "application/json", &[])
 }
@@ -224,7 +211,7 @@ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Respon
 pub(super) fn get_members(workspace: &Workspace, request: &HeaderMap) -> Response {
     let members = workspace.members();
     let remote = workspace.remote_members();
-    let body = MembersAnswer { members, remote };
+    let body = WorkspaceMembers { members, remote };
     let tag = etag(&("members", &body));
     send_conditional(
         request,

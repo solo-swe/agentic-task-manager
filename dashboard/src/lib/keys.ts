@@ -17,8 +17,14 @@ export interface KeyMeta {
   key_history?: string[];
 }
 
+/** What a task is labeled by: a loaded task's, or a summary's (whose key is null without one) */
+export interface TaskLabelFields {
+  id: string;
+  key?: string | null;
+}
+
 /** How a task reads to people: its key, else (before task keys) its ID */
-export function taskLabel(task: Pick<Task, 'id' | 'key'>): string {
+export function taskLabel(task: TaskLabelFields): string {
   return typeof task.key === 'string' && task.key ? task.key : task.id;
 }
 

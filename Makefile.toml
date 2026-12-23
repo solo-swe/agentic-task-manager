@@ -10,7 +10,7 @@
 #   atm's CLI suite (`tests/scripts/`) against the binary; the dashboard's Playwright suite.
 #
 # The build's order (ATM-1195): the crates up to atm-lib first, whose types the dashboard imports (`cargo make types`
-# writes them, `.generated/dashboard/requests.ts`); then the dashboard (`dashboard/dist/`, never committed: `cargo make
+# writes them, `.generated/dashboard/api.ts`); then the dashboard (`dashboard/dist/`, never committed: `cargo make
 # dashboard`); then atm-api, the CLI and the app, which embed it. Every dashboard task here runs `types` first, so the
 # dashboard is always built, checked and tested through cargo make, never with pnpm directly.
 
@@ -215,12 +215,12 @@ args = ["--dir", "dashboard", "run", "test:scripts"]
 # The dashboard
 
 [tasks.types]
-description = "The types the dashboard sends atm, as TypeScript (`.generated/dashboard/requests.ts`, never committed), from atm-lib's (ATM-1195): builds the crates up to atm-lib, which don't need the dashboard"
+description = "What the dashboard and atm say to each other, the requests and the answers, as TypeScript (`.generated/dashboard/api.ts`, never committed), from atm-lib's types (ATM-1195, ATM-1197): builds the crates up to atm-lib, which don't need the dashboard"
 clear = true
 # A CI job with no Rust (ci.yml's `check`) is given the file, from the `page-types` job, and says so
 condition = { env_not_set = ["ATM_PAGE_TYPES_GIVEN"] }
 command = "cargo"
-args = ["run", "--locked", "--quiet", "-p", "atm-lib", "--bin", "export-types", "--", ".generated/dashboard/requests.ts"]
+args = ["run", "--locked", "--quiet", "-p", "atm-lib", "--bin", "export-types", "--", ".generated/dashboard/api.ts"]
 
 [tasks.dashboard-install]
 description = "Install the dashboard's packages, exactly the locked versions (never updates `pnpm-lock.yaml`), and generate its TypeScript from the schemas"

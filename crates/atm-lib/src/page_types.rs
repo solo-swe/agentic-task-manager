@@ -1,6 +1,7 @@
-//! The types the dashboard sends (ATM-1195), as TypeScript: written by `src/bin/export-types.rs` (`cargo make types`)
-//! into `.generated/dashboard/requests.ts` (the dashboard's `$generated/requests`), before the dashboard is built, so
-//! the page's requests are checked against what atm reads. Each request named here brings the types it holds with it.
+//! What the dashboard and atm say to each other, as TypeScript: the requests the page sends (ATM-1195) and the answers
+//! it reads (ATM-1197), the app's commands and the REST routes alike. Written by `src/bin/export-types.rs`
+//! (`cargo make types`) into `.generated/dashboard/api.ts` (the dashboard's `$generated/api`) before the dashboard is
+//! built, so the page is checked against what atm reads and writes. Each type named here brings the types it holds.
 
 use atm_common::Customization;
 use specta::Types;
@@ -14,15 +15,17 @@ use crate::review_requests::{
     CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewBaseline, ReviewClosing,
     ReviewOpening, ReviewReopening, ReviewTasks,
 };
+use crate::workspaces::{WorkspaceList, WorkspaceMembers, WorkspaceProjects};
 
 /// The top of the file written: what made it, and that it isn't edited.
-const HEADER: &str = "// The types the dashboard sends atm, written by `cargo make types` from atm-lib's (ATM-1195).\n\
+const HEADER: &str = "// What the dashboard and atm say to each other, written by `cargo make types` from atm-lib's types (ATM-1195).\n\
                       // Generated, never committed and never edited: change the Rust types instead.";
 
-/// Every request the page sends, the app's commands and the REST routes alike.
+/// Every request the page sends and every answer typed so far.
 #[must_use]
 pub fn page_types() -> Types {
     Types::default()
+        // The requests
         .register::<NewTask>()
         .register::<StatusMove>()
         .register::<TaskEditRequest>()
@@ -40,6 +43,10 @@ pub fn page_types() -> Types {
         .register::<CommentUpdate>()
         .register::<NewDraft>()
         .register::<DraftUpdate>()
+        // The answers
+        .register::<WorkspaceList>()
+        .register::<WorkspaceMembers>()
+        .register::<WorkspaceProjects>()
 }
 
 /// [`page_types`] as one TypeScript file.
@@ -47,9 +54,14 @@ pub fn page_types() -> Types {
 /// # Errors
 /// `Failed` with the exporter's message: a type TypeScript can't hold.
 pub fn page_typescript() -> atm_common::Result<String> {
+    // atm's counts, sizes and times in ms (usize, i64) as JavaScript's number, which holds them exactly: none comes
+    // near 2^53. specta refuses them otherwise, for numbers that could
+    let types = specta_util::Remapper::new()
+        .dangerous_bigints_as_number()
+        .remap_types(page_types());
     Typescript::default()
         .header(HEADER)
-        .export(&page_types(), specta_serde::Format)
+        .export(&types, specta_serde::Format)
         .map_err(|e| atm_common::Error::failed(format!("the page's types: {e}")))
 }
 

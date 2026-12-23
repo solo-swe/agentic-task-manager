@@ -6,7 +6,7 @@
   // it is built from phrasing elements only.
   import { tick } from 'svelte';
   import { DropdownMenu } from 'bits-ui';
-  import type { NeedsYouReview } from '$generated/types';
+  import type { ReviewForYou } from '$generated/api';
   import type { NeedsYouItem } from '../waiting';
   import { taskLabel } from '../keys';
   import HintScroll from '../ui/HintScroll.svelte';
@@ -26,7 +26,7 @@
     /** Open task `id` (its details, or its project with its details) */
     onopen: (id: string) => void;
     /** The reviews waiting on you (ATM-575): listed after the tasks; none without `onreview` */
-    reviews?: NeedsYouReview[];
+    reviews?: ReviewForYou[];
     /** Open review `reference` (its page) */
     onreview?: (reference: string) => void;
     chipId?: string;

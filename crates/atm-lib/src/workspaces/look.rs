@@ -47,7 +47,7 @@ pub struct WorkspaceOrder {
 }
 
 /// A workspace in the list of them: how many projects it lists, and how it looks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WorkspaceOverview {
     pub id: WorkspaceId,
     /// How many projects it lists.
@@ -57,7 +57,7 @@ pub struct WorkspaceOverview {
 }
 
 /// The workspaces, in the user's order (ATM-839), and the one opened last.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WorkspaceList {
     pub workspaces: Vec<WorkspaceOverview>,
     pub recent: WorkspaceId,

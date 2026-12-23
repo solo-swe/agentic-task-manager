@@ -74,9 +74,9 @@ fn a_workspace_is_made_changed_moved_and_deleted() {
         app.handle().clone(),
         app.state(),
         "home".into(),
-        WorkspaceLook {
+        NewWorkspaceLook {
             name: Some("Home".into()),
-            ..WorkspaceLook::default()
+            ..NewWorkspaceLook::default()
         },
     ))
     .expect("made");
@@ -242,7 +242,7 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
                 handle(),
                 state(),
                 "Not an ID".into(),
-                WorkspaceLook::default(),
+                NewWorkspaceLook::default(),
             )),
             "invalid",
         ),
@@ -252,7 +252,7 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
                 handle(),
                 state(),
                 "work".into(),
-                WorkspaceLook::default(),
+                NewWorkspaceLook::default(),
             )),
             "conflict",
         ),
@@ -353,7 +353,9 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
 /// The page's look and edit take only their own fields; a project's source is tagged by its kind
 #[test]
 fn the_pages_requests_are_read_by_their_fields() {
-    assert!(serde_json::from_value::<WorkspaceLook>(json!({"name": "x", "tint": "red"})).is_err());
+    assert!(
+        serde_json::from_value::<NewWorkspaceLook>(json!({"name": "x", "tint": "red"})).is_err()
+    );
     assert!(serde_json::from_value::<WorkspaceEdit>(json!({"order": {"after": "work"}})).is_err());
     let known: ProjectSource =
         serde_json::from_value(json!({"kind": "known", "workspace": "work", "project": "p1"}))

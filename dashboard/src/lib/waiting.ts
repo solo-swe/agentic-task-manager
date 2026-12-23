@@ -2,7 +2,8 @@
 // Who a task waits on, since when, whether it needs the user and whether agent work is left are atm's to decide
 // (`derived.waiting`, `needs_you`, `agent_work`; atm-lib's `waiting`, ATM-717): nothing here works them out.
 import { formatElapsed } from './format';
-import type { NeedsYouItem as NeedsYouEntry, TaskWaiting } from '$generated/types';
+import type { TaskWaiting } from '$generated/types';
+import type { TaskForYou } from '$generated/api';
 import type { Note, Task } from './types';
 
 /** The newest note of `kind`, if any. */
@@ -80,7 +81,7 @@ export function needingUser(tasks: Task[]): Task[] {
 
 /** A task that needs the user, as the chips list it: with its key when it has one (ADR-007), as a project's own tasks
  * and a summary's (the overview's cards, T-549) do */
-export type NeedsYouItem = NeedsYouEntry & Partial<Pick<Task, 'key'>>;
+export type NeedsYouItem = TaskForYou & { id: string };
 
 /** needingUser as the chips list it. A task in review whose code review is one of `reviews` (those waiting on the user,
  * listed in the same chip) is waited on through it, so it isn't listed again, as atm's summary counts it (ATM-640) */

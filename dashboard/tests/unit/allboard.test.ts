@@ -12,15 +12,17 @@ import { shortAgent } from '../../src/lib/claims';
 import type { BoardCard, BoardColumnId, ProjectEntry } from '../../src/lib/load';
 import { emptyBoard, olderServer, summary } from './summary.helpers';
 
-const card = (id: string, fields: Partial<BoardCard> = {}): BoardCard => ({
-  id,
-  name: id,
-  type: 'feature',
-  sprint: null,
-  priority: 'P2',
-  labels: [],
-  ...fields,
-});
+// A card's column facts are one of its column's (BoardCard's union): a test gives the ones it is about
+const card = (id: string, fields: Record<string, unknown> = {}): BoardCard =>
+  ({
+    id,
+    name: id,
+    type: 'feature',
+    sprint: null,
+    priority: 'P2',
+    labels: [],
+    ...fields,
+  }) as BoardCard;
 
 function project(
   id: string,

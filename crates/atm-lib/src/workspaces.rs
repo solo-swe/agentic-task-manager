@@ -14,7 +14,7 @@ mod workspace;
 
 pub use listing::{
     Listing, ListingStamp, ProjectListEntry, RemoteListEntry, SearchResults, SummaryStamp,
-    remote_entries,
+    WorkspaceMembers, WorkspaceProjects, remote_entries,
 };
 pub use look::{
     NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,

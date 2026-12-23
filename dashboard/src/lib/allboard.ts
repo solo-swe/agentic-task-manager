@@ -3,7 +3,7 @@
 import { shortAgent } from './claims';
 import { formatAgo } from './format';
 import { shortId } from './keys';
-import type { BoardCard, BoardColumnId, ProjectBoard, ProjectEntry } from './load';
+import { withIds, type Board, type BoardCard, type BoardColumnId, type ProjectEntry } from './load';
 import { waitText } from './waiting';
 
 /** A card's state in words, by its column (All's board and List): who works on it, how long it waits, when it was
@@ -31,7 +31,7 @@ export type BoardScope = 'active' | 'all';
 export const BOARD_SCOPES: BoardScope[] = ['active', 'all'];
 
 /** The project's board for the scope: an older server without the active sprint's board gives the whole one */
-export function boardOf(project: ProjectEntry, scope: BoardScope): ProjectBoard | null {
+export function boardOf(project: ProjectEntry, scope: BoardScope): Board | null {
   const summary = project.missing ? null : project.summary;
   if (!summary) return null;
   if (scope === 'active' && 'board_active_sprint' in summary) return summary.board_active_sprint ?? null;
@@ -52,7 +52,8 @@ export const BOARD_CAP = 30;
 
 export interface AllBoardCard {
   project: ProjectEntry;
-  card: BoardCard;
+  /** A card the page can open: one whose task has no readable ID is left out */
+  card: BoardCard & { id: string };
 }
 
 export interface AllBoardColumn {
@@ -148,7 +149,7 @@ export function allBoard(
   return columns.map(({ id, label, empty }) => {
     const all = sortCards(
       id,
-      withBoard.flatMap(({ project, board }) => board[id].cards.map((card) => ({ project, card }))),
+      withBoard.flatMap(({ project, board }) => withIds(board[id].cards).map((card) => ({ project, card }))),
     );
     const total = withBoard.reduce((n, { board }) => n + board[id].count, 0);
     if (match) {

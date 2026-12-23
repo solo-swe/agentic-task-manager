@@ -33,7 +33,7 @@
     updateDraft,
     type ChangeResult,
   } from '../api/review-changes';
-  import type { NewComment } from '$generated/requests';
+  import type { NewComment } from '$generated/api';
   import { latest } from '../latest';
   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
   import { placeName } from '../places';

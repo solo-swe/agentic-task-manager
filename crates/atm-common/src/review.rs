@@ -9,8 +9,11 @@ mod requests;
 pub use requests::{CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter};
 
 /// A review's identity: a UUID, which merges and references use underneath (§3.3). Stores give it; it never changes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
 #[serde(transparent)]
+#[specta(transparent)]
 pub struct ReviewId(pub String);
 
 impl ReviewId {
@@ -29,8 +32,9 @@ impl Default for ReviewId {
 
 /// What people type and read for a review: `CR-7`, or `CR-8.1` when two clones took the same number (§3.10), or its
 /// [`ReviewId`]. The store gives references and resolves them.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(transparent)]
+#[specta(transparent)]
 pub struct ReviewRef(pub String);
 
 impl ReviewRef {

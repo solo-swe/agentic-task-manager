@@ -150,6 +150,13 @@ impl Serialize for Actor {
     }
 }
 
+// Its TypeScript type: its text
+impl specta::Type for Actor {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
+    }
+}
+
 impl<'de> Deserialize<'de> for Actor {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         String::deserialize(deserializer).map(Self::from)

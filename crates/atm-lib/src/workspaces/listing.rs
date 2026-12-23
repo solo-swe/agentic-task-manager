@@ -26,7 +26,7 @@ pub(super) struct SummaryRecord {
 }
 
 /// A project as the dashboard's project list shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ProjectListEntry {
     pub id: Option<ProjectId>,
     pub name: Option<String>,
@@ -52,9 +52,25 @@ impl ProjectListEntry {
     }
 }
 
+/// A workspace's projects as the dashboard lists them (`GET …/<w>/projects`, the app's `list_projects`): its own, and
+/// its remote ones (ATM-1043), which the server only lists.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorkspaceProjects {
+    pub projects: Vec<ProjectListEntry>,
+    pub remote: Vec<RemoteListEntry>,
+}
+
+/// A workspace's projects as its file lists them (`GET …/<w>/members`, ATM-844), its remote ones too (ATM-1053),
+/// without opening it.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorkspaceMembers {
+    pub members: Vec<atm_common::workspace_record::ListedProject>,
+    pub remote: Vec<RemoteListEntry>,
+}
+
 /// A remote project a workspace lists (ATM-1043), as a dashboard `atm serve` serves shows it: on its machine, to open in
 /// the app, as the server connects to no other machine (docs/remote-projects-design.md §8).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RemoteListEntry {
     pub machine: MachineId,
     /// The machine as the user calls it: its ID when it isn't listed

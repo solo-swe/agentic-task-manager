@@ -210,6 +210,13 @@ impl Serialize for Instant {
     }
 }
 
+// Its TypeScript type: its text
+impl specta::Type for Instant {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
+    }
+}
+
 impl<'de> Deserialize<'de> for Instant {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;

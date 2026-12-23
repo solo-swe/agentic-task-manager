@@ -15,7 +15,7 @@ import type {
   ReviewClosing,
   ReviewOpening,
   ReviewReopening,
-} from '$generated/requests';
+} from '$generated/api';
 import { type Answer, inApp, projectChangeUrl, request } from './http';
 import { remoteFetch, remoteRoute } from './remote';
 import { apiWorkspace } from './workspace';

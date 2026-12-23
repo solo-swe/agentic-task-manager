@@ -142,7 +142,7 @@ fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item
 const DAY_MS: i64 = 86_400_000;
 
 /// A planned release's tasks, counted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReleaseProgress {
     pub id: String,
     pub name: Option<String>,
@@ -151,7 +151,7 @@ pub struct ReleaseProgress {
 }
 
 /// The agent work left at the agents' pace, and the open tasks waiting on someone.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct WorkLeft {
     pub minutes: Spread<f64>,
     pub waiting: usize,
@@ -159,7 +159,7 @@ pub struct WorkLeft {
 
 /// What the overview's Progress tab shows of a project (ATM-722), in its summary, so the overview loads no project's
 /// tasks for it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ProgressOverview {
     /// Done, of all but the skipped (the archive too).
     pub done: usize,

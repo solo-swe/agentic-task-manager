@@ -23,7 +23,7 @@ describe('ProjectCard: the title band (T-335)', () => {
         ...base,
         summary: {
           ...base.summary!,
-          completions_14d: [0, 1, 2],
+          completions_14d: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2],
           needs_you_tasks: [{ id: 'T-1', name: 'Review me', reason: 'review' }],
         },
       } as ProjectEntry,

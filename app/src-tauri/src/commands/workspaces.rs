@@ -17,11 +17,11 @@ use tauri::{AppHandle, Runtime, State};
 
 use super::state::{AppError, AppState, Json};
 
-/// How a workspace looks (`atm workspace edit`'s `--name`, `--icon`, `--tint`): each given is set, an empty one cleared,
-/// one not given kept.
+/// How a new workspace looks (`atm workspace create`'s `--name`, `--icon`, `--tint`): each part it is given, none
+/// otherwise.
 #[derive(Debug, Clone, Default, Deserialize, Type)]
 #[serde(default, deny_unknown_fields)]
-pub struct WorkspaceLook {
+pub struct NewWorkspaceLook {
     /// The name it shows.
     pub name: Option<String>,
     /// One of the workspace icons, a Lucide name (ATM-885).
@@ -79,7 +79,7 @@ pub enum ProjectSource {
 pub fn create_workspace_in(
     workspaces: &Workspaces,
     id: &str,
-    look: &WorkspaceLook,
+    look: &NewWorkspaceLook,
 ) -> Result<Value, AppError> {
     Ok(json!(workspaces.create_with(&NewWorkspace {
         id: WorkspaceId::parse(id)?,
@@ -195,7 +195,7 @@ pub async fn create_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: String,
-    look: WorkspaceLook,
+    look: NewWorkspaceLook,
 ) -> Result<Json, AppError> {
     changed(
         &app,

@@ -86,7 +86,7 @@
                 <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
               </div>
               <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
-              {#if group.id === 'review' && card.review && featureOn(customization.value, 'reviews')}
+              {#if group.id === 'review' && card.review?.ref && featureOn(customization.value, 'reviews')}
                 <div class="card-review">
                   <ReviewLink
                     project={row.project.id}
