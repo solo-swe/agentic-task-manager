@@ -20111,9 +20111,9 @@
         "docs/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:34:33Z",
+      "updated_at": "2026-12-23T19:19:06Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -20125,7 +20125,15 @@
         "cli",
         "docs"
       ],
-      "number": 1090
+      "number": 1090,
+      "notes": [
+        {
+          "at": "2026-12-23T19:19:06Z",
+          "kind": "note",
+          "text": "ATM-1166: measure atm task list --search over 10,000 tasks on sidedb too, against the JSON store (its index pages every match, as sidedb counts none without reading them).",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a27c1b-ca0f-7720-ad9d-467da0c47b8f",
@@ -26587,7 +26595,7 @@
       "description": "Split from ATM-1081. On a project on sidedb, search comes from sidedb's full-text index over task names and descriptions, inbox texts and review comments ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md), the design's §2.1).\n\n## Change\n- `atm task list --search <text>` (and `atm inbox list --search`), its matches counted with `Items::count` and listed with `Items::ids`, loading only what is printed.\n- On the JSON store the same option searches names and descriptions in memory, so the command works on both.\n- The dashboard's search uses it in ATM-1087.\n\n## Done when\nCLI scenarios on both stores; a search over 10,000 tasks on sidedb stays within the benchmark's limits (ATM-1090).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a29539-bf8e-7151-86b5-079121188332",
@@ -26599,7 +26607,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-20T20:51:59Z",
-      "updated_at": "2026-12-23T18:56:54Z",
+      "updated_at": "2026-12-23T19:19:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -26622,6 +26630,12 @@
           "kind": "answer",
           "text": "Search means two things now. Today (T-258): substrings, dash finds dashboard, in ID, name, description, type, labels, notes. sidedb’s index: whole words, name and description only. (a) One meaning on both stores: words, each prefix-matched (dash finds dashboard), over name, description, labels and notes, ID and type matched exactly. (b) Each store its own. (c) The task as written: name and description only, on both. I recommend (a). → FTS5 syntax: atm task list --search and the dashboard take it, sidedb answers from its index over name and description keeping only tasks, jsongit answers the same syntax with its own matcher over the same fields. Ask sidedb to search list fields (labels, notes) too. Search everywhere (reviews, tasks, comments, done and archived apart, with a shortcut) is a backlog task needing design.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T19:19:11Z",
+          "kind": "review",
+          "text": "One FTS5 syntax, checked in atm-common: sidedb answers from its index, the JSON store matches in memory, both a field at a time as sidedb indexes a row per field. Check: task and inbox list --search, the archive matched in memory. The 10,000-task timing is in ATM-1090.",
+          "by": "claude:1e915263"
         }
       ],
       "blocks": [
@@ -26641,6 +26655,15 @@
       "started_at": "2026-12-23T18:56:54Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "3009941cf6420939666f5b66d28fb23f7fb6d1a7",
+      "review": "batch",
+      "completed_at": "2026-12-23T19:19:11Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
