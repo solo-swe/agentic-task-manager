@@ -27017,7 +27017,7 @@
       "description": "[The design](docs/inbox-as-tasks-design.md) §5 and §10.5: one set of views for both collections.\n\n## Change\n- **The Inbox page** is the `inbox` collection's board (its statuses as columns; Discarded behind the skipped toggle) and list, with the Tasks page's filters and search; the quick-add box stays above the board (Enter adds a card in Created, the box keeps the focus).\n- **Cards and details by the policy:** no sprint, priority, claim or review badges on an item; its conversation's state and its tasks instead. Discard (with a reason) and Restore as the details' actions.\n- **Notes and Conversation sections** in every task's details: the flat list, and the threads with a reply box on each and a box to start one, the Issue box and resolve (the review page's chains reused, without the code).\n- **Waiting on you** as a filter of the list; the sidebar's badge from the summary as today.\n- **What goes:** `InboxPage.svelte`, `InboxThread.svelte` and the inbox API module.\n\n## Tests\nComponent tests, e2e specs for the board, the details' sections and the quick-add box; screenshots at the sprint's end.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01bf2f7d3b9f",
         "01a29606-e8d7-74f6-b361-01c058c59a3a"
@@ -27027,7 +27027,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-21T00:36:04Z",
-      "updated_at": "2026-12-23T01:30:39Z",
+      "updated_at": "2026-12-23T01:48:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27053,6 +27053,18 @@
           "kind": "review",
           "text": "CR-534: The Inbox page as the inbox collection in the task views",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T01:47:30Z",
+          "kind": "note",
+          "text": "Approved: in CR-534 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-23T01:48:06Z",
+          "kind": "outcome",
+          "text": "Approved in CR-534. The inbox add, discard and restore move onto the task routes in ATM-1182, after ATM-1179.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-23T00:01:01Z",
@@ -27069,7 +27081,19 @@
         }
       ],
       "review_requested_at": "2026-12-23T01:30:39Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-23T01:30:39Z",
+          "to": "2026-12-23T01:47:30Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-23T01:48:06Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a29606-e8d7-74f6-b361-01c28fa4a5a5",
