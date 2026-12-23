@@ -14,7 +14,7 @@ pub use unarchive::{UnarchiveReport, unarchive_tasks};
 
 use std::collections::HashSet;
 
-use atm_common::archive::archivable_by;
+use atm_common::archive::{ArchiveMode, archivable_by};
 use atm_common::keys::{keys_format, next_task_number};
 use atm_common::{
     Error, Instant, ProjectInfo, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
@@ -185,6 +185,15 @@ pub(crate) fn keeps_an_archive(project: &Project) -> Result<()> {
     match project.store().archive_support() {
         ArchiveSupport::Kept => Ok(()),
         ArchiveSupport::NotNeeded(why) => Err(Error::failed(why)),
+    }
+}
+
+/// Whether the project keeps an archive, as the dashboard is told it (ATM-1216).
+#[must_use]
+pub fn archive_mode(project: &Project) -> ArchiveMode {
+    match project.store().archive_support() {
+        ArchiveSupport::Kept => ArchiveMode::Kept,
+        ArchiveSupport::NotNeeded(_) => ArchiveMode::NotNeeded,
     }
 }
 

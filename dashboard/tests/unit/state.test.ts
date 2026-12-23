@@ -186,6 +186,7 @@ function loaded(name: string, tasks: Task[], more: Partial<LoadedTasks> = {}): L
   return {
     collection: 'tasks',
     features: ['claims', 'sprints', 'reviews', 'types_and_priorities'],
+    archive: 'kept',
     tasks,
     taskMap: new Map(tasks.map((t) => [t.id, t])),
     projectName: name,
@@ -1218,6 +1219,29 @@ describe('the archive', () => {
     expect(s.findTask('T-0')?.id).toBe('T-0');
     await s.loader.reload();
     expect(f.loadArchive).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"a"' });
+  });
+
+  it('a project that keeps none (sidedb, ATM-1216) counts none, whatever its meta says, and is never asked for one', async () => {
+    const s = new DashboardState();
+    s.includeArchived = true;
+    f.loadTasks.mockResolvedValueOnce(
+      answered(loaded('One', [task('T-1')], { archive: 'not_needed', meta: { project: 'One', archived: 7 } })),
+    );
+    await s.loader.load();
+    expect([s.archiveMode, s.archivedCount, s.includeArchived]).toEqual(['not_needed', 0, false]);
+    s.setIncludeArchived(true);
+    await settle();
+    expect(s.includeArchived).toBe(false);
+    expect(f.loadArchive).not.toHaveBeenCalled();
+    // A project that keeps one again: its count, and the archive asked for when included
+    f.loadTasks.mockResolvedValueOnce(
+      answered(loaded('One', [task('T-1')], { meta: { project: 'One', archived: 7 } })),
+    );
+    await s.loader.reload();
+    expect([s.archiveMode, s.archivedCount]).toEqual(['kept', 7]);
+    s.setIncludeArchived(true);
+    await settle();
+    expect(f.loadArchive).toHaveBeenCalledTimes(1);
   });
 
   it('a failure is logged; with no project, nothing is asked', async () => {

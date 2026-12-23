@@ -265,6 +265,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the
   inbox), which the dashboard's cards and details follow, and an item's view the tasks made from it
   (`derived.made_into`). Its ETag follows the inbox too.
+- **The archive** (ATM-1216): the answer's `archive` says whether the project's store keeps one, `kept` or
+  `not_needed` (a project on sidedb: finished tasks stay, ATM-1083). The dashboard shows the archive's count, toggle
+  and history only where one is kept, whatever a project moved to sidedb still has in `meta.archived`.
 - The ETag changes with the project's `tasks.json`, its archive, the query, and the task data of the other projects
   its tasks name in `dependencies`, `related` or `duplicate_of`, the archive's too (T-554,
   [the freshness design](cross-project-freshness-design.md) §5.3 D): a poll sees another project's change that shows

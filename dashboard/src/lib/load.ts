@@ -16,6 +16,7 @@ import { machineOsOf } from './api/remote';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type {
   ArchiveHint,
+  ArchiveMode,
   Board,
   MachineOs,
   ProjectSummary,
@@ -64,6 +65,8 @@ export interface LoadedTasks {
   /** The collection they are of (ADR-019), and what its policy turns on */
   collection: Collection;
   features: Feature[];
+  /** Whether the project's store keeps an archive (ATM-1216): a project on sidedb keeps none, and shows no archive */
+  archive: ArchiveMode;
   tasks: Task[];
   taskMap: Map<string, Task>;
   projectName: string;
@@ -85,6 +88,7 @@ export interface LoadedTasks {
 export interface TaskFileExtras {
   collection?: Collection;
   features?: Feature[];
+  archive?: ArchiveMode;
   vocab?: Vocabulary;
   sprints?: SprintModel;
   releases?: Release[];
@@ -101,6 +105,7 @@ export function parseTasksFile(
   return {
     collection: served.collection ?? 'tasks',
     features: served.features ?? [...EVERY_FEATURE],
+    archive: served.archive ?? 'kept',
     tasks,
     taskMap: new Map(tasks.map((t) => [t.id, t])),
     projectName: data.meta?.project || DEFAULT_PROJECT_NAME,
@@ -345,12 +350,19 @@ export type LoadResult = { unchanged: true } | { unchanged: false; loaded: Loade
 /** GET api/v1/projects/<id>/tasks (docs/multi-project-api.md §2.5): the tasks, each with what atm derives for it,
  * and the project's meta and size, one snapshot. Read as it may come: an answer that lacks a part (an archive's has
  * only its tasks) or holds something else reads as without it. */
-type TaskViewList = Partial<Omit<TaskSnapshot, 'collection' | 'features' | 'problems' | 'archive_hint'>> & {
+type TaskViewList = Partial<Omit<TaskSnapshot, 'collection' | 'features' | 'archive' | 'problems' | 'archive_hint'>> & {
   collection?: unknown;
   features?: unknown;
+  archive?: unknown;
   problems?: unknown;
   archive_hint?: unknown;
 };
+
+/** Whether an answer says its project keeps an archive (ATM-1216): kept unless it says not, as an older atm's answer
+ * names none */
+export function archiveModeOf(value: unknown): ArchiveMode {
+  return value === 'not_needed' ? 'not_needed' : 'kept';
+}
 
 /** The tasks of a v1 tasks response, each as stored with what atm derives for it beside its fields (T-366). The page
  * reads a task more narrowly than atm types it (lib/types.ts). */
@@ -387,6 +399,7 @@ export async function loadTasks(
       {
         collection: collectionOf(list.collection),
         features: featuresOf(list.features),
+        archive: archiveModeOf(list.archive),
         vocab: fromServed(list.vocabulary),
         sprints: fromServedSprints(list.sprints),
         releases: Array.isArray(list.releases) ? list.releases : [],

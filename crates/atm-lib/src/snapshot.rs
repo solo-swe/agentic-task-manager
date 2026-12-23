@@ -1,7 +1,7 @@
 //! The project's task data as the REST API and `atm task list --json --all` serve it, in one snapshot, and the stamp
 //! its `ETag`s are made from.
 
-use atm_common::archive::ArchiveHint;
+use atm_common::archive::{ArchiveHint, ArchiveMode};
 use atm_common::collection::Feature;
 use atm_common::vocabulary::Vocabulary;
 use atm_common::{Collection, ProjectInfo, Result};
@@ -21,6 +21,8 @@ pub struct TaskSnapshot {
     /// them (an inbox item has no sprint, priority, claim or review).
     pub collection: Collection,
     pub features: &'static [Feature],
+    /// Whether its store keeps an archive: the dashboard shows the archive's views only where one is (ATM-1216).
+    pub archive: ArchiveMode,
     /// The project's settings as read (a tolerant read leaves out what doesn't work), served as the file has them (its
     /// `meta`): an empty object when it is empty or not one.
     pub meta: ProjectInfo,
@@ -49,6 +51,7 @@ impl Default for TaskSnapshot {
         Self {
             collection: Collection::Tasks,
             features: Collection::Tasks.policy().features(),
+            archive: ArchiveMode::Kept,
             vocabulary: crate::vocabulary::served(&vocabulary, &meta),
             meta,
             sprints: SprintViews {
@@ -101,8 +104,9 @@ impl TaskSnapshot {
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
     let meta = store.record()?.info().clone();
+    let archive = crate::archive::archive_mode(project);
     // Never for a project that needs no archive (ATM-1083)
-    let archive_hint = if filters.archived || crate::archive::keeps_an_archive(project).is_err() {
+    let archive_hint = if filters.archived || archive == ArchiveMode::NotNeeded {
         None
     } else {
         atm_common::archive::archive_hint(
@@ -115,6 +119,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
     Ok(TaskSnapshot {
         collection: project.collection(),
         features: project.collection().policy().features(),
+        archive,
         vocabulary: crate::vocabulary::served(store.vocabulary()?, &meta),
         meta,
         sprints: crate::sprints::sprint_views(project)?,

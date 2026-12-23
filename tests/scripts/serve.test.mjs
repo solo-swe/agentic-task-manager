@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search`, async () => {
+    test(`on ${store}: the tasks route answers a search, and says whether an archive is kept`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3345,6 +3345,9 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(await found('config*'), ['FND-1', 'FND-2', 'FND-3']);
         assert.deepEqual(await found('config NOT file'), ['FND-1']);
         assert.deepEqual(await found('missing'), []);
+        // Whether it keeps an archive, for the page's archive views (ATM-1216): sidedb keeps none
+        const all = await (await fetch(url('config'))).json();
+        assert.equal(all.archive, store === 'sidedb' ? 'not_needed' : 'kept');
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

@@ -132,6 +132,29 @@ test.describe('archive', () => {
     expect(tasksServer.archiveRequests).toBe(0);
   });
 
+  test('on sidedb (ATM-1216): no archive view, even for a project moved there with archived tasks in its meta', async ({
+    page,
+    tasksServer,
+  }) => {
+    // Moved from files with three archived: its meta still says so, but atm says a sidedb store keeps no archive
+    tasksServer.archive('archive').onSidedb();
+    await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
+    await expect(page.locator('.task-card')).toHaveCount(12);
+    await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints — loaded');
+    await expect(page.locator('#archived-count')).toHaveCount(0);
+    await expect(page.locator('#list-archived-toggle')).toHaveCount(0);
+    await openFilters(page);
+    await expect(page.locator('#include-archived')).toHaveCount(0);
+    await closeFilters(page);
+    // The views that load history ask for none: the Progress tab, a dependency's stub
+    await page.locator('.task-card[data-id="T-001"] .task-name').click();
+    await expect(page.locator('.detail-dep-item[data-archived="T-090"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Progress' }).click();
+    await expect(page.locator('#progress')).toBeVisible();
+    expect(tasksServer.archiveRequests).toBe(0);
+  });
+
   test('the footer says when tasks.json has grown past the archive threshold', async ({ page, tasksServer }) => {
     const data = loadFixture('standard');
     data.meta = { ...data.meta, archive: { threshold_tasks: 2, keep_days: 0 } };

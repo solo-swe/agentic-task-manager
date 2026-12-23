@@ -25,6 +25,7 @@ fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
         [
             "collection",
             "features",
+            "archive",
             "meta",
             "vocabulary",
             "sprints",
@@ -195,6 +196,8 @@ fn a_project_needing_no_archive_has_no_archive_hint() {
         .open("p1");
     let working = task_snapshot(&p, &Filters::default()).unwrap();
     assert_eq!(working.get("archive_hint"), None);
+    // The page is told there is no archive to show (ATM-1216)
+    assert_eq!(working["archive"], json!("not_needed"));
     let report = json!(
         crate::status::status_report(&p, &Filters::default())
             .unwrap()

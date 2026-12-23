@@ -100,6 +100,27 @@ test.describe('Kanban board', () => {
     await expect(column(page, 'todo').locator('.kanban-card[data-id="T-029"]')).toBeVisible();
   });
 
+  test('on sidedb (ATM-1216): every worktree shows the one database, each task once and with no branch', async ({
+    page,
+    tasksServer,
+  }) => {
+    // As atm serves a sidedb project's worktrees: listed, but no copy differs from main's, as all are the one database
+    tasksServer.onSidedb().worktrees([
+      { path: '/projects/fixture', branch: 'main', main: true },
+      { path: '/projects/fixture-2', branch: 'agent-2', main: false, tasks: [], shown: [] },
+      { path: '/projects/fixture-3', branch: 'agent-3', main: false, tasks: [], shown: [] },
+    ]);
+    await openKanban(page, tasksServer, 'kanban');
+    await expect(column(page, 'todo').locator('.kanban-card[data-id="T-029"]')).toBeVisible();
+    // Each task once: no worktree adds a copy
+    const ids = await page.locator('.kanban-card').evaluateAll((cards) => cards.map((c) => c.getAttribute('data-id')));
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+    await expect(page.locator('.branch-chip')).toHaveCount(0);
+    await card(page, 'T-029').click();
+    await expect(page.locator('#detail-overlay.open .branch-chip')).toHaveCount(0);
+  });
+
   test('todo cards show readiness', async ({ page, tasksServer }) => {
     await openKanban(page, tasksServer, 'kanban');
     await expect(card(page, 'T-029').locator('.kanban-readiness')).toHaveText('Ready');

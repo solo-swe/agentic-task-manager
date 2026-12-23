@@ -195,7 +195,7 @@ describe('the IPC transport (T-457)', () => {
       search: undefined,
     });
     // The page's search (ATM-1214), as typed
-    expect(filters('?search=config%2A+NOT+file').search).toBe('config* NOT file');
+    expect(filters('?search=config%2A+NOT+file')).toMatchObject({ search: 'config* NOT file' });
     for (const [value, set] of [
       ['true', true],
       ['TRUE', true],

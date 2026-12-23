@@ -133,6 +133,17 @@ pub struct ArchiveHint {
     pub text: String,
 }
 
+/// Whether a project keeps finished tasks in an archive, by its store, served as a snapshot's `archive` (ATM-1216): the
+/// dashboard shows the archive's views only where one is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchiveMode {
+    /// Finished tasks move to the archive (`atm db archive`), and the archive's views show them.
+    Kept,
+    /// Finished tasks stay where they are, and the lists come from the store's index (a project on sidedb, ATM-1083).
+    NotNeeded,
+}
+
 /// An unfinished task whose sprint is closed (T-330).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StrandedTask {

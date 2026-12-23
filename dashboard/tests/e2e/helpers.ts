@@ -1284,7 +1284,7 @@ export class TasksServer {
       }
       return answerTasks(route, V1_TASKS, (body) =>
         body === this.body
-          ? this.withReviewStatuses(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+          ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
           : asTaskViews(body),
       );
     });
@@ -2036,6 +2036,25 @@ export class TasksServer {
    * without a status and a test sets them here; atm's own reading and choice are tested by atm-lib and the CLI suite */
   reviewStatuses: Record<string, string> = {};
 
+  /** The default project answers as one on sidedb (ATM-1216): its snapshot says it keeps no archive, as atm's does
+   * for a sidedb store (atm-lib's snapshot tests and serve.test.mjs check atm's side) */
+  private sidedb = false;
+
+  /** Answer for the default project as atm does for one on sidedb: no archive kept, whatever its meta says. Its
+   * worktrees are set with `worktrees`, every copy without tasks of its own, as on sidedb they are the one database */
+  onSidedb() {
+    this.sidedb = true;
+    return this;
+  }
+
+  /** The default project's task views (as text) as atm serves them: with the statuses of the reviews each task links,
+   * and on sidedb with no archive kept */
+  private servedViews(text: string): string {
+    const reviewed = this.withReviewStatuses(text);
+    if (!this.sidedb) return reviewed;
+    return JSON.stringify({ ...(JSON.parse(reviewed) as Record<string, unknown>), archive: 'not_needed' });
+  }
+
   /** Task views (as text) with the statuses of the reviews each task links, as atm serves them */
   private withReviewStatuses(text: string): string {
     if (!Object.keys(this.reviewStatuses).length) return text;
@@ -2126,7 +2145,7 @@ export class TasksServer {
         return {
           ok: views(
             project === this.projectId
-              ? this.withReviewStatuses(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+              ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
               : asTaskViews(body),
           ),
         };

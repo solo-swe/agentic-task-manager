@@ -388,6 +388,19 @@ describe('loadTasks', () => {
     expect(!none.unchanged && none.loaded.vocab).toBe(DEFAULT_VOCABULARY);
   });
 
+  it('takes whether the project keeps an archive (ATM-1216): kept unless atm says not', async () => {
+    const answer = (archive: unknown) =>
+      loadTasks(
+        'p1',
+        vi.fn(async () => new Response(JSON.stringify({ ...asTaskViews(standard), archive }))),
+      ).then((r) => !r.unchanged && r.loaded.archive);
+    expect(await answer('not_needed')).toBe('not_needed');
+    expect(await answer('kept')).toBe('kept');
+    // An older atm's answer names none, and one that names something else is read as kept
+    expect(await answer(undefined)).toBe('kept');
+    expect(await answer('maybe')).toBe('kept');
+  });
+
   it('a 304 without having asked is an error', async () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response(null, { status: 304 }));
     await expect(loadTasks('p1', fetchFn)).rejects.toThrow('HTTP 304');

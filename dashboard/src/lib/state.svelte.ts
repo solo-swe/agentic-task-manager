@@ -105,7 +105,7 @@ import type { BoardScope } from './allboard';
 import type { ActivityRange } from './insights';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
-import type { ProjectStats } from '$generated/api';
+import type { ArchiveMode, ProjectStats } from '$generated/api';
 import type { ForeignTask } from '$generated/api';
 import { findTask, refView, taskLabel, type OtherProject, type RefView } from './keys';
 import type { ListGroupBy } from './list-groups';
@@ -247,6 +247,9 @@ export class DashboardState {
    */
   archive = $state.raw<Task[]>([]);
   archiveLoaded = $state(false);
+  /** Whether the project's store keeps an archive, as atm served it with the tasks (ATM-1216): on sidedb it keeps
+   * none, so no view shows an archive, nor asks for one */
+  archiveMode = $state<ArchiveMode>('kept');
   /** Search, the lists and the graph include archived tasks ("Include archived") */
   includeArchived = $state(false);
   /** The ⋯ settings popup and the Filters popup are open: their buttons, and in the app the menu (T-512) */
@@ -367,9 +370,16 @@ export class DashboardState {
   // Archived tasks by ID, for dependency stubs in the detail panel
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   archiveMap = $derived<ReadonlyMap<string, Task>>(new Map(this.archive.map((t) => [t.id, t])));
-  /** How many tasks are archived: meta.archived (written by atm archive), else the loaded archive's size */
+  /** How many tasks are archived: meta.archived (written by atm archive), else the loaded archive's size; none where
+   * no archive is kept (ATM-1216), whatever a project moved to sidedb still has in its meta */
   archivedCount = $derived(
-    typeof this.meta?.archived === 'number' ? this.meta.archived : this.archiveLoaded ? this.archive.length : 0,
+    this.archiveMode === 'not_needed'
+      ? 0
+      : typeof this.meta?.archived === 'number'
+        ? this.meta.archived
+        : this.archiveLoaded
+          ? this.archive.length
+          : 0,
   );
 
   /** The other listed projects, for a reference to another project's task (ADR-007 §7): their tasks when the overview
@@ -530,7 +540,9 @@ export class DashboardState {
    * picker, Back) shows it at once, and the load that follows finds it unchanged or brings what changed */
   readonly kept = new ProjectCache();
 
+  /** Include the archived tasks or not: never where no archive is kept (ATM-1216; the app's menu can still ask) */
   setIncludeArchived(on: boolean) {
+    if (on && this.archiveMode === 'not_needed') return;
     this.includeArchived = on;
     if (on) this.loader.wantArchive();
   }
@@ -643,6 +655,7 @@ export class DashboardState {
     this.#loaded = undefined;
     this.vocab = DEFAULT_VOCABULARY;
     this.features = [...EVERY_FEATURE];
+    this.archiveMode = 'kept';
     this.sprints = NO_SPRINTS;
     this.releases = [];
     this.detailOpen = false;
@@ -1184,6 +1197,9 @@ export class DashboardState {
     this.#loaded = loaded;
     this.vocab = loaded.vocab ?? DEFAULT_VOCABULARY;
     this.features = loaded.features ?? [...EVERY_FEATURE];
+    this.archiveMode = loaded.archive ?? 'kept';
+    // Turned on before it was known there is none (a project moved to sidedb): off, so nothing asks for one
+    if (this.archiveMode === 'not_needed') this.includeArchived = false;
     this.sprints = loaded.sprints ?? NO_SPRINTS;
     this.releases = loaded.releases ?? [];
     this.#mainTasks = loaded.tasks;
