@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1196,
+    "next_number": 1198,
     "review": "async"
   },
   "tasks": [
@@ -27693,7 +27693,7 @@
       "description": "ATM-1172 left the Inbox page's add, Discard and Restore on the inbox's own routes and app commands, as the task routes had no add or status move yet. With the collection a task attribute (ATM-1179), they become the task routes' work, and the inbox's routes go.\n\n## Change\n- **Add:** `POST …/projects/<p>/tasks` `{collection: \"inbox\", text}` (a person only, as the inbox's policy says), and the app's command for it.\n- **Discard and Restore:** a status move on the task's route (`discarded` with a reason as its outcome note, `created` again), by the policy's rules (a person restores), and its app command.\n- **What goes:** the inbox's REST routes (`…/inbox`, `…/inbox/<IN>`, `…/decisions`, `…/replies`) and the app's `project_inbox`, `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item`; the dashboard's `api/inbox.ts` keeps *Asked of you* only. `docs/security-architecture.md` (I11, I27) and `docs/multi-project-api.md` updated in the same change.\n\n## Tests\nThe routes' and commands' tests on the memory runtime (each refusal writing nothing); the CLI suite's `serve.test.mjs` inbox block moved to the task routes; the Inbox spec unchanged in behavior.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a2a072-4f52-747e-aff9-f00642fb1d7d"
       ],
@@ -27704,7 +27704,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-23T01:18:59Z",
-      "updated_at": "2026-12-23T03:32:58Z",
+      "updated_at": "2026-12-23T05:30:39Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27729,15 +27729,39 @@
         }
       ],
       "review_requested_at": "2026-12-23T03:32:58Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-23T03:32:58Z",
           "kind": "review",
           "text": "CR-537: The inbox’s add, discard and restore through the task routes",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T05:30:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-537 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-23T05:30:39Z",
+          "kind": "outcome",
+          "text": "Approved in CR-537, nothing left.",
+          "by": "claude:1e915263"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-23T03:32:58Z",
+          "to": "2026-12-23T05:30:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-23T05:30:39Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a10b-9282-7331-a307-fcf43034d29a",
@@ -28327,18 +28351,20 @@
       "labels": [
         "api"
       ],
-      "description": "The app's commands take their request bodies as `ReviewRequest(Value)` and read them with `request_from`; `edits::object()` checks a body is an object on the `Value`. Split from ATM-1189.\n\n## Change\n- **Typed bodies:** each command takes the request it reads (`NewTask`, `StatusMove`, `TaskEditRequest`, `CommentRequest`, `Customization`, `ReviewOpening`, `ReviewClosing`, `Decision`, `CommentUpdate`, `NewDraft`), refusing as the REST route does (`not this request: …`, `the body is an object`).\n- **To decide first:**\n  - `add_review_comment` reads one body as `FirstLiveComment` (an unsaved live review) or `NewComment`, by the review it names: two commands, or one request type for both?\n  - Typed TypeScript needs `specta::Type` on atm-lib's request types (an optional `specta` feature, as atm-common has); the dashboard's IPC calls then follow. Or keep the bindings' `JsonShape` for now.\n  - Tauri refuses an argument it can't read with its own error, not an `AppError`: keep the refusal inside the command (a body that holds its refusal) or let the page show Tauri's?\n\n## Tests\nThe commands' refusals (each request's, a list for an object); the bindings; the dashboard's IPC tests.\n",
+      "description": "The app's commands take their request bodies as `ReviewRequest(Value)` and read them with `request_from`; the dashboard keeps hand-written copies of the request types. Split from ATM-1189.\n\n## Change\n- **A live review's first comment is two steps:** the page creates the live review (`create_review`, `start: live`, its `base`), then adds an ordinary comment. `FirstLiveComment`, `save_live_review`, the command's special case and the `…/reviews/live/comments` route go.\n- **Typed bodies:** each command takes the request it reads (`NewTask`, `StatusMove`, `TaskEditRequest`, `CommentRequest`, `Customization`, `ReviewOpening`, `ReviewClosing`, `Decision`, `NewComment`, `CommentUpdate`, `NewDraft`, …). A body the command can't read is refused by the command itself, as an `AppError`, never Tauri's internal error; its wording for the user is ATM-1196's.\n- **The request types for TypeScript from specta:** atm-lib's request types derive `specta::Type` (an optional `specta` feature, as atm-common's), and the dashboard imports them in place of its hand-written copies (`review-changes.ts`, `task-edits.ts`, `inbox.ts`, `customization.ts`, …). How the dashboard gets them before cargo has run is decided with Hakan.\n- The answers' types are ATM-1197.\n\n## Tests\nThe commands' refusals (each request's, a list for an object) as `AppError`s; the bindings; the dashboard's API tests on the generated types; the live review's first comment in two steps (unit and e2e).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/commands/edits.rs",
         "app/src-tauri/src/commands/reviews.rs",
-        "app/src-tauri/src/commands/customization.rs"
+        "app/src-tauri/src/commands/customization.rs",
+        "dashboard/src/lib/api/review-changes.ts",
+        "crates/atm-lib/src/review_requests/bodies.rs"
       ],
       "created_at": "2026-12-23T04:50:53Z",
-      "updated_at": "2026-12-23T04:50:53Z",
+      "updated_at": "2026-12-23T05:25:46Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28349,7 +28375,73 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1195
+      "number": 1195,
+      "started_at": "2026-12-23T05:25:46Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a2a15c-2671-770c-aad0-6e697553d7bd",
+      "name": "The change API’s version: a page and an atm that don’t match say so",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "api"
+      ],
+      "description": "A page and an atm of different versions find out only when a change fails to parse: a browser tab left open across an upgrade (the update bar can be dismissed), or the app changing a remote machine's project whose atm is another release.\n\n## Change\n- **An API version, semver:** atm's change API (the request bodies and answers the page and the app use) has its own version, `MAJOR.MINOR`: the major moves on an incompatible change to a body or answer, the minor on an added one. One constant in atm, written into the page at build time and answered by whoami.\n- **Compatible:** the same major, and the server's minor at least the client's. Otherwise changes are held back before they are sent, reading goes on:\n  - a browser tab: \"atm was updated: reload to keep editing\" (beside the update bar, not dismissable for changes);\n  - a remote machine: \"box runs an older atm: update it to make changes there\" (or newer: update this app), from the version its whoami gave.\n- **What is left is a bug:** a body the server or app can't read then has no other cause, and the page says \"Something went wrong saving this change\", the detail in the log.\n- A test that fails when a request or answer type changes without the API version moving, if specta's bindings make that checkable.\n\n## Tests\nThe compatibility rule's table (same, older and newer minor, other major); the page holding changes back in each case; whoami's answer; the remote machine's notice.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a13c-eaa0-7456-8f82-6881c4decca6"
+      ],
+      "files": [],
+      "created_at": "2026-12-23T05:25:00Z",
+      "updated_at": "2026-12-23T05:25:00Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T05:25:00Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1196
+    },
+    {
+      "id": "01a2a15c-c485-7372-9157-01a5c602ed98",
+      "name": "Typed data n: the app’s and routes’ answers typed, for TypeScript too",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "api"
+      ],
+      "description": "The app's commands answer `Json(Value)` built with `json!`, typed for TypeScript as any JSON, and the REST routes answer the same shapes; the dashboard keeps hand-written types for them (`machines.ts`, `remote.ts`, `documents.ts`, `timeline.ts`, `http.ts`, …).\n\n## Change\n- **Typed answers:** each command's answer is a type (atm-lib's where it has one, a small answer struct where the command assembles one), deriving `specta::Type`; the REST route answers the same type.\n- **The dashboard imports them** from the generated types, as ATM-1195 does for the requests, its hand-written answer types gone.\n\n## Tests\nThe commands' answers, the routes' bodies unchanged (their JSON as before); the bindings; the dashboard's tests on the generated types.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a13c-eaa0-7456-8f82-6881c4decca6"
+      ],
+      "files": [],
+      "created_at": "2026-12-23T05:25:41Z",
+      "updated_at": "2026-12-23T05:25:41Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T05:25:41Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "number": 1197
     }
   ]
 }
