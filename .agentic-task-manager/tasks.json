@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1213,
+    "next_number": 1219,
     "review": "async"
   },
   "tasks": [
@@ -20003,13 +20003,19 @@
         "01a27c0e-cab4-7358-9a87-945f2a6d5530",
         "01a29539-bf8e-7151-86b5-07926c26e230",
         "01a29539-bf8e-7151-86b5-07932f15660f",
-        "01a2a296-bb3e-75cc-ad61-230a867c3c93"
+        "01a2a296-bb3e-75cc-ad61-230a867c3c93",
+        "01a2a4f9-e718-721e-adaa-10772ce3c359",
+        "01a2a4fa-323d-7135-aa25-41162d26484f",
+        "01a2a4fa-155b-70b1-93ba-15c5e9e30ce0",
+        "01a2a4fa-17be-764f-a7f6-11261a18d482",
+        "01a2a4fa-19fb-7425-a12d-17ded137a83e",
+        "01a2a4fa-1c2e-76d9-bb5f-fa55f1bcc767"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T11:08:50Z",
+      "updated_at": "2026-12-23T22:16:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29698,6 +29704,203 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2a4f9-e718-721e-adaa-10772ce3c359",
+      "name": "The dashboard on sidedb a: the change feed in place of polling",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part a of [ATM-1087](the dashboard on sidedb, ADR-017 §6): the service reads the project’s change feed and pushes what changed, and the page applies it in place, in place of polling and file ETags. On the review page, others’ updates are held behind the updates icon, as today. Done when: an update from another process shows without a reload (e2e), on a project on sidedb and one on files.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-23T22:16:10Z",
+      "updated_at": "2026-12-23T22:16:10Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T22:16:10Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946442a94b19"
+      ],
+      "number": 1213
+    },
+    {
+      "id": "01a2a4fa-155b-70b1-93ba-15c5e9e30ce0",
+      "name": "The dashboard on sidedb c: search from sidedb’s index",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part c of [ATM-1087](the dashboard on sidedb): the dashboard’s search answered from sidedb’s full-text index (ATM-1166) on a project on sidedb. Done when: an e2e spec covers a search on a project on sidedb.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-23T22:16:22Z",
+      "updated_at": "2026-12-23T22:16:22Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T22:16:22Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946442a94b19",
+        "01a29539-bf8e-7151-86b5-07932f15660f"
+      ],
+      "number": 1214
+    },
+    {
+      "id": "01a2a4fa-17be-764f-a7f6-11261a18d482",
+      "name": "The dashboard on sidedb d: the sync line and conflicts",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part d of [ATM-1087](the dashboard on sidedb): a sync line from sidedb’s sync status (when the project last synced, whether it is offline), and conflicts shown for a person to resolve (ATM-1082’s conflicts entries), both kept current by the change feed (part a). Done when: e2e specs cover the sync line and a conflict resolved from the page.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a4f9-e718-721e-adaa-10772ce3c359"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-23T22:16:23Z",
+      "updated_at": "2026-12-23T22:16:23Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T22:16:23Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946442a94b19",
+        "01a27c0e-cab4-7358-9a87-945f2a6d5530"
+      ],
+      "number": 1215
+    },
+    {
+      "id": "01a2a4fa-19fb-7425-a12d-17ded137a83e",
+      "name": "The dashboard on sidedb e: one copy of the tasks, no archive view",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part e of [ATM-1087](the dashboard on sidedb): on a project on sidedb, the worktree view without per-copy tasks (every copy shows the one database), and no archive view. Done when: e2e specs cover both on a project on sidedb, and a project on files shows them as today.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-23T22:16:23Z",
+      "updated_at": "2026-12-23T22:16:23Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T22:16:23Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946442a94b19"
+      ],
+      "number": 1216
+    },
+    {
+      "id": "01a2a4fa-1c2e-76d9-bb5f-fa55f1bcc767",
+      "name": "The dashboard on sidedb f: where each task’s work is",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part f of [ATM-1087](the dashboard on sidedb): where each task’s work is (commits, branch, PR, merged, release), from ATM-1165, on its card and in its details. Done when: e2e specs cover the card and the details.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-23T22:16:24Z",
+      "updated_at": "2026-12-23T22:16:24Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T22:16:24Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946442a94b19",
+        "01a29539-bf8e-7151-86b5-07926c26e230"
+      ],
+      "number": 1217
+    },
+    {
+      "id": "01a2a4fa-323d-7135-aa25-41162d26484f",
+      "name": "The dashboard on sidedb b: counts and long lists paged",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b of [ATM-1087](the dashboard on sidedb): a filter’s \"12 tasks match\" from sidedb’s count, and a long list paged by position, loading only what is shown, with recently updated or created from the query’s order (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms). Done when: e2e specs cover the count and the paging, and the task list and board load only what they show.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-23T22:16:29Z",
+      "updated_at": "2026-12-23T22:16:29Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T22:16:29Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a27c0e-cab4-7358-9a87-946442a94b19"
+      ],
+      "number": 1218
     }
   ]
 }
