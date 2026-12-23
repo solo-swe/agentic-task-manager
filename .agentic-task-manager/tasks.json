@@ -27579,7 +27579,7 @@
       "description": "`tolerant` (read a malformed task file as far as it can be, to show it: T-377) is jsongit's alone; sidedb never took it. It stops being an argument of opening a store.\n\n## Change\n- **jsongit reads tolerantly and refuses only when writing:** a malformed file is shown as far as it can be read, and a change to it is refused with what is wrong, as the tolerant and strict opens do today between them.\n- **The `tolerant` argument goes** from `open_store`, `Project::open`, the runtime's and the schemes' opens and their callers.\n- **Its problems stay reported** as now (`Store::problems`), for `atm doctor` and the dashboard's warning.\n\n## Tests\njsongit's unit tests: a malformed file read, shown with its problems, and a write to it refused, writing nothing.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a2a072-4f52-747e-aff9-f00642fb1d7d"
       ],
@@ -27588,7 +27588,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-23T01:09:38Z",
-      "updated_at": "2026-12-23T02:58:11Z",
+      "updated_at": "2026-12-23T03:11:43Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27604,7 +27604,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "d808ceb37d9928bbbdd51bdd7eac4d39b36043b8",
+      "code_reviews": [
+        {
+          "id": "01a2a0e2-1e5d-731a-8198-94e2319b8659",
+          "ref": "CR-536"
+        }
+      ],
+      "review_requested_at": "2026-12-23T03:11:43Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-23T03:11:43Z",
+          "kind": "review",
+          "text": "CR-536: Stores b: tolerant reads inside jsongit",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a072-69ac-7017-a340-0bc2a5b0ff34",
