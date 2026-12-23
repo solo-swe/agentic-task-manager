@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1205,
+    "next_number": 1207,
     "review": "async"
   },
   "tasks": [
@@ -28859,6 +28859,57 @@
         "cli"
       ],
       "number": 1204
+    },
+    {
+      "id": "01a2a247-004a-71b8-8888-82a0e705bdad",
+      "name": "Reviews: play or pause toggle for live updates, keeping scroll and drafts",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "dashboard"
+      ],
+      "description": "Hakan's request: a review's updates (code reviews and live reviews) can flow in on their own, without waiting for a click.\n\n## What to build\n- Under the review's \"updates\" notification (the one that offers to show what changed), add a **play or pause toggle**:\n  - **paused** (the default, as now): updates wait until the user clicks to show them;\n  - **playing**: each update is applied as it arrives.\n- The choice stays per user and outlives a reload (the page's customization or local storage, whichever the reviews page already uses for its options).\n\n## What must not change, even while playing\n- **The reading position stays put.** A change above or below what the user is reading never scrolls it away: the anchor in view (the line or comment at the top of the viewport) is kept in place as content is inserted or removed around it.\n- **A comment being written is never lost or moved.** An open composer (a new comment, a reply, an edit) keeps its text, its focus and its caret. Its place in the page doesn't jump. If the line or chain it belongs to changes or goes away, the draft stays and says so, rather than vanishing.\n- **Nothing the user has open is closed** by an update (an expanded chain, a menu, a dialog).\n\n## Tests\n- Component tests: the toggle's two states, and the choice is kept.\n- e2e (reviews.spec.ts): while playing, an arriving update is shown with no click; the scroll position of the line in view is unchanged; a half-written comment keeps its text and focus through an update above it. Tag the scroll test @webkit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-23T09:41:31Z",
+      "updated_at": "2026-12-23T09:41:31Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "number": 1205
+    },
+    {
+      "id": "01a2a248-f8a2-769c-a28a-e9219a4aeaa1",
+      "name": "Try sidedb 0.4: a spike and its report",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "As ATM-1125 did for 0.3 (and the earlier tasks for 0.1 and 0.2): try sidedb 0.4 and report what it changes for atm.\n\n## What to do\n- Read what 0.4 offers from its public docs and its GitHub repository only (release notes, changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/` (a workspace of its own, never built by CI) that runs atm's real cases on 0.4:\n  - the task and inbox collections;\n  - the schema's derived values, lenses, hooks and CEL rules (key renumbering, the owner and worker earliest-wins rule of ATM-1085);\n  - sync and its feeds (one per review watch, one for the dashboard);\n  - the project config's `atm.db.*` parameters.\n- The report in `docs/` beside the earlier ones, covering:\n  - what is new or changed since 0.3;\n  - what it fixes in atm's integration, and what it breaks;\n  - what of atm's own code it lets go, such as derived calculations sidedb could do;\n  - what atm should adopt now, and as which tasks.\n- Follow-up tasks for what the report recommends, with their dependencies.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-23T09:43:40Z",
+      "updated_at": "2026-12-23T09:43:40Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-23T09:43:40Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a288a9-1fa9-73cb-848c-f0315fab514e"
+      ],
+      "number": 1206
     }
   ]
 }

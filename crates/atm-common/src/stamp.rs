@@ -51,7 +51,8 @@ impl Serialize for FileStamp {
 /// file's is made from its [`FileStamp`]; a store in memory or a database counts its writes.
 ///
 /// Served as its text.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, specta::Type)]
+#[specta(transparent)]
 pub struct Revision(String);
 
 impl Revision {

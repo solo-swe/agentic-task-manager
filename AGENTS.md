@@ -27,12 +27,11 @@ gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fail
 - **The Rust types are the one source of the data model and of what atm serves** (ATM-1198): atm-common's records
   (`Task`, `ProjectInfo`, …) and atm-lib's views, each with specta, a lenient field's type line saying its type.
   sidedb's schema takes its field lists from them; the dashboard imports their TypeScript
-- `crates/atm-common/schema/` — the default vocabularies and workspace icons (data), and the JSON Schemas of what
-  isn't typed in Rust yet (the inbox's and machines' answers), each leaving when its answer is typed
+- `crates/atm-common/schema/` — the default vocabularies and workspace icons (data)
 - `.generated/` — what is generated, never committed (gitignored), imported by the dashboard as `$generated/…`:
-  `cargo make types` writes what the page and atm say to each other, the data model, the requests and the answers,
+  `cargo make types` writes what the page and atm say to each other, the data model, the requests and every answer,
   from atm-lib's types into `.generated/dashboard/api.ts` (atm-lib's `export-types`, specta), and
-  `dashboard/build/generate.ts` writes the remaining schemas' TypeScript into `.generated/dashboard/` (the
+  `dashboard/build/generate.ts` writes the vocabularies' TypeScript into `.generated/dashboard/vocabularies.ts` (the
   dashboard's scripts run it)
 - `tests/scripts/` — the CLI suite, run against the binary
 - `spikes/` — spikes kept as they ran, each a workspace of its own outside atm's, never built by CI, its report in

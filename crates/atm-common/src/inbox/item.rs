@@ -104,6 +104,36 @@ struct ReplyRecord {
 
 json_record!(ReplyRecord, Serialize);
 
+/// A reply's TypeScript type, as atm writes it: each field when it has it, a question's `open` where it is shown.
+#[derive(Serialize, specta::Type)]
+#[serde(rename = "InboxReply")]
+struct ServedReply {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReplyId)]
+    id: Option<ReplyId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReplyKind)]
+    kind: Option<ReplyKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Actor)]
+    by: Option<Actor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Instant)]
+    at: Option<Instant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
+    body: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReplyId)]
+    answers: Option<ReplyId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ProjectReference)]
+    from_project: Option<ProjectReference>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = bool)]
+    open: Option<bool>,
+}
+
 impl ReplyRecord {
     fn of(reply: &InboxReply) -> Self {
         Self {
@@ -125,7 +155,7 @@ impl ReplyRecord {
 }
 
 /// An inbox item as the inbox checked it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct InboxItem {
     /// `IN-12`, as the file keeps it (any case); one in every item of a checked inbox ([`super::Inbox::read`]).
@@ -134,12 +164,14 @@ pub struct InboxItem {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ItemId)]
     id: Option<ItemId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     text: Option<String>,
     /// One in every item of a checked inbox.
     #[serde(
@@ -147,42 +179,49 @@ pub struct InboxItem {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = InboxState)]
     state: Option<InboxState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     created_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     created_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     updated_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ProjectReference)]
     from_project: Option<ProjectReference>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     updated_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     reason: Option<String>,
     /// The keys of the tasks it became.
     #[serde(
@@ -190,18 +229,21 @@ pub struct InboxItem {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<TaskHandle>)]
     tasks: Option<Vec<TaskHandle>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     decided_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     decided_by: Option<Actor>,
     /// Each of the thread's entries, one that isn't a reply object read as a reply with no fields.
     #[serde(
@@ -209,6 +251,7 @@ pub struct InboxItem {
         deserialize_with = "lenient_replies",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Vec<ServedReply>)]
     replies: Option<Vec<ReplyRecord>>,
     #[serde(skip)]
     layout: Layout,

@@ -1,6 +1,6 @@
 // Live claims (which agent works on which task), from the gitignored claims.json snapshot that `atm` writes next to
 // tasks.json, served as p/<id>/claims.json. The file is optional: a project without one simply has no claims.
-import type { Claim as ServedClaim } from '$generated/api';
+import type { ClaimList, Claim as ServedClaim } from '$generated/api';
 import { formatAgo } from './format';
 import { browserFetch, projectFileUrl, type Fetch } from './api/http';
 
@@ -20,11 +20,9 @@ const isClaim = (c: unknown): c is Claim =>
 
 /** The claims atm serves, by task ID: the ones held now, by atm's clock (ATM-724: an expired lease is atm's to leave
  * out, not the dashboard's). Malformed entries are left out. */
-export function parseClaims(data: unknown): Map<string, Claim> {
-  const list = (data as { claims?: unknown })?.claims;
+export function parseClaims(data: ClaimList | null): Map<string, Claim> {
   const claims = new Map<string, Claim>();
-  if (!Array.isArray(list)) return claims;
-  for (const c of list) if (isClaim(c)) claims.set(c.task, c);
+  for (const c of data?.claims ?? []) if (isClaim(c)) claims.set(c.task, c);
   return claims;
 }
 

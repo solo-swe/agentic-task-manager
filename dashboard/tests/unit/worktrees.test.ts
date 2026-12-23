@@ -81,16 +81,14 @@ describe('loadWorktrees', () => {
   it("fetches the project's worktrees.json, conditionally once it has validators", async () => {
     // A linked worktree's copies come as views, with atm's derived values from that worktree (T-387)
     const derived = facts({ kind: 'done', priority: 'P2', stage: 'done' });
-    const views = [{ task: task('T-1', 'done'), derived }, { derived }, null];
-    const body = {
-      worktrees: [main, { ...linked('a', []), tasks: views, shown: ['T-1', 7], extra: 1 }, { branch: 'x' }],
-    };
+    const views = [{ task: task('T-1', 'done'), derived }];
+    const body = { worktrees: [main, { ...linked('a', []), tasks: views, shown: ['T-1'] }] };
     const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { headers: { ETag: '"w1"' } }));
     const result = await loadWorktrees('abcd1234', fetchFn);
     expect(fetchFn).toHaveBeenCalledWith('/p/abcd1234/worktrees.json', { cache: 'no-store', headers: {} });
     expect(result).toEqual({
       unchanged: false,
-      // atm's `shown` kept (its IDs only)
+      // atm's `shown` kept
       worktrees: [main, linked('a', [{ ...task('T-1', 'done'), derived }], ['T-1'])],
       validators: { etag: '"w1"' },
     });

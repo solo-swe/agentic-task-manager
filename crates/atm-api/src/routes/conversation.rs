@@ -14,10 +14,12 @@ use atm_common::Instant;
 use atm_common::json_text::to_json;
 use atm_common::task::{CommentId, Thread};
 use atm_lib::Project;
-use atm_lib::changes::{CommentRequest, comment_on_task, resolve_task_thread, thread_of};
+use atm_lib::changes::{
+    CommentRequest, ThreadAnswer, comment_on_task, resolve_task_thread, thread_of,
+};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::{Projects, RequestBody, error_response, project_as_user, stamped};
 use crate::{send, send_error};
@@ -26,12 +28,6 @@ use crate::{send, send_error};
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ResolutionBody {}
-
-/// What a change answers: the thread as it is now.
-#[derive(Serialize)]
-struct ThreadAnswer {
-    thread: Option<Thread>,
-}
 
 /// Whether `path` is under a project's task's conversation (`/api/v2/workspaces/<w>/projects/<p>/tasks/<key>/comments…`),
 /// where a POST may change something.

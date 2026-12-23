@@ -3,11 +3,11 @@
 //! `If-Match`). The app and every browser read the same one, through atm-lib.
 
 use atm_common::{Customization, Revision};
-use serde_json::json;
+use atm_lib::customization::CustomizationSnapshot;
 use tauri::State;
 
 use super::request_body::RequestBody;
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// `GET api/v1/customization`: `{customization, revision, kept}`.
 ///
@@ -15,8 +15,8 @@ use super::state::{AppError, AppState, Json};
 /// None: with nothing kept, the defaults.
 #[tauri::command]
 #[specta::specta]
-pub async fn customization(state: State<'_, AppState>) -> Result<Json, AppError> {
-    Ok(Json(json!(state.workspaces.runtime().customization())))
+pub async fn customization(state: State<'_, AppState>) -> Result<CustomizationSnapshot, AppError> {
+    Ok(state.workspaces.runtime().customization())
 }
 
 /// `PUT api/v1/customization`: `customization` kept if what is kept is still at `revision` (whatever it is at without
@@ -31,15 +31,13 @@ pub async fn customize(
     state: State<'_, AppState>,
     customization: RequestBody<Customization>,
     revision: Option<String>,
-) -> Result<Json, AppError> {
+) -> Result<CustomizationSnapshot, AppError> {
     let customization = customization.request()?;
     let base = revision.as_deref().map(Revision::from_client);
-    Ok(Json(json!(
-        state
-            .workspaces
-            .runtime()
-            .customize(&customization, base.as_ref())?
-    )))
+    Ok(state
+        .workspaces
+        .runtime()
+        .customize(&customization, base.as_ref())?)
 }
 
 #[cfg(test)]

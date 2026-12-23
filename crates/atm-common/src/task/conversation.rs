@@ -246,8 +246,8 @@ impl Comment {
 }
 
 /// Who an open issue waits on (derived, never stored).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "lowercase", rename = "ThreadWaitingOn")]
 pub enum WaitingOn {
     /// The task's requester (its `created_by`): someone else started the issue.
     Requester,
@@ -256,7 +256,8 @@ pub enum WaitingOn {
 }
 
 /// A thread, read from the comments: its first comment and replies in order, what it is now and who it waits on.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(rename = "TaskThread")]
 pub struct Thread {
     /// Its first comment's ID.
     pub id: CommentId,
@@ -266,14 +267,18 @@ pub struct Thread {
     pub open: bool,
     /// Who started it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub started_by: Option<String>,
     /// Who resolved it, and when: the latest resolution, while it isn't open.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub resolved_by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Instant)]
     pub resolved_at: Option<Instant>,
     /// Who an open issue waits on.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = WaitingOn)]
     pub waiting_on: Option<WaitingOn>,
     /// Its first comment and its replies, in the order written (resolutions apart).
     pub comments: Vec<Comment>,

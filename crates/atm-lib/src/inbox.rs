@@ -947,7 +947,7 @@ fn asked_of_requester(item: &InboxItem, name: &ProjectReference) -> bool {
 
 /// An item this project left in another's inbox, with a question waiting on it (ATM-814, the requester's *Asked of
 /// you*).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct AskedItem {
     /// The ID of the project whose inbox it is in.
     pub project: ProjectUid,
@@ -955,6 +955,18 @@ pub struct AskedItem {
     pub project_name: ProjectReference,
     /// The item, with its thread and its name there (ATM-831); what its tasks are isn't read.
     pub item: ShownItem,
+}
+
+/// *Asked of you*: `GET …/inbox/asked`'s and the `inbox_asked` command's answer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct AskedList {
+    pub asked: Vec<AskedItem>,
+}
+
+/// An inbox item added or moved from the page: the routes' and the commands' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct ItemAnswer {
+    pub item: ChangedItem,
 }
 
 /// The items of another project's inbox (`there`: its ID and name, and its key) that the project named `name` left,

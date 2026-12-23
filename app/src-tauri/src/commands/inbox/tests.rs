@@ -28,7 +28,11 @@ fn nothing_is_asked_of_a_project_alone() {
             WorkspaceId::default_workspace(),
             project_id("p1")
         )),
-        Ok(Json(json!({"asked": []})))
+        Ok(AskedList { asked: vec![] })
+    );
+    assert_eq!(
+        serde_json::to_value(AskedList { asked: vec![] }).expect("json"),
+        json!({"asked": []})
     );
 }
 

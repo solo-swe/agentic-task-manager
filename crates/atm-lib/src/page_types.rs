@@ -10,9 +10,10 @@ use specta::Types;
 use specta_typescript::Typescript;
 
 use crate::agents::{FolderSkills, SkillInstallReport};
-use crate::changes::CommentRequest;
-use crate::edit::TaskEditRequest;
-use crate::inbox::{NewTask, StatusMove};
+use crate::changes::{CommentRequest, ThreadAnswer};
+use crate::customization::{CustomizationAnswer, CustomizationSnapshot};
+use crate::edit::{TaskEditAnswer, TaskEditRequest};
+use crate::inbox::{AskedList, ItemAnswer, NewTask, StatusMove};
 use crate::machines::{
     MachineAddition, MachineCatalog, MachineList, MachineRemoval, MachineSuggestionList,
     RemoteAddition, RemoteEntryRemoval, RemoteProjectMove,
@@ -30,8 +31,8 @@ use crate::snapshot::TaskSnapshot;
 use crate::stats::ProjectStats;
 use crate::timeline::{ProjectsTimeline, Timeline};
 use crate::workspaces::{
-    ProjectAddition, ProjectOrder, SearchResults, WorkspaceDeletion, WorkspaceEdit, WorkspaceList,
-    WorkspaceMembers, WorkspaceProjects,
+    ClaimList, ProjectAddition, ProjectOrder, SearchResults, WorkspaceDeletion, WorkspaceEdit,
+    WorkspaceList, WorkspaceMembers, WorkspaceProjects, WorktreeList,
 };
 
 /// The top of the file written: what made it, and that it isn't edited.
@@ -101,6 +102,14 @@ pub fn page_types() -> Types {
         .register::<RemoteReply>()
         .register::<FolderSkills>()
         .register::<SkillInstallReport>()
+        .register::<ClaimList>()
+        .register::<WorktreeList>()
+        .register::<AskedList>()
+        .register::<ItemAnswer>()
+        .register::<TaskEditAnswer>()
+        .register::<ThreadAnswer>()
+        .register::<CustomizationSnapshot>()
+        .register::<CustomizationAnswer>()
 }
 
 /// [`page_types`] as one TypeScript file.

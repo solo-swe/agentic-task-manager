@@ -330,24 +330,6 @@ pub struct FileData {
     pub data: Vec<u8>,
 }
 
-/// The shape of [`Json`] for TypeScript: any JSON value, its numbers JavaScript's (atm's counts and sizes fit).
-#[derive(Serialize, Type)]
-#[allow(dead_code)] // reason: only its type is used, for the generated bindings
-#[serde(untagged)]
-pub(super) enum JsonShape {
-    Null(()),
-    Bool(bool),
-    Number(f64),
-    Text(String),
-    List(Vec<JsonShape>),
-    Object(HashMap<String, JsonShape>),
-}
-
-/// A command's JSON answer: what the REST route answers, without `generated_at`.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(transparent)]
-pub struct Json(#[specta(type = JsonShape)] pub Value);
-
 /// A reload's answer (ATM-768): its tag, what the answer depends on hashed as atm serve hashes its `ETag`, and the
 /// answer, or none when the tag the page gave (`known`, the one it last got) still matches: the browser's `304`, so an
 /// unchanged reload carries no body across.

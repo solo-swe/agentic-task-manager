@@ -11,30 +11,15 @@
 
 use atm_common::inbox::ChangedItem;
 use atm_common::json_text::to_json;
-use atm_common::{Collection, Instant, Task, TaskId};
+use atm_common::{Collection, Instant, TaskId};
 use atm_lib::Project;
-use atm_lib::edit::{TaskEditRequest, edit_by_request};
-use atm_lib::inbox::{NewTask, StatusMove, add_from_page, move_status};
+use atm_lib::edit::{TaskEditAnswer, TaskEditRequest, edit_by_request};
+use atm_lib::inbox::{ItemAnswer, NewTask, StatusMove, add_from_page, move_status};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
-use serde::Serialize;
 
 use super::{Projects, RequestBody, error_response, project_as_user, stamped};
 use crate::{send, send_error};
-
-/// What an edit answers.
-#[derive(Serialize)]
-struct EditAnswer {
-    task: Task,
-    /// The fields that changed, as the task file names them; none when nothing did
-    changed: Vec<&'static str>,
-}
-
-/// What an inbox item's addition or move answers: the item.
-#[derive(Serialize)]
-struct ItemAnswer {
-    item: ChangedItem,
-}
 
 /// One of the change routes of the table above.
 #[derive(Debug, PartialEq, Eq)]
@@ -159,7 +144,7 @@ fn edit(project: Project, key: &str, body: &RequestBody, now: Instant) -> Respon
         Ok(report) => send(
             StatusCode::OK,
             to_json(&stamped(
-                EditAnswer {
+                TaskEditAnswer {
                     task: report.task,
                     changed: report.changed,
                 },

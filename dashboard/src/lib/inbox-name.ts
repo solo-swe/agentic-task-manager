@@ -2,6 +2,6 @@
 // projects; its ID (`IN-3`) is what the routes take, and what an older atm gives alone.
 
 /** An item's name: its key (`ATM-IN-3`), else its ID */
-export function itemName(item: { id: string; key?: string }): string {
-  return item.key ?? item.id;
+export function itemName(item: { id?: string; key?: string }): string {
+  return item.key ?? item.id ?? '';
 }

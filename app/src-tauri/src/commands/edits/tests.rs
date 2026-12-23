@@ -5,12 +5,26 @@
 
 use atm_lib::inbox::{self, Listing};
 use atm_lib::runtime::MemoryRuntime;
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::Manager;
 use tauri::async_runtime::block_on;
 
-use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
+use super::super::tests::{app_on, as_json, project_id, tasks_with, workspace_id};
 use super::*;
+
+/// The kind of a refusal; a command that answered isn't one
+fn kind<T: Serialize>(result: Result<T, AppError>) -> &'static str {
+    match result {
+        Ok(answer) => panic!("not refused: {}", as_json(&answer)),
+        Err(AppError::NotFound(_)) => "not_found",
+        Err(AppError::Invalid(_)) => "invalid",
+        Err(AppError::Refused(_)) => "refused",
+        Err(AppError::Conflict(_)) => "conflict",
+        Err(AppError::TooLarge(_)) => "too_large",
+        Err(AppError::Failed(_)) => "failed",
+    }
+}
 
 fn fixture() -> MemoryRuntime {
     MemoryRuntime::of(tasks_with(
@@ -37,17 +51,18 @@ fn stored(atm: &MemoryRuntime) -> Value {
 fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
     let atm = fixture();
     let app = app_on(&atm);
-    let edited = block_on(edit_task(
-        app.state(),
-        WorkspaceId::default_workspace(),
-        project_id("p1"),
-        "T-1".into(),
-        RequestBody::from_json(json!({
-            "name": "One, better", "add_labels": ["api"], "remove_labels": ["ui"], "add_related": ["T-2"]
-        })),
-    ))
-    .expect("edited")
-    .0;
+    let edited = as_json(
+        &block_on(edit_task(
+            app.state(),
+            WorkspaceId::default_workspace(),
+            project_id("p1"),
+            "T-1".into(),
+            RequestBody::from_json(json!({
+                "name": "One, better", "add_labels": ["api"], "remove_labels": ["ui"], "add_related": ["T-2"]
+            })),
+        ))
+        .expect("edited"),
+    );
     assert_eq!(edited["changed"], json!(["name", "labels", "related"]));
     assert_eq!(edited["task"]["name"], json!("One, better"));
     let task = stored(&atm);
@@ -73,23 +88,22 @@ fn a_tasks_conversation_is_written_as_the_user_and_answered_with_its_thread() {
             RequestBody::from_json(body),
         ))
     };
-    let started = comment(json!({"text": "Which one?", "issue": true}))
-        .expect("started")
-        .0;
+    let started = as_json(&comment(json!({"text": "Which one?", "issue": true})).expect("started"));
     let thread = started["thread"]["id"]
         .as_str()
         .expect("its id")
         .to_string();
     comment(json!({"text": "This one", "reply_to": thread})).expect("replied");
-    let resolved = block_on(resolve_task_thread(
-        app.state(),
-        WorkspaceId::default_workspace(),
-        project_id("p1"),
-        "T-1".into(),
-        thread.clone(),
-    ))
-    .expect("resolved")
-    .0;
+    let resolved = as_json(
+        &block_on(resolve_task_thread(
+            app.state(),
+            WorkspaceId::default_workspace(),
+            project_id("p1"),
+            "T-1".into(),
+            thread.clone(),
+        ))
+        .expect("resolved"),
+    );
     assert_eq!(resolved["thread"]["id"], json!(thread));
     let comments = stored(&atm)["comments"].clone();
     assert_eq!(comments.as_array().map(Vec::len), Some(3), "{comments}");
@@ -109,15 +123,6 @@ fn what_is_refused_is_atm_libs_kind_and_writes_nothing() {
     let atm = fixture();
     let app = app_on(&atm);
     let before = stored(&atm);
-    let kind = |result: Result<Json, AppError>| match result {
-        Ok(answer) => panic!("not refused: {}", answer.0),
-        Err(AppError::NotFound(_)) => "not_found",
-        Err(AppError::Invalid(_)) => "invalid",
-        Err(AppError::Refused(_)) => "refused",
-        Err(AppError::Conflict(_)) => "conflict",
-        Err(AppError::TooLarge(_)) => "too_large",
-        Err(AppError::Failed(_)) => "failed",
-    };
     let edit = |w: WorkspaceId, p: &str, key: &str, body: Value| {
         kind(block_on(edit_task(
             app.state::<AppState>(),
@@ -184,14 +189,15 @@ fn items(atm: &MemoryRuntime) -> Value {
 fn an_inbox_item_is_added_and_moved_as_the_user() {
     let atm = fixture();
     let app = app_on(&atm);
-    let added = block_on(add_task(
-        app.state(),
-        WorkspaceId::default_workspace(),
-        project_id("p1"),
-        RequestBody::from_json(json!({"collection": "inbox", "text": "Note"})),
-    ))
-    .expect("added")
-    .0;
+    let added = as_json(
+        &block_on(add_task(
+            app.state(),
+            WorkspaceId::default_workspace(),
+            project_id("p1"),
+            RequestBody::from_json(json!({"collection": "inbox", "text": "Note"})),
+        ))
+        .expect("added"),
+    );
     let id = added["item"]["id"].as_str().expect("its id").to_string();
     assert_eq!(items(&atm), json!([[id, "Note", "created"]]));
     for (body, state) in [
@@ -201,15 +207,16 @@ fn an_inbox_item_is_added_and_moved_as_the_user() {
         ),
         (json!({"status": "created"}), "created"),
     ] {
-        let moved = block_on(move_task_status(
-            app.state(),
-            WorkspaceId::default_workspace(),
-            project_id("p1"),
-            id.clone(),
-            RequestBody::from_json(body.clone()),
-        ))
-        .expect("moved")
-        .0;
+        let moved = as_json(
+            &block_on(move_task_status(
+                app.state(),
+                WorkspaceId::default_workspace(),
+                project_id("p1"),
+                id.clone(),
+                RequestBody::from_json(body.clone()),
+            ))
+            .expect("moved"),
+        );
         assert_eq!(moved["item"]["state"], json!(state), "{body}");
         assert_eq!(items(&atm), json!([[id, "Note", state]]), "{body}");
     }
@@ -229,20 +236,9 @@ fn an_addition_or_a_move_refused_is_atm_libs_kind_and_writes_nothing() {
         RequestBody::from_json(json!({"collection": "inbox", "text": "Open"})),
     ))
     .expect("added")
-    .0["item"]["id"]
-        .as_str()
-        .expect("its id")
-        .to_string();
+    .item
+    .key();
     let before = (items(&atm), stored(&atm));
-    let kind = |result: Result<Json, AppError>| match result {
-        Ok(answer) => panic!("not refused: {}", answer.0),
-        Err(AppError::NotFound(_)) => "not_found",
-        Err(AppError::Invalid(_)) => "invalid",
-        Err(AppError::Refused(_)) => "refused",
-        Err(AppError::Conflict(_)) => "conflict",
-        Err(AppError::TooLarge(_)) => "too_large",
-        Err(AppError::Failed(_)) => "failed",
-    };
     let add = |w: WorkspaceId, p: &str, body: Value| {
         kind(block_on(add_task(
             app.state::<AppState>(),

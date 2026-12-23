@@ -41,22 +41,10 @@ describe('loadAsked', () => {
     expect(await loadAsked('p1')).toEqual({ unchanged: true });
   });
 
-  it('each entry with its project and item; anything unexpected left out', async () => {
-    answered({
-      asked: [
-        entry,
-        { project: 'p3' },
-        null,
-        { ...entry, item: { id: 5, text: 'x' } },
-        { ...entry, item: { id: 'IN-5' } },
-        { ...entry, item: null },
-        { ...entry, project_name: 1 },
-      ],
-    });
+  it('each entry as atm answers it; none without an answer', async () => {
+    answered({ asked: [entry] });
     expect(await loadAsked('p1')).toEqual({ unchanged: false, asked: [entry], validators: { etag: '"i1"' } });
-    for (const data of [null, {}, { asked: 'x' }]) {
-      answered(data);
-      expect(await loadAsked('p1')).toMatchObject({ asked: [] });
-    }
+    answered(null);
+    expect(await loadAsked('p1')).toMatchObject({ asked: [] });
   });
 });

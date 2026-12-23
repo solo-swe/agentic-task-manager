@@ -608,6 +608,15 @@ pub struct TaskEditReport {
     pub vocab: Vocabulary,
 }
 
+/// A task's edit from the page: the task after it and the fields that changed, the route's and the command's answer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct TaskEditAnswer {
+    pub task: Task,
+    /// The fields that changed, as the task file names them; none when nothing did.
+    #[specta(type = Vec<String>)]
+    pub changed: Vec<&'static str>,
+}
+
 /// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds), at `stamp`. Returns the fields
 /// changed.
 #[allow(clippy::too_many_lines)] // reason: one step per option

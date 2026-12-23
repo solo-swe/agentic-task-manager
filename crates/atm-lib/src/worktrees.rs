@@ -53,6 +53,46 @@ fn facts_or_nothing<S: Serializer>(
     }
 }
 
+// Their TypeScript types, as their `Serialize` writes them
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "WorktreeCopy")]
+    struct ServedWorktreeCopy {
+        #[serde(flatten)]
+        copy: WorkingCopy,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<CopyTask>)]
+        tasks: Option<Vec<CopyTask>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<TaskId>)]
+        shown: Option<Vec<TaskId>>,
+    }
+    impl specta::Type for WorktreeCopy {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedWorktreeCopy as specta::Type>::definition(types)
+        }
+    }
+    /// What atm derives for a copy's task, or `{}` where the copy can't be read as a project.
+    #[derive(Serialize, specta::Type)]
+    #[serde(untagged, rename = "CopyFacts")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum CopyFacts {
+        Facts(Box<DerivedFacts>),
+        Nothing {},
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "CopyTask")]
+    struct ServedCopyTask {
+        task: Task,
+        derived: CopyFacts,
+    }
+    impl specta::Type for CopyTask {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedCopyTask as specta::Type>::definition(types)
+        }
+    }
+};
+
 /// The project's working copies, main first, as its local record lists them; none where there are none.
 #[must_use]
 pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {

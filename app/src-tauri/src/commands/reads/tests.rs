@@ -154,10 +154,8 @@ fn a_search_is_the_workspaces() {
         .workspace(&default())
         .expect("default")
         .search("One");
-    assert_eq!(
-        block_on(search(app.state(), default(), "One".into())),
-        Ok(as_json(&found))
-    );
+    let answer = block_on(search(app.state(), default(), "One".into())).expect("found");
+    assert_eq!(as_json(&answer), as_json(&found));
 }
 
 /// Each read of a workspace that isn't there, or of a project it doesn't list, is atm-lib's refusal
@@ -236,7 +234,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
     let lib = member(&atm)
         .tasks(Collection::Tasks, &Filters::default())
         .expect("its tasks");
-    assert_eq!(first.body, Some(as_json(&lib)));
+    assert_eq!(as_json(&first.body), as_json(&Some(lib)));
     let again = block_on(project_tasks(
         app.state(),
         default(),
@@ -245,7 +243,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
         Some(first.tag.clone()),
     ))
     .expect("its tasks");
-    assert_eq!(again.body, None);
+    assert!(again.body.is_none());
     // Other filters are another answer, under another tag
     let sprint = TaskFilters {
         sprint: vec!["S1".into()],
@@ -261,7 +259,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
     .expect("its tasks");
     assert_ne!(filtered.tag, first.tag);
     assert_eq!(
-        body(filtered),
+        as_json(&body(filtered)),
         as_json(
             &member(&atm)
                 .tasks(Collection::Tasks, &sprint.into())
@@ -283,7 +281,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
     .expect("its items");
     assert_ne!(items.tag, first.tag);
     assert_eq!(
-        body(items),
+        as_json(&body(items)),
         as_json(
             &member(&atm)
                 .tasks(Collection::Inbox, &inbox.into())
@@ -321,7 +319,7 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
         .tasks(Collection::Tasks, &nowhere.clone().into())
         .expect_err("no S9");
     assert_eq!(
-        block_on(project_tasks(app.state(), default(), p1(), nowhere, None)),
+        block_on(project_tasks(app.state(), default(), p1(), nowhere, None)).map(drop),
         Err(AppError::from(refused))
     );
 }
@@ -348,7 +346,7 @@ fn task_data_too_large_is_refused_and_at_the_limit_read() {
         assert!(matches!(refused, Err(AppError::TooLarge(_))), "{refused:?}");
     }
     let read = member_tasks(&sized(MAX_SERVED_BYTES), TaskFilters::default(), None);
-    assert!(body(read.expect("read")).0["tasks"].is_array());
+    assert!(as_json(&body(read.expect("read")))["tasks"].is_array());
 }
 
 /// The stats are atm-lib's for the slice and the period, the page's milliseconds whole; a period ending before it
@@ -396,7 +394,13 @@ fn the_claims_and_worktrees_are_atm_libs_and_a_reload_nothing_while_they_hold() 
     let held = block_on(claims(app.state(), default(), p1(), None)).expect("its claims");
     assert_eq!(
         held.body,
-        Some(as_json(&json!({"claims": member(&atm).claims()})))
+        Some(ClaimList {
+            claims: member(&atm).claims()
+        })
+    );
+    assert_eq!(
+        as_json(&held.body),
+        json!({"claims": member(&atm).claims()})
     );
     assert_eq!(
         block_on(claims(app.state(), default(), p1(), Some(held.tag.clone())))
@@ -406,8 +410,8 @@ fn the_claims_and_worktrees_are_atm_libs_and_a_reload_nothing_while_they_hold() 
     );
     let copies = block_on(worktrees(app.state(), default(), p1(), None)).expect("its worktrees");
     assert_eq!(
-        copies.body,
-        Some(as_json(&json!({"worktrees": member(&atm).worktrees()})))
+        as_json(&copies.body),
+        json!({"worktrees": member(&atm).worktrees()})
     );
     assert_eq!(
         block_on(worktrees(

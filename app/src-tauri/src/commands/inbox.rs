@@ -2,11 +2,10 @@
 //! inbox collection's tasks, read and changed through the task commands (ATM-1172, ATM-1182).
 
 use atm_common::{ProjectId, WorkspaceId};
-use atm_lib::inbox;
-use serde_json::json;
+use atm_lib::inbox::{self, AskedList};
 use tauri::State;
 
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// `GET …/inbox/asked` (ATM-814): *Asked of you*, the open items this project left in the user's other registered
 /// projects with a question waiting on it, each with the project it is in. Read only.
@@ -19,13 +18,15 @@ pub async fn inbox_asked(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     project: ProjectId,
-) -> Result<Json, AppError> {
+) -> Result<AskedList, AppError> {
     let project = state
         .workspaces
         .workspace(&workspace)?
         .member(&project)?
         .project()?;
-    Ok(Json(json!({ "asked": inbox::asked_of(&project)? })))
+    Ok(AskedList {
+        asked: inbox::asked_of(&project)?,
+    })
 }
 
 #[cfg(test)]

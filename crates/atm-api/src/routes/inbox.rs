@@ -2,11 +2,10 @@
 //! projects' inboxes ask about what this one left there, read with an `ETag`. The inbox's items are the inbox
 //! collection's tasks, read and changed through the task routes (ATM-1172, ATM-1182).
 
-use atm_lib::inbox;
+use atm_lib::inbox::{self, AskedList};
 use atm_lib::workspaces::Member;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use serde::Serialize;
 
 use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
 
@@ -22,16 +21,7 @@ pub(super) fn get_asked(project: &Member, request: &HeaderMap) -> Response {
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(
-        &stamped(AskedAnswer { asked: &asked }, now_of(project)),
-        Some(&tag),
-    )
-}
-
-/// `GET …/inbox/asked`'s body.
-#[derive(Serialize)]
-struct AskedAnswer<'a, T> {
-    asked: &'a T,
+    ok_json(&stamped(AskedList { asked }, now_of(project)), Some(&tag))
 }
 
 #[cfg(test)]

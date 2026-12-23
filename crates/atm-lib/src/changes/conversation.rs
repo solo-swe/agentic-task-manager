@@ -28,6 +28,12 @@ pub struct CommentRequest {
     pub from_project: Option<ProjectReference>,
 }
 
+/// A conversation's change from the page: the thread as it is now, the routes' and the commands' answer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct ThreadAnswer {
+    pub thread: Option<Thread>,
+}
+
 /// What a comment made: the task as written, and the comment's ID.
 #[derive(Debug, Clone)]
 pub struct CommentReceipt {

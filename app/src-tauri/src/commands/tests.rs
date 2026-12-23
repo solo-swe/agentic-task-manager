@@ -73,9 +73,9 @@ pub(super) fn app_on(
         .expect("the mock app")
 }
 
-/// What atm-lib answered, as the JSON a command answers it
-pub(super) fn as_json(value: &impl serde::Serialize) -> Json {
-    Json(serde_json::to_value(value).expect("JSON"))
+/// An answer as the JSON the page receives
+pub(super) fn as_json(value: &impl serde::Serialize) -> Value {
+    serde_json::to_value(value).expect("JSON")
 }
 
 /// Task data in memory: `tasks` and the settings `meta`
@@ -413,16 +413,6 @@ fn a_file_is_its_content_type_and_bytes() {
     assert_eq!(
         serde_json::to_value(file).expect("json"),
         json!({"content_type": "image/png", "data": [0x89, 0x50]})
-    );
-}
-
-/// The JSON answers are the JSON itself, not wrapped
-#[test]
-fn json_answers_are_transparent() {
-    let value = json!({"projects": [], "n": 1});
-    assert_eq!(
-        serde_json::to_value(Json(value.clone())).expect("json"),
-        value
     );
 }
 

@@ -13,7 +13,7 @@ mod todo;
 mod worktrees;
 
 pub use conversation::{
-    CommentReceipt, CommentRequest, comment_on_task, resolve_task_thread, thread_of,
+    CommentReceipt, CommentRequest, ThreadAnswer, comment_on_task, resolve_task_thread, thread_of,
 };
 pub use decide::{TaskDecision, decide_task};
 pub use next::{NextTask, next_task_for};

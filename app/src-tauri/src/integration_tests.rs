@@ -288,7 +288,7 @@ fn a_reload_with_nothing_new_carries_no_body() {
         fresh_tasks(&workspaces, &work, &app, todo(), Some(&first[1].tag)).expect("the tasks");
     assert_ne!(tasks.tag, first[1].tag);
     assert_eq!(
-        tasks.body.expect("the new tasks").0["tasks"]
+        json!(tasks.body.expect("the new tasks"))["tasks"]
             .as_array()
             .map(Vec::len),
         Some(2)
@@ -374,7 +374,7 @@ fn each_command_answers_what_its_rest_route_does() {
     let _ = members_of(&workspaces, &work);
     let _ = rest(&home, &format!("{v2}/members"), "");
     assert_eq!(workspaces.recent(), "default", "was {recent}");
-    let found = search_in(&workspaces, &work, "needle").expect("the search");
+    let found = json!(search_in(&workspaces, &work, "needle").expect("the search"));
     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
     let filters = TaskFilters {
@@ -518,7 +518,7 @@ fn expected_answers(
         (
             "search",
             json!({"workspace": "work", "q": "needle"}),
-            search_in(workspaces, &work, "needle").expect("search"),
+            json!(search_in(workspaces, &work, "needle").expect("search")),
         ),
         (
             "project_tasks",

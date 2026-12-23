@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::AtmRuntime;
 
 /// The customization, and the revision it is at: what a change names to be kept only over it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct CustomizationSnapshot {
     pub customization: Customization,
     pub revision: Revision,
@@ -17,6 +17,22 @@ pub struct CustomizationSnapshot {
     /// user's preferences from before customization starts them with everything shown (docs/ui-simplification-design.md
     /// §7)
     pub kept: bool,
+}
+
+/// `api/v1/customization`'s body: the customization and whether the user has kept one, its revision the `ETag`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct CustomizationAnswer {
+    pub customization: Customization,
+    pub kept: bool,
+}
+
+impl From<CustomizationSnapshot> for CustomizationAnswer {
+    fn from(snapshot: CustomizationSnapshot) -> Self {
+        Self {
+            customization: snapshot.customization,
+            kept: snapshot.kept,
+        }
+    }
 }
 
 impl AtmRuntime {

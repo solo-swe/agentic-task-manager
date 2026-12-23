@@ -24,13 +24,13 @@ describe('parseClaims', () => {
     expect(parseClaims({ claims: [claim('T-1', { lease_expires_at: '2020-01-01T00:00:00Z' })] }).has('T-1')).toBe(true);
   });
 
-  it('leaves out malformed entries', () => {
-    const data = { claims: [claim('T-2', { claimed_at: 'not a date' }), { task: 'T-3' }, null, 'T-4', claim('T-5')] };
+  it('leaves out a claim without its task, agent or times', () => {
+    const data = { claims: [claim('T-2', { claimed_at: 'not a date' }), { task: 'T-3' }, {}, claim('T-5')] };
     expect([...parseClaims(data).keys()]).toEqual(['T-5']);
   });
 
-  it('anything but a list of claims means no claims', () => {
-    for (const data of [null, undefined, {}, { claims: {} }, [], 'x']) expect(parseClaims(data).size).toBe(0);
+  it('no answer, or no claims, means no claims', () => {
+    for (const data of [null, { claims: [] }]) expect(parseClaims(data).size).toBe(0);
   });
 });
 

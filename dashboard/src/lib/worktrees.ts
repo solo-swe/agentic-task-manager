@@ -3,7 +3,7 @@
 // worktree's, as views ({task, derived}) with atm's derived values worked out in that worktree (T-387): a copy is
 // judged by atm, like every other task. A task is shown from the worktree where it got furthest, as atm says
 // (ATM-724: each linked worktree's `shown`, by the merge driver's ranking), with that worktree's branch on its card.
-import type { WorkingCopy } from '$generated/api';
+import type { CopyTask, WorkingCopy, WorktreeList } from '$generated/api';
 import { browserFetch, fetchProjectFile, type Fetch, type Validators } from './api/http';
 import { compareTasks } from './keys';
 import type { Task } from './types';
@@ -18,11 +18,8 @@ export interface Worktree extends WorkingCopy {
 }
 
 /** A worktree's views as tasks, each with its derived values beside its fields (as the v1 tasks route's, load.ts) */
-function viewedCopies(list: unknown[]): Task[] {
-  return list
-    .filter((v): v is { task: Task; derived?: Task['derived'] } => !!v && typeof v === 'object' && 'task' in v)
-    .filter((v) => !!v.task && typeof v.task === 'object')
-    .map((v) => (v.derived ? { ...v.task, derived: v.derived } : v.task));
+function viewedCopies(list: CopyTask[]): Task[] {
+  return list.map((v) => ({ ...v.task, derived: v.derived }) as Task);
 }
 
 export interface WorktreeTasks {
@@ -57,7 +54,7 @@ export type WorktreesResult = { unchanged: true } | { unchanged: false; worktree
 
 /**
  * Fetches a project's worktrees.json, conditionally when `since` is given. A server without it (404) means no
- * linked worktrees; malformed entries are left out.
+ * linked worktrees.
  */
 export async function loadWorktrees(
   project: string,
@@ -66,15 +63,12 @@ export async function loadWorktrees(
 ): Promise<WorktreesResult> {
   const file = await fetchProjectFile(project, 'worktrees.json', fetchFn, since, { worktrees: [] });
   if (file.unchanged) return file;
-  const list = (file.data as { worktrees?: unknown } | null)?.worktrees;
-  const worktrees = (Array.isArray(list) ? list : [])
-    .filter((w): w is Worktree => !!w && typeof w === 'object' && typeof (w as Worktree).path === 'string')
-    .map((w) => ({
-      path: w.path,
-      branch: typeof w.branch === 'string' && w.branch ? w.branch : null,
-      main: w.main === true,
-      ...(Array.isArray(w.tasks) ? { tasks: viewedCopies(w.tasks) } : {}),
-      ...(Array.isArray(w.shown) ? { shown: w.shown.filter((id): id is string => typeof id === 'string') } : {}),
-    }));
+  const worktrees = ((file.data as WorktreeList | null)?.worktrees ?? []).map((w) => ({
+    path: w.path,
+    branch: w.branch || null,
+    main: w.main,
+    ...(w.tasks ? { tasks: viewedCopies(w.tasks) } : {}),
+    ...(w.shown ? { shown: w.shown } : {}),
+  }));
   return { unchanged: false, worktrees, validators: file.validators };
 }

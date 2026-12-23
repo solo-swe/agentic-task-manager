@@ -20,7 +20,7 @@ pub use look::{
     NewWorkspace, WorkspaceChange, WorkspaceDeletion, WorkspaceEdit, WorkspaceList, WorkspaceOrder,
     WorkspaceOverview,
 };
-pub use member::Member;
+pub use member::{ClaimList, Member, WorktreeList};
 pub use membership::{KnownProject, ProjectAddition, ProjectOrder, ProjectPlace};
 pub use workspace::{ProjectStamp, Workspace, too_large};
 // What a member's store is made of, for the front ends' `ETag`s (they depend on atm-lib, not atm-db)

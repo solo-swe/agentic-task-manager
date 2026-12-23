@@ -4,8 +4,11 @@
 use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
-use atm_common::{Collection, DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result};
+use atm_common::{
+    Claim, Collection, DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result,
+};
 use atm_db::{OnChange, StoreStamp, Subscription};
+use serde::Serialize;
 
 use super::MAX_SERVED_BYTES;
 use super::workspace::{logo_of, too_large};
@@ -13,8 +16,20 @@ use crate::documents::{read_document, read_image};
 use crate::foreign;
 use crate::query::Filters;
 use crate::snapshot::{TaskSnapshot, task_snapshot};
-use crate::worktrees::worktree_copies;
+use crate::worktrees::{WorktreeCopy, worktree_copies};
 use crate::{AtmRuntime, Project};
+
+/// A project's claims held now: `GET …/claims`' and the `claims` command's answer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct ClaimList {
+    pub claims: Vec<Claim>,
+}
+
+/// A project's working copies, main first: `GET …/worktrees`' and the `worktrees` command's answer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorktreeList {
+    pub worktrees: Vec<WorktreeCopy>,
+}
 
 /// Refused for task data over [`MAX_SERVED_BYTES`].
 fn not_too_large(stamp: &StoreStamp) -> Result<()> {
@@ -96,7 +111,7 @@ impl Member {
     /// The claims of all its worktrees held now, from the shared claims store: an expired lease is left out, by atm's
     /// clock (ATM-724).
     #[must_use]
-    pub fn claims(&self) -> Vec<atm_common::Claim> {
+    pub fn claims(&self) -> Vec<Claim> {
         self.project()
             .map(|p| crate::query::held_claims(&p, p.now()))
             .unwrap_or_default()
@@ -104,7 +119,7 @@ impl Member {
 
     /// Its working copies, main first, and the tasks that differ in the others.
     #[must_use]
-    pub fn worktrees(&self) -> Vec<crate::worktrees::WorktreeCopy> {
+    pub fn worktrees(&self) -> Vec<WorktreeCopy> {
         self.project()
             .map(|p| worktree_copies(&p))
             .unwrap_or_default()

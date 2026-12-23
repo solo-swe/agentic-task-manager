@@ -194,5 +194,38 @@ impl Serialize for ShownItem {
     }
 }
 
+// Their TypeScript types, as their `Serialize` writes them
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "ChangedItem")]
+    struct ServedChangedItem {
+        #[serde(flatten)]
+        item: InboxItem,
+        key: String,
+    }
+    impl specta::Type for ChangedItem {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedChangedItem as specta::Type>::definition(types)
+        }
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "ShownItem")]
+    struct ServedShownItem {
+        #[serde(flatten)]
+        item: InboxItem,
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<TaskState>)]
+        task_states: Option<Vec<TaskState>>,
+        waiting_on_requester: bool,
+        open_questions: Vec<ReplyId>,
+    }
+    impl specta::Type for ShownItem {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedShownItem as specta::Type>::definition(types)
+        }
+    }
+};
+
 #[cfg(test)]
 mod tests;

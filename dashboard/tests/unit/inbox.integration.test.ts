@@ -55,13 +55,9 @@ describe('loadAsked', () => {
     expect(callFor('/api/v1/projects/p1/inbox/asked/x')).toBeNull();
   });
 
-  it('each entry with its project and item; anything unexpected left out; a 304 is unchanged', async () => {
-    const result = await loadAsked(
-      'p1',
-      asked({ asked: [entry, { project: 'p3' }, null, { ...entry, item: { id: 5 } }, { ...entry, project_name: 1 }] }),
-    );
+  it('each entry as atm answers it; a 304 is unchanged', async () => {
+    const result = await loadAsked('p1', asked({ asked: [entry] }));
     expect(result).toEqual({ unchanged: false, asked: [entry], validators: { etag: '"a1"' } });
-    expect(await loadAsked('p1', asked({}))).toMatchObject({ asked: [] });
     const fetch = vi.fn(async () => new Response(null, { status: 304 })) as unknown as Fetch;
     expect(await loadAsked('p1', fetch, { etag: '"a1"' })).toEqual({ unchanged: true });
   });

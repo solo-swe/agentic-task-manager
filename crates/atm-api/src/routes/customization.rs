@@ -16,9 +16,9 @@
 
 use atm_common::json_text::to_json;
 use atm_common::{Customization, Revision};
+use atm_lib::customization::CustomizationAnswer;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
-use serde::Serialize;
 
 use super::{Projects, RequestBody, error_response, stamped};
 use crate::{send, send_conditional, send_error};
@@ -29,13 +29,6 @@ pub const CUSTOMIZATION_PATH: &str = "/api/v1/customization";
 /// The most a customization's body may be: a few views of a few tabs each, for every project of every workspace, fit
 /// in a few kilobytes.
 pub const MAX_CUSTOMIZATION_BYTES: usize = 64 * 1024;
-
-/// The customization's answer.
-#[derive(Serialize)]
-struct CustomizationAnswer<'a> {
-    customization: &'a Customization,
-    kept: bool,
-}
 
 /// A revision as its `ETag`.
 fn tag_of(revision: &Revision) -> String {
@@ -57,19 +50,11 @@ pub(super) fn get_customization(projects: &Projects, request: &HeaderMap) -> Res
     let runtime = projects.runtime();
     let snapshot = runtime.customization();
     let now = runtime.clock().now();
+    let tag = tag_of(&snapshot.revision);
     send_conditional(
         request,
-        &tag_of(&snapshot.revision),
-        || {
-            to_json(&stamped(
-                CustomizationAnswer {
-                    customization: &snapshot.customization,
-                    kept: snapshot.kept,
-                },
-                now,
-            ))
-            .into_bytes()
-        },
+        &tag,
+        || to_json(&stamped(CustomizationAnswer::from(snapshot), now)).into_bytes(),
         "application/json",
         &[],
     )
@@ -98,20 +83,20 @@ pub fn serve_customization_change(
         .object_request::<Customization>()
         .and_then(|customization| runtime.customize(&customization, base_of(if_match).as_ref()));
     match outcome {
-        Ok(snapshot) => send(
-            StatusCode::OK,
-            to_json(&stamped(
-                CustomizationAnswer {
-                    customization: &snapshot.customization,
-                    kept: snapshot.kept,
-                },
-                runtime.clock().now(),
-            ))
-            .into_bytes(),
-            "application/json",
-            Some(&tag_of(&snapshot.revision)),
-            &[],
-        ),
+        Ok(snapshot) => {
+            let tag = tag_of(&snapshot.revision);
+            send(
+                StatusCode::OK,
+                to_json(&stamped(
+                    CustomizationAnswer::from(snapshot),
+                    runtime.clock().now(),
+                ))
+                .into_bytes(),
+                "application/json",
+                Some(&tag),
+                &[],
+            )
+        }
         Err(e) => error_response(&e),
     }
 }

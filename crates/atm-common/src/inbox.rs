@@ -32,7 +32,7 @@ pub const MAX_REPLIES: usize = 200;
 pub(crate) const REPLY_PREFIX: &str = "r";
 
 /// What a reply on an item is (docs/inbox-replies-design.md §1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ReplyKind {
     /// What the one triaging decided, or has in mind.

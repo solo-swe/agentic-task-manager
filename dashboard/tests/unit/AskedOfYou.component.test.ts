@@ -1,6 +1,6 @@
 import { render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AskedItem } from '../../src/lib/api/inbox';
+import type { AskedItem } from '$generated/api';
 import AskedOfYou from '../../src/lib/inbox/AskedOfYou.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 
@@ -17,10 +17,13 @@ const entry = (project: string, id: string, questions: { id: string; body: strin
   project_name: project.toUpperCase(),
   item: {
     id,
+    key: id,
     text: `${id}: a bug in the API\n\nMore`,
     state: 'created',
     from_project: 'LFB',
     replies: questions.map((q) => ({ ...q, kind: 'question' as const, by: 'Ana' })),
+    waiting_on_requester: true,
+    open_questions: questions.filter((q) => q.open).map((q) => q.id),
   },
 });
 

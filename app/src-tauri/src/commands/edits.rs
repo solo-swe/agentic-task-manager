@@ -5,15 +5,14 @@
 
 use atm_common::task::CommentId;
 use atm_common::{ProjectId, WorkspaceId};
-use atm_lib::changes::{self, CommentRequest};
-use atm_lib::edit::{TaskEditRequest, edit_by_request};
-use atm_lib::inbox::{NewTask, StatusMove, add_from_page, move_status};
-use serde_json::json;
+use atm_lib::changes::{self, CommentRequest, ThreadAnswer};
+use atm_lib::edit::{TaskEditAnswer, TaskEditRequest, edit_by_request};
+use atm_lib::inbox::{ItemAnswer, NewTask, StatusMove, add_from_page, move_status};
 use tauri::State;
 
 use super::request_body::RequestBody;
 use super::reviews::as_user;
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// `POST …/tasks`: an inbox item added (`{collection: "inbox", text}`), as the user. Answers the item.
 ///
@@ -26,10 +25,12 @@ pub async fn add_task(
     workspace: WorkspaceId,
     project: ProjectId,
     task: RequestBody<NewTask>,
-) -> Result<Json, AppError> {
+) -> Result<ItemAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let new = task.request()?;
-    Ok(Json(json!({ "item": add_from_page(&mut project, &new)? })))
+    Ok(ItemAnswer {
+        item: add_from_page(&mut project, &new)?,
+    })
 }
 
 /// `PUT …/tasks/<key>/status`: an inbox item discarded, with why, or restored, as the user. Answers the item.
@@ -44,12 +45,12 @@ pub async fn move_task_status(
     project: ProjectId,
     key: String,
     status: RequestBody<StatusMove>,
-) -> Result<Json, AppError> {
+) -> Result<ItemAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let move_to = status.request()?;
-    Ok(Json(
-        json!({ "item": move_status(&mut project, &key, &move_to)? }),
-    ))
+    Ok(ItemAnswer {
+        item: move_status(&mut project, &key, &move_to)?,
+    })
 }
 
 /// `PATCH …/tasks/<key>`: what `atm task edit` takes, as the user. Answers the task as edited and the fields that
@@ -65,14 +66,15 @@ pub async fn edit_task(
     project: ProjectId,
     key: String,
     edit: RequestBody<TaskEditRequest>,
-) -> Result<Json, AppError> {
+) -> Result<TaskEditAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let request = edit.request()?;
     let task = project.working_task(&key)?;
     let report = edit_by_request(&mut project, &task, &request)?;
-    Ok(Json(
-        json!({ "task": report.task, "changed": report.changed }),
-    ))
+    Ok(TaskEditAnswer {
+        task: report.task,
+        changed: report.changed,
+    })
 }
 
 /// `POST …/tasks/<key>/comments` (ATM-1169's route, ATM-1172's command): a comment in the task's conversation, a
@@ -89,12 +91,14 @@ pub async fn comment_on_task(
     project: ProjectId,
     key: String,
     comment: RequestBody<CommentRequest>,
-) -> Result<Json, AppError> {
+) -> Result<ThreadAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let request = comment.request()?;
     let task = project.working_task(&key)?;
     let receipt = changes::comment_on_task(&mut project, &task, &request)?;
-    Ok(Json(json!({ "thread": receipt.thread() })))
+    Ok(ThreadAnswer {
+        thread: receipt.thread(),
+    })
 }
 
 /// `POST …/tasks/<key>/comments/<thread>/resolution`: an open issue resolved, as the user; through
@@ -110,13 +114,13 @@ pub async fn resolve_task_thread(
     project: ProjectId,
     key: String,
     thread: String,
-) -> Result<Json, AppError> {
+) -> Result<ThreadAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let task = project.working_task(&key)?;
     let resolved = changes::resolve_task_thread(&mut project, &task, &thread)?;
-    Ok(Json(
-        json!({ "thread": changes::thread_of(&resolved, &CommentId::parse(&thread)?) }),
-    ))
+    Ok(ThreadAnswer {
+        thread: changes::thread_of(&resolved, &CommentId::parse(&thread)?),
+    })
 }
 
 #[cfg(test)]

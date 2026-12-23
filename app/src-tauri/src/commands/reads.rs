@@ -7,13 +7,17 @@ use atm_lib::Workspaces;
 use atm_lib::query::Filters;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
+use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::ProjectStats;
-use atm_lib::workspaces::{Member, WorkspaceList, WorkspaceMembers, WorkspaceProjects, too_large};
-use serde_json::{Value, json};
+use atm_lib::workspaces::{
+    ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
+    WorktreeList, too_large,
+};
+use serde_json::json;
 use tauri::State;
 
 use super::reviews::review_ref;
-use super::state::{AppError, AppState, FileData, Json, ReloadAnswer, ReviewFilters, TaskFilters};
+use super::state::{AppError, AppState, FileData, ReloadAnswer, ReviewFilters, TaskFilters};
 
 /// A revision the page names (`at`): none when it names none; one that isn't an object ID is `Invalid`, as the
 /// route answers it. Parsed here rather than by the command's arguments, which would lose the refusal's kind.
@@ -77,7 +81,7 @@ pub fn fresh_tasks(
     p: &ProjectId,
     filters: TaskFilters,
     known: Option<&str>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<TaskSnapshot>, AppError> {
     member_tasks(&workspaces.workspace(w)?.member(p)?, filters, known)
 }
 
@@ -89,7 +93,7 @@ fn member_tasks(
     member: &Member,
     filters: TaskFilters,
     known: Option<&str>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<TaskSnapshot>, AppError> {
     let collection = filters.collection;
     if too_large(&member.stamp) {
         member.tasks(collection, &Filters::default())?;
@@ -102,7 +106,7 @@ fn member_tasks(
         member.others_version()
     ]);
     ReloadAnswer::of(known, &parts, || {
-        Ok(Json(json!(member.tasks(collection, &filters.into())?)))
+        Ok(member.tasks(collection, &filters.into())?)
     })
 }
 
@@ -116,11 +120,11 @@ pub fn fresh_claims(
     w: &WorkspaceId,
     p: &ProjectId,
     known: Option<&str>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<ClaimList>, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
     let held = member.claims();
     let parts = json!(["claims", member.stamp.claims, held]);
-    ReloadAnswer::of(known, &parts, || Ok(Json(json!({"claims": held}))))
+    ReloadAnswer::of(known, &parts, || Ok(ClaimList { claims: held }))
 }
 
 /// `GET …/projects/<p>/worktrees`, for a reload: none when the working copies and the claims are as they were.
@@ -132,11 +136,13 @@ pub fn fresh_worktrees(
     w: &WorkspaceId,
     p: &ProjectId,
     known: Option<&str>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<WorktreeList>, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
     let parts = json!(["worktrees", member.stamp.copies, member.stamp.claims]);
     ReloadAnswer::of(known, &parts, || {
-        Ok(Json(json!({"worktrees": member.worktrees()})))
+        Ok(WorktreeList {
+            worktrees: member.worktrees(),
+        })
     })
 }
 
@@ -144,8 +150,12 @@ pub fn fresh_worktrees(
 ///
 /// # Errors
 /// No such workspace.
-pub fn search_in(workspaces: &Workspaces, w: &WorkspaceId, q: &str) -> Result<Value, AppError> {
-    Ok(json!(workspaces.workspace(w)?.search(q)))
+pub fn search_in(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    q: &str,
+) -> Result<SearchResults, AppError> {
+    Ok(workspaces.workspace(w)?.search(q))
 }
 
 /// `GET …/projects/<p>/stats` (ATM-722): the slice's IDs or keys (none, the whole project) and the period, in ms.
@@ -353,8 +363,8 @@ pub async fn search(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     q: String,
-) -> Result<Json, AppError> {
-    search_in(&state.workspaces, &workspace, &q).map(Json)
+) -> Result<SearchResults, AppError> {
+    search_in(&state.workspaces, &workspace, &q)
 }
 
 /// A project's tasks, with what atm derives for them; without them when `known` is still their tag.
@@ -369,7 +379,7 @@ pub async fn project_tasks(
     project: ProjectId,
     filters: TaskFilters,
     known: Option<String>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<TaskSnapshot>, AppError> {
     fresh_tasks(
         &state.workspaces,
         &workspace,
@@ -407,7 +417,7 @@ pub async fn claims(
     workspace: WorkspaceId,
     project: ProjectId,
     known: Option<String>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<ClaimList>, AppError> {
     fresh_claims(&state.workspaces, &workspace, &project, known.as_deref())
 }
 
@@ -422,7 +432,7 @@ pub async fn worktrees(
     workspace: WorkspaceId,
     project: ProjectId,
     known: Option<String>,
-) -> Result<ReloadAnswer<Json>, AppError> {
+) -> Result<ReloadAnswer<WorktreeList>, AppError> {
     fresh_worktrees(&state.workspaces, &workspace, &project, known.as_deref())
 }
 

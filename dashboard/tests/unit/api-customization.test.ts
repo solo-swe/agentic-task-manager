@@ -32,30 +32,23 @@ beforeEach(() => {
 });
 
 describe('loadCustomization', () => {
-  it('in the app, its command’s answer; one that isn’t an object, or a refusal, is none', async () => {
-    app.invoke.mockResolvedValueOnce({ customization: { x: 1 }, revision: 'r1', kept: false });
-    expect(await loadCustomization()).toEqual({ customization: { x: 1 }, revision: 'r1', kept: false });
+  it('in the app, its command’s answer; a refusal is none', async () => {
+    app.invoke.mockResolvedValueOnce({ customization: c, revision: 'r1', kept: false });
+    expect(await loadCustomization()).toEqual({ customization: c, revision: 'r1', kept: false });
     expect(app.invoke).toHaveBeenCalledWith('customization');
-    // A malformed revision is none; a missing or malformed kept says nothing is new (ATM-961)
-    app.invoke.mockResolvedValueOnce({ customization: { x: 1 }, revision: 3, kept: 'no' });
-    expect(await loadCustomization()).toEqual({ customization: { x: 1 }, revision: null, kept: true });
-    app.invoke.mockResolvedValueOnce('x');
-    expect(await loadCustomization()).toBeNull();
     app.invoke.mockRejectedValueOnce(new Error('gone'));
     expect(await loadCustomization()).toBeNull();
   });
 
-  it('in the browser, the route’s, its ETag the revision (a weak one’s too); a refusal or not JSON is none', async () => {
+  it('in the browser, the route’s, its ETag the revision (a weak one’s too, none without); a refusal or not JSON is none', async () => {
     app.inApp = false;
-    const fetch = vi.fn(async () => json({ customization: { x: 1 }, kept: false }, 200, '"abc"'));
-    expect(await loadCustomization(fetch)).toEqual({ customization: { x: 1 }, revision: 'abc', kept: false });
+    const fetch = vi.fn(async () => json({ customization: c, kept: false, generated_at: 'now' }, 200, '"abc"'));
+    expect(await loadCustomization(fetch)).toEqual({ customization: c, revision: 'abc', kept: false });
     expect(fetch).toHaveBeenCalledWith(CUSTOMIZATION_URL, { cache: 'no-store' });
-    fetch.mockResolvedValueOnce(json({ customization: 1, kept: true }, 200, 'W/"w1"'));
-    expect(await loadCustomization(fetch)).toEqual({ customization: 1, revision: 'w1', kept: true });
-    fetch.mockResolvedValueOnce(json({ customization: 1 }));
-    expect(await loadCustomization(fetch)).toEqual({ customization: 1, revision: null, kept: true });
-    fetch.mockResolvedValueOnce(json([]));
-    expect(await loadCustomization(fetch)).toBeNull();
+    fetch.mockResolvedValueOnce(json({ customization: c, kept: true }, 200, 'W/"w1"'));
+    expect(await loadCustomization(fetch)).toEqual({ customization: c, revision: 'w1', kept: true });
+    fetch.mockResolvedValueOnce(json({ customization: c, kept: true }));
+    expect(await loadCustomization(fetch)).toEqual({ customization: c, revision: null, kept: true });
     fetch.mockResolvedValueOnce(json({ error: 'no' }, 500));
     expect(await loadCustomization(fetch)).toBeNull();
     fetch.mockResolvedValueOnce(new Response('not json'));
@@ -65,17 +58,12 @@ describe('loadCustomization', () => {
 
 describe('saveCustomization', () => {
   it('in the app, its command with the revision; the answer what it kept', async () => {
-    app.invoke.mockResolvedValueOnce({ customization: { x: 2 }, revision: 'r2' });
+    app.invoke.mockResolvedValueOnce({ customization: c, revision: 'r2', kept: true });
     expect(await saveCustomization(c, 'r1')).toEqual({
       ok: true,
-      snapshot: { customization: { x: 2 }, revision: 'r2', kept: true },
+      snapshot: { customization: c, revision: 'r2', kept: true },
     });
     expect(app.invoke).toHaveBeenCalledWith('customize', { customization: c, revision: 'r1' });
-    app.invoke.mockResolvedValueOnce(null);
-    expect(await saveCustomization(c, null)).toEqual({
-      ok: true,
-      snapshot: { customization: undefined, revision: null, kept: true },
-    });
   });
 
   it('in the app, a conflict is told apart from another refusal', async () => {
@@ -89,10 +77,10 @@ describe('saveCustomization', () => {
 
   it('in the browser, a PUT with the token and If-Match; without a revision, no If-Match', async () => {
     app.inApp = false;
-    const fetch = vi.fn(async () => json({ customization: { x: 2 } }, 200, '"r2"'));
+    const fetch = vi.fn(async () => json({ customization: c, kept: true }, 200, '"r2"'));
     expect(await saveCustomization(c, 'r1', fetch)).toEqual({
       ok: true,
-      snapshot: { customization: { x: 2 }, revision: 'r2', kept: true },
+      snapshot: { customization: c, revision: 'r2', kept: true },
     });
     expect(fetch).toHaveBeenCalledWith(CUSTOMIZATION_URL, {
       method: 'PUT',
