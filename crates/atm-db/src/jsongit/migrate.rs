@@ -640,8 +640,22 @@ fn ensure_project_config(task_dir: &Path) -> Result<bool> {
     if std::fs::symlink_metadata(&p).is_ok() {
         return Ok(false);
     }
-    write_text_atomic(&p, &crate::open::default_config_text()).map_err(|e| failed(&p, &e))?;
+    write_text_atomic(&p, &default_config_text()).map_err(|e| failed(&p, &e))?;
     Ok(true)
+}
+
+/// The config file a project gets when it has none (`atm db migrate`): the defaults, said, this store among them.
+#[must_use]
+pub fn default_config_text() -> String {
+    use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
+    format!(
+        "# This project's atm configuration (ADR-013): the same for everyone working on it.\n\
+         # Where its tasks are kept, its version control, and where its reviews are kept.\n\
+         {STORE_KEY} = {}\n\
+         {VCS_KEY} = git\n\
+         {REVIEWS_KEY} = folder\n",
+        super::JsonGitStore::KEY
+    )
 }
 
 /// Add any missing runtime entries to the folder's `.gitignore`, keeping the user's lines. Whether it changed.

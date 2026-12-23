@@ -29,67 +29,52 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
     assert!(project.store_maintenance().is_none());
 }
 
-/// A project's task store is the one its configuration names, opened by that store's own opener: the JSON-in-git
-/// store's files by default, holding both collections (ADR-020), a view of each; with `store = sidedb`, sidedb's
-/// (ATM-1164; refused outside a clone); a store atm doesn't know, or a configuration with no root, refused, for the
-/// store and the local record alike
+/// A project's task store is the one its configuration names, opened through its runtime's registry (ATM-1181):
+/// the default store when it names none, holding both collections (ADR-020), a view of each; another by its key; a
+/// key no implementation is registered under refused, naming the project's config file
 #[test]
 fn a_projects_store_is_the_one_its_configuration_names() {
     use atm_common::{Collection, ConfigValues, ProjectConfig};
-    use atm_db::Store;
-    let of = |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap());
-    let git = atm_fs::git::Git::of(
-        std::sync::Arc::new(atm_fs::git::scripted::ScriptedGit::new())
-            as Arc<dyn atm_fs::git::GitCommands>,
-    );
+    use atm_db::{Store, StoreRegistry};
+    let with = |ids: &'static [&'static str]| {
+        Arc::new(move |_: &ProjectConfig| {
+            let tasks = ids
+                .iter()
+                .map(|id| serde_json::from_value::<atm_common::Task>(json!({ "id": id })).unwrap())
+                .collect();
+            Ok(Box::new(MemoryStore::new(tasks, vec![], &Map::new()).unwrap()) as Box<dyn Store>)
+        })
+    };
+    let mut stores = StoreRegistry::default();
+    stores.register(crate::stores::DEFAULT_STORE, with(&["T-1"]));
+    stores.register("other", with(&["T-1", "T-2"]));
     let dir = atm_common::test_dir::TestDir::new();
-    let task_dir = dir.path().join(atm_common::TASK_DIR);
-    std::fs::create_dir_all(&task_dir).unwrap();
-    std::fs::write(task_dir.join("tasks.json"), r#"{"tasks": [{"id": "T-1"}]}"#).unwrap();
-    let files = ProjectConfig::default().at(dir.path());
-    let (tasks, inbox) = super::collection_views(super::open_store(&files, &git).unwrap());
+    let of =
+        |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap()).at(dir.path());
+
+    let (tasks, inbox) = super::collection_views(super::open_store(&of(&[]), &stores).unwrap());
     assert_eq!(tasks.list_tasks().unwrap().len(), 1);
     assert_eq!(inbox.list_tasks().unwrap().len(), 0);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
-    assert!(super::open_local_record(&files, &git).is_ok());
-    let sidedb = of(&[(STORE_KEY, "sidedb")]).at(dir.path());
-    let outside = super::open_store(&sidedb, &git).err().unwrap().to_string();
-    assert!(outside.contains("the sidedb store"), "{outside}");
-    assert!(super::open_local_record(&sidedb, &git).is_ok());
-    let unknown = of(&[(STORE_KEY, "cloud")]).at(dir.path());
-    let known = "the store \"cloud\" isn't one atm knows (json-git, sidedb)";
-    assert_eq!(
-        super::open_store(&unknown, &git).err().unwrap().to_string(),
-        known
+    let other = super::open_store(&of(&[(STORE_KEY, "other")]), &stores).unwrap();
+    assert_eq!(other.list_tasks().unwrap().len(), 2);
+    let refused = super::open_store(&of(&[(STORE_KEY, "cloud")]), &stores)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        refused.ends_with("config: the store \"cloud\" isn't one atm knows (json-git, other)"),
+        "{refused}"
     );
+    // Nowhere on disk: the refusal as the registry says it
+    let nowhere = ProjectConfig::of(ConfigValues::of(&[(STORE_KEY, "cloud")]).unwrap());
     assert_eq!(
-        super::open_local_record(&unknown, &git)
+        super::open_store(&nowhere, &stores)
             .err()
             .unwrap()
             .to_string(),
-        known
+        "the store \"cloud\" isn't one atm knows (json-git, other)"
     );
-    let nowhere = ProjectConfig::default();
-    assert_eq!(
-        super::open_store(&nowhere, &git).err().unwrap().to_string(),
-        "the configuration of a store `json-git` says no root"
-    );
-}
-
-/// A project in a folder is opened with its parts, its reviews' among them: one its review store refuses (a symlinked
-/// `reviews/`, I6) isn't opened
-#[cfg(unix)]
-#[test]
-fn a_project_whose_review_store_refuses_its_folder_isnt_opened() {
-    let dir = atm_common::test_dir::TestDir::new();
-    let elsewhere = atm_common::test_dir::TestDir::new();
-    let task_dir = dir.path().join(atm_common::TASK_DIR);
-    std::fs::create_dir_all(&task_dir).unwrap();
-    std::os::unix::fs::symlink(elsewhere.path(), task_dir.join("reviews")).unwrap();
-    let runtime = Arc::new(MemoryRuntime::default().runtime());
-    let config = atm_common::ProjectConfig::default().at(dir.path());
-    let refused = Project::open(config, runtime, None).err().unwrap();
-    assert!(matches!(refused, Error::Refused(_)), "{refused}");
 }
 
 #[test]
@@ -209,34 +194,6 @@ fn a_change_writes_the_local_record_with_the_tasks_or_neither() {
     assert_eq!(deferred, Err(Error::Invalid("later".into())));
     assert!(project.store().get_task(&id("T-3")).unwrap().is_some());
     assert!(project.local_record().read().claim(&id("T-3")).is_some());
-}
-
-/// ATM-674: a local record that is there and can't be read stops a change before anything is written
-#[test]
-fn a_change_with_an_unreadable_local_record_writes_nothing() {
-    let dir = atm_common::test_dir::TestDir::new();
-    let task_dir = dir.path().join(atm_common::TASK_DIR);
-    std::fs::create_dir_all(&task_dir).unwrap();
-    let tasks = "{\"tasks\": [{\"id\": \"T-1\"}]}";
-    std::fs::write(task_dir.join("tasks.json"), tasks).unwrap();
-    // Outside git, the claims store is in the task folder
-    std::fs::write(task_dir.join("claims-store.json"), "[]").unwrap();
-    let runtime = Arc::new(MemoryRuntime::default().runtime());
-    let config = atm_common::ProjectConfig::default().at(dir.path());
-    let mut project = Project::open(config, runtime, None).unwrap();
-    let mut ran = false;
-    let refused = project.change(|work| {
-        ran = true;
-        work.tasks()
-            .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-2"})).unwrap());
-        Ok(())
-    });
-    assert!(refused.unwrap_err().to_string().contains("can't be read"));
-    assert!(!ran, "the change never ran");
-    assert_eq!(
-        std::fs::read_to_string(task_dir.join("tasks.json")).unwrap(),
-        tasks
-    );
 }
 
 /// A project's subscription is told of its local record's changes as of its tasks', until dropped

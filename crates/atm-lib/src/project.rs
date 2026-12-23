@@ -15,15 +15,13 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{
-    Actor, Clock, Collection, Environment, Error, Instant, Processes, ProjectAddress,
+    Actor, Clock, Collection, Environment, Error, Instant, PathText, Processes, ProjectAddress,
     ProjectConfig, Result,
 };
 use atm_db::working::ChangeData;
 use atm_db::{
-    JsonGitLocalRecord, JsonGitStore, LocalRecord, SharedStore, SidedbStore, Store, StoreKind,
-    StoreStamp, StoreView,
+    JsonGitLocalRecord, LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView,
 };
-use atm_fs::git::Git;
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -51,17 +49,21 @@ pub(crate) struct ProjectParts {
     pub reviews: Arc<Mutex<dyn ReviewStore + Send>>,
 }
 
-/// The task store `config` names ([`StoreKind`]), of the project at its root: every item of the project, of each
-/// collection (ADR-020), opened by that store's opener, given what it needs: the JSON-in-git store its working copy's
-/// `git` (the runtime's).
+/// The task store `config` names ([`crate::stores::store_key`]), of the project at its root: every item of the
+/// project, of each collection (ADR-020), opened through `stores`, the runtime's registry.
 ///
 /// # Errors
-/// A store atm doesn't know; what its opener refuses (no root, the task folder's checks, no clone for sidedb).
-fn open_store(config: &ProjectConfig, git: &Git) -> Result<Box<dyn Store>> {
-    Ok(match StoreKind::of(config)? {
-        StoreKind::Sidedb => Box::new(SidedbStore::open(config)?),
-        StoreKind::JsonGit => Box::new(JsonGitStore::open(config, git)?),
-    })
+/// A store no implementation is registered for, named with the project's config file; what its factory refuses (no
+/// root, the task folder's checks, no clone for sidedb).
+fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<Box<dyn Store>> {
+    stores
+        .open_store(crate::stores::store_key(config), config)
+        .map_err(|e| match (&e, config.root()) {
+            (Error::Invalid(_), Some(root)) => {
+                Error::Invalid(format!("{}: {e}", atm_db::open::config_path(&root).shown()))
+            }
+            _ => e,
+        })
 }
 
 /// The views of `store`'s items of each collection (ADR-020): the tasks', then the inbox's.
@@ -77,10 +79,9 @@ pub(crate) fn collection_views(store: Box<dyn Store>) -> (StoreView, StoreView) 
 /// as the JSON-in-git store keeps it, for every store until a task's worker syncs with it (A7).
 ///
 /// # Errors
-/// A store atm doesn't know; what the opener refuses (no root, the task folder's checks).
-fn open_local_record(config: &ProjectConfig, git: &Git) -> Result<Arc<dyn LocalRecord>> {
-    StoreKind::of(config)?;
-    Ok(Arc::new(JsonGitLocalRecord::open(config, git)?))
+/// What the opener refuses (no root, the task folder's checks).
+fn open_local_record(config: &ProjectConfig) -> Result<Arc<dyn LocalRecord>> {
+    Ok(Arc::new(JsonGitLocalRecord::open(config)?))
 }
 
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
@@ -130,11 +131,11 @@ impl Project {
         runtime: Arc<dyn ProjectRuntime>,
         address: Option<ProjectAddress>,
     ) -> Result<Self> {
-        let (tasks, inbox) = collection_views(open_store(&config, runtime.git())?);
+        let (tasks, inbox) = collection_views(open_store(&config, runtime.stores())?);
         let parts = ProjectParts {
             store: tasks,
             other: Some(inbox),
-            local: open_local_record(&config, runtime.git())?,
+            local: open_local_record(&config)?,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
                 &config,
@@ -405,3 +406,6 @@ impl Project {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

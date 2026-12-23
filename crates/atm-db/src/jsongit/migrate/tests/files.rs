@@ -62,7 +62,7 @@ fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is
     );
     assert_eq!(
         std::fs::read_to_string(&config).unwrap(),
-        crate::open::default_config_text()
+        super::super::default_config_text()
     );
     assert!(describe_migration(&result, &paths).contains(
         &"Wrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the \

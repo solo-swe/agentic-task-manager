@@ -27894,7 +27894,7 @@
       "description": "The db layer knows no store implementation, and nothing above jsongit passes it git.\n\n## Change\n- **`StoreRegistry` in atm-db** with one method, `open_store(store_key, store_params)`: the key names an implementation (`jsongit`, `sidedb`, later others), the params are the project's configuration as `string -> string` values, read by the implementation alone (a file name, a database name, a sync interval). An unknown key is refused, naming those registered. Implementations register a factory under their key.\n- **`register_known_stores` in atm-lib** registers jsongit's and sidedb's factories; each `main` (the CLI, the app, the service) calls it and gives the registry to the runtime.\n- **jsongit builds its own `Git`:** no `Git` parameter on `open_store` or `open_local_record`, none on the factories.\n- **`StoreKind` goes:** the config's `store` key is the registry's key.\n\n## Tests\nThe registry's unit tests (a registered key opened with its params, an unknown one refused); `Project::open` through a registry of memory factories.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a072-5b80-71b0-8d6d-1024a5742bde"
       ],
@@ -27905,7 +27905,7 @@
         "app/src-tauri/src/lib.rs"
       ],
       "created_at": "2026-12-23T01:09:42Z",
-      "updated_at": "2026-12-23T01:09:42Z",
+      "updated_at": "2026-12-23T18:46:38Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27915,7 +27915,13 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1181
+      "number": 1181,
+      "started_at": "2026-12-23T18:46:38Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a07a-ea08-714d-b03f-6dbb8f82bee5",

@@ -1,13 +1,11 @@
 //! A project's configuration, from a test's own folder: the defaults without a config file, the store a config file
-//! names, the keys it has that atm doesn't know, and a config file atm can't work with refused. Each store's opener is
-//! tested with its store.
+//! names, the keys it has that atm doesn't know, and a config file atm can't work with refused. Which store a key opens
+//! is the registry's ([`crate::StoreRegistry`]); each store's opener is tested with its store.
 
 use atm_common::project_config::{STORE_KEY, VCS_KEY};
-use atm_common::{ConfigValues, Error, ProjectConfig, TASK_DIR};
+use atm_common::{Error, ProjectConfig, TASK_DIR};
 
-use super::{
-    CONFIG_FILE, StoreKind, config_path, default_config_text, project_config, read_config,
-};
+use super::{CONFIG_FILE, config_path, project_config, read_config};
 use atm_common::test_dir::TestDir;
 
 /// A project folder in `dir` whose config file says `text`; its task folder
@@ -18,18 +16,14 @@ fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {
     task_dir
 }
 
-fn of(pairs: &[(&str, &str)]) -> ProjectConfig {
-    ProjectConfig::of(ConfigValues::of(pairs).unwrap())
-}
-
 /// The configuration is read at the root it is given, never looked for elsewhere: a folder with no config file is
 /// configured by the defaults, at the folder
 #[test]
-fn without_a_config_file_a_project_is_json_git_at_its_root() {
+fn without_a_config_file_a_project_has_the_defaults_at_its_root() {
     let dir = TestDir::new();
     let config = project_config(dir.path()).unwrap();
     assert_eq!(config, ProjectConfig::default().at(dir.path()));
-    assert_eq!(StoreKind::of(&config).unwrap(), StoreKind::JsonGit);
+    assert_eq!(config.get(STORE_KEY), None);
     assert_eq!(
         config_path(dir.path()),
         dir.path().join(TASK_DIR).join(CONFIG_FILE)
@@ -45,55 +39,34 @@ fn without_a_config_file_a_project_is_json_git_at_its_root() {
 }
 
 #[test]
-fn the_default_config_file_says_the_defaults() {
-    let dir = TestDir::new();
-    let task_dir = with_config(&dir, &default_config_text());
-    let config = read_config(&task_dir).unwrap();
-    assert_eq!(config.get(STORE_KEY), Some("json-git"));
-    assert_eq!(config.get(VCS_KEY), Some("git"));
-    assert_eq!(config.unknown_keys(), Vec::<String>::new());
-}
-
-#[test]
-fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
+fn the_config_file_names_the_store_and_its_keys_are_kept_as_given() {
     let dir = TestDir::new();
     let task_dir = with_config(&dir, "store = sidedb\nvcs = git\n");
     let config = project_config(dir.path()).unwrap();
     assert_eq!(
-        (StoreKind::of(&config).unwrap(), config.root()),
-        (StoreKind::Sidedb, Some(dir.path().to_path_buf()))
+        (config.get(STORE_KEY), config.root()),
+        (Some("sidedb"), Some(dir.path().to_path_buf()))
     );
     with_config(&dir, "store =\nvcs = svn\nfuture.key = x\nstor = typo\n");
     let config = read_config(&task_dir).unwrap();
     assert_eq!(
         (
-            StoreKind::of(&config).unwrap(),
+            config.get(STORE_KEY),
             config.get(VCS_KEY),
             config.unknown_keys()
         ),
         (
-            StoreKind::JsonGit,
+            None,
             Some("svn"),
             vec!["future.key".to_string(), "stor".into()]
         ),
-        "an empty value is the default; the vcs is atm-vcs's to judge; the keys atm doesn't know kept by name"
+        "an empty value is none; the vcs is atm-vcs's to judge; the keys atm doesn't know kept by name"
     );
+    // A store no implementation is registered under is the registry's to refuse, when the project is opened
     with_config(&dir, "store = cloud\n");
-    let refused = project_config(dir.path()).unwrap_err().to_string();
-    assert!(
-        refused.contains("config: the store \"cloud\" isn't one atm knows (json-git, sidedb)"),
-        "{refused}"
-    );
     assert_eq!(
-        StoreKind::of(&of(&[(STORE_KEY, "cloud")]))
-            .unwrap_err()
-            .to_string(),
-        "the store \"cloud\" isn't one atm knows (json-git, sidedb)"
-    );
-    assert_eq!(
-        StoreKind::ALL.map(StoreKind::name),
-        ["json-git", "sidedb"],
-        "the names a configuration gives"
+        project_config(dir.path()).unwrap().get(STORE_KEY),
+        Some("cloud")
     );
     for bad in ["not a line", "store = a\nstore = b", "Store = x"] {
         with_config(&dir, bad);

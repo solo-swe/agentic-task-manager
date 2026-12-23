@@ -22,11 +22,14 @@ use std::process::ExitCode;
 const STACK: usize = 8 * 1024 * 1024;
 
 /// atm's runtime, loaded once where the process starts (ATM-987): its configuration as the process's environment has
-/// it, on the machine's clock, processes and git. A configuration that can't be read is the error of the commands that
-/// need the runtime; the rest (help, `atm version`, `atm docs`) run without it.
+/// it, on the machine's clock, processes and git, opening the task stores atm has (ATM-1181). A configuration that
+/// can't be read is the error of the commands that need the runtime; the rest (help, `atm version`, `atm docs`) run
+/// without it.
 fn real_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
     let environment = std::sync::Arc::new(atm_common::SystemEnvironment);
+    let stores = atm_lib::register_known_stores(atm_lib::StoreRegistry::default());
     atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default())
+        .map(|runtime| runtime.with_stores(stores))
 }
 
 /// The command line run in its folder: `--dir`'s, gone into (relative paths count from there), else the current one.

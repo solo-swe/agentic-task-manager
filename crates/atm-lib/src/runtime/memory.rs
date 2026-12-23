@@ -366,6 +366,10 @@ impl MemoryRuntime {
                 Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>
             ))
             .with_scheme(Arc::new(scheme))
+            // A project in a folder opens its store as a front end's would (ATM-1181)
+            .with_stores(crate::stores::register_known_stores(
+                atm_db::StoreRegistry::default(),
+            ))
             .with_customization(Arc::clone(&self.customization) as Arc<dyn CustomizationStore>)
             .with_watches(Arc::clone(&self.watches) as Arc<dyn WatchStore>)
             .with_server_record(Arc::clone(&self.server_record) as Arc<dyn ServerRecordStore>)

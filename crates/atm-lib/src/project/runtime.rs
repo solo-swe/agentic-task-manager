@@ -9,7 +9,7 @@ use atm_common::{
     Clock, Environment, Processes, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId,
 };
 
-use atm_db::{WatchStore, WorkspaceStore};
+use atm_db::{StoreRegistry, WatchStore, WorkspaceStore};
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::Project;
@@ -38,6 +38,9 @@ pub trait ProjectRuntime: Send + Sync {
 
     /// The machine's git, as atm asks it who runs atm (its user's name) and in which worktree (ATM-955).
     fn git(&self) -> &atm_fs::git::Git;
+
+    /// The task stores it can open, by the key a project's configuration names (ATM-1181).
+    fn stores(&self) -> &StoreRegistry;
 
     /// Where the workspaces are kept: the `default` one a project in a folder joins.
     fn workspace_store(&self) -> &dyn WorkspaceStore;

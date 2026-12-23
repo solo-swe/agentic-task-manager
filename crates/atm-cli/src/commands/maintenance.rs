@@ -955,7 +955,10 @@ pub fn serve(home: &Path, port: u16, folder: &WorkingFolder) -> u8 {
     let home = atm_common::home::absolute(home);
     let loaded = folder.runtime().and_then(|running| {
         let parameters = atm_common::ConfigValues::of(&[(STATE_DIR_KEY, &home.to_string_lossy())])?;
+        // The server opens projects' stores as the command does
+        let stores = atm_lib::ProjectRuntime::stores(running).clone();
         atm_lib::AtmRuntime::load_in(Arc::clone(running.environment()), &parameters)
+            .map(|runtime| runtime.with_stores(stores))
     });
     let served = loaded
         .map_err(|e| e.to_string())

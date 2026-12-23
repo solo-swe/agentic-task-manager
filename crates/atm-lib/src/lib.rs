@@ -47,6 +47,7 @@ pub mod sprints;
 pub mod state;
 pub mod stats;
 pub mod status;
+pub mod stores;
 pub mod summary;
 pub mod task_branches;
 pub mod tasks;
@@ -62,6 +63,7 @@ pub use atm_db::subscription::{OnChange, Subscription};
 pub use config::AtmConfig;
 pub use project::{Project, ProjectRuntime};
 pub use runtime::AtmRuntime;
+pub use stores::{StoreRegistry, register_known_stores};
 pub use workspaces::{Workspace, Workspaces};
 
 /// A project's task data in memory: a front end's unit tests list it in a [`runtime::MemoryRuntime`]

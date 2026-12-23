@@ -264,6 +264,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbSto
 }
 
 impl SidedbStore<GitRepository> {
+    /// The key a project's configuration names this store by (its `store`), and the [`crate::StoreRegistry`] opens it
+    /// under.
+    pub const KEY: &'static str = "sidedb";
+
     /// The sidedb store of the project `config` says, in its clone's database (`store.database`), its replica syncing on
     /// the interval it sets (`store.sync_interval`). Nothing is read until something is asked for.
     ///

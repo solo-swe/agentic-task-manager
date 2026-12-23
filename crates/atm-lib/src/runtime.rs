@@ -12,7 +12,7 @@ use atm_common::{
 };
 use atm_db::{
     CustomizationStore, FileCustomizationStore, FileMachineStore, FileServerRecordStore,
-    FileWatchStore, FileWorkspaceStore, MachineStore, WatchStore, WorkspaceStore,
+    FileWatchStore, FileWorkspaceStore, MachineStore, StoreRegistry, WatchStore, WorkspaceStore,
 };
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
@@ -43,6 +43,8 @@ pub struct AtmRuntime {
     processes: Arc<dyn Processes>,
     /// The machine's git, as atm asks it who runs atm and in which worktree (ATM-955)
     git: Git,
+    /// The task stores it opens projects' stores through: none until its front end registers them (ATM-1181)
+    stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
     /// The user's customization (ATM-903)
     customization: Arc<dyn CustomizationStore>,
@@ -106,6 +108,7 @@ impl AtmRuntime {
             environment: Arc::new(SystemEnvironment),
             processes: Arc::new(SystemProcesses),
             git: Git::system(),
+            stores: StoreRegistry::default(),
             foreign: Arc::default(),
         }
     }
@@ -114,6 +117,13 @@ impl AtmRuntime {
     #[must_use]
     pub fn with_git(mut self, git: Git) -> Self {
         self.git = git;
+        self
+    }
+
+    /// The same, opening projects' task stores through `stores` (a front end's: [`crate::register_known_stores`]).
+    #[must_use]
+    pub fn with_stores(mut self, stores: StoreRegistry) -> Self {
+        self.stores = stores;
         self
     }
 
@@ -276,6 +286,10 @@ impl ProjectRuntime for AtmRuntime {
 
     fn processes(&self) -> &Arc<dyn Processes> {
         &self.processes
+    }
+
+    fn stores(&self) -> &StoreRegistry {
+        &self.stores
     }
 
     fn git(&self) -> &Git {

@@ -20,7 +20,11 @@ pub fn run() {
     let environment = std::sync::Arc::new(atm_common::SystemEnvironment);
     let loaded = atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default());
     let workspaces = match loaded {
-        Ok(runtime) => runtime.workspaces(),
+        Ok(runtime) => runtime
+            .with_stores(atm_lib::register_known_stores(
+                atm_lib::StoreRegistry::default(),
+            ))
+            .workspaces(),
         Err(error) => return unreadable::say(&error),
     };
     // The single instance first, so a second instance stops before it sets anything up

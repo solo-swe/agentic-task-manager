@@ -14,7 +14,9 @@ use atm_common::test_dir::TestDir;
 
 /// The workspaces of the state folder `home`, kept in its files, in the real runtime: the system's watcher and git
 fn in_real_runtime(home: &std::path::Path) -> Workspaces {
-    crate::AtmRuntime::of(crate::AtmConfig::new(home.to_path_buf())).workspaces()
+    crate::AtmRuntime::of(crate::AtmConfig::new(home.to_path_buf()))
+        .with_stores(crate::register_known_stores(crate::StoreRegistry::default()))
+        .workspaces()
 }
 
 /// Whether nothing more is told for a second, what was told so far dropped first

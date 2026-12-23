@@ -21,6 +21,7 @@ pub mod server_record_store;
 pub mod sidedb;
 pub mod stamp;
 pub mod state_files;
+pub mod store_registry;
 pub mod subscription;
 pub mod view;
 pub mod watch_store;
@@ -42,12 +43,13 @@ pub use jsongit::phases::planned_from_phases;
 pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
-pub use open::{StoreKind, project_config};
+pub use open::project_config;
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };
 pub use sidedb::SidedbStore;
 pub use stamp::{CopyStamp, StoreStamp};
+pub use store_registry::{StoreFactory, StoreRegistry};
 pub use subscription::{OnChange, Subscription, poll_stamp};
 pub use view::{SharedStore, StoreView};
 pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};

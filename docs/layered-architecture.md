@@ -80,8 +80,12 @@ protocol over corridor (ATM-1032), a contract beside atm-common rather than a la
 in, an `AtmRuntime`, and opens a project through it by its address (`open_project`: a folder's, or a test's `memory:`
 one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
 `reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its
-parts: its task store by the opener of the store its configuration names (`JsonGitStore::open`, `SidedbStore::open`;
-each store opens itself from the configuration, and only the JSON-in-git one knows git, ATM-1178), its version control
+parts: its task store through the runtime's `StoreRegistry`, by the key its configuration's `store` names (`json-git`
+when it names none; ATM-1181): `open_store(key, config)` calls the factory registered under that key, and refuses a
+key none is. Each front end's `main` registers the stores atm has (`atm_lib::register_known_stores`: `json-git`,
+`JsonGitStore::open`, and `sidedb`, `SidedbStore::open`) and gives the registry to its runtime (`with_stores`); each
+store opens itself from the configuration, and only the JSON-in-git one knows git, which it runs itself (ATM-1178).
+Its version control
 and reviews by `atm_vcs::open` and `atm_review::open::open` (ATM-929). A folder's project root and main worktree are
 version control's to say (`atm_vcs::project_root`, `atm_vcs::main_worktree`), and the configuration is read at the
 root (`atm_db::project_config`), never by walking up. The project runs
@@ -158,7 +162,8 @@ flowchart TD
 - the Dashboard depends on the REST API, over HTTP only, and on the generated TS types;
 - the REST API, the CLI and other tools depend on atm-lib;
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
-  when a project is opened, by the openers (the configured store's own, `atm_vcs::open`, `atm_review::open::open`)
+  when a project is opened, by the openers (the configured store's, from the runtime's `StoreRegistry`, `atm_vcs::open`,
+  `atm_review::open::open`)
   that `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
   runtime is built of by default (its processes, `SystemProcesses`, ATM-954; the git who runs atm is asked of,
   `Git::system()`, ATM-955), each a trait of atm-common's or atm-fs's;

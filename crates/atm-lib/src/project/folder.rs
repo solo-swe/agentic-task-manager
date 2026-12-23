@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use atm_common::{ProjectRecord, Result};
-use atm_db::{StoreKind, StoreMaintenance};
+use atm_db::{JsonGitStore, StoreMaintenance};
 
 use super::Project;
 
@@ -59,7 +59,7 @@ impl Project {
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
         let root = self.root()?;
         let runtime = self.runtime();
-        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit)).then(|| {
+        (crate::stores::store_key(self.config()) == JsonGitStore::KEY).then(|| {
             StoreMaintenance::new(
                 root,
                 Arc::clone(runtime.clock()),
