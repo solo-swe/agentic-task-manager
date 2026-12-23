@@ -28443,7 +28443,7 @@
       "description": "The task-file record types in atm-common keep raw JSON (`Layout`) so jsongit writes back the fields atm doesn't read and the doctor can quote bad values. Once the state folder is config (ATM-1194), jsongit is the only user left, so this becomes jsongit's private detail.\n\n## Change\n- **`Layout` leaves atm-common:** the record types (task, note, comment, history entry, code review link, sprint, release, component, settings and their entries, inbox items and replies, jsongit's claims and completions) lose `json_record!` and their `layout` field, and become plain typed structs.\n- **jsongit keeps what it doesn't read:** on a write it keeps the fields of the document it read that the typed record doesn't give (unknown to this atm, or malformed while the record leaves them unchanged), and their order. Private to jsongit.\n- **A malformed value is its quoted text:** the doctor's malformed reports (`MalformedField.held`) hold a `String`, from jsongit's raw read. `quote::quoted_value` stays only in jsongit.\n- **sidedb's `extra` field** carries only what atm's types serialize. Differences between atm versions are left to sidedb's schema lenses.\n\n## Tests\njsongit's round trip (an unknown field and a malformed one written back as read, the order kept), and the doctor's malformed reports on text.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [
         "01a2a10b-cc4d-7124-9efd-b71eeb419224",
         "01a2a130-0345-77ec-a905-5adb687c39f2"
@@ -28453,7 +28453,7 @@
         "crates/atm-common/src/project_record.rs"
       ],
       "created_at": "2026-12-23T03:57:22Z",
-      "updated_at": "2026-12-23T18:41:47Z",
+      "updated_at": "2026-12-23T18:46:22Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28492,7 +28492,13 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "8bc60e9bd957f6d40b549d5342635816e4f0c11f",
+      "waiting_on": "user",
+      "questions": [
+        "Step 1 is in (8bc60e9): jsongit keeps unread fields by a three-way merge. Blocker: the vocabulary refuses settings holding a value atm can't read (statuses not a list), via Layout. Without it, (a) jsongit's read refuses those itself, or (b) no refusal: the setting reads as absent (defaults), doctor names it, the merge keeps the file. I recommend (b). Doctor's malformed reports then come from a store method (place, field, held text). Which?"
+      ],
+      "blocked_at": "2026-12-23T18:46:22Z"
     },
     {
       "id": "01a2a10b-eb4a-76f5-9dba-95f57a0173d9",
