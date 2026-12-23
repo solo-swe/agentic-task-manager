@@ -7,7 +7,7 @@ use atm_common::{Error, ProjectId};
 use serde_json::{Value, json};
 
 use super::super::test_support::{a_project, ids_in, in_folder, project_named, workspace_named};
-use super::FolderAddition;
+use super::ProjectAddition;
 use atm_common::test_dir::TestDir;
 
 #[test]
@@ -182,7 +182,7 @@ fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     assert!(matches!(
         workspaces.add_folder(&work, &app.join("src")).unwrap(),
-        FolderAddition::Added(_)
+        ProjectAddition::Added(_)
     ));
     assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
 }
@@ -196,7 +196,7 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     let plain = home.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
     let none = workspaces.add_folder(&work, &plain).unwrap();
-    assert!(matches!(none, FolderAddition::NoProject(_)), "{none:?}");
+    assert!(matches!(none, ProjectAddition::NoProject(_)), "{none:?}");
     // Served in this order, the folder as atm shows a path, `/` between every part (T-480, ATM-995)
     assert_eq!(
         json!(none).to_string(),

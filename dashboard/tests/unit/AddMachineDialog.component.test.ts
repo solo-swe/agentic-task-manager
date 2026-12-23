@@ -1,7 +1,8 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdditionResult, ConnectionNotice, MachineForm } from '../../src/lib/api/machines';
+import type { ConnectionNotice } from '$generated/api';
+import type { AdditionResult, MachineForm } from '../../src/lib/api/machines';
 import AddMachineDialog from '../../src/lib/machines/AddMachineDialog.svelte';
 import { machineDialog, openAddMachine } from '../../src/lib/machines/target.svelte';
 import { dashboard } from '../../src/lib/state.svelte';

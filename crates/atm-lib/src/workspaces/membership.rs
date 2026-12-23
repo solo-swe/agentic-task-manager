@@ -32,27 +32,28 @@ pub struct ProjectPlace {
 }
 
 /// A workspace's projects in the user's order, after one moved (ATM-904).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ProjectOrder {
     pub workspace: WorkspaceId,
     pub projects: Vec<ProjectId>,
 }
 
-/// What adding a folder the user picked did (ATM-840).
+/// What adding a project the user named did (ATM-840): a folder they picked may have none yet; a project atm knows
+/// always joins.
 #[derive(Debug, Clone, PartialEq)]
-pub enum FolderAddition {
+pub enum ProjectAddition {
     /// The folder has no project yet: its root, for the page to offer setting one up there.
     NoProject(PathBuf),
     /// Its project joined the workspace.
     Added(Box<AddedProject>),
 }
 
-impl Serialize for FolderAddition {
+impl Serialize for ProjectAddition {
     /// `{result: "no_project", folder}`, or the addition's own fields.
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
             Self::NoProject(root) => {
-                let mut fields = serializer.serialize_struct("FolderAddition", 2)?;
+                let mut fields = serializer.serialize_struct("ProjectAddition", 2)?;
                 fields.serialize_field("result", "no_project")?;
                 fields.serialize_field("folder", &root.shown())?;
                 fields.end()
@@ -61,6 +62,31 @@ impl Serialize for FolderAddition {
         }
     }
 }
+
+// Its TypeScript type, as its `Serialize` writes it
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename_all = "snake_case")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum FolderResult {
+        NoProject,
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "ProjectAddition", untagged)]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum ServedProjectAddition {
+        NoProject {
+            result: FolderResult,
+            folder: String,
+        },
+        Added(Box<AddedProject>),
+    }
+    impl specta::Type for ProjectAddition {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedProjectAddition as specta::Type>::definition(types)
+        }
+    }
+};
 
 /// The project's root for a folder the user picked (ATM-840), as its version control names it: the folder must be an
 /// absolute path to a folder, and the root's task folder neither a symlink nor leading outside the project (I6), as
@@ -150,14 +176,14 @@ impl Workspaces {
     /// # Errors
     /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
     /// dashboard, the state folder's lock or the file.
-    pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
+    pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<ProjectAddition> {
         let to = self.workspace(id)?;
         let root = project_folder(folder, self.runtime().git())?;
         if !self.has_task_data(&root) {
-            return Ok(FolderAddition::NoProject(root));
+            return Ok(ProjectAddition::NoProject(root));
         }
         to.add_project(Some(&folder.to_string_lossy()), folder)
-            .map(|added| FolderAddition::Added(Box::new(added)))
+            .map(|added| ProjectAddition::Added(Box::new(added)))
     }
 
     /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace

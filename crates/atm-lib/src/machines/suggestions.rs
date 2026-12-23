@@ -12,14 +12,14 @@ pub const MAX_SSH_CONFIG: u64 = 256 * 1024;
 pub const MAX_SUGGESTIONS: usize = 64;
 
 /// A host the dialog suggests, and where it was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct MachineSuggestion {
     pub host: String,
     pub source: SuggestionSource,
 }
 
 /// Where a suggestion was found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum SuggestionSource {
     /// A `Host` alias of `~/.ssh/config`

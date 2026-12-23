@@ -193,7 +193,7 @@ impl MachineLinks {
 }
 
 /// Who should update, when the two sides' versions don't work together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateSide {
     /// This app (or this atm) is too old for the machine's
@@ -203,7 +203,7 @@ pub enum UpdateSide {
 }
 
 /// How a machine's connection is (docs/remote-projects-design.md §5.2). A page reads it as `{"kind": …, …fields}`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LinkState {
     /// Starting corridor's bridge there, waiting for it to answer
@@ -391,6 +391,75 @@ impl LinkState {
     }
 }
 
+/// What a remote subscription's channel says: what it watches on `machine` changed, or may have while its connection
+/// was lost (atm there opened it again), so the page reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteChangeNotice {
+    pub machine: MachineId,
+    /// The workspace there the subscription watches.
+    pub workspace: WorkspaceId,
+    /// The project there, for a project's or its working copy's subscription.
+    pub project: Option<ProjectId>,
+}
+
+impl RemoteChangeNotice {
+    /// The notice of a change to what `watch` names on `machine`.
+    #[must_use]
+    pub fn of(machine: &MachineId, watch: &RemoteWatch) -> Self {
+        let (workspace, project) = match watch {
+            RemoteWatch::Workspace(w) => (w.clone(), None),
+            RemoteWatch::Project(w, p) | RemoteWatch::WorkingCopy(w, p) => {
+                (w.clone(), Some(p.clone()))
+            }
+        };
+        Self {
+            machine: machine.clone(),
+            workspace,
+            project,
+        }
+    }
+}
+
+/// What a page is told of the connection while a machine is being added: its state and the words the dialog shows for
+/// it, naming the machine as the user typed it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct ConnectionNotice {
+    pub state: LinkState,
+    pub words: Option<String>,
+}
+
+impl ConnectionNotice {
+    /// The notice of a connection in `state`, its words naming the machine `name`.
+    #[must_use]
+    pub fn of(name: &str, state: LinkState) -> Self {
+        Self {
+            words: state.words(name),
+            state,
+        }
+    }
+}
+
+/// What a machine's channel says: its connection's state (docs/remote-projects-design.md §5.2), and the words the page
+/// shows for it (none once connected).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct MachineNotice {
+    pub machine: MachineId,
+    pub state: LinkState,
+    pub words: Option<String>,
+}
+
+impl MachineNotice {
+    /// The notice of `machine`'s connection in `state`, its words naming the machine as the user does (`name`).
+    #[must_use]
+    pub fn of(machine: &MachineId, name: &str, state: &LinkState) -> Self {
+        Self {
+            machine: machine.clone(),
+            state: state.clone(),
+            words: state.words(name),
+        }
+    }
+}
+
 /// A request for a remote project's route, as a front end's page makes it to `atm service` there: what a browser's
 /// `fetch` would send, the path from the server's root (`api/v1/…`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -446,8 +515,9 @@ fn refusal(error: &ProtocolError) -> Error {
     }
 }
 
-/// What `atm service` on the machine answered: a browser's response.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What `atm service` on the machine answered: a browser's response, a refusal's status too, as the page's `fetch`
+/// would get it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct RemoteReply {
     pub status: u16,
     pub headers: Vec<(String, String)>,

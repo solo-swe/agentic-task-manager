@@ -3,7 +3,7 @@
   // connection's state, what atm there says it is; Reconnect, Rename and Remove machine, which removes it at once (its
   // projects leave this app's workspaces, nothing on the machine changes: adding it back is one step); and the
   // workspaces that list its projects.
-  import { stateWord, machineLine } from '../machine-uses';
+  import { machineName, stateWord, machineLine } from '../machine-uses';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -30,13 +30,13 @@
   let renaming = $state(false);
   let name = $state('');
   function rename() {
-    name = machine?.name ?? '';
+    name = machine ? machineName(machine) : '';
     renaming = true;
   }
   async function saveName() {
     if (!renaming) return;
     renaming = false;
-    if (machine && name.trim() && name.trim() !== machine.name) {
+    if (machine && name.trim() && name.trim() !== machineName(machine)) {
       await machineList.rename(id, name);
       // Its projects' marks carry the new name
       void dashboard.loader.reload();
@@ -83,7 +83,7 @@
             }}
           />
         {:else}
-          <h1 class="workspace-title"><span class="workspace-title-name">{machine.name}</span></h1>
+          <h1 class="workspace-title"><span class="workspace-title-name">{machineName(machine)}</span></h1>
         {/if}
         <p class="workspace-sub" id="machine-state" data-state={link?.state.kind ?? 'none'}>{stateWord(link?.state)}</p>
       </div>
@@ -99,7 +99,7 @@
         <button
           class="workspace-button"
           id="machine-reconnect"
-          title="Connect to {machine.name} again now"
+          title="Connect to {machineName(machine)} again now"
           onclick={() => void machineLinks.retry(id)}><Icon name="refresh-cw" size={14} /> Reconnect</button
         >
         <button class="workspace-button" id="machine-rename" onclick={rename}
@@ -108,7 +108,9 @@
         <button
           class="workspace-button danger quiet"
           id="machine-remove"
-          title="Removes it and its projects from this app’s workspaces at once; nothing on {machine.name} changes, and adding it back is one step"
+          title="Removes it and its projects from this app’s workspaces at once; nothing on {machineName(
+            machine,
+          )} changes, and adding it back is one step"
           onclick={() => void remove()}><Icon name="trash-2" size={14} /> Remove machine</button
         >
       </div>

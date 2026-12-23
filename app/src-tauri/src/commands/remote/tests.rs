@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use atm_common::MachineHost;
 use atm_lib::machines::MachineAddress;
-use atm_lib::remote::{FakeLinkOpener, FakeMachineLink, RemoteRequest};
+use atm_lib::remote::{FakeLinkOpener, FakeMachineLink, LinkState, RemoteRequest};
 use atm_lib::runtime::MemoryRuntime;
 use atm_protocol::{HttpBody, HttpHeader, HttpHeaders, HttpStatus, Reply};
 use serde_json::{Value, json};
@@ -78,7 +78,7 @@ fn a_remote_request_goes_through_the_machines_connection_and_comes_back_as_fetch
     let answer = block_on(remote_request(app.state(), box_id(), page_request("GET"))).unwrap();
     assert_eq!(
         answer,
-        PageResponse {
+        RemoteReply {
             status: 304,
             headers: vec![("etag".into(), "\"t\"".into())],
             body: Vec::new(),

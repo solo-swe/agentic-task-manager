@@ -4,16 +4,17 @@
   // puts this version's skills where it reads the user's, the same code as `atm agents install`, and says what it wrote
   // where, and what it left alone. It runs only when clicked: opening the dialog only reads the status. In the browser
   // (atm serve never writes into the user's folders) it gives the command to run instead.
-  import { agentsStatus, connectAgents, connected, type ConnectReport, type HarnessStatus } from '../api/agents';
+  import type { FolderSkills, SkillInstallReport } from '$generated/api';
+  import { agentsStatus, connectAgents, connected } from '../api/agents';
   import { inApp } from '../api/http';
   import { dashboard } from '../state.svelte';
   import Dialog from '../ui/Dialog.svelte';
 
   const open = $derived(dashboard.dialog === 'agents');
-  let harnesses = $state.raw<HarnessStatus[] | null>(null);
+  let harnesses = $state.raw<FolderSkills[] | null>(null);
   let error = $state<string | null>(null);
   let busy = $state<string | null>(null);
-  let result = $state.raw<{ harness: string; connected: ConnectReport } | null>(null);
+  let result = $state.raw<{ harness: string; connected: SkillInstallReport } | null>(null);
 
   const message = (e: unknown) => (e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e));
 
@@ -44,10 +45,10 @@
     }
   }
 
-  const count = (status: HarnessStatus, state: string) => status.skills.filter((s) => s.state === state).length;
+  const count = (status: FolderSkills, state: string) => status.skills.filter((s) => s.state === state).length;
   /** The tools found here that read a folder several share (a single tool's folder is named after it already) */
-  const readers = (status: HarnessStatus) =>
-    (status.tools ?? []).length > 1 ? (status.tools ?? []).filter((t) => t.detected).map((t) => t.label) : [];
+  const readers = (status: FolderSkills) =>
+    status.tools.length > 1 ? status.tools.filter((t) => t.detected).map((t) => t.label) : [];
 </script>
 
 <Dialog id="agents" title="Connect your agents" {open} onclose={() => dashboard.closeDialog()}>
@@ -84,7 +85,7 @@
             {#if readers(status).length}
               <p class="agents-harness-tools">Found here: {readers(status).join(', ')}</p>
             {/if}
-            {#if status.duplicates?.length}
+            {#if status.duplicates.length}
               <p class="agents-harness-twice">
                 {status.duplicates.join(', ')} also reads another folder atm is in, so it lists atm's skills twice.
               </p>

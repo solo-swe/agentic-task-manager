@@ -18,7 +18,7 @@ export type UnknownProject =
  * whether the page is the app's */
 export function unknownProject(
   id: string,
-  machines: readonly { id: string; name: string }[] | null,
+  machines: readonly { id: string; name?: string }[] | null,
   inApp: boolean,
 ): UnknownProject {
   const remote = REMOTE_PROJECT.exec(id);

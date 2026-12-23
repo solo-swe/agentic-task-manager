@@ -8,7 +8,7 @@
   import { workspacesOf } from '../address';
   import { inApp } from '../api/http';
   import { editWorkspace } from '../api/workspace-changes';
-  import { stateWord } from '../machine-uses';
+  import { machineName, stateWord } from '../machine-uses';
   import MachineDetail from '../machines/MachineDetail.svelte';
   import { machineLinks } from '../machines/links.svelte';
   import { machineList } from '../machines/machine-list.svelte';
@@ -155,7 +155,7 @@
                   ><Icon name="server" size={16} /></span
                 >
                 <span class="workspace-row-text">
-                  <span class="workspace-row-name">{machine.name}</span>
+                  <span class="workspace-row-name">{machineName(machine)}</span>
                   <span class="workspace-row-meta"
                     >{machine.route ?? 'ssh'} · {stateWord(machineLinks.of(machine.id)?.state)}</span
                   >

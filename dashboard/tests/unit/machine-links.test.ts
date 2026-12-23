@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MachineLinkNotice } from '../../src/lib/api/machines';
+import type { MachineNotice } from '$generated/api';
 
 // ATM-1039: the workspace's machines' connections, their watches and Retry now faked
 const f = vi.hoisted(() => ({
-  told: new Map<string, (n: MachineLinkNotice) => void>(),
+  told: new Map<string, (n: MachineNotice) => void>(),
   ended: [] as string[],
   retry: vi.fn(),
   connected: vi.fn(),
 }));
 vi.mock('../../src/lib/api/machines', () => ({
-  watchMachine: (machine: string, onNotice: (n: MachineLinkNotice) => void) => {
+  watchMachine: (machine: string, onNotice: (n: MachineNotice) => void) => {
     f.told.set(machine, onNotice);
     return () => void f.ended.push(machine);
   },

@@ -244,16 +244,20 @@ fn the_agents_skills_are_read_and_installed_in_the_states_folders() {
             .map(|s| s["state"].as_str().unwrap().to_owned())
             .collect()
     };
-    let before = claude(&block_on(agents_status(state())).expect("the status").0);
+    let folders = || {
+        serde_json::to_value(block_on(agents_status(state())).expect("the status")).expect("json")
+    };
+    let before = claude(&folders());
     assert!(states(&before).iter().all(|s| s == "missing"), "{before}");
 
     let unknown = block_on(connect_agents(state(), "nope".into()));
     assert!(matches!(unknown, Err(AppError::Invalid(_))), "{unknown:?}");
     assert!(!dir.path().join("home").exists(), "nothing written");
 
-    let connected = block_on(connect_agents(state(), "claude".into()))
-        .expect("connected")
-        .0;
+    let connected = serde_json::to_value(
+        block_on(connect_agents(state(), "claude".into())).expect("connected"),
+    )
+    .expect("json");
     assert_eq!(connected["refused"], json!([]));
     let written = connected["written"].as_array().expect("what was written");
     assert_ne!(written.len(), 0, "{connected}");
@@ -262,7 +266,7 @@ fn the_agents_skills_are_read_and_installed_in_the_states_folders() {
         let path = std::path::PathBuf::from(entry["path"].as_str().expect("a path"));
         assert!(path.starts_with(&home), "{entry}");
     }
-    let after = claude(&block_on(agents_status(state())).expect("the status").0);
+    let after = claude(&folders());
     assert!(
         states(&after)
             .iter()

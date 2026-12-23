@@ -4,16 +4,16 @@
   // workspace whole (now and later) or some of its projects; those the workspace lists already checked and disabled.
   // It always ends with how to get a project that isn't listed (Hakan, CR-382), with why; a machine with no projects
   // says the same in place of the list. Adding writes entries in the workspace here only.
+  import type { MachineWorkspace } from '$generated/api';
   import { addRemoteProjects, machineCatalog } from '../api/machines';
   import {
     NO_PICKS,
     addLabel,
     additionsOf,
-    catalogOf,
     pickAll,
     pickProject,
+    serverWorkspaceName,
     unlistedWhy,
-    type MachineWorkspace,
   } from '../machine-projects';
   import InfoTip from '../ui/InfoTip.svelte';
 
@@ -46,7 +46,7 @@
     catalog = null;
     failure = null;
     const read = await machineCatalog(machine.id, workspace);
-    if (read.ok) catalog = catalogOf(read.answer);
+    if (read.ok) catalog = read.answer.workspaces;
     else failure = read.message;
   }
 
@@ -94,17 +94,19 @@
       <div class="machine-projects-scroll">
         {#each catalog as server (server.id)}
           <fieldset class="machine-projects-workspace" data-workspace={server.id}>
-            {#if !single}<legend>{server.name}</legend>{/if}
+            {#if !single}<legend>{serverWorkspaceName(server)}</legend>{/if}
             <label class="machine-projects-all">
               <input
                 type="checkbox"
                 data-all={server.id}
-                checked={server.allListed || picks.all.has(server.id)}
-                disabled={server.allListed || busy}
+                checked={server.all_listed || picks.all.has(server.id)}
+                disabled={server.all_listed || busy}
                 onchange={(e) => (picks = pickAll(picks, server.id, e.currentTarget.checked))}
               />
               <span>
-                {single ? `All projects on ${machine.name}` : `All of ${server.name} on ${machine.name}`}, now and later{#if server.allListed}<span
+                {single
+                  ? `All projects on ${machine.name}`
+                  : `All of ${serverWorkspaceName(server)} on ${machine.name}`}, now and later{#if server.all_listed}<span
                     class="machine-projects-listed">{` · already in ${workspaceName}`}</span
                   >{/if}
               </span>
@@ -112,7 +114,7 @@
             {#if server.projects.length}
               <ul class="machine-projects-list">
                 {#each server.projects as project (project.id)}
-                  {@const whole = server.allListed || picks.all.has(server.id)}
+                  {@const whole = server.all_listed || picks.all.has(server.id)}
                   <li>
                     <label class:missing={project.missing}>
                       <input

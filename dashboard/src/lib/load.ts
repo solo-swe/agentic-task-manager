@@ -11,11 +11,12 @@ import {
   type Fetch,
   type Validators,
 } from './api/http';
-import { machineOsOf, type MachineOs } from './api/remote';
+import { machineOsOf } from './api/remote';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type {
   ArchiveHint,
   Board,
+  MachineOs,
   ProjectSummary,
   SearchResults,
   TaskSnapshot,

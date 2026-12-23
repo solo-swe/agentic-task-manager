@@ -6,14 +6,13 @@
 use std::sync::Arc;
 
 use atm_common::{MachineId, ProjectId, WorkspaceId};
-use atm_lib::remote::{LinkState, RemoteReply, RemoteRequest, RemoteWatch};
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use atm_lib::remote::{MachineNotice, RemoteChangeNotice, RemoteReply, RemoteRequest, RemoteWatch};
+use serde::Deserialize;
 use specta::Type;
 use tauri::ipc::Channel;
 use tauri::{Runtime, State, WebviewWindow};
 
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// A route's request as the page makes it: what its `fetch` would send `atm service` there, the path from the server's
 /// root (`api/v1/…`, its query included).
@@ -40,46 +39,6 @@ impl From<PageRequest> for RemoteRequest {
     }
 }
 
-/// `atm service`'s answer there, as the page's `fetch` would get it: a refusal's status too.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-pub struct PageResponse {
-    pub status: u16,
-    pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
-}
-
-impl From<RemoteReply> for PageResponse {
-    fn from(reply: RemoteReply) -> Self {
-        Self {
-            status: reply.status,
-            headers: reply.headers,
-            body: reply.body,
-        }
-    }
-}
-
-/// What a machine's channel says: its connection's state (`{"kind": "connected"}`, `{"kind": "reconnecting",
-/// "retry_in": 30, "why": …}`, …: docs/remote-projects-design.md §5.2), and the words the page shows for it (none
-/// once connected).
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-pub struct MachineNotice {
-    pub machine: MachineId,
-    pub state: Json,
-    pub words: Option<String>,
-}
-
-impl MachineNotice {
-    /// The notice of `machine`'s connection in `state`, its words naming the machine as the user does (`name`).
-    #[must_use]
-    pub fn of(machine: &MachineId, name: &str, state: &LinkState) -> Self {
-        Self {
-            machine: machine.clone(),
-            state: Json(json!(state)),
-            words: state.words(name),
-        }
-    }
-}
-
 /// Send `request` to `atm service` on `machine`, through its connection: its answer, whatever its status.
 ///
 /// # Errors
@@ -92,9 +51,9 @@ pub async fn remote_request(
     state: State<'_, AppState>,
     machine: MachineId,
     request: PageRequest,
-) -> Result<PageResponse, AppError> {
+) -> Result<RemoteReply, AppError> {
     let machines = state.workspaces.runtime().machines();
-    Ok(machines.request(&machine, request.into()).await?.into())
+    Ok(machines.request(&machine, request.into()).await?)
 }
 
 /// Be told on `channel` the state of `machine`'s connection now and at each change (its connection opened if it
@@ -154,35 +113,6 @@ impl From<PageWatch> for RemoteWatch {
             PageWatch::Workspace { workspace } => Self::Workspace(workspace),
             PageWatch::Project { workspace, project } => Self::Project(workspace, project),
             PageWatch::WorkingCopy { workspace, project } => Self::WorkingCopy(workspace, project),
-        }
-    }
-}
-
-/// What a remote subscription's channel says: what it watches on `machine` changed, or may have while its connection
-/// was lost (atm there opened it again), so the page reads it again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-pub struct RemoteChangeNotice {
-    pub machine: MachineId,
-    /// The workspace there the subscription watches.
-    pub workspace: WorkspaceId,
-    /// The project there, for a project's or its working copy's subscription.
-    pub project: Option<ProjectId>,
-}
-
-impl RemoteChangeNotice {
-    /// The notice of a change to what `watch` names on `machine`.
-    #[must_use]
-    pub fn of(machine: &MachineId, watch: &RemoteWatch) -> Self {
-        let (workspace, project) = match watch {
-            RemoteWatch::Workspace(w) => (w.clone(), None),
-            RemoteWatch::Project(w, p) | RemoteWatch::WorkingCopy(w, p) => {
-                (w.clone(), Some(p.clone()))
-            }
-        };
-        Self {
-            machine: machine.clone(),
-            workspace,
-            project,
         }
     }
 }

@@ -7,7 +7,9 @@
   import { Popover } from 'bits-ui';
   import { untrack } from 'svelte';
   import { inApp } from '../api/http';
-  import { listMachines, type Machine } from '../api/machines';
+  import type { Machine } from '$generated/api';
+  import { listMachines } from '../api/machines';
+  import { machineName } from '../machine-uses';
   import { addFolder, addKnownProject, chooseFolder, setUpFolder } from '../api/workspace-changes';
   import { openAddMachine } from '../machines/target.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -83,7 +85,7 @@
   /** The Add machine dialog for this workspace: a new machine (null), or the projects of one added before */
   function fromMachine(machine: Machine | null) {
     open = false;
-    openAddMachine({ workspace, machine: machine && { id: machine.id, name: machine.name } });
+    openAddMachine({ workspace, machine: machine && { id: machine.id, name: machineName(machine) } });
   }
 
   async function confirmSetUp(folder: string) {
@@ -191,7 +193,7 @@
                         data-machine={machine.id}
                         onclick={() => fromMachine(machine)}
                       >
-                        <span class="workspace-project-name">{machine.name}</span>
+                        <span class="workspace-project-name">{machineName(machine)}</span>
                         <span class="workspace-project-path">{machine.host}</span>
                       </button>
                     </li>

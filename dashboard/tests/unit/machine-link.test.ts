@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { ConnectionState } from '../../src/lib/api/machines';
+import type { LinkState } from '$generated/api';
 import { linkDown, linkShow, linkWords, offersRetry, type LinkShow } from '../../src/lib/machine-link';
 
 // ATM-1039 (docs/remote-projects-design.md §5.2): how a remote project's page shows its machine's connection
 describe('a connection’s state on the page', () => {
-  it.each<[ConnectionState, LinkShow, boolean]>([
+  it.each<[LinkState, LinkShow, boolean]>([
     [{ kind: 'connected' }, 'none', false],
     [{ kind: 'connecting' }, 'quiet', false],
     [{ kind: 'installing', attempt: 1, sent: 0, total: 10 }, 'quiet', false],
-    [{ kind: 'awaiting_approval', url: 'https://login' } as ConnectionState, 'approval', false],
-    [{ kind: 'reconnecting', retry_in: 5, why: 'lost' } as ConnectionState, 'away', true],
+    [{ kind: 'awaiting_approval', url: 'https://login' } as LinkState, 'approval', false],
+    [{ kind: 'reconnecting', retry_in: 5, why: 'lost' } as LinkState, 'away', true],
     [{ kind: 'offline' }, 'away', true],
     [{ kind: 'endpoint_unavailable' }, 'stopped', true],
     [{ kind: 'host_key_changed' }, 'stopped', true],
-    [{ kind: 'auth_failed', reason: 'no key' } as ConnectionState, 'stopped', true],
+    [{ kind: 'auth_failed', reason: 'no key' } as LinkState, 'stopped', true],
     [{ kind: 'failed', message: 'no' }, 'stopped', true],
   ])('%o shows as %s, Retry %s', (state, show, retry) => {
     expect(linkShow(state)).toBe(show);
@@ -32,7 +32,7 @@ describe('a connection’s state on the page', () => {
   ])('%i ms after it was told: %s', (after, words) => {
     const told = 1_000_000;
     const link = {
-      state: { kind: 'reconnecting', retry_in: 10, why: 'lost' } as ConnectionState,
+      state: { kind: 'reconnecting', retry_in: 10, why: 'lost' } as LinkState,
       words: 'atm-lib’s words',
       toldAt: told,
     };
@@ -44,7 +44,7 @@ describe('a connection’s state on the page', () => {
       'box offline',
     );
     expect(linkWords({ state: { kind: 'connected' }, words: null, toldAt: 0 }, 'box', 0)).toBeNull();
-    const untimed = { state: { kind: 'reconnecting', retry_in: 3, why: 'w' } as ConnectionState, words: 'as told' };
+    const untimed = { state: { kind: 'reconnecting', retry_in: 3, why: 'w' } as LinkState, words: 'as told' };
     expect(linkWords(untimed, 'box', 99_000)).toBe('as told');
   });
 

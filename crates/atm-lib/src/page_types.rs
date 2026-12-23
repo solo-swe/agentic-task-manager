@@ -4,13 +4,20 @@
 //! built, so the page is checked against what atm reads and writes. Each type named here brings the types it holds.
 
 use atm_common::document::{Document, DocumentList};
+use atm_common::workspace_record::{AddedProject, PrunedProjects, RemovedProject};
 use atm_common::{Claim, Customization};
 use specta::Types;
 use specta_typescript::Typescript;
 
+use crate::agents::{FolderSkills, SkillInstallReport};
 use crate::changes::CommentRequest;
 use crate::edit::TaskEditRequest;
 use crate::inbox::{NewTask, StatusMove};
+use crate::machines::{
+    MachineAddition, MachineCatalog, MachineList, MachineRemoval, MachineSuggestionList,
+    RemoteAddition, RemoteEntryRemoval, RemoteProjectMove,
+};
+use crate::remote::{ConnectionNotice, MachineNotice, RemoteChangeNotice, RemoteReply};
 use crate::review_drafts::{DraftUpdate, NewDraft};
 use crate::review_pages::{ReviewList, ReviewPage};
 use crate::review_requests::{
@@ -22,7 +29,10 @@ use crate::reviews::{Annotations, ReviewHeader};
 use crate::snapshot::TaskSnapshot;
 use crate::stats::ProjectStats;
 use crate::timeline::{ProjectsTimeline, Timeline};
-use crate::workspaces::{SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects};
+use crate::workspaces::{
+    ProjectAddition, ProjectOrder, SearchResults, WorkspaceDeletion, WorkspaceEdit, WorkspaceList,
+    WorkspaceMembers, WorkspaceProjects,
+};
 
 /// The top of the file written: what made it, and that it isn't edited.
 const HEADER: &str = "// What the dashboard and atm say to each other, written by `cargo make types` from atm-lib's types (ATM-1195).\n\
@@ -70,6 +80,27 @@ pub fn page_types() -> Types {
         .register::<ProjectStats>()
         .register::<Timeline>()
         .register::<ProjectsTimeline>()
+        .register::<WorkspaceEdit>()
+        .register::<WorkspaceDeletion>()
+        .register::<ProjectAddition>()
+        .register::<AddedProject>()
+        .register::<RemovedProject>()
+        .register::<PrunedProjects>()
+        .register::<ProjectOrder>()
+        .register::<MachineList>()
+        .register::<MachineSuggestionList>()
+        .register::<MachineAddition>()
+        .register::<MachineRemoval>()
+        .register::<MachineCatalog>()
+        .register::<RemoteAddition>()
+        .register::<RemoteProjectMove>()
+        .register::<RemoteEntryRemoval>()
+        .register::<ConnectionNotice>()
+        .register::<MachineNotice>()
+        .register::<RemoteChangeNotice>()
+        .register::<RemoteReply>()
+        .register::<FolderSkills>()
+        .register::<SkillInstallReport>()
 }
 
 /// [`page_types`] as one TypeScript file.

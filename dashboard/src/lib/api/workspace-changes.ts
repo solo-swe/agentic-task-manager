@@ -3,6 +3,7 @@
 // JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (by its path, and setting up
 // a project there); the webapp adds projects atm knows, by their ID.
 import { invoke } from '@tauri-apps/api/core';
+import type { ProjectAddition } from '$generated/api';
 import { browserFetch, inApp, request, workspacesUrl } from './http';
 import { remoteFrom, type RemoteProject } from '../load';
 import { changeResult, token, type ChangeResult } from './review-changes';
@@ -126,8 +127,8 @@ export async function addFolder(id: string, path: string): Promise<FolderAddResu
     body: {},
   });
   if (!result.ok) return result;
-  if (result.body.result === 'no_project')
-    return { ok: true, setUp: true, folder: typeof result.body.folder === 'string' ? result.body.folder : path };
+  const added = result.body as ProjectAddition;
+  if (added.result === 'no_project') return { ok: true, setUp: true, folder: added.folder };
   return { ok: true, setUp: false };
 }
 

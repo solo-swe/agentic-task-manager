@@ -106,7 +106,7 @@ fn items<T>(list: AnswerValue<Vec<AnswerValue<T>>>) -> impl Iterator<Item = T> {
 }
 
 /// One of a machine's own workspaces, with its projects, as the picker shows them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct MachineWorkspace {
     pub id: WorkspaceId,
     /// The name it shows there, when it has one
@@ -117,7 +117,7 @@ pub struct MachineWorkspace {
 }
 
 /// One project of a machine's workspace, as that machine lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct MachineProject {
     pub id: ProjectId,
     pub name: String,

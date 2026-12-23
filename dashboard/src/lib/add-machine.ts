@@ -1,7 +1,8 @@
 // The Add machine dialog's rules (docs/remote-projects-design.md §3.2, §3.3, ATM-1037): what the user typed made a
 // form, the suggestions matching it, and what each of the connection's states shows while it connects the first time.
 // The app checks the form again (atm-lib's MachineAddress); this only says early what it would refuse.
-import type { ConnectionState, MachineForm, MachineSuggestion } from './api/machines';
+import type { LinkState, MachineSuggestion } from '$generated/api';
+import type { MachineForm } from './api/machines';
 
 /** The most suggestions shown under the host field */
 export const SHOWN_SUGGESTIONS = 8;
@@ -76,7 +77,7 @@ export function installingLabel(sent: number, total: number): string {
 }
 
 /** What the dialog shows for `state` of the machine called `name` */
-export function connectingView(state: ConnectionState, name: string): ConnectingView {
+export function connectingView(state: LinkState, name: string): ConnectingView {
   switch (state.kind) {
     case 'installing':
       return {

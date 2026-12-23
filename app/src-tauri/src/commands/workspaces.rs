@@ -7,15 +7,19 @@
 
 use std::path::Path;
 
+use atm_common::workspace_record::{AddedProject, PrunedProjects, RemovedProject};
 use atm_common::{MachineId, ProjectId, RemoteEntryKey, WorkspaceId};
 use atm_lib::Workspaces;
-use atm_lib::workspaces::{NewWorkspace, ProjectPlace, WorkspaceChange};
+use atm_lib::machines::{RemoteEntryRemoval, RemoteProjectMove};
+use atm_lib::workspaces::{
+    NewWorkspace, ProjectAddition, ProjectOrder, ProjectPlace, WorkspaceChange, WorkspaceDeletion,
+    WorkspaceEdit,
+};
 use serde::Deserialize;
-use serde_json::{Value, json};
 use specta::Type;
 use tauri::{AppHandle, Runtime, State};
 
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// How a new workspace looks (`atm workspace create`'s `--name`, `--icon`, `--tint`): each part it is given, none
 /// otherwise.
@@ -28,28 +32,6 @@ pub struct NewWorkspaceLook {
     pub icon: Option<String>,
     /// One of the project colors.
     pub color: Option<String>,
-}
-
-/// Where a workspace moves to (`atm workspace move`): just before `before`, or to the end without one.
-#[derive(Debug, Clone, Default, Deserialize, Type)]
-#[serde(default, deny_unknown_fields)]
-pub struct WorkspaceOrder {
-    /// The workspace it goes before; the end when none.
-    pub before: Option<WorkspaceId>,
-}
-
-/// A workspace's change: its look, its place in the order, or both.
-#[derive(Debug, Clone, Default, Deserialize, Type)]
-#[serde(default, deny_unknown_fields)]
-pub struct WorkspaceEdit {
-    /// The name it shows.
-    pub name: Option<String>,
-    /// One of the workspace icons, a Lucide name (ATM-885).
-    pub icon: Option<String>,
-    /// One of the project colors.
-    pub color: Option<String>,
-    /// Where it moves to.
-    pub order: Option<WorkspaceOrder>,
 }
 
 /// The project a workspace gains: one atm knows, by its ID in another workspace, or a folder by the path the user gave
@@ -80,13 +62,13 @@ pub fn create_workspace_in(
     workspaces: &Workspaces,
     id: &str,
     look: &NewWorkspaceLook,
-) -> Result<Value, AppError> {
-    Ok(json!(workspaces.create_with(&NewWorkspace {
+) -> Result<WorkspaceEdit, AppError> {
+    Ok(workspaces.create_with(&NewWorkspace {
         id: WorkspaceId::parse(id)?,
         name: look.name.clone(),
         icon: look.icon.clone(),
         color: look.color.clone(),
-    })?))
+    })?)
 }
 
 /// Change workspace `id`'s look, its place, or both: `{workspace, name?, icon?, color?, order?: the order after}`.
@@ -97,30 +79,25 @@ pub fn create_workspace_in(
 pub fn edit_workspace_in(
     workspaces: &Workspaces,
     id: &WorkspaceId,
-    edit: &WorkspaceEdit,
-) -> Result<Value, AppError> {
-    let change = WorkspaceChange {
-        name: edit.name.clone(),
-        icon: edit.icon.clone(),
-        color: edit.color.clone(),
-        order: edit
-            .order
-            .as_ref()
-            .map(|o| atm_lib::workspaces::WorkspaceOrder {
-                before: o.before.clone(),
-            }),
-    };
-    Ok(json!(workspaces.change(id, &change)?))
+    edit: &WorkspaceChange,
+) -> Result<WorkspaceEdit, AppError> {
+    Ok(workspaces.change(id, edit)?)
 }
 
-/// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
+/// Delete workspace `id`; its projects stay on disk and in the other workspaces.
 ///
 /// # Errors
 /// `default`, no such workspace, the state folder's lock or the file.
-pub fn delete_workspace_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<Value, AppError> {
+pub fn delete_workspace_in(
+    workspaces: &Workspaces,
+    id: &WorkspaceId,
+) -> Result<WorkspaceDeletion, AppError> {
     workspaces.workspace(id)?;
     workspaces.delete(id)?;
-    Ok(json!({"workspace": id, "deleted": true}))
+    Ok(WorkspaceDeletion {
+        workspace: id.clone(),
+        deleted: true,
+    })
 }
 
 /// Add to workspace `id` the project `from` names: `{result, project, damaged}`, or for a folder with no project yet
@@ -133,12 +110,12 @@ pub fn add_project_in(
     workspaces: &Workspaces,
     id: &WorkspaceId,
     from: &ProjectSource,
-) -> Result<Value, AppError> {
+) -> Result<ProjectAddition, AppError> {
     Ok(match from {
-        ProjectSource::Known { workspace, project } => {
-            json!(workspaces.add_known_project(id, workspace, project)?)
-        }
-        ProjectSource::Folder { path } => json!(workspaces.add_folder(id, Path::new(path))?),
+        ProjectSource::Known { workspace, project } => ProjectAddition::Added(Box::new(
+            workspaces.add_known_project(id, workspace, project)?,
+        )),
+        ProjectSource::Folder { path } => workspaces.add_folder(id, Path::new(path))?,
     })
 }
 
@@ -151,8 +128,8 @@ pub fn set_up_project_in(
     workspaces: &Workspaces,
     id: &WorkspaceId,
     path: &str,
-) -> Result<Value, AppError> {
-    Ok(json!(workspaces.set_up_folder(id, Path::new(path))?))
+) -> Result<AddedProject, AppError> {
+    Ok(workspaces.set_up_folder(id, Path::new(path))?)
 }
 
 /// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
@@ -163,26 +140,23 @@ pub fn remove_project_in(
     workspaces: &Workspaces,
     id: &WorkspaceId,
     project: &ProjectId,
-) -> Result<Value, AppError> {
-    Ok(json!(workspaces.remove_listed_project(id, project)?))
+) -> Result<RemovedProject, AppError> {
+    Ok(workspaces.remove_listed_project(id, project)?)
 }
 
 /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
 ///
 /// # Errors
 /// No such workspace, the state folder's lock or the file.
-pub fn prune_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<Value, AppError> {
-    Ok(json!(workspaces.workspace(id)?.prune()?))
+pub fn prune_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<PrunedProjects, AppError> {
+    Ok(workspaces.workspace(id)?.prune()?)
 }
 
 /// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.
-fn changed<R: Runtime>(
-    app: &AppHandle<R>,
-    made: Result<Value, AppError>,
-) -> Result<Json, AppError> {
+fn changed<R: Runtime, T>(app: &AppHandle<R>, made: Result<T, AppError>) -> Result<T, AppError> {
     let value = made?;
     crate::menu::remake(app);
-    Ok(Json(value))
+    Ok(value)
 }
 
 /// A new workspace, `atm workspace create` and `edit`'s look in one.
@@ -196,7 +170,7 @@ pub async fn create_workspace<R: Runtime>(
     state: State<'_, AppState>,
     workspace: String,
     look: NewWorkspaceLook,
-) -> Result<Json, AppError> {
+) -> Result<WorkspaceEdit, AppError> {
     changed(
         &app,
         create_workspace_in(&state.workspaces, &workspace, &look),
@@ -213,8 +187,8 @@ pub async fn edit_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: WorkspaceId,
-    edit: WorkspaceEdit,
-) -> Result<Json, AppError> {
+    edit: WorkspaceChange,
+) -> Result<WorkspaceEdit, AppError> {
     changed(
         &app,
         edit_workspace_in(&state.workspaces, &workspace, &edit),
@@ -231,7 +205,7 @@ pub async fn delete_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: WorkspaceId,
-) -> Result<Json, AppError> {
+) -> Result<WorkspaceDeletion, AppError> {
     changed(&app, delete_workspace_in(&state.workspaces, &workspace))
 }
 
@@ -246,7 +220,7 @@ pub async fn add_workspace_project<R: Runtime>(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     from: ProjectSource,
-) -> Result<Json, AppError> {
+) -> Result<ProjectAddition, AppError> {
     changed(&app, add_project_in(&state.workspaces, &workspace, &from))
 }
 
@@ -262,7 +236,7 @@ pub async fn set_up_workspace_project<R: Runtime>(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     path: String,
-) -> Result<Json, AppError> {
+) -> Result<AddedProject, AppError> {
     changed(
         &app,
         set_up_project_in(&state.workspaces, &workspace, &path),
@@ -280,7 +254,7 @@ pub async fn remove_workspace_project<R: Runtime>(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     project: ProjectId,
-) -> Result<Json, AppError> {
+) -> Result<RemovedProject, AppError> {
     changed(
         &app,
         remove_project_in(&state.workspaces, &workspace, &project),
@@ -300,11 +274,10 @@ pub async fn move_workspace_project<R: Runtime>(
     workspace: WorkspaceId,
     project: ProjectId,
     before: Option<ProjectId>,
-) -> Result<Json, AppError> {
+) -> Result<ProjectOrder, AppError> {
     let moved = state
         .workspaces
         .move_listed_project(&workspace, &project, &ProjectPlace { before })
-        .map(|order| json!(order))
         .map_err(AppError::from);
     changed(&app, moved)
 }
@@ -326,7 +299,7 @@ pub async fn move_remote_project<R: Runtime>(
     server_workspace: WorkspaceId,
     project: ProjectId,
     before: Option<ProjectId>,
-) -> Result<Json, AppError> {
+) -> Result<RemoteProjectMove, AppError> {
     let moved = state
         .workspaces
         .runtime()
@@ -338,7 +311,7 @@ pub async fn move_remote_project<R: Runtime>(
             &project,
             before.as_ref(),
         )
-        .map(|moved| json!({ "moved": moved }))
+        .map(|moved| RemoteProjectMove { moved })
         .map_err(AppError::from);
     changed(&app, moved)
 }
@@ -359,7 +332,7 @@ pub async fn remove_remote_project<R: Runtime>(
     machine: MachineId,
     server_workspace: WorkspaceId,
     project: Option<ProjectId>,
-) -> Result<Json, AppError> {
+) -> Result<RemoteEntryRemoval, AppError> {
     let key = project
         .as_ref()
         .map_or(RemoteEntryKey::All, RemoteEntryKey::Project);
@@ -368,7 +341,7 @@ pub async fn remove_remote_project<R: Runtime>(
         .runtime()
         .machines()
         .remove_from_workspace(&workspace, &machine, &server_workspace, key)
-        .map(|removed| json!({ "removed": removed }))
+        .map(|removed| RemoteEntryRemoval { removed })
         .map_err(AppError::from);
     changed(&app, removed)
 }
@@ -383,7 +356,7 @@ pub async fn prune_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     workspace: WorkspaceId,
-) -> Result<Json, AppError> {
+) -> Result<PrunedProjects, AppError> {
     changed(&app, prune_in(&state.workspaces, &workspace))
 }
 

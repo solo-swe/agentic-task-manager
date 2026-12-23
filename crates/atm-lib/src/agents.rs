@@ -116,7 +116,7 @@ pub struct SkillFolder {
 }
 
 /// Whose skills a skill folder holds: the user's, read in every project, or one project's, committed with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SkillScope {
     User,
@@ -293,6 +293,19 @@ impl Serialize for AgentHarness {
 impl Serialize for SkillFolder {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         serializer.serialize_str(self.id)
+    }
+}
+
+// Served by their IDs, as their `Serialize` has them
+impl specta::Type for AgentHarness {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
+    }
+}
+
+impl specta::Type for SkillFolder {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
     }
 }
 

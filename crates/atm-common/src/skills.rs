@@ -101,5 +101,12 @@ impl Serialize for Skill {
     }
 }
 
+// Served by its name, as its `Serialize` has it
+impl specta::Type for Skill {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
+    }
+}
+
 #[cfg(test)]
 mod tests;

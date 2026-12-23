@@ -101,7 +101,8 @@ impl MachineId {
 /// The host `ssh` reaches a machine at: a host name, an alias of `~/.ssh/config`, a tailnet's name or an address (IPv4,
 /// or IPv6 without brackets). Letters, digits, `.`, `-`, `_` and `:`, 1 to 253 of them, not starting with `-`, so
 /// `ssh` never reads it as an option.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, specta::Type)]
+#[specta(transparent)]
 pub struct MachineHost(String);
 
 impl MachineHost {
@@ -131,7 +132,8 @@ impl MachineHost {
 }
 
 /// The user `ssh` logs in to a machine as: letters, digits, `.`, `_` and `-`, 1 to 32 of them, not starting with `-`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, specta::Type)]
+#[specta(transparent)]
 pub struct MachineUser(String);
 
 impl MachineUser {
@@ -164,7 +166,7 @@ text_id!(MachineHost);
 text_id!(MachineUser);
 
 /// How a machine is reached.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum MachineRoute {
     /// The system's `ssh`, corridor's only route today; a tailnet's machine is reached by its name like any host.
@@ -209,7 +211,7 @@ pub fn check_machine_name(name: &str) -> Result<()> {
 
 /// One machine of `machines.json`. Read only with an `id` and a `host` that are one; the rest read as missing when
 /// they aren't what they should be, and are written back as the file had them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(remote = "Self")]
 pub struct Machine {
     id: MachineId,
@@ -218,6 +220,7 @@ pub struct Machine {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     name: Option<String>,
     host: MachineHost,
     /// None: `ssh`'s own default and `~/.ssh/config` apply.
@@ -226,6 +229,7 @@ pub struct Machine {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = MachineUser)]
     user: Option<MachineUser>,
     /// None: `ssh`'s own default and `~/.ssh/config` apply.
     #[serde(
@@ -233,6 +237,7 @@ pub struct Machine {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u16)]
     port: Option<NonZeroU16>,
     /// None when the file names no route this atm knows (a newer atm's): this atm can't reach it.
     #[serde(
@@ -240,12 +245,14 @@ pub struct Machine {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = MachineRoute)]
     route: Option<MachineRoute>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     added_at: Option<Instant>,
     /// None until its connection said, or when it runs a system this atm doesn't name.
     #[serde(
@@ -253,6 +260,7 @@ pub struct Machine {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = MachineOs)]
     os: Option<MachineOs>,
     #[serde(skip)]
     layout: Layout,

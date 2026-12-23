@@ -6,11 +6,12 @@
 // before it leaves, and one in flight when the link drops says it may not have been made, as corridor never sends it
 // again.
 import { invoke } from '@tauri-apps/api/core';
+import type { MachineOs, RemoteReply } from '$generated/api';
 import { idSegment } from './id-segment';
 
-/** The systems atm names a machine's by (atm-common's `MachineOs`), as its connection last said */
-export const MACHINE_SYSTEMS = ['linux', 'macos', 'windows'] as const;
-export type MachineOs = (typeof MACHINE_SYSTEMS)[number];
+/** The systems atm names a machine's by (atm-common's `MachineOs`), as its connection last said: checked at runtime,
+ * as another machine's atm may name one this page doesn't */
+export const MACHINE_SYSTEMS: readonly MachineOs[] = ['linux', 'macos', 'windows'];
 
 /** `value` as a machine's system; none for anything else */
 export function machineOsOf(value: unknown): MachineOs | undefined {
@@ -98,13 +99,6 @@ export function remoteRoute(url: string): RemoteRoute | null {
   return { home, path: `${there}/${route.map(encodeURIComponent).join('/')}${parsed.search}` };
 }
 
-/** The app's answer to `remote_request` (`PageResponse`) */
-interface PageResponse {
-  status: number;
-  headers: [string, string][];
-  body: number[];
-}
-
 /** A JSON error as the page's `fetch` would get it from atm serve */
 function errorAnswer(message: string, status: number): Response {
   return new Response(JSON.stringify({ error: message }), {
@@ -137,7 +131,7 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
   if (writes && connected.get(home.machine) === false) return errorAnswer(offlineWrite(home.machineName), 503);
   const headers = [...new Headers(init?.headers).entries()];
   try {
-    const answer = await invoke<PageResponse>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine: home.machine,
       request: { method, path, headers, body: bytesOf(init?.body) },
     });
@@ -162,7 +156,7 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
  * not JSON */
 export async function askMachine(machine: string, path: string): Promise<unknown> {
   try {
-    const answer = await invoke<PageResponse>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine,
       request: { method: 'GET', path, headers: [], body: [] },
     });
@@ -183,7 +177,7 @@ export type RemoteListing =
 /** Workspace `workspace`'s projects on machine `machine`, asked with `known` (the tag last got) */
 export async function listRemoteProjects(machine: string, workspace: string, known?: string): Promise<RemoteListing> {
   try {
-    const answer = await invoke<PageResponse>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine,
       request: {
         method: 'GET',

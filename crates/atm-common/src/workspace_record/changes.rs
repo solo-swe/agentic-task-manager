@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::ProjectEntry;
 
 /// What happened to a project's entry when atm met the project.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Registration {
     /// It is listed now.
@@ -51,7 +51,7 @@ pub struct ProjectList {
 }
 
 /// What adding a project to a workspace did.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct AddedProject {
     pub result: Registration,
     /// Its entry now; none when it has none (it opted out).
@@ -59,18 +59,19 @@ pub struct AddedProject {
     pub damaged: Option<String>,
     /// Whether the project was set up in its folder for this, when the addition could do that.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = bool)]
     pub set_up: Option<bool>,
 }
 
 /// The project a removal took out of a workspace.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct RemovedProject {
     pub removed: ProjectEntry,
     pub damaged: Option<String>,
 }
 
 /// The projects a pruning took out of a workspace: those whose task folder is gone.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct PrunedProjects {
     pub removed: Vec<ProjectEntry>,
     pub damaged: Option<String>,

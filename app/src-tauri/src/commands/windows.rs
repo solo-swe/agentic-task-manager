@@ -2,11 +2,11 @@
 //! skills (their status, and connecting them).
 
 use atm_common::{ProjectId, WorkspaceId};
-use serde_json::json;
+use atm_lib::agents::{FolderSkills, SkillInstallReport};
 use tauri::ipc::Channel;
 use tauri::{Runtime, State, WebviewWindow};
 
-use super::state::{AppError, AppState, ChangeNotice, Json};
+use super::state::{AppError, AppState, ChangeNotice};
 
 /// Be told on `channel` when a workspace's list or any of its projects changes. The subscription's ID.
 ///
@@ -83,34 +83,32 @@ pub async fn subscribe_working_copy<R: Runtime>(
 /// None: a `Result`, as every async command is.
 #[tauri::command]
 #[specta::specta]
-pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError> {
-    Ok(Json(json!(
-        state
-            .workspaces
-            .runtime()
-            .harnesses()
-            .status(None, atm_common::VERSION)
-    )))
+pub async fn agents_status(state: State<'_, AppState>) -> Result<Vec<FolderSkills>, AppError> {
+    Ok(state
+        .workspaces
+        .runtime()
+        .harnesses()
+        .status(None, atm_common::VERSION))
 }
 
 /// `atm agents install --harness <harness>` (T-458): this version's skills where the harness reads the user's, the
-/// same atm-lib code as the command; `{written: [{harness, skill, path, how, action}], refused: [{path, reason}]}`. Only
-/// ever run by the user's click on the app's button: nothing calls it on its own.
+/// same atm-lib code as the command: the skills written and the folders refused. Only ever run by the user's click on
+/// the app's button: nothing calls it on its own.
 ///
 /// # Errors
 /// A harness atm doesn't know; a folder or file that can't be written.
 #[tauri::command]
 #[specta::specta]
-pub async fn connect_agents(state: State<'_, AppState>, harness: String) -> Result<Json, AppError> {
-    let installed = state.workspaces.runtime().harnesses().install(
+pub async fn connect_agents(
+    state: State<'_, AppState>,
+    harness: String,
+) -> Result<SkillInstallReport, AppError> {
+    Ok(state.workspaces.runtime().harnesses().install(
         Some(&harness),
         None,
         false,
         atm_common::VERSION,
-    )?;
-    Ok(Json(
-        json!({"written": installed.written, "refused": installed.refused}),
-    ))
+    )?)
 }
 
 /// Be told on `channel` the dashboard address of each `atm://` link the app opens in the calling window (T-459,

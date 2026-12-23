@@ -2,13 +2,14 @@
 // ATM-1039): each one's state as the app tells it, for the pages to show, and the transport told whether it is
 // connected (a write waits for it: api/remote.ts). *Retry now* connects again, and moves `generation` on, so what
 // watched the old connection watches the new one.
-import { retryMachine, watchMachine, type ConnectionState } from '../api/machines';
+import type { LinkState } from '$generated/api';
+import { retryMachine, watchMachine } from '../api/machines';
 import { setMachineConnected } from '../api/remote';
 
 /** A machine's connection as last told: its state, the words for it, and when it was told (ms; a retry's time is
  * counted from it, ATM-1055) */
 export interface MachineLink {
-  state: ConnectionState;
+  state: LinkState;
   words: string | null;
   toldAt: number;
 }

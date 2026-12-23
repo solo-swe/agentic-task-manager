@@ -1,9 +1,9 @@
 // What the Workspaces screen says of a machine (docs/remote-projects-design.md §6, ATM-1042): how it is reached, the
 // state of its connection in a word or two, what atm there says of itself, and which workspaces here list projects on
 // it, and which.
+import type { LinkState, Machine, WorkspaceRemoteEntries } from '$generated/api';
 import { DEFAULT_WORKSPACE } from './api/workspace';
-import type { ConnectionState, Machine, MachineFacts } from './api/machines';
-import { remoteFrom } from './load';
+import type { MachineFacts } from './api/machines';
 
 /** A workspace here that lists projects on a machine, and which, in words (`ATM, LAB`, `all projects`) */
 export interface MachineUse {
@@ -11,14 +11,10 @@ export interface MachineUse {
   projects: string;
 }
 
-/** The workspaces of `uses` (`list_machines`' `uses`: `[{workspace, entries}]`) that list projects on machine
- * `machine`, in their order; an entry that isn't one left out */
-export function machineUses(uses: unknown, machine: string): MachineUse[] {
-  return (Array.isArray(uses) ? uses : []).flatMap((u: unknown) => {
-    if (!u || typeof u !== 'object') return [];
-    const { workspace, entries } = u as Record<string, unknown>;
-    if (typeof workspace !== 'string' || !workspace) return [];
-    const named = remoteFrom(entries)
+/** The workspaces of `uses` (`list_machines`' `uses`) that list projects on machine `machine`, in their order */
+export function machineUses(uses: WorkspaceRemoteEntries[], machine: string): MachineUse[] {
+  return uses.flatMap(({ workspace, entries }) => {
+    const named = entries
       .filter((e) => e.machine === machine)
       .map((e) =>
         e.all
@@ -41,6 +37,11 @@ export function platformName(facts: MachineFacts | null): string | null {
   return facts.arch ? `${os} ${ARCH_NAMES[facts.arch] ?? facts.arch}` : os;
 }
 
+/** What people call machine `machine`: its ID when it has no name, as atm says it */
+export function machineName(machine: Machine): string {
+  return machine.name ?? machine.id;
+}
+
 /** Where a machine is reached: `me@build-box.lan:2222`, a user and a port only when given */
 export function machineAddress(machine: Machine): string {
   const at = machine.user ? `${machine.user}@${machine.host}` : machine.host;
@@ -58,7 +59,7 @@ export function machineLine(machine: Machine, facts: MachineFacts | null): strin
   return parts.join(' · ');
 }
 
-const STATE_WORDS: Record<ConnectionState['kind'], string> = {
+const STATE_WORDS: Record<LinkState['kind'], string> = {
   connected: 'connected',
   connecting: 'connecting',
   installing: 'installing atm',
@@ -76,6 +77,6 @@ const STATE_WORDS: Record<ConnectionState['kind'], string> = {
 };
 
 /** A machine's connection in a word or two, for its row; `not connected` before the app has told it */
-export function stateWord(state: ConnectionState | undefined): string {
+export function stateWord(state: LinkState | undefined): string {
   return state ? (STATE_WORDS[state.kind] ?? state.kind) : 'not connected';
 }

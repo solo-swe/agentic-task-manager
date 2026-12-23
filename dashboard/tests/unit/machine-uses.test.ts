@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { ConnectionState, Machine } from '../../src/lib/api/machines';
-import { machineAddress, machineLine, machineUses, platformName, stateWord } from '../../src/lib/machine-uses';
+import type { LinkState, Machine, RemoteListEntry } from '$generated/api';
+import {
+  machineAddress,
+  machineLine,
+  machineName,
+  machineUses,
+  platformName,
+  stateWord,
+} from '../../src/lib/machine-uses';
 
 // ATM-1042: what the Workspaces screen says of a machine
-const entry = (machine: string, extra: Record<string, unknown>) => ({
+const entry = (machine: string, extra: Partial<RemoteListEntry>): RemoteListEntry => ({
   machine,
   machine_name: machine,
   workspace: 'default',
   all: false,
+  id: null,
+  name: null,
   ...extra,
 });
 
@@ -45,10 +54,8 @@ describe('the workspaces using a machine', () => {
   });
 
   it.each([
-    ['nothing', undefined],
-    ['not a list', { workspace: 'w' }],
-    ['entries that aren’t uses', [null, 7, { entries: [entry('box', {})] }, { workspace: '', entries: [] }]],
-    ['a workspace without entries', [{ workspace: 'w' }]],
+    ['no uses', []],
+    ['a workspace without entries', [{ workspace: 'w', entries: [] }]],
   ])('are none for %s', (_, uses) => {
     expect(machineUses(uses, 'box')).toEqual([]);
   });
@@ -56,6 +63,11 @@ describe('the workspaces using a machine', () => {
 
 describe('a machine’s detail line', () => {
   const machine: Machine = { id: 'box', name: 'Build box', host: 'build-box.lan', route: 'ssh' };
+
+  it('calls it by its name, else its ID, as atm does', () => {
+    expect(machineName(machine)).toBe('Build box');
+    expect(machineName({ id: 'box', host: 'box.lan' })).toBe('box');
+  });
 
   it('says how it is reached, a user and a port only when given', () => {
     expect(machineAddress(machine)).toBe('build-box.lan');
@@ -90,7 +102,7 @@ describe('a machine’s detail line', () => {
 });
 
 describe('a machine’s state in a word or two', () => {
-  it.each<[ConnectionState | undefined, string]>([
+  it.each<[LinkState | undefined, string]>([
     [undefined, 'not connected'],
     [{ kind: 'connected' }, 'connected'],
     [{ kind: 'connecting' }, 'connecting'],
@@ -111,6 +123,6 @@ describe('a machine’s state in a word or two', () => {
   });
 
   it('a newer app’s state is its kind', () => {
-    expect(stateWord({ kind: 'dreaming' } as unknown as ConnectionState)).toBe('dreaming');
+    expect(stateWord({ kind: 'dreaming' } as unknown as LinkState)).toBe('dreaming');
   });
 });

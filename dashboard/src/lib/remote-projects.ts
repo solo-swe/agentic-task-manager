@@ -3,8 +3,8 @@
 // projects under their own IDs (`<id>@<machine>`), named `ATM @ build-box` wherever a project's name shows. A machine
 // that can't be read now keeps the projects the workspace names, as it last named them; all of a workspace's, which it
 // can't know, wait for it.
-import type { ConnectionState } from './api/machines';
-import { remotePageId, type MachineOs, type RemoteHome } from './api/remote';
+import type { LinkState, MachineOs } from '$generated/api';
+import { remotePageId, type RemoteHome } from './api/remote';
 import { projectsFrom, type ProjectEntry, type RemoteProject } from './load';
 import { linkDown, linkShow } from './machine-link';
 
@@ -104,7 +104,7 @@ export interface AbsentMachine {
  * as up, as a page takes it), in the order their projects come */
 export function absentMachines(
   projects: readonly ProjectEntry[],
-  stateOf: (machine: string) => ConnectionState | undefined,
+  stateOf: (machine: string) => LinkState | undefined,
 ): AbsentMachine[] {
   const absent = new Map<string, AbsentMachine>();
   for (const project of projects) {

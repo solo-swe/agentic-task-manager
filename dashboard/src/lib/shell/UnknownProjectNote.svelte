@@ -4,7 +4,8 @@
   // §5.3), whose machine the app may not list at all; lib/unknown-project.ts decides which
   import { dashboard } from '../state.svelte';
   import { inApp } from '../api/http';
-  import { listMachines, type Machine } from '../api/machines';
+  import type { Machine } from '$generated/api';
+  import { listMachines } from '../api/machines';
   import { openAddMachine } from '../machines/target.svelte';
   import { REMOTE_PROJECT } from '../address';
   import { unknownProject } from '../unknown-project';

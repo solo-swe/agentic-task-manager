@@ -3,8 +3,9 @@
 // ones, a remote one among the projects of its machine's workspace, the entries the workspace file keeps in order
 // (docs/remote-projects-design.md §2.2). The rows of all of a machine workspace's projects follow the machine's own
 // order, so they don't move.
+import type { MachineOs } from '$generated/api';
 import { ALL_PROJECTS_ROW } from './app-tabs.svelte';
-import type { MachineOs, RemoteHome } from './api/remote';
+import type { RemoteHome } from './api/remote';
 import type { RemoteProject } from './load';
 
 /** Where page project `id` is when it is a remote one (`remoteHome`) */

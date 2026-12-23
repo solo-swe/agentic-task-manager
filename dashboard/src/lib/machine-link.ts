@@ -2,7 +2,7 @@
 // once connected; a quiet line while it connects; a banner to approve it in the browser; and while the machine is away
 // or the connection stopped, what happened in the page's header, with Retry now, over the page's last answer, dimmed
 // and read-only.
-import type { ConnectionState } from './api/machines';
+import type { LinkState } from '$generated/api';
 
 /** What the page shows for a connection's state */
 export type LinkShow =
@@ -18,7 +18,7 @@ export type LinkShow =
    * retry by itself */
   | 'stopped';
 
-export function linkShow(state: ConnectionState): LinkShow {
+export function linkShow(state: LinkState): LinkShow {
   switch (state.kind) {
     case 'connected':
       return 'none';
@@ -36,7 +36,7 @@ export function linkShow(state: ConnectionState): LinkShow {
 }
 
 /** Whether the page keeps its last answer, dimmed and read-only, and reads again on a timer: any state but connected */
-export function linkDown(state: ConnectionState | undefined): boolean {
+export function linkDown(state: LinkState | undefined): boolean {
   return state !== undefined && state.kind !== 'connected';
 }
 
@@ -44,7 +44,7 @@ export function linkDown(state: ConnectionState | undefined): boolean {
  * but while it is away and retrying, the seconds left counted down from when it was told (`toldAt`), and *retrying…*
  * once it is due */
 export function linkWords(
-  link: { state: ConnectionState; words: string | null; toldAt?: number },
+  link: { state: LinkState; words: string | null; toldAt?: number },
   machineName: string,
   now: number,
 ): string | null {

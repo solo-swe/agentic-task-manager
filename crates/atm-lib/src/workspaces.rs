@@ -17,10 +17,11 @@ pub use listing::{
     WorkspaceMembers, WorkspaceProjects, remote_entries,
 };
 pub use look::{
-    NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,
+    NewWorkspace, WorkspaceChange, WorkspaceDeletion, WorkspaceEdit, WorkspaceList, WorkspaceOrder,
+    WorkspaceOverview,
 };
 pub use member::Member;
-pub use membership::{KnownProject, ProjectOrder, ProjectPlace};
+pub use membership::{KnownProject, ProjectAddition, ProjectOrder, ProjectPlace};
 pub use workspace::{ProjectStamp, Workspace, too_large};
 // What a member's store is made of, for the front ends' `ETag`s (they depend on atm-lib, not atm-db)
 pub use atm_db::{CopyStamp, StoreStamp};

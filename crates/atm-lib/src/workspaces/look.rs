@@ -25,7 +25,7 @@ pub struct NewWorkspace {
 
 /// A workspace's change (the server's PATCH body; the app's `edit_workspace`): each of its look given is set, an
 /// empty one cleared; `order` moves it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceChange {
     /// The name it shows.
@@ -39,7 +39,7 @@ pub struct WorkspaceChange {
 }
 
 /// Where a workspace moves to: just before `before`, or to the end without one.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceOrder {
     /// The workspace it goes before.
@@ -63,17 +63,26 @@ pub struct WorkspaceList {
     pub recent: WorkspaceId,
 }
 
+/// A workspace deleted: which, and that it is; its projects stay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct WorkspaceDeletion {
+    pub workspace: WorkspaceId,
+    pub deleted: bool,
+}
+
 /// A workspace made or changed: its look afterwards and, when it was moved, the order afterwards.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WorkspaceEdit {
     pub workspace: WorkspaceId,
     /// Whether it was made here (served only then).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
     pub created: bool,
     /// Its look afterwards; none when the change didn't touch it.
     #[serde(flatten)]
     pub look: WorkspaceLook,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Vec<WorkspaceId>)]
     pub order: Option<Vec<WorkspaceId>>,
 }
 

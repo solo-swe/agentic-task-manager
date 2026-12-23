@@ -64,7 +64,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
 }
 
 /// What `install_skills` did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SkillInstallReport {
     /// The skills written or found as they should be.
     pub written: Vec<WrittenSkill>,
@@ -73,7 +73,7 @@ pub struct SkillInstallReport {
 }
 
 /// A skill in a skill folder, after an install: `--json` serves it as it is, the folder by its ID as `harness`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WrittenSkill {
     #[serde(rename = "harness")]
     pub folder: &'static SkillFolder,
@@ -85,7 +85,7 @@ pub struct WrittenSkill {
 
 /// How a skill is in a skill folder: a link to the user's copy in atm's folder, or a copy of its own (a project's,
 /// `--copy`, or a folder whose harnesses don't follow links).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SkillCopy {
     Link,
@@ -104,7 +104,7 @@ impl SkillCopy {
 }
 
 /// What an install did to a skill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SkillAction {
     Installed,
@@ -126,7 +126,7 @@ impl SkillAction {
 }
 
 /// A folder an install left alone, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RefusedFolder {
     pub path: String,
     pub reason: &'static str,

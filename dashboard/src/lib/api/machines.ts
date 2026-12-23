@@ -2,6 +2,19 @@
 // only the app reaches another machine. Each acts on the user's action in the page: the Add machine dialog's
 // suggestions, a machine added once atm answers there (its new host key confirmed by the user first), and renamed.
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type {
+  ConnectionNotice,
+  Machine,
+  MachineAddition,
+  MachineCatalog,
+  MachineList,
+  MachineNotice,
+  MachineRemoval,
+  MachineSuggestion,
+  MachineSuggestionList,
+  RemoteAddition,
+  RemoteReply,
+} from '$generated/api';
 import { inApp } from './http';
 
 /** A machine as the user types it: its host, a user and a port only when given, and what they call it */
@@ -12,52 +25,9 @@ export interface MachineForm {
   name?: string;
 }
 
-/** A host the dialog suggests, and where it was found */
-export interface MachineSuggestion {
-  host: string;
-  source: 'ssh_config';
-}
-
-/** A connection's state, as atm-lib's `LinkState` reads (`{kind, …}`) */
-export type ConnectionState =
-  | { kind: 'connecting' }
-  | { kind: 'installing'; attempt: number; sent: number; total: number }
-  | { kind: 'awaiting_approval'; url: string }
-  | { kind: 'connected' }
-  | { kind: 'reconnecting'; retry_in: number; why: string }
-  | { kind: 'offline' }
-  | { kind: 'endpoint_unavailable' }
-  // `here` and `there`: the protocol's version on each side (ATM-1060)
-  | { kind: 'version_mismatch'; update: 'this_app' | 'machine'; here: number; there: number }
-  | { kind: 'host_key_unknown'; fingerprint: string }
-  | { kind: 'host_key_changed' }
-  | { kind: 'auth_failed'; reason: string }
-  | { kind: 'unsupported_platform'; os: string; arch: string }
-  | { kind: 'install_failed'; reason: string }
-  | { kind: 'failed'; message: string };
-
-/** What the app tells while a machine is being added: its connection's state, and the words for it */
-export interface ConnectionNotice {
-  state: ConnectionState;
-  words: string | null;
-}
-
-/** A machine as the app keeps it: a user and a port only when given, and how it is reached (`ssh`) */
-export interface Machine {
-  id: string;
-  name: string;
-  host: string;
-  user?: string;
-  port?: number;
-  route?: string;
-}
-
 /** What adding came to: added, with atm's version there; a new host key for the user to confirm, nothing kept; or why
  * not, in words saying what to do */
-export type AdditionResult =
-  | { ok: true; outcome: 'added'; machine: Machine; version: string }
-  | { ok: true; outcome: 'host_key_unknown'; fingerprint: string }
-  | { ok: false; message: string };
+export type AdditionResult = ({ ok: true } & MachineAddition) | { ok: false; message: string };
 
 const message = (e: unknown) =>
   e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' ? e.message : String(e);
@@ -69,11 +39,8 @@ export const SUGGESTIONS_WAIT_MS = 300;
  * [`SUGGESTIONS_WAIT_MS`] */
 export async function machineSuggestions(): Promise<MachineSuggestion[]> {
   if (!inApp) return [];
-  const asked = invoke<{ suggestions?: unknown }>('machine_suggestions').then(
-    (answer) =>
-      (Array.isArray(answer.suggestions) ? answer.suggestions : []).filter(
-        (s): s is MachineSuggestion => !!s && typeof s === 'object' && typeof s.host === 'string',
-      ),
+  const asked = invoke<MachineSuggestionList>('machine_suggestions').then(
+    (answer) => answer.suggestions,
     () => [],
   );
   const late = new Promise<MachineSuggestion[]>((resolve) => setTimeout(() => resolve([]), SUGGESTIONS_WAIT_MS));
@@ -91,27 +58,10 @@ export async function addMachine(
   const channel = new Channel<ConnectionNotice>();
   channel.onmessage = onNotice;
   try {
-    const added = await invoke<Record<string, unknown>>('add_machine', { form, fingerprint, channel });
-    if (added.outcome === 'host_key_unknown')
-      return { ok: true, outcome: 'host_key_unknown', fingerprint: String(added.fingerprint) };
-    return { ok: true, outcome: 'added', machine: added.machine as Machine, version: String(added.version) };
+    return { ok: true, ...(await invoke<MachineAddition>('add_machine', { form, fingerprint, channel })) };
   } catch (e) {
     return { ok: false, message: message(e) };
   }
-}
-
-/** The machines of `list_machines`' answer: an entry without an ID or a name left out */
-function machinesFrom(list: unknown): Machine[] {
-  return (Array.isArray(list) ? list : []).flatMap((m: unknown) => {
-    if (!m || typeof m !== 'object') return [];
-    const e = m as Record<string, unknown>;
-    if (typeof e.id !== 'string' || typeof e.name !== 'string') return [];
-    const machine: Machine = { id: e.id, name: e.name, host: typeof e.host === 'string' ? e.host : e.id };
-    if (typeof e.user === 'string') machine.user = e.user;
-    if (typeof e.port === 'number') machine.port = e.port;
-    if (typeof e.route === 'string') machine.route = e.route;
-    return [machine];
-  });
 }
 
 /** The user's machines, in the order they were added; none outside the app or when the app can't say */
@@ -119,13 +69,12 @@ export async function listMachines(): Promise<Machine[]> {
   return (await machinesInUse()).machines;
 }
 
-/** The user's machines, and the workspaces that list projects on them as the app says (`uses`: `[{workspace,
- * entries}]`, read by `machine-uses.ts`); none outside the app or when the app can't say */
-export async function machinesInUse(): Promise<{ machines: Machine[]; uses: unknown }> {
+/** The user's machines, and the workspaces that list projects on them as the app says (read by `machine-uses.ts`);
+ * none outside the app or when the app can't say */
+export async function machinesInUse(): Promise<MachineList> {
   if (!inApp) return { machines: [], uses: [] };
   try {
-    const answer = await invoke<{ machines?: unknown; uses?: unknown }>('list_machines');
-    return { machines: machinesFrom(answer.machines), uses: answer.uses ?? [] };
+    return await invoke<MachineList>('list_machines');
   } catch {
     return { machines: [], uses: [] };
   }
@@ -142,7 +91,7 @@ export interface MachineFacts {
 /** What atm on machine `machine` answers to whoami, through its connection; null when it can't be asked */
 export async function machineFacts(machine: string): Promise<MachineFacts | null> {
   try {
-    const answer = await invoke<{ status: number; body: number[] }>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine,
       request: { method: 'GET', path: '__atm/whoami', headers: [], body: [] },
     });
@@ -165,25 +114,22 @@ export async function removeMachine(
   id: string,
 ): Promise<{ ok: true; workspaces: string[] } | { ok: false; message: string }> {
   try {
-    const answer = await invoke<{ workspaces?: unknown }>('remove_machine', { machine: id });
-    const workspaces = Array.isArray(answer.workspaces)
-      ? answer.workspaces.filter((w): w is string => typeof w === 'string')
-      : [];
-    return { ok: true, workspaces };
+    const answer = await invoke<MachineRemoval>('remove_machine', { machine: id });
+    return { ok: true, workspaces: answer.workspaces };
   } catch (e) {
     return { ok: false, message: message(e) };
   }
 }
 
 /** The workspaces of atm on machine `machine`, each with its projects, those workspace `workspace` here lists marked:
- * the app's answer as it is (`{workspaces: [...]}`, read by `machine-projects.ts`), or why not */
+ * the app's answer as it is (read by `machine-projects.ts`), or why not */
 export async function machineCatalog(
   machine: string,
   workspace: string,
-): Promise<{ ok: true; answer: unknown } | { ok: false; message: string }> {
+): Promise<{ ok: true; answer: MachineCatalog } | { ok: false; message: string }> {
   if (!inApp) return { ok: false, message: 'Another machine’s projects are added in the atm app.' };
   try {
-    return { ok: true, answer: await invoke('machine_projects', { machine, workspace }) };
+    return { ok: true, answer: await invoke<MachineCatalog>('machine_projects', { machine, workspace }) };
   } catch (e) {
     return { ok: false, message: message(e) };
   }
@@ -205,32 +151,24 @@ export async function addRemoteProjects(
   projects: PickedRemoteProject[] | null,
 ): Promise<{ ok: true; added: number } | { ok: false; message: string }> {
   try {
-    const answer = await invoke<{ added?: unknown }>('add_remote_projects', {
+    const answer = await invoke<RemoteAddition>('add_remote_projects', {
       workspace,
       machine,
       serverWorkspace,
       projects,
     });
-    return { ok: true, added: typeof answer.added === 'number' ? answer.added : 0 };
+    return { ok: true, added: answer.added };
   } catch (e) {
     return { ok: false, message: message(e) };
   }
 }
 
-/** What the app tells of a machine's connection (`MachineNotice`, ATM-1039): its state, and the words the page shows
- * for it (none once connected) */
-export interface MachineLinkNotice {
-  machine: string;
-  state: ConnectionState;
-  words: string | null;
-}
-
 /** Be told `onNotice` of machine `machine`'s connection now and at each change; the function returned ends it (called
  * before the app has answered, it ends it as soon as it has). A machine the app can't watch says why, as a notice */
-export function watchMachine(machine: string, onNotice: (notice: MachineLinkNotice) => void): () => void {
+export function watchMachine(machine: string, onNotice: (notice: MachineNotice) => void): () => void {
   let ended = false;
   let id: number | null = null;
-  const channel = new Channel<MachineLinkNotice>();
+  const channel = new Channel<MachineNotice>();
   channel.onmessage = (notice) => {
     if (!ended) onNotice(notice);
   };

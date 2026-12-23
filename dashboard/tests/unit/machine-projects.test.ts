@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import type { MachineProject, MachineWorkspace } from '$generated/api';
 import {
   NO_PICKS,
   addLabel,
   additionsOf,
-  catalogOf,
   pickAll,
   pickProject,
+  serverWorkspaceName,
   unlistedHint,
   unlistedWhy,
-  type MachineWorkspace,
 } from '../../src/lib/machine-projects';
 
 // ATM-1038: choosing a machine's projects for a workspace here
-const project = (id: string, fields: Partial<MachineWorkspace['projects'][number]> = {}) => ({
+const project = (id: string, fields: Partial<MachineProject> = {}): MachineProject => ({
   id,
   name: id.toUpperCase(),
   key: null,
@@ -22,64 +22,19 @@ const project = (id: string, fields: Partial<MachineWorkspace['projects'][number
   ...fields,
 });
 
-describe('the machine’s catalog', () => {
-  it('is its workspaces with their projects, as the app answers', () => {
-    expect(
-      catalogOf({
-        workspaces: [
-          {
-            id: 'default',
-            name: 'Default',
-            all_listed: false,
-            projects: [
-              { id: 'atm', name: 'ATM', key: 'ATM', path: '/src/atm', missing: false, listed: true },
-              { id: 'lab', path: '/src/lab', missing: true },
-            ],
-          },
-          { id: 'work', all_listed: true, projects: [] },
-        ],
-      }),
-    ).toEqual([
-      {
-        id: 'default',
-        name: 'Default',
-        allListed: false,
-        projects: [
-          { id: 'atm', name: 'ATM', key: 'ATM', path: '/src/atm', missing: false, listed: true },
-          { id: 'lab', name: 'lab', key: null, path: '/src/lab', missing: true, listed: false },
-        ],
-      },
-      { id: 'work', name: 'work', allListed: true, projects: [] },
-    ]);
-  });
-
-  it('leaves out what has no ID or folder, and reads a malformed answer as none', () => {
-    expect(
-      catalogOf({
-        workspaces: [
-          { name: 'no id' },
-          null,
-          { id: 'w', projects: [{ id: 'no-path' }, { path: '/no/id' }, 'text', { id: 'ok', path: '/ok' }] },
-        ],
-      }),
-    ).toEqual([
-      {
-        id: 'w',
-        name: 'w',
-        allListed: false,
-        projects: [{ id: 'ok', name: 'ok', key: null, path: '/ok', missing: false, listed: false }],
-      },
-    ]);
-    for (const answer of [null, 'text', {}, { workspaces: 'w' }, { workspaces: [{ id: 'w', projects: 'p' }] }])
-      expect(catalogOf(answer).flatMap((w) => w.projects)).toEqual([]);
+describe('a machine’s workspace', () => {
+  it('is called by its name there, else its ID', () => {
+    const workspace: MachineWorkspace = { id: 'work', name: 'Work', all_listed: false, projects: [] };
+    expect(serverWorkspaceName(workspace)).toBe('Work');
+    expect(serverWorkspaceName({ ...workspace, name: null })).toBe('work');
   });
 });
 
 describe('the additions picked', () => {
   const catalog: MachineWorkspace[] = [
-    { id: 'default', name: 'Default', allListed: false, projects: [project('atm', { listed: true }), project('fig')] },
-    { id: 'work', name: 'Work', allListed: false, projects: [project('lab'), project('web')] },
-    { id: 'old', name: 'Old', allListed: true, projects: [project('x')] },
+    { id: 'default', name: 'Default', all_listed: false, projects: [project('atm', { listed: true }), project('fig')] },
+    { id: 'work', name: 'Work', all_listed: false, projects: [project('lab'), project('web')] },
+    { id: 'old', name: null, all_listed: true, projects: [project('x')] },
   ];
 
   it('are none until something is picked', () => {
@@ -117,6 +72,13 @@ describe('the additions picked', () => {
     expect(additionsOf(catalog, pickAll(picks, 'work', false))).toHaveLength(2);
     expect(additionsOf(catalog, pickAll(picks, 'work', false))[1].projects).toEqual([
       { id: 'lab', name: 'LAB', path: '/src/lab' },
+    ]);
+  });
+
+  it('name a workspace without a name there by its ID', () => {
+    const nameless: MachineWorkspace[] = [{ id: 'games', name: null, all_listed: false, projects: [project('go')] }];
+    expect(additionsOf(nameless, pickAll(NO_PICKS, 'games', true))).toEqual([
+      { serverWorkspace: 'games', name: 'games', projects: null },
     ]);
   });
 });

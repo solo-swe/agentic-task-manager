@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectionState } from '../../src/lib/api/machines';
+import type { LinkState } from '$generated/api';
 
 // A remote project's page over its content (ATM-1039, docs/remote-projects-design.md §5.2): the page's state, the
 // machine's connection and the app's commands fakes
@@ -14,7 +14,7 @@ const f = vi.hoisted(() => ({
     loader: { poll: vi.fn(), reload: vi.fn() },
   },
   links: {
-    link: undefined as { state: ConnectionState; words: string | null; toldAt?: number } | undefined,
+    link: undefined as { state: LinkState; words: string | null; toldAt?: number } | undefined,
     problem: null as string | null,
     of: (machine: string) => (machine === 'box' ? f.links.link : undefined),
     retry: vi.fn(async () => {}),
@@ -31,7 +31,7 @@ vi.mock('../../src/lib/api/remote', () => ({
 
 const RemoteStatus = (await import('../../src/lib/machines/RemoteStatus.svelte')).default;
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
-const told = (state: ConnectionState, words: string | null) => (f.links.link = { state, words });
+const told = (state: LinkState, words: string | null) => (f.links.link = { state, words });
 
 beforeEach(() => {
   f.dashboard.projectId = 'atm@box';
@@ -70,7 +70,7 @@ describe('a remote project’s connection on its page', () => {
   });
 
   it('a tailnet’s approval: its page opened from the banner', async () => {
-    told({ kind: 'awaiting_approval', url: 'https://login.example/a' } as ConnectionState, 'Approve the connection');
+    told({ kind: 'awaiting_approval', url: 'https://login.example/a' } as LinkState, 'Approve the connection');
     render(RemoteStatus);
     await fireEvent.click($('#remote-approve')!);
     expect(f.openUrl).toHaveBeenCalledWith('https://login.example/a');
@@ -78,10 +78,7 @@ describe('a remote project’s connection on its page', () => {
   });
 
   it('away: what happened, the last answer kept read-only, Retry now, which connects again and reads again', async () => {
-    told(
-      { kind: 'reconnecting', retry_in: 10, why: 'lost' } as ConnectionState,
-      'Build box offline · retrying in 10 s',
-    );
+    told({ kind: 'reconnecting', retry_in: 10, why: 'lost' } as LinkState, 'Build box offline · retrying in 10 s');
     render(RemoteStatus);
     const banner = $('#remote-status')!;
     expect([banner.className.includes('away'), banner.getAttribute('role')]).toEqual([true, 'alert']);
@@ -114,7 +111,7 @@ describe('a remote project’s connection on its page', () => {
   it('away and retrying: the seconds left count down, then it says retrying…', async () => {
     vi.useFakeTimers({ now: 5_000_000 });
     f.links.link = {
-      state: { kind: 'reconnecting', retry_in: 3, why: 'lost' } as ConnectionState,
+      state: { kind: 'reconnecting', retry_in: 3, why: 'lost' } as LinkState,
       words: 'Build box offline · retrying in 3 s',
       toldAt: 5_000_000,
     };

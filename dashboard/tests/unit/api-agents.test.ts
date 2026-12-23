@@ -1,14 +1,19 @@
 // lib/api/agents.ts (T-458); tests/unit/agents.test.ts is lib/agents.ts's
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agentsStatus, connectAgents, connected, type HarnessStatus, type SkillState } from '../../src/lib/api/agents';
+import type { FolderSkills, SkillState } from '$generated/api';
+import { agentsStatus, connectAgents, connected } from '../../src/lib/api/agents';
 
-const harness = (...states: SkillState[]): HarnessStatus => ({
+const harness = (...states: SkillState[]): FolderSkills => ({
   harness: 'claude',
   label: 'Claude Code',
   detected: true,
+  scope: 'user',
   folder: '~/.claude/skills',
-  skills: states.map((state, i) => ({ skill: `atm-${i}`, path: `~/.claude/skills/atm-${i}`, state })),
+  version: '0.52.0',
+  skills: states.map((state, i) => ({ skill: `atm-${i}`, path: `~/.claude/skills/atm-${i}`, state, version: null })),
+  tools: [],
+  duplicates: [],
 });
 
 describe('connecting the user’s agents (T-458)', () => {

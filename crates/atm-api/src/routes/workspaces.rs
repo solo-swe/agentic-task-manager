@@ -20,8 +20,8 @@ use atm_common::json_text::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
 use atm_lib::workspaces::{
-    KnownProject, NewWorkspace, ProjectPlace, WorkspaceChange, WorkspaceMembers, WorkspaceProjects,
-    project_id, workspace_id,
+    KnownProject, NewWorkspace, ProjectPlace, WorkspaceChange, WorkspaceDeletion, WorkspaceMembers,
+    WorkspaceProjects, project_id, workspace_id,
 };
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
@@ -73,13 +73,6 @@ fn route<'a>(
         }
         _ => return Err((StatusCode::NOT_FOUND, "not found")),
     })
-}
-
-/// A workspace deleted: which, and that it is.
-#[derive(Serialize)]
-struct WorkspaceDeletion<'a> {
-    workspace: &'a str,
-    deleted: bool,
 }
 
 /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
@@ -143,12 +136,11 @@ pub fn serve_workspace_change(
             body.object_request::<JsonObject>()
                 .and_then(|_| workspace_id(w))
                 .and_then(|w| match workspaces.get(&w) {
-                    Some(_) => workspaces.delete(&w),
+                    Some(_) => workspaces.delete(&w).map(|()| WorkspaceDeletion {
+                        workspace: w,
+                        deleted: true,
+                    }),
                     None => Err(atm_common::Error::NotFound("unknown workspace".into())),
-                })
-                .map(|()| WorkspaceDeletion {
-                    workspace: w,
-                    deleted: true,
                 }),
             now,
         ),

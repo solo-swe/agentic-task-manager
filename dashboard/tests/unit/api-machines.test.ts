@@ -36,19 +36,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the dialog’s suggestions', () => {
-  it('are the app’s, those without a host left out', async () => {
-    app.invoke.mockResolvedValueOnce({
-      suggestions: [{ host: 'box', source: 'ssh_config' }, { source: 'ssh_config' }, null],
-    });
+  it('are the app’s', async () => {
+    app.invoke.mockResolvedValueOnce({ suggestions: [{ host: 'box', source: 'ssh_config' }] });
     expect(await machineSuggestions()).toEqual([{ host: 'box', source: 'ssh_config' }]);
     expect(app.invoke).toHaveBeenCalledWith('machine_suggestions');
   });
 
-  it.each([
-    ['a malformed answer', () => app.invoke.mockResolvedValueOnce({ suggestions: 'box' })],
-    ['a failure', () => app.invoke.mockRejectedValueOnce(new Error('no'))],
-  ])('are none on %s', async (_, answer) => {
-    answer();
+  it('are none on a failure', async () => {
+    app.invoke.mockRejectedValueOnce(new Error('no'));
     expect(await machineSuggestions()).toEqual([]);
   });
 
@@ -117,12 +112,10 @@ describe('adding a machine', () => {
 });
 
 describe('a machine’s projects (ATM-1038)', () => {
-  it('lists the machines, those without an ID or name left out; none on a failure or in the browser', async () => {
-    app.invoke.mockResolvedValueOnce({ machines: [{ id: 'box', name: 'Box', host: 'box.lan' }, { id: 'x' }, null] });
+  it('lists the machines; none on a failure or in the browser', async () => {
+    app.invoke.mockResolvedValueOnce({ machines: [{ id: 'box', name: 'Box', host: 'box.lan' }], uses: [] });
     expect(await listMachines()).toEqual([{ id: 'box', name: 'Box', host: 'box.lan' }]);
     expect(app.invoke).toHaveBeenCalledWith('list_machines');
-    app.invoke.mockResolvedValueOnce({ machines: 'box' });
-    expect(await listMachines()).toEqual([]);
     app.invoke.mockRejectedValueOnce(new Error('no'));
     expect(await listMachines()).toEqual([]);
     app.inApp = false;
@@ -152,8 +145,9 @@ describe('a machine’s projects (ATM-1038)', () => {
       serverWorkspace: 'default',
       projects,
     });
-    app.invoke.mockResolvedValueOnce({});
+    app.invoke.mockResolvedValueOnce({ added: 0 });
     expect(await addRemoteProjects('work', 'box', 'default', null)).toEqual({ ok: true, added: 0 });
+    expect(app.invoke).toHaveBeenLastCalledWith('add_remote_projects', expect.objectContaining({ projects: null }));
     app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
     expect(await addRemoteProjects('work', 'box', 'default', null)).toEqual({ ok: false, message: 'no machine box' });
   });
@@ -171,23 +165,15 @@ describe('renaming a machine', () => {
 
 describe('the Workspaces screen’s machines (ATM-1042)', () => {
   it('lists each machine with what reaches it, and the workspaces using them as the app says', async () => {
-    const uses = [{ workspace: 'work', entries: [] }];
-    app.invoke.mockResolvedValueOnce({
+    const listed = {
       machines: [
         { id: 'box', name: 'Box', host: 'box.lan', user: 'me', port: 2222, route: 'ssh', added_at: 'x' },
-        { id: 'bare', name: 'Bare', port: 'x', user: 3 },
+        { id: 'bare', host: 'bare' },
       ],
-      uses,
-    });
-    expect(await machinesInUse()).toEqual({
-      machines: [
-        { id: 'box', name: 'Box', host: 'box.lan', user: 'me', port: 2222, route: 'ssh' },
-        { id: 'bare', name: 'Bare', host: 'bare' },
-      ],
-      uses,
-    });
-    app.invoke.mockResolvedValueOnce({ machines: [] });
-    expect(await machinesInUse()).toEqual({ machines: [], uses: [] });
+      uses: [{ workspace: 'work', entries: [] }],
+    };
+    app.invoke.mockResolvedValueOnce(listed);
+    expect(await machinesInUse()).toEqual(listed);
     app.invoke.mockRejectedValueOnce(new Error('no'));
     expect(await machinesInUse()).toEqual({ machines: [], uses: [] });
     app.inApp = false;
@@ -224,11 +210,9 @@ describe('the Workspaces screen’s machines (ATM-1042)', () => {
   });
 
   it('removes a machine, saying which workspaces listed it, or why not', async () => {
-    app.invoke.mockResolvedValueOnce({ machine: { id: 'box' }, workspaces: ['default', 7, 'work'] });
+    app.invoke.mockResolvedValueOnce({ machine: { id: 'box', host: 'box' }, workspaces: ['default', 'work'] });
     expect(await removeMachine('box')).toEqual({ ok: true, workspaces: ['default', 'work'] });
     expect(app.invoke).toHaveBeenCalledWith('remove_machine', { machine: 'box' });
-    app.invoke.mockResolvedValueOnce({ machine: { id: 'box' } });
-    expect(await removeMachine('box')).toEqual({ ok: true, workspaces: [] });
     app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
     expect(await removeMachine('box')).toEqual({ ok: false, message: 'no machine box' });
   });

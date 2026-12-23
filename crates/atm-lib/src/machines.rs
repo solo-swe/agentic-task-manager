@@ -39,21 +39,58 @@ pub struct MachineAddress {
 }
 
 /// What removing a machine did: the machine as it was, and the workspaces that listed projects on it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct MachineRemoval {
     pub machine: Machine,
     pub workspaces: Vec<WorkspaceId>,
 }
 
 /// A workspace's remote projects as its file lists them, each named by its machine's name.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct WorkspaceRemoteEntries {
     pub workspace: WorkspaceId,
     pub entries: Vec<RemoteListEntry>,
 }
 
+/// The machines, in the order they were added, and the workspaces here that list projects on them (ATM-1042).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct MachineList {
+    pub machines: Vec<Machine>,
+    pub uses: Vec<WorkspaceRemoteEntries>,
+}
+
+/// What the Add machine dialog suggests for its host (ATM-1037).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct MachineSuggestionList {
+    pub suggestions: Vec<MachineSuggestion>,
+}
+
+/// A machine's own workspaces, each with its projects, as the picker shows them (flow 2).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct MachineCatalog {
+    pub workspaces: Vec<MachineWorkspace>,
+}
+
+/// What listing a machine's projects in a workspace here came to: how many it didn't list before (flow 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteAddition {
+    pub added: usize,
+}
+
+/// What moving a remote project in its machine's group of a workspace came to: whether it moved (ATM-1092).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteProjectMove {
+    pub moved: bool,
+}
+
+/// What removing a remote entry from a workspace came to: false when the workspace didn't list it (ATM-1107).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteEntryRemoval {
+    pub removed: bool,
+}
+
 /// What adding a machine came to. A page reads it as `{"outcome": …, …fields}`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum MachineAddition {
     /// atm answered there, and the machine is kept: its version there (empty when it doesn't say)

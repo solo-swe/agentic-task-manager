@@ -6,16 +6,18 @@
 
 use std::num::NonZeroU16;
 
-use atm_common::{MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId};
-use atm_lib::machines::{ChosenProject, MachineAddress, RemoteChoice};
-use atm_lib::remote::LinkState;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use atm_common::{Machine, MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId};
+use atm_lib::machines::{
+    ChosenProject, MachineAddition, MachineAddress, MachineCatalog, MachineList, MachineRemoval,
+    MachineSuggestionList, RemoteAddition, RemoteChoice,
+};
+use atm_lib::remote::{ConnectionNotice, LinkState};
+use serde::Deserialize;
 use specta::Type;
 use tauri::State;
 use tauri::ipc::Channel;
 
-use super::state::{AppError, AppState, Json};
+use super::state::{AppError, AppState};
 
 /// A machine as the user typed it in the *Add a machine* dialog: its host, and a user and a port only when given.
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -52,14 +54,6 @@ impl MachineForm {
     }
 }
 
-/// What the page is told of the connection while a machine is being added: its state (`{"kind": "installing", …}`)
-/// and the words the dialog shows for it, naming the machine as the user typed it.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-pub struct ConnectionNotice {
-    pub state: Json,
-    pub words: Option<String>,
-}
-
 /// One of a machine's projects the user chose in the picker, as `machine_projects` listed it.
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
@@ -70,32 +64,33 @@ pub struct PickedProject {
     pub path: String,
 }
 
-/// The machines, in the order they were added, and the workspaces that list projects on them (ATM-1042):
-/// `{machines: [{id, name, host, user?, port?, route, added_at}], uses: [{workspace, entries: [{machine,
-/// machine_name, workspace, all, id?, name?}]}]}`.
+/// The machines, in the order they were added, and the workspaces that list projects on them (ATM-1042).
 ///
 /// # Errors
 /// None: a `Result` only as Tauri's async commands borrowing the app's state return one.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_machines(state: State<'_, AppState>) -> Result<Json, AppError> {
+pub async fn list_machines(state: State<'_, AppState>) -> Result<MachineList, AppError> {
     let runtime = state.workspaces.runtime();
     let machines = runtime.machines();
-    Ok(Json(
-        json!({ "machines": machines.list(), "uses": machines.uses() }),
-    ))
+    Ok(MachineList {
+        machines: machines.list(),
+        uses: machines.uses(),
+    })
 }
 
-/// What the *Add a machine* dialog suggests for its host (ATM-1037): `{suggestions: [{host, source}]}`, the `Host`
-/// aliases of `~/.ssh/config` not yet a machine's; none when there is no such file.
+/// What the *Add a machine* dialog suggests for its host (ATM-1037): the `Host` aliases of `~/.ssh/config` not yet a
+/// machine's; none when there is no such file.
 ///
 /// # Errors
 /// None: a `Result` only as Tauri's async commands borrowing the app's state return one.
 #[tauri::command]
 #[specta::specta]
-pub async fn machine_suggestions(state: State<'_, AppState>) -> Result<Json, AppError> {
+pub async fn machine_suggestions(
+    state: State<'_, AppState>,
+) -> Result<MachineSuggestionList, AppError> {
     let suggestions = state.workspaces.runtime().machines().suggestions();
-    Ok(Json(json!({ "suggestions": suggestions })))
+    Ok(MachineSuggestionList { suggestions })
 }
 
 /// Add the machine in `form` once atm answers there (flow 1), telling `channel` the connection's states meanwhile:
@@ -113,21 +108,17 @@ pub async fn add_machine(
     form: MachineForm,
     fingerprint: Option<String>,
     channel: Channel<ConnectionNotice>,
-) -> Result<Json, AppError> {
+) -> Result<MachineAddition, AppError> {
     let address = form.address()?;
     let called = form.name.clone().unwrap_or_else(|| form.host.clone());
     let tell = move |link: LinkState| {
-        let _ = channel.send(ConnectionNotice {
-            state: Json(json!(link)),
-            words: link.words(&called),
-        });
+        let _ = channel.send(ConnectionNotice::of(&called, link));
     };
     let runtime = state.workspaces.runtime();
-    let added = runtime
+    Ok(runtime
         .machines()
         .add(&address, form.name.as_deref(), fingerprint.as_deref(), tell)
-        .await?;
-    Ok(Json(json!(added)))
+        .await?)
 }
 
 /// The machine `machine` called `name` now: the machine.
@@ -140,13 +131,12 @@ pub async fn rename_machine(
     state: State<'_, AppState>,
     machine: MachineId,
     name: String,
-) -> Result<Json, AppError> {
-    let renamed = state
+) -> Result<Machine, AppError> {
+    Ok(state
         .workspaces
         .runtime()
         .machines()
-        .rename(&machine, &name)?;
-    Ok(Json(json!(renamed)))
+        .rename(&machine, &name)?)
 }
 
 /// The machine `machine` removed, first from every workspace here: `{machine, workspaces}`, the workspaces that listed
@@ -159,15 +149,11 @@ pub async fn rename_machine(
 pub async fn remove_machine(
     state: State<'_, AppState>,
     machine: MachineId,
-) -> Result<Json, AppError> {
-    let removed = state.workspaces.runtime().machines().remove(&machine)?;
-    Ok(Json(
-        json!({ "machine": removed.machine, "workspaces": removed.workspaces }),
-    ))
+) -> Result<MachineRemoval, AppError> {
+    Ok(state.workspaces.runtime().machines().remove(&machine)?)
 }
 
-/// The workspaces of atm on `machine`, each with its projects, those `workspace` here lists marked (flow 2):
-/// `{workspaces: [{id, name, all_listed, projects: [{id, name, key, path, missing, listed}]}]}`.
+/// The workspaces of atm on `machine`, each with its projects, those `workspace` here lists marked (flow 2).
 ///
 /// # Errors
 /// `NotFound`: a machine or a workspace that isn't there; the connection's failure in words; `Failed` when the machine
@@ -178,15 +164,14 @@ pub async fn machine_projects(
     state: State<'_, AppState>,
     machine: MachineId,
     workspace: WorkspaceId,
-) -> Result<Json, AppError> {
+) -> Result<MachineCatalog, AppError> {
     let runtime = state.workspaces.runtime();
     let workspaces = runtime.machines().catalog(&machine, &workspace).await?;
-    Ok(Json(json!({ "workspaces": workspaces })))
+    Ok(MachineCatalog { workspaces })
 }
 
 /// `workspace` here lists `projects` of the machine's workspace `server_workspace` on `machine`, or all of that
-/// workspace's when `projects` is none (flow 3): `{added}`, how many it didn't list before. Nothing on the machine
-/// changes.
+/// workspace's when `projects` is none (flow 3): how many it didn't list before. Nothing on the machine changes.
 ///
 /// # Errors
 /// `NotFound`: a machine or a workspace that isn't there; `Invalid`: no project, or one without a folder (nothing is
@@ -199,7 +184,7 @@ pub async fn add_remote_projects(
     machine: MachineId,
     server_workspace: WorkspaceId,
     projects: Option<Vec<PickedProject>>,
-) -> Result<Json, AppError> {
+) -> Result<RemoteAddition, AppError> {
     let choice = match projects {
         None => RemoteChoice::All,
         Some(projects) => RemoteChoice::Projects(
@@ -219,7 +204,7 @@ pub async fn add_remote_projects(
         &server_workspace,
         &choice,
     )?;
-    Ok(Json(json!({ "added": added })))
+    Ok(RemoteAddition { added })
 }
 
 #[cfg(test)]
