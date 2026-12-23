@@ -43,6 +43,7 @@ export function pageKeys(mac: boolean): readonly KeyRow[] {
     { keys: [`${cmd}B`], does: 'The files sidebar, open or closed' },
     { keys: [`${cmd}${alt}B`], does: 'The threads sidebar, open or closed' },
     { keys: [`${cmd}+`, `${cmd}−`, `${cmd}0`], does: 'Zoom in, out, and back to 100%' },
+    { keys: ['q'], does: 'Add to the inbox, on any page' },
     { keys: ['?'], does: 'This list' },
   ];
 }

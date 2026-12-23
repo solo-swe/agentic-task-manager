@@ -21,9 +21,11 @@
      * scrolled, the title compacts, as the dashboard's title bar does.
      */
     scrollItem?: string;
+    /** Where the focus goes when it opens, when not to its close button (a box to type in at once: the quick add) */
+    focus?: () => HTMLElement | undefined;
   }
 
-  let { id, title, open, onclose, children, scrollItem }: Props = $props();
+  let { id, title, open, onclose, children, scrollItem, focus }: Props = $props();
 
   let closeButton = $state<HTMLButtonElement>();
   /** The content has scrolled: the title compacts */
@@ -40,7 +42,7 @@
           onOpenAutoFocus={(e) => {
             // The close button, as before: the content may be long, and a link in it isn't where reading starts
             e.preventDefault();
-            closeButton?.focus();
+            (focus?.() ?? closeButton)?.focus();
           }}
         >
           {#snippet child({ props })}

@@ -174,6 +174,49 @@ test.describe('the Inbox page', () => {
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
   });
 
+  // The quick add (ATM-1173, docs/inbox-as-tasks-design.md §5.1): q on any page
+  test('q on the Kanban tab opens the quick add, focused; Enter adds to the inbox through its route and closes', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.inbox = ITEMS.map((i) => ({ ...i }));
+    await openDashboard(page, tasksServer, 'standard');
+    await expect(page.locator('#kanban')).toBeVisible();
+    await page.keyboard.press('q');
+    await expect(page.locator('#quick-add-overlay')).toHaveClass(/open/);
+    const box = page.locator('#quick-add-text');
+    await expect(box).toBeFocused();
+    await expect(page.locator('#quick-add-project')).toHaveValue(tasksServer.projectId);
+    await box.fill('Jotted from the board');
+    await box.press('Enter');
+    await expect(page.locator('#quick-add-overlay')).not.toHaveClass(/open/);
+    expect(tasksServer.inboxChanges).toEqual([
+      { method: 'POST', path: '', body: { collection: 'inbox', text: 'Jotted from the board' }, session: E2E_SESSION },
+    ]);
+    // On the Inbox page, the item it added
+    await page.locator('#tab-inbox').click();
+    await expect(card(page, 'IN-4')).toContainText('Jotted from the board');
+  });
+
+  test('q typed in the search box is a letter; Esc closes the quick add, adding nothing', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, 'standard');
+    const search = page.locator('#task-search');
+    await search.click();
+    await page.keyboard.press('q');
+    await expect(search).toHaveValue('q');
+    await expect(page.locator('#quick-add-overlay')).not.toHaveClass(/open/);
+    await search.blur();
+    await page.keyboard.press('q');
+    await expect(page.locator('#quick-add-overlay')).toHaveClass(/open/);
+    await page.locator('#quick-add-text').fill('never mind');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#quick-add-overlay')).not.toHaveClass(/open/);
+    expect(tasksServer.inboxChanges).toEqual([]);
+  });
+
   test('in the app: through its commands, with no request to a server; the draft kept on its tab', async ({
     page,
     tasksServer,

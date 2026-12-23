@@ -309,7 +309,7 @@ describe('ReviewPage: the top bar', () => {
     await fireEvent.keyDown(window, { key: '?' });
     expect(list()).not.toBeNull();
     const rows = [...document.querySelectorAll('#review-keys-panel tr')].map((r) => r.textContent ?? '');
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     expect(rows[0]).toContain('The next and previous change');
     await fireEvent.click(within(document.querySelector('#review-keys-panel')!).getByRole('button', { name: 'Close' }));
     expect(list()).toBeNull();

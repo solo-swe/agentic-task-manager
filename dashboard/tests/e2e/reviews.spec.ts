@@ -1902,7 +1902,7 @@ test.describe('a review’s page', () => {
     const list = page.locator('#review-keys-panel');
     await page.keyboard.press('Shift+Slash');
     await expect(list).toBeVisible();
-    await expect(list.locator('tr')).toHaveCount(9);
+    await expect(list.locator('tr')).toHaveCount(10);
     await expect(list.getByRole('row', { name: /The threads sidebar/ })).toContainText('Ctrl+Alt+B');
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();

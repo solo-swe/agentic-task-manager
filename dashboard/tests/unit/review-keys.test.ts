@@ -54,7 +54,23 @@ describe('a key on the Diffs tab', () => {
 describe('the keys as ? lists them (ATM-1142)', () => {
   it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, ? too', () => {
     const keysOf = (mac: boolean) => pageKeys(mac).flatMap((row) => row.keys);
-    expect(keysOf(true)).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌘⌥B', '⌘+', '⌘−', '⌘0', '?']);
+    expect(keysOf(true)).toEqual([
+      'n',
+      'p',
+      'c',
+      'Shift+C',
+      ']',
+      '[',
+      'v',
+      '⌘F',
+      '⌘B',
+      '⌘⌥B',
+      '⌘+',
+      '⌘−',
+      '⌘0',
+      'q',
+      '?',
+    ]);
     expect(keysOf(false)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
     expect(keysOf(false).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
   });

@@ -12,6 +12,7 @@
   import Footer from './lib/shell/Footer.svelte';
   import AgentsDialog from './lib/dialogs/AgentsDialog.svelte';
   import AddMachineDialog from './lib/machines/AddMachineDialog.svelte';
+  import QuickAdd from './lib/inbox/QuickAdd.svelte';
   import RemoteStatus from './lib/machines/RemoteStatus.svelte';
   import HelpPage from './lib/help/HelpPage.svelte';
   import SettingsPage from './lib/settings/SettingsPage.svelte';
@@ -211,6 +212,8 @@
 <WhatsNew />
 <AgentsDialog />
 {#if inApp}<AddMachineDialog />{/if}
+<!-- The quick add (ATM-1173): q on any page -->
+<QuickAdd />
 <!-- Once, after the update, to someone whose earlier preferences got Show everything (ATM-961) -->
 <TryMinimal />
 
