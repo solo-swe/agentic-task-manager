@@ -185,8 +185,37 @@ impl Task {
 
     /// Who works or worked on it: who started it, or the `agent` of a file written before v4.
     #[must_use]
-    pub fn worker(&self) -> Option<&Actor> {
+    pub fn worked_by(&self) -> Option<&Actor> {
         someone(self.started_by.as_ref()).or(self.agent.as_ref())
+    }
+
+    /// The person answerable for it (ADR-017 §4).
+    #[must_use]
+    pub fn owner(&self) -> Option<&super::Assignment> {
+        self.owner.as_ref()
+    }
+
+    /// Who works on it now, and since when (ADR-017 §4).
+    #[must_use]
+    pub fn worker(&self) -> Option<&super::Assignment> {
+        self.worker.as_ref()
+    }
+
+    /// When its worker was last seen, where its store keeps it.
+    #[must_use]
+    pub fn heartbeat(&self) -> Option<&super::Heartbeat> {
+        self.heartbeat.as_ref()
+    }
+
+    /// Whether someone other than `me` works on it and was seen at `now` (ADR-017 §4: the loop skips it). A worker
+    /// without a heartbeat doesn't count here: where the store keeps none (`json-git`'s are on the machine), its local
+    /// claims say who works.
+    #[must_use]
+    pub fn worked_on_by_another(&self, me: Option<&Actor>, now: Instant) -> bool {
+        let Some(worker) = self.worker.as_ref() else {
+            return false;
+        };
+        me != Some(worker.who()) && self.heartbeat.is_some_and(|beat| beat.alive_at(now))
     }
 
     /// The code reviews of it, oldest first.

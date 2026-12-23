@@ -387,6 +387,10 @@ impl JsonGitStore {
         let changing = phase("store: the change's rules");
         change(&mut work)?;
         drop(changing);
+        // A worker's heartbeat stays on the machine, in its claim's lease: never in a file git carries (ATM-1085)
+        for task in work.record.tasks_mut() {
+            task.forget_heartbeat();
+        }
         let CollectionWrites {
             inbox,
             tasks_archive,

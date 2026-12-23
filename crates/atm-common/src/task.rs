@@ -5,6 +5,7 @@
 //! again is byte for byte the same, and a field a change gives it goes after the others, in the order the change set
 //! them, as the task file has always had them.
 
+mod assignment;
 mod code_review_link;
 mod conversation;
 mod editing;
@@ -15,6 +16,9 @@ mod reading;
 mod values;
 mod writing;
 
+pub use assignment::{
+    Assignment, BEAT_EVERY, Heartbeat, HeartbeatSource, LISTENING_FOR, WORKER_GONE_AFTER,
+};
 pub use code_review_link::CodeReviewLink;
 pub use conversation::{
     Comment, CommentId, CommentText, MAX_COMMENT, NewComment, Thread, WaitingOn, may_resolve,
@@ -447,6 +451,30 @@ pub struct Task {
     )]
     #[specta(type = Collection)]
     collection: Option<Collection>,
+    /// The person answerable for it (ADR-017 §4): no behavior yet, ADR-012's assignment comes later.
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Assignment)]
+    owner: Option<Assignment>,
+    /// Who works on it now, from its start until it is back to do or finished (ADR-017 §4, ATM-1085).
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Assignment)]
+    worker: Option<Assignment>,
+    /// When its worker was last seen: never in `tasks.json`, which `json-git` writes without it.
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Heartbeat)]
+    heartbeat: Option<Heartbeat>,
     #[serde(skip)]
     layout: Layout,
 }

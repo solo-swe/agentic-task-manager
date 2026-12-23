@@ -289,7 +289,11 @@ pub fn loop_order<'t>(
     taken.extend(store.claimed().chain(store.completed()));
     let mut ready = Vec::new();
     for c in &candidates {
+        // Another's worker seen within half an hour, on another machine too after a sync (ATM-1085); with no one
+        // named, as `offered_to`, anyone's
+        let named = agent.filter(|a| **a != "");
         if c.0.id().is_some_and(|id| taken.contains(id))
+            || named.is_some_and(|me| c.0.worked_on_by_another(Some(me), now))
             || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
         {
             continue;

@@ -132,7 +132,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
                 .and_then(Claim::agent)
                 .filter(|a| **a != "")
                 .cloned()
-                .or_else(|| t.worker().cloned());
+                .or_else(|| t.worked_by().cloned());
             WorkInProgress {
                 id: id(t),
                 name: name_of(t),

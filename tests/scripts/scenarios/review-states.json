@@ -69,7 +69,8 @@
               ],
               "updated_at": "2026-05-01T10:05:00Z",
               "updated_by": "claude:aaaa1111",
-              "started_at": "2026-05-01T10:05:00Z"
+              "started_at": "2026-05-01T10:05:00Z",
+              "worker": { "who": "claude:aaaa1111", "since": "2026-05-01T10:05:00Z" }
             }
           ]
         }

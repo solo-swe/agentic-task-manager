@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use atm_common::{Actor, Instant};
 use serde_json::{Value, json};
 use sidedb::{
     ChangesQuery, Database, Event, EventQuery, Events, InMemoryRepository, Items, Query, Scalar,
@@ -644,6 +645,115 @@ fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
             }
             None => assert_eq!(clashes(&there, before), ["status"], "{case}"),
         }
+    }
+}
+
+/// The only task on `store` started by `who` at `at` (seconds past the hour), or let go (none)
+fn take(store: &mut SidedbStore<InMemoryRepository>, take: Option<(&str, i64)>) {
+    store
+        .change(&mut |work| {
+            let task = &mut work.tasks()[0];
+            match take {
+                Some((who, at)) => {
+                    let at = Instant::from_unix_seconds(1_777_622_400 + at);
+                    task.start(at, Some(&Actor::from(who)));
+                }
+                None => task.complete(Instant::from_unix_seconds(1_777_622_400), None, None),
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn worker_of(store: &SidedbStore<InMemoryRepository>) -> Option<String> {
+    store.list_tasks().unwrap()[0]
+        .worker()
+        .map(|w| w.who().to_string())
+}
+
+/// ATM-1085: a take is this store's first heartbeat of its worker, at its take, carried to the other clone; a
+/// heartbeat a change wrote is kept as written
+#[test]
+fn a_take_gets_its_first_heartbeat_on_both_clones() {
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    here.create(&record(&all_kinds())).unwrap();
+    take(&mut here, Some(("claude:a", 30)));
+    sync(&mut here);
+    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    sync(&mut there);
+    for store in [&here, &there] {
+        let beat = store.list_tasks().unwrap()[0].heartbeat().copied().unwrap();
+        assert_eq!(
+            (beat.at(), beat.from()),
+            (
+                Instant::from_unix_seconds(1_777_622_430),
+                atm_common::task::HeartbeatSource::Command
+            )
+        );
+    }
+    let watch = atm_common::task::Heartbeat::new(
+        Instant::from_unix_seconds(1_777_622_500),
+        atm_common::task::HeartbeatSource::Watch,
+    );
+    here.change(&mut |work| {
+        work.tasks()[0].beat(watch);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(here.list_tasks().unwrap()[0].heartbeat(), Some(&watch));
+}
+
+/// ATM-1085 (ADR-017 §4): a task taken on two clones while apart keeps the earliest take, the same on both, the same
+/// whichever syncs first; on one second, the first by name; a side that let it go keeps the other's take; no clash
+#[test]
+fn a_task_taken_apart_on_two_clones_keeps_the_earliest_take() {
+    // (here, there, the worker both keep)
+    let cases = [
+        (
+            Some(("claude:a", 10)),
+            Some(("claude:b", 20)),
+            Some("claude:a"),
+        ),
+        (
+            Some(("claude:a", 20)),
+            Some(("claude:b", 10)),
+            Some("claude:b"),
+        ),
+        (
+            Some(("claude:b", 10)),
+            Some(("claude:a", 10)),
+            Some("claude:a"),
+        ),
+        (None, Some(("claude:b", 10)), Some("claude:b")),
+    ];
+    for (mine, theirs, kept) in cases {
+        let first = InMemoryRepository::new();
+        let second = first.replica();
+        let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+        here.create(&record(&all_kinds())).unwrap();
+        take(&mut here, Some(("claude:z", 0)));
+        sync(&mut here);
+        let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+        sync(&mut there);
+        let before = there.latest_cursor().unwrap();
+        take(&mut here, mine);
+        sync(&mut here);
+        take(&mut there, theirs);
+        sync(&mut there);
+        sync(&mut here);
+        let case = format!("{mine:?} against {theirs:?}");
+        assert_eq!(
+            worker_of(&here),
+            worker_of(&there),
+            "{case}: the same on both"
+        );
+        assert_eq!(worker_of(&here).as_deref(), kept, "{case}");
+        assert!(
+            !clashes(&there, before).contains(&"worker".to_owned()),
+            "{case}"
+        );
     }
 }
 

@@ -394,7 +394,7 @@ fn board(
         .iter()
         .map(|t| {
             let facts = CardFacts::Active {
-                by: claimed_by(t).or_else(|| t.worker().cloned()),
+                by: claimed_by(t).or_else(|| t.worked_by().cloned()),
                 since: since(t, t.started_at()),
             };
             board_card(shown, t, facts)

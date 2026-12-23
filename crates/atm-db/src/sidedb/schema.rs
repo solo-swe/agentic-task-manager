@@ -30,6 +30,8 @@ pub const PLACE: &str = "place";
 /// A task's status, held as `{id, kind}` (ADR-017 §3, design §2.1): its kind beside its ID, so the rules sidedb derives
 /// and the merge's rule read the kind, whatever the project names its statuses. atm reads back the ID alone.
 pub const TASK_STATUS: &str = "status";
+/// Who works on a task now, `{who, since}` (ADR-017 §4), settled by [`worker_rule`] when taken on two replicas apart.
+pub const TASK_WORKER: &str = "worker";
 /// A task's key (the project's key prefix and its number), to find it by.
 pub const KEY: &str = "key";
 /// The collection an item is of (ADR-019, the inbox as a task store §8): `tasks`, or `inbox`.
@@ -108,6 +110,20 @@ pub fn status_rule() -> String {
     format!(
         "values.all(v, {ranked}) && {furthest}.all(t, t.id == {furthest}[0].id) ? {furthest}[0] : null"
     )
+}
+
+/// The merge's rule for a task's worker taken on two replicas apart (ADR-017 §4, ATM-1085): the earliest take wins, the
+/// same on every replica; on one second, the first by name. atm writes a time in whole seconds, `YYYY-MM-DDTHH:MM:SSZ`,
+/// so its text sorts as the times do. A side that let the worker go (back to do, finished) has none: the take kept
+/// is the other's, and the status's own rule says where the task is.
+#[must_use]
+pub fn worker_rule() -> String {
+    let takes = "values.filter(v, v != null && type(v) == map && has(v.since) && has(v.who) && \
+        type(v.since) == string && type(v.who) == string)";
+    let earliest = format!(
+        "{takes}.filter(v, {takes}.all(w, v.since < w.since || (v.since == w.since && v.who <= w.who)))"
+    );
+    format!("{takes}.size() == 0 ? null : {earliest}[0]")
 }
 
 /// The times of a task's events, each in milliseconds since the Unix epoch, by the event's name: what sidedb's event
@@ -222,6 +238,7 @@ fn task_kind() -> KindSchema {
     }
     kind = kind
         .resolve(TASK_STATUS, status_rule())
+        .resolve(TASK_WORKER, worker_rule())
         .link(DEPENDS_ON, [TASK])
         .link(IN, [SPRINT])
         .link(FROM, [TASK])

@@ -110,7 +110,7 @@ impl Item {
 
     /// Who started it: `started_by`, or `agent` in files from before v4.
     pub fn started_by(&self) -> Option<&Actor> {
-        self.task.worker()
+        self.task.worked_by()
     }
 
     fn named(&self, slice: &BTreeSet<String>) -> bool {

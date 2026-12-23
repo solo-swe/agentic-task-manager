@@ -118,7 +118,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     t.set_labels(vec![label("ux")]);
     assert_eq!(
         stored(&t),
-        r#"{"status":"todo","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","labels":["ux"]}"#
+        r#"{"status":"todo","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","worker":{"who":"claude:1","since":"2026-05-01T08:00:00Z"},"labels":["ux"]}"#
     );
     assert!(!t.unset_with(), "it had none");
     assert!(t.remove_label(&label("ux")), "emptied: the field goes");
@@ -127,7 +127,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     t.set_labels(vec![label("api")]);
     assert_eq!(
         stored(&t),
-        r#"{"status":"in_progress","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","commit":"abc","labels":["api"]}"#
+        r#"{"status":"in_progress","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","worker":{"who":"claude:1","since":"2026-05-01T08:00:00Z"},"commit":"abc","labels":["api"]}"#
     );
 }
 

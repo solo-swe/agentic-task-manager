@@ -258,6 +258,51 @@ fn changes_in_a_row_each_start_from_what_the_last_wrote() {
     );
 }
 
+/// ATM-1085: a start writes its worker to `tasks.json`, never its heartbeat (one written by hand goes at the next
+/// write), and a change that only beats writes nothing: `json-git` keeps a worker's heartbeat in its claim, on the
+/// machine
+#[test]
+fn tasks_json_never_holds_a_heartbeat() {
+    let (_dir, mut store) = project_with(
+        "{\"tasks\": [{\"id\": \"T-1\", \"status\": \"todo\", \"heartbeat\": {\"at\": \"2026-05-01T07:00:00Z\", \"from\": \"watch\"}}]}",
+    );
+    let at = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
+    store
+        .change(&mut |work| {
+            work.tasks()[0].start(at, Some(&atm_common::Actor::named("claude:a")));
+            Ok(())
+        })
+        .unwrap();
+    let written = std::fs::read_to_string(&store.paths().tasks).unwrap();
+    assert!(written.contains("\"worker\""), "{written}");
+    assert!(!written.contains("heartbeat"), "{written}");
+    assert_eq!(store.list_tasks().unwrap()[0].heartbeat(), None);
+    let time = std::fs::metadata(&store.paths().tasks)
+        .unwrap()
+        .modified()
+        .unwrap();
+    store
+        .change(&mut |work| {
+            let beat =
+                atm_common::task::Heartbeat::new(at, atm_common::task::HeartbeatSource::Command);
+            work.tasks()[0].beat(beat);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&store.paths().tasks).unwrap(),
+        written
+    );
+    assert_eq!(
+        std::fs::metadata(&store.paths().tasks)
+            .unwrap()
+            .modified()
+            .unwrap(),
+        time,
+        "not written again"
+    );
+}
+
 /// A change that fails writes nothing, and the store still reads the file
 #[test]
 fn after_a_failed_change_the_store_reads_the_file_again() {

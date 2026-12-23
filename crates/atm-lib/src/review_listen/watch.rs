@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 use atm_common::WakeUp;
 use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 
+use super::lease::ListeningHeartbeat;
 use super::upstream::SharedBranch;
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
@@ -119,6 +120,8 @@ pub fn watch(
     let mut sources = Sources::of(&*store, root.as_deref())?;
     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
     let lease = Lease::take(kept, key.clone());
+    // To the other clones too, where the store syncs heartbeats (ATM-1085)
+    let heartbeat = ListeningHeartbeat::start(project, me);
     ready();
     let mut left = timeout;
     // The shell that ran it, while it runs (ATM-727): once it is gone, the watch is another process's (the
@@ -132,6 +135,7 @@ pub fn watch(
     let mut first = true;
     loop {
         lease.renew();
+        heartbeat.renew();
         if let Some(shared) = shared.as_mut() {
             shared.fetch_when_due(clock.now(), &sources.sent);
         }

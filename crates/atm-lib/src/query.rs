@@ -213,7 +213,7 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
             && filters.label.iter().all(|l| t.labels().any(|own| own == l))
             && agent
                 .as_ref()
-                .is_none_or(|a| t.worker().is_some_and(|w| *w == a.as_str()))
+                .is_none_or(|a| t.worked_by().is_some_and(|w| *w == a.as_str()))
             && (!filters.ready || in_ready)
             && (!filters.blocked
                 || kind == Some(Kind::Blocked)

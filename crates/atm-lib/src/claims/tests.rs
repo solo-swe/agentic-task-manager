@@ -126,6 +126,61 @@ fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     assert_eq!(renew_due_claims(&mut renewed_lately).unwrap().len(), 0);
 }
 
+/// A project whose task is worked on by `worker`, its heartbeat `beat` (none: its store keeps none, as `json-git`)
+fn worked_on(worker: &str, beat: Option<Value>, actor: &str) -> Project {
+    let mut fields = json!({
+        "id": "T-1", "status": "in_progress", "worker": {"who": worker, "since": from_now(-7200)}
+    });
+    if let Some(beat) = beat {
+        fields["heartbeat"] = beat;
+    }
+    let store = MemoryStore::new(
+        vec![serde_json::from_value(fields).unwrap()],
+        Vec::new(),
+        &Map::new(),
+    )
+    .unwrap();
+    MemoryRuntime::of(store)
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
+/// The heartbeat of the tests' task as `p`'s store has it now
+fn heartbeat_of(p: &Project) -> Option<Heartbeat> {
+    p.runtime()
+        .open_project(&p.address().unwrap())
+        .unwrap()
+        .store()
+        .list_tasks()
+        .unwrap()[0]
+        .heartbeat()
+        .copied()
+}
+
+/// ATM-1085: every command renews the heartbeat of the tasks its agent works on once it is ten minutes old, where the
+/// store keeps one; another's, a fresh one, a watch's still listening, and a store keeping none are left alone
+#[test]
+fn the_auto_heartbeat_renews_a_workers_heartbeat_ten_minutes_old() {
+    let beat = |ago: i64, from: &str| Some(json!({"at": from_now(-ago), "from": from}));
+    let renewed = beat(0, "command");
+    // (worker, its heartbeat, who runs the command, the heartbeat after)
+    let cases = [
+        ("alice", beat(600, "command"), "alice", renewed.clone()),
+        ("alice", beat(599, "command"), "alice", beat(599, "command")),
+        ("alice", beat(600, "command"), "bob", beat(600, "command")),
+        ("alice", beat(700, "watch"), "alice", beat(700, "watch")),
+        ("alice", beat(900, "watch"), "alice", renewed),
+        ("alice", None, "alice", None),
+    ];
+    for (worker, before, actor, after) in cases {
+        let mut p = worked_on(worker, before.clone(), actor);
+        assert_eq!(renew_due_claims(&mut p).unwrap(), Vec::new(), "{before:?}");
+        let after: Option<Heartbeat> = after.map(|a| serde_json::from_value(a).unwrap());
+        assert_eq!(heartbeat_of(&p), after, "{before:?} by {actor}");
+    }
+}
+
 #[test]
 fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     let mut p = project(json!({"T-1": claim("alice", -7000, -10)}), "bob");

@@ -55,6 +55,91 @@ fn a_watch_holds_its_lease_while_it_runs_and_drops_it_when_it_ends() {
     assert!(!watches.any_lease_holds(&key, Instant::real_now()));
 }
 
+/// The heartbeat of `project`'s only task as its store has it now
+fn heartbeat_now(project: &Project) -> Option<atm_common::task::Heartbeat> {
+    let now_open = project
+        .runtime()
+        .open_project(&project.address().unwrap())
+        .unwrap();
+    now_open.store().list_tasks().unwrap()[0]
+        .heartbeat()
+        .copied()
+}
+
+/// ATM-1085: a running watch beats on the tasks its agent works on as a watch, which says to the other clones that it
+/// listens; when it ends, a command's beat takes its place; another's task, and one with no heartbeat (`json-git`),
+/// aren't touched
+#[test]
+fn a_watch_beats_on_its_agents_tasks_while_it_runs_and_hands_back_when_it_ends() {
+    use crate::reviews::test_support::{AGENT, NOW, project};
+    use atm_common::task::HeartbeatSource::{Command, Watch};
+    let worked = |worker: &str, beat: Option<&str>| {
+        let mut task = serde_json::json!({
+            "id": "T-1", "status": "in_progress", "worker": {"who": worker, "since": "2026-05-01T07:00:00Z"}
+        });
+        if let Some(at) = beat {
+            task["heartbeat"] = serde_json::json!({"at": at, "from": "command"});
+        }
+        project(&serde_json::json!([task]), AGENT)
+    };
+    let me = Actor::from(AGENT);
+    let now = Instant::parse(NOW).unwrap();
+    let mine = worked(AGENT, Some("2026-05-01T07:59:00Z"));
+    // Another command, as it reads the project
+    let another = || {
+        mine.runtime()
+            .open_project(&mine.address().unwrap())
+            .unwrap()
+    };
+    {
+        let _heartbeat = ListeningHeartbeat::start(&mine, &me);
+        let beat = heartbeat_now(&mine).unwrap();
+        assert_eq!((beat.at(), beat.from()), (now, Watch));
+        assert!(listens(&another(), &me), "the heartbeat says it listens");
+    }
+    let after = heartbeat_now(&mine).unwrap();
+    assert_eq!((after.at(), after.from()), (now, Command));
+    assert!(!listens(&another(), &me), "its watch ended");
+    let theirs = worked("claude:other", Some("2026-05-01T07:59:00Z"));
+    drop(ListeningHeartbeat::start(&theirs, &me));
+    assert_eq!(heartbeat_now(&theirs).unwrap().from(), Command);
+    let unbeating = worked(AGENT, None);
+    drop(ListeningHeartbeat::start(&unbeating, &me));
+    assert_eq!(heartbeat_now(&unbeating), None);
+}
+
+/// ATM-1085: an agent listens when a watch of its holds its lease here, or a task it works on has a watch's heartbeat
+/// still listening (another clone's watch, after a sync); not another's, nor a command's, nor one too old
+#[test]
+fn an_agent_listens_by_its_lease_here_or_its_watchs_heartbeat_elsewhere() {
+    use crate::reviews::test_support::{AGENT, project};
+    let beating = |worker: &str, at: &str, from: &str| {
+        let task = serde_json::json!({
+            "id": "T-1", "status": "in_progress",
+            "worker": {"who": worker, "since": "2026-05-01T07:00:00Z"},
+            "heartbeat": {"at": at, "from": from}
+        });
+        project(&serde_json::json!([task]), AGENT)
+    };
+    let me = Actor::from(AGENT);
+    for (worker, at, from, listening) in [
+        (AGENT, "2026-05-01T07:50:00Z", "watch", true),
+        (AGENT, "2026-05-01T07:45:00Z", "watch", false),
+        (AGENT, "2026-05-01T07:59:00Z", "command", false),
+        ("claude:other", "2026-05-01T07:59:00Z", "watch", false),
+    ] {
+        let p = beating(worker, at, from);
+        assert_eq!(listens(&p, &me), listening, "{worker} {from} at {at}");
+    }
+    let p = beating("claude:other", "2026-05-01T07:59:00Z", "command");
+    p.runtime().watch_store().renew_lease(
+        &watch_key(&p, &me),
+        1,
+        Instant::from_unix_seconds(99_999_999_999),
+    );
+    assert!(listens(&p, &me), "its lease here");
+}
+
 #[test]
 fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_changed_ones_after_its_last_watch()
  {

@@ -4,8 +4,10 @@
 
 use std::time::Duration;
 
+use atm_common::task::{Heartbeat, HeartbeatSource};
 use atm_common::{
-    Actor, Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
+    Actor, Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, Task, TaskId,
+    Vocabulary,
 };
 use atm_db::working::ChangeData;
 
@@ -115,8 +117,35 @@ fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<T
         .collect()
 }
 
+/// Whether `task`'s heartbeat is `agent`'s to renew at `now`, renewed by `from` (ATM-1085): it works on it, and its
+/// store keeps a heartbeat (`json-git` keeps none: its claims are its heartbeat) that is due.
+pub(crate) fn beat_due(
+    task: &Task,
+    agent: Option<&Actor>,
+    now: Instant,
+    from: HeartbeatSource,
+) -> bool {
+    task.worker().is_some_and(|w| Some(w.who()) == agent)
+        && task.heartbeat().is_some_and(|beat| beat.due_at(now, from))
+}
+
+/// Renew the heartbeats `agent` is due to renew at `now`, by `from`, in `work`.
+pub(crate) fn beat(
+    work: &mut ChangeData,
+    agent: Option<&Actor>,
+    now: Instant,
+    from: HeartbeatSource,
+) {
+    for task in work.record.tasks_mut() {
+        if beat_due(task, agent, now, from) {
+            task.beat(Heartbeat::new(now, from));
+        }
+    }
+}
+
 /// `heartbeat --auto`, and every command an agent runs: renew the actor's live claims whose last renewal is ten minutes
-/// old. Most calls only read the claims (no change, nothing written). Returns the claims renewed.
+/// old, and the heartbeats of the tasks it works on, as old (ATM-1085). Most calls only read them (no change, nothing
+/// written). Returns the claims renewed.
 ///
 /// # Errors
 /// A store error.
@@ -124,10 +153,17 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    if due(&project.local_record().read(), agent, now).is_empty() {
+    // Tasks that can't be read have no heartbeat to renew: the command says what is wrong with them
+    let beats = project.store().list_tasks().is_ok_and(|tasks| {
+        tasks
+            .iter()
+            .any(|task| beat_due(task, agent, now, HeartbeatSource::Command))
+    });
+    if !beats && due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
     project.change(|work: &mut ChangeData| {
+        beat(work, agent, now, HeartbeatSource::Command);
         Ok(due(&work.coordination, agent, now)
             .into_iter()
             .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))

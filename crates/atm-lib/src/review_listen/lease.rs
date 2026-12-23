@@ -1,9 +1,11 @@
 //! Whether a watch runs (ATM-642): its lease, the agent's watch state, and the reminder when none runs.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use atm_common::review::ReviewRef;
 use atm_common::review_watch::{WatchReader, WatchReminder};
+use atm_common::task::{BEAT_EVERY, Heartbeat, HeartbeatSource};
 use atm_common::{Instant, TaskHandle};
 use atm_db::{WatchKey, WatchStore};
 
@@ -47,6 +49,84 @@ impl Drop for Lease<'_> {
     }
 }
 
+/// A running watch's heartbeat on the tasks its agent works on (ATM-1085): it says the agent listens, to every clone a
+/// store that keeps heartbeats syncs to (sidedb), from its start and every [`BEAT_EVERY`] while it runs; when it ends,
+/// a command's beat takes its place, so it listens no longer. A watch that crashed is heard for
+/// [`atm_common::task::LISTENING_FOR`] more. A heartbeat that can't be written only means other clones may count the
+/// agent as not listening.
+pub(super) struct ListeningHeartbeat<'a> {
+    project: &'a Project,
+    me: &'a Actor,
+    last: Cell<Option<Instant>>,
+}
+
+impl<'a> ListeningHeartbeat<'a> {
+    pub(super) fn start(project: &'a Project, me: &'a Actor) -> Self {
+        let heartbeat = Self {
+            project,
+            me,
+            last: Cell::new(None),
+        };
+        heartbeat.renew();
+        heartbeat
+    }
+
+    /// Beat once [`BEAT_EVERY`] passed since its last.
+    pub(super) fn renew(&self) {
+        let now = self.project.now();
+        let due = self
+            .last
+            .get()
+            .is_none_or(|last| now.duration_since(last).is_none_or(|ago| ago >= BEAT_EVERY));
+        if due {
+            self.last.set(Some(now));
+            self.beat(now, HeartbeatSource::Watch);
+        }
+    }
+
+    /// The beats due by `from` written to the project as it is now, opened again at its address: the watch's own copy
+    /// is as it was when the watch started.
+    fn beat(&self, now: Instant, from: HeartbeatSource) {
+        let Some(address) = self.project.address() else {
+            return;
+        };
+        let Ok(mut now_open) = self.project.runtime().open_project(&address) else {
+            return;
+        };
+        let me = Some(self.me);
+        let due = now_open.store().list_tasks().is_ok_and(|tasks| {
+            tasks
+                .iter()
+                .any(|task| crate::claims::beat_due(task, me, now, from) || ended(task, me, from))
+        });
+        if due {
+            let _ = now_open.change(|work| {
+                for task in work.record.tasks_mut() {
+                    if crate::claims::beat_due(task, me, now, from) || ended(task, me, from) {
+                        task.beat(Heartbeat::new(now, from));
+                    }
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+/// Whether `task`'s heartbeat is a watch's of `me` that a command's replaces as the watch ends.
+fn ended(task: &atm_common::Task, me: Option<&Actor>, from: HeartbeatSource) -> bool {
+    from == HeartbeatSource::Command
+        && task.worker().is_some_and(|w| Some(w.who()) == me)
+        && task
+            .heartbeat()
+            .is_some_and(|beat| beat.from() == HeartbeatSource::Watch)
+}
+
+impl Drop for ListeningHeartbeat<'_> {
+    fn drop(&mut self) {
+        self.beat(self.project.now(), HeartbeatSource::Command);
+    }
+}
+
 /// Whether an agent's reviews are watched (ATM-642): what `atm loop next --json` says as `watch`, and what atm reminds
 /// an agent of when they aren't.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -64,11 +144,20 @@ pub struct WatchState {
     pub orphaned: Vec<ReviewRef>,
 }
 
-/// Whether `who` listens on `project` now: a watch of theirs holds its lease (ATM-642, ATM-1156). Known on this machine
-/// only: another clone's watches aren't.
+/// Whether `who` listens on `project` now: a watch of theirs holds its lease here (ATM-642, ATM-1156), or, on another
+/// clone, renewed the heartbeat of a task they work on within [`atm_common::task::LISTENING_FOR`] (ATM-1085: where
+/// the store syncs heartbeats; with `json-git`, another clone's watches aren't known).
 #[must_use]
 pub fn listens(project: &Project, who: &Actor) -> bool {
+    // A lease by the real clock, as a watch keeps it; a heartbeat by the project's, as atm writes it
+    let now = project.now();
     watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
+        || project.store().list_tasks().is_ok_and(|tasks| {
+            tasks.iter().any(|task| {
+                task.worker().is_some_and(|w| w.who() == who)
+                    && task.heartbeat().is_some_and(|beat| beat.listening_at(now))
+            })
+        })
 }
 
 /// Whether `me` answers `review` (its tasks keyed as they are now; ATM-1155): its worker once its task was taken;

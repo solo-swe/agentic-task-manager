@@ -512,12 +512,29 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         if work.changed_archive().is_some() {
             return Err(Error::failed(NO_ARCHIVE));
         }
+        first_beats(&mut work.record);
         if work.record != snapshot.record {
             Self::write(db, &snapshot, &work.record)?;
         }
         snapshot.refresh(db)?;
         let _ = self.loaded.set(Ok(snapshot));
         work.take_deferred().map_or(Ok(()), Err)
+    }
+}
+
+/// A heartbeat for each worker taken without one, at its take (ATM-1085): this store carries a worker's heartbeat to
+/// the other clones, so a loop there skips its task while it lives. Its worker's commands and its review watch renew it
+/// from then.
+fn first_beats(record: &mut ProjectRecord) {
+    for task in record.tasks_mut() {
+        if task.heartbeat().is_none()
+            && let Some(since) = task.worker().map(atm_common::task::Assignment::since)
+        {
+            task.beat(atm_common::task::Heartbeat::new(
+                since,
+                atm_common::task::HeartbeatSource::Command,
+            ));
+        }
     }
 }
 

@@ -193,20 +193,71 @@ fn the_number_is_a_whole_number() {
     }
 }
 
+/// ATM-1085: the loop skips a task another works on and was seen within half an hour; not one with no worker, its own,
+/// one with no heartbeat (`json-git`'s claims decide there), or one whose worker is gone
+#[test]
+fn a_task_is_worked_on_by_another_while_their_heartbeat_lives() {
+    let now = Instant::parse("2026-05-01T09:00:00Z").unwrap();
+    let worker = json!({"who": "claude:b", "since": "2026-05-01T08:00:00Z"});
+    let beat = |at: &str| json!({"at": at, "from": "command"});
+    let a = Actor::named("claude:a");
+    let b = Actor::named("claude:b");
+    let cases = [
+        (json!({}), Some(&a), false),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            Some(&a),
+            true,
+        ),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            None,
+            true,
+        ),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            Some(&b),
+            false,
+        ),
+        (json!({"worker": worker}), Some(&a), false),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:30:00Z")}),
+            Some(&a),
+            false,
+        ),
+        (
+            json!({"worker": "claude:b", "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            Some(&a),
+            false,
+        ),
+    ];
+    for (fields, me, expected) in cases {
+        let t = task(fields.clone());
+        assert_eq!(
+            t.worked_on_by_another(me, now),
+            expected,
+            "{fields} for {me:?}"
+        );
+    }
+    let t = task(json!({"owner": worker}));
+    assert_eq!(t.owner().map(crate::task::Assignment::who), Some(&b));
+    assert_eq!(t.heartbeat(), None);
+}
+
 #[test]
 fn who_started_it_is_started_by_or_the_agent_of_an_older_file() {
     let (a, b, c) = (Actor::named("a"), Actor::named("b"), Actor::named("c"));
     assert_eq!(
-        task(json!({"started_by": "a", "agent": "b"})).worker(),
+        task(json!({"started_by": "a", "agent": "b"})).worked_by(),
         Some(&a)
     );
     assert_eq!(
-        task(json!({"started_by": "", "agent": "b"})).worker(),
+        task(json!({"started_by": "", "agent": "b"})).worked_by(),
         Some(&b)
     );
-    assert_eq!(task(json!({"agent": "b"})).worker(), Some(&b));
-    assert_eq!(task(json!({"started_by": 7})).worker(), None);
-    assert_eq!(Task::new().worker(), None);
+    assert_eq!(task(json!({"agent": "b"})).worked_by(), Some(&b));
+    assert_eq!(task(json!({"started_by": 7})).worked_by(), None);
+    assert_eq!(Task::new().worked_by(), None);
     // As written on it, the older name aside
     let t = task(json!({"started_by": "a", "completed_by": "c", "agent": "b"}));
     assert_eq!((t.started_by(), t.completed_by()), (Some(&a), Some(&c)));

@@ -424,7 +424,8 @@ fn start_needs_done_dependencies_and_records_who() {
         json!(t),
         json!({
             "id": "T-1", "status": "in_progress", "updated_at": "2026-01-01T00:00:00Z", "updated_by": "bob",
-            "started_at": "2026-01-01T00:00:00Z", "started_by": "bob"
+            "started_at": "2026-01-01T00:00:00Z", "started_by": "bob",
+            "worker": {"who": "bob", "since": "2026-01-01T00:00:00Z"}
         })
     );
 }

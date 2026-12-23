@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::coordination::WaitingEntry;
 use crate::review::{ReviewId, ReviewRef};
-use crate::task::{CodeReviewLink, MAX_NOTE, Question};
+use crate::task::{CodeReviewLink, Heartbeat, HeartbeatSource, MAX_NOTE, Question};
 use crate::{
     Actor, BlockedOn, CommitSha, Instant, Outcome, ProjectReference, ReviewState, Source, Task,
     TaskReference, TaskResolution, Vocabulary,
@@ -29,6 +29,7 @@ fn at(text: &str) -> Instant {
 
 const AT: &str = "2026-05-01T08:00:00Z";
 const EARLIER: &str = "2026-05-01T07:00:00Z";
+const LATER: &str = "2026-05-01T09:00:00Z";
 
 fn stored(task: &Task) -> String {
     serde_json::to_string(task).unwrap()
@@ -127,6 +128,38 @@ fn a_skip_ends_the_wait_and_says_why_when_it_isnt_the_default() {
     );
 }
 
+/// ATM-1085: finished, skipped or back to do, no one works on it: its worker and heartbeat go; its owner stays
+#[test]
+fn a_finish_lets_its_worker_go() {
+    let vocab = Vocabulary::default();
+    let started = || {
+        let mut t = task(
+            json!({"id": "T-1", "status": "in_progress", "owner": {"who": "ann", "since": EARLIER}}),
+        );
+        t.start(at(AT), Some(&Actor::named("claude:1")));
+        t.beat(Heartbeat::new(at(LATER), HeartbeatSource::Watch));
+        t
+    };
+    let mut done = started();
+    done.complete(at(LATER), None, None);
+    let mut skipped = started();
+    skipped.skip(at(LATER), None, None);
+    let mut back = started();
+    back.back_to_todo(&vocab, None, at(LATER), false);
+    for t in [done, skipped, back] {
+        assert_eq!((t.worker(), t.heartbeat()), (None, None), "{}", json!(t));
+        assert!(t.owner().is_some());
+    }
+    let mut beating = started();
+    assert_eq!(
+        beating.heartbeat().map(Heartbeat::from),
+        Some(HeartbeatSource::Watch)
+    );
+    beating.forget_heartbeat();
+    assert_eq!(beating.heartbeat(), None);
+    assert!(beating.worker().is_some());
+}
+
 #[test]
 fn a_start_begins_a_new_round_of_work() {
     let mut t = task(json!({
@@ -135,8 +168,20 @@ fn a_start_begins_a_new_round_of_work() {
     t.start(at(AT), Some(&Actor::named("claude:1")));
     assert_eq!(
         json!(t),
-        json!({"id": "T-1", "started_at": AT, "started_by": "claude:1"})
+        json!({
+            "id": "T-1", "started_at": AT, "started_by": "claude:1",
+            "worker": {"who": "claude:1", "since": AT}
+        })
     );
+    // Whoever starts it takes it over, from then, the last worker's heartbeat gone (ATM-1085)
+    t.beat(Heartbeat::new(at(AT), HeartbeatSource::Watch));
+    t.start(at(LATER), Some(&Actor::named("bob")));
+    let worker = t.worker().unwrap();
+    assert_eq!(
+        (worker.who().to_string(), worker.since()),
+        ("bob".into(), at(LATER))
+    );
+    assert_eq!(t.heartbeat(), None);
     for no_one in [None, Some(Actor::named(""))] {
         let mut unnamed = task(json!({}));
         unnamed.start(at(AT), no_one.as_ref());

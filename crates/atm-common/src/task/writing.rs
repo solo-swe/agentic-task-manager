@@ -3,8 +3,8 @@
 //! happen is the state machine's to say (atm-lib's `state`); these only record it.
 
 use super::{
-    BlockedOn, CodeReviewLink, HistoryEntry, Outcome, Question, ReviewState, SprintReviewState,
-    Task, TaskResolution,
+    Assignment, BlockedOn, CodeReviewLink, Heartbeat, HistoryEntry, Outcome, Question, ReviewState,
+    SprintReviewState, Task, TaskResolution,
 };
 use crate::coordination::WaitingEntry;
 use crate::ids::{CommitSha, ProjectReference, Source, TaskReference};
@@ -82,6 +82,28 @@ impl Task {
         Self::take(&mut self.sprint_review, layout, "sprint_review");
         Self::take(&mut self.resolution, layout, "resolution");
         Self::take(&mut self.duplicate_of, layout, "duplicate_of");
+        self.release_worker();
+    }
+
+    /// No one works on it any more (back to do, done or skipped): its worker and heartbeat go.
+    fn release_worker(&mut self) {
+        Self::take(&mut self.worker, &mut self.layout, "worker");
+        Self::take(&mut self.heartbeat, &mut self.layout, "heartbeat");
+    }
+
+    /// Its worker was seen: by one of its commands, or its review watch.
+    pub fn beat(&mut self, heartbeat: Heartbeat) {
+        Self::put(
+            &mut self.heartbeat,
+            &mut self.layout,
+            "heartbeat",
+            heartbeat,
+        );
+    }
+
+    /// Its heartbeat goes, as a store that keeps it elsewhere writes it (`json-git`: on the machine).
+    pub fn forget_heartbeat(&mut self) {
+        Self::take(&mut self.heartbeat, &mut self.layout, "heartbeat");
     }
 
     /// Its attempt as it ends (ATM-721): `{from, to, by[, outcome]}` in `attempts`, from its `started_at` to `to`, by
@@ -181,6 +203,7 @@ impl Task {
         duplicate_of: Option<&TaskReference>,
     ) {
         self.stop_waiting();
+        self.release_worker();
         let layout = &mut self.layout;
         Self::put(&mut self.skipped_at, layout, "skipped_at", at);
         if let Some(resolution) = resolution {
@@ -203,7 +226,10 @@ impl Task {
         Self::take(&mut self.completed_by_person, layout, "completed_by_person");
         Self::take(&mut self.agent, layout, "agent");
         if let Some(by) = named(by) {
-            Self::put(&mut self.started_by, layout, "started_by", by);
+            Self::put(&mut self.started_by, layout, "started_by", by.clone());
+            Self::put(&mut self.worker, layout, "worker", Assignment::new(by, at));
+            // The last worker's heartbeat was theirs: a store that keeps heartbeats beats for this one (ATM-1085)
+            Self::take(&mut self.heartbeat, layout, "heartbeat");
         }
     }
 
@@ -231,6 +257,7 @@ impl Task {
 
     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.
     pub fn complete(&mut self, at: Instant, by: Option<&Actor>, commit: Option<&CommitSha>) {
+        self.release_worker();
         let layout = &mut self.layout;
         Self::put(&mut self.completed_at, layout, "completed_at", at);
         if let Some(by) = named(by) {

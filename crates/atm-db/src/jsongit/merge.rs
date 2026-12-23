@@ -18,7 +18,7 @@ use crate::jsongit::files::read_json;
 use crate::jsongit::stored::{as_text, file_format, kind_of, vocabulary_of};
 
 /// Fields that move with the status: they come from the side whose progress wins.
-const PROGRESS_FIELDS: [&str; 20] = [
+const PROGRESS_FIELDS: [&str; 21] = [
     "status",
     "updated_at",
     "started_at",
@@ -27,6 +27,8 @@ const PROGRESS_FIELDS: [&str; 20] = [
     "last_failure",
     "agent",
     "started_by",
+    // Who works on it moves with its start (ATM-1085): the newer start's here, as the merge keeps its `started_by`
+    "worker",
     "completed_by",
     "started_by_person",
     "completed_by_person",

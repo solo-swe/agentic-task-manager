@@ -166,7 +166,8 @@
               "updated_at": "2026-05-01T10:00:00Z",
               "updated_by": "alice",
               "started_at": "2026-05-01T10:00:00Z",
-              "started_by": "alice"
+              "started_by": "alice",
+              "worker": { "who": "alice", "since": "2026-05-01T10:00:00Z" }
             }
           ]
         }

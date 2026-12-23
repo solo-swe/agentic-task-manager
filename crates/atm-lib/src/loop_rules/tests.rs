@@ -434,6 +434,38 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
     }
 }
 
+/// ATM-1085: a task another works on, seen within half an hour (on another machine too, after a sync), is skipped; one
+/// whose worker is gone, or is the agent itself, is offered; with no one named, it is anyone's
+#[test]
+fn a_task_another_works_on_is_skipped_while_their_heartbeat_lives() {
+    let worked = |status: &str, seen: &str| {
+        Fixture::new(
+            json!({}),
+            json!([{
+                "id": "T-1", "status": status, "review_state": "changes_requested",
+                "worker": {"who": "claude:a", "since": "2026-05-01T07:00:00Z"},
+                "heartbeat": {"at": seen, "from": "command"}
+            }]),
+        )
+    };
+    for (status, seen, agent, offered) in [
+        ("in_review", "2026-05-01T07:50:00Z", Some("claude:b"), false),
+        ("todo", "2026-05-01T07:50:00Z", Some("claude:b"), false),
+        ("in_review", "2026-05-01T07:50:00Z", Some("claude:a"), true),
+        ("in_review", "2026-05-01T07:30:00Z", Some("claude:b"), true),
+        ("in_review", "2026-05-01T07:50:00Z", None, true),
+        ("in_review", "2026-05-01T07:50:00Z", Some(""), true),
+    ] {
+        let f = worked(status, seen);
+        let (task, _) = f.next_for(&Selection::default(), empty_store(), agent, false);
+        assert_eq!(
+            task.is_some(),
+            offered,
+            "{status} seen {seen} for {agent:?}"
+        );
+    }
+}
+
 #[test]
 fn the_type_narrows_the_selection() {
     let f = Fixture::new(

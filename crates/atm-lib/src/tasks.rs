@@ -184,7 +184,7 @@ pub fn view_task(
         task: task.clone(),
         archived: is_archived,
         priority: vocab.priority_of(task),
-        started_by: task.worker().cloned(),
+        started_by: task.worked_by().cloned(),
         dependencies,
         related,
         duplicated_by: named(links.duplicated_by(task)),

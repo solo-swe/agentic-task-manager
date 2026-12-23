@@ -38,6 +38,15 @@ pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: Instant) ->
     drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)
 }
 
+/// Who works on `task` now: its worker (ATM-1085: on sidedb, the earliest take of two made apart, which its
+/// `started_by` alone, the latest write, may not be), else who started it, in a task from before workers.
+fn current_worker(task: &Task) -> Option<&Actor> {
+    task.worker()
+        .map(atm_common::task::Assignment::who)
+        .or(task.started_by())
+        .filter(|by| **by != "")
+}
+
 /// Drop the claims taken in this working copy whose task someone else has started since (ATM-900): on a shared
 /// branch, a pull merged another clone's start of the same task over this one's (the merge driver keeps the newer
 /// start), so the task is theirs. The task stays as the merge left it; the claim's agent hears of it when it next acts
@@ -54,7 +63,7 @@ pub fn drop_overtaken_claims(
         .filter_map(|claim| {
             let task_id = claim.task()?.clone();
             let task = record.task(&task_id)?;
-            let starter = task.started_by().filter(|by| **by != "")?;
+            let starter = current_worker(task)?;
             let theirs = claim.worktree() == here.worktree.as_ref()
                 && task.kind(vocab) == Some(Kind::Active)
                 && claim.agent() != Some(starter);
@@ -79,7 +88,7 @@ pub fn overtaken(
 ) -> Option<Error> {
     let agent = agent.filter(|agent| agent.is_agent())?;
     let task = record.task(task_id)?;
-    let starter = task.started_by().filter(|by| **by != "")?;
+    let starter = current_worker(task)?;
     if task.kind(vocab) != Some(Kind::Active) || starter == agent {
         return None;
     }
@@ -397,6 +406,48 @@ mod tests {
         };
         let claim = claim_record(&nowhere, &record, &t1(), None, NOW);
         assert_eq!((claim.branch(), claim.worktree()), (None, None));
+    }
+
+    /// ATM-1085: a task is someone else's by its worker, the earliest take sidedb kept, over its `started_by`, the
+    /// latest write; by who started it in a task from before workers; no one's when neither names anyone
+    #[test]
+    fn a_task_is_overtaken_by_its_worker_else_its_starter() {
+        let vocab = Vocabulary::default();
+        let a = atm_common::Actor::named("claude:a");
+        let b = atm_common::Actor::named("claude:b");
+        let worker = json!({"who": "claude:a", "since": "2026-05-01T07:00:00Z"});
+        // (the task's fields, the agent acting, overtaken)
+        let cases = [
+            (
+                json!({"worker": worker, "started_by": "claude:b"}),
+                &b,
+                true,
+            ),
+            (
+                json!({"worker": worker, "started_by": "claude:b"}),
+                &a,
+                false,
+            ),
+            (json!({"started_by": "claude:a"}), &b, true),
+            (json!({"started_by": ""}), &b, false),
+            (json!({}), &b, false),
+        ];
+        for (fields, agent, expected) in cases {
+            let mut task = json!({"id": "T-1", "status": "in_progress"});
+            task.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            let record: ProjectRecord = serde_json::from_value(json!({"tasks": [task]})).unwrap();
+            let error = overtaken(&record, &vocab, &t1(), Some(agent));
+            assert_eq!(error.is_some(), expected, "{fields} for {agent}");
+            let mut store = claims(&json!({"T-1": {"task": "T-1", "agent": agent.to_string()}}));
+            let here = WorkLocation {
+                branch: None,
+                worktree: None,
+            };
+            let dropped = drop_overtaken_claims(&record, &mut store, &here, &vocab);
+            assert_eq!(dropped.len(), usize::from(expected), "{fields} for {agent}");
+        }
     }
 
     #[test]

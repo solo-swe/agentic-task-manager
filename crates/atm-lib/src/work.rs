@@ -133,7 +133,7 @@ fn less(from: Instant, to: Instant, waits: &[(Instant, Instant)]) -> Vec<(Instan
 pub fn work_of(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<Work> {
     let mut stretches: Vec<(Instant, Instant, Option<Actor>)> = intervals(task.attempts());
     if let Some((from, to)) = current(vocab, task, now) {
-        stretches.push((from, to, task.worker().cloned()));
+        stretches.push((from, to, task.worked_by().cloned()));
     }
     if stretches.is_empty() {
         return None;
