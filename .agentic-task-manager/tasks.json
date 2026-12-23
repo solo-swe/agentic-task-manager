@@ -27912,7 +27912,7 @@
       "description": "atm-common holds helpers on raw JSON that only jsongit needs.\n\n## Change\n- **Into jsongit:** `ids::file_format(&Value)`, `json_text::as_text`, `phases.rs` (the phases-to-sprints migration) and `Vocabulary::of_stored(&Value)`.\n- **`Vocabulary::kind_of(Option<&Value>)` goes:** callers use `kind_of_status` (`stats/progress.rs` no longer builds `json!(status)`).\n- **Sprint views stop building JSON:** `sprints/views.rs` no longer turns the record and archive into `json!` to run `phases_to_sprints`; it calls jsongit's typed `planned_from_phases(&ProjectRecord, &[&Task], …) -> (ProjectRecord, Vec<Task>)`, the JSON kept inside jsongit. Dropping unmigrated phases from the views altogether is ATM-1193 (14 dashboard fixtures and about 20 CLI scenarios still store phases).\n- **`rules::contains(Option<&Value>)`** removed, or typed if a caller needs it.\n\n## Tests\nThe moved tests move with their code; the sprint views' tests on typed sprints.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a10b-a4f6-73d3-9862-1ea8c66536ea"
       ],
@@ -27923,7 +27923,7 @@
         "crates/atm-lib/src/sprints/views.rs"
       ],
       "created_at": "2026-12-23T03:57:14Z",
-      "updated_at": "2026-12-23T04:18:22Z",
+      "updated_at": "2026-12-23T04:20:59Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27938,6 +27938,22 @@
       "started_at": "2026-12-23T04:13:23Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "94706c3508dc43f6432143d5e79d7c900b610d30",
+      "completed_at": "2026-12-23T04:20:59Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T04:20:59Z",
+          "kind": "review",
+          "text": "jsongit/stored.rs holds file_format, vocabulary_of, kind_of and as_text, phases.rs moved into jsongit, rules::contains removed, progress uses kind_of_status. The views still show phases, through the typed planned_from_phases: dropping them is ATM-1193, held for a decision (fixtures).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
