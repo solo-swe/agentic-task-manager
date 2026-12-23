@@ -27579,7 +27579,7 @@
       "description": "`tolerant` (read a malformed task file as far as it can be, to show it: T-377) is jsongit's alone; sidedb never took it. It stops being an argument of opening a store.\n\n## Change\n- **jsongit reads tolerantly and refuses only when writing:** a malformed file is shown as far as it can be read, and a change to it is refused with what is wrong, as the tolerant and strict opens do today between them.\n- **The `tolerant` argument goes** from `open_store`, `Project::open`, the runtime's and the schemes' opens and their callers.\n- **Its problems stay reported** as now (`Store::problems`), for `atm doctor` and the dashboard's warning.\n\n## Tests\njsongit's unit tests: a malformed file read, shown with its problems, and a write to it refused, writing nothing.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a2a072-4f52-747e-aff9-f00642fb1d7d"
       ],
@@ -27588,7 +27588,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-23T01:09:38Z",
-      "updated_at": "2026-12-23T03:11:43Z",
+      "updated_at": "2026-12-23T03:14:07Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27613,15 +27613,39 @@
         }
       ],
       "review_requested_at": "2026-12-23T03:11:43Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-23T03:11:43Z",
           "kind": "review",
           "text": "CR-536: Stores b: tolerant reads inside jsongit",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-23T03:13:47Z",
+          "kind": "note",
+          "text": "Approved: in CR-536 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-23T03:14:07Z",
+          "kind": "outcome",
+          "text": "jsongit reads as far as a file can be read and says what is wrong, with no tolerant flag on any open. The CLI refuses data with problems except where it shows them. Approved in CR-536.",
+          "by": "claude:1e915263"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-23T03:11:43Z",
+          "to": "2026-12-23T03:13:47Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-23T03:14:07Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a072-69ac-7017-a340-0bc2a5b0ff34",
@@ -27669,7 +27693,7 @@
       "description": "ATM-1172 left the Inbox page's add, Discard and Restore on the inbox's own routes and app commands, as the task routes had no add or status move yet. With the collection a task attribute (ATM-1179), they become the task routes' work, and the inbox's routes go.\n\n## Change\n- **Add:** `POST …/projects/<p>/tasks` `{collection: \"inbox\", text}` (a person only, as the inbox's policy says), and the app's command for it.\n- **Discard and Restore:** a status move on the task's route (`discarded` with a reason as its outcome note, `created` again), by the policy's rules (a person restores), and its app command.\n- **What goes:** the inbox's REST routes (`…/inbox`, `…/inbox/<IN>`, `…/decisions`, `…/replies`) and the app's `project_inbox`, `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item`; the dashboard's `api/inbox.ts` keeps *Asked of you* only. `docs/security-architecture.md` (I11, I27) and `docs/multi-project-api.md` updated in the same change.\n\n## Tests\nThe routes' and commands' tests on the memory runtime (each refusal writing nothing); the CLI suite's `serve.test.mjs` inbox block moved to the task routes; the Inbox spec unchanged in behavior.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a072-4f52-747e-aff9-f00642fb1d7d"
       ],
@@ -27680,7 +27704,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-23T01:18:59Z",
-      "updated_at": "2026-12-23T01:18:59Z",
+      "updated_at": "2026-12-23T03:12:06Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27690,7 +27714,13 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1182
+      "number": 1182,
+      "started_at": "2026-12-23T03:12:06Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
