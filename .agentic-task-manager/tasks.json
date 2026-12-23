@@ -27693,7 +27693,7 @@
       "description": "ATM-1172 left the Inbox page's add, Discard and Restore on the inbox's own routes and app commands, as the task routes had no add or status move yet. With the collection a task attribute (ATM-1179), they become the task routes' work, and the inbox's routes go.\n\n## Change\n- **Add:** `POST …/projects/<p>/tasks` `{collection: \"inbox\", text}` (a person only, as the inbox's policy says), and the app's command for it.\n- **Discard and Restore:** a status move on the task's route (`discarded` with a reason as its outcome note, `created` again), by the policy's rules (a person restores), and its app command.\n- **What goes:** the inbox's REST routes (`…/inbox`, `…/inbox/<IN>`, `…/decisions`, `…/replies`) and the app's `project_inbox`, `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item`; the dashboard's `api/inbox.ts` keeps *Asked of you* only. `docs/security-architecture.md` (I11, I27) and `docs/multi-project-api.md` updated in the same change.\n\n## Tests\nThe routes' and commands' tests on the memory runtime (each refusal writing nothing); the CLI suite's `serve.test.mjs` inbox block moved to the task routes; the Inbox spec unchanged in behavior.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a2a072-4f52-747e-aff9-f00642fb1d7d"
       ],
@@ -27704,7 +27704,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-23T01:18:59Z",
-      "updated_at": "2026-12-23T03:12:06Z",
+      "updated_at": "2026-12-23T03:32:58Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27720,7 +27720,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "e534d2c0a869eb7a80cb875bce2a1aa8cfaaa6df",
+      "code_reviews": [
+        {
+          "id": "01a2a0f5-93b9-701a-83fa-c2fe581af014",
+          "ref": "CR-537"
+        }
+      ],
+      "review_requested_at": "2026-12-23T03:32:58Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-23T03:32:58Z",
+          "kind": "review",
+          "text": "CR-537: The inbox’s add, discard and restore through the task routes",
+          "by": "claude:1e915263"
+        }
+      ]
     }
   ]
 }
