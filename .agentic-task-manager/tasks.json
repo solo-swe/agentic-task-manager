@@ -28668,13 +28668,13 @@
       "description": "On ATM-1197's groundwork: the answers of the machines commands, the remote ones, the workspace edits in `commands/workspaces.rs` and the agents commands (`agents_status`, `connect_agents`), and the routes answering the same, are types deriving `specta::Type`, registered in the generated file; the dashboard imports them (`machines.ts`, `remote.ts`), its hand-written types for them gone.\n\n## Tests\nThe answers' JSON unchanged; the generated file names the types; the dashboard's tests on them.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a15c-c485-7372-9157-01a5c602ed98"
       ],
       "files": [],
       "created_at": "2026-12-23T06:33:45Z",
-      "updated_at": "2026-12-23T08:56:53Z",
+      "updated_at": "2026-12-23T09:25:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28689,6 +28689,22 @@
       "started_at": "2026-12-23T08:56:53Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "5d7019e9ddca2d555a61d4d973258c8ff949a271",
+      "completed_at": "2026-12-23T09:25:47Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T09:25:47Z",
+          "kind": "review",
+          "text": "Machines, remote, agents and workspace edit answers are atm-lib types with specta, registered in page_types. The page imports them from generated api and its hand types and lenient parsing are gone. FolderAddition renamed ProjectAddition. The channel notices and RemoteReply moved to atm-lib. The app uses atm-lib WorkspaceChange as its edit request. machineName lives in machine-uses. The JSON is unchanged.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
