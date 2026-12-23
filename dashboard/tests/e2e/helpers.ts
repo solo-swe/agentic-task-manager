@@ -271,6 +271,41 @@ function atmViews(
     for (const folder of [dir, ...others]) rmSync(folder, { recursive: true, force: true });
   }
 }
+
+/** A search on the tasks route (ATM-1214), as atm answers it: the views of the tasks `atm task list --search` finds
+ * (the archive's with `archived`), or its words for a text that isn't a search */
+function atmSearch(
+  body: string,
+  archive: string | null,
+  archived: boolean,
+  text: string,
+): { views: string } | { refused: string } {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-search-'));
+  try {
+    mkdirSync(path.join(dir, '.agentic-task-manager'));
+    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    const [program, ...args] = atm([
+      'task',
+      'list',
+      '--derived',
+      '--tolerant',
+      '--search',
+      text,
+      ...(archived ? ['--archived'] : []),
+    ]);
+    const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', env: atmEnv(dir) });
+    if (r.status === 0) {
+      const read = JSON.parse(r.stdout) as Record<string, unknown>;
+      return { views: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', bytes: body.length, ...read }) };
+    }
+    if (r.status === 2) return { refused: r.stderr.replace(/^atm: /, '').trim() };
+    throw new Error(`atm task list --search failed: ${r.error?.message ?? r.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** The task an inbox item is, as `atm db migrate` writes it (atm-common's `InboxItem::to_task`, ATM-1170): its text
  * its description and its first line its name, its state its status, its thread its conversation */
 function itemTask(item: FixtureInboxItem, at: string): Record<string, unknown> {
@@ -657,6 +692,9 @@ export class TasksServer {
   private summarized = false;
   /** How many times tasks-archive.json was fetched (it is loaded only when a view needs it) */
   archiveRequests = 0;
+  /** The searches of the project's tasks the page asked atm for (ATM-1214), each its text, "(archived)" after an
+   * archive's */
+  taskSearches: string[] = [];
   // Like atm serve: each version of the file has an ETag, and a request that already has it gets a 304 (D-5.1)
   private version = 0;
   requests = 0;
@@ -1203,6 +1241,23 @@ export class TasksServer {
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
     await this.page.route(V1_TASKS, (route) => {
       const query = new URL(route.request().url()).searchParams;
+      // ?search=: what atm's search finds (ATM-1214), a 400 with its words for a text that isn't one
+      const search = query.get('search');
+      if (search !== null && query.get('collection') !== 'inbox') {
+        const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
+        const archived = query.get('archived') === 'true';
+        if (!mine || this.body === null || (archived && this.archiveBody === null))
+          return route.fulfill({ status: 404, body: 'not found' });
+        this.taskSearches.push(archived ? `${search} (archived)` : search);
+        const found = atmSearch(this.body, this.archiveBody, archived, search);
+        return 'views' in found
+          ? route.fulfill({ status: 200, contentType: 'application/json', body: found.views })
+          : route.fulfill({
+              status: 400,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: found.refused }),
+            });
+      }
       // ?collection=inbox: the default project's inbox items as task views (ATM-1172), its archive's with ?archived
       if (query.get('collection') === 'inbox') {
         const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;

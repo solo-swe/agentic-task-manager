@@ -113,26 +113,35 @@
 
 <div class="filters" id="filters">
   {#if dashboard.loaded}
-    <label class="task-search">
-      <Icon name="search" size={14} />
-      <input
-        type="search"
-        id="task-search"
-        placeholder="Search tasks"
-        aria-label="Search tasks by ID, name, description, type or label"
-        title="Search tasks (/)"
-        bind:this={search}
-        value={dashboard.view.query}
-        oninput={(e) => (dashboard.view.query = e.currentTarget.value)}
-      />
-      {#if dashboard.view.query}
-        <button class="search-clear" aria-label="Clear search" onclick={() => (dashboard.view.query = '')}
-          ><Icon name="x" size={12} /></button
-        >
-      {:else}
-        <kbd class="search-key" aria-hidden="true">/</kbd>
+    <!-- The search, answered by atm (ATM-1214): words of the names and descriptions, `word*` for a prefix, quotes for
+         a phrase, OR and NOT; a key typed whole finds its task. A text that isn't a search says why, under the box -->
+    <span class="search-anchor">
+      <label class="task-search" class:refused={dashboard.search.refused}>
+        <Icon name="search" size={14} />
+        <input
+          type="search"
+          id="task-search"
+          placeholder="Search tasks"
+          aria-label="Search tasks by name or description, or find one by its key"
+          aria-invalid={dashboard.search.refused ? 'true' : undefined}
+          aria-describedby={dashboard.search.refused ? 'task-search-refused' : undefined}
+          title="Search tasks (/): words, word* for a prefix, &quot;a phrase&quot;, OR, NOT"
+          bind:this={search}
+          value={dashboard.view.query}
+          oninput={(e) => (dashboard.view.query = e.currentTarget.value)}
+        />
+        {#if dashboard.view.query}
+          <button class="search-clear" aria-label="Clear search" onclick={() => (dashboard.view.query = '')}
+            ><Icon name="x" size={12} /></button
+          >
+        {:else}
+          <kbd class="search-key" aria-hidden="true">/</kbd>
+        {/if}
+      </label>
+      {#if dashboard.search.refused}
+        <span class="search-refused" id="task-search-refused" role="status">{dashboard.search.refused}</span>
       {/if}
-    </label>
+    </span>
     <!-- The popup is Bits UI's popover (T-431): focus moves in and stays while it is open, Escape or a click outside
          closes it ("clear", "+N" and a chip's × remove themselves when clicked, but the click started inside), and
          focus goes back to the button -->
@@ -288,6 +297,28 @@
     display: flex;
     gap: var(--space-4);
     align-items: center;
+  }
+  /* The search and what is wrong with its text, under it, over what is below rather than moving it */
+  .search-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+  .task-search.refused {
+    border-color: var(--red);
+  }
+  .search-refused {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    z-index: 20;
+    width: max-content;
+    max-width: 320px;
+    padding: var(--space-2) var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--red);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: var(--text-sm);
   }
   .filter-btn {
     background: var(--surface);

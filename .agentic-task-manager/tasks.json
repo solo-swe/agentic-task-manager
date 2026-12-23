@@ -29771,13 +29771,13 @@
       "description": "Part c of [ATM-1087](the dashboard on sidedb): the dashboard’s search answered from sidedb’s full-text index (ATM-1166) on a project on sidedb. Done when: an e2e spec covers a search on a project on sidedb.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:22Z",
-      "updated_at": "2026-12-23T22:16:22Z",
+      "updated_at": "2026-12-23T22:54:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29791,7 +29791,13 @@
         "01a27c0e-cab4-7358-9a87-946442a94b19",
         "01a29539-bf8e-7151-86b5-07932f15660f"
       ],
-      "number": 1214
+      "number": 1214,
+      "started_at": "2026-12-23T22:54:02Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a4fa-17be-764f-a7f6-11261a18d482",
@@ -29904,13 +29910,13 @@
       "description": "Part b of [ATM-1087](the dashboard on sidedb): a filter’s \"12 tasks match\" from sidedb’s count, and a long list paged by position, loading only what is shown, with recently updated or created from the query’s order (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms). Done when: e2e specs cover the count and the paging, and the task list and board load only what they show.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-23T22:16:29Z",
+      "updated_at": "2026-12-23T22:53:56Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29923,7 +29929,19 @@
       "related": [
         "01a27c0e-cab4-7358-9a87-946442a94b19"
       ],
-      "number": 1218
+      "number": 1218,
+      "started_at": "2026-12-23T22:53:04Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "The list and board are filtered, sorted and grouped in the browser from one full load of the tasks, which the header, scope bar, progress, details and graph also read. Loading only what is shown means the list and board query the server (filters, search, sort, a page of each board column), while the rest keeps the full load or moves to stats routes. Do that for the list and board alone, keeping the full load for the rest? Or should the full load go everywhere first?",
+        "Until a project is large, is paging worth it on a project on files too, or only on sidedb, where the count and the page come from the database?"
+      ],
+      "blocked_at": "2026-12-23T22:53:56Z"
     }
   ]
 }

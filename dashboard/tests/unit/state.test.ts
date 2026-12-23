@@ -146,9 +146,16 @@ vi.mock('../../src/lib/view-store', async (actual) => ({
 }));
 vi.mock('../../src/lib/filters', async (actual) => ({
   ...(await actual()),
-  // The rules are filters.ts's: here, a search keeps the tasks whose name has the words; the filters keep every task
-  searchTasks: (tasks: Task[], query: string) => tasks.filter((t) => t.name.includes(query)),
+  // The rules are filters.ts's: here, the filters keep every task
   filterTasks: (tasks: Task[]) => tasks,
+}));
+vi.mock('../../src/lib/task-search.svelte', () => ({
+  // The search is task-search's: here, it keeps the tasks whose name has the words
+  TaskSearch: class {
+    matches(tasks: Task[], query: string) {
+      return tasks.filter((t) => t.name.includes(query));
+    }
+  },
 }));
 vi.mock('../../src/lib/keys', async (actual) => ({
   ...(await actual()),

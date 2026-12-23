@@ -57,6 +57,7 @@ function taskFilters(query: URLSearchParams): Record<string, unknown> {
     in_pr: flag('in_pr'),
     with_user: flag('with_user'),
     archived: flag('archived'),
+    search: first('search'),
   };
 }
 

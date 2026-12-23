@@ -12,15 +12,13 @@ test.describe('v4 project', () => {
     tasksServer.archive('archive');
   });
 
-  test('labels: chips in meta.labels’ text, a Labels filter, and search', async ({ page, tasksServer }) => {
+  // A label is found by the Labels filter; the search is of names and descriptions (ATM-1214)
+  test('labels: chips in meta.labels’ text, and a Labels filter', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
     await expect(page.locator('.task-card[data-id="T-002"] .label-chip')).toHaveText(['API', 'UX']);
     await openFilters(page);
     await filterButton(page, 'label', 'spike-1').click();
     await expect(matchCount(page)).toHaveText('1 of 10 tasks');
-    await filterButton(page, 'label', 'all').click();
-    await page.locator('#task-search').fill('spike-1');
-    await expect(page.locator('.task-card')).toHaveCount(1);
   });
 
   test('stages: chips on cards, Done in sections, and a Stage filter', async ({ page, tasksServer }) => {

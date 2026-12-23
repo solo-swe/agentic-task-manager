@@ -3260,9 +3260,10 @@ describe('serve', () => {
   });
 });
 
-// The page's long poll (ATM-1213): a wait for the project's changes is answered as soon as another process changes
-// it, on sidedb (its change feed) and on files (their watcher), long before the server would answer it anyway
-describe('a wait for changes', () => {
+// A project on sidedb and on files, served. The page's long poll (ATM-1213): a wait for the project's changes is
+// answered as soon as another process changes it, by sidedb's change feed or the files' watcher, long before the
+// server would answer it anyway. The page's search (ATM-1214), below
+describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
   for (const [store, config] of [
     ['sidedb', 'store = sidedb\nvcs = git\nreviews = folder\n'],
     ['files', 'vcs = git\nreviews = folder\n'],
@@ -3303,6 +3304,50 @@ describe('a wait for changes', () => {
         // A project the workspace doesn't list is refused at once
         const unknown = await fetch(`http://localhost:${port}/api/v2/workspaces/default/changes?project=zzzz9999`);
         assert.equal(unknown.status, 404);
+      } finally {
+        atm(['service', 'stop'], root);
+      }
+    });
+
+    // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
+    // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
+    test(`on ${store}: the tasks route answers a search`, async () => {
+      const atm = atmIn(home());
+      const root = makeProject({
+        files: {
+          '.agentic-task-manager/config': config,
+          'meta.json': { project: 'Found', key: 'FND', review: 'none' },
+        },
+        git: true,
+      });
+      cleanups.push(() => removeDir(root));
+      assert.equal(atm(['db', 'init', '--meta-file', 'meta.json'], root).code, 0);
+      for (const [name, description] of [
+        ['Parse the config', 'Read it'],
+        ['Docs', 'Explain the config file'],
+        ['Configure CI', 'Pipelines'],
+      ]) {
+        const added = atm(['task', 'add', '--name', name, '--type', 'feature', '--description', description], root);
+        assert.equal(added.code, 0, added.stderr);
+      }
+      const port = ports();
+      assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+      try {
+        const listed = await (await fetch(`http://localhost:${port}/api/projects`)).json();
+        const url = (search) =>
+          `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/tasks?search=${encodeURIComponent(search)}`;
+        const found = async (search) => {
+          const answer = await fetch(url(search));
+          assert.equal(answer.status, 200, search);
+          return (await answer.json()).tasks.map((view) => view.task.key);
+        };
+        assert.deepEqual(await found('config'), ['FND-1', 'FND-2']);
+        assert.deepEqual(await found('config*'), ['FND-1', 'FND-2', 'FND-3']);
+        assert.deepEqual(await found('config NOT file'), ['FND-1']);
+        assert.deepEqual(await found('missing'), []);
+        const refused = await fetch(url('name:config'));
+        assert.equal(refused.status, 400);
+        assert.match((await refused.json()).error, /:/);
       } finally {
         atm(['service', 'stop'], root);
       }

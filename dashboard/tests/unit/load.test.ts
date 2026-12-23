@@ -3,6 +3,7 @@ import { projectsUrl, searchUrl, v1DocumentUrl, v1FileUrl, v1TasksUrl } from '..
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 import {
   DEFAULT_PROJECT_NAME,
+  findTasks,
   loadArchive,
   loadProjects,
   loadTasks,
@@ -421,5 +422,30 @@ describe('loadArchive', () => {
     const odd = await loadArchive('p1', vi.fn().mockResolvedValue(jsonResponse({ tasks: 'x' })));
     expect(!odd.unchanged && odd.tasks).toEqual([]);
     await expect(loadArchive('p1', vi.fn().mockResolvedValue(jsonResponse('boom', 500)))).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('findTasks', () => {
+  it('asks the tasks route with the search, the collection and the archive, and answers the IDs it lists', async () => {
+    const fetchFn = vi.fn(async () => jsonResponse(asTaskViews(archive)));
+    const result = await findTasks('p1', 'config*', {}, fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(`${v1Tasks('p1')}?search=config*`, { cache: 'no-store' });
+    expect(result).toEqual({ ids: new Set(['T-090', 'T-091', 'T-092']) });
+    await findTasks('p1', 'a "b"', { collection: 'inbox', archived: true }, fetchFn);
+    expect(fetchFn).toHaveBeenLastCalledWith(`${v1Tasks('p1')}?search=a+%22b%22&collection=inbox&archived=true`, {
+      cache: 'no-store',
+    });
+  });
+
+  it('a text atm refuses is its words; no archive finds nothing; anything else that fails rejects', async () => {
+    const refused = vi.fn().mockResolvedValue(jsonResponse({ error: 'search "name:x" has \':\'' }, 400));
+    expect(await findTasks('p1', 'name:x', {}, refused)).toEqual({ refused: 'search "name:x" has \':\'' });
+    const missing = vi.fn().mockResolvedValue(jsonResponse({ error: 'no archive' }, 404));
+    expect(await findTasks('p1', 'x', { archived: true }, missing)).toEqual({ ids: new Set() });
+    await expect(findTasks('p1', 'x', {}, missing)).rejects.toThrow('HTTP 404');
+    await expect(findTasks('p1', 'x', {}, vi.fn().mockResolvedValue(jsonResponse('boom', 500)))).rejects.toThrow(
+      'HTTP 500',
+    );
+    await expect(findTasks('p1', 'x', {}, vi.fn().mockRejectedValue(new Error('offline')))).rejects.toThrow('offline');
   });
 });

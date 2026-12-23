@@ -9,6 +9,7 @@ use crate::links::Links;
 use crate::menu::Menus;
 use crate::quick_add::QuickAdd;
 use crate::session::Session;
+use atm_common::search::SearchText;
 use atm_common::{Collection, ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
@@ -307,11 +308,22 @@ pub struct TaskFilters {
     pub with_user: bool,
     /// The archive's instead.
     pub archived: bool,
+    /// Whose name or description match this search, as `atm task list --search` takes it (ATM-1214); blank: none.
+    pub search: Option<String>,
 }
 
-impl From<TaskFilters> for Filters {
-    fn from(f: TaskFilters) -> Self {
-        Self {
+impl TryFrom<TaskFilters> for Filters {
+    type Error = atm_common::Error;
+
+    /// # Errors
+    /// `Invalid` for a search that isn't one.
+    fn try_from(f: TaskFilters) -> atm_common::Result<Self> {
+        let search = f
+            .search
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| SearchText::parse(&text))
+            .transpose()?;
+        Ok(Self {
             sprint: f.sprint,
             backlog: f.backlog,
             release: f.release,
@@ -326,9 +338,8 @@ impl From<TaskFilters> for Filters {
             in_pr: f.in_pr,
             with_user: f.with_user,
             archived: f.archived,
-            // The page's search is ATM-1087's
-            search: None,
-        }
+            search,
+        })
     }
 }
 

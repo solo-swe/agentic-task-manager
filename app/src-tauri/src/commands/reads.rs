@@ -104,9 +104,8 @@ fn member_tasks(
         filters.clone(),
         member.others_version(),
     );
-    ReloadAnswer::of(known, &parts, || {
-        Ok(member.tasks(collection, &filters.into())?)
-    })
+    let filters = Filters::try_from(filters)?;
+    ReloadAnswer::of(known, &parts, || Ok(member.tasks(collection, &filters)?))
 }
 
 /// `GET …/projects/<p>/claims`, for a reload: none when the claims store and the claims held now are as they were (an

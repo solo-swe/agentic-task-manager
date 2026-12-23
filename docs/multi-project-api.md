@@ -256,7 +256,10 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   `atm project status --json` has it): the dashboard's footer notice.
 - **Filters**, as `atm task list` takes them: `status`, `label` and `sprint` repeatable (`?status=todo&status=blocked`);
   `type`, `priority`, `agent`, `release`, `component`; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user`
-  and `archived` (`true` or `1`). Other parameters are ignored. A filter naming no such sprint or release gets `400`.
+  and `archived` (`true` or `1`); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
+  the names and descriptions, `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
+  sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
+  A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
 - **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
   and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the

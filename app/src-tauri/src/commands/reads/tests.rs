@@ -262,7 +262,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
         as_json(&body(filtered)),
         as_json(
             &member(&atm)
-                .tasks(Collection::Tasks, &sprint.into())
+                .tasks(Collection::Tasks, &sprint.try_into().expect("no search"))
                 .expect("its tasks")
         )
     );
@@ -284,7 +284,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
         as_json(&body(items)),
         as_json(
             &member(&atm)
-                .tasks(Collection::Inbox, &inbox.into())
+                .tasks(Collection::Inbox, &inbox.try_into().expect("no search"))
                 .expect("its items")
         )
     );
@@ -316,10 +316,23 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
         ..TaskFilters::default()
     };
     let refused = member(&atm)
-        .tasks(Collection::Tasks, &nowhere.clone().into())
+        .tasks(
+            Collection::Tasks,
+            &nowhere.clone().try_into().expect("no search"),
+        )
         .expect_err("no S9");
     assert_eq!(
         block_on(project_tasks(app.state(), default(), p1(), nowhere, None)).map(drop),
+        Err(AppError::from(refused))
+    );
+    // A text that isn't a search, as atm-common refuses it (ATM-1214)
+    let unsearchable = TaskFilters {
+        search: Some("ATM-1166".into()),
+        ..TaskFilters::default()
+    };
+    let refused = Filters::try_from(unsearchable.clone()).expect_err("not a search");
+    assert_eq!(
+        block_on(project_tasks(app.state(), default(), p1(), unsearchable, None)).map(drop),
         Err(AppError::from(refused))
     );
 }

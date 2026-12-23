@@ -1,6 +1,7 @@
 //! The commands' unit tests: each command's mapping to atm-lib, with a faked store's subscription.
 
 use super::*;
+use atm_common::search::SearchText;
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription};
 use serde_json::{Value, json};
@@ -342,10 +343,11 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
         "sprint": ["S1", "S2"], "backlog": true, "release": "0.41.0", "component": "app",
         "status": ["todo"], "type": "bug", "priority": "high", "label": ["ui", "mac"],
         "agent": "claude:x", "ready": true, "blocked": true, "in_pr": true, "with_user": true,
-        "archived": true,
+        "archived": true, "search": "config*",
     }))
     .expect("the page's filters");
-    let lib = Filters::from(filters);
+    let lib = Filters::try_from(filters).expect("a search");
+    assert_eq!(lib.search.as_ref().map(SearchText::as_str), Some("config*"));
     assert_eq!(lib.sprint, ["S1", "S2"]);
     assert!(lib.backlog && lib.ready && lib.blocked && lib.in_pr && lib.with_user && lib.archived);
     assert_eq!(lib.release.as_deref(), Some("0.41.0"));
@@ -360,7 +362,13 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
 /// What the page leaves out keeps everything
 #[test]
 fn no_filters_filter_nothing() {
-    let tasks = Filters::from(serde_json::from_value::<TaskFilters>(json!({})).expect("{}"));
+    for blank in [json!({}), json!({"search": null}), json!({"search": "  "})] {
+        let tasks = Filters::try_from(serde_json::from_value::<TaskFilters>(blank).expect("{}"))
+            .expect("no search");
+        assert!(tasks.search.is_none());
+    }
+    let tasks = Filters::try_from(serde_json::from_value::<TaskFilters>(json!({})).expect("{}"))
+        .expect("no search");
     assert!(tasks.sprint.is_empty() && tasks.status.is_empty() && tasks.label.is_empty());
     assert!(!tasks.backlog && !tasks.ready && !tasks.blocked && !tasks.archived);
     assert!(tasks.release.is_none() && tasks.type_.is_none() && tasks.agent.is_none());
@@ -386,6 +394,18 @@ fn review_filters_reach_atm_lib_as_the_page_sends_them() {
     assert_eq!(lib.reviewer.as_deref(), Some("claude:x"));
     assert_eq!(lib.task.as_deref(), Some("T-1"));
     assert_eq!(lib.branch.as_deref(), Some("dev/x"));
+}
+
+/// A text that isn't a search is refused with what is wrong with it, before anything is read (ATM-1214)
+#[test]
+fn a_search_that_isnt_one_is_refused() {
+    let filters: TaskFilters =
+        serde_json::from_value(json!({"search": "ATM-1166"})).expect("the page's filters");
+    let refused = Filters::try_from(filters).unwrap_err();
+    assert!(
+        matches!(refused, atm_common::Error::Invalid(_)) && refused.to_string().contains("phrase"),
+        "{refused}"
+    );
 }
 
 /// A filter of the wrong shape is refused before any command runs (Tauri's deserializing)

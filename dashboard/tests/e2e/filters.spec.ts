@@ -262,17 +262,30 @@ test.describe('search and Filters in the title bar (T-323)', () => {
 
   test('the keyword search narrows every view and the filter counts', async ({ page }) => {
     await page.locator('#task-search').fill('login');
-    expect(await visibleCardIds(page)).toEqual(['T-004']);
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-004']);
     await expect(matchCount(page)).toHaveText('1 of 12 tasks');
     await openFilters(page);
     await expect(filterButton(page, 'type', 'feature').locator('.filter-count')).toHaveText('1');
 
-    // Every word has to match, in the ID, name, description or type
-    await page.locator('#task-search').fill('t-00 docs');
-    expect(await visibleCardIds(page)).toEqual(['T-002']);
+    // atm's search (ATM-1214): every word has to match, in the name or description; NOT leaves out, * is a prefix
+    await page.locator('#task-search').fill('editor keyboard');
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-008']);
+    await page.locator('#task-search').fill('editor NOT keyboard');
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-005', 'T-009']);
+    await page.locator('#task-search').fill('publ*');
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-011']);
+    // A key or ID typed whole finds its task
+    await page.locator('#task-search').fill('t-002');
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-002']);
+    // A text that isn't a search says why, and keeps nothing
+    await page.locator('#task-search').fill('name:editor');
+    await expect(page.locator('#task-search-refused')).toContainText(':');
+    await expect(page.locator('#task-search')).toHaveAttribute('aria-invalid', 'true');
+    await expect.poll(() => visibleCardIds(page)).toEqual([]);
 
     await page.getByRole('button', { name: 'Clear search' }).click();
     await expect(page.locator('#task-search')).toHaveValue('');
+    await expect(page.locator('#task-search-refused')).toHaveCount(0);
     await expect(matchCount(page)).toHaveText('12 of 12 tasks');
   });
 });

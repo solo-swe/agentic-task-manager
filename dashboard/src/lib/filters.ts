@@ -291,20 +291,6 @@ export function facetCounts(
   return result;
 }
 
-/**
- * Keyword search: every word of `query` must appear (case-insensitively) in the task's ID, name, description, type
- * or labels. An empty query matches everything.
- */
-export function searchTasks(tasks: Task[], query: string): Task[] {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return tasks;
-  return tasks.filter((t) => {
-    const labels = Array.isArray(t.labels) ? t.labels.join(' ') : '';
-    const text = `${t.id} ${t.key ?? ''} ${t.name} ${t.description ?? ''} ${t.type} ${labels}`.toLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-}
-
 export type ListSort = 'file' | 'priority';
 
 /**

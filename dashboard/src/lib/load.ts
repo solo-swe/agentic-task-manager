@@ -5,6 +5,7 @@ import {
   browserFetch,
   fetchFile,
   projectsUrl,
+  request,
   searchUrl,
   v1TasksUrl,
   WORKSPACES_URL,
@@ -409,4 +410,29 @@ export async function loadArchive(
   const file = await fetchFile(`${v1TasksUrl(project)}?archived=true`, fetchFn, since, { tasks: [] });
   if (file.unchanged) return file;
   return { unchanged: false, tasks: viewedTasks((file.data ?? {}) as TaskViewList), validators: file.validators };
+}
+
+/** What a search found (ATM-1214): the IDs of the tasks it keeps, or atm's words for a text that isn't a search */
+export type SearchFound = { ids: Set<string> } | { refused: string };
+
+/**
+ * The tasks of a project's collection (its archive's, with `archived`) that `text` finds, as `atm task list --search`
+ * finds them: from sidedb's index on a project on sidedb, by the same syntax in memory on files. A text that isn't a
+ * search is atm's refusal (400) with its words; anything else that fails is an error.
+ */
+export async function findTasks(
+  project: string,
+  text: string,
+  { collection = 'tasks', archived = false }: { collection?: Collection; archived?: boolean } = {},
+  fetchFn: Fetch = browserFetch,
+): Promise<SearchFound> {
+  const query = new URLSearchParams({ search: text });
+  if (collection !== 'tasks') query.set('collection', collection);
+  if (archived) query.set('archived', 'true');
+  const answer = await request<TaskViewList>(`${v1TasksUrl(project)}?${query}`, { cache: 'no-store' }, fetchFn);
+  if (answer.ok && !answer.unchanged) return { ids: new Set(viewedTasks(answer.body ?? {}).map((t) => t.id)) };
+  if (!answer.ok && answer.status === 400) return { refused: answer.message };
+  // A project without an archive has nothing in it to find
+  if (archived && answer.status === 404) return { ids: new Set() };
+  throw new Error(answer.ok ? 'HTTP 304' : answer.status ? 'HTTP ' + answer.status : answer.message);
 }

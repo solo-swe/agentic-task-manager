@@ -139,6 +139,8 @@
   /** atm hasn't answered by now: the page is drawn anyway, as it is, rather than an empty window */
   let waitedLong = $state(false);
   const DRAWN_LATEST_MS = 5000;
+  /** How long the search's text rests before atm is asked: a search a word, not one a key stroke */
+  const SEARCH_PAUSE_MS = 150;
   if (inApp) setTimeout(() => (waitedLong = true), DRAWN_LATEST_MS);
   /** In the app, the page is drawn once it knows what to show (ATM-776): at the tab's address, with the projects listed
    * (kept from the last start, or atm's first answer), so no tab is named by a project's ID and no page is a guess;
@@ -239,6 +241,18 @@
     // A remote project's on its machine's connection: Retry now's new one subscribes again (ATM-1039)
     void machineLinks.generation;
     return watchChanges(dashboard.workspace, dashboard.projectId, () => void dashboard.loader.reload());
+  });
+
+  // The search (ATM-1214): asked of atm a moment after its text stops changing, and again as the project's data is
+  // loaded again, so what it found follows the tasks
+  $effect(() => {
+    const text = dashboard.view.query;
+    const project = dashboard.projectId;
+    void dashboard.loadedAt;
+    if (!project) return;
+    const scope = { project, collection: dashboard.collection, archive: dashboard.archiveLoaded };
+    const timer = setTimeout(() => void dashboard.search.ask(scope, text), SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
   });
 
   // In the atm app, the connections of the machines the workspace's remote projects are on (ATM-1039), watched while

@@ -11,9 +11,14 @@ use crate::routes::test_support::{
     add_task, answer, claim, having, plain, project, project_with, query,
 };
 
+/// The filters of a query that has no search, or a search that is one
+fn task_filters(query: &Query) -> Filters {
+    super::task_filters(query).unwrap()
+}
+
 #[test]
 fn no_query_keeps_every_task() {
-    for text in ["", "unknown=x", "&&", "=x"] {
+    for text in ["", "unknown=x", "&&", "=x", "search=", "search=+++"] {
         assert_eq!(
             format!("{:?}", task_filters(&query(text))),
             format!("{:?}", Filters::default()),
@@ -190,6 +195,33 @@ fn the_collection_query_lists_the_inbox_and_an_unknown_one_is_400() {
     let refused = answer(get_tasks(&member, &query("collection=nope"), &plain()));
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
     assert_eq!(refused.tag(), "");
+}
+
+/// `?search=` keeps the tasks the store finds for it (ATM-1214), with the other filters, the archive's too; a text that
+/// isn't a search is the request's fault, said in the search's words, and untagged
+#[test]
+fn a_search_keeps_the_tasks_it_finds_and_one_that_isnt_a_search_is_400() {
+    let fixture = MemoryRuntime::of(project(&json!([
+        {"id": "T-1", "name": "Parse the config", "status": "todo"},
+        {"id": "T-2", "name": "Docs", "description": "Explain the config file", "status": "done"},
+        {"id": "T-3", "name": "Configure CI", "status": "todo"}
+    ])));
+    let member = fixture.member("p1");
+    let found = |text: &str| ids(&answer(get_tasks(&member, &query(text), &plain())).unstamped()).join(" ");
+    assert_eq!(found("search=config"), "T-1 T-2");
+    assert_eq!(found("search=config%2A"), "T-1 T-2 T-3");
+    assert_eq!(found("search=config+NOT+file"), "T-1");
+    assert_eq!(found("search=config&status=done"), "T-2");
+    assert_eq!(found("search=missing"), "");
+    // Each search is a version of its own
+    let tag = |text: &str| answer(get_tasks(&member, &query(text), &plain())).tag();
+    assert_ne!(tag("search=config"), tag("search=docs"));
+    for text in ["search=ATM-1166", "search=name%3Aconfig", "search=%22open"] {
+        let refused = answer(get_tasks(&member, &query(text), &plain()));
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
+        assert_ne!(refused.error(), "", "{text}");
+        assert_eq!(refused.tag(), "", "{text}");
+    }
 }
 
 /// A filter naming no such sprint or release is the request's fault (400, ATM-664), and a refusal isn't tagged

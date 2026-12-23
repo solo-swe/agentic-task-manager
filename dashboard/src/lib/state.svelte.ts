@@ -54,10 +54,10 @@ import {
   filterOptions,
   filtersFrom,
   filterTasks,
-  searchTasks,
   type FilterGroup,
   type Filters,
 } from './filters';
+import { TaskSearch } from './task-search.svelte';
 import type { DialogId } from './dialogs';
 import { openPage } from './page-tabs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
@@ -416,8 +416,10 @@ export class DashboardState {
   );
   /** The tasks the lists, the board and the graph start from: tasks.json's, plus the archive's with Include archived */
   base = $derived(this.includeArchived ? this.history : this.tasks);
+  /** The search, answered by atm (ATM-1214); asked by the layout as the text, the project or its data change */
+  readonly search = new TaskSearch();
   /** Tasks matching the search, before the filters (the filter counts are based on these) */
-  searched = $derived(searchTasks(this.base, this.view.query));
+  searched = $derived(this.search.matches(this.base, this.view.query));
   filtered = $derived(filterTasks(this.searched, this.view.filters, this.vocab, this.sprints));
   /** What the Kanban, List and Graph show, by sprint (the scope bar) */
   scope = $derived(scopeOf(this.sprints, this.view.sprintSelection));
@@ -432,7 +434,7 @@ export class DashboardState {
    */
   historyFiltered = $derived(
     filterTasks(
-      searchTasks(this.history, this.view.query),
+      this.search.matches(this.history, this.view.query),
       { ...this.view.filters, sprint: NO_VALUES, status: NO_VALUES, stage: NO_VALUES },
       this.vocab,
       this.sprints,
