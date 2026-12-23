@@ -28095,7 +28095,7 @@
       "description": "The record types in atm-common keep raw JSON so jsongit can write back fields atm doesn't read and the doctor can quote bad values.\n\n## Change\n- **Keeping unknown fields moves into jsongit's codec:** `json_record.rs`'s `Layout` and `ProjectRecord`'s strays leave atm-common's types; jsongit keeps what it read and didn't map, and writes it back.\n- **A malformed value is kept as its quoted text** (`String`), not a `Value`: the vocabulary's malformed reports (`held`) and `inbox/item.rs`.\n- **`quote::quoted_value`** stays only where jsongit quotes.\n\n## Tests\njsongit's round-trip tests (an unknown field and a malformed one written back as read); the vocabulary's malformed-report tests on text.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a2a10b-cc4d-7124-9efd-b71eeb419224"
       ],
@@ -28104,7 +28104,7 @@
         "crates/atm-common/src/project_record.rs"
       ],
       "created_at": "2026-12-23T03:57:22Z",
-      "updated_at": "2026-12-23T03:57:22Z",
+      "updated_at": "2026-12-23T04:21:51Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28115,7 +28115,18 @@
       ],
       "sprint": "atm on sidedb",
       "review": "batch",
-      "number": 1191
+      "number": 1191,
+      "started_at": "2026-12-23T04:21:10Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Layout also keeps unknown fields in atm’s own state files (workspaces, machines, access, remotes, customization), not only task files. a: jsongit keeps them for task files, each state-file store gets a small preserving codec. b: jsongit keeps them, state files stop preserving (an older atm drops a newer one’s fields). c: keep Layout as the one raw-JSON place in atm-common. Which?"
+      ],
+      "blocked_at": "2026-12-23T04:21:51Z"
     },
     {
       "id": "01a2a10b-eb4a-76f5-9dba-95f57a0173d9",
