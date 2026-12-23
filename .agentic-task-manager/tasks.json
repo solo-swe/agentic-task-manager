@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1204,
+    "next_number": 1205,
     "review": "async"
   },
   "tasks": [
@@ -28765,6 +28765,34 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2a1f2-6905-7500-83d4-6898626b9c3f",
+      "name": "A session that leaves its worktree still hears the reviews it opened there",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews"
+      ],
+      "description": "An agent that opens a review in a linked worktree and goes on in the main checkout is never told of the comments and decisions on it.\n\n## What happened\nCR-538 was opened in a worktree, so its author and its task's `started_by` were `claude:eda57247@diff-rendered-compmd`. The same session then listened from the main checkout, as `claude:eda57247`. The user approved at 07:50:35Z and the watch said nothing, and `atm review inbox` said nothing was unread. The watch told the decision at 07:56:30Z, just after the session marked the task done, which made it the task's `completed_by`.\n\n## Cause\n`harness_session` ([actor.rs](crates/atm-lib/src/actor.rs)) adds `@<worktree folder>` to a session's name in a linked worktree. `work_of`, `about_my_work` and `decision_about_my_work` ([work.rs](crates/atm-lib/src/review_listen/work.rs)) compare whole names: the task's `started_by` and `completed_by`, the review's worker and its author.\n\n## Change\nThe watch and the inbox tell a session of the reviews it opened or works on in any worktree of the clone.\n\nThe names differ on purpose, so agents in separate worktrees have identities of their own, and one session can have subagents in several worktrees. Settle first who is told then:\n- **Proposed:** the session in the main checkout is told of its own reviews and of those of its session's worktrees. An agent in a worktree is told of its own only.\n- Claims, and who a change is recorded as, stay per worktree.\n- Compare the harness and the session as parts of `AgentId`, not by cutting text at `@` in each caller.\n\nCheck the other places that compare the whole name for the same gap: a review with no one listening (`watch.orphaned`), and the reminder that you aren't watching your reviews.\n\n## Tests\n- Unit tests in `review_listen`: a decision and a comment on a review opened in a worktree, told in the main checkout; not told to another session, nor to an agent in another worktree; the same with a worker set and with none.\n- The CLI suite: a review opened in a linked worktree and decided, heard by a watch in the main checkout and listed by `atm review inbox`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/actor.rs",
+        "crates/atm-lib/src/review_listen/work.rs",
+        "crates/atm-lib/src/review_listen/tests.rs",
+        "tests/scripts/reviews/listening.test.mjs"
+      ],
+      "created_at": "2026-12-23T08:09:08Z",
+      "updated_at": "2026-12-23T08:09:08Z",
+      "created_by": "claude:eda57247",
+      "updated_by": "claude:eda57247",
+      "components": [
+        "cli"
+      ],
+      "number": 1204
     }
   ]
 }
