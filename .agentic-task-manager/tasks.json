@@ -28361,7 +28361,7 @@
       "description": "The app's commands take their request bodies as `ReviewRequest(Value)` and read them with `request_from`; the dashboard keeps hand-written copies of the request types. Split from ATM-1189.\n\n## Change\n- **A live review's first comment is two steps:** the page creates the live review (`create_review`, `start: live`, its `base`), then adds an ordinary comment. `FirstLiveComment`, `save_live_review`, the command's special case and the `…/reviews/live/comments` route go.\n- **Typed bodies:** each command takes the request it reads (`NewTask`, `StatusMove`, `TaskEditRequest`, `CommentRequest`, `Customization`, `ReviewOpening`, `ReviewClosing`, `Decision`, `NewComment`, `CommentUpdate`, `NewDraft`, …). A body the command can't read is refused by the command itself, as an `AppError`, never Tauri's internal error; its wording for the user is ATM-1196's.\n- **The request types for TypeScript from specta:** atm-lib's request types derive `specta::Type` (an optional `specta` feature, as atm-common's), and the dashboard imports them in place of its hand-written copies (`review-changes.ts`, `task-edits.ts`, `inbox.ts`, `customization.ts`, …). How the dashboard gets them before cargo has run is decided with Hakan.\n- The answers' types are ATM-1197.\n\n## Tests\nThe commands' refusals (each request's, a list for an object) as `AppError`s; the bindings; the dashboard's API tests on the generated types; the live review's first comment in two steps (unit and e2e).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/commands/edits.rs",
@@ -28371,7 +28371,7 @@
         "crates/atm-lib/src/review_requests/bodies.rs"
       ],
       "created_at": "2026-12-23T04:50:53Z",
-      "updated_at": "2026-12-23T05:42:47Z",
+      "updated_at": "2026-12-23T06:27:56Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -28389,7 +28389,22 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "7b2c20d43e39a7bb225ea822c5a2b0e2b13ef118"
+      "commit": "af0fdb187d853ad4b5bae6687536cb7ad9c06de4",
+      "completed_at": "2026-12-23T06:27:56Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-23T06:27:56Z",
+          "kind": "review",
+          "text": "Check: the build order (atm-lib, then export-types writes .generated/dashboard/requests.ts, then the dashboard, then atm-api, CLI and app). The page embed moved from atm-common to atm-api. specta is always on. Every dashboard cargo make task runs types first. CI builds through cargo make, with a page-types job feeding check. Request types are generated, none hand-written. Rust 3698 pass, CLI 1090 pass, e2e functional all pass.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a15c-2671-770c-aad0-6e697553d7bd",
