@@ -95,9 +95,11 @@ fn refused<T: std::fmt::Debug>(
 #[test]
 fn a_collection_without_sprints_refuses_them() {
     let mut inbox = project(
-        json!([{"id": "T-1", "name": "An item", "status": "created"}]),
-        json!({"collection": "inbox", "sprints": [{"id": "A"}]}),
-    );
+        json!([{"id": "T-1", "name": "An item", "status": "created", "collection": "inbox"}]),
+        json!({"sprints": [{"id": "A"}]}),
+    )
+    .on_collection(atm_common::Collection::Inbox)
+    .unwrap();
     let refusal = "the inbox has no sprints or releases";
     assert_eq!(
         refused(&mut inbox, |p| add_sprint(

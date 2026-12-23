@@ -1,0 +1,224 @@
+use super::*;
+use crate::MemoryStore;
+use serde_json::{Map, json};
+
+fn task(v: Value) -> Task {
+    serde_json::from_value(v).expect("a task")
+}
+
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
+fn meta(v: &Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap()
+}
+
+/// The two views of `store`: the tasks', then the inbox's.
+fn views_of(store: MemoryStore) -> (StoreView, StoreView) {
+    let shared = SharedStore::new(Box::new(store));
+    (
+        shared.filtered_view(Collection::Tasks),
+        shared.filtered_view(Collection::Inbox),
+    )
+}
+
+/// A store of two tasks and an inbox item, an archived task and an archived item.
+fn both() -> MemoryStore {
+    MemoryStore::new(
+        vec![
+            task(json!({"id": "T-1", "status": "todo"})),
+            task(json!({"id": "IN-1", "status": "created", "collection": "inbox"})),
+            task(json!({"id": "T-2", "status": "done"})),
+        ],
+        vec![
+            task(json!({"id": "T-0", "status": "done"})),
+            task(json!({"id": "IN-0", "status": "discarded", "collection": "inbox"})),
+        ],
+        &meta(&json!({"next_id": 3, "sprints": [{"id": "S1"}]})),
+    )
+    .unwrap()
+}
+
+fn ids(tasks: &[&Task]) -> Vec<String> {
+    tasks.iter().map(|t| t.id().unwrap().to_string()).collect()
+}
+
+fn base_ids(view: &StoreView) -> Vec<String> {
+    ids(&view.shared().store().list_tasks().unwrap())
+}
+
+/// Each view reads its collection's items alone, working and archived, as a store of them: its record's settings say
+/// the collection (the inbox's numbering its own: no next number), and its vocabulary is the collection's
+#[test]
+fn a_view_reads_its_collections_items_alone() {
+    let (tasks, inbox) = views_of(both());
+    assert_eq!(ids(&tasks.list_tasks().unwrap()), ["T-1", "T-2"]);
+    assert_eq!(ids(&inbox.list_tasks().unwrap()), ["IN-1"]);
+    assert_eq!(ids(&tasks.list_archived().unwrap()), ["T-0"]);
+    assert_eq!(ids(&inbox.list_archived().unwrap()), ["IN-0"]);
+    assert!(tasks.get_task(&tid("IN-1")).unwrap().is_none());
+    assert!(inbox.get_task(&tid("IN-1")).unwrap().is_some());
+    assert!(inbox.get_archived_task(&tid("T-0")).unwrap().is_none());
+    assert!(inbox.get_archived_task(&tid("IN-0")).unwrap().is_some());
+    assert_eq!(tasks.record().unwrap().collection(), Collection::Tasks);
+    assert_eq!(inbox.record().unwrap().collection(), Collection::Inbox);
+    assert_eq!(inbox.record().unwrap().next_number(), None);
+    assert_eq!(tasks.vocabulary().unwrap().collection, Collection::Tasks);
+    let vocabulary = inbox.vocabulary().unwrap();
+    assert_eq!(vocabulary.collection, Collection::Inbox);
+    assert_eq!(vocabulary.statuses[0].id, "created");
+    assert_eq!(
+        (tasks.collection(), inbox.collection()),
+        (Collection::Tasks, Collection::Inbox)
+    );
+}
+
+/// A write through a view sees only its items; a new one takes the view's collection, the other collection's are put
+/// back as they were; the view reads what it wrote, and another view of the same store reads it once refreshed
+#[test]
+fn a_write_through_a_view_keeps_the_other_collections_items() {
+    let (mut tasks, mut inbox) = views_of(both());
+    let mut again = inbox.shared().filtered_view(Collection::Inbox);
+    assert_eq!(again.list_tasks().unwrap().len(), 1);
+    inbox
+        .change(&mut |work| {
+            assert_eq!(work.record.tasks().len(), 1, "only its own items");
+            work.tasks()
+                .push(task(json!({"id": "IN-2", "status": "created"})));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(ids(&inbox.list_tasks().unwrap()), ["IN-1", "IN-2"]);
+    let stored = inbox.shared().store();
+    let added = stored.get_task(&tid("IN-2")).unwrap().unwrap();
+    assert_eq!(
+        added.collection(),
+        Collection::Inbox,
+        "the view's collection"
+    );
+    drop(stored);
+    assert_eq!(base_ids(&inbox), ["T-1", "T-2", "IN-1", "IN-2"]);
+    assert_eq!(again.list_tasks().unwrap().len(), 1, "read before");
+    again.refresh();
+    assert_eq!(
+        again.list_tasks().unwrap().len(),
+        2,
+        "and again once refreshed"
+    );
+    tasks
+        .change(&mut |work| {
+            work.tasks().retain(|t| t.id() != Some(&tid("T-2")));
+            work.tasks()
+                .push(task(json!({"id": "T-3", "status": "todo"})));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(ids(&tasks.list_tasks().unwrap()), ["T-1", "T-3"]);
+    assert_eq!(base_ids(&tasks), ["T-1", "T-3", "IN-1", "IN-2"]);
+    let stored = tasks.shared().store();
+    let new = serde_json::to_value(stored.get_task(&tid("T-3")).unwrap().unwrap()).unwrap();
+    assert_eq!(
+        new,
+        json!({"id": "T-3", "status": "todo"}),
+        "a task says no collection"
+    );
+}
+
+/// A view refuses a change moving an item into another collection and, for the inbox, one changing the settings (its
+/// own are the tasks'): nothing is written. Its counters are its store's to keep: the next ID of a file from before task
+/// keys is carried into the whole store's, the archive's count is not a change of settings
+#[test]
+fn a_view_refuses_what_its_collection_cant_do_and_writes_nothing() {
+    let (mut tasks, mut inbox) = views_of(both());
+    let before = tasks.stamp();
+    let moved = tasks
+        .change(&mut |work| {
+            work.tasks()[0].set_collection(Collection::Inbox);
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(
+        moved.to_string().contains("stays in its collection"),
+        "{moved}"
+    );
+    let settings = inbox
+        .change(&mut |work| {
+            work.record.set_archived_count(1);
+            work.record
+                .set_key(atm_common::ProjectKey::parse("NEW").unwrap(), &[]);
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(
+        settings.to_string(),
+        "the inbox collection has no settings of its own: change them on the tasks"
+    );
+    assert_eq!(tasks.stamp(), before, "nothing written");
+    assert_eq!(tasks.record().unwrap().next_id(), Some(3));
+    inbox
+        .change(&mut |work| {
+            work.record.set_next_id(9);
+            work.record.set_archived_count(4);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(tasks.shared().store().record().unwrap().next_id(), Some(9));
+    assert_eq!(
+        tasks.record().unwrap().next_id(),
+        Some(3),
+        "read before the inbox's write"
+    );
+    tasks.refresh();
+    assert_eq!(tasks.record().unwrap().next_id(), Some(9));
+}
+
+/// Moving its items into the archive moves only its own; the other collection's archived items stay
+#[test]
+fn a_views_archive_holds_its_own_items_and_keeps_the_others() {
+    let (tasks, mut inbox) = views_of(both());
+    inbox
+        .change(&mut |work| {
+            work.moving_into_archive();
+            let item = work.tasks().remove(0);
+            work.archive()?.tasks_mut().push(item);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(ids(&inbox.list_tasks().unwrap()), Vec::<String>::new());
+    assert_eq!(ids(&inbox.list_archived().unwrap()), ["IN-0", "IN-1"]);
+    let stored = tasks.shared().store();
+    assert_eq!(
+        ids(&stored.list_archived().unwrap()),
+        ["T-0", "IN-0", "IN-1"]
+    );
+    drop(stored);
+    assert_eq!(ids(&tasks.list_archived().unwrap()), ["T-0"]);
+}
+
+/// What the store derives is the view's own: its ready tasks, and sprint counts only for a collection with sprints;
+/// another working copy's tasks and store are of the view's collection too
+#[test]
+fn what_the_store_derives_is_the_views_own() {
+    let counts = BTreeMap::from([(SprintId::parse("S1").unwrap(), KindCounts::default())]);
+    let store = both()
+        .with_ready(vec![tid("T-1"), tid("IN-1")])
+        .with_sprint_counts(counts.clone())
+        .with_here("/main", "main")
+        .with_copy("/other", Some("feature"), both());
+    let (tasks, inbox) = views_of(store);
+    assert_eq!(tasks.ready_tasks().unwrap().unwrap(), [tid("T-1")]);
+    assert_eq!(inbox.ready_tasks().unwrap().unwrap(), [tid("IN-1")]);
+    assert_eq!(tasks.sprint_counts().unwrap().unwrap(), counts);
+    assert!(inbox.sprint_counts().is_none(), "the inbox has no sprints");
+    let copied: Vec<String> = inbox
+        .copy_tasks("/other")
+        .iter()
+        .map(|t| t.id().unwrap().to_string())
+        .collect();
+    assert_eq!(copied, ["IN-1"]);
+    let copy = tasks.copy_store("/other").unwrap();
+    assert_eq!(ids(&copy.list_tasks().unwrap()), ["T-1", "T-2"]);
+    assert_eq!(tasks.working_copy(), Some(Path::new("/main")));
+    assert_eq!(tasks.stamp(), inbox.stamp(), "the store's stamp");
+}

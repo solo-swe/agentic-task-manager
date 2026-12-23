@@ -5,8 +5,9 @@
 //! as for a review change: the Host, the server's own Origin, the session token, a JSON body of at most 1 MB (I11).
 //! It answers the task as edited and the fields that changed. The task is read through the task routes.
 
-use atm_common::Task;
 use atm_common::json_text::to_json;
+use atm_common::{Collection, Task, TaskId};
+use atm_lib::Project;
 use atm_lib::edit::{TaskEditRequest, edit_by_request};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
@@ -62,14 +63,14 @@ pub fn serve_task_edit(
     if method != Method::PATCH {
         return send_error(StatusCode::METHOD_NOT_ALLOWED, "not with this method");
     }
-    let (mut project, now) = match project_as_user(projects, w, p) {
+    let (project, now) = match project_as_user(projects, w, p) {
         Ok(opened) => opened,
         Err(refused) => return *refused,
     };
     let edited = body
         .object_request::<TaskEditRequest>()
         .and_then(|request| {
-            let task = project.working_task(key)?;
+            let (mut project, task) = holding(project, key)?;
             edit_by_request(&mut project, &task, &request)
         });
     match edited {
@@ -89,6 +90,21 @@ pub fn serve_task_edit(
         ),
         Err(e) => error_response(&e),
     }
+}
+
+/// The project working on the collection holding the working task `key` names (ADR-020: the tasks', else the inbox's),
+/// and its stored ID.
+///
+/// # Errors
+/// No working task of either, as the tasks' lookup says it.
+fn holding(project: Project, key: &str) -> atm_common::Result<(Project, TaskId)> {
+    let refusal = match project.working_task(key) {
+        Ok(task) => return Ok((project, task)),
+        Err(refusal) => refusal,
+    };
+    let inbox = project.on_collection(Collection::Inbox)?;
+    let task = inbox.working_task(key).map_err(|_| refusal)?;
+    Ok((inbox, task))
 }
 
 #[cfg(test)]

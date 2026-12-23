@@ -2,8 +2,10 @@
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
 //! still takes the whole project record has moved, the copy is the whole record.
 
+use std::rc::Rc;
+
 use atm_common::{
-    BranchName, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
+    BranchName, Collection, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
 };
 use serde_json::Value;
 
@@ -36,7 +38,7 @@ pub struct ChangeData {
     pub coordination: CoordinationRecord,
     here: WorkLocation,
     size: atm_common::ByteCount,
-    load_archive: Box<dyn Fn() -> Result<Value>>,
+    load_archive: Rc<dyn Fn() -> Result<Value>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
     archive_first: bool,
@@ -58,7 +60,7 @@ impl ChangeData {
             coordination: CoordinationRecord::default(),
             here,
             size,
-            load_archive: archive,
+            load_archive: Rc::from(archive),
             archive: None,
             before_archive: None,
             archive_first: false,
@@ -133,6 +135,155 @@ impl ChangeData {
     pub fn take_deferred(&mut self) -> Option<Error> {
         self.deferred.take()
     }
+
+    /// The part of this change's data that holds `collection`'s tasks (ADR-020), for a [`crate::StoreView`]'s change
+    /// to run on: its record as [`collection_record`] gives it, its archive read through this one's, filtered the
+    /// same way, and the local record moved over. [`ChangeData::absorb`] puts it back.
+    #[must_use]
+    pub fn part(&mut self, collection: Collection) -> ChangeData {
+        let load = Rc::clone(&self.load_archive);
+        let mut part = ChangeData::new(
+            collection_record(&self.record, collection),
+            self.here.clone(),
+            self.size,
+            Box::new(move || {
+                let mut document = load()?;
+                if let Some(tasks) = document.get_mut("tasks").and_then(Value::as_array_mut) {
+                    tasks.retain(|task| collection_of_stored(task) == collection);
+                }
+                Ok(document)
+            }),
+        );
+        part.coordination = std::mem::take(&mut self.coordination);
+        part
+    }
+
+    /// `part` (from [`ChangeData::part`] on `collection`) back in this change's data: its tasks in place of the
+    /// collection's, each new one of the collection, and the other collections' as they were; its archived tasks in
+    /// place of the collection's, when it changed them; its local record and the error it deferred. Settings change
+    /// only in a view of the tasks: another collection has none of its own.
+    ///
+    /// # Errors
+    /// `Refused` when `part` moved a task into another collection, or a view of another collection than the tasks
+    /// changed the settings; the archive can't be read.
+    pub fn absorb(&mut self, mut part: ChangeData, collection: Collection) -> Result<()> {
+        self.coordination = std::mem::take(&mut part.coordination);
+        if let Some(error) = part.take_deferred() {
+            self.defer(error);
+        }
+        if collection != Collection::Tasks
+            && settings_of(&collection_record(&self.record, collection))
+                != settings_of(&part.record)
+        {
+            return Err(Error::Refused(format!(
+                "the {} collection has no settings of its own: change them on the tasks",
+                collection.name()
+            )));
+        }
+        let own = of_collection(std::mem::take(part.record.tasks_mut()), collection)?;
+        let others = self
+            .record
+            .tasks()
+            .iter()
+            .filter(|task| task.collection() != collection)
+            .cloned();
+        let tasks = if collection == Collection::Tasks {
+            own.into_iter().chain(others).collect()
+        } else {
+            others.chain(own).collect()
+        };
+        self.record = if collection == Collection::Tasks {
+            part.record.with_tasks(tasks)
+        } else {
+            let mut record = self.record.with_tasks(tasks);
+            // The IDs of a file from before task keys are the whole store's, the next one too
+            if let Some(next) = part.record.next_id()
+                && record.next_id() != Some(next)
+            {
+                record.set_next_id(next);
+            }
+            record
+        };
+        if let Some(changed) = part.changed_archive().cloned() {
+            let first = part.archive_first();
+            let archive = self.archive()?;
+            let own = of_collection(changed.tasks().to_vec(), collection)?;
+            let kept: Vec<Task> = archive
+                .tasks()
+                .iter()
+                .filter(|task| task.collection() != collection)
+                .cloned()
+                .collect();
+            let tasks = kept.into_iter().chain(own).collect();
+            *archive = if collection == Collection::Tasks {
+                changed.with_tasks(tasks)
+            } else {
+                archive.with_tasks(tasks)
+            };
+            if first {
+                self.moving_into_archive();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `record` as a view of `collection` reads it (ADR-020): the collection's tasks in the record as stored. Another
+/// collection than the tasks has the record's settings saying it, and numbers its own (no `meta.next_number`).
+#[must_use]
+pub fn collection_record(record: &ProjectRecord, collection: Collection) -> ProjectRecord {
+    let tasks = record
+        .tasks()
+        .iter()
+        .filter(|task| task.collection() == collection)
+        .cloned()
+        .collect();
+    let mut part = record.with_tasks(tasks);
+    if collection != Collection::Tasks {
+        part.set_info(record.info().clone().of_collection(collection));
+        part.clear_next_number();
+    }
+    part
+}
+
+/// `record`'s settings, without its counters: the next number and the archive's count, which its store keeps for each
+/// collection itself, and the next ID of a file from before task keys, the whole store's.
+fn settings_of(record: &ProjectRecord) -> atm_common::ProjectInfo {
+    let mut settings = ProjectRecord::of(record.info().clone(), Vec::new());
+    settings.clear_next_number();
+    settings.clear_archived_count();
+    settings.clear_next_id();
+    settings.info().clone()
+}
+
+/// The collection a stored task belongs to: its `collection`, `tasks` when it says none or one atm can't read.
+fn collection_of_stored(task: &Value) -> Collection {
+    task.get("collection")
+        .and_then(|c| serde_json::from_value(c.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// `tasks`, each of `collection`: a new one (none said) takes it.
+///
+/// # Errors
+/// `Refused` for a task that says another collection: a task never moves.
+fn of_collection(mut tasks: Vec<Task>, collection: Collection) -> Result<Vec<Task>> {
+    for task in &mut tasks {
+        if task.collection() != collection && task.collection() != Collection::Tasks {
+            return Err(moved(collection));
+        }
+        if task.collection() == Collection::Tasks && collection != Collection::Tasks {
+            task.set_collection(collection);
+        }
+    }
+    Ok(tasks)
+}
+
+fn moved(collection: Collection) -> Error {
+    Error::Refused(format!(
+        "a task stays in its collection: the change moved one out of {}",
+        collection.name()
+    ))
 }
 
 #[cfg(test)]
@@ -166,7 +317,7 @@ mod tests {
         assert!(w.changed_archive().is_some() && w.archive_first());
         // An archive that isn't task data, or can't be read, is refused
         let mut refused = working();
-        refused.load_archive = Box::new(|| Ok(json!([1])));
+        refused.load_archive = Rc::new(|| Ok(json!([1])));
         assert!(
             refused
                 .archive()
@@ -174,7 +325,7 @@ mod tests {
                 .to_string()
                 .contains("the archive is not valid")
         );
-        refused.load_archive = Box::new(|| Err(Error::failed("unreadable")));
+        refused.load_archive = Rc::new(|| Err(Error::failed("unreadable")));
         assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));
     }
 

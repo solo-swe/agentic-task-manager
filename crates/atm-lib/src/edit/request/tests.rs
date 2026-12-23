@@ -16,6 +16,19 @@ fn project_of(tasks: Value, meta: Value, actor: &str) -> Project {
         .with_actor(Some(actor.into()))
 }
 
+/// A project working on its inbox, these its items (ADR-020), run by `actor`.
+fn inbox_of(items: Value, actor: &str) -> Project {
+    let mut list: Vec<Task> = serde_json::from_value(items).unwrap();
+    for item in &mut list {
+        item.set_collection(atm_common::Collection::Inbox);
+    }
+    MemoryRuntime::of(MemoryStore::new(list, Vec::new(), &Map::new()).unwrap())
+        .open("p1")
+        .on_collection(atm_common::Collection::Inbox)
+        .unwrap()
+        .with_actor(Some(actor.into()))
+}
+
 fn tasks() -> Value {
     json!([
         {"id": "T-1", "name": "One", "status": "todo", "type": "feature", "priority": "P2",
@@ -167,16 +180,15 @@ fn an_inbox_item_is_a_persons_to_edit_while_open() {
         {"id": "IN-1", "name": "Open", "status": "created"},
         {"id": "IN-2", "name": "Done with", "status": "discarded"}
     ]);
-    let inbox = json!({"collection": "inbox"});
     let item = |id: &str| TaskId::parse(id).unwrap();
-    let mut agent = project_of(items.clone(), inbox.clone(), "claude:a");
+    let mut agent = inbox_of(items.clone(), "claude:a");
     assert_eq!(
         edit_by_request(&mut agent, &item("IN-1"), &request(json!({"name": "x"})))
             .unwrap_err()
             .to_string(),
         "only a person may edit a task in the inbox"
     );
-    let mut person = project_of(items, inbox, "Hakan");
+    let mut person = inbox_of(items, "Hakan");
     assert_eq!(
         edit_by_request(&mut person, &item("IN-2"), &request(json!({"name": "x"})))
             .unwrap_err()

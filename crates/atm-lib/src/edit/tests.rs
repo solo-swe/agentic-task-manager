@@ -76,11 +76,14 @@ fn edit_of(f: impl FnOnce(&mut TaskEdit)) -> TaskEdit {
     e
 }
 
+/// A project working on its inbox (ADR-020), one item in it, run by `actor`.
 fn inbox(actor: &str) -> Project {
     project(
-        json!([{"id": "T-1", "name": "An item", "status": "created"}]),
-        json!({"collection": "inbox"}),
+        json!([{"id": "T-1", "name": "An item", "status": "created", "collection": "inbox"}]),
+        json!({}),
     )
+    .on_collection(atm_common::Collection::Inbox)
+    .unwrap()
     .with_actor(Some(actor.into()))
 }
 

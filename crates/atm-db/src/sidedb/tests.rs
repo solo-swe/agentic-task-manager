@@ -51,7 +51,7 @@ fn id(n: u8) -> atm_common::TaskId {
 /// What a store holds, read again by a store of its own on the same database
 fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
     let db = store.db().unwrap();
-    let mut snapshot = ItemSnapshot::empty(Collection::Tasks);
+    let mut snapshot = ItemSnapshot::default();
     snapshot.refresh(db).unwrap();
     serde_json::to_value(&snapshot.record).unwrap()
 }
@@ -509,13 +509,11 @@ fn the_store_opens_from_its_configuration_in_a_clone() {
         |pairs: &[(&str, &str)]| ProjectConfig::of(atm_common::ConfigValues::of(pairs).unwrap());
     let sidedb = [("store", "sidedb")];
     assert_eq!(
-        SidedbStore::open(&of(&sidedb), Collection::Tasks)
-            .unwrap_err()
-            .to_string(),
+        SidedbStore::open(&of(&sidedb)).unwrap_err().to_string(),
         "the configuration of a store `sidedb` says no root"
     );
     let dir = atm_common::test_dir::TestDir::new();
-    let outside = SidedbStore::open(&of(&sidedb).at(dir.path()), Collection::Inbox)
+    let outside = SidedbStore::open(&of(&sidedb).at(dir.path()))
         .unwrap_err()
         .to_string();
     assert!(outside.contains("the sidedb store"), "{outside}");
@@ -722,7 +720,7 @@ fn item_id() -> atm_common::TaskId {
     atm_common::TaskId::parse("01a00000-0000-7000-8000-0000000000f1").unwrap()
 }
 
-/// `item_id()` added to the inbox `store` as item 1, with an open question in its conversation and a note
+/// `item_id()` added to `store` as the inbox's item 1, with an open question in its conversation and a note
 fn add_item(store: &mut SidedbStore<InMemoryRepository>) {
     store
         .change(&mut |work| {
@@ -730,101 +728,93 @@ fn add_item(store: &mut SidedbStore<InMemoryRepository>) {
                 "id": item_id().as_str(), "number": 1, "name": "An idea", "status": "created",
                 "description": "Filter the board *by project*",
                 "comments": [{"id": "c1", "at": "2026-12-22T10:00:00Z", "text": "Which board?", "issue": true}],
-                "notes": [{"at": "2026-12-22T10:01:00Z", "kind": "note", "text": "seen"}]
+                "notes": [{"at": "2026-12-22T10:01:00Z", "kind": "note", "text": "seen"}],
+                "collection": "inbox"
             }))
             .unwrap();
             work.tasks().push(item);
-            work.record.set_next_number(2);
             Ok(())
         })
         .unwrap();
 }
 
-/// The task store on the tasks of a database, and the inbox store on the same database through another replica, both
+/// The store on a database of the document's tasks, and another on the same database through another replica, both
 /// read as they are now
-fn tasks_and_inbox() -> (
+fn two_replicas() -> (
     SidedbStore<InMemoryRepository>,
     SidedbStore<InMemoryRepository>,
 ) {
     let first = InMemoryRepository::new();
     let second = first.replica();
-    let mut tasks = SidedbStore::of(first, DatabaseName::of(None), None);
-    tasks.create(&document()).unwrap();
-    sync(&mut tasks);
-    let mut inbox =
-        SidedbStore::of(second, DatabaseName::of(None), None).on_collection(Collection::Inbox);
-    sync(&mut inbox);
-    (tasks, inbox)
+    let mut here = SidedbStore::of(first, DatabaseName::of(None), None);
+    here.create(&document()).unwrap();
+    sync(&mut here);
+    let mut there = SidedbStore::of(second, DatabaseName::of(None), None);
+    sync(&mut there);
+    (here, there)
 }
 
-/// ADR-019 (ATM-1164): the inbox is the database's `inbox` collection, its store opened on it. Empty, it has the tasks'
-/// key and format; its items are task items keyed `ATM-IN-N` from its own counter, with their conversation and notes;
-/// each store reads and writes only its own collection's items, the other's left as they are
+/// ADR-020: the store holds both collections of its database, each item saying its own. An inbox item is a task item
+/// of the `inbox` collection keyed `ATM-IN-N`, with its conversation and notes; the inbox's settings (none of its own
+/// yet: the tasks' key and format) and the tasks' are kept apart, so a write of either collection's items leaves the
+/// other's as they are
 #[test]
-fn the_inbox_is_a_collection_of_the_same_database() {
-    let (mut tasks, mut inbox) = tasks_and_inbox();
-    let empty = serde_json::to_value(inbox.record().unwrap()).unwrap();
+fn the_store_holds_both_collections_of_its_database() {
+    let (mut here, mut there) = two_replicas();
+    add_item(&mut here);
     assert_eq!(
-        empty,
-        json!({"meta": {"collection": "inbox", "format": 2, "key": "ATM"}, "tasks": []})
-    );
-    add_item(&mut inbox);
-    assert_eq!(
-        keys_of(&inbox, &Query::kind("task").eq("collection", "inbox")),
+        keys_of(&here, &Query::kind("task").eq("collection", "inbox")),
         ["ATM-IN-1"]
     );
-    let item = inbox.get_task(&item_id()).unwrap().unwrap();
+    let item = here.get_task(&item_id()).unwrap().unwrap();
+    assert_eq!(item.collection(), Collection::Inbox);
     assert_eq!(
         (item.comments().count(), item.notes().len()),
         (1, 1),
         "its conversation and notes kept"
     );
-    assert_eq!(inbox.record().unwrap().collection(), Collection::Inbox);
-    sync(&mut inbox);
-    sync(&mut tasks);
+    let inbox = &here.read().unwrap().inbox.record;
     assert_eq!(
-        tasks.list_tasks().unwrap().len(),
-        3,
-        "the tasks see no item"
+        serde_json::to_value(inbox.info()).unwrap(),
+        json!({"collection": "inbox", "format": 2, "key": "ATM"}),
+        "the inbox's settings, the tasks' key and format"
     );
-    rename(&mut tasks, 0, "First, renamed");
-    sync(&mut tasks);
-    sync(&mut inbox);
+    assert_eq!(here.record().unwrap().collection(), Collection::Tasks);
+    sync(&mut here);
+    sync(&mut there);
+    assert_eq!(there.list_tasks().unwrap().len(), 4, "every item");
+    rename(&mut there, 0, "First, renamed");
+    sync(&mut there);
+    sync(&mut here);
+    let item = here.get_task(&item_id()).unwrap().unwrap();
     assert_eq!(
-        inbox.list_tasks().unwrap().len(),
-        1,
+        (item.name(), item.collection()),
+        (Some("An idea"), Collection::Inbox),
         "the tasks' write left the item"
     );
+    rename(&mut here, 3, "A better idea");
+    sync(&mut here);
+    sync(&mut there);
+    let names: Vec<Option<&str>> = there
+        .list_tasks()
+        .unwrap()
+        .iter()
+        .map(|t| t.name())
+        .collect();
     assert_eq!(
-        inbox.record().unwrap().info().collection(),
-        Collection::Inbox,
-        "and its settings"
-    );
-    let mut item_renamed = |work: &mut ChangeData| {
-        let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
-        value["name"] = json!("A better idea");
-        work.tasks()[0] = serde_json::from_value(value).unwrap();
-        Ok(())
-    };
-    inbox.change(&mut item_renamed).unwrap();
-    sync(&mut inbox);
-    sync(&mut tasks);
-    assert_eq!(
-        tasks.list_tasks().unwrap()[0].name(),
+        names[0],
         Some("First, renamed"),
         "the item's write left the tasks"
     );
-    assert_eq!(tasks.record().unwrap().collection(), Collection::Tasks);
+    assert!(names.contains(&Some("A better idea")), "{names:?}");
 }
 
-/// §4.2: a task's `from` is a link to the item it was made from, in the other collection; what sidedb derives and counts
-/// is per collection: each store's ready tasks are its own, and a sprint counts only tasks
+/// §4.2: a task's `from` is a link to the item it was made from, in the other collection; sidedb's ready tasks are of
+/// both collections, and a sprint counts only tasks
 #[test]
-fn a_tasks_from_links_to_its_inbox_item_and_derived_values_stay_in_their_collection() {
-    let (mut tasks, mut inbox) = tasks_and_inbox();
-    add_item(&mut inbox);
-    sync(&mut inbox);
-    sync(&mut tasks);
+fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
+    let (mut tasks, _) = two_replicas();
+    add_item(&mut tasks);
     tasks
         .change(&mut |work| {
             let mut value = serde_json::to_value(&work.tasks()[2]).unwrap();
@@ -836,7 +826,8 @@ fn a_tasks_from_links_to_its_inbox_item_and_derived_values_stay_in_their_collect
     let db = tasks.db().unwrap();
     let snapshot = tasks.read().unwrap();
     let item = *snapshot
-        .others
+        .inbox
+        .items
         .names()
         .get(&record::ItemName {
             kind: schema::TASK,
@@ -872,11 +863,9 @@ fn a_tasks_from_links_to_its_inbox_item_and_derived_values_stay_in_their_collect
         2,
         "the task reads its from as it wrote it"
     );
-    assert_eq!(tasks.ready_tasks().unwrap().unwrap(), [id(2)]);
-    sync(&mut tasks);
-    sync(&mut inbox);
-    assert_eq!(inbox.ready_tasks().unwrap().unwrap(), [item_id()]);
-    assert!(inbox.sprint_counts().is_none(), "the inbox has no sprints");
+    let mut ready = tasks.ready_tasks().unwrap().unwrap();
+    ready.sort();
+    assert_eq!(ready, [id(2), item_id()]);
     let counts = tasks.sprint_counts().unwrap().unwrap();
     let s1 = &counts[&atm_common::SprintId::parse("S1").unwrap()];
     assert_eq!(

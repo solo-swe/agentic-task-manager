@@ -342,6 +342,14 @@ fn an_inbox_atm_cant_read_is_an_error() {
         errors(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#),
         Vec::<String>::new()
     );
+    // What is wrong with the tasks is said once: the store, which fails reading them, says nothing more until it is fixed
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        r#"{"meta": {"statuses": [{"id": "todo", "kind": "todo"}]}, "tasks": []}"#,
+    );
+    let tasks = errors("not JSON");
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert!(tasks[0].contains("'active'"), "{tasks:?}");
 }
 
 /// ATM-1082: a sync interval atm can't use is an error, read as none; a good one, or none, is nothing to report

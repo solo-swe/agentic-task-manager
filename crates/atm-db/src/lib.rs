@@ -5,6 +5,7 @@
 // Running git, the lock and the folder watcher are atm-fs's, shared with the review store (ATM-563); here under their
 // old paths
 pub use atm_fs::git;
+pub mod collection_parts;
 pub mod customization_store;
 pub mod folder;
 pub mod interface;
@@ -20,6 +21,7 @@ pub mod server_record_store;
 pub mod sidedb;
 pub mod stamp;
 pub mod subscription;
+pub mod view;
 pub mod watch_store;
 pub mod working;
 pub mod workspace_store;
@@ -45,6 +47,7 @@ pub use server_record_store::{
 pub use sidedb::SidedbStore;
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
+pub use view::{SharedStore, StoreView};
 pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};
 pub use workspace_store::{
     FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceChangeReport, WorkspaceStore,

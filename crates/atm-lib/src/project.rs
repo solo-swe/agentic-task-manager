@@ -20,7 +20,8 @@ use atm_common::{
 };
 use atm_db::working::ChangeData;
 use atm_db::{
-    JsonGitLocalRecord, JsonGitStore, LocalRecord, SidedbStore, Store, StoreKind, StoreStamp,
+    JsonGitLocalRecord, JsonGitStore, LocalRecord, SharedStore, SidedbStore, Store, StoreKind,
+    StoreStamp, StoreView,
 };
 use atm_fs::git::Git;
 use atm_review::ReviewStore;
@@ -35,11 +36,12 @@ const NO_OTHER_COLLECTION: &str =
 /// What a project is made of: built by its scheme (from its configuration by the crates' factories, or given by the
 /// memory scheme) and held whole by the [`Project`].
 pub(crate) struct ProjectParts {
-    /// Its task store opened on the collection it works on: the `tasks` collection when it is built.
-    pub store: Box<dyn Store>,
-    /// Its task store opened on the other collection (ADR-019): the `inbox`, what a person noted for later, when it is
-    /// built. None for a copy of the project on another working copy's tasks, which are all it is read for.
-    pub other: Option<Box<dyn Store>>,
+    /// The view of its task store's items of the collection it works on (ADR-020): the `tasks` collection's when it is
+    /// built.
+    pub store: StoreView,
+    /// The view of the same store's items of the other collection: the `inbox`, what a person noted for later, when it
+    /// is built. None for a copy of the project on another working copy's tasks, which are all it is read for.
+    pub other: Option<StoreView>,
     /// What stays on the machine (ADR-017 §4, ATM-1079): the clone's working copies and the claims taken in them,
     /// shared with a copy of the project on another working copy's tasks.
     pub local: Arc<dyn LocalRecord>,
@@ -49,22 +51,26 @@ pub(crate) struct ProjectParts {
     pub reviews: Arc<Mutex<dyn ReviewStore + Send>>,
 }
 
-/// The task store `config` names ([`StoreKind`]), of the project at its root, opened on `collection` (ADR-019: each
-/// collection a store of its own) by that store's opener, given what it needs: the JSON-in-git store its working copy's
+/// The task store `config` names ([`StoreKind`]), of the project at its root: every item of the project, of each
+/// collection (ADR-020), opened by that store's opener, given what it needs: the JSON-in-git store its working copy's
 /// `git` (the runtime's). With `tolerant`, a malformed task file is read as far as it can be (T-377).
 ///
 /// # Errors
 /// A store atm doesn't know; what its opener refuses (no root, the task folder's checks, no clone for sidedb).
-fn open_store(
-    config: &ProjectConfig,
-    collection: Collection,
-    tolerant: bool,
-    git: &Git,
-) -> Result<Box<dyn Store>> {
+fn open_store(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Box<dyn Store>> {
     Ok(match StoreKind::of(config)? {
-        StoreKind::Sidedb => Box::new(SidedbStore::open(config, collection)?),
-        StoreKind::JsonGit => Box::new(JsonGitStore::open(config, collection, tolerant, git)?),
+        StoreKind::Sidedb => Box::new(SidedbStore::open(config)?),
+        StoreKind::JsonGit => Box::new(JsonGitStore::open(config, tolerant, git)?),
     })
+}
+
+/// The views of `store`'s items of each collection (ADR-020): the tasks', then the inbox's.
+pub(crate) fn collection_views(store: Box<dyn Store>) -> (StoreView, StoreView) {
+    let shared = SharedStore::new(store);
+    (
+        shared.filtered_view(Collection::Tasks),
+        shared.filtered_view(Collection::Inbox),
+    )
 }
 
 /// The local record ([`LocalRecord`], ATM-1079) of the project `config` says: the claims store of the project's clone,
@@ -126,14 +132,10 @@ impl Project {
         address: Option<ProjectAddress>,
         tolerant: bool,
     ) -> Result<Self> {
+        let (tasks, inbox) = collection_views(open_store(&config, tolerant, runtime.git())?);
         let parts = ProjectParts {
-            store: open_store(&config, Collection::Tasks, tolerant, runtime.git())?,
-            other: Some(open_store(
-                &config,
-                Collection::Inbox,
-                tolerant,
-                runtime.git(),
-            )?),
+            store: tasks,
+            other: Some(inbox),
             local: open_local_record(&config, runtime.git())?,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
@@ -150,7 +152,7 @@ impl Project {
     #[must_use]
     pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
         let parts = ProjectParts {
-            store,
+            store: SharedStore::new(store).filtered_view(self.collection),
             other: None,
             local: Arc::clone(&self.parts.local),
             vcs: None,
@@ -257,7 +259,7 @@ impl Project {
     /// Its store, on the collection it works on: its tasks, unless it was opened [on another](Self::on_collection).
     #[must_use]
     pub fn store(&self) -> &dyn Store {
-        self.parts.store.as_ref()
+        &self.parts.store
     }
 
     /// The collection it works on (ADR-019): what [`Project::store`] and [`Project::change`] read and write.
@@ -304,7 +306,8 @@ impl Project {
         }
         self.parts
             .other
-            .as_deref()
+            .as_ref()
+            .map(|view| view as &dyn Store)
             .ok_or_else(|| Error::Refused(NO_OTHER_COLLECTION.into()))
     }
 
@@ -323,7 +326,7 @@ impl Project {
 
     /// Its store, to change.
     pub fn store_mut(&mut self) -> &mut dyn Store {
-        self.parts.store.as_mut()
+        &mut self.parts.store
     }
 
     /// Its local record (ATM-1079): the clone's working copies, and who works on what in them.
@@ -377,6 +380,10 @@ impl Project {
             Ok(())
         })?;
         held.map_or(Ok(()), |record| local.write(record))?;
+        // The other collection's view of the same store reads it again: its items may have changed with these
+        if let Some(other) = self.parts.other.as_mut() {
+            other.refresh();
+        }
         if let Some(error) = deferred {
             return Err(error);
         }

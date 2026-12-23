@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 69,
+  "next": 76,
   "items": [
     {
       "id": "IN-37",
@@ -706,6 +706,63 @@
       "created_at": "2026-12-20T08:41:58Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-20T08:41:58Z"
+    },
+    {
+      "id": "IN-69",
+      "text": "Dark mode omniboard shows project labels in a color that is not readable at all, pill bgcolor and project names/icons are the same color or something is drawn over, it looks like there is a filled pill only, no text.",
+      "state": "created",
+      "created_at": "2026-12-23T01:32:26Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:32:26Z"
+    },
+    {
+      "id": "IN-70",
+      "text": "Can we add a Clear/Clean button/icon next to Open in the sidebar, which closes all tabs with one click",
+      "state": "created",
+      "created_at": "2026-12-23T01:33:09Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:33:09Z"
+    },
+    {
+      "id": "IN-71",
+      "text": "when sidebar is in a strip mode, lets keep the heights of each card, so when hovered the tabs won't move vertically while sliding open. In the stip mode, we can show the colored line and status icon etc as appropriate so that height doesn't chantge with full sidebar and stipe.",
+      "state": "created",
+      "created_at": "2026-12-23T01:34:47Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:34:47Z"
+    },
+    {
+      "id": "IN-72",
+      "text": "Shortcuts design: let's do a research and make sure we are using familiar shotcuts. We can build on what we have built for Code Reviews, but we need to make them global. We need shortcuts for open/close sidebar, close the current tab (if possible, for instance project tabs cannot be closed), jump to tab (Cmd or Ctrl with numbers?) And within a project tab Ctrl+shift+number jumpt to a tab within project tab (like inbox, kanban etc)\n\nSome of this is already there, but we can make it visible when we press Ctrl/Cmd.",
+      "state": "created",
+      "created_at": "2026-12-23T01:37:37Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:41:48Z",
+      "updated_by": "Hakan Serce"
+    },
+    {
+      "id": "IN-73",
+      "text": "Review info (first comment) should start with a Title: <full CR title>, the title on the titlebar is not fully visible all the time it can be multiple lines and so on, having that there helps.",
+      "state": "created",
+      "created_at": "2026-12-23T01:38:40Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:38:40Z"
+    },
+    {
+      "id": "IN-74",
+      "text": "The way we show \"needs info\" \"no one is listening\" sort of pills on review titlebar is not super helpful, and they are taking a lot of space on titlebar, turn them into an icon and we can see detail when hovered.",
+      "state": "created",
+      "created_at": "2026-12-23T01:43:06Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:43:06Z"
+    },
+    {
+      "id": "IN-75",
+      "text": "The way we show what needs users attention with numbers is distraction. Just show something similar to what we are doing with CR updates, no need for numbers. This way we can use the numbers for keyboard shotcut hints when Ctr/Cmd is pressed, or Ctrl+shift/Cmd+shift is pressed (as in ATM-IN-72)",
+      "state": "created",
+      "created_at": "2026-12-23T01:45:01Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-23T01:45:01Z"
     }
   ]
 }

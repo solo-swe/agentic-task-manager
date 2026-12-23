@@ -138,6 +138,11 @@
       "type": "array",
       "items": { "$ref": "#/$defs/Comment" },
       "description": "Its conversation, oldest first (docs/inbox-as-tasks-design.md §4.1, ATM-1169): threads, each a first comment and its replies; never edited or deleted"
+    },
+    "collection": {
+      "type": "string",
+      "enum": ["tasks", "inbox"],
+      "description": "The collection it belongs to (ADR-020), set when it is added and never changed: tasks when absent. A store that keeps each collection apart (inbox.json) stores none on its items"
     }
   },
   "$defs": {

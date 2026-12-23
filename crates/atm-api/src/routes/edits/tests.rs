@@ -162,15 +162,16 @@ fn what_is_refused_is_its_status_and_writes_nothing() {
     assert_eq!(stored(&fixture), before);
 }
 
-/// The inbox's policy, through the route: a decided item is refused (403), an open one edited
+/// An inbox item is edited by its key through the same route (ADR-020), under the inbox's policy: a decided item is
+/// refused (403), an open one edited
 #[test]
 fn an_inbox_item_is_edited_while_open() {
     let items = project_with(
         &json!([
-            {"id": "IN-1", "name": "Open", "status": "created"},
-            {"id": "IN-2", "name": "Decided", "status": "discarded"}
+            {"id": "IN-1", "name": "Open", "status": "created", "collection": "inbox"},
+            {"id": "IN-2", "name": "Decided", "status": "discarded", "collection": "inbox"}
         ]),
-        &json!({"collection": "inbox"}),
+        &json!({}),
     );
     let fixture = MemoryRuntime::of(items);
     let decided = send_to(

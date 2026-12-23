@@ -1,7 +1,8 @@
 # ADR-019: The inbox is a collection of the task store
 
 - **Status:** proposed, 2026-12-21 (ATM-1168), recording [the design](../inbox-as-tasks-design.md) Hakan approved in
-  CR-518 (ATM-1167)
+  CR-518 (ATM-1167). §3's store opened per collection is replaced by [ADR-020](ADR-020-a-collection-is-a-task-attribute.md):
+  a collection is a task attribute, seen through filtered views of one store
 - **Replaces:** [ADR-013](ADR-013-stores-addresses-and-config.md) §1.1, *the inbox on the task store*: there is no
   `InboxStore` of its own, generic or not. The inbox is a collection of the task store, with nothing of its own but
   its vocabulary and its policy.

@@ -68,6 +68,23 @@ fn a_record_stored_again_is_unchanged_in_its_order_and_its_unknown_fields() {
     }
 }
 
+/// The same record holding other tasks is stored as it was, but for its tasks: without settings, with fields atm
+/// doesn't know, in its order; holding none, its list stays
+#[test]
+fn a_record_holding_other_tasks_is_stored_as_it_was_but_for_them() {
+    let read = record(json!({"other": 1, "tasks": [{"id": "T-1"}], "z": 2}));
+    let tasks: Vec<Task> = serde_json::from_value(json!([{"id": "T-2"}, {"id": "T-3"}])).unwrap();
+    assert_eq!(
+        serde_json::to_string(&read.with_tasks(tasks)).unwrap(),
+        r#"{"other":1,"tasks":[{"id":"T-2"},{"id":"T-3"}],"z":2}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&read.with_tasks(Vec::new())).unwrap(),
+        r#"{"other":1,"tasks":[],"z":2}"#
+    );
+    assert_eq!(read.tasks().len(), 1, "the record itself as it was");
+}
+
 #[test]
 fn what_the_task_list_holds_that_is_no_task_is_no_task_and_keeps_its_place() {
     let stored = r#"{"tasks":["junk",{"id":"T-1"},7,{"id":"T-2"},null]}"#;

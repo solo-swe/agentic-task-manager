@@ -34,7 +34,7 @@ use crate::ids::{
     SprintId, StatusId, TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
 };
 use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
-use crate::{Actor, Instant, Person, PullRequestRef};
+use crate::{Actor, Collection, Instant, Person, PullRequestRef};
 
 /// A task as the project holds it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -384,6 +384,13 @@ pub struct Task {
         skip_serializing_if = "Option::is_none"
     )]
     comments: Option<Vec<Comment>>,
+    /// The collection it belongs to (ADR-020), set when it is added and never changed: none is `tasks`.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    collection: Option<Collection>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -420,6 +427,26 @@ impl Task {
     #[must_use]
     pub fn sprint(&self) -> Option<&SprintId> {
         self.sprint.as_ref()
+    }
+
+    /// The collection it belongs to (ADR-020): `tasks` when it says none.
+    #[must_use]
+    pub fn collection(&self) -> Collection {
+        self.collection.unwrap_or_default()
+    }
+
+    /// It belongs to `collection` (`tasks` writes no field). Only a store sets it, when the task is added.
+    pub fn set_collection(&mut self, collection: Collection) {
+        if collection == Collection::Tasks {
+            Self::take(&mut self.collection, &mut self.layout, "collection");
+        } else {
+            Self::put(
+                &mut self.collection,
+                &mut self.layout,
+                "collection",
+                collection,
+            );
+        }
     }
 
     /// Whether nothing is stored.

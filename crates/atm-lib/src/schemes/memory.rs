@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 
 use super::ProjectScheme;
 use crate::Project;
-use crate::project::{ProjectParts, ProjectRuntime};
+use crate::project::{ProjectParts, ProjectRuntime, collection_views};
 
 /// The scheme of a project in memory: `memory:<name>`.
 pub const MEMORY_SCHEME: &str = "memory";
@@ -22,9 +22,8 @@ pub const MEMORY_SCHEME: &str = "memory";
 /// A project in memory: its task data, its local record, its reviews, and the version control it was given, if any.
 #[derive(Clone)]
 pub struct MemoryProject {
+    /// Every item of the project, of each collection (ADR-020): no inbox items unless it was given some.
     tasks: SharedMemoryStore,
-    /// Its `inbox` collection (ADR-019): empty unless it was given one.
-    inbox: SharedMemoryStore,
     /// Listing its task data's working copies, holding no claims unless it was given some.
     local: MemoryLocalRecord,
     /// Its review store: the one it was given, else one of its own, made when it is first opened, stamped by the
@@ -34,15 +33,14 @@ pub struct MemoryProject {
 }
 
 impl MemoryProject {
-    /// A project holding `tasks`, its inbox collection the inbox they were given ([`MemoryStore::inbox_collection`]),
-    /// its local record listing their working copies, its reviews in a review store in memory of its own (none yet),
-    /// without version control.
+    /// A project holding `tasks`, and the inbox they were given as its inbox collection's items
+    /// ([`MemoryStore::holding_inbox`]), its local record listing their working copies, its reviews in a review store in
+    /// memory of its own (none yet), without version control.
     #[must_use]
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
             local: MemoryLocalRecord::default().with_copies(tasks.working_copies()),
-            inbox: SharedMemoryStore::new(tasks.inbox_collection()),
-            tasks: SharedMemoryStore::new(tasks),
+            tasks: SharedMemoryStore::new(tasks.holding_inbox()),
             reviews: Arc::new(OnceLock::new()),
             vcs: None,
         }
@@ -73,9 +71,10 @@ impl MemoryProject {
     /// control; its configuration says its store is in memory.
     #[must_use]
     pub fn open(&self, runtime: Arc<dyn ProjectRuntime>, address: ProjectAddress) -> Project {
+        let (tasks, inbox) = collection_views(self.tasks.open());
         let parts = ProjectParts {
-            store: self.tasks.open(),
-            other: Some(self.inbox.open()),
+            store: tasks,
+            other: Some(inbox),
             local: Arc::new(self.local.clone()),
             vcs: self.vcs.clone(),
             reviews: Arc::clone(self.reviews.get_or_init(|| {

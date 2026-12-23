@@ -162,7 +162,11 @@ fn properties(schema: &str, def: Option<&str>) -> Vec<String> {
 /// A task's own fields: the task schema's properties.
 #[must_use]
 pub fn task_fields() -> Vec<String> {
+    // A task's collection is the store's own field ([`COLLECTION`]), written from the collection's part it is in
     properties(TASK_SCHEMA, None)
+        .into_iter()
+        .filter(|p| p != COLLECTION)
+        .collect()
 }
 
 /// The project item's fields: the meta's properties but those that are items of their own.

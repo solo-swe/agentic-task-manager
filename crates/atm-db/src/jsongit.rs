@@ -26,6 +26,7 @@ use atm_common::{
 };
 use serde_json::Value;
 
+use crate::collection_parts::{inbox_part, merged, tasks_part};
 use crate::git::{Git, checked_out_branch};
 use crate::interface::{Problems, Store, StoredData, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
@@ -47,23 +48,33 @@ fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
     })
 }
 
-/// The task files of one project, read once (one atm command works on one snapshot of them).
+/// The task files of one project, read once (one atm command works on one snapshot of them): every item of the
+/// project, each collection's in a file of its own (ADR-020: `tasks.json`, and the inbox's `inbox.json`), read into
+/// one record whose items say their collection, and written back each to its collection's file.
 #[derive(Debug)]
 pub struct JsonGitStore {
+    /// The tasks' files; the inbox's are [`Paths::of_collection`]'s
     paths: Paths,
     tolerant: bool,
     loaded: OnceCell<Result<TaskSnapshot>>,
     archive: OnceCell<Result<Vec<Task>>>,
 }
 
-/// `tasks.json` as the store's command read it: the file, what is wrong with it (read tolerantly), and, read strictly,
-/// the text it was parsed from. A change finding that text still in the file works on this snapshot rather than
-/// parsing and checking the file again (ATM-986: a 10,000-task file takes about 200 ms to load).
+/// The task files as the store's command read them: the record of both, what is wrong with them (read tolerantly),
+/// and, read strictly, the text each was parsed from. A change finding those texts still in the files works on this
+/// snapshot rather than parsing and checking the files again (ATM-986: a 10,000-task file takes about 200 ms to load).
 #[derive(Debug)]
 struct TaskSnapshot {
     file: TaskFile,
     problems: Problems,
-    text: Option<String>,
+    text: Option<StoredTexts>,
+}
+
+/// Each collection's file's text, as stored (none: unreadable, or not UTF-8).
+#[derive(Debug, Clone, PartialEq)]
+struct StoredTexts {
+    tasks: Option<String>,
+    inbox: Option<String>,
 }
 
 impl JsonGitStore {
@@ -89,20 +100,15 @@ impl JsonGitStore {
         }
     }
 
-    /// The store of `collection`'s task files of the project `config` says, its working copy running `git` (given by its
-    /// opener: the runtime's); with `tolerant`, a malformed task file is read as far as it can be (T-377). Nothing is
-    /// read until something is asked for.
+    /// The store of the task files of the project `config` says, its working copy running `git` (given by its opener:
+    /// the runtime's); with `tolerant`, a malformed task file is read as far as it can be (T-377). Nothing is read until
+    /// something is asked for.
     ///
     /// # Errors
     /// A configuration that says no root; the task folder's checks and the store's own (run on every open, so a file
     /// linked after the configuration was read is refused too).
-    pub fn open(
-        config: &ProjectConfig,
-        collection: Collection,
-        tolerant: bool,
-        git: &Git,
-    ) -> Result<Self> {
-        let paths = paths::paths_at(&root_of(config)?, git)?.of_collection(collection);
+    pub fn open(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Self> {
+        let paths = paths::paths_at(&root_of(config)?, git)?;
         Ok(if tolerant {
             Self::tolerant(paths)
         } else {
@@ -116,21 +122,47 @@ impl JsonGitStore {
         &self.paths
     }
 
+    /// The inbox's files: `inbox.json` and its archive.
+    fn inbox_paths(&self) -> Paths {
+        self.paths.of_collection(Collection::Inbox)
+    }
+
     fn read(&self) -> Result<&TaskSnapshot> {
         self.loaded
             .get_or_init(|| {
+                let inbox_paths = self.inbox_paths();
                 if self.tolerant {
-                    load_tasks_tolerant(&self.paths).map(|(file, problems)| TaskSnapshot {
-                        file,
+                    let (tasks, mut problems) = load_tasks_tolerant(&self.paths)?;
+                    let (inbox, inbox_problems) = load_tasks_tolerant(&inbox_paths)?;
+                    problems.file.extend(
+                        inbox_problems
+                            .file
+                            .into_iter()
+                            .map(|problem| format!("{}: {problem}", inbox_paths.tasks.shown())),
+                    );
+                    problems.tasks.extend(inbox_problems.tasks);
+                    Ok(TaskSnapshot {
+                        file: TaskFile {
+                            record: merged(tasks.record, &inbox.record),
+                            vocabulary: tasks.vocabulary,
+                        },
                         problems,
                         text: None,
                     })
                 } else {
-                    let text = read_task_text(&self.paths)?;
-                    tasks_of_text(text.as_deref(), &self.paths).map(|file| TaskSnapshot {
-                        file,
+                    let text = StoredTexts {
+                        tasks: read_task_text(&self.paths)?,
+                        inbox: read_task_text(&inbox_paths)?,
+                    };
+                    let tasks = tasks_of_text(text.tasks.as_deref(), &self.paths)?;
+                    let inbox = tasks_of_text(text.inbox.as_deref(), &inbox_paths)?;
+                    Ok(TaskSnapshot {
+                        file: TaskFile {
+                            record: merged(tasks.record, &inbox.record),
+                            vocabulary: tasks.vocabulary,
+                        },
                         problems: Problems::default(),
-                        text,
+                        text: Some(text),
                     })
                 }
             })
@@ -152,7 +184,18 @@ impl JsonGitStore {
 
     fn archive(&self) -> Result<&[Task]> {
         self.archive
-            .get_or_init(|| load_archive(&self.paths))
+            .get_or_init(|| {
+                let mut archive = load_archive(&self.paths)?;
+                archive.extend(
+                    load_archive(&self.inbox_paths())?
+                        .into_iter()
+                        .map(|mut item| {
+                            item.set_collection(Collection::Inbox);
+                            item
+                        }),
+                );
+                Ok(archive)
+            })
             .as_deref()
             .map_err(Clone::clone)
     }
@@ -179,14 +222,118 @@ impl JsonGitStore {
         Ok(text)
     }
 
-    fn write_archive(&self, archive: &ProjectRecord) -> Result<()> {
-        let file = self.paths.archive();
+    /// The archives that changed: the tasks', which then merges task by task too (tasks moved in), and the inbox's.
+    fn write_archives(
+        &self,
+        tasks: Option<&ProjectRecord>,
+        inbox: Option<&ProjectRecord>,
+    ) -> Result<()> {
+        if let Some(archive) = tasks {
+            Self::write_archive(&self.paths, archive)?;
+            setup::ensure_archive_merge(&self.paths)?;
+        }
+        if let Some(archive) = inbox {
+            Self::write_archive(&self.inbox_paths(), archive)?;
+        }
+        Ok(())
+    }
+
+    fn write_archive(paths: &Paths, archive: &ProjectRecord) -> Result<()> {
+        let file = paths.archive();
         write_text_atomic(&file, &(to_json(archive) + "\n"))
             .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
     }
 }
 
+/// Both archives as one document: the tasks' settings, its tasks, then the inbox's items, each saying it is the
+/// inbox's.
+///
+/// # Errors
+/// When an archive exists but isn't one.
+fn merged_archive_document(paths: &Paths) -> Result<Value> {
+    let mut document = archive_document(paths)?;
+    let inbox = archive_document(&paths.of_collection(Collection::Inbox))?;
+    if let Some(tasks) = document.get_mut("tasks").and_then(Value::as_array_mut) {
+        for mut item in inbox["tasks"].as_array().cloned().unwrap_or_default() {
+            if let Some(fields) = item.as_object_mut() {
+                fields.insert("collection".into(), Value::from(Collection::Inbox.name()));
+            }
+            tasks.push(item);
+        }
+    }
+    Ok(document)
+}
+
+/// An archive's record as stored (an empty one, without an archive).
+///
+/// # Errors
+/// When it exists but isn't one.
+fn archive_record(paths: &Paths) -> Result<ProjectRecord> {
+    serde_json::from_value(archive_document(paths)?).map_err(|_| {
+        Error::failed(format!(
+            "{} is not a valid archive (expected an object with a 'tasks' list)",
+            paths.archive().shown()
+        ))
+    })
+}
+
+/// What a change writes to the files beside `tasks.json`, each only when it changed: the inbox's items (`inbox.json`)
+/// and each collection's archive.
+struct CollectionWrites {
+    inbox: Option<ProjectRecord>,
+    tasks_archive: Option<ProjectRecord>,
+    inbox_archive: Option<ProjectRecord>,
+}
+
 impl JsonGitStore {
+    /// What `work`, a change of `read` (`inbox.json` holding `inbox_read`), writes to each collection's files.
+    ///
+    /// # Errors
+    /// The archives can't be read; the inbox's items or archive changed while `inbox.json` is still the inbox's own
+    /// file, which is never written over (ADR-019) until `atm db migrate` rewrites it.
+    fn collection_writes(
+        &self,
+        read: &ProjectRecord,
+        inbox_read: &ProjectRecord,
+        work: &ChangeData,
+    ) -> Result<CollectionWrites> {
+        let inbox_paths = self.inbox_paths();
+        let mut inbox = inbox_part(&work.record, inbox_read);
+        let (tasks_archive, inbox_archive) = match work.changed_archive() {
+            Some(archive) => {
+                let inbox_archive = archive_record(&inbox_paths)?;
+                let tasks_archive = tasks_part(archive);
+                let items = inbox_part(archive, &inbox_archive);
+                (
+                    (tasks_archive != archive_record(&self.paths)?).then_some(tasks_archive),
+                    (items != inbox_archive).then_some(items),
+                )
+            }
+            None => (None, None),
+        };
+        let inbox_changed = inbox != inbox_part(read, inbox_read);
+        if (inbox_changed || inbox_archive.is_some()) && files::in_inbox_shape(&inbox_paths) {
+            return Err(Error::failed(format!(
+                "{} is still the inbox's own file: atm db migrate rewrites it as a task file first",
+                inbox_paths.tasks.shown()
+            )));
+        }
+        if inbox_changed {
+            // An older atm numbers the inbox's items by its file's own next number
+            let kept = inbox_archive.as_ref().map_or_else(
+                || load_archive(&inbox_paths),
+                |archive| Ok(archive.tasks().to_vec()),
+            )?;
+            let next = atm_common::keys::next_task_number(&inbox, &kept)?;
+            inbox.set_next_number(next);
+        }
+        Ok(CollectionWrites {
+            inbox: inbox_changed.then_some(inbox),
+            tasks_archive,
+            inbox_archive,
+        })
+    }
+
     /// Run `change` on the task data under the task folder's lock, as every atm write always has: read `tasks.json`,
     /// let `change` change it, write what changed. If `change` fails, nothing is written. A move into the archive
     /// writes the archive first; anything else `tasks.json` first (DM-5.2). An error the change deferred is returned
@@ -199,14 +346,20 @@ impl JsonGitStore {
         let locking = phase("store: lock");
         let _lock = lock::lock(&self.paths.dir, None)?;
         drop(locking);
-        // The file as it is under the lock: the command's snapshot when nothing changed it since, else read again
+        // The files as they are under the lock: the command's snapshot when nothing changed them since, else read again
         let loading = phase("store: tasks.json under the lock");
-        let stored = read_task_text(&self.paths)?;
+        let inbox_paths = self.inbox_paths();
+        let stored = StoredTexts {
+            tasks: read_task_text(&self.paths)?,
+            inbox: read_task_text(&inbox_paths)?,
+        };
+        let inbox_read = tasks_of_text(stored.inbox.as_deref(), &inbox_paths)?.record;
         let read = match self.loaded.take().and_then(Result::ok) {
-            Some(snapshot) if snapshot.text.is_some() && snapshot.text == stored => {
-                snapshot.file.record
-            }
-            _ => tasks_of_text(stored.as_deref(), &self.paths)?.record,
+            Some(snapshot) if snapshot.text.as_ref() == Some(&stored) => snapshot.file.record,
+            _ => merged(
+                tasks_of_text(stored.tasks.as_deref(), &self.paths)?.record,
+                &inbox_read,
+            ),
         };
         let record = read.clone();
         drop(loading);
@@ -222,41 +375,45 @@ impl JsonGitStore {
             record,
             here,
             size,
-            Box::new(move || archive_document(&paths)),
+            Box::new(move || merged_archive_document(&paths)),
         );
         drop(reading);
         let changing = phase("store: the change's rules");
         change(&mut work)?;
         drop(changing);
-        // The inbox's own file, until it is migrated: read as empty, never written over (ADR-019)
-        if (work.record != read || work.changed_archive().is_some())
-            && files::in_inbox_shape(&self.paths)
-        {
-            return Err(Error::failed(format!(
-                "{} is still the inbox's own file: atm db migrate rewrites it as a task file first",
-                self.paths.tasks.shown()
-            )));
-        }
-        let archive = work.changed_archive().cloned();
+        let CollectionWrites {
+            inbox,
+            tasks_archive,
+            inbox_archive,
+        } = self.collection_writes(&read, &inbox_read, &work)?;
+        let inbox_changed = inbox.is_some();
         let first = work.archive_first();
-        if first && let Some(archive) = &archive {
-            self.write_archive(archive)?;
-            // Tasks moved in: the archive merges task by task too
-            setup::ensure_archive_merge(&self.paths)?;
+        if first {
+            self.write_archives(tasks_archive.as_ref(), inbox_archive.as_ref())?;
         }
-        let text = self.write_tasks(&work.record, &read, stored.as_deref())?;
-        if !first && let Some(archive) = &archive {
-            self.write_archive(archive)?;
+        let text = self.write_tasks(
+            &tasks_part(&work.record),
+            &tasks_part(&read),
+            stored.tasks.as_deref(),
+        )?;
+        let inbox_text = if let Some(inbox) = &inbox {
+            let text = to_json(inbox) + "\n";
+            write_text_atomic(&inbox_paths.tasks, &text)
+                .map_err(|e| Error::failed(format!("{}: {e}", inbox_paths.tasks.shown())))?;
+            Some(text)
+        } else {
+            stored.inbox.clone()
+        };
+        if !first {
+            self.write_archives(tasks_archive.as_ref(), inbox_archive.as_ref())?;
         }
-        // The inbox collection's files merge task by task, as the tasks' do, by atm's driver: set up when it is first
-        // written, so projects without an inbox see no change
-        if self.paths.collection == Collection::Inbox
-            && (stored.as_deref() != Some(text.as_str()) || archive.is_some())
-        {
-            setup::ensure_inbox_merge(&self.paths)?;
+        // The inbox's files merge task by task, as the tasks' do, by atm's driver: set up when they are first written,
+        // so projects without an inbox see no change
+        if inbox_changed || inbox_archive.is_some() {
+            setup::ensure_inbox_merge(&inbox_paths)?;
         }
-        // The store's snapshot is what it wrote, which what the command shows next reads without reading the file
-        // again; a tolerant store reads it again, to say what is wrong with it
+        // The store's snapshot is what it wrote, which what the command shows next reads without reading the files
+        // again; a tolerant store reads them again, to say what is wrong with them
         self.loaded = OnceCell::new();
         if !self.tolerant {
             let record = std::mem::take(&mut work.record);
@@ -264,7 +421,10 @@ impl JsonGitStore {
                 let _ = self.loaded.set(Ok(TaskSnapshot {
                     file: TaskFile { record, vocabulary },
                     problems: Problems::default(),
-                    text: Some(text),
+                    text: Some(StoredTexts {
+                        tasks: Some(text),
+                        inbox: inbox_text,
+                    }),
                 }));
             }
         }
@@ -359,17 +519,18 @@ impl Store for JsonGitStore {
         })
     }
 
-    /// What its read left out, and for the inbox collection a file still in the inbox's own shape, which it reads as
-    /// empty until `atm db migrate` rewrites it (ADR-019).
+    /// What its read left out, and an inbox file still in the inbox's own shape, which it reads as empty until `atm db
+    /// migrate` rewrites it (ADR-019).
     fn problems(&self) -> Result<Problems> {
         let mut problems = self.read().map(|snapshot| snapshot.problems.clone())?;
-        if files::in_inbox_shape(&self.paths) {
+        let inbox = self.inbox_paths();
+        if files::in_inbox_shape(&inbox) {
             problems.file.insert(
                 0,
                 format!(
                     "{} is still the inbox's own file (items): atm db migrate rewrites it as the inbox collection's \
                      tasks, and atm reads none of it until then",
-                    self.paths.tasks.shown()
+                    inbox.tasks.shown()
                 ),
             );
         }

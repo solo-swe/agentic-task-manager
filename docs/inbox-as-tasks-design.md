@@ -97,6 +97,8 @@ inbox item?" asks the policy instead, so no rule names the inbox.
   sprint). ATM-1081 builds the field into the schema from the start, so ATM-1164 has almost nothing left (§8).
 - **Memory:** the memory store holds both, for the unit tests.
 - **The `Store` trait** is opened per collection (`project.tasks()`, `project.inbox()`), each a `Store` as today.
+  (Replaced by [ADR-020](adr/ADR-020-a-collection-is-a-task-attribute.md): one store of every item, `collection` a
+  task field, and a filtered view of the store for each collection.)
   `Store::inbox` and `ChangeData::inbox` go: a change to an item is a change to its collection's store. A change that
   touches both (inject: the item's status, and the tasks' `from`) runs on both under one lock (`json-git`: both files in one
   change; sidedb: one transaction).

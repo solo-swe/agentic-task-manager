@@ -27472,10 +27472,10 @@
       "labels": [
         "db"
       ],
-      "description": "The collection becomes an attribute of a task, not a store of its own: a new ADR replaces ADR-019.\n\n## Change\n- **Each task carries `collection`** (`tasks` when absent), set when it is added and never changed: an item is never moved into `tasks`, triage makes new tasks from it.\n- **One store per project holds every item.** `Store`s are no longer opened per collection: `on_collection`, `ProjectParts.other`, `Project::on_collection` and the inbox's own stamp go.\n- **Reads filter by the attribute.** Queries, the loop, status and lists default to `tasks`; `?collection=inbox` and `--collection inbox` are plain filters.\n- **Numbers stay per collection:** the next is the highest of that collection's items plus one (`ATM-12`, `ATM-IN-12`).\n- **The policy stays as it is,** asked of the task's collection; the inbox's fixed statuses are looked up by it, not by the store.\n- **jsongit keeps its files as they are on disk** (no migration): it reads `tasks.json` and `inbox.json` (and their archives) into one record, each task's collection from its file, and writes each back by the attribute. Which file an item goes to is its own detail.\n- **sidedb:** one store over its database, which already has the field.\n\n## Tests\nThe stores' and atm-lib's unit tests on one store with both collections; the CLI suite and e2e unchanged in behavior.\n",
+      "description": "The collection becomes an attribute of a task, not a store of its own: a new ADR replaces ADR-019.\n\n## Change\n- **Each task carries `collection`** (`tasks` when absent), set when it is added and never changed: an item is never moved into `tasks`, triage makes new tasks from it.\n- **One store per project holds every item.** jsongit and sidedb are no longer opened per collection (`on_collection` and their `collection` argument go).\n- **Filtered views of the store.** `StoreView`, a `Store` itself, shows one collection of a shared store (`filtered_view(Collection)` on its shared handle). The project is given two views of the same store: the tasks view as its store and the inbox view as its other collection, so atm-lib's rules and `Project::on_collection` keep working on views.\n  - Each view keeps its own filtered copy of the record, rebuilt after a write through either view, never on every read.\n  - Writes through a view: the rule sees only the view's items. A new item takes the view's collection and its next number counts that collection's items only (`ATM-12`, `ATM-IN-12`). The other collection's items are put back untouched. A change that moves an item to another collection is refused.\n  - The vocabulary: the record's for the tasks view, the policy's fixed statuses for the inbox view. The stamp and change notifications are the shared store's, so the inbox's own stamp goes. The archive and other working copies pass through, with the same filter.\n  - The unfiltered store is read only by `atm doctor`, for the data as stored.\n- **The policy stays as it is,** asked of the view's collection.\n- **jsongit keeps its files as they are on disk** (no migration): it reads `tasks.json` and `inbox.json` (and their archives) into one record, each task's collection from its file, and writes each back by the attribute.\n- **sidedb:** one store over its database, which already has the field.\n\n## Tests\nStoreView's unit tests (reads, writes, numbering, refusal, refresh after the other view's write); the stores' tests on one store with both collections; atm-lib's tests unchanged in behavior; the CLI suite and e2e unchanged.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a29606-e8d7-74f6-b361-01c165e798e7"
       ],
@@ -27485,7 +27485,7 @@
         "docs/adr/"
       ],
       "created_at": "2026-12-23T01:09:35Z",
-      "updated_at": "2026-12-23T01:09:35Z",
+      "updated_at": "2026-12-23T02:00:33Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -27495,7 +27495,13 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1179
+      "number": 1179,
+      "started_at": "2026-12-23T01:48:20Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a072-5b80-71b0-8d6d-1024a5742bde",

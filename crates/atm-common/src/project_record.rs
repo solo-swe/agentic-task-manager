@@ -162,6 +162,20 @@ impl ProjectRecord {
         }
     }
 
+    /// The same record, as it would be stored (its settings, its layout, what atm doesn't know), holding `tasks` in
+    /// place of its own: a part of it, or what a part puts back (ADR-020).
+    #[must_use]
+    pub fn with_tasks(&self, tasks: Vec<Task>) -> Self {
+        Self {
+            info: self.info.clone(),
+            tasks: TaskList {
+                tasks,
+                strays: self.tasks.strays.clone(),
+            },
+            layout: self.layout.clone(),
+        }
+    }
+
     /// The working tasks, in their order.
     #[must_use]
     pub fn tasks(&self) -> &[Task] {

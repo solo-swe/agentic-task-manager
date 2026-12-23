@@ -145,6 +145,22 @@ impl ProjectRecord {
         put(&mut info.next_number, &mut info.layout, "next_number", next);
     }
 
+    /// The next new task's number is worked out from the tasks' alone (no `meta.next_number`): a view of a collection
+    /// numbered apart from the record's own (ADR-020).
+    pub fn clear_next_number(&mut self) {
+        self.info_mut().remove("next_number");
+    }
+
+    /// It says no next ID (`meta.next_id`).
+    pub fn clear_next_id(&mut self) {
+        self.info_mut().remove("next_id");
+    }
+
+    /// It says no count of the archive's tasks (`meta.archived`).
+    pub fn clear_archived_count(&mut self) {
+        self.info_mut().remove("archived");
+    }
+
     /// The number the next new task's ID gets (`meta.next_id`, a legacy file's), when it is a whole number.
     #[must_use]
     pub fn next_id(&self) -> Option<i64> {

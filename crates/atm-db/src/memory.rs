@@ -27,7 +27,7 @@ pub struct MemoryStore {
     listeners: Listeners,
     here: WorkLocation,
     /// The inbox and its archive a test seeds in the inbox's own shape, which the project opens as its inbox
-    /// collection ([`MemoryStore::inbox_collection`])
+    /// collection's items ([`MemoryStore::holding_inbox`])
     inbox: Inbox,
     inbox_archive: Inbox,
     /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
@@ -201,26 +201,8 @@ impl MemoryStore {
         store
     }
 
-    /// A store of `collection` holding no tasks (ADR-019): its vocabulary the collection's.
-    ///
-    /// # Panics
-    /// Never: a collection's own settings always work.
-    #[must_use]
-    pub fn empty_collection(collection: atm_common::Collection) -> Self {
-        let info = ProjectInfo::default().of_collection(collection);
-        Self::new(
-            Vec::new(),
-            Vec::new(),
-            &serde_json::to_value(info)
-                .ok()
-                .and_then(|v| v.as_object().cloned())
-                .unwrap_or_default(),
-        )
-        .expect("a collection's own settings work")
-    }
-
     /// The same store with this inbox and inbox archive, in the inbox's own shape: what its project opens as the
-    /// inbox collection ([`MemoryStore::inbox_collection`]).
+    /// inbox collection's items ([`MemoryStore::holding_inbox`]).
     #[must_use]
     pub fn with_inbox(mut self, inbox: Inbox, archive: Inbox) -> Self {
         self.inbox = inbox;
@@ -228,33 +210,27 @@ impl MemoryStore {
         self
     }
 
-    /// The inbox it was given ([`MemoryStore::with_inbox`]) as the `inbox` collection holds it (ADR-019): each item a
-    /// task ([`atm_common::inbox::InboxItem::to_task`]), the archive's archived, numbered on past both, with the
-    /// project's key. What a project in memory opens as its inbox, as `atm db migrate` rewrites a project's inbox
-    /// files (ATM-1170).
-    ///
-    /// # Panics
-    /// Never: a collection's own settings always work.
+    /// The same store holding the inbox it was given ([`MemoryStore::with_inbox`]) as the `inbox` collection's items
+    /// (ADR-020): each item a task ([`atm_common::inbox::InboxItem::to_task`]) saying it is the inbox's, the archive's
+    /// archived. What a project in memory opens, as `atm db migrate` rewrites a project's inbox files (ATM-1170).
     #[must_use]
-    pub fn inbox_collection(&self) -> Self {
-        let tasks = |inbox: &Inbox| -> Vec<Task> {
-            let task = |item: &atm_common::inbox::InboxItem| item.to_task(&TaskId::new_uuid());
-            inbox.items().iter().map(task).collect()
+    pub fn holding_inbox(mut self) -> Self {
+        let items = |inbox: &Inbox| -> Vec<Task> {
+            inbox
+                .items()
+                .iter()
+                .map(|item| {
+                    let mut task = item.to_task(&TaskId::new_uuid());
+                    task.set_collection(atm_common::Collection::Inbox);
+                    task
+                })
+                .collect()
         };
-        let mut meta = serde_json::json!({
-            "collection": atm_common::Collection::Inbox,
-            "format": 2,
-            "next_number": self.inbox.next_number().max(self.inbox_archive.next_number()),
-        });
-        if let Some(key) = self.record.key() {
-            meta["key"] = serde_json::json!(key.as_str());
-        }
-        Self::new(
-            tasks(&self.inbox),
-            tasks(&self.inbox_archive),
-            meta.as_object().expect("an object"),
-        )
-        .expect("a collection's own settings work")
+        self.record.tasks_mut().extend(items(&self.inbox));
+        self.archive.extend(items(&self.inbox_archive));
+        self.inbox = Inbox::empty();
+        self.inbox_archive = Inbox::empty();
+        self
     }
 
     /// The same store, as the working copy in this folder, on this branch: so a test can play one worktree of a clone
@@ -461,7 +437,7 @@ impl Store for MemoryStore {
             claims: None,
             head: None,
             copies,
-            // Its inbox is a store of its own (the inbox collection's), stamped there
+            // Its inbox's items are its tasks', stamped with them
             inbox: None,
             size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
         }

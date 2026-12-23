@@ -329,82 +329,83 @@ fn a_task_moves_into_the_archive_and_back() {
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
 }
 
-/// The project's store opened on the inbox collection (ADR-019): its files, `inbox.json` and `inbox-archive.json`
-fn inbox_of(dir: &TestDir) -> JsonGitStore {
-    let paths = paths::paths_at(dir.path(), &outside_git()).unwrap();
-    JsonGitStore::new(paths.of_collection(atm_common::Collection::Inbox))
-}
-
 const TASKS_WITH_KEY: &str = r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": []}"#;
 
 const ITEM: &str = "01a29606-e8d7-74f6-b361-01bd5144f87c";
 
+/// The inbox's items are kept in files of their own beside the tasks': `inbox.json` and `inbox-archive.json`
 #[test]
 fn the_inbox_collection_is_its_own_files() {
-    let (dir, _store) = project_with(TASKS_WITH_KEY);
-    let inbox = inbox_of(&dir);
+    let (dir, store) = project_with(TASKS_WITH_KEY);
+    let inbox = store.paths().of_collection(atm_common::Collection::Inbox);
     let folder = dir.path().join(TASK_DIR);
-    assert_eq!(inbox.paths().tasks, folder.join("inbox.json"));
-    assert_eq!(inbox.paths().archive(), folder.join("inbox-archive.json"));
-    let tasks = inbox.paths().of_collection(atm_common::Collection::Tasks);
-    assert_eq!(tasks.tasks, folder.join("tasks.json"));
-    assert_eq!(tasks.archive(), folder.join("tasks-archive.json"));
+    assert_eq!(inbox.tasks, folder.join("inbox.json"));
+    assert_eq!(inbox.archive(), folder.join("inbox-archive.json"));
+    assert_eq!(store.paths().tasks, folder.join("tasks.json"));
+    assert_eq!(store.paths().archive(), folder.join("tasks-archive.json"));
 }
 
-/// No `inbox.json` yet: an empty collection with the inbox's statuses and the project's key; its first change writes
-/// it as a task file, and leaves `tasks.json` alone
+/// ADR-020: the store holds both files' items, the inbox's saying so. No `inbox.json` yet: no inbox items; the first
+/// one written goes into it, as a task file saying its collection with the item as it was given (no `collection` of
+/// its own), numbered from the inbox's own counter, and `tasks.json` is left alone
 #[test]
-fn without_an_inbox_file_the_inbox_is_empty_and_its_first_change_writes_it_as_a_task_file() {
-    let (dir, _store) = project_with(TASKS_WITH_KEY);
-    let mut inbox = inbox_of(&dir);
-    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
-    let vocabulary = inbox.vocabulary().unwrap();
-    assert_eq!(vocabulary.collection, atm_common::Collection::Inbox);
-    assert_eq!(vocabulary.statuses[0].id, "created");
-    assert_eq!(inbox.record().unwrap().key().unwrap().as_str(), "ATM");
-    inbox
+fn the_inbox_items_are_read_from_and_written_to_their_own_file() {
+    let (dir, mut store) = project_with(TASKS_WITH_KEY);
+    assert_eq!(store.list_tasks().unwrap().len(), 0);
+    store
         .change(&mut |work| {
-            work.tasks()
-                .push(task(json!({"id": ITEM, "number": 1, "status": "created"})));
+            work.tasks().push(task(
+                json!({"id": ITEM, "number": 1, "status": "created", "collection": "inbox"}),
+            ));
             Ok(())
         })
         .unwrap();
+    let inbox = store.paths().of_collection(atm_common::Collection::Inbox);
     let written: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&inbox.paths().tasks).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(&inbox.tasks).unwrap()).unwrap();
     assert_eq!(written["meta"]["collection"], "inbox");
-    assert_eq!(written["tasks"][0]["id"], ITEM);
-    assert_eq!(inbox.list_tasks().unwrap().len(), 1);
+    assert_eq!(written["meta"]["next_number"], 2);
+    assert_eq!(
+        written["tasks"],
+        json!([{"id": ITEM, "number": 1, "status": "created"}])
+    );
+    let read = store.list_tasks().unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].collection(), atm_common::Collection::Inbox);
     assert_eq!(
         std::fs::read_to_string(dir.path().join(TASK_DIR).join("tasks.json")).unwrap(),
         TASKS_WITH_KEY
     );
 }
 
-/// `inbox.json` in the inbox's own shape (until it is migrated): read as an empty collection, said to be migrated
-/// (`atm doctor`), never written over
+/// `inbox.json` in the inbox's own shape (until it is migrated): read as no items, said to be migrated (`atm doctor`),
+/// never written over; the tasks are still written
 #[test]
 fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
-    let (dir, tasks) = project_with(TASKS_WITH_KEY);
+    let (dir, mut store) = project_with(TASKS_WITH_KEY);
     let file = dir.path().join(TASK_DIR).join("inbox.json");
     let old = r#"{"version": 1, "next": 2, "items": [{"number": 1, "text": "x"}]}"#;
     std::fs::write(&file, old).unwrap();
-    let mut inbox = inbox_of(&dir);
-    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
-    let problems = inbox.problems().unwrap().file;
+    assert_eq!(store.list_tasks().unwrap().len(), 0);
+    let problems = store.problems().unwrap().file;
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].contains("atm db migrate rewrites it"),
         "{problems:?}"
     );
-    assert_eq!(
-        tasks.problems().unwrap().file,
-        Vec::<String>::new(),
-        "the inbox collection's own problem, not the tasks'"
-    );
-    inbox.change(&mut |_| Ok(())).unwrap();
-    let error = inbox
+    store
         .change(&mut |work| {
-            work.tasks().push(task(json!({"id": ITEM, "number": 1})));
+            work.tasks().push(task(
+                json!({"id": "01a29606-e8d7-74f6-b361-01bd5144f870", "number": 1}),
+            ));
+            Ok(())
+        })
+        .unwrap();
+    let error = store
+        .change(&mut |work| {
+            work.tasks().push(task(
+                json!({"id": ITEM, "number": 1, "collection": "inbox"}),
+            ));
             Ok(())
         })
         .unwrap_err();
@@ -413,6 +414,76 @@ fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
         "{error}"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
+    assert_eq!(store.list_tasks().unwrap().len(), 1, "the tasks written");
+}
+
+/// The inbox's archive is `inbox-archive.json`: its items read as the inbox's archived ones, and an item moved into the
+/// archive written there as it was given, `inbox.json` numbering past it and the tasks' archive left alone; an
+/// `inbox-archive.json` that isn't an archive refuses the move, nothing written
+#[test]
+fn the_inbox_items_are_archived_in_their_own_archive() {
+    const ARCHIVED: &str = "01a29606-e8d7-74f6-b361-01bd5144f871";
+    let (dir, mut store) = project_with(TASKS_WITH_KEY);
+    let folder = dir.path().join(TASK_DIR);
+    let inbox = folder.join("inbox.json");
+    let inbox_archive = folder.join("inbox-archive.json");
+    std::fs::write(
+        &inbox,
+        json!({"meta": {"collection": "inbox", "format": 2, "key": "ATM", "next_number": 2},
+               "tasks": [{"id": ITEM, "number": 1, "status": "discarded"}]})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        &inbox_archive,
+        json!({"tasks": [{"id": ARCHIVED, "number": 7, "status": "injected"}]}).to_string(),
+    )
+    .unwrap();
+    let archived = store.list_archived().unwrap();
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].collection(), atm_common::Collection::Inbox);
+    let mut archive_it = |work: &mut crate::working::ChangeData| {
+        let moving = std::mem::take(work.tasks());
+        work.moving_into_archive();
+        work.archive()?.tasks_mut().extend(moving);
+        Ok(())
+    };
+    let before = std::fs::read_to_string(&inbox).unwrap();
+    std::fs::write(&inbox_archive, "[]").unwrap();
+    let mut unarchivable = JsonGitStore::new(store.paths().clone());
+    let refusal = unarchivable
+        .change(&mut archive_it)
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.contains("is not a valid archive"), "{refusal}");
+    assert_eq!(
+        std::fs::read_to_string(&inbox).unwrap(),
+        before,
+        "nothing written"
+    );
+    std::fs::write(
+        &inbox_archive,
+        json!({"tasks": [{"id": ARCHIVED, "number": 7, "status": "injected"}]}).to_string(),
+    )
+    .unwrap();
+    store.change(&mut archive_it).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&inbox_archive).unwrap()).unwrap();
+    assert_eq!(
+        written["tasks"],
+        json!([
+            {"id": ARCHIVED, "number": 7, "status": "injected"},
+            {"id": ITEM, "number": 1, "status": "discarded"}
+        ])
+    );
+    let items: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&inbox).unwrap()).unwrap();
+    assert_eq!(items["tasks"], json!([]));
+    assert_eq!(items["meta"]["next_number"], 8, "past the archived items");
+    assert!(
+        !folder.join("tasks-archive.json").exists(),
+        "the tasks' archive left alone"
+    );
 }
 
 /// Each file holds its own collection: `tasks.json` the tasks, `inbox.json` the inbox
@@ -424,18 +495,24 @@ fn a_file_holding_another_collection_is_refused() {
         error.contains("holds the collection 'inbox' where 'tasks' belongs"),
         "{error}"
     );
+    let (dir2, _) = project_with(TASKS_WITH_KEY);
     std::fs::write(
-        dir.path().join(TASK_DIR).join("inbox.json"),
+        dir2.path().join(TASK_DIR).join("inbox.json"),
         r#"{"tasks": []}"#,
     )
     .unwrap();
-    let error = inbox_of(&dir).list_tasks().unwrap_err().to_string();
+    let paths = paths::paths_at(dir2.path(), &outside_git()).unwrap();
+    let error = JsonGitStore::new(paths.clone())
+        .list_tasks()
+        .unwrap_err()
+        .to_string();
     assert!(
         error.contains("holds the collection 'tasks' where 'inbox' belongs"),
         "{error}"
     );
-    let tolerant = JsonGitStore::tolerant(inbox_of(&dir).paths().clone());
+    let tolerant = JsonGitStore::tolerant(paths);
     assert!(tolerant.list_tasks().is_err(), "read tolerantly too");
+    drop(dir);
 }
 
 #[test]
@@ -446,27 +523,26 @@ fn an_error_reading_is_the_same_on_every_ask() {
     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
 }
 
-/// Opened from a configuration, its git given by its opener: on the collection asked for (ADR-019: the inbox's is
-/// `inbox.json`, empty without one), strictly or tolerantly, and its local record the clone's claims store, empty while
-/// there is none; refused for a configuration that says no root
+/// Opened from a configuration, its git given by its opener, strictly or tolerantly: every item, an `inbox.json` it
+/// hasn't yet read as no items (ADR-020); and its local record the clone's claims store, empty while there is none;
+/// refused for a configuration that says no root
 #[test]
-fn the_store_opens_from_its_configuration_on_a_collection() {
+fn the_store_opens_from_its_configuration() {
     use super::local::JsonGitLocalRecord;
     use crate::LocalRecord;
-    use atm_common::{Collection, CoordinationRecord, ProjectConfig};
+    use atm_common::{CoordinationRecord, ProjectConfig};
     let (dir, _) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let config = ProjectConfig::default().at(dir.path());
-    let tasks = JsonGitStore::open(&config, Collection::Tasks, false, &outside_git()).unwrap();
-    assert_eq!(tasks.list_tasks().unwrap().len(), 1);
-    let inbox = JsonGitStore::open(&config, Collection::Inbox, true, &outside_git()).unwrap();
-    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
-    assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
+    let strict = JsonGitStore::open(&config, false, &outside_git()).unwrap();
+    assert_eq!(strict.list_tasks().unwrap().len(), 1);
+    let tolerant = JsonGitStore::open(&config, true, &outside_git()).unwrap();
+    assert_eq!(tolerant.list_tasks().unwrap().len(), 1);
     let local = JsonGitLocalRecord::open(&config, &outside_git()).unwrap();
     assert_eq!(local.read(), CoordinationRecord::default());
     let nowhere = ProjectConfig::default();
     let no_root = "the configuration of a store `json-git` says no root";
     assert_eq!(
-        JsonGitStore::open(&nowhere, Collection::Tasks, false, &outside_git())
+        JsonGitStore::open(&nowhere, false, &outside_git())
             .unwrap_err()
             .to_string(),
         no_root

@@ -2261,6 +2261,22 @@ description, its replies the comments of its conversation, `IN-3` its number), r
   atm-lib `check/tests.rs` (`an_inbox_atm_cant_read_is_an_error`), `maintenance/tests.rs`, `inbox/tests.rs`, and
   `tests/scripts/scenarios/inbox.json`.
 
+**A collection is a task field (ATM-1179, ADR-020).** A task's `collection` (`tasks` or `inbox`, none read as
+`tasks`) is stored with it, set when it is added and never changed. A project's one store holds every item, and each
+collection is a filtered view of it. No new route, command or file.
+- **The policy still holds:** a write through a view sees only its collection's items, a new one takes its collection,
+  a change moving an item into another collection is refused, and the inbox's view can't change the settings. So
+  what the inbox's policy refuses (an agent editing an item, a decided item edited) is refused as before, whichever
+  view a command or route reaches it through.
+- **The task edit route (I11)** finds the item its key names in the tasks, else in the inbox, then works on that
+  collection's view, under its policy; its body, checks and identity are unchanged.
+- **jsongit's files are unchanged:** an item in `inbox.json` is stored without a `collection` (the file says it), and
+  the old shape is still never written over.
+- **Tests:** atm-db `view/tests.rs`, `jsongit/tests.rs` (`the_inbox_items_are_read_from_and_written_to_their_own_file`,
+  `the_inbox_items_are_archived_in_their_own_archive`), `sidedb/tests.rs`
+  (`the_store_holds_both_collections_of_its_database`), atm-api's `routes::edits` tests
+  (`an_inbox_item_is_edited_while_open`), atm-lib `edit/tests.rs`, `check/tests.rs`.
+
 **A draft is a comment in the review (ATM-1175).** A reviewer's draft is a comment of theirs in the review store in the
 Draft state, kept in the review's `comments.md` marked `[draft]`; the drafts file per person in the state folder is
 gone, and with it the unfinished drafts the page saved as a box was typed (ATM-883) and the refusals kept on a draft
@@ -2293,8 +2309,8 @@ the syncing is sidedb's own: atm adds no sync command and starts none itself.
   the next change, its old key kept as an alias (`sidedb/renumber.rs`); every clone settles it alike.
 - **The inbox (ATM-1164)** is the same database's `inbox` collection, so its items and their conversations sync as
   tasks do, and are data as task text is (I1). Who may add, edit, inject or discard is the collection's policy in
-  atm-lib, the same on every store. Each store writes only its own collection's items (an item's `collection`
-  field), and a task's `from` link only names an item; it gives no rights over it.
+  atm-lib, the same on every store. A view of a collection writes only that collection's items (an item's
+  `collection` field, ADR-020), and a task's `from` link only names an item; it gives no rights over it.
 - **Tests:** atm-db `sidedb/tests.rs` (the status rule's cases and keys settled alike, on two in-memory clones; the
   interval), `sidedb/record/tests.rs`, `sidedb/renumber/tests.rs`, atm-lib `check/tests.rs`.
 

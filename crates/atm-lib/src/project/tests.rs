@@ -30,11 +30,13 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
 }
 
 /// A project's task store is the one its configuration names, opened by that store's own opener: the JSON-in-git
-/// store's files for both collections by default; with `store = sidedb`, sidedb's for both (ATM-1164; refused outside a
-/// clone); a store atm doesn't know, or a configuration with no root, refused, for the store and the local record alike
+/// store's files by default, holding both collections (ADR-020), a view of each; with `store = sidedb`, sidedb's
+/// (ATM-1164; refused outside a clone); a store atm doesn't know, or a configuration with no root, refused, for the
+/// store and the local record alike
 #[test]
 fn a_projects_store_is_the_one_its_configuration_names() {
     use atm_common::{Collection, ConfigValues, ProjectConfig};
+    use atm_db::Store;
     let of = |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap());
     let git = atm_fs::git::Git::of(
         std::sync::Arc::new(atm_fs::git::scripted::ScriptedGit::new())
@@ -45,24 +47,22 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     std::fs::create_dir_all(&task_dir).unwrap();
     std::fs::write(task_dir.join("tasks.json"), r#"{"tasks": [{"id": "T-1"}]}"#).unwrap();
     let files = ProjectConfig::default().at(dir.path());
-    let tasks = super::open_store(&files, Collection::Tasks, false, &git).unwrap();
+    let (tasks, inbox) = super::collection_views(super::open_store(&files, false, &git).unwrap());
     assert_eq!(tasks.list_tasks().unwrap().len(), 1);
-    let inbox = super::open_store(&files, Collection::Inbox, true, &git).unwrap();
+    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     assert!(super::open_local_record(&files, &git).is_ok());
     let sidedb = of(&[(STORE_KEY, "sidedb")]).at(dir.path());
-    for collection in [Collection::Tasks, Collection::Inbox] {
-        let outside = super::open_store(&sidedb, collection, false, &git)
-            .err()
-            .unwrap()
-            .to_string();
-        assert!(outside.contains("the sidedb store"), "{outside}");
-    }
+    let outside = super::open_store(&sidedb, false, &git)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(outside.contains("the sidedb store"), "{outside}");
     assert!(super::open_local_record(&sidedb, &git).is_ok());
     let unknown = of(&[(STORE_KEY, "cloud")]).at(dir.path());
     let known = "the store \"cloud\" isn't one atm knows (json-git, sidedb)";
     assert_eq!(
-        super::open_store(&unknown, Collection::Tasks, false, &git)
+        super::open_store(&unknown, false, &git)
             .err()
             .unwrap()
             .to_string(),
@@ -77,7 +77,7 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     );
     let nowhere = ProjectConfig::default();
     assert_eq!(
-        super::open_store(&nowhere, Collection::Tasks, false, &git)
+        super::open_store(&nowhere, false, &git)
             .err()
             .unwrap()
             .to_string(),

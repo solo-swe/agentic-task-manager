@@ -19,8 +19,8 @@ use atm_common::ids::ProjectKey;
 use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    Collection, ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task,
-    TaskId, Vocabulary, WorkspaceId,
+    ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task, TaskId,
+    Vocabulary, WorkspaceId,
 };
 
 use crate::edit::find_cycle;
@@ -246,12 +246,15 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
-    // The inbox collection (ADR-019): its file read as the tasks' is, and what its store finds wrong with it (a file
-    // still in the inbox's own shape, which `atm db migrate` rewrites)
-    let inbox = project.collection_store(Collection::Inbox);
-    match inbox.and_then(|store| store.list_tasks().and_then(|_| store.problems())) {
-        Ok(problems) => found.extend(problems.file),
-        Err(e) => found.push(e.to_string()),
+    // What the store finds wrong with what it keeps beyond the data read above (ADR-020: the inbox's file, one atm
+    // can't read or still in the inbox's own shape, which `atm db migrate` rewrites). Only when the data above had
+    // nothing wrong: otherwise what the store says includes the same problems, said again
+    if found.is_empty() {
+        let store = project.store();
+        match store.list_tasks().and_then(|_| store.problems()) {
+            Ok(problems) => found.extend(problems.file),
+            Err(e) => found.push(e.to_string()),
+        }
     }
     let coordination = project.local_record().read();
     required::check_coordination(&coordination, &mut found);
