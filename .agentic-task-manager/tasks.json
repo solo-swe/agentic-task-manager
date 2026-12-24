@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1241,
+    "next_number": 1243,
     "review": "async"
   },
   "tasks": [
@@ -30040,13 +30040,15 @@
         "01a2a620-469a-7778-ac6d-f59d4f3a6463",
         "01a2a620-6695-708d-9b6c-56c7b5957271",
         "01a2a690-28a5-731f-8fe5-3d86111a5c14",
-        "01a2a690-2a0f-7179-a433-87b92057c732"
+        "01a2a690-2a0f-7179-a433-87b92057c732",
+        "01a2a6bf-b70b-70c0-877d-6ca5d28dadcc",
+        "01a2a6bf-b869-7599-8545-339668551edb"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T05:39:59Z",
+      "updated_at": "2026-12-24T06:32:04Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30112,6 +30114,12 @@
           "at": "2026-12-24T05:39:59Z",
           "kind": "note",
           "text": "Split again: b4e ATM-1239 (references without the loaded tasks) and b4f ATM-1240 (the four pagedViews fallbacks paged by atm). What is left here: the page full load removed (the loader, dashboard.tasks and taskMap, the dead historyFiltered and unscoped, leftovers read from derived.in_closed_sprint) and the e2e fixture serving no full load.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T06:32:04Z",
+          "kind": "note",
+          "text": "Also here now: once b4f, b4g and b4h (ATM-1240, 1241, 1242) are done, dashboard.pagedViews goes, with the loaded-tasks branches of TaskGrid, KanbanBoard, Filters and ScopeBar (the scope bar showing N from the facets matching).",
           "by": "claude:1e915263"
         }
       ]
@@ -31389,10 +31397,10 @@
     {
       "id": "01a2a690-2a0f-7179-a433-87b92057c732",
       "number": 1240,
-      "name": "The dashboard on sidedb b4f: the inbox, phases, worktrees and remote projects paged",
+      "name": "The dashboard on sidedb b4f: the inbox and phases paged",
       "type": "feature",
-      "status": "todo",
-      "description": "Part b4f of [ATM-1218](the full load gone): the List and the board are paged everywhere, so `dashboard.pagedViews` and the loaded-tasks fallback in TaskGrid, KanbanBoard, Filters and ScopeBar can go.\n\nToday the paged views fall back to the loaded tasks in four cases:\n- **The inbox:** another collection. The tasks route and the tally take the collection (`collection=inbox`).\n- **A remote project:** the page reads it through its machine's link. That link serves the route's paging.\n- **Phases read as sprints** (`sprints.derived`): atm's sprint filter and facet use the derived sprint, as the views' `derived.sprint` already says.\n- **Tasks shown from linked worktrees** (`branches`): atm serves the worktrees' tasks merged into the views it pages, as the page merges them now.\n\n## Change\nEach case above is served by atm and covered by its route tests. Then `pagedViews` goes, and so do the loaded-tasks branches of the views and of the Filters' and scope bar's counts (`showing N, filtered` from the facets' `matching`).\n\n## Done when\ne2e covers each of the four cases paged, with a spec counting the tasks asked for. Unit tests cover the route on both stores for each.\n",
+      "status": "in_progress",
+      "description": "Part b4f of [ATM-1218](the full load gone): the List and the board are paged for the inbox and for phases read as sprints. Remote projects are b4g (ATM-1241) and linked worktrees b4h (ATM-1242). Once all of them are done, ATM-1218 removes `dashboard.pagedViews` and its loaded-tasks branches.\n\n## Change\n- **Phases read as sprints** (`sprints.derived`): atm's sprint filter group and the tally's sprint facet use each task's sprint as the sprints served with the tasks count it (`sprints::task_sprints`, phases too), as the views' `derived.sprint` already says. A sprint filter naming a derived sprint is accepted.\n- **The inbox:** the page's list source asks the tasks route and the tally with the collection (`collection=inbox`), which atm already takes. The inbox's views page like the tasks'.\n- `pagedViews` no longer falls back for either case.\n\n## Done when\nUnit tests cover the derived-sprint filter and facet on both stores, and the inbox's paged answer. e2e covers a phases project's board and List and the inbox, paged, with a spec counting the tasks asked for.\n",
       "priority": "P1",
       "labels": [
         "storage"
@@ -31405,7 +31413,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T05:39:55Z",
-      "updated_at": "2026-12-24T05:39:55Z",
+      "updated_at": "2026-12-24T06:32:04Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31413,6 +31421,86 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-24T05:39:55Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "started_at": "2026-12-24T06:31:16Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T06:31:16Z"
+      }
+    },
+    {
+      "id": "01a2a6bf-b70b-70c0-877d-6ca5d28dadcc",
+      "number": 1241,
+      "name": "The dashboard on sidedb b4g: a remote project paged",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4g of [ATM-1218](the full load gone), split from [b4f](ATM-1240): the List and the board of a remote project are paged.\n\nToday the page shows a remote project (`<id>@<machine>`, docs/remote-projects-design.md) from its loaded tasks: `dashboard.pagedViews` is false for it. The page reads it through the machine's link.\n\n## Change\n- The machine link carries the tasks route's paging and the tally's filters, the same queries a local project gets.\n- The page's list source asks a remote project's pages as a local one's (`lib/api/remote`).\n- Its fallback in `pagedViews` goes.\n\n## Done when\nUnit tests cover the remote route's paged answer. An e2e spec opens a remote project's List and board paged, counting the tasks asked for.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/api/remote.ts"
+      ],
+      "created_at": "2026-12-24T06:31:51Z",
+      "updated_at": "2026-12-24T06:31:51Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T06:31:51Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ]
+    },
+    {
+      "id": "01a2a6bf-b869-7599-8545-339668551edb",
+      "number": 1242,
+      "name": "The dashboard on sidedb b4h: tasks from linked worktrees paged",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4h of [ATM-1218](the full load gone), split from [b4f](ATM-1240): the List and the board are paged while tasks are shown from linked worktrees.\n\nToday the page merges the worktrees' copies of tasks into the main worktree's itself (the worktrees route's `shown`, ATM-724), so `dashboard.pagedViews` is false while `branches` is non-empty.\n\n## Change\n- atm serves the tasks route's views with the linked worktrees' copies already merged, by the same rule (ATM-724: the copy that got furthest). It filters, counts, orders and pages the merged views, and the tally counts them the same way.\n- The page stops merging for the List and the board, and its `branches` fallback in `pagedViews` goes.\n\n## Done when\nUnit tests cover the merged, paged views on both stores. An e2e spec with a linked worktree pages the List and the board, counting the tasks asked for.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/query.rs"
+      ],
+      "created_at": "2026-12-24T06:31:52Z",
+      "updated_at": "2026-12-24T06:31:52Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T06:31:52Z"
         }
       ],
       "components": [
