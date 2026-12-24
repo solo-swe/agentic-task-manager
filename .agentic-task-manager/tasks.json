@@ -30255,7 +30255,7 @@
       "description": "Part b3a of [ATM-1218](the list and board paged), split from it: the details panel and the task page read their task by key, not from the page's full load of the tasks. The graph is [ATM-1224](b3b), the other views [ATM-1225](b3c).\n\n## Change\n- atm serves one task's view by its key (`GET …/projects/<p>/tasks/<key>`, and an app command), the archive's too, with what the panel shows of the tasks it links (its dependencies, the tasks it is required by and its related tasks): each one's key, name, status and kind, whether it is archived. A key that is no task's is 404.\n- The details panel and the task page load it when they open on a task and again with each change atm tells of, and show the linked tasks from it, not from the loaded tasks.\n- docs/multi-project-api.md and the security invariant I11 updated.\n\n## Done when\nThe details panel and the task page read none of the full load (unit tests with it empty); the details e2e specs pass; serve.test.mjs reads the route on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
       ],
@@ -30264,7 +30264,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T00:07:39Z",
-      "updated_at": "2026-12-24T00:46:18Z",
+      "updated_at": "2026-12-24T01:13:40Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30282,6 +30282,22 @@
       "started_at": "2026-12-24T00:45:11Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "0ecc8bb418b4723feff298cc8ae0b8cc4877461e",
+      "completed_at": "2026-12-24T01:13:40Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T01:13:40Z",
+          "kind": "review",
+          "text": "A one-task route and app command (API 2.6) serve a task by any reference, the archive too. It comes with what the details show of the tasks it links. The details panel and task page read it through ShownTask, again on each change, and no longer read the loaded tasks. Check: the editor labels links from the answer, and the e2e fixture serves the route.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
