@@ -65,15 +65,39 @@ fn a_search_finds_whole_words_phrases_and_prefixes_by_ftss_rules() {
 }
 
 #[test]
-fn a_task_is_found_by_its_name_and_description_only() {
+fn a_task_is_found_by_its_name_description_labels_and_notes_texts() {
     let task: Task = serde_json::from_value(json!({
-        "id": "T-1", "name": "Timeline", "description": "Scrolls away", "labels": ["urgent"], "type": "bug"
+        "id": "T-1", "name": "Timeline", "description": "Scrolls away", "labels": ["urgent-fix", "ux"], "type": "bug",
+        "notes": [
+            {"kind": "note", "text": "Seen on macOS", "by": "claudette"},
+            {"kind": "handoff", "text": "lexer left"}
+        ]
     }))
     .unwrap();
-    assert!(search("timeline").finds(&task));
-    assert!(search("scrolls").finds(&task));
-    assert!(!search("urgent").finds(&task));
-    assert!(!search("bug").finds(&task));
+    // Each case: a search, and whether the task is found (ATM-1229: as sidedb's index answers it)
+    let cases = [
+        ("timeline", true),
+        ("scrolls", true),
+        ("urgent", true),
+        ("ux", true),
+        // A list's entries each with some of the words; a phrase within one entry
+        ("urgent ux", true),
+        ("\"urgent fix\"", true),
+        ("\"fix ux\"", false),
+        ("macos", true),
+        ("seen lexer", true),
+        ("\"macos lexer\"", false),
+        // A note's author and kind aren't searched, nor the type
+        ("claudette", false),
+        ("handoff", false),
+        ("bug", false),
+        // Each field alone
+        ("timeline urgent", false),
+        ("urgent NOT ux", false),
+    ];
+    for (text, found) in cases {
+        assert_eq!(search(text).finds(&task), found, "{text:?}");
+    }
     let bare: Task = serde_json::from_value(json!({"id": "T-2"})).unwrap();
     assert!(!search("timeline").finds(&bare));
 }

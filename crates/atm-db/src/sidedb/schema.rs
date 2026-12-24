@@ -7,7 +7,7 @@
 
 use atm_common::project_info::TermEntry;
 use atm_common::{ProjectInfo, Release, Sprint, Task, field_names};
-use sidedb::{Aggregate, EventRule, FieldType, KindSchema, SchemaChange};
+use sidedb::{Aggregate, Database, EventRule, FieldType, KindSchema, Lens, Schema, SchemaChange};
 
 /// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
 pub const PROJECT: &str = "project";
@@ -302,6 +302,34 @@ fn listed_kind(kind: &str) -> KindSchema {
             .index(COLLECTION);
     }
     schema
+}
+
+/// The second version, from the first (ATM-1229): a task's labels searched, and its notes by their text. A sidedb before
+/// 0.5 reads a database at this version and never writes it (it can't read `search_entries`).
+#[must_use]
+pub fn search_lens() -> Lens {
+    let (notes, text) = atm_common::search::SEARCHED_ENTRIES;
+    Lens::new()
+        .search(TASK, atm_common::search::SEARCHED_LIST)
+        .search_entries(TASK, notes, text)
+}
+
+/// `db`'s schema brought to atm's latest version: each lens from the database's first version, which names it the same
+/// on every replica, so a version the database keeps already adds nothing.
+///
+/// # Errors
+/// sidedb's: the schema can't be listed, or refuses the lens.
+pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
+    let first = db
+        .schema()
+        .list()?
+        .filter_map(std::result::Result::ok)
+        .find(|v| v.parent.is_none());
+    if let Some(first) = first {
+        db.schema()
+            .update(&SchemaChange::new(search_lens()).parent(first.id))?;
+    }
+    Ok(())
 }
 
 /// atm's schema, the first version: what a new database is created with.

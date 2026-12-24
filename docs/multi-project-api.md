@@ -260,7 +260,7 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   and priority its effective ones; an empty value none); `backlog` adds the tasks in no sprint (or one the project
   doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user` and `archived`
   (`true` or `1`); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
-  the names and descriptions, `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
+  the names, descriptions, labels and notes' texts (ATM-1229: a list one text, a phrase within one entry), `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
 - **A page** (ATM-1220): `sort` (`key`, by number; `recently_updated` or `recently_created`, newest first, a task

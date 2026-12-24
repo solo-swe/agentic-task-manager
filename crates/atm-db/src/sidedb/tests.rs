@@ -313,7 +313,8 @@ fn search(text: &str) -> SearchText {
 }
 
 /// ATM-1166: a search is answered from sidedb's index of the tasks' names and descriptions, of both collections (each
-/// view keeps its own), by the IDs atm knows them by; a sprint, a note or a comment isn't searched
+/// view keeps its own), by the IDs atm knows them by; and of their labels and notes' texts (ATM-1229), a list one text
+/// whose phrase is within one entry; a sprint, a note's author or kind or a comment isn't searched
 #[test]
 fn a_search_comes_from_sidedbs_index_of_both_collections() {
     let mut store = store_of(&document());
@@ -330,13 +331,47 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
     assert_eq!(found("idea board"), [] as [atm_common::TaskId; 0]);
     assert_eq!(found("\"by project\" NOT idea"), [item_id()]);
     assert_eq!(found("board NOT project"), [] as [atm_common::TaskId; 0]);
-    for unsearched in ["S1", "seen", "which", "feature"] {
+    // The labels and the notes' texts (ATM-1229): a list's entries each with some of the words, a phrase within one
+    assert_eq!(found("seen"), [item_id()], "a note's text");
+    assert_eq!(found("lexer"), [item_id()], "a label");
+    assert_eq!(found("parser lexer"), [item_id()], "two labels' words");
+    assert_eq!(found("\"work lexer\""), [] as [atm_common::TaskId; 0]);
+    for unsearched in ["S1", "which", "feature", "claudette", "note"] {
         assert_eq!(
             found(unsearched),
             [] as [atm_common::TaskId; 0],
             "{unsearched}"
         );
     }
+}
+
+/// ATM-1229: a database at the first version (an earlier atm's) is moved to the search lens, from its first version,
+/// and moving it again adds nothing
+#[test]
+fn the_schema_is_upgraded_once_from_the_first_version() {
+    use sidedb::{Repository as _, Schema as _};
+    let repo = InMemoryRepository::new();
+    let db = repo
+        .create(DEFAULT_DATABASE, Some(&schema::schema()))
+        .unwrap();
+    let versions = || -> Vec<(Option<sidedb::VersionId>, bool)> {
+        db.schema()
+            .list()
+            .unwrap()
+            .map(|v| v.unwrap())
+            .map(|v| (v.parent, v.head))
+            .collect()
+    };
+    assert_eq!(versions().len(), 1);
+    schema::upgrade(&db).unwrap();
+    schema::upgrade(&db).unwrap();
+    let after = versions();
+    assert_eq!(after.len(), 2, "{after:?}");
+    assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
+    assert_eq!(
+        after.iter().filter(|(parent, _)| parent.is_some()).count(),
+        1
+    );
 }
 
 #[test]
@@ -952,7 +987,8 @@ fn add_item(store: &mut SidedbStore<InMemoryRepository>) {
                 "id": item_id().as_str(), "number": 1, "name": "An idea", "status": "created",
                 "description": "Filter the board *by project*",
                 "comments": [{"id": "c1", "at": "2026-12-22T10:00:00Z", "text": "Which board?", "issue": true}],
-                "notes": [{"at": "2026-12-22T10:01:00Z", "kind": "note", "text": "seen"}],
+                "notes": [{"at": "2026-12-22T10:01:00Z", "kind": "note", "text": "seen", "by": "claudette"}],
+                "labels": ["parser-work", "lexer"],
                 "collection": "inbox"
             }))
             .unwrap();

@@ -59,7 +59,7 @@ pub struct ListArgs {
     /// List the archive instead
     #[arg(long)]
     archived: bool,
-    /// Only tasks whose name or description match this search: words all required, OR, NOT, "a phrase", prefix*
+    /// Only tasks whose name, description, labels or a note's text match this search: words all required, OR, NOT, "a phrase", prefix*
     #[arg(long, value_name = "TEXT", value_parser = search_text)]
     search: Option<SearchText>,
     /// Each task in full as JSON

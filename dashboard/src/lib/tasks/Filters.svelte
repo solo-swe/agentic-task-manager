@@ -113,7 +113,7 @@
 
 <div class="filters" id="filters">
   {#if dashboard.loaded}
-    <!-- The search, answered by atm (ATM-1214): words of the names and descriptions, `word*` for a prefix, quotes for
+    <!-- The search, answered by atm (ATM-1214): words of the names, descriptions, labels and notes (ATM-1229), `word*` for a prefix, quotes for
          a phrase, OR and NOT; a key typed whole finds its task. A text that isn't a search says why, under the box -->
     <span class="search-anchor">
       <label class="task-search" class:refused={dashboard.search.refused}>
@@ -122,7 +122,7 @@
           type="search"
           id="task-search"
           placeholder="Search tasks"
-          aria-label="Search tasks by name or description, or find one by its key"
+          aria-label="Search tasks by name, description, label or note, or find one by its key"
           aria-invalid={dashboard.search.refused ? 'true' : undefined}
           aria-describedby={dashboard.search.refused ? 'task-search-refused' : undefined}
           title="Search tasks (/): words, word* for a prefix, &quot;a phrase&quot;, OR, NOT"

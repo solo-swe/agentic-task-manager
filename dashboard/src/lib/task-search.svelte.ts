@@ -1,6 +1,7 @@
 // The page's search over a project's tasks (ATM-1214): answered by atm, as `atm task list --search` is (sidedb's
 // full-text index on a project on sidedb, the same syntax matched in memory on files), the tasks it finds kept from
-// what the page loaded. A key or ID typed whole finds its task here, as the index searches names and descriptions.
+// what the page loaded. A key or ID typed whole finds its task here, as the index searches names, descriptions, labels
+// and notes' texts, never keys.
 import type { Collection } from './collections';
 import { findTasks, type SearchFound } from './load';
 import type { Task } from './types';

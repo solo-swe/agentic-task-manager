@@ -12,6 +12,13 @@ use crate::{Error, Result, Task};
 /// The fields of a task a search finds words in, on every store: its name and its description.
 pub const SEARCHED_FIELDS: [&str; 2] = ["name", "description"];
 
+/// A task's list of texts a search finds words in, its entries one text (ATM-1229): its labels.
+pub const SEARCHED_LIST: &str = "labels";
+
+/// A task's list of maps a search finds words in, under one key of each (ATM-1229): its notes' texts, never their
+/// authors or kinds.
+pub const SEARCHED_ENTRIES: (&str, &str) = ("notes", "text");
+
 /// What a search is asked for, checked: refused when it isn't one FTS5 can read, or has no word to find.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchText {
@@ -57,16 +64,26 @@ impl SearchText {
     pub fn matches(&self, fields: &[&str]) -> bool {
         fields
             .iter()
-            .any(|field| self.expression.matches(&words(field)))
+            .any(|field| self.expression.matches(&[words(field)]))
     }
 
-    /// Whether `task`'s searched fields ([`SEARCHED_FIELDS`]) match it.
+    /// Whether `task`'s searched fields match it ([`SEARCHED_FIELDS`], then its labels and its notes' texts, ATM-1229),
+    /// each field alone, as sidedb's index answers it: a list (the labels, the notes) is one text whose entries can each
+    /// have some of the words, a phrase within one entry; a note is found by its text, never its author or kind.
     #[must_use]
     pub fn finds(&self, task: &Task) -> bool {
-        self.matches(&[
-            task.name().unwrap_or_default(),
-            task.description().unwrap_or_default(),
-        ])
+        let one = |text: Option<&str>| vec![words(text.unwrap_or_default())];
+        let fields = [
+            one(task.name()),
+            one(task.description()),
+            task.labels().map(|l| words(l.as_str())).collect(),
+            task.notes()
+                .map(|n| words(n.text().unwrap_or_default()))
+                .collect(),
+        ];
+        fields
+            .iter()
+            .any(|entries| self.expression.matches(entries))
     }
 }
 
@@ -96,12 +113,14 @@ enum SearchExpression {
 
 impl SearchExpression {
     /// Whether a field of these `words` matches it.
-    fn matches(&self, words: &[String]) -> bool {
+    /// Whether a field of `entries` (each entry's words; a text is one entry) matches: a phrase within one entry, the
+    /// operators over the whole field.
+    fn matches(&self, entries: &[Vec<String>]) -> bool {
         match self {
-            Self::Phrase(phrase) => phrase.is_in(words),
-            Self::And(a, b) => a.matches(words) && b.matches(words),
-            Self::Or(a, b) => a.matches(words) || b.matches(words),
-            Self::Not(a, b) => a.matches(words) && !b.matches(words),
+            Self::Phrase(phrase) => entries.iter().any(|words| phrase.is_in(words)),
+            Self::And(a, b) => a.matches(entries) && b.matches(entries),
+            Self::Or(a, b) => a.matches(entries) || b.matches(entries),
+            Self::Not(a, b) => a.matches(entries) && !b.matches(entries),
         }
     }
 }

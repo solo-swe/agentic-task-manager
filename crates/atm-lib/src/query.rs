@@ -62,7 +62,8 @@ pub struct Filters {
     pub archived: bool,
     /// Only these tasks (ATM-1222: a task's details read by its key); none named keeps every task.
     pub only: Vec<TaskId>,
-    /// Only tasks whose name or description match this search (ATM-1166): the working ones from the store's
+    /// Only tasks whose name, description, labels or notes' texts match this search (ATM-1166, ATM-1229): the working
+    /// ones from the store's
     /// [`atm_db::Store::search`] (its index, where it keeps one), the archive's by the same syntax in memory.
     pub search: Option<SearchText>,
     /// Which part of what they keep [`task_views`] answers (ATM-1220): its order and page; all, by default. What it

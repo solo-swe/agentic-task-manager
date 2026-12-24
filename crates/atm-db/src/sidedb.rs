@@ -247,6 +247,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self.db
             .get_or_init(|| {
                 let db = self.repo.database(Some(self.database.as_str())).ok()?;
+                // atm's latest schema (ATM-1229); a database that refuses it (one a later sidedb wrote, read and never
+                // written) stays at its version, readable, its search finding less
+                let _ = schema::upgrade(&db);
                 SyncInterval::schedule(self.interval, &db);
                 Some(match &self.author {
                     Some(author) => db.with_author(author.clone()),
@@ -356,21 +359,19 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     /// The tasks of either collection whose searched fields match `text`, from sidedb's full-text index, best match
-    /// first: every page of matches read (sidedb counts none without reading them), a task met twice (a page moved by
-    /// a write between two reads) listed once.
+    /// first: only tasks searched (`SearchQuery::kind`, ATM-1229, so a page holds its limit of them), every page of
+    /// matches read (sidedb counts none without reading them), a task met twice (a page moved by a write between two
+    /// reads) listed once.
     fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
-        let mut query = SearchQuery::new(text.as_str());
+        let tasks = || SearchQuery::new(text.as_str()).kind(schema::TASK);
+        let mut query = tasks();
         let mut met = std::collections::HashSet::new();
         let mut ids = Vec::new();
         loop {
             let page = db.items().search(&query).map_err(|e| failed(&e))?;
-            for item in page
-                .entries
-                .iter()
-                .filter(|i| i.kind().as_str() == schema::TASK)
-            {
+            for item in &page.entries {
                 let task = snapshot
                     .tasks
                     .items
@@ -384,7 +385,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
                 }
             }
             match page.next {
-                Some(next) => query = SearchQuery::new(text.as_str()).after(next),
+                Some(next) => query = tasks().after(next),
                 None => return Ok(ids),
             }
         }
@@ -592,6 +593,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .repo
             .create(self.database.as_str(), Some(&schema::schema()))
             .map_err(|e| failed(&e))?;
+        schema::upgrade(&db).map_err(|e| failed(&e))?;
         let db = match &self.author {
             Some(author) => db.with_author(author.clone()),
             None => db,

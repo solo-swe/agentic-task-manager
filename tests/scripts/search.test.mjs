@@ -1,4 +1,5 @@
-// ATM-1166: `--search` takes one syntax (FTS5's) on both stores, over names and descriptions: sidedb answers from its
+// ATM-1166: `--search` takes one syntax (FTS5's) on both stores, over names and descriptions (and labels and notes'
+// texts, ATM-1229): sidedb answers from its
 // index, the JSON store matches in memory, and both find the same tasks and items and refuse the same texts. Run as
 // users do, each command a process of its own.
 import assert from 'node:assert/strict';
@@ -31,14 +32,19 @@ for (const [store, config] of [
       atm(root, ['db', 'init', '--meta-file', 'meta.json']);
       atm(root, ['task', 'add', '--name', 'Parse the config', '--type', 'feature', '--description', 'Read it']);
       atm(root, ['task', 'add', '--name', 'Docs', '--type', 'docs', '--description', 'Explain the config file']);
-      atm(root, ['task', 'add', '--name', 'Configure CI', '--type', 'feature', '--label', 'config']);
+      atm(root, ['task', 'add', '--name', 'Configure CI', '--type', 'feature', '--label', 'pipelines']);
+      atm(root, ['task', 'note', 'DEM-3', 'Waits on the runner image']);
       // The inbox is a person's to add to
       for (const text of ['A config idea', 'Something else']) {
         const added = runAtm(['inbox', 'add', text], root, {});
         assert.equal(added.code, 0, added.stderr);
       }
       const found = (text) => json(root, ['task', 'list', '--search', text]).map((t) => t.key);
-      assert.deepEqual(found('config'), ['DEM-1', 'DEM-2'], 'whole words, not a label');
+      assert.deepEqual(found('config'), ['DEM-1', 'DEM-2'], 'whole words');
+      // A label and a note's text (ATM-1229), never the note's author
+      assert.deepEqual(found('pipelines'), ['DEM-3']);
+      assert.deepEqual(found('"runner image"'), ['DEM-3']);
+      assert.deepEqual(found('search01'), []);
       assert.deepEqual(found('config*'), ['DEM-1', 'DEM-2', 'DEM-3']);
       assert.deepEqual(found('config NOT file'), ['DEM-1']);
       assert.deepEqual(found('"the config file"'), ['DEM-2']);
