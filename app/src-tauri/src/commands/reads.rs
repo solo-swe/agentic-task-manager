@@ -15,6 +15,7 @@ use atm_lib::sync_line::SyncAnswer;
 use atm_lib::tally::TaskTallies;
 use atm_lib::task_detail::TaskDetail;
 use atm_lib::task_graph::TaskGraph;
+use atm_lib::task_history::TaskHistory;
 use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
@@ -525,6 +526,32 @@ pub async fn project_graph(
     project: ProjectId,
 ) -> Result<TaskGraph, AppError> {
     graph_of(&state.workspaces, &workspace, &project)
+}
+
+/// A project's tasks as the progress tab and the activity chart read them (ATM-1232).
+///
+/// # Errors
+/// As [`history_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_history(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<TaskHistory, AppError> {
+    history_of(&state.workspaces, &workspace, &project)
+}
+
+/// `GET …/projects/<p>/history` (ATM-1232).
+///
+/// # Errors
+/// No such workspace or project, task data over the limit, or task data that can't be read.
+pub fn history_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<TaskHistory, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.history()?)
 }
 
 /// A project's tasks' clashes for a person to settle (ATM-1219): `GET …/projects/<p>/clashes`.

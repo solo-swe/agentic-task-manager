@@ -23,6 +23,8 @@
   import { timeUse } from '../timeuse';
   import type { Task } from '../types';
   import ActivityDeepDive from './ActivityDeepDive.svelte';
+  import { HistorySource } from './history-source.svelte';
+  import { historyTasks } from './task-history';
   import Icon from '../ui/Icon.svelte';
   import InfoTip from '../ui/InfoTip.svelte';
 
@@ -48,7 +50,15 @@
     view?: { activityRange: ActivityRange };
     onopen?: (id: string) => void;
   } = $props();
-  const tasks = $derived(source ? source.tasks : dashboard.history);
+  // A project's reads its own (ATM-1232): atm's history of the project, asked again with each change, not the tasks
+  // loaded into the page; its archive's too, which the deep dive counts (D-5.2)
+  const own = new HistorySource();
+  $effect(() => {
+    void dashboard.loadedAt;
+    if (!source && dashboard.loaded) void own.show(dashboard.projectId);
+  });
+  const working = $derived(source ? [] : historyTasks(own.current, false));
+  const tasks = $derived(source ? source.tasks : historyTasks(own.current, true));
   const claims = $derived(source ? source.claims : dashboard.claims);
   // The overview's charts are by project, in the projects' colors (T-328 review)
   const charted = $derived(source ? source.byProject : tasks);
@@ -69,8 +79,8 @@
   // Compact: completions per period (bars) with their rolling average (line, same scale). Click: the deep dive.
   // The pill charts the task files' completions alone, never the archive's (ATM-739, Hakan): the same chart every
   // time, whether a view has loaded the archive or not. The deep dive counts the archive too (D-5.2)
-  const series = $derived(activitySeries(source ? source.liveByProject : dashboard.tasks, null, dashboard.loadedAt));
-  const archiveLeftOut = $derived(source ? source.archived : dashboard.archivedCount > 0);
+  const series = $derived(activitySeries(source ? source.liveByProject : working, null, dashboard.loadedAt));
+  const archiveLeftOut = $derived(source ? source.archived : (own.current?.archived.length ?? 0) > 0);
   let open = $state(false);
 
   // The panel shows the chosen period (saved with the view); the pill always shows all time
@@ -95,15 +105,6 @@
   const workingNow = $derived(
     !period || period.end >= dashboard.loadedAt ? new Set([...claims.values()].map((c) => c.agent)).size : null,
   );
-
-  // A period reaching back before tasks.json's oldest completion needs the archive (D-5.2); a project's only
-  const oldest = $derived(
-    Math.min(...dashboard.tasks.map((t) => Date.parse(t.completed_at ?? '')).filter((t) => !Number.isNaN(t))),
-  );
-  $effect(() => {
-    if (!source && open && dashboard.archivedCount > 0 && (!period || period.start < oldest))
-      dashboard.loader.wantArchive();
-  });
 
   // <input type="datetime-local"> works in local time without seconds
   const toInput = (t: number) => {

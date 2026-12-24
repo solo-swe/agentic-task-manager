@@ -141,6 +141,15 @@ impl Member {
         crate::clashes::settle(&mut self.project_as_user()?, settlement)
     }
 
+    /// Its tasks as the progress tab and the activity chart read them ([`crate::task_history`], ATM-1232).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn history(&self) -> Result<crate::task_history::TaskHistory> {
+        not_too_large(&self.stamp)?;
+        crate::task_history::task_history(&self.project()?)
+    }
+
     /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231).
     ///
     /// # Errors

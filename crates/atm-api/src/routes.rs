@@ -26,6 +26,7 @@ mod customization;
 mod documents;
 mod edits;
 mod graph;
+mod history;
 mod inbox;
 mod logo;
 mod query;
@@ -283,6 +284,8 @@ enum ProjectRead {
     Work,
     /// Its tasks' clashes for a person to settle (ATM-1219)
     Clashes,
+    /// Its tasks as the progress tab and the activity chart read them (ATM-1232)
+    History,
     Documents,
     Files,
     Claims,
@@ -316,6 +319,7 @@ impl ProjectRead {
             ["graph"] => Self::Graph,
             ["work"] => Self::Work,
             ["clashes"] => Self::Clashes,
+            ["history"] => Self::History,
             ["documents"] => Self::Documents,
             ["files"] => Self::Files,
             ["claims"] => Self::Claims,
@@ -356,6 +360,7 @@ fn serve_project_read(
         ProjectRead::Graph => graph::get_graph(project),
         ProjectRead::Work => work::get_work(project),
         ProjectRead::Clashes => clashes::get_clashes(project),
+        ProjectRead::History => history::get_history(project),
         ProjectRead::Documents => documents::get_document(project, query, request),
         ProjectRead::Files => documents::get_file(project, query, request),
         ProjectRead::Logo => logo::get_logo(project, request),
@@ -454,6 +459,7 @@ pub fn serve(
             | ProjectRead::Graph
             | ProjectRead::Work
             | ProjectRead::Clashes
+            | ProjectRead::History
             | ProjectRead::Documents
             | ProjectRead::Files
             | ProjectRead::Reviews

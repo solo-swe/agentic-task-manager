@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, everything } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import ActivityWidget from '../../src/lib/progress/ActivityWidget.svelte';
@@ -7,10 +7,19 @@ import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { loadIntoDashboard } from './components.helpers';
+import { fakeHistory } from './history.fakes';
+import { shown as answered } from './task-detail.fakes';
 import { withKinds } from './views';
 
-// The Activity pill (lib/progress/ActivityWidget.svelte, ATM-739): it charts the task file's completions alone, so
-// it is the same chart whether a view has loaded the archive or not; the deep dive counts the archive (D-5.2)
+// atm's history, the project's pill's read (ATM-1232), faked
+vi.mock('../../src/lib/progress/task-history', async (original) => ({
+  ...(await original<typeof import('../../src/lib/progress/task-history')>()),
+  loadTaskHistory: () => fakeHistory.load(),
+}));
+
+// The Activity pill (lib/progress/ActivityWidget.svelte, ATM-739): it charts the working tasks' completions alone,
+// never the archive's, whatever the page loaded; the deep dive counts the archive (D-5.2). A project's reads atm's
+// history (ATM-1232), none of the page's tasks
 
 const NOW = Date.parse('2026-04-01T12:00:00Z');
 const done = (id: string, at: string): Task => ({
@@ -38,33 +47,39 @@ function pill(container: HTMLElement) {
   };
 }
 
-// The pill shows with Activity on (ATM-964)
+// The pill shows with Activity on (ATM-964); a project's asks atm for its project's history
 beforeEach(() => {
   customization.value = { ...defaultCustomization(), features: everything().features };
 });
 
+/** The page loaded with no tasks of its own, showing project p1 */
+function emptyPage() {
+  loadIntoDashboard({ tasks: [] });
+  dashboard.projectId = 'p1';
+  dashboard.loadedAt = NOW;
+}
+
+afterEach(() => {
+  dashboard.projectId = null;
+});
+
 describe('the Activity pill', () => {
-  it('a project’s: the same with the archive loaded or not; it says the archive is left out', () => {
-    loadIntoDashboard({ meta: { archived: 2 }, tasks: live });
-    dashboard.loadedAt = NOW;
-    const without = render(ActivityWidget);
-    const shown = pill(without.container);
-    without.unmount();
+  it('a project’s: atm’s working tasks alone, none of the page’s; it says the archive is left out', async () => {
+    // The page holds none of them: the pill reads atm's
+    emptyPage();
+    fakeHistory.of(live, archived);
+    const { container } = render(ActivityWidget);
+    await answered();
+    const shown = pill(container);
     expect(shown.label).toBe('Activity: 2 tasks completed, archived tasks left out');
     expect(shown.title).toMatch(/all time: 2 \(archived tasks left out\)/);
-
-    loadIntoDashboard({ meta: { archived: 2 }, tasks: live }, { tasks: archived });
-    dashboard.loadedAt = NOW;
-    expect(dashboard.history).toHaveLength(4);
-    const withArchive = render(ActivityWidget);
-    expect(pill(withArchive.container)).toEqual(shown);
-    withArchive.unmount();
   });
 
-  it('a project without an archive says nothing of one', () => {
-    loadIntoDashboard({ tasks: live });
-    dashboard.loadedAt = NOW;
+  it('a project without an archive says nothing of one', async () => {
+    emptyPage();
+    fakeHistory.of(live);
     const { container } = render(ActivityWidget);
+    await answered();
     expect(pill(container).label).toBe('Activity: 2 tasks completed');
     expect(pill(container).title).not.toContain('archived');
   });
@@ -73,9 +88,10 @@ describe('the Activity pill', () => {
   // focus back (a click outside, which jsdom's events don't make, is widgets.spec.ts's)
   it('advanced, the button opens the deep dive and closes it; Escape closes it, focus back on the button', async () => {
     customization.value = { ...customization.value, pills: 'advanced' };
-    loadIntoDashboard({ tasks: live });
-    dashboard.loadedAt = NOW;
+    emptyPage();
+    fakeHistory.of(live);
     const { container } = render(ActivityWidget);
+    await answered();
     const card = container.querySelector<HTMLButtonElement>('#activity-card')!;
     const panel = () => container.querySelector('#activity-panel');
     expect(card.getAttribute('aria-expanded')).toBe('false');

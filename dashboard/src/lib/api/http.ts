@@ -109,6 +109,11 @@ export function workUrl(project: string): string {
   return projectRoute(project, 'work');
 }
 
+/** A project's tasks as the progress tab and the activity chart read them (GET …/projects/<id>/history, ATM-1232) */
+export function historyUrl(project: string): string {
+  return projectRoute(project, 'history');
+}
+
 /** A project's tasks' clashes for a person to settle (GET …/projects/<id>/clashes, ATM-1219) */
 export function clashesUrl(project: string): string {
   return projectRoute(project, 'clashes');

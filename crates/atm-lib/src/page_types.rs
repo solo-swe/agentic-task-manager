@@ -35,6 +35,7 @@ use crate::sync_line::SyncAnswer;
 use crate::tally::TaskTallies;
 use crate::task_detail::TaskDetail;
 use crate::task_graph::TaskGraph;
+use crate::task_history::TaskHistory;
 use crate::timeline::{ProjectsTimeline, Timeline};
 use crate::workspaces::{
     ClaimList, ProjectAddition, ProjectOrder, SearchResults, WorkspaceDeletion, WorkspaceEdit,
@@ -91,6 +92,7 @@ pub fn page_types() -> Types {
         .register::<TaskDetail>()
         .register::<TaskGraph>()
         .register::<AgentWork>()
+        .register::<TaskHistory>()
         .register::<ProjectClashes>()
         .register::<Timeline>()
         .register::<ProjectsTimeline>()

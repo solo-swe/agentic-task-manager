@@ -44,7 +44,6 @@ const ALLOWED: Record<string, string> = {
   // Still the dashboard's, to move (ATM-722's review: the agents' lanes and the Activity timeline)
   'lib/timeline.ts': 'the Activity timeline (to move)',
   'lib/timeuse.ts': 'the Activity widget’s time use (to move)',
-  'lib/progress/ActivityWidget.svelte': 'the Activity widget (to move)',
   'lib/burndown.ts': 'the burndown’s points from creation and completion times (to move)',
   'lib/insights.ts': 'the Agents tab’s insights (to move)',
   'lib/forecast.ts': 'keys atm’s forecast rows by the model’s sprints',

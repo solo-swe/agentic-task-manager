@@ -3,7 +3,6 @@
 //! the sync line again; a sync that works after one that did is told of no more.
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -14,16 +13,11 @@ use sidedb::{
 use super::*;
 use crate::sidedb::lines::{ImportLine, ItemOp, LineTarget, import};
 
+/// git run in `dir` through atm's one git runner (I24), which must answer
 fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .expect("git runs");
     assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
+        crate::git::Git::system().ask(args, dir).is_some(),
+        "git {args:?} failed"
     );
 }
 

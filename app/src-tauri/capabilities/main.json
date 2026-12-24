@@ -17,6 +17,7 @@
     "allow-project-graph",
     "allow-project-work",
     "allow-project-clashes",
+    "allow-project-history",
     "allow-claims",
     "allow-worktrees",
     "allow-document",

@@ -112,10 +112,16 @@ test.describe('archive', () => {
     expect(tasksServer.archiveRequests).toBe(0);
   });
 
-  test('the Progress tab loads it and counts archived tasks', async ({ page, tasksServer }) => {
+  // ATM-1232: atm's history holds the archive's tasks, so the tab counts them without loading the archive
+  test('the Progress tab counts archived tasks from atm’s history, not the archive’s list', async ({
+    page,
+    tasksServer,
+  }) => {
     tasksServer.archive('archive');
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'progress' });
-    await expect.poll(() => tasksServer.archiveRequests).toBe(1);
+    await expect.poll(() => tasksServer.historyRequests).toBeGreaterThan(0);
+    await expect(page.locator('#burndown-range')).toBeVisible();
+    expect(tasksServer.archiveRequests).toBe(0);
   });
 
   test('a dependency on an archived task is a stub in the detail panel', async ({ page, tasksServer }) => {

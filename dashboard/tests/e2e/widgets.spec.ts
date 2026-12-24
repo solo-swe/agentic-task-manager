@@ -136,7 +136,7 @@ test.describe('Activity widget', () => {
   });
 
   // ATM-739 (Hakan): the pill charts tasks.json's completions, never the archive's, so it is the same chart every time
-  test('the same bars after opening the panel (which loads the archive) and after another page and back', async ({
+  test('the same bars after opening the panel (which counts the archive) and after another page and back', async ({
     page,
     tasksServer,
   }) => {
@@ -148,9 +148,10 @@ test.describe('Activity widget', () => {
     await expect(activityPill(page)).toHaveAttribute('title', /all time: 6 \(archived tasks left out\)/);
     const before = await sparkline(page);
     await activityPill(page).click();
-    // The deep dive counts the archive for all time (D-5.2); the pill doesn't
+    // The deep dive counts the archive for all time (D-5.2); the pill doesn't. Both read atm's history (ATM-1232),
+    // which holds the archive's tasks: the archive's list is never loaded
     await expect(page.locator('#kpi-done .kpi-value')).toHaveText('8');
-    expect(tasksServer.archiveRequests).toBeGreaterThan(0);
+    expect(tasksServer.archiveRequests).toBe(0);
     expect(await sparkline(page)).toEqual(before);
     await page.keyboard.press('Escape');
     expect(await sparkline(page)).toEqual(before);

@@ -43,6 +43,8 @@ describe('the IPC transport (T-457)', () => {
     expect(callFor('/api/v1/projects/p1/graph')).toEqual({ command: 'project_graph', args: at('default') });
     // The agents tab's own read (ATM-1231)
     expect(callFor('/api/v1/projects/p1/work')).toEqual({ command: 'project_work', args: at('default') });
+    // The progress tab's and the activity chart's own read (ATM-1232)
+    expect(callFor('/api/v1/projects/p1/history')).toEqual({ command: 'project_history', args: at('default') });
     // The clashes (ATM-1233)
     expect(callFor('/api/v1/projects/p1/clashes')).toEqual({ command: 'project_clashes', args: at('default') });
     // One task by its key (ATM-1222), the inbox's with its collection

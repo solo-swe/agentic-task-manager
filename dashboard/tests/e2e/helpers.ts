@@ -41,6 +41,7 @@ const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
 const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
 const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
 const V1_CLASHES = /\/api\/v1\/projects\/([^/]+)\/clashes$/;
+const V1_HISTORY = /\/api\/v1\/projects\/([^/]+)\/history$/;
 const SETTLEMENTS = /\/api\/v2\/workspaces\/[^/]+\/projects\/[^/]+\/settlements$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
@@ -353,6 +354,39 @@ function graphNode({ task, derived = {} }: ServedView): Record<string, unknown> 
     ...setField('agent', task.started_by ?? task.agent),
     dependencies: list(task.dependencies).filter((d) => !/^[0-9a-f]{8}:/i.test(d)),
   };
+}
+
+/** The history route's answer (ATM-1232, atm-lib's `task_history`) for the working views and the archive's served:
+ * each task's graph node with its times, rounds, blocks, work, who finished it and how it ended. A projection of atm's
+ * views, as the graph's */
+function asHistory(working: string | null, archived: string | null): string {
+  const times = [
+    'created_at',
+    'updated_at',
+    'started_at',
+    'review_requested_at',
+    'blocked_at',
+    'completed_at',
+    'skipped_at',
+    'waiting_on',
+    'completed_by',
+  ];
+  const nodes = (json: string | null) =>
+    viewsIn(json).map((view) => {
+      const { task, derived = {} } = view;
+      const list = (value: unknown) => (Array.isArray(value) && value.length ? value : undefined);
+      return {
+        ...graphNode(view),
+        ...Object.fromEntries(times.flatMap((t) => (task[t] == null ? [] : [[t, task[t]]]))),
+        ...(task.with === 'user' ? { with_user: true } : {}),
+        ...setField('resolution', derived.resolution),
+        ...setField('work', derived.work),
+        agent_work: derived.agent_work === true,
+        ...setField('reviews', list(task.reviews)),
+        ...setField('blocks', list(task.blocks)),
+      };
+    });
+  return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
 /** The work route's answer (ATM-1231, atm-lib's `agent_work`) for the working views and the archive's served: each
@@ -1613,6 +1647,13 @@ export class TasksServer {
         body: JSON.stringify(this.reviewChangeAnswer.body),
       });
     });
+    await this.page.route(V1_HISTORY, (route) => {
+      const id = decodeURIComponent(V1_HISTORY.exec(route.request().url())![1]);
+      const answer = this.historyAnswer(id);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
     await this.page.route(V1_CLASHES, (route) => {
       const id = decodeURIComponent(V1_CLASHES.exec(route.request().url())![1]);
       return route.fulfill({ status: 200, contentType: 'application/json', body: this.clashesAnswer(id) });
@@ -2328,6 +2369,15 @@ export class TasksServer {
     return this.graphAnswer(project, asWork);
   }
 
+  /** How many times the page asked for the default project's history (ATM-1232) */
+  historyRequests = 0;
+
+  /** The history route's answer for `project` (ATM-1232): of the same views as the graph's */
+  private historyAnswer(project: string): string | null {
+    if (project === this.projectId) this.historyRequests++;
+    return this.graphAnswer(project, asHistory);
+  }
+
   /** The one-task route's answer for `key` in `project`'s `collection` (ATM-1222): of the views the tasks route serves,
    * and the archive's; null for a key of no task, or a project or body atm refuses */
   private taskAnswer(project: string, key: string, collection: string): string | null {
@@ -2512,6 +2562,10 @@ export class TasksServer {
         return { ok: views(this.syncAnswer(project)) };
       case 'project_graph': {
         const answer = this.graphAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_history': {
+        const answer = this.historyAnswer(project);
         return answer === null ? unknown : { ok: views(answer) };
       }
       case 'project_clashes':

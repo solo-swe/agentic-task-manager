@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { ProjectStats } from '$generated/api';
   import { BURNDOWN_RANGES, burndown, rangeSprint, rangeStart } from '../burndown';
-  import { ACTIVE, BACKLOG, FILTER_GROUPS } from '../filters';
+  import { ACTIVE, BACKLOG, emptyFilters, FILTER_GROUPS, filterTasks } from '../filters';
+  import { HistorySource } from './history-source.svelte';
+  import { historyTasks } from './task-history';
   import { fromServed } from '../forecast';
   import { dashboard } from '../state.svelte';
   import { loadStats, timeUseOf } from '../stats';
@@ -13,15 +15,32 @@
   import TimeSplitBar from './TimeSplitBar.svelte';
   import VelocityChart from './VelocityChart.svelte';
 
-  // Progress is history: archived tasks count too, so the tab loads the archive once shown (D-5.2). It stays mounted
-  // while hidden, so only when it is the selected tab.
+  // Progress is history: archived tasks count too (D-5.2). The tab reads its own (ATM-1232): atm's history of the
+  // project, its tasks and its archive's, asked again with each change while it is the selected tab (it stays mounted
+  // while hidden), not the tasks loaded into the page; the search and filters run on them as before
+  const source = new HistorySource();
   $effect(() => {
-    if (dashboard.tab === 'progress' && dashboard.archivedCount > 0) dashboard.loader.wantArchive();
+    void dashboard.loadedAt;
+    if (dashboard.loaded && dashboard.tab === 'progress') void source.show(dashboard.projectId);
   });
-  const tasks = $derived(dashboard.historyFiltered);
+  const history = $derived(historyTasks(source.current, true));
+  // The status and stage filters don't apply here (T-239), nor the Sprint filter (T-323): see below
+  const NO_VALUES = emptyFilters().status;
+  const tasks = $derived(
+    filterTasks(
+      dashboard.search.matches(history, dashboard.view.query),
+      { ...dashboard.view.filters, sprint: NO_VALUES, status: NO_VALUES, stage: NO_VALUES },
+      dashboard.vocab,
+      dashboard.sprints,
+    ),
+  );
 
   // Recomputed whenever tasks or filters change (auto-refresh reloads keep it current)
-  const now = $derived.by(() => (dashboard.history, tasks, Date.now()));
+  const now = $derived.by(() => {
+    void history;
+    void tasks;
+    return Date.now();
+  });
   // The search and filters pick a slice of the tasks (the status and stage filters don't apply here: T-239). The slice
   // gets its own counts and lines, but when a sprint finishes is the whole sprint's: the loop works through all of it.
   // Nor the Sprint filter, which scopes the board views: this tab shows every sprint and focuses one itself (T-323)
@@ -56,7 +75,7 @@
   const label = (key: string) => (key === BACKLOG ? 'the backlog' : key);
   // The time range (saved with the view): the focused sprint's, or the one the loop works on, by default (T-240)
   const range = $derived(dashboard.view.progressRange);
-  const from = $derived(rangeStart(range, dashboard.history, whole, now, focus, model));
+  const from = $derived(rangeStart(range, history, whole, now, focus, model));
   const current = $derived(rangeSprint(whole, focus));
   const RANGE_LABELS = $derived({
     sprint: current === undefined ? 'This sprint' : `Since ${label(current)} started`,
@@ -111,8 +130,8 @@
     <div class="progress-filter-banner" id="progress-filter-banner" role="status">
       {#if filtered}
         <span
-          >Showing <strong>{tasks.length}</strong> of {dashboard.history.length} tasks: {applied}. Counts, bars and the
-          burndown are the matching tasks'; when a sprint finishes is the whole sprint's.</span
+          >Showing <strong>{tasks.length}</strong> of {history.length} tasks: {applied}. Counts, bars and the burndown
+          are the matching tasks'; when a sprint finishes is the whole sprint's.</span
         >
       {/if}
       {#if ignored.length}
@@ -126,7 +145,9 @@
       >
     </div>
   {/if}
-  {#if tasks.length === 0}
+  {#if source.current === null}
+    <!-- Nothing until atm's history comes: no "no tasks" note that the first answer takes back -->
+  {:else if tasks.length === 0}
     <div class="progress-empty">No tasks match current filters</div>
   {:else}
     <div class="burndown-scope-row">

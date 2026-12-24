@@ -405,6 +405,18 @@ archive's with "Include archived", and takes who works on a task now from the li
 isn't; the page asks again with each change while the tab is shown. Task data over the size limit: `413`. The app's
 command is `project_work`. The overview's Agents tab, of every project, reads its projects as before.
 
+### 2.5i `…/history`: the tasks as the progress tab and the activity chart read them (ATM-1232)
+
+atm-lib's `task_history::task_history`, for the Progress tab and a project's Activity pill and deep dive, which no
+longer read the tasks loaded into the page or its archive: `GET api/v2/workspaces/<w>/projects/<p>/history` (and
+`api/v1/projects/<p>/history`), no query. The answer (`TaskHistory`) is `{working, archived}`, each a `HistoryNode`: its
+graph node (§2.5f), with `created_at`, `updated_at`, `started_at`, `review_requested_at`, `blocked_at`,
+`completed_at`, `skipped_at`, `waiting_on`, `with_user`, `completed_by`, `resolution`, `agent_work` (whether agent work
+is left on it, where the burndown's forecast ends), its `work` and its review
+`reviews` and `blocks` (each `{from, to, by?}`), what it has of them; nothing of its text. The page runs its charts,
+search and filters on them as on tasks (the archive's count: progress is history). Never cached; asked again with each
+change while shown. Task data over the size limit: `413`. The app's command is `project_history`.
+
 ### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
 
 On a store that syncs (sidedb, its ADR-010), a field two replicas wrote apart that no rule settles (atm's rules settle
