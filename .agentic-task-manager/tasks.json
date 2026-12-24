@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1226,
+    "next_number": 1230,
     "review": "async"
   },
   "tasks": [
@@ -20093,7 +20093,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T17:27:51Z",
+      "updated_at": "2026-12-24T01:09:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -20118,6 +20118,12 @@
           "at": "2026-12-23T17:27:51Z",
           "kind": "handoff",
           "text": "On hold: taken by the loop by mistake, put back.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T01:09:18Z",
+          "kind": "note",
+          "text": "sidedb 0.5.0 (ATM-1226, ATM-1227) has 0.4 dependencies: loro =1.21.1, cel =0.16.1, rusqlite 0.44, Apache-2.0. cargo deny check fails as on 0.4 (xxhash-rust BSL-1.0, heapless 0.7.17 advisories). The deny.toml decision is unchanged.",
           "by": "claude:1e915263"
         }
       ],
@@ -30084,14 +30090,16 @@
       "labels": [
         "storage"
       ],
-      "description": "Split from ATM-1215: the unsettled clashes shown for a person to resolve, kept current by the change feed. Waits on sidedb listing the unsettled clashes and settling one with a chosen value (SDB-IN-11 in sidedb’s inbox): 0.4 has neither. Done when: e2e specs cover a conflict shown and resolved from the page.",
+      "description": "Split from ATM-1215: the unsettled clashes shown for a person to resolve, kept current by the change feed.\n\nsidedb 0.5 lists and settles them (its ADR-010, answering SDB-IN-11; [the 0.5 spike](docs/sidedb-0.5-spike.md) §21):\n- `db.clashes().list(&ClashQuery::new().kind(..).item(..))`, paged: each `Clash` with its `id`, `item`, `field`, the value `kept` and its `sides` (each one's value, author, time and revision), listed on every replica until settled;\n- `db.clashes().settle(&clash.id, Some(value))` (or `None` to unset), refused with `Error::ClashChanged` when another value came since or someone settled it first (nothing written);\n- the feed's `Update::Clashes { item, clashes }`: the item's unsettled clashes as they are now, empty once settled;\n- a field atm's rules settle (the status, the worker) is never listed; a key clash is two tasks, renumbered by atm as before.\n\n## Change\n- atm-db: the store lists and settles clashes behind atm-db's generic interface (no sidedb in its generic code); the JSON store has none.\n- atm-lib and the routes: a project's clashes read (by task), and one settled with the person's value, as the user; a settle refused because it changed is its own answer.\n- The dashboard: a task with a clash says so on its card and in its details, with each side's value and author; the person picks one or writes another; the feed keeps it current.\n\n## Done when\ne2e specs cover a conflict shown and resolved from the page; a settle that changed meanwhile is refused and shown again.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
-      "dependencies": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a597-e353-7390-950f-f4319af72f0f"
+      ],
       "files": [],
       "created_at": "2026-12-23T23:18:21Z",
-      "updated_at": "2026-12-23T23:18:32Z",
+      "updated_at": "2026-12-24T01:09:11Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30102,11 +30110,24 @@
       ],
       "sprint": "atm on sidedb",
       "number": 1219,
-      "waiting_on": "user",
-      "questions": [
-        "Waiting on sidedb: has it shipped a list of unsettled clashes and a call to settle one (SDB-IN-11)? Answer once it has, naming the version."
+      "related": [
+        "01a2a58f-76ba-735e-98da-42f4e11f9adf"
       ],
-      "blocked_at": "2026-12-23T23:18:32Z"
+      "blocks": [
+        {
+          "from": "2026-12-23T23:18:32Z",
+          "to": "2026-12-24T01:09:11Z",
+          "on": "user"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-24T01:09:11Z",
+          "kind": "answer",
+          "text": "Waiting on sidedb: has it shipped a list of unsettled clashes and a call to settle one (SDB-IN-11)? Answer once it has, naming the version. → sidedb 0.5 lists and settles clashes (ADR-010, SDB-IN-11): Clashes::list, Clashes::settle, Update::Clashes, Error::ClashChanged. Checked in the 0.5 spike (docs/sidedb-0.5-spike.md). It waits on ATM-1227 moving atm to 0.5.0.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
@@ -30377,6 +30398,158 @@
       "components": [
         "dashboard"
       ]
+    },
+    {
+      "id": "01a2a58f-76ba-735e-98da-42f4e11f9adf",
+      "name": "Try sidedb 0.5: a spike and its report",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "As [ATM-1206](sidedb 0.4) did for 0.4 (and ATM-1125 for 0.3, the earlier tasks for 0.1 and 0.2): try sidedb 0.5 and report what it changes for atm.\n\n## What to do\n- Read what 0.5 offers from its public docs and its GitHub repository only (release notes, changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/` (a workspace of its own, never built by CI) that runs atm's real cases on 0.5:\n  - the task and inbox collections, the paged and counted reads ATM-1220 and ATM-1223 need, the search (ATM-1166);\n  - the schema's derived values, lenses, hooks and CEL rules (key renumbering, the owner and worker earliest-wins rule of ATM-1085);\n  - sync, its status and feeds (one per review watch, one for the dashboard), and what our open requests asked for (SDB-IN-11 conflicts for ATM-1219, SDB-IN-12 recovery);\n  - the project config's `atm.db.*` parameters.\n- The report in `docs/` beside the earlier ones, covering:\n  - what is new or changed since 0.4;\n  - what it fixes in atm's integration, and what it breaks;\n  - what of atm's own code it lets go, such as counts, tallies or derived calculations sidedb could do;\n  - what atm should adopt now, and as which tasks.\n- Follow-up tasks for what the report recommends, with their dependencies; the sprint's waiting tasks unblocked or updated.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "spikes/",
+        "docs/"
+      ],
+      "created_at": "2026-12-24T00:59:32Z",
+      "updated_at": "2026-12-24T00:59:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:59:32Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a248-f8a2-769c-a28a-e9219a4aeaa1"
+      ],
+      "number": 1226,
+      "started_at": "2026-12-24T00:59:38Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a2a597-e353-7390-950f-f4319af72f0f",
+      "name": "atm on sidedb 0.5.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "From [ATM-1226](docs/sidedb-0.5-spike.md): move atm from sidedb 0.4.0 to 0.5.0, as ATM-1207 moved it to 0.4.\n\n## Change\n- The workspace's pin `sidedb = \"=0.5.0\"` and the lock file.\n- atm-db's sidedb tests read the feed's `Update::Clashes { item, clashes }` (all of an item's unsettled clashes as they are now), not `Update::Clash`. atm's store itself reads no clash and needs no change (the spike's throwaway port: atm-db's and atm-fs's 473 tests pass).\n- CHANGELOG and WHATS-NEW: a project's sidedb store opened by this atm is upgraded to sidedb's store format 8, and an atm on 0.4 then refuses it; replicas of both still sync.\n- deny.toml unchanged: 0.5 has 0.4's dependencies. `cargo deny check` fails as before on loro's xxhash-rust and heapless 0.7 (ATM-1089).\n\n## Done when\nThe workspace builds and its tests pass on 0.5.0; the CLI suite's sidedb tests pass.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a58f-76ba-735e-98da-42f4e11f9adf"
+      ],
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/atm-db/src/sidedb/tests.rs",
+        "CHANGELOG.md",
+        "WHATS-NEW.md"
+      ],
+      "created_at": "2026-12-24T01:08:44Z",
+      "updated_at": "2026-12-24T01:08:44Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T01:08:44Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a296-bb3e-75cc-ad61-230a867c3c93"
+      ],
+      "number": 1227
+    },
+    {
+      "id": "01a2a598-184d-7214-ae18-fe5fe949ce80",
+      "name": "The dashboard on sidedb h: the sync line told by the feed",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "From [ATM-1226](docs/sidedb-0.5-spike.md), answering SDB-IN-12: the sync line (ATM-1215) moves when sidedb's feed tells of a failed sync and of the next one that works, rather than at the next change.\n\n## Change\n- Where atm follows a project's change feed (the subscription the dashboard's long poll and the app's events come from), sidedb's `Update::SyncFailed` and `Update::SyncRecovered` tell the page as a change does, so it reads the sync route again.\n- A follower that starts after a recovery isn't told it (sidedb tells the feed that reported the failure): the sync route's answer from `status()` covers it, as now.\n- The JSON store has no sync and tells nothing.\n\n## Done when\nUnit tests of the subscription on a fake feed (a failure, then a recovery, each telling once); the app's and the server's paths tell the page; an e2e spec shows the line going offline and back.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a597-e353-7390-950f-f4319af72f0f"
+      ],
+      "files": [
+        "crates/atm-db/src/",
+        "crates/atm-lib/src/",
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-24T01:08:58Z",
+      "updated_at": "2026-12-24T01:08:58Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T01:08:58Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-17be-764f-a7f6-11261a18d482"
+      ],
+      "number": 1228
+    },
+    {
+      "id": "01a2a598-1aee-717f-9137-8b75567c7555",
+      "name": "Search in labels and notes, one kind at a time",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "From [ATM-1226](docs/sidedb-0.5-spike.md), as ATM-1166's answer asked of sidedb: search finds a task's labels and notes too, and sidedb keeps a search to one kind.\n\n## Change\n- sidedb's schema: labels searched (`KindSchema::search` on a scalar holding a list), notes by their text (`search_entries(\"notes\", \"text\")`), so a note's author or kind isn't matched. The schema change is a new schema version (a lens), written once every replica is on 0.5 (ATM-1227's pin).\n- atm's search asks `SearchQuery::kind` for the collection's kind rather than filtering the matches, so a page holds its limit of tasks.\n- The JSON store's matcher searches the same fields the same way (a label's words; a note's text, a phrase within one note), so `atm task list --search` and the dashboard keep one meaning on both stores.\n\n## Done when\nCLI scenarios on both stores find a label and a note's text, and not a note's author; a page of a search over tasks and inbox items holds its limit of tasks.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a597-e353-7390-950f-f4319af72f0f"
+      ],
+      "files": [
+        "crates/atm-db/src/",
+        "crates/atm-common/src/"
+      ],
+      "created_at": "2026-12-24T01:08:58Z",
+      "updated_at": "2026-12-24T01:08:58Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T01:08:58Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a29539-bf8e-7151-86b5-07932f15660f"
+      ],
+      "number": 1229
     }
   ]
 }
