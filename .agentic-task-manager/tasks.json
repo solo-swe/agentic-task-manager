@@ -30685,7 +30685,7 @@
       "description": "From [ATM-1226](docs/sidedb-0.5-spike.md), as ATM-1166's answer asked of sidedb: search finds a task's labels and notes too, and sidedb keeps a search to one kind.\n\n## Change\n- sidedb's schema: labels searched (`KindSchema::search` on a scalar holding a list), notes by their text (`search_entries(\"notes\", \"text\")`), so a note's author or kind isn't matched. The schema change is a new schema version (a lens), written once every replica is on 0.5 (ATM-1227's pin).\n- atm's search asks `SearchQuery::kind` for the collection's kind rather than filtering the matches, so a page holds its limit of tasks.\n- The JSON store's matcher searches the same fields the same way (a label's words; a note's text, a phrase within one note), so `atm task list --search` and the dashboard keep one meaning on both stores.\n\n## Done when\nCLI scenarios on both stores find a label and a note's text, and not a note's author; a page of a search over tasks and inbox items holds its limit of tasks.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a597-e353-7390-950f-f4319af72f0f"
       ],
@@ -30694,7 +30694,7 @@
         "crates/atm-common/src/"
       ],
       "created_at": "2026-12-24T01:08:58Z",
-      "updated_at": "2026-12-24T04:01:34Z",
+      "updated_at": "2026-12-24T04:07:59Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30715,10 +30715,22 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T04:01:34Z"
-      }
+      "commit": "0fad38a7f33e25530ecb18252a2f2003a98a4ee7",
+      "completed_at": "2026-12-24T04:07:59Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T04:07:59Z",
+          "kind": "review",
+          "text": "Search finds labels and notes texts on both stores: sidedb by a second schema version (a lens from the first, labels searched, notes by search_entries on text), applied on create and on open, idempotent, and SearchQuery kind task. The JSON matcher treats a list as one text, a phrase within one entry. A database at this version is read only for an atm on sidedb 0.4 (release note). Check schema upgrade and the matcher table.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a5d6-897a-76b1-9dfc-a989cd36f6ce",
