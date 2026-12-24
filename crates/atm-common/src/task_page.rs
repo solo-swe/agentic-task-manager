@@ -2,11 +2,12 @@
 //! dashboard loads only what it shows. The list's total, before the page is cut, comes with it.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Task};
+use crate::{Error, Result, Task, TaskId, Vocabulary};
 
 /// The order a list of tasks is read in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -18,36 +19,66 @@ pub enum TaskOrder {
     RecentlyUpdated,
     /// The last created first.
     RecentlyCreated,
+    /// The most urgent (effective) priority first, then by number (ATM-1237: the List's priority sort).
+    Priority,
+    /// The ready tasks first, then by priority and number (the board's To Do column).
+    ReadyFirst,
+    /// The last started first (the board's In progress column).
+    RecentlyStarted,
+    /// The last completed first (the board's Done column).
+    RecentlyCompleted,
 }
 
+/// Every order, as a query names it.
+const ORDER_NAMES: [(&str, TaskOrder); 7] = [
+    ("key", TaskOrder::Key),
+    ("recently_updated", TaskOrder::RecentlyUpdated),
+    ("recently_created", TaskOrder::RecentlyCreated),
+    ("priority", TaskOrder::Priority),
+    ("ready_first", TaskOrder::ReadyFirst),
+    ("recently_started", TaskOrder::RecentlyStarted),
+    ("recently_completed", TaskOrder::RecentlyCompleted),
+];
+
 impl TaskOrder {
-    /// The order a query names (`key`, `recently_updated`, `recently_created`).
+    /// The order a query names (`key`, `recently_updated`, …: [`ORDER_NAMES`]).
     ///
     /// # Errors
     /// `Invalid` for any other name.
     pub fn named(name: &str) -> Result<Self> {
-        match name {
-            "key" => Ok(Self::Key),
-            "recently_updated" => Ok(Self::RecentlyUpdated),
-            "recently_created" => Ok(Self::RecentlyCreated),
-            other => Err(Error::Invalid(format!(
-                "no such order: {other} (key, recently_updated or recently_created)"
-            ))),
-        }
+        ORDER_NAMES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, order)| *order)
+            .ok_or_else(|| {
+                let names: Vec<&str> = ORDER_NAMES.iter().map(|(n, _)| *n).collect();
+                Error::Invalid(format!("no such order: {name} ({})", names.join(", ")))
+            })
     }
 
-    /// `tasks` in this order. A task without the time it is ordered by comes after those with one; ties, and tasks
-    /// without a number, keep their place.
-    pub fn sort(self, tasks: &mut [&Task]) {
+    /// Whether it orders by which tasks are ready, which the caller works out only then.
+    #[must_use]
+    pub fn needs_ready(self) -> bool {
+        self == Self::ReadyFirst
+    }
+
+    /// `tasks` in this order, priorities ranked by `vocab`, `ready` the ready tasks' IDs. A task without the time it is
+    /// ordered by comes after those with one; ties, and tasks without a number, keep their place.
+    pub fn sort(self, tasks: &mut [&Task], vocab: &Vocabulary, ready: &HashSet<TaskId>) {
         let last = u64::MAX;
+        let number = |t: &Task| t.number().unwrap_or(last);
+        let newest = |at: Option<crate::Instant>| (at.is_none(), Reverse(at));
         match self {
-            Self::Key => tasks.sort_by_key(|t| t.number().unwrap_or(last)),
-            Self::RecentlyUpdated => {
-                tasks.sort_by_key(|t| (t.updated_at().is_none(), Reverse(t.updated_at())));
-            }
-            Self::RecentlyCreated => {
-                tasks.sort_by_key(|t| (t.created_at().is_none(), Reverse(t.created_at())));
-            }
+            Self::Key => tasks.sort_by_key(|t| number(t)),
+            Self::RecentlyUpdated => tasks.sort_by_key(|t| newest(t.updated_at())),
+            Self::RecentlyCreated => tasks.sort_by_key(|t| newest(t.created_at())),
+            Self::Priority => tasks.sort_by_key(|t| (t.priority_rank(vocab), number(t))),
+            Self::ReadyFirst => tasks.sort_by_key(|t| {
+                let is_ready = t.id().is_some_and(|id| ready.contains(id));
+                (!is_ready, t.priority_rank(vocab), number(t))
+            }),
+            Self::RecentlyStarted => tasks.sort_by_key(|t| newest(t.started_at())),
+            Self::RecentlyCompleted => tasks.sort_by_key(|t| newest(t.completed_at())),
         }
     }
 }
@@ -148,12 +179,18 @@ pub struct TaskPage {
 }
 
 impl TaskPage {
-    /// `tasks` ordered and cut to the page, with how many there were before the cut.
+    /// `tasks` ordered (by `vocab` and the `ready` tasks, as [`TaskOrder::sort`]) and cut to the page, with how many
+    /// there were before the cut.
     #[must_use]
-    pub fn of<'a>(&self, mut tasks: Vec<&'a Task>) -> (Vec<&'a Task>, ListCount) {
+    pub fn of<'a>(
+        &self,
+        mut tasks: Vec<&'a Task>,
+        vocab: &Vocabulary,
+        ready: &HashSet<TaskId>,
+    ) -> (Vec<&'a Task>, ListCount) {
         let total = ListCount::of_len(tasks.len());
         if let Some(order) = self.order {
-            order.sort(&mut tasks);
+            order.sort(&mut tasks, vocab, ready);
         }
         let start = usize::try_from(self.start.get()).unwrap_or(usize::MAX);
         let size = self.size.map_or(usize::MAX, |s| {

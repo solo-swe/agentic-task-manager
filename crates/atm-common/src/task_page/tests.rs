@@ -39,6 +39,10 @@ fn page(order: Option<TaskOrder>, start: u32, size: Option<&str>) -> TaskPage {
     }
 }
 
+fn vocab() -> Vocabulary {
+    Vocabulary::default()
+}
+
 #[test]
 fn each_order_puts_a_task_without_its_time_last() {
     let all = tasks();
@@ -48,9 +52,46 @@ fn each_order_puts_a_task_without_its_time_last() {
         (TaskOrder::RecentlyCreated, ["four", "one", "two", "three"]),
     ] {
         let mut listed: Vec<&Task> = all.iter().collect();
-        order.sort(&mut listed);
+        order.sort(&mut listed, &vocab(), &HashSet::new());
         assert_eq!(names(&listed), expected, "{order:?}");
     }
+}
+
+/// ATM-1237: the List's priority sort and the board's columns' orders: the most urgent priority first (a task without
+/// one the default's), the ready tasks first, the last started, the last completed
+#[test]
+fn the_lists_and_the_boards_orders() {
+    let all = [
+        task(
+            json!({"id": "T-1", "number": 1, "name": "one", "priority": "P3", "started_at": "2026-01-02T00:00:00Z"}),
+        ),
+        task(
+            json!({"id": "T-2", "number": 2, "name": "two", "completed_at": "2026-01-05T00:00:00Z",
+                   "started_at": "2026-01-01T00:00:00Z"}),
+        ),
+        task(json!({"id": "T-3", "number": 3, "name": "three", "priority": "P0"})),
+        task(
+            json!({"id": "T-4", "number": 4, "name": "four", "priority": "P3",
+                   "completed_at": "2026-01-03T00:00:00Z"}),
+        ),
+    ];
+    let ready: HashSet<TaskId> =
+        [TaskId::parse("T-4").unwrap(), TaskId::parse("T-2").unwrap()].into();
+    for (order, expected) in [
+        (TaskOrder::Priority, ["three", "two", "one", "four"]),
+        (TaskOrder::ReadyFirst, ["two", "four", "three", "one"]),
+        (TaskOrder::RecentlyStarted, ["one", "two", "three", "four"]),
+        (
+            TaskOrder::RecentlyCompleted,
+            ["two", "four", "one", "three"],
+        ),
+    ] {
+        let mut listed: Vec<&Task> = all.iter().collect();
+        order.sort(&mut listed, &vocab(), &ready);
+        assert_eq!(names(&listed), expected, "{order:?}");
+    }
+    assert!(TaskOrder::ReadyFirst.needs_ready());
+    assert!(!TaskOrder::Priority.needs_ready());
 }
 
 #[test]
@@ -76,12 +117,12 @@ fn a_page_is_cut_after_its_order_and_its_total_counts_the_whole_list() {
         ),
         (page(None, 0, Some("1")), vec!["three"]),
     ] {
-        let (cut, total) = page.of(listed());
+        let (cut, total) = page.of(listed(), &vocab(), &HashSet::new());
         assert_eq!(names(&cut), expected, "{page:?}");
         assert_eq!(total, ListCount::new(4), "{page:?}");
     }
     assert_eq!(
-        TaskPage::default().of(Vec::new()),
+        TaskPage::default().of(Vec::new(), &vocab(), &HashSet::new()),
         (Vec::new(), ListCount::new(0))
     );
 }
@@ -92,6 +133,14 @@ fn an_order_a_start_and_a_size_are_parsed_from_a_query() {
         TaskOrder::named("recently_created").unwrap(),
         TaskOrder::RecentlyCreated
     );
+    for (name, order) in [
+        ("priority", TaskOrder::Priority),
+        ("ready_first", TaskOrder::ReadyFirst),
+        ("recently_started", TaskOrder::RecentlyStarted),
+        ("recently_completed", TaskOrder::RecentlyCompleted),
+    ] {
+        assert_eq!(TaskOrder::named(name).unwrap(), order);
+    }
     assert!(TaskOrder::named("name").is_err());
     assert_eq!(ListCount::parse("0").unwrap(), ListCount::new(0));
     for refused in ["-1", "1.5", "", "x"] {

@@ -199,6 +199,19 @@ fn any_of<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) -> bool
     values.is_empty() || own.into_iter().any(|o| values.iter().any(|v| v == o))
 }
 
+/// The value of the label and component groups that keeps a task with none (ATM-1237: the List's No label and No
+/// component groups); the sprint group's is `backlog`.
+pub const NO_VALUE: &str = ":none";
+
+/// [`any_of`] for a group of a list field, where [`NO_VALUE`] keeps a task with an empty list.
+fn any_of_list<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut own = own.into_iter().peekable();
+    if own.peek().is_none() && values.iter().any(|v| v == NO_VALUE) {
+        return true;
+    }
+    any_of(values, own)
+}
+
 impl FilterGroups {
     /// The groups of the filters, after checking that the sprints and the releases they name exist.
     pub(crate) fn new(vocab: &Vocabulary, filters: &Filters) -> Result<Self> {
@@ -236,13 +249,13 @@ impl FilterGroups {
                         .is_some_and(|r| self.release.contains(r))
             }
             FilterGroup::Component => {
-                any_of(&self.component, t.components().map(ComponentId::as_str))
+                any_of_list(&self.component, t.components().map(ComponentId::as_str))
             }
             FilterGroup::Type => any_of(&self.type_, t.task_type().map(TypeId::as_str)),
             FilterGroup::Status => any_of(&self.status, t.status().map(StatusId::as_str)),
             FilterGroup::Priority => any_of(&self.priority, [vocab.priority_of(t).as_str()]),
             FilterGroup::Stage => any_of(&self.stage, task_stage(vocab, t)),
-            FilterGroup::Label => any_of(&self.label, t.labels().map(Label::as_str)),
+            FilterGroup::Label => any_of_list(&self.label, t.labels().map(Label::as_str)),
             FilterGroup::Agent => {
                 self.agent.is_empty()
                     || t.worked_by()
@@ -473,15 +486,26 @@ impl ReviewStatuses {
 /// # Errors
 /// As [`list_matching`].
 pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>> {
-    task_page(project, filters).map(|(views, _)| views)
+    task_page(project, filters).map(|page| page.tasks)
 }
 
-/// [`task_views`] of the filters' page (ATM-1220), with how many tasks the filters keep before it is cut. Only the
-/// page's tasks are worked out.
+/// A page of the tasks the filters keep, and what they keep before it is cut.
+#[derive(Debug, Clone)]
+pub struct TaskViewPage {
+    /// The page's tasks, each with what atm derives for it.
+    pub tasks: Vec<TaskView>,
+    /// How many tasks the filters keep (ATM-1220).
+    pub total: ListCount,
+    /// Those tasks by the kind of their status (ATM-1237: a list group's "d of n done").
+    pub kinds: crate::tally::KindCounts,
+}
+
+/// [`task_views`] of the filters' page (ATM-1220), with how many tasks the filters keep before it is cut and their
+/// kinds. Only the page's tasks are worked out.
 ///
 /// # Errors
 /// As [`list_matching`].
-pub fn task_page(project: &Project, filters: &Filters) -> Result<(Vec<TaskView>, ListCount)> {
+pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
@@ -508,7 +532,12 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<(Vec<TaskView>,
         None
     };
     // Counted, then ordered and cut to the page (ATM-1220): only the page's tasks are worked out below
-    let (matching, total) = filters.page.of(list_matching(project, filters)?);
+    let kept = list_matching(project, filters)?;
+    let mut kinds = crate::tally::KindCounts::default();
+    for t in &kept {
+        kinds.add(t.kind(vocab));
+    }
+    let (matching, total) = filters.page.of(kept, vocab, &ready);
     // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
     let mut locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();
@@ -576,7 +605,11 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<(Vec<TaskView>,
             derived,
         });
     }
-    Ok((views, total))
+    Ok(TaskViewPage {
+        tasks: views,
+        total,
+        kinds,
+    })
 }
 
 /// What a tolerant read found wrong with the project's task data as a whole (T-377): entries left out, the

@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1237,
+    "next_number": 1238,
     "review": "async"
   },
   "tasks": [
@@ -22681,7 +22681,7 @@
       "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), as [ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §7 decides it.\n\n**Undo is atm's to build.** sidedb declined an undo of one change (SDB-IN-3), so this no longer waits for sidedb. What sidedb 0.3 gives ([the 0.2 spike](docs/sidedb-0.2-spike.md)'s *What it changes* 5): each revision's changed field names (`ItemRevision::changed`), `Items::revert` of a whole item, and `Database::at` / `Database::revert` at a sync's revision.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's): who changed what, and when, from the item's revisions, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, at a sync's granularity: read the item at the revision before (`Database::at`) and write back only the fields that change named, so later changes to other fields, a concurrent one from another machine included, are kept. Say plainly what granularity it offers.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n- `Items::revert` stays for restoring a whole item on purpose, `Database::revert` for a whole project.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `InMemoryRepository` and a CLI scenario.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
         "01a2a296-bb3e-75cc-ad61-230a867c3c93"
@@ -22693,7 +22693,7 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-24T04:08:35Z",
+      "updated_at": "2026-12-24T04:33:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -22722,6 +22722,12 @@
           "kind": "answer",
           "text": "sidedb 0.4 has no read of an item at an item revision: Database::at takes only a sync, and Items::revert writes the whole item back past atm’s rules. Undo through the rules needs the item before its last revision. (a) Ask sidedb for Items::show_at(id, Revision::Item) and wait, history meanwhile. (b) Revert, check the rules on the result, revert back when refused (two revisions of noise). (c) Items::revert, no rules. I recommend (a). Which? → Undo is not a database operation but a UX construct: atm builds its own undo and redo list and capability. The database provides restore, which does not necessarily map to domain-specific undo requirements.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T04:33:14Z",
+          "kind": "answer",
+          "text": "Where does atm’s own undo and redo list live? (a) per user in atm’s local state, each change’s fields before and after per project, so atm task undo and the dashboard share it (recommended), (b) the dashboard window only, in memory, no CLI undo, (c) in the task store, synced, so another machine can undo it. The history itself comes from sidedb’s item revisions (who, when, which fields). → a: per user in atm’s local state, each change’s fields before and after per project, shared by atm task undo and the dashboard",
+          "by": "claude:1e915263"
         }
       ],
       "blocks": [
@@ -22733,6 +22739,11 @@
         {
           "from": "2026-12-23T19:21:07Z",
           "to": "2026-12-23T19:51:06Z",
+          "on": "user"
+        },
+        {
+          "from": "2026-12-24T04:08:35Z",
+          "to": "2026-12-24T04:33:14Z",
           "on": "user"
         }
       ],
@@ -22747,12 +22758,7 @@
           "to": "2026-12-23T19:21:07Z",
           "by": "claude:1e915263"
         }
-      ],
-      "waiting_on": "user",
-      "questions": [
-        "Where does atm’s own undo and redo list live? (a) per user in atm’s local state, each change’s fields before and after per project, so atm task undo and the dashboard share it (recommended), (b) the dashboard window only, in memory, no CLI undo, (c) in the task store, synced, so another machine can undo it. The history itself comes from sidedb’s item revisions (who, when, which fields)."
-      ],
-      "blocked_at": "2026-12-24T04:08:35Z"
+      ]
     },
     {
       "id": "01a28863-949e-75b1-9984-616cb3879aa1",
@@ -30357,7 +30363,7 @@
       "description": "Follow-up of [ATM-1220](the tasks route pages and counts). ATM-1220 cuts the page in atm-lib after the filters, on both stores, so only the page's tasks are worked out and sent. But a project on sidedb still reads every task into memory when it opens (atm-db's sidedb store loads its item snapshot whole), and each view's derived facts (ready, waiting for, the tasks that point at it) read the other tasks.\n\n## Change\n- The sidedb store reads lazily: a page of a filtered list, its order and its count from sidedb's query (`Query::order`, `limit`, `after`; docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms, a count in 0.4 ms), without loading every task.\n- What the views derive from the other tasks comes from sidedb's derived values and indexes (its ready kind, links read by ID), not from the whole list.\n- The route, the app's command and the page stay as ATM-1220 left them.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
       ],
@@ -30366,7 +30372,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T00:16:45Z",
-      "updated_at": "2026-12-24T04:08:35Z",
+      "updated_at": "2026-12-24T04:33:14Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30381,11 +30387,21 @@
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
       "number": 1223,
-      "waiting_on": "user",
-      "questions": [
-        "How does a page come from sidedb without loading every task? (a) the Store trait gets an optional page answer, as ready_tasks and search are (none: atm-lib pages in memory), sidedb answering from its indexes for the groups it indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links (recommended), (b) first only the unfiltered page and its count lazily, filters later, (c) wait until ATM-1235 and 1236 settle the queries the page asks. Which?"
+      "blocks": [
+        {
+          "from": "2026-12-24T04:08:35Z",
+          "to": "2026-12-24T04:33:14Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-24T04:08:35Z"
+      "notes": [
+        {
+          "at": "2026-12-24T04:33:14Z",
+          "kind": "answer",
+          "text": "How does a page come from sidedb without loading every task? (a) the Store trait gets an optional page answer, as ready_tasks and search are (none: atm-lib pages in memory), sidedb answering from its indexes for the groups it indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links (recommended), (b) first only the unfiltered page and its count lazily, filters later, (c) wait until ATM-1235 and 1236 settle the queries the page asks. Which? → a: the Store trait gets an optional page answer, sidedb answering from its indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a583-3221-70e6-85c8-1095e326912d",
@@ -31069,14 +31085,15 @@
       "number": 1235,
       "name": "The dashboard on sidedb b4b: the task list paged",
       "type": "feature",
-      "status": "blocked",
+      "status": "todo",
       "description": "Part b4b of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the task list loads only what it shows.\n\n## Change\n- The task list asks atm for its filters, search, sort and a page at a time (the tasks route's `offset` and `limit`, ATM-1220), loading more as it scrolls; its \"N of M tasks\" is the answer's `total`.\n- The filter facets read the tally's counts for the filters on (b4a), not the loaded tasks.\n- The list's group headers and Include archived read the same answers.\n\n## Done when\ne2e specs cover the count, the paging as it scrolls and a spec counts the tasks asked for; unit tests of the list's source with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
         "storage"
       ],
       "dependencies": [
-        "01a2a620-454e-74b5-89d5-b86f52190593"
+        "01a2a620-454e-74b5-89d5-b86f52190593",
+        "01a2a653-f4eb-75c1-909a-8329b2795908"
       ],
       "requirements": [],
       "use_cases": [],
@@ -31084,7 +31101,7 @@
         "dashboard/src/lib/tasks/"
       ],
       "created_at": "2026-12-24T03:37:42Z",
-      "updated_at": "2026-12-24T03:59:35Z",
+      "updated_at": "2026-12-24T04:34:13Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31100,36 +31117,43 @@
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
-      "started_at": "2026-12-24T03:58:39Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T03:58:39Z"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Paging a grouped List: labels and components put a task in several groups plus No label, so one paged stream cannot fill grouped headers. (a) a query per group, each paged like a board column, with a none value for No label, No component and the backlog (recommended), (b) only the ungrouped List pages and a grouped List asks once for all its filtered tasks, (c) drop label and component grouping. Which?",
-        "The List sorts by priority, which the route lacks: add a priority order to atm (effective priority, then phase, then key)? Recommended: yes."
+      "blocks": [
+        {
+          "from": "2026-12-24T03:59:35Z",
+          "to": "2026-12-24T04:33:13Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-24T03:59:35Z"
+      "attempts": [
+        {
+          "from": "2026-12-24T03:58:39Z",
+          "to": "2026-12-24T03:59:35Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-24T04:33:13Z",
+          "kind": "answer",
+          "text": "Paging a grouped List: labels and components put a task in several groups plus No label, so one paged stream cannot fill grouped headers. (a) a query per group, each paged like a board column, with a none value for No label, No component and the backlog (recommended), (b) only the ungrouped List pages and a grouped List asks once for all its filtered tasks, (c) drop label and component grouping. Which? → a: a query per group, each paged like a board column, with a none value for No label, No component and the backlog; The List sorts by priority, which the route lacks: add a priority order to atm (effective priority, then phase, then key)? Recommended: yes. → Yes: a priority order in atm (effective priority, then phase, then key)",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a620-6695-708d-9b6c-56c7b5957271",
       "number": 1236,
       "name": "The dashboard on sidedb b4c: the board paged",
       "type": "feature",
-      "status": "blocked",
+      "status": "todo",
       "description": "Part b4c of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the board loads only what it shows.\n\n## Change\n- Each board column asks atm for its own query (the filters on, its status), a page each, loading more as it scrolls; its count is the answer's `total`; recently updated or created from the query's order.\n- A card moved between columns asks both columns again.\n\n## Done when\ne2e specs cover each column's count and paging, and a spec counts the tasks asked for; unit tests of the board's sources with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
         "storage"
       ],
       "dependencies": [
-        "01a2a620-454e-74b5-89d5-b86f52190593"
+        "01a2a620-454e-74b5-89d5-b86f52190593",
+        "01a2a653-f4eb-75c1-909a-8329b2795908"
       ],
       "requirements": [],
       "use_cases": [],
@@ -31137,7 +31161,7 @@
         "dashboard/src/lib/kanban/"
       ],
       "created_at": "2026-12-24T03:37:50Z",
-      "updated_at": "2026-12-24T03:59:35Z",
+      "updated_at": "2026-12-24T04:34:14Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31153,12 +31177,58 @@
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
-      "waiting_on": "user",
-      "questions": [
-        "Board swimlanes by sprint with paged columns: (a) a query per lane and column, each paged, asked only for lanes on screen (recommended), (b) swimlanes ask once for all their filtered tasks and only the plain board pages, (c) one query per column answering per-sprint pages. Which?",
-        "Each column order moves to atm as route orders: To Do ready first then priority then key, In progress last started first, Done last completed first, the others phase then key. Fine? Recommended: yes."
+      "blocks": [
+        {
+          "from": "2026-12-24T03:59:35Z",
+          "to": "2026-12-24T04:33:13Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-24T03:59:35Z"
+      "notes": [
+        {
+          "at": "2026-12-24T04:33:13Z",
+          "kind": "answer",
+          "text": "Board swimlanes by sprint with paged columns: (a) a query per lane and column, each paged, asked only for lanes on screen (recommended), (b) swimlanes ask once for all their filtered tasks and only the plain board pages, (c) one query per column answering per-sprint pages. Which? → a: a query per lane and column, each paged, asked only for lanes on screen; Each column order moves to atm as route orders: To Do ready first then priority then key, In progress last started first, Done last completed first, the others phase then key. Fine? Recommended: yes. → Yes: the column orders move to atm as route orders",
+          "by": "claude:1e915263"
+        }
+      ]
+    },
+    {
+      "id": "01a2a653-f4eb-75c1-909a-8329b2795908",
+      "number": 1237,
+      "name": "The dashboard on sidedb b4d: atm answers a list or column a page at a time",
+      "type": "feature",
+      "status": "in_progress",
+      "description": "Part b4d of [ATM-1218](the list and board paged), before [b4b](ATM-1235, the list) and [b4c](ATM-1236, the board): what atm answers so a list or a board column can be asked for a page at a time, as Hakan answered ATM-1235 and ATM-1236 (a query per group, per lane and column).\n\n## Change\n- **Orders:** the tasks route's `sort` takes `priority` (effective priority, most urgent first, then key: the List's priority sort) and the board's column orders: `ready_first` (To Do: ready first, then priority, then key), `recently_started` (In progress: the last started first), `recently_completed` (Done: the last completed first). The orders that need the vocabulary or the ready tasks are worked out in atm-lib.\n- **A none value:** `:none` in the `label` and `component` groups keeps the tasks with none (the List's No label and No component groups); the sprint group's backlog stays `backlog`.\n- **Counts by kind:** the tasks route answers, beside `total`, the kinds of the tasks its filters keep (`KindCounts`, before the page is cut): a group header's \"d of n done\" and a closed sprint's leftovers.\n- **The tally:** each list's `matching` (the tasks every group keeps: the filters' \"N of M\"), and each facet's `none` (the tasks the other groups keep with no value in it: No label, No component, the backlog).\n- API minor bump (fields and orders added), docs §2.5 and §2.5d.\n\n## Done when\natm-lib's tests of each order and of `:none`, the route's parsing, the counts; serve.test.mjs pages and counts on both stores.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-24T04:34:09Z",
+      "updated_at": "2026-12-24T04:34:14Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T04:34:09Z"
+        }
+      ],
+      "started_at": "2026-12-24T04:34:14Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T04:34:14Z"
+      }
     }
   ]
 }

@@ -624,6 +624,41 @@ fn each_group_keeps_a_task_with_any_of_its_values() {
     }
 }
 
+/// ATM-1237: `:none` keeps the tasks with no label or component (the List's No label and No component groups), beside
+/// the values given; and a page answers its tasks' kinds before it is cut
+#[test]
+fn none_keeps_the_tasks_without_a_label_or_component_and_a_page_counts_its_kinds() {
+    let p = project(json!([
+        {"id": "T-1", "status": "todo", "labels": ["ui"], "components": ["app"]},
+        {"id": "T-2", "status": "done"},
+        {"id": "T-3", "status": "done", "labels": ["api"]}
+    ]));
+    let none = || NO_VALUE.to_string();
+    assert_eq!(ids(&p, &filters(|f| f.label = vec![none()])), ["T-2"]);
+    assert_eq!(
+        ids(&p, &filters(|f| f.label = vec![none(), "ui".into()])),
+        ["T-1", "T-2"]
+    );
+    assert_eq!(
+        ids(&p, &filters(|f| f.component = vec![none()])),
+        ["T-2", "T-3"]
+    );
+    let page = task_page(
+        &p,
+        &filters(|f| {
+            f.page = atm_common::task_page::TaskPage {
+                order: Some(atm_common::task_page::TaskOrder::Key),
+                size: Some(atm_common::task_page::PageSize::new(1).unwrap()),
+                ..Default::default()
+            };
+        }),
+    )
+    .unwrap();
+    assert_eq!(page.tasks.len(), 1);
+    assert_eq!(page.total.get(), 3);
+    assert_eq!((page.kinds.todo.get(), page.kinds.done.get()), (1, 2));
+}
+
 #[test]
 fn sprints_backlog_release_and_component() {
     let p = project_with(

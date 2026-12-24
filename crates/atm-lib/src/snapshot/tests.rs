@@ -34,6 +34,7 @@ fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
             "bytes",
             "tasks",
             "total",
+            "kinds",
             "problems"
         ]
     );

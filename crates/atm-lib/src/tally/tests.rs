@@ -27,14 +27,14 @@ fn filtered(working: &Value, archive: &Value, meta: &Value, filters: &Filters) -
 /// No tasks: nothing counted and nothing offered, the archive's too
 #[test]
 fn an_empty_project_tallies_nothing() {
-    let none = json!({"tasks": 0, "values": []});
+    let none = json!({"tasks": 0, "values": [], "none": 0});
     let empty = json!({
         "tasks": 0, "sprints": [],
         "values": {"release": [], "component": [], "type": [], "status": [], "priority": [], "label": [],
                    "agent": [], "stage": []},
         "problems": 0,
         "resolutions": [],
-        "facets": {"sprint": none, "release": none, "component": none, "type": none, "status": none,
+        "facets": {"matching": 0, "sprint": none, "release": none, "component": none, "type": none, "status": none,
                    "priority": none, "stage": none, "label": none, "agent": none}
     });
     assert_eq!(
@@ -165,16 +165,16 @@ fn the_values_in_use_are_each_filters_once_with_their_tasks_as_the_views_say_the
 /// One facet as (value, tasks) pairs, a missing value as "-", and how many tasks it counted among
 fn facet(t: &Value, list: &str, group: &str) -> (u64, Vec<(String, u64)>) {
     let facet = &t[list]["facets"][group];
-    let values = facet["values"]
-        .as_array()
-        .expect(group)
-        .iter()
-        .map(|u| {
+    let none = facet["none"].as_u64().expect("none");
+    let values = (none > 0)
+        .then(|| ("-".to_owned(), none))
+        .into_iter()
+        .chain(facet["values"].as_array().expect(group).iter().map(|u| {
             (
-                u["value"].as_str().unwrap_or("-").to_owned(),
+                u["value"].as_str().expect("a value").to_owned(),
                 u["tasks"].as_u64().expect("tasks"),
             )
-        })
+        }))
         .collect();
     (facet["tasks"].as_u64().expect("tasks"), values)
 }
@@ -213,13 +213,17 @@ fn without_filters_the_facets_count_every_task() {
     );
     assert_eq!(
         facet(&t, "working", "label"),
-        counts(4, &[("api", 2), ("ui", 2)])
+        counts(4, &[("-", 1), ("api", 2), ("ui", 2)])
     );
     assert_eq!(
         facet(&t, "working", "priority"),
         counts(4, &[("P1", 1), ("P2", 3)])
     );
-    assert_eq!(facet(&t, "working", "stage"), counts(4, &[("done", 1)]));
+    assert_eq!(
+        facet(&t, "working", "stage"),
+        counts(4, &[("-", 3), ("done", 1)])
+    );
+    assert_eq!(t["working"]["facets"]["matching"], 4);
     assert_eq!(facet(&t, "archived", "type"), counts(1, &[("bug", 1)]));
 }
 
@@ -250,6 +254,7 @@ fn each_facet_counts_the_tasks_the_other_groups_keep() {
     assert_eq!(facet(&t, "working", "status"), counts(1, &[("done", 1)]));
     assert_eq!(facet(&t, "working", "sprint"), counts(1, &[("-", 1)]));
     assert_eq!(facet(&t, "archived", "type"), counts(0, &[]));
+    assert_eq!(t["working"]["facets"]["matching"], 1);
     // The totals stay the whole list's
     assert_eq!(t["working"]["tasks"], 4);
     // What isn't a group narrows every facet: the search's, the flags'

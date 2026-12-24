@@ -47,7 +47,9 @@ pub struct TaskTally {
 /// priority, its stage, who worked on it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct FilterFacets {
-    pub sprint: Facet<Option<SprintId>>,
+    /// How many tasks every group keeps (ATM-1237: the filters' "N of M tasks").
+    pub matching: ListCount,
+    pub sprint: Facet<SprintId>,
     pub release: Facet<ReleaseId>,
     pub component: Facet<ComponentId>,
     #[serde(rename = "type")]
@@ -59,12 +61,13 @@ pub struct FilterFacets {
     pub agent: Facet<Actor>,
 }
 
-/// One filter group's facet: how many tasks the other groups keep, and each of the group's values among them, once
-/// per task, sorted by value.
+/// One filter group's facet: how many tasks the other groups keep, each of the group's values among them, once per
+/// task, sorted by value, and how many of them have no value in it (ATM-1237: No label, No component, the backlog).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Facet<T> {
     pub tasks: ListCount,
     pub values: Vec<ValueUse<T>>,
+    pub none: ListCount,
 }
 
 impl<T> Default for Facet<T> {
@@ -72,14 +75,16 @@ impl<T> Default for Facet<T> {
         Self {
             tasks: ListCount::default(),
             values: Vec::new(),
+            none: ListCount::default(),
         }
     }
 }
 
-/// A facet being counted: its tasks, and each value's.
+/// A facet being counted: its tasks, each value's, and those with none.
 struct FacetCount<T> {
     tasks: usize,
     values: BTreeMap<T, usize>,
+    none: usize,
 }
 
 impl<T: Ord> FacetCount<T> {
@@ -87,26 +92,31 @@ impl<T: Ord> FacetCount<T> {
         Self {
             tasks: 0,
             values: BTreeMap::new(),
+            none: 0,
         }
     }
 
-    /// One more task, with `values`.
+    /// One more task, with `values` (none: one with no value).
     fn add(&mut self, values: impl IntoIterator<Item = T>) {
         self.tasks += 1;
-        count(&mut self.values, values);
+        if count(&mut self.values, values) == 0 {
+            self.none += 1;
+        }
     }
 
     fn facet(self) -> Facet<T> {
         Facet {
             tasks: ListCount::of_len(self.tasks),
             values: uses(self.values),
+            none: ListCount::of_len(self.none),
         }
     }
 }
 
 /// The facets being counted, a [`FacetCount`] per group.
 struct FacetCounts {
-    sprint: FacetCount<Option<SprintId>>,
+    matching: usize,
+    sprint: FacetCount<SprintId>,
     release: FacetCount<ReleaseId>,
     component: FacetCount<ComponentId>,
     type_id: FacetCount<TypeId>,
@@ -120,6 +130,7 @@ struct FacetCounts {
 impl FacetCounts {
     fn new() -> Self {
         Self {
+            matching: 0,
             sprint: FacetCount::new(),
             release: FacetCount::new(),
             component: FacetCount::new(),
@@ -135,7 +146,7 @@ impl FacetCounts {
     /// Task `t` counted in `group`'s facet, with its values in that group.
     fn add(&mut self, group: FilterGroup, vocab: &Vocabulary, t: &Task) {
         match group {
-            FilterGroup::Sprint => self.sprint.add([vocab.sprint_id_of(t).cloned()]),
+            FilterGroup::Sprint => self.sprint.add(vocab.sprint_id_of(t).cloned()),
             FilterGroup::Release => self.release.add(vocab.effective_release(t).cloned()),
             FilterGroup::Component => self.component.add(t.components().cloned()),
             FilterGroup::Type => self.type_id.add(t.task_type().cloned()),
@@ -149,6 +160,7 @@ impl FacetCounts {
 
     fn facets(self) -> FilterFacets {
         FilterFacets {
+            matching: ListCount::of_len(self.matching),
             sprint: self.sprint.facet(),
             release: self.release.facet(),
             component: self.component.facet(),
@@ -175,6 +187,7 @@ pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacet
         let mut misses = groups.misses(vocab, t);
         match (misses.next(), misses.next()) {
             (None, _) => {
+                counts.matching += 1;
                 for group in FilterGroup::ALL {
                     counts.add(group, vocab, t);
                 }
@@ -208,7 +221,8 @@ pub struct KindCounts {
 }
 
 impl KindCounts {
-    fn add(&mut self, kind: Option<Kind>) {
+    /// One more task, of `kind`.
+    pub(crate) fn add(&mut self, kind: Option<Kind>) {
         let count = match kind.unwrap_or(Kind::Todo) {
             Kind::Todo => &mut self.todo,
             Kind::Active => &mut self.active,
@@ -255,12 +269,14 @@ fn uses<T>(counted: BTreeMap<T, usize>) -> Vec<ValueUse<T>> {
         .collect()
 }
 
-/// One more task with each of `values`, each counted once.
-fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Item = T>) {
+/// One more task with each of `values`, each counted once; how many values it had.
+fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Item = T>) -> usize {
     let once: BTreeSet<T> = values.into_iter().collect();
+    let had = once.len();
     for value in once {
         *counted.entry(value).or_default() += 1;
     }
+    had
 }
 
 /// The project's tasks tallied, the working ones and the archive's, each with the facets of `filters` (whose

@@ -264,8 +264,13 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
 - **A page** (ATM-1220): `sort` (`key`, by number; `recently_updated` or `recently_created`, newest first, a task
-  without the time last), `offset` (how many to skip) and `limit` (1 to 1,000) cut what the filters keep, and the
-  answer's `total` counts it before the cut: a filter's "12 tasks match". Without them, every match in the store's
+  without the time last; ATM-1237's for the List and the board: `priority`, the most urgent effective priority first,
+  then by number; `ready_first`, the ready tasks first, then by priority and number; `recently_started` and
+  `recently_completed`, newest first), `offset` (how many to skip) and `limit` (1 to 1,000) cut what the filters keep,
+  and the answer's `total` counts it before the cut: a filter's "12 tasks match"; its `kinds` (ATM-1237) counts those
+  tasks by the kind of their status (`todo`, `active`, `review`, `blocked`, `done`, `skipped`): a list group's "3 of 8
+  done". In the `label` and `component` groups `:none` keeps the tasks with none (the List's No label and No component
+  groups). Without them, every match in the store's
   order, as before. Cut in atm-lib after the filters, on both stores, so only the page's tasks are worked out; a
   project on sidedb still reads its tasks whole when it opens (paging from the database is a follow-up). An order atm
   doesn't know, an offset that isn't a count or a limit out of range gets `400`. Each page is its own `ETag`.
@@ -354,9 +359,10 @@ archived}`, the working tasks' tally and the archive's (empty where no archive i
 - `problems`: how many problems a tolerant read found in its tasks (T-377: the status bar's count, with the file's own);
 - `facets` (ATM-1234): the tasks route's filters, given in the same query (§2.5; `archived` and the page left out, as
   each list is tallied whole), counted group by group: for `sprint`, `release`, `component`, `type`, `status`,
-  `priority`, `stage`, `label` and `agent`, `{tasks, values}`, how many tasks the other groups (and the search and the
-  flags) keep, and each of the group's values among them (`{value, tasks}`, sorted; the sprint's `null` the backlog).
-  Without filters each facet counts the whole list. A filter naming no such sprint or release: `400`.
+  `priority`, `stage`, `label` and `agent`, `{tasks, values, none}`, how many tasks the other groups (and the search
+  and the flags) keep, each of the group's values among them (`{value, tasks}`, sorted), and how many of them have no
+  value in it (ATM-1237: No label, No component; the sprint's, the backlog); and `matching`, how many tasks every group
+  keeps (the filters' "N of M tasks"). Without filters each facet counts the whole list. A filter naming no such sprint or release: `400`.
 
 Worked out in atm-lib from the views, on both stores (from the database on sidedb: ATM-1223). Never cached, as the
 stats aren't; the page asks with each load of the tasks, and waits for it, so a view is checked against it. Task data

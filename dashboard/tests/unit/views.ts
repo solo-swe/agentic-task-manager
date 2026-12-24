@@ -215,12 +215,17 @@ export function tallyOf(
       const r = t.derived?.resolution ?? resolutionOf(t, taskKind(t));
       if (r) resolutions.set(r, (resolutions.get(r) ?? 0) + 1);
     }
-    // Without filters (ATM-1234), each facet counts every task: the sprint's by sprint, the backlog's as none
-    const facet = (group: FilterGroup) => ({ tasks: list.length, values: values(group) });
-    const bySprint = new Map<string | null, number>();
+    // Without filters (ATM-1234), each facet counts every task, those with no value in it as its none (ATM-1237): the
+    // sprint's by sprint, the backlog's as none
+    const facet = (group: FilterGroup) => ({
+      tasks: list.length,
+      values: values(group),
+      none: list.filter((t) => filterValues(group, t, vocab, model).filter(Boolean).length === 0).length,
+    });
+    const bySprint = new Map<string, number>();
     for (const t of list) {
-      const key = model.sprintOf(t) ?? null;
-      bySprint.set(key, (bySprint.get(key) ?? 0) + 1);
+      const key = model.sprintOf(t);
+      if (key !== undefined) bySprint.set(key, (bySprint.get(key) ?? 0) + 1);
     }
     return {
       tasks: list.length,
@@ -241,11 +246,13 @@ export function tallyOf(
       problems: list.reduce((n, t) => n + (t.derived?.problems?.length ?? 0), 0),
       resolutions: [...resolutions].map(([value, tasks]) => ({ value, tasks }) as TaskTally['resolutions'][number]),
       facets: {
+        matching: list.length,
         sprint: {
           tasks: list.length,
           values: [...bySprint]
-            .sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : a < b ? -1 : a > b ? 1 : 0))
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([value, tasks]) => ({ value, tasks })),
+          none: list.filter((t) => model.sprintOf(t) === undefined).length,
         },
         release: facet('release'),
         component: facet('component'),

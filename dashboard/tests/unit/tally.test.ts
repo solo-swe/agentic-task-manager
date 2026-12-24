@@ -45,8 +45,9 @@ const values = (v: Partial<TaskTally['values']> = {}): TaskTally['values'] => ({
 /** A value with how many tasks have it */
 const use = (value: string, tasks = 1) => ({ value, tasks });
 /** No facets: the page doesn't read them yet (ATM-1235 does) */
-const none = { tasks: 0, values: [] };
+const none = { tasks: 0, values: [], none: 0 };
 const facets: TaskTally['facets'] = {
+  matching: 0,
   sprint: none,
   release: none,
   component: none,

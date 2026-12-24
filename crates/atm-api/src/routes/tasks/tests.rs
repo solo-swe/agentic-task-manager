@@ -254,6 +254,15 @@ fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() 
         ("T-3".into(), json!(2))
     );
     assert_eq!(page("sort=key&offset=9"), (String::new(), json!(3)));
+    // The List's and the board's orders (ATM-1237): T-1 and T-3 to do and ready (no dependencies), by number
+    assert_eq!(page("sort=priority"), ("T-1 T-2 T-3".into(), json!(3)));
+    assert_eq!(page("sort=ready_first"), ("T-1 T-3 T-2".into(), json!(3)));
+    // What the filters keep by kind, before the cut
+    let body = answer(get_tasks(&member, &query("sort=key&limit=1"), &plain())).unstamped();
+    assert_eq!(
+        (&body["kinds"]["todo"], &body["kinds"]["done"]),
+        (&json!(2), &json!(1))
+    );
     let tag = |text: &str| answer(get_tasks(&member, &query(text), &plain())).tag();
     assert_ne!(tag("sort=key&limit=2"), tag("sort=key&offset=2&limit=2"));
     for text in [

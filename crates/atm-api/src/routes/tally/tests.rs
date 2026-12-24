@@ -52,17 +52,22 @@ fn the_querys_filters_give_the_facets() {
     // T-2, done, has no label: the labels drop it from the status's facet
     assert_eq!(
         body["working"]["facets"]["status"],
-        json!({"tasks": 1, "values": [{"value": "todo", "tasks": 1}]})
+        json!({"tasks": 1, "values": [{"value": "todo", "tasks": 1}], "none": 0})
     );
     let body = answer(get_tally(&member, &query("status=todo"))).json();
     assert_eq!(
         body["working"]["facets"]["status"],
-        json!({"tasks": 2, "values": [{"value": "done", "tasks": 1}, {"value": "todo", "tasks": 1}]})
+        json!({"tasks": 2, "values": [{"value": "done", "tasks": 1}, {"value": "todo", "tasks": 1}], "none": 0})
     );
     assert_eq!(
         body["working"]["facets"]["label"],
-        json!({"tasks": 1, "values": [{"value": "ui", "tasks": 1}]})
+        json!({"tasks": 1, "values": [{"value": "ui", "tasks": 1}], "none": 0})
     );
+    assert_eq!(body["working"]["facets"]["matching"], 1);
+    // `:none` (ATM-1237): the tasks with no label, T-2, which the label facet counts as its none
+    let body = answer(get_tally(&member, &query("label=%3Anone"))).json();
+    assert_eq!(body["working"]["facets"]["matching"], 1);
+    assert_eq!(body["working"]["facets"]["label"]["none"], 1);
 }
 
 #[test]

@@ -39,6 +39,8 @@ pub struct TaskSnapshot {
     pub tasks: Vec<TaskView>,
     /// How many tasks the filters keep, before the page is cut (ATM-1220): a filter's "12 tasks match".
     pub total: ListCount,
+    /// Those tasks by the kind of their status, before the page is cut (ATM-1237: a list group's "d of n done").
+    pub kinds: crate::tally::KindCounts,
     /// What a tolerant read found wrong with the file.
     pub problems: Vec<String>,
     /// For the working tasks, when atm suggests archiving (CLI-5.1: they are over the threshold).
@@ -66,6 +68,7 @@ impl Default for TaskSnapshot {
             bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
             total: ListCount::default(),
+            kinds: crate::tally::KindCounts::default(),
             problems: Vec::new(),
             archive_hint: None,
         }
@@ -120,7 +123,11 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
             project.now(),
         )
     };
-    let (tasks, total) = crate::query::task_page(project, filters)?;
+    let crate::query::TaskViewPage {
+        tasks,
+        total,
+        kinds,
+    } = crate::query::task_page(project, filters)?;
     Ok(TaskSnapshot {
         collection: project.collection(),
         features: project.collection().policy().features(),
@@ -132,6 +139,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         bytes: store.stored_size().working,
         tasks,
         total,
+        kinds,
         problems: crate::query::read_problems(project)?,
         archive_hint,
     })
