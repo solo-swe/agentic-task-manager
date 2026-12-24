@@ -2,6 +2,7 @@
 
 use super::*;
 use atm_common::search::SearchText;
+use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription};
 use serde_json::{Value, json};
@@ -343,11 +344,20 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
         "sprint": ["S1", "S2"], "backlog": true, "release": "0.41.0", "component": "app",
         "status": ["todo"], "type": "bug", "priority": "high", "label": ["ui", "mac"],
         "agent": "claude:x", "ready": true, "blocked": true, "in_pr": true, "with_user": true,
-        "archived": true, "search": "config*",
+        "archived": true, "search": "config*", "sort": "recently_updated", "offset": 50, "limit": 25,
     }))
     .expect("the page's filters");
     let lib = Filters::try_from(filters).expect("a search");
     assert_eq!(lib.search.as_ref().map(SearchText::as_str), Some("config*"));
+    // The page (ATM-1220)
+    assert_eq!(
+        lib.page,
+        TaskPage {
+            order: Some(TaskOrder::RecentlyUpdated),
+            start: ListCount::new(50),
+            size: Some(PageSize::new(25).expect("a size")),
+        }
+    );
     assert_eq!(lib.sprint, ["S1", "S2"]);
     assert!(lib.backlog && lib.ready && lib.blocked && lib.in_pr && lib.with_user && lib.archived);
     assert_eq!(lib.release.as_deref(), Some("0.41.0"));
@@ -372,6 +382,7 @@ fn no_filters_filter_nothing() {
     assert!(tasks.sprint.is_empty() && tasks.status.is_empty() && tasks.label.is_empty());
     assert!(!tasks.backlog && !tasks.ready && !tasks.blocked && !tasks.archived);
     assert!(tasks.release.is_none() && tasks.type_.is_none() && tasks.agent.is_none());
+    assert_eq!(tasks.page, TaskPage::default());
     let reviews = atm_lib::review_pages::ReviewQuery::from(
         serde_json::from_value::<ReviewFilters>(json!({})).expect("{}"),
     );
@@ -408,12 +419,25 @@ fn a_search_that_isnt_one_is_refused() {
     );
 }
 
+/// A page size out of 1 to 1,000 is refused before anything is read (ATM-1220)
+#[test]
+fn a_page_size_out_of_its_range_is_refused() {
+    for limit in [0, 1001] {
+        let filters: TaskFilters =
+            serde_json::from_value(json!({"limit": limit})).expect("the page's filters");
+        let refused = Filters::try_from(filters).unwrap_err();
+        assert!(matches!(refused, atm_common::Error::Invalid(_)), "{refused}");
+    }
+}
+
 /// A filter of the wrong shape is refused before any command runs (Tauri's deserializing)
 #[test]
 fn a_filter_of_the_wrong_shape_is_refused() {
     for wrong in [
         json!({"status": "todo"}),
         json!({"ready": "yes"}),
+        json!({"sort": "name"}),
+        json!({"offset": -1}),
         json!("todo"),
     ] {
         assert!(

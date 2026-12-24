@@ -29,7 +29,7 @@ fn the_types_are_the_api_version_they_say() {
             API_VERSION.to_string(),
             format!("{:016x}", types_fingerprint())
         ),
-        ("2.3".to_string(), "68815c08422572c0".to_string()),
+        ("2.4".to_string(), "02b7285750df68b4".to_string()),
         "a request or answer type changed: move API_VERSION, then update this test's version and fingerprint"
     );
 }

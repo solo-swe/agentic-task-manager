@@ -69,6 +69,7 @@ pub mod stamp;
 pub mod subscription;
 pub mod sync_status;
 pub mod task;
+pub mod task_page;
 #[cfg(any(test, feature = "test-dir"))]
 pub mod test_dir;
 #[cfg(any(test, feature = "test-dir"))]

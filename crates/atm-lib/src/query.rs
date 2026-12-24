@@ -7,6 +7,7 @@ use atm_common::quote::quoted;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::search::SearchText;
 use atm_common::task::Note;
+use atm_common::task_page::{ListCount, TaskPage};
 use atm_common::{
     Claim, Collection, Error, ForeignReference, Instant, Kind, Label, ReleaseId, Result, SprintId,
     StatusId, Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
@@ -58,6 +59,9 @@ pub struct Filters {
     /// Only tasks whose name or description match this search (ATM-1166): the working ones from the store's
     /// [`atm_db::Store::search`] (its index, where it keeps one), the archive's by the same syntax in memory.
     pub search: Option<SearchText>,
+    /// Which part of what they keep [`task_views`] answers (ATM-1220): its order and page; all, by default. What it
+    /// keeps is counted before the page is cut ([`task_page`]).
+    pub page: TaskPage,
 }
 
 /// In PR: a recorded PR, not merged yet (DM-4.3): atm-common's one rule.
@@ -379,6 +383,15 @@ impl ReviewStatuses {
 /// # Errors
 /// As [`list_matching`].
 pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>> {
+    task_page(project, filters).map(|(views, _)| views)
+}
+
+/// [`task_views`] of the filters' page (ATM-1220), with how many tasks the filters keep before it is cut. Only the
+/// page's tasks are worked out.
+///
+/// # Errors
+/// As [`list_matching`].
+pub fn task_page(project: &Project, filters: &Filters) -> Result<(Vec<TaskView>, ListCount)> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
@@ -404,7 +417,8 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     } else {
         None
     };
-    let matching = list_matching(project, filters)?;
+    // Counted, then ordered and cut to the page (ATM-1220): only the page's tasks are worked out below
+    let (matching, total) = filters.page.of(list_matching(project, filters)?);
     // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
     let mut locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();
@@ -472,7 +486,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
             derived,
         });
     }
-    Ok(views)
+    Ok((views, total))
 }
 
 /// What a tolerant read found wrong with the project's task data as a whole (T-377): entries left out, the

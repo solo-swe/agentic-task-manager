@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1223,
+    "next_number": 1224,
     "review": "async"
   },
   "tasks": [
@@ -30109,7 +30109,7 @@
       "description": "Part b1 of [ATM-1218](counts and long lists paged), split from it: the server pages and counts, so the page can load only what it shows.\n\n## Change\n- The tasks route (v1 and v2) and the app's `project_tasks` take `sort` (recently updated, recently created, or by key), `offset` and `limit`, and answer `total`: how many tasks the filters and search keep, before the page is cut.\n- On sidedb the count, the order and the page come from the database (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms); on files the same rules in memory, so the page has one path for both stores.\n- Without `limit` the answer is every match, as now, so nothing in the page changes until it asks for a page.\n\n## Done when\nserve.test.mjs pages and counts on both stores (the same tasks, in the same order); atm-lib and atm-db unit tests for the order, the page and the count, past the end and at each limit; the API version moves.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -30117,7 +30117,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-24T00:07:33Z",
-      "updated_at": "2026-12-24T00:07:33Z",
+      "updated_at": "2026-12-24T00:07:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30131,7 +30131,13 @@
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
-      "number": 1220
+      "number": 1220,
+      "started_at": "2026-12-24T00:07:54Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a55f-f5d9-7672-9ab0-1a1891012468",
@@ -30204,6 +30210,42 @@
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
       "number": 1222
+    },
+    {
+      "id": "01a2a568-4d54-749f-9b85-0ec5c127d059",
+      "name": "The dashboard on sidedb b1b: pages and counts read from sidedb, not memory",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "Follow-up of [ATM-1220](the tasks route pages and counts). ATM-1220 cuts the page in atm-lib after the filters, on both stores, so only the page's tasks are worked out and sent. But a project on sidedb still reads every task into memory when it opens (atm-db's sidedb store loads its item snapshot whole), and each view's derived facts (ready, waiting for, the tasks that point at it) read the other tasks.\n\n## Change\n- The sidedb store reads lazily: a page of a filtered list, its order and its count from sidedb's query (`Query::order`, `limit`, `after`; docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms, a count in 0.4 ms), without loading every task.\n- What the views derive from the other tasks comes from sidedb's derived values and indexes (its ready kind, links read by ID), not from the whole list.\n- The route, the app's command and the page stay as ATM-1220 left them.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
+      ],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-lib/src/query.rs"
+      ],
+      "created_at": "2026-12-24T00:16:45Z",
+      "updated_at": "2026-12-24T00:16:45Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:16:45Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1223
     }
   ]
 }

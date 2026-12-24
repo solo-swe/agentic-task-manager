@@ -3,6 +3,7 @@
 
 use atm_common::archive::{ArchiveHint, ArchiveMode};
 use atm_common::collection::Feature;
+use atm_common::task_page::ListCount;
 use atm_common::vocabulary::Vocabulary;
 use atm_common::{Collection, ProjectInfo, Result};
 use serde::Serialize;
@@ -34,8 +35,10 @@ pub struct TaskSnapshot {
     pub releases: Vec<ReleaseView>,
     /// How big the working task data is where the store keeps it.
     pub bytes: atm_common::ByteCount,
-    /// The tasks the filters keep, each with what atm derives for it.
+    /// The tasks the filters keep, each with what atm derives for it: the page asked for, all without one.
     pub tasks: Vec<TaskView>,
+    /// How many tasks the filters keep, before the page is cut (ATM-1220): a filter's "12 tasks match".
+    pub total: ListCount,
     /// What a tolerant read found wrong with the file.
     pub problems: Vec<String>,
     /// For the working tasks, when atm suggests archiving (CLI-5.1: they are over the threshold).
@@ -62,6 +65,7 @@ impl Default for TaskSnapshot {
             releases: Vec::new(),
             bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
+            total: ListCount::default(),
             problems: Vec::new(),
             archive_hint: None,
         }
@@ -116,6 +120,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
             project.now(),
         )
     };
+    let (tasks, total) = crate::query::task_page(project, filters)?;
     Ok(TaskSnapshot {
         collection: project.collection(),
         features: project.collection().policy().features(),
@@ -125,7 +130,8 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         sprints: crate::sprints::sprint_views(project)?,
         releases: crate::releases::release_views(project)?,
         bytes: store.stored_size().working,
-        tasks: crate::query::task_views(project, filters)?,
+        tasks,
+        total,
         problems: crate::query::read_problems(project)?,
         archive_hint,
     })

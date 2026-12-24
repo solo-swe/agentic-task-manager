@@ -88,6 +88,7 @@ impl ListArgs {
             with_user: self.with_user,
             archived: self.archived,
             search: self.search,
+            page: atm_common::task_page::TaskPage::default(),
         }
     }
 }

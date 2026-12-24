@@ -224,6 +224,37 @@ fn a_search_keeps_the_tasks_it_finds_and_one_that_isnt_a_search_is_400() {
     }
 }
 
+/// The page (ATM-1220): `sort`, `offset` and `limit` cut what the filters keep, and `total` counts it before the cut;
+/// each page is a version of its own; an order atm doesn't know, an offset that isn't a count or a limit out of 1 to
+/// 1,000 is the request's fault, untagged
+#[test]
+fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() {
+    let fixture = MemoryRuntime::of(project(&json!([
+        {"id": "T-3", "number": 3, "name": "Three", "status": "todo", "created_at": "2026-01-03T00:00:00Z"},
+        {"id": "T-1", "number": 1, "name": "One", "status": "todo", "created_at": "2026-01-01T00:00:00Z"},
+        {"id": "T-2", "number": 2, "name": "Two", "status": "done", "created_at": "2026-01-02T00:00:00Z"}
+    ])));
+    let member = fixture.member("p1");
+    let page = |text: &str| {
+        let body = answer(get_tasks(&member, &query(text), &plain())).unstamped();
+        (ids(&body).join(" "), body["total"].clone())
+    };
+    assert_eq!(page(""), ("T-3 T-1 T-2".into(), json!(3)));
+    assert_eq!(page("sort=key&limit=2"), ("T-1 T-2".into(), json!(3)));
+    assert_eq!(page("sort=key&offset=2&limit=2"), ("T-3".into(), json!(3)));
+    assert_eq!(page("sort=recently_created&limit=1"), ("T-3".into(), json!(3)));
+    assert_eq!(page("status=todo&sort=key&offset=1"), ("T-3".into(), json!(2)));
+    assert_eq!(page("sort=key&offset=9"), (String::new(), json!(3)));
+    let tag = |text: &str| answer(get_tasks(&member, &query(text), &plain())).tag();
+    assert_ne!(tag("sort=key&limit=2"), tag("sort=key&offset=2&limit=2"));
+    for text in ["sort=name", "offset=-1", "offset=x", "limit=0", "limit=1001", "limit=x"] {
+        let refused = answer(get_tasks(&member, &query(text), &plain()));
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
+        assert_ne!(refused.error(), "", "{text}");
+        assert_eq!(refused.tag(), "", "{text}");
+    }
+}
+
 /// A filter naming no such sprint or release is the request's fault (400, ATM-664), and a refusal isn't tagged
 #[test]
 fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {

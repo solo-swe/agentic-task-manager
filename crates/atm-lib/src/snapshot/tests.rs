@@ -2,6 +2,7 @@
 //! working tasks.
 
 use atm_common::Task;
+use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -32,6 +33,7 @@ fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
             "releases",
             "bytes",
             "tasks",
+            "total",
             "problems"
         ]
     );
@@ -149,6 +151,46 @@ fn the_tasks_are_filtered_as_asked_and_the_archive_is_one_filter() {
         ..Filters::default()
     };
     assert_eq!(task_snapshot(&p, &unknown).unwrap_err().code(), 2);
+}
+
+/// ATM-1220: the page is cut after the filters, in its order, and the total counts what the filters keep
+#[test]
+fn a_page_of_what_the_filters_keep_comes_with_their_total() {
+    let p = project(
+        &json!([
+            {"id": "T-3", "number": 3, "name": "c", "type": "feature", "status": "todo",
+                "updated_at": "2026-04-03T00:00:00Z"},
+            {"id": "T-1", "number": 1, "name": "a", "type": "feature", "status": "todo",
+                "updated_at": "2026-04-09T00:00:00Z"},
+            {"id": "T-2", "number": 2, "name": "b", "type": "feature", "status": "done"},
+            {"id": "T-4", "number": 4, "name": "d", "type": "feature", "status": "todo",
+                "updated_at": "2026-04-05T00:00:00Z"}
+        ]),
+        &json!([]),
+        &json!({}),
+    );
+    let page = |order, start, size: Option<u32>| Filters {
+        status: vec!["todo".into()],
+        page: TaskPage {
+            order,
+            start: ListCount::new(start),
+            size: size.map(|s| PageSize::new(s).unwrap()),
+        },
+        ..Filters::default()
+    };
+    for (filters, expected) in [
+        (Filters::default(), vec!["T-3", "T-1", "T-2", "T-4"]),
+        (page(None, 0, None), vec!["T-3", "T-1", "T-4"]),
+        (page(Some(TaskOrder::Key), 0, Some(2)), vec!["T-1", "T-3"]),
+        (page(Some(TaskOrder::Key), 2, Some(2)), vec!["T-4"]),
+        (page(Some(TaskOrder::RecentlyUpdated), 0, Some(2)), vec!["T-1", "T-4"]),
+        (page(Some(TaskOrder::Key), 3, Some(2)), vec![]),
+    ] {
+        let snapshot = task_snapshot(&p, &filters).unwrap();
+        assert_eq!(ids(&snapshot), expected, "{:?}", filters.page);
+        let total = if filters.status.is_empty() { 4 } else { 3 };
+        assert_eq!(snapshot["total"], json!(total), "{:?}", filters.page);
+    }
 }
 
 #[test]

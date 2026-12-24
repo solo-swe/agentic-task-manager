@@ -260,6 +260,12 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   the names and descriptions, `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
+- **A page** (ATM-1220): `sort` (`key`, by number; `recently_updated` or `recently_created`, newest first, a task
+  without the time last), `offset` (how many to skip) and `limit` (1 to 1,000) cut what the filters keep, and the
+  answer's `total` counts it before the cut: a filter's "12 tasks match". Without them, every match in the store's
+  order, as before. Cut in atm-lib after the filters, on both stores, so only the page's tasks are worked out; a
+  project on sidedb still reads its tasks whole when it opens (paging from the database is a follow-up). An order atm
+  doesn't know, an offset that isn't a count or a limit out of range gets `400`. Each page is its own `ETag`.
 - **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
   and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the

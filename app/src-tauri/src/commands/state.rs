@@ -10,6 +10,7 @@ use crate::menu::Menus;
 use crate::quick_add::QuickAdd;
 use crate::session::Session;
 use atm_common::search::SearchText;
+use atm_common::task_page::{PageSize, ListCount, TaskOrder, TaskPage};
 use atm_common::{Collection, ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
@@ -310,13 +311,19 @@ pub struct TaskFilters {
     pub archived: bool,
     /// Whose name or description match this search, as `atm task list --search` takes it (ATM-1214); blank: none.
     pub search: Option<String>,
+    /// In this order (ATM-1220): the store's when not given.
+    pub sort: Option<TaskOrder>,
+    /// From the page starting after this many: the first when not given.
+    pub offset: Option<ListCount>,
+    /// At most this many, 1 to 1,000: all when not given.
+    pub limit: Option<u32>,
 }
 
 impl TryFrom<TaskFilters> for Filters {
     type Error = atm_common::Error;
 
     /// # Errors
-    /// `Invalid` for a search that isn't one.
+    /// `Invalid` for a search that isn't one, or a limit out of 1 to 1,000.
     fn try_from(f: TaskFilters) -> atm_common::Result<Self> {
         let search = f
             .search
@@ -339,6 +346,11 @@ impl TryFrom<TaskFilters> for Filters {
             with_user: f.with_user,
             archived: f.archived,
             search,
+            page: TaskPage {
+                order: f.sort,
+                start: f.offset.unwrap_or_default(),
+                size: f.limit.map(PageSize::new).transpose()?,
+            },
         })
     }
 }

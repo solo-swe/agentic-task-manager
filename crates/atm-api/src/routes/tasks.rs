@@ -2,6 +2,7 @@
 
 use atm_common::Collection;
 use atm_common::search::SearchText;
+use atm_common::task_page::{PageSize, ListCount, TaskOrder, TaskPage};
 use atm_lib::query::Filters;
 use atm_lib::workspaces::{Member, too_large};
 use axum::http::HeaderMap;
@@ -11,11 +12,12 @@ use super::query::Query;
 use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
 
 /// atm-lib's filters from the route's query (docs/layered-architecture.md §6.2): the list filters repeatable, the
-/// flags `true` or `1`, `search` a search as `atm task list --search` takes it (ATM-1214; empty: none), other
-/// parameters ignored.
+/// flags `true` or `1`, `search` a search as `atm task list --search` takes it (ATM-1214; empty: none), the page
+/// (ATM-1220) `sort` (`key`, `recently_updated`, `recently_created`), `offset` and `limit`, other parameters ignored.
 ///
 /// # Errors
-/// `Invalid` for a search that isn't one.
+/// `Invalid` for a search that isn't one, an order atm doesn't know, an offset that isn't a count, a limit out of
+/// 1 to 1,000.
 fn task_filters(query: &Query) -> atm_common::Result<Filters> {
     let all = |name: &str| -> Vec<String> { query.all(name).map(String::from).collect() };
     let first = |name: &str| query.first(name).map(String::from);
@@ -45,6 +47,15 @@ fn task_filters(query: &Query) -> atm_common::Result<Filters> {
         with_user: flag("with_user"),
         archived: flag("archived"),
         search,
+        page: TaskPage {
+            order: query.first("sort").map(TaskOrder::named).transpose()?,
+            start: query
+                .first("offset")
+                .map(ListCount::parse)
+                .transpose()?
+                .unwrap_or_default(),
+            size: query.first("limit").map(PageSize::parse).transpose()?,
+        },
     })
 }
 

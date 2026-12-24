@@ -41,6 +41,11 @@ interface Call {
 function taskFilters(query: URLSearchParams): Record<string, unknown> {
   const flag = (name: string) => ['true', '1'].includes((query.get(name) ?? '').toLowerCase());
   const first = (name: string) => query.get(name) || undefined;
+  // A whole number as one; anything else as it came, for the app to refuse as the route does (ATM-1220)
+  const count = (name: string) => {
+    const given = first(name);
+    return given !== undefined && /^\d+$/.test(given) ? Number(given) : given;
+  };
   return {
     collection: first('collection') ?? 'tasks',
     sprint: query.getAll('sprint'),
@@ -58,6 +63,10 @@ function taskFilters(query: URLSearchParams): Record<string, unknown> {
     with_user: flag('with_user'),
     archived: flag('archived'),
     search: first('search'),
+    // The page (ATM-1220): its order, where it starts and how many it holds
+    sort: first('sort'),
+    offset: count('offset'),
+    limit: count('limit'),
   };
 }
 

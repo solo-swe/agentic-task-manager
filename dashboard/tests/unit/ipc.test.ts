@@ -193,9 +193,19 @@ describe('the IPC transport (T-457)', () => {
       with_user: false,
       archived: false,
       search: undefined,
+      sort: undefined,
+      offset: undefined,
+      limit: undefined,
     });
     // The page's search (ATM-1214), as typed
     expect(filters('?search=config%2A+NOT+file')).toMatchObject({ search: 'config* NOT file' });
+    // Its page (ATM-1220): counts as numbers, anything else as it came, for the app to refuse
+    expect(filters('?sort=recently_updated&offset=50&limit=25')).toMatchObject({
+      sort: 'recently_updated',
+      offset: 50,
+      limit: 25,
+    });
+    expect(filters('?offset=-1&limit=x')).toMatchObject({ offset: '-1', limit: 'x' });
     for (const [value, set] of [
       ['true', true],
       ['TRUE', true],
