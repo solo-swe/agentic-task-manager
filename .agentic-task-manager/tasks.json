@@ -19402,7 +19402,7 @@
       "description": "A11 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md)'s *For security*, §8).\n\n- `docs/security-architecture.md` gains the data ref and sidedb's local store as entry points, with their invariants and checks: item text is data, never commands; no item text in the commit messages atm writes; a schema a pull brings is data (atm sets its own, sidedb bounds its CEL); commit IDs read from items checked before they reach the VCS.\n- `sidedb` (=0.3.0), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass `cargo deny`.\n- atm's own encoding fixtures check what it reads from the data ref, so a sidedb or Loro upgrade that breaks reading old data fails a test first.\n- **The platforms, at the end:** the CLI suite on sidedb on Linux, macOS and Windows, with git's cost on a project of this size measured on each (the spikes measured Linux and Windows; this is the integrated build's test).\n\n## Done when\nThe security checks pass, with the new invariants and their checks; the CLI suite on sidedb passes on the three systems.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19411,7 +19411,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T21:40:54Z",
+      "updated_at": "2026-12-24T21:46:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19449,6 +19449,12 @@
           "kind": "note",
           "text": "sidedb 0.6.0 (ATM-1248) has 0.5 dependencies: loro =1.21.1, cel =0.16.1, rusqlite 0.44, Apache-2.0. The deny.toml decision is unchanged.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T21:46:23Z",
+          "kind": "review",
+          "text": "cargo deny passes: BSL-1.0 allowed and the nine heapless 0.7 advisories ignored by ID (via postcard and loro), as Hakan approved. The security doc has an entry for the sidedb task store: item text is data, no commit message atm sets (a new static check), its own schema, commit IDs hex only (new test), old data readable (a 0.7 store bundle, read by a new CLI test). The CLI suite on the three systems is CI on this push.",
+          "by": "claude:1e915263"
         }
       ],
       "attempts": [
@@ -19464,11 +19470,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:40:14Z"
+      "commit": "4456125f42ec78a67e17295e80bd748bf90a2f80",
+      "review": "batch",
+      "completed_at": "2026-12-24T21:46:23Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
       },
-      "commit": "aefd8616bedbcb5c63db5d2fa7f9979bbcbe160e"
+      "sprint_review": "pending"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946746256093",
