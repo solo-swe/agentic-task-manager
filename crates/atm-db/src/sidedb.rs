@@ -272,6 +272,8 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     fn read(&self) -> Result<&ItemSnapshot> {
         self.loaded
             .get_or_init(|| {
+                // Said with ATM_TIMINGS: the benchmark checks a page is served without it (ATM-1257)
+                let _reading = atm_common::timings::phase("sidedb: every item read");
                 let db = self.db().ok_or_else(|| self.no_data())?;
                 let mut snapshot = ItemSnapshot::default();
                 snapshot.refresh(db)?;

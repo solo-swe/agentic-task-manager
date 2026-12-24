@@ -105,7 +105,15 @@ pub fn listed_snapshot(
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
-    let meta = store.record()?.info().clone();
+    // The settings without the tasks, from a store that reads them apart (ATM-1257: a page on sidedb reads no task
+    // but its own); from the record read whole otherwise
+    let (meta, vocabulary) = match store.settings_record().transpose()? {
+        Some(settings) => {
+            let vocabulary = Vocabulary::of_record(&settings)?;
+            (settings.info().clone(), vocabulary)
+        }
+        None => (store.record()?.info().clone(), store.vocabulary()?.clone()),
+    };
     let archive = crate::archive::archive_mode(project);
     // Never for a project that needs no archive (ATM-1083)
     let archive_hint = if filters.archived || archive == ArchiveMode::NotNeeded {
@@ -113,7 +121,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
     } else {
         atm_common::archive::archive_hint(
             store.record()?,
-            store.vocabulary()?,
+            &vocabulary,
             store.stored_size().working,
             project.now(),
         )
@@ -127,7 +135,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         collection: project.collection(),
         features: project.collection().policy().features(),
         archive,
-        vocabulary: crate::vocabulary::served(store.vocabulary()?, &meta),
+        vocabulary: crate::vocabulary::served(&vocabulary, &meta),
         meta,
         bytes: store.stored_size().working,
         tasks,

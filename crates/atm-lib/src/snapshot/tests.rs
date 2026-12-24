@@ -95,6 +95,43 @@ fn a_snapshot_holds_the_meta_vocabulary_tasks_and_problems() {
     assert_eq!(snapshot.get("archive_hint"), None);
 }
 
+/// A store that reads its settings apart from its tasks (sidedb, ATM-1257) gives the same snapshot: its meta and
+/// vocabulary from its settings, its page from the page's tasks
+#[test]
+fn a_store_reading_its_settings_apart_gives_the_same_snapshot() {
+    let meta = json!({
+        "project": "atm",
+        "labels": [{"id": "ui"}],
+        "sprints": [{"id": "S1", "state": "active"}]
+    });
+    let tasks = json!([
+        {"id": "T-1", "name": "a", "type": "feature", "status": "todo", "sprint": "S1", "labels": ["ui"]},
+        {"id": "T-2", "name": "b", "type": "bugfix", "status": "done", "sprint": "S1"}
+    ]);
+    let store = |lazy: bool| {
+        let store =
+            MemoryStore::new(tasks_of(&tasks), Vec::new(), meta.as_object().unwrap()).unwrap();
+        let store = if lazy { store.reading_lazily() } else { store };
+        MemoryRuntime::of(store)
+            .at_iso("2026-05-01T08:00:00Z")
+            .open("p1")
+    };
+    let page = Filters {
+        page: TaskPage {
+            order: Some(TaskOrder::Key),
+            start: ListCount::new(0),
+            size: Some(PageSize::new(1).unwrap()),
+        },
+        ..Filters::default()
+    };
+    for filters in [Filters::default(), page] {
+        let lazily = task_snapshot(&store(true), &filters).unwrap();
+        assert_eq!(lazily, task_snapshot(&store(false), &filters).unwrap());
+        assert_eq!(lazily["meta"]["project"], json!("atm"));
+        assert_eq!(lazily["vocabulary"]["labels"][0]["id"], json!("ui"));
+    }
+}
+
 /// `atm task list --json --all` prints the snapshot with the sprints and releases, which the REST API serves apart
 /// (ATM-1256), and without its size
 #[test]

@@ -11,12 +11,15 @@
 //        checks it, `cargo make bench-profile` the profile on a release atm.
 //        node tests/scripts/bench.mjs --profile [--sizes N]
 //        instead: where a status change spends its time (atm's ATM_TIMINGS), on 10k tasks unless --sizes says.
-import { spawnSync } from 'node:child_process';
+//        node tests/scripts/bench.mjs --page [--check] [--sizes N]
+//        instead: a page of the board on 5k tasks unless --sizes says, served on files and on sidedb, its time and
+//        whether sidedb read every task for it (ATM-1257); with --check it fails when it did, or the pages differ.
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { ATM, REPO, baseEnv, removeDir, tempDir } from './helpers.mjs';
+import { ATM, REPO, baseEnv, makeProject, removeDir, tempDir } from './helpers.mjs';
 
 const args = process.argv.slice(2);
 const wantCli = args.includes('--cli') || !args.includes('--dashboard');
@@ -248,6 +251,130 @@ function profileCli(n) {
   } finally {
     removeDir(root);
   }
+}
+
+/** How many tasks one `atm task add --json-file` adds: its file stays under the 1 MiB an option file may be */
+const BATCH = 1000;
+
+/** The sidedb store's line when it reads every item (atm-db's `read`, said with ATM_TIMINGS) */
+const EVERY_ITEM = 'atm timing: sidedb: every item read';
+
+/**
+ * A project of `n` tasks for the page benchmark (ATM-1257), on `store` (`files` or `sidedb`), listed in the state
+ * folder `home`: five sprints, the first active; each task in one of them, depending on the one before, a third of
+ * them with a label. Added by `atm task add --json-file`, a batch at a time.
+ */
+function pageProject(n, store, home) {
+  const tasks = Array.from({ length: n }, (_, i) => ({
+    id: `b${i}`,
+    name: `Task ${i}: ${words(5, i)}`,
+    type: TYPES[i % TYPES.length],
+    priority: PRIORITIES[i % PRIORITIES.length],
+    labels: i % 3 ? [] : ['area-' + (i % 5)],
+    sprint: `S${1 + (i % 5)}`,
+    // The one before by its name in the batch, or by its key when an earlier batch added it
+    dependencies: i === 0 ? [] : i % BATCH ? [`b${i - 1}`] : [`BNC-${i}`],
+  }));
+  const batches = Array.from({ length: Math.ceil(n / BATCH) }, (_, b) => tasks.slice(b * BATCH, (b + 1) * BATCH));
+  const root = makeProject({
+    files: {
+      ...(store === 'sidedb'
+        ? { '.agentic-task-manager/config': 'store = sidedb\nvcs = git\nreviews = folder\n' }
+        : {}),
+      'meta.json': {
+        project: `Page ${store}`,
+        key: 'BNC',
+        review: 'none',
+        sprints: [1, 2, 3, 4, 5].map((s) => ({ id: `S${s}`, state: s === 1 ? 'active' : 'planned' })),
+      },
+      ...Object.fromEntries(batches.map((batch, b) => [`new-tasks-${b}.json`, batch])),
+    },
+    git: true,
+  });
+  timeAtm(['db', 'init', '--meta-file', 'meta.json'], root);
+  batches.forEach((_, b) => timeAtm(['task', 'add', '--json-file', `new-tasks-${b}.json`], root));
+  timeAtm(['workspace', 'add-project', 'default', root], root, { ATM_STATE_DIR: home });
+  return root;
+}
+
+/**
+ * A page of a project of `n` tasks as the dashboard's board asks for it (ATM-1257: the To Do column's first 50, ready
+ * first), and the project's load (a page of none), on the JSON store and on sidedb, served by `atm _serve` with
+ * ATM_TIMINGS on: each one's time, and whether the sidedb store read every item for it, which it never should.
+ */
+async function benchPage(n) {
+  const home = tempDir('atm-bench-page-home-');
+  const roots = [];
+  let server = null;
+  try {
+    for (const store of ['files', 'sidedb']) roots.push(pageProject(n, store, home));
+    let said = '';
+    server = spawn(ATM, ['_serve', home, '8965'], {
+      env: { ...baseEnv(), ATM_STATE_DIR: home, ATM_TIMINGS: '1' },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    server.stderr.on('data', (chunk) => (said += chunk));
+    const record = path.join(home, 'server.json');
+    for (let waited = 0; !fs.existsSync(record); waited += 100) {
+      if (waited > 30_000) throw new Error(`atm _serve never started: ${said}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const origin = `http://localhost:${JSON.parse(fs.readFileSync(record, 'utf8')).port}`;
+    const listed = await (await fetch(`${origin}/api/projects`)).json();
+    const results = {};
+    for (const store of ['files', 'sidedb']) {
+      const { id } = listed.projects.find((p) => p.name === `Page ${store}`);
+      const timed = async (query) => {
+        const before = said.length;
+        const t = performance.now();
+        const answer = await fetch(`${origin}/api/v1/projects/${id}/tasks?${query}`);
+        if (!answer.ok) throw new Error(`${store}: tasks?${query}: HTTP ${answer.status}`);
+        const body = await answer.json();
+        const ms = performance.now() - t;
+        return { ms, body, everyItem: said.slice(before).includes(EVERY_ITEM) };
+      };
+      const board = 'sort=ready_first&status=todo&limit=50';
+      const first = await timed(board);
+      const again = [];
+      for (let i = 0; i < 5; i++) again.push(await timed(board));
+      const load = await timed('limit=0');
+      results[store] = {
+        first: first.ms,
+        page: median(again.map((r) => r.ms)),
+        load: load.ms,
+        everyItem: [first, ...again, load].some((r) => r.everyItem),
+        keys: first.body.tasks.map((v) => v.task.key),
+        total: first.body.total,
+      };
+    }
+    return results;
+  } finally {
+    server?.kill();
+    for (const root of roots) removeDir(root);
+    removeDir(home);
+  }
+}
+
+if (args.includes('--page')) {
+  let wrong = false;
+  for (const n of args.includes('--sizes') ? sizes : [5000]) {
+    const { files, sidedb } = await benchPage(n);
+    for (const [store, r] of Object.entries({ files, sidedb }))
+      console.log(
+        `${n} tasks on ${store}: the board's page ${seconds(r.first)} s first, ${seconds(r.page)} s after; ` +
+          `the project's load ${seconds(r.load)} s; every task read: ${r.everyItem && store === 'sidedb' ? 'yes' : 'no'}`,
+      );
+    if (sidedb.everyItem) {
+      console.error(`bench: ${n} tasks: the sidedb store read every task for a page`);
+      wrong = true;
+    }
+    if (JSON.stringify([sidedb.keys, sidedb.total]) !== JSON.stringify([files.keys, files.total])) {
+      console.error(`bench: ${n} tasks: the page differs: ${files.keys.join(' ')} on files, ${sidedb.keys.join(' ')}`);
+      wrong = true;
+    }
+  }
+  process.exit(check && wrong ? 1 : 0);
 }
 
 if (args.includes('--profile')) {
