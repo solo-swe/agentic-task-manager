@@ -703,7 +703,8 @@ export class DashboardState {
   }
 
   /** Show workspace `id`: in the app, in either layout, its own tabs as the window left them (ATM-842); in the webapp
-   * (docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new history entry.
+   * (docs/workspaces-sidebar-design.md §7) the page it last showed, kept over a reload (ATM-1258), or its landing page,
+   * a new history entry.
    * Never this page carried over: a project of this workspace isn't the other's */
   openWorkspace(id: string) {
     if (id === this.workspace) return;
@@ -715,11 +716,12 @@ export class DashboardState {
     }
     // The Workspaces screen is no workspace's own page: left from it (its Open workspace, the web app's way to another
     // workspace, ATM-907), coming back opens the page shown before it, or the landing page, never the screen again
-    if (!namesWorkspaces(currentAddress())) this.#lastShown[this.workspace] = currentAddress();
-    navigate(this.#lastShown[id] ?? withWorkspace('/', id));
+    // Kept in the preferences, so a reload, or the browser opened again, still comes back to it (ATM-1258)
+    const shown = getPref('workspaceTabs', {});
+    if (!namesWorkspaces(currentAddress())) setPref('workspaceTabs', { ...shown, [this.workspace]: currentAddress() });
+    const last = shown[id];
+    navigate(typeof last === 'string' && workspaceOf(last) === id ? last : withWorkspace('/', id));
   }
-  /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */
-  #lastShown: Record<string, string> = {};
 
   /** Project `id` as workspace `workspace` lists it: the shown one's list, another's as last kept (the app's
    * project-focused strip has tabs of several workspaces, ATM-845); none when unknown */

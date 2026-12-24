@@ -1250,6 +1250,24 @@ describe('pages, tabs and workspaces', () => {
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
   });
 
+  it('the page a workspace showed last is kept over a reload; one of another workspace is never gone to (ATM-1258)', () => {
+    f.address = '/projects/p1/graph';
+    new DashboardState().openWorkspace('work');
+    expect(f.prefs.workspaceTabs).toEqual({ default: '/projects/p1/graph' });
+    // Reloaded, in work: back to default's page, and work's is kept
+    f.address = '/w/work/projects/w1';
+    const reloaded = new DashboardState();
+    reloaded.workspace = 'work';
+    reloaded.openWorkspace('default');
+    expect(f.went.at(-1)?.[0]).toBe('/projects/p1/graph');
+    expect(f.prefs.workspaceTabs).toEqual({ default: '/projects/p1/graph', work: '/w/work/projects/w1' });
+    // A page kept under another workspace's name (written by hand, or an older page): its landing page
+    f.prefs.workspaceTabs = { home: '/w/lab/board' };
+    reloaded.workspace = 'default';
+    reloaded.openWorkspace('home');
+    expect(f.went.at(-1)?.[0]).toBe('/w/home');
+  });
+
   it('left from the Workspaces screen, a workspace is come back to on the page before it, never the screen (ATM-907)', () => {
     const s = new DashboardState();
     // default's project, then its Workspaces screen, from which work is opened

@@ -77,6 +77,13 @@ export interface FrozenStore {
   set(addresses: string[]): void;
 }
 
+/** Where the page each workspace showed last is kept across restarts (ATM-1258), by workspace: the app's prefs; in
+ * tests, a stand-in */
+export interface ShownStore {
+  get(): Record<string, string>;
+  set(shown: Record<string, string>): void;
+}
+
 /** A tab's history, starting at `address` */
 const historyAt = (address: string): AppTab['history'] => ({ entries: [{ address, state: {} }], at: 0 });
 
@@ -162,9 +169,17 @@ export class AppTabs implements TabHistory {
   /** Where the frozen tabs' addresses are kept across restarts (ATM-890) */
   #frozenStore: FrozenStore | null;
 
-  constructor(storage: Storage | null = null, frozenStore: FrozenStore | null = null) {
+  /** Where the page each workspace showed last is kept across restarts (ATM-1258) */
+  #shownStore: ShownStore | null;
+
+  constructor(
+    storage: Storage | null = null,
+    frozenStore: FrozenStore | null = null,
+    shownStore: ShownStore | null = null,
+  ) {
     this.#storage = storage;
     this.#frozenStore = frozenStore;
+    this.#shownStore = shownStore;
   }
 
   /** Freeze tab `id` (ATM-890: it stays as it is; its links open in new tabs), or unfreeze it */
@@ -414,15 +429,45 @@ export class AppTabs implements TabHistory {
     return tab.address;
   }
 
-  /** The window to workspace `id` (ATM-842): the tab it showed there last, else its first, else All Projects in it,
-   * opened (its rows follow). Its address, to go to; none when it is the workspace shown already */
+  /** The window to workspace `id` (ATM-842): the tab it showed there last; after a reload or a restart, the tab at the
+   * page it showed last (ATM-1258), else that page opened again (its project's row, or All Projects', made now, which
+   * its rows keep once they come; a page of its own, a new tab); else its first tab, else All Projects in it, opened
+   * (its rows follow). Its address, to go to; none when it is the workspace shown already */
   switchTo(id: string): string | null {
     if (id === this.workspace) return null;
     this.#activeIn[this.workspace] = this.active;
+    const left = this.current;
+    if (left && this.#shownStore)
+      this.#shownStore.set({ ...this.#shownStore.get(), [tabWorkspace(left)]: left.address });
     this.workspace = id;
     const shown = this.shown;
-    const tab = shown.find((t) => t.id === this.#activeIn[id]) ?? shown[0];
-    return tab ? this.select(tab.id) : this.append(withWorkspace(ALL_PROJECTS, id));
+    const last = this.#shownStore?.get()[id];
+    const tab =
+      shown.find((t) => t.id === this.#activeIn[id]) ??
+      (last ? (shown.find((t) => sameAddress(t.address, last)) ?? this.#rowAt(last, shown)) : undefined);
+    if (tab) return this.select(tab.id);
+    if (last && workspaceOf(last) === id) return this.#reopen(last);
+    return shown[0] ? this.select(shown[0].id) : this.append(withWorkspace(ALL_PROJECTS, id));
+  }
+
+  /** The row of `shown` that the page at `address` is one of (its project's, or All Projects'), moved there */
+  #rowAt(address: string, shown: AppTab[]): AppTab | undefined {
+    const home = rowHomeOf(address);
+    const row = home === null ? undefined : shown.find((t) => t.home === home);
+    if (row && !sameAddress(row.address, address)) this.visit(row.id, address);
+    return row;
+  }
+
+  /** The page at `address` of the workspace shown, opened again: as its row (its project's, or All Projects') when it
+   * is one's, which the workspace's rows keep once they come (`syncRows`), else in a new tab. Its address, to go to */
+  #reopen(address: string): string {
+    const home = rowHomeOf(address);
+    if (home === null) return this.append(address);
+    const row: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address), home };
+    this.tabs = inSections([...this.tabs, row]);
+    this.#show(row);
+    this.#save();
+    return address;
   }
 
   /** The tab `step` places after the active one (−1 before), round the end, among those shown: its address, to go to */
@@ -772,5 +817,14 @@ const frozenPrefs: FrozenStore = {
   set: (addresses) => setPref('frozenTabs', addresses),
 };
 
+/** The page each workspace showed last, in the app's prefs (ATM-1258), each a text */
+const shownPrefs: ShownStore = {
+  get: () =>
+    Object.fromEntries(
+      Object.entries(getPref('workspaceTabs', {})).filter((e): e is [string, string] => typeof e[1] === 'string'),
+    ),
+  set: (shown) => setPref('workspaceTabs', shown),
+};
+
 /** The window's tabs (the app's; the browser has none) */
-export const appTabs = new AppTabs(sessionStore(), frozenPrefs);
+export const appTabs = new AppTabs(sessionStore(), frozenPrefs, shownPrefs);

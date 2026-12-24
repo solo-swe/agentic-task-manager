@@ -2359,6 +2359,31 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(() => tasksServer.savedTabs?.workspace).toBe('default');
   });
 
+  // ATM-1258: after the app restarts (its open tabs closed, another workspace's rows not made yet), a switch back shows
+  // the page the workspace showed, not All Projects
+  test('a workspace switched back to after a restart shows the page it showed, not All Projects', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.workspaces(['work']);
+    const graph = `/projects/${tasksServer.projectId}/graph`;
+    tasksServer.restoredTabs = { addresses: [graph], active: 0, workspace: 'default' };
+    await page.goto('/');
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${graph}`));
+    const row = page.locator('#sidebar-workspaces');
+    await row.locator('.sidebar-workspace[data-id="work"]').click();
+    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/projects/);
+    // The app quits and starts again, in work: the window's own tabs gone, the app's kept ones in work only
+    tasksServer.restoredTabs = { addresses: ['/w/work/projects'], active: 0, workspace: 'work' };
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await expect(row.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+    await row.locator('.sidebar-workspace[data-id="default"]').click();
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${graph}`));
+  });
+
   test(
     'tab-focused, the sidebar’s workspace switcher: a click, a sideways swipe, its right-click menu (ATM-843)',
     { tag: '@webkit' },

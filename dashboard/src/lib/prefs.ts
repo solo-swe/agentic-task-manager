@@ -85,6 +85,9 @@ export interface Prefs {
   frozenTabs: string[];
   /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
   rowsUpgraded: string[];
+  /** The page each workspace's window showed when it last left the workspace, by workspace (lib/app-tabs.svelte.ts,
+   * ATM-1258): a switch back after a restart opens it, not All Projects */
+  workspaceTabs: Record<string, string>;
   /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
   projectTabs: Record<string, string>;
   /** A review page's About box shows one line only, the description's first (CR-487 c1) */

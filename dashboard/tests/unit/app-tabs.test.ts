@@ -940,6 +940,65 @@ describe('Projects rows (ATM-904)', () => {
   });
 });
 
+describe('a workspace’s page after a reload or a restart (ATM-1258)', () => {
+  /** The pages each workspace showed last, as the app's prefs keep them */
+  function shownStore(kept: Record<string, string> = {}) {
+    return { kept, get: () => ({ ...kept }), set: (shown: Record<string, string>) => void Object.assign(kept, shown) };
+  }
+
+  it('a switch keeps the page left; after a reload, switching back shows the tab at it, not All Projects', () => {
+    const storage = memory();
+    const store = shownStore();
+    const tabs = new AppTabs(storage, null, store);
+    tabs.perWorkspace = true;
+    tabs.start('/projects/a');
+    tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW]);
+    tabs.select(tabs.row('a')!.id);
+    tabs.push({ address: '/projects/a/graph', state: {} });
+    tabs.switchTo('work');
+    tabs.syncRows('work', ['c', ALL_PROJECTS_ROW]);
+    expect(store.kept).toEqual({ default: '/projects/a/graph' });
+    // The window reloaded: the tabs as they were, nothing remembered of the switch but the store
+    const reloaded = new AppTabs(storage, null, store);
+    reloaded.perWorkspace = true;
+    reloaded.start('/w/work/projects/c');
+    expect(reloaded.switchTo('default')).toBe('/projects/a/graph');
+    expect(reloaded.current?.home).toBe('a');
+    expect(store.kept.work).toMatch(/^\/w\/work\/projects/);
+  });
+
+  it('after a restart, before its rows are in: the page left opened again as its row, which its rows keep', () => {
+    const store = shownStore({ default: '/projects/b/list' });
+    const tabs = new AppTabs(null, null, store);
+    tabs.perWorkspace = true;
+    tabs.start('/w/work/board', { addresses: ['/w/work/board', '/board'], active: 0, workspace: 'work' });
+    expect(tabs.switchTo('default')).toBe('/projects/b/list');
+    expect(tabs.current?.home).toBe('b');
+    // The rows come: b's is the one made, still shown, in the workspace's order
+    expect(tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW])).toBeNull();
+    expect(tabs.current?.address).toBe('/projects/b/list');
+    expect(tabs.shown.map((t) => t.home ?? t.address)).toEqual(['a', 'b', ALL_PROJECTS_ROW, '/board']);
+  });
+
+  it('a row moved to the page left; a page of its own opened again in a new tab; another workspace’s ignored', () => {
+    const again = new AppTabs(null, null, shownStore({ default: '/projects/a/list' }));
+    again.perWorkspace = true;
+    again.start('/w/work/board');
+    again.syncRows('default', ['a', ALL_PROJECTS_ROW]);
+    expect(again.switchTo('default')).toBe('/projects/a/list');
+    expect(again.current?.home).toBe('a');
+    const own = new AppTabs(null, null, shownStore({ default: '/projects/a/reviews/CR-1' }));
+    own.perWorkspace = true;
+    own.start('/w/work/board');
+    expect(own.switchTo('default')).toBe('/projects/a/reviews/CR-1');
+    expect(own.current?.home).toBeUndefined();
+    const elsewhere = new AppTabs(null, null, shownStore({ default: '/w/lab/board' }));
+    elsewhere.perWorkspace = true;
+    elsewhere.start('/w/work/board');
+    expect(elsewhere.switchTo('default')).toBe('/projects');
+  });
+});
+
 describe('the tab list’s changes (T-514)', () => {
   it('a tab appended goes at the end of the strip; one opened from a link beside its opener, in the background or shown (ATM-785)', () => {
     const tabs = new AppTabs();
