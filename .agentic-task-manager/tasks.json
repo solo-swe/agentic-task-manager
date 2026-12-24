@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1224,
+    "next_number": 1226,
     "review": "async"
   },
   "tasks": [
@@ -30013,13 +30013,15 @@
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
         "01a2a55f-f5d9-7672-9ab0-1a1891012468",
-        "01a2a55f-f868-7724-a6f9-7e48a739d8f8"
+        "01a2a55f-f868-7724-a6f9-7e48a739d8f8",
+        "01a2a583-3221-70e6-85c8-1095e326912d",
+        "01a2a583-34ad-74e0-8cd6-3540cfaa5514"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T00:45:02Z",
+      "updated_at": "2026-12-24T00:46:19Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30030,7 +30032,9 @@
       ],
       "sprint": "atm on sidedb",
       "related": [
-        "01a27c0e-cab4-7358-9a87-946442a94b19"
+        "01a27c0e-cab4-7358-9a87-946442a94b19",
+        "01a2a583-3221-70e6-85c8-1095e326912d",
+        "01a2a583-34ad-74e0-8cd6-3540cfaa5514"
       ],
       "number": 1218,
       "blocks": [
@@ -30221,16 +30225,16 @@
     },
     {
       "id": "01a2a55f-f868-7724-a6f9-7e48a739d8f8",
-      "name": "The dashboard on sidedb b3: details, graph and the other views read their own",
+      "name": "The dashboard on sidedb b3a: the details read their task by key",
       "type": "feature",
       "priority": "P1",
       "labels": [
         "storage"
       ],
-      "description": "Part b3 of [ATM-1218](counts and long lists paged), split from it: the rest of the page's readers of the full load get reads of their own.\n\n## Change\n- The details panel and the task page load their task by key, with its dependencies', related tasks' and links' labels served beside it.\n- The graph reads its nodes and edges (each task's key, name, status and dependencies) in one read of its own: a graph is of every task, but not of their whole records.\n- The other readers (the inbox view, the timeline strip, the reviews' task links, the overview, the project tab) read what they show from atm.\n\n## Done when\nNone of them reads the full load (unit tests with it empty); e2e specs of the details, the graph and each of these views pass.\n",
+      "description": "Part b3a of [ATM-1218](the list and board paged), split from it: the details panel and the task page read their task by key, not from the page's full load of the tasks. The graph is [ATM-1224](b3b), the other views [ATM-1225](b3c).\n\n## Change\n- atm serves one task's view by its key (`GET …/projects/<p>/tasks/<key>`, and an app command), the archive's too, with what the panel shows of the tasks it links (its dependencies, the tasks it is required by and its related tasks): each one's key, name, status and kind, whether it is archived. A key that is no task's is 404.\n- The details panel and the task page load it when they open on a task and again with each change atm tells of, and show the linked tasks from it, not from the loaded tasks.\n- docs/multi-project-api.md and the security invariant I11 updated.\n\n## Done when\nThe details panel and the task page read none of the full load (unit tests with it empty); the details e2e specs pass; serve.test.mjs reads the route on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
       ],
@@ -30239,7 +30243,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T00:07:39Z",
-      "updated_at": "2026-12-24T00:07:39Z",
+      "updated_at": "2026-12-24T00:46:18Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30253,7 +30257,13 @@
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
-      "number": 1222
+      "number": 1222,
+      "started_at": "2026-12-24T00:45:11Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a568-4d54-749f-9b85-0ec5c127d059",
@@ -30290,6 +30300,83 @@
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
       "number": 1223
+    },
+    {
+      "id": "01a2a583-3221-70e6-85c8-1095e326912d",
+      "name": "The dashboard on sidedb b3b: the graph reads its own",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b3b of [ATM-1218](the list and board paged), split from [ATM-1222](b3a): the dependency graph reads its own nodes and edges, not the page's full load of the tasks.\n\n## Change\n- atm serves the graph of a project's tasks in one read of its own: each task's key, name, status kind, sprint, and its dependencies as edges (the archive's with \"Include archived\"). A graph is of every task, but not of their whole records.\n- The graph view loads it, and dims or hides what the filters leave out by asking atm which keys the filters keep, rather than filtering the loaded tasks.\n- REST route and app command, as the tally's (ATM-1221); docs/multi-project-api.md and the security invariant I11 updated.\n\n## Done when\nThe graph reads none of the full load (unit tests with it empty); graph e2e specs pass on the new read; serve.test.mjs reads the route on both stores.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a55f-f868-7724-a6f9-7e48a739d8f8"
+      ],
+      "files": [
+        "dashboard/src/lib/graph/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T00:46:08Z",
+      "updated_at": "2026-12-24T00:46:20Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:46:08Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1224,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a2a583-34ad-74e0-8cd6-3540cfaa5514",
+      "name": "The dashboard on sidedb b3c: the other views read their own",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b3c of [ATM-1218](the list and board paged), split from [ATM-1222](b3a): the remaining views that read the page's full load of the tasks read what they show from atm.\n\n## Readers to move (as of ATM-1221)\n- The inbox view's empty state (`dashboard.tasks.length`): the tally's count.\n- The timeline page (`dashboard.base`): the timeline route (ATM-816) already has the window's tasks.\n- The agents tab (`agentTimeline(dashboard.base, …)`): a read of the agents' work from atm.\n- The progress tab and widgets (`dashboard.history`, `dashboard.tasks`): the stats route (ATM-722) for what it doesn't serve yet.\n- The project tab (`dashboard.history`): the project's summary or stats.\n- The footer's problem count (`problemCount(fileProblems, tasks)`): atm's problems.\n- The board's second argument (`buildBoard(filtered, dashboard.tasks, …)`), if it isn't left to ATM-1218.\n\n## Done when\nNone of these reads the full load (unit tests with it empty); the e2e specs of each view pass.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a55f-f868-7724-a6f9-7e48a739d8f8"
+      ],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-24T00:46:09Z",
+      "updated_at": "2026-12-24T00:46:20Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:46:09Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1225,
+      "components": [
+        "dashboard"
+      ]
     }
   ]
 }
