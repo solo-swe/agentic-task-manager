@@ -260,6 +260,8 @@ async fn serve_checked_review_change(
                 routes::serve_conversation_change(&served.projects, &method, &path, &body)
             } else if routes::is_task_path(&path) {
                 routes::serve_task_change(&served.projects, &method, &path, &body)
+            } else if routes::is_settlement_path(&path) {
+                routes::serve_settlement(&served.projects, &method, &path, &body)
             } else if routes::is_workspaces_path(&path) {
                 routes::serve_workspace_change(&served.projects, &method, &path, &body)
             } else {
@@ -369,12 +371,13 @@ fn send_conditional(
 }
 
 /// Whether `path` takes changes: a project's reviews, its tasks (an inbox item added, a task's definition and an inbox
-/// item's status, ATM-1171, ATM-1182) and a task's conversation (ATM-1169), the workspaces (ATM-841) and the
-/// customization (ATM-903). Every other path is read-only.
+/// item's status, ATM-1171, ATM-1182) and a task's conversation (ATM-1169), its clashes' settlements (ATM-1219), the
+/// workspaces (ATM-841) and the customization (ATM-903). Every other path is read-only.
 fn takes_changes(path: &str) -> bool {
     routes::is_reviews_path(path)
         || routes::is_conversation_path(path)
         || routes::is_task_path(path)
+        || routes::is_settlement_path(path)
         || routes::is_workspaces_path(path)
         || path == routes::CUSTOMIZATION_PATH
 }

@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the graph route draws them, the work route their agents' work, the sync route how syncing went`, async () => {
+    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the graph route draws them, the work route their agents' work, the clashes route none, the sync route how syncing went`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3414,6 +3414,22 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         );
         assert.equal(work.working[0].description, undefined);
         assert.deepEqual(work.archived, []);
+        // The clashes (ATM-1219): none on either store (one replica); a settlement without the session token is refused,
+        // and with it a clash of no such name is the store's refusal: none kept on files, a name that is none on sidedb
+        const origin = `http://localhost:${port}`;
+        const id = listed.projects[0].id;
+        const clashes = await (await fetch(`${origin}/api/v1/projects/${id}/clashes`)).json();
+        assert.deepEqual(clashes, { clashes: [] });
+        const page = await (await fetch(`${origin}/projects/${id}/list`)).text();
+        const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
+        const settle = (session) =>
+          fetch(`${origin}/api/v2/workspaces/default/projects/${id}/settlements`, {
+            method: 'POST',
+            headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': session },
+            body: JSON.stringify({ clash: 'nonsense' }),
+          });
+        assert.equal((await settle('')).status, 403);
+        assert.equal((await settle(token)).status, store === 'sidedb' ? 400 : 404);
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

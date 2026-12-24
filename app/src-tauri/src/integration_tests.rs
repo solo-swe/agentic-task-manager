@@ -3,10 +3,10 @@
 //! not in `tests/`: the commands' handler macros and the app's context are this crate's.)
 
 use super::commands::{
-    AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, document_of, documents_of,
-    file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, graph_of, logo_of,
-    members_of, review_of, reviews_of, search_in, stats_of, sync_of, tally_of, task_of, work_of,
-    workspaces_of,
+    AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, clashes_of, document_of,
+    documents_of, file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, graph_of,
+    logo_of, members_of, review_of, reviews_of, search_in, stats_of, sync_of, tally_of, task_of,
+    work_of, workspaces_of,
 };
 use super::*;
 use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
@@ -586,6 +586,12 @@ fn expected_answers(
             serde_json::to_value(work_of(workspaces, &work, &app).expect("work")).expect("json"),
         ),
         (
+            "project_clashes",
+            with(json!({})),
+            serde_json::to_value(clashes_of(workspaces, &work, &app).expect("clashes"))
+                .expect("json"),
+        ),
+        (
             "project_task",
             with(json!({"key": "T-1"})),
             serde_json::to_value(
@@ -845,6 +851,7 @@ fn app_with_the_reads(
             project_task,
             project_graph,
             project_work,
+            project_clashes,
             claims,
             worktrees,
             document,

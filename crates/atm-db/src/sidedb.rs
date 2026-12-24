@@ -18,6 +18,7 @@
 //! it is, and a store writes only its own. A task's `from` is a link, which may reach the other collection (an inbox
 //! item's tasks are read from its other end). No archive (ATM-1083): finished tasks and decided items stay.
 
+pub mod clash;
 pub mod record;
 pub mod renumber;
 pub mod schema;
@@ -37,8 +38,8 @@ use atm_common::{
     Task, Vocabulary,
 };
 use sidedb::{
-    Author, ChangesQuery, Cursor, Database, GitRepository, Items, LoroSqliteDatabase, Query,
-    Repository, RepositoryOptions, Scalar, SearchQuery, Update,
+    Author, ChangesQuery, ClashQuery, Clashes, Cursor, Database, GitRepository, Items,
+    LoroSqliteDatabase, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
 };
 
 /// The lines of one import, written whole or not at all.
@@ -389,6 +390,56 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
     }
 
+    /// Every unsettled clash on a task of either collection, every page of them, by the task's ID.
+    fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
+        let snapshot = self.read()?;
+        let db = self.db().ok_or_else(|| self.no_data())?;
+        let mut query = ClashQuery::new().kind(schema::TASK);
+        let mut clashes = Vec::new();
+        loop {
+            let page = db.clashes().list(&query).map_err(|e| failed(&e))?;
+            for c in &page.entries {
+                let task = snapshot
+                    .tasks
+                    .items
+                    .task(&c.item)
+                    .or_else(|| snapshot.inbox.items.task(&c.item));
+                if let Some(id) = task.and_then(Task::id) {
+                    clashes.push(clash::field_clash(c, id.clone()));
+                }
+            }
+            match page.next {
+                Some(next) => query = ClashQuery::new().kind(schema::TASK).after(next),
+                None => return Ok(clashes),
+            }
+        }
+    }
+
+    /// Settle `id` with `value`: sidedb's own settle, as the store's author; the items read again after it.
+    fn settle_clash(
+        &mut self,
+        id: &atm_common::clash::ClashId,
+        value: Option<&atm_common::clash::ClashValue>,
+    ) -> Result<()> {
+        let clash: sidedb::ClashId = id
+            .as_str()
+            .parse()
+            .map_err(|_| Error::Invalid(format!("{} names no clash", id.as_str())))?;
+        let db = self.db().ok_or_else(|| self.no_data())?;
+        let settled = db
+            .clashes()
+            .settle(&clash, value.map(clash::scalar_of))
+            .map_err(|e| match e {
+                sidedb::Error::ClashChanged(_) => Error::Conflict(format!(
+                    "the clash {} changed or was settled since: look at it again",
+                    id.as_str()
+                )),
+                e => failed(&e),
+            });
+        self.loaded = OnceCell::new();
+        settled
+    }
+
     /// Each sprint's counts by status kind, from its aggregates.
     fn counts(&self) -> Result<BTreeMap<atm_common::SprintId, KindCounts>> {
         let db = self.db().ok_or_else(|| self.no_data())?;
@@ -603,6 +654,20 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
                 },
             )
         }))
+    }
+
+    /// sidedb's unsettled clashes on tasks (its ADR-010): those atm's rules settle (the status, the worker) are never
+    /// listed.
+    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
+        self.task_clashes()
+    }
+
+    fn settle(
+        &mut self,
+        clash: &atm_common::clash::ClashId,
+        value: Option<&atm_common::clash::ClashValue>,
+    ) -> Result<()> {
+        self.settle_clash(clash, value)
     }
 
     /// The task data's revision is the change feed's cursor after its latest change.

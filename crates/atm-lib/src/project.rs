@@ -312,6 +312,23 @@ impl Project {
         Ok(())
     }
 
+    /// Settle the clash `clash` with `value` (none: unset the field) in its store, as its actor; its other collection's
+    /// view reads the store again.
+    ///
+    /// # Errors
+    /// As the store's `settle`.
+    pub fn settle(
+        &mut self,
+        clash: &atm_common::clash::ClashId,
+        value: Option<&atm_common::clash::ClashValue>,
+    ) -> Result<()> {
+        let settled = self.parts.store.settle(clash, value);
+        if let Some(other) = self.parts.other.as_mut() {
+            other.refresh();
+        }
+        settled
+    }
+
     /// Its store, to change.
     pub fn store_mut(&mut self) -> &mut dyn Store {
         &mut self.parts.store

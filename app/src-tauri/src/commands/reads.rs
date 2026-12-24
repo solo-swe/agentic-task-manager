@@ -5,6 +5,7 @@ use atm_common::document::{Document, DocumentList};
 use atm_common::{Collection, DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::agent_work::AgentWork;
+use atm_lib::clashes::ProjectClashes;
 use atm_lib::query::Filters;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
@@ -524,6 +525,32 @@ pub async fn project_graph(
     project: ProjectId,
 ) -> Result<TaskGraph, AppError> {
     graph_of(&state.workspaces, &workspace, &project)
+}
+
+/// A project's tasks' clashes for a person to settle (ATM-1219): `GET …/projects/<p>/clashes`.
+///
+/// # Errors
+/// No such workspace or project, or its store can't be read.
+#[tauri::command]
+#[specta::specta]
+pub async fn project_clashes(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<ProjectClashes, AppError> {
+    clashes_of(&state.workspaces, &workspace, &project)
+}
+
+/// `GET …/projects/<p>/clashes` (ATM-1219).
+///
+/// # Errors
+/// As [`project_clashes`].
+pub fn clashes_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<ProjectClashes, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.clashes()?)
 }
 
 /// A project's agent work as the Agents tab draws it (ATM-1231).

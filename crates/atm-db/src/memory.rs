@@ -54,6 +54,9 @@ struct DerivedData {
     counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
     /// What a store that syncs says of its syncing ([`Store::sync_status`], ATM-1215)
     sync: Option<atm_common::sync_status::SyncStatus>,
+    /// The clashes a store that syncs lists ([`Store::clashes`], ATM-1219), each gone once settled
+    /// none: it plays a store that keeps no clashes (the JSON store)
+    clashes: Option<Vec<atm_common::clash::FieldClash>>,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -181,6 +184,14 @@ impl MemoryStore {
     #[must_use]
     pub fn with_sync_status(mut self, status: atm_common::sync_status::SyncStatus) -> Self {
         self.derived.sync = Some(status);
+        self
+    }
+
+    /// The same store, listing these clashes as one that syncs would (ATM-1219): each settled one goes, writing
+    /// nothing else.
+    #[must_use]
+    pub fn with_clashes(mut self, clashes: Vec<atm_common::clash::FieldClash>) -> Self {
+        self.derived.clashes = Some(clashes);
         self
     }
 
@@ -426,6 +437,36 @@ impl Store for MemoryStore {
 
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
         self.derived.sync.clone().map(Ok)
+    }
+
+    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
+        Ok(self.derived.clashes.clone().unwrap_or_default())
+    }
+
+    /// The clash goes; one it doesn't list (settled already) is a conflict, as sidedb's. A store playing one without
+    /// clashes refuses it as the default does
+    fn settle(
+        &mut self,
+        clash: &atm_common::clash::ClashId,
+        _value: Option<&atm_common::clash::ClashValue>,
+    ) -> Result<()> {
+        let Some(clashes) = self.derived.clashes.as_mut() else {
+            return Err(atm_common::Error::NotFound(format!(
+                "no clash {}: this project's store keeps none",
+                clash.as_str()
+            )));
+        };
+        let before = clashes.len();
+        clashes.retain(|c| &c.id != clash);
+        if clashes.len() == before {
+            return Err(atm_common::Error::Conflict(format!(
+                "the clash {} changed or was settled since",
+                clash.as_str()
+            )));
+        }
+        self.writes.tasks += 1;
+        self.listeners.tell();
+        Ok(())
     }
 
     /// Each part's revision is how many times it was written; a store without task data has none.

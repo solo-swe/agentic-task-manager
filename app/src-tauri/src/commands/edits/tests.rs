@@ -47,6 +47,41 @@ fn stored(atm: &MemoryRuntime) -> Value {
     json!(task)
 }
 
+/// ATM-1219: a clash settled as the user, answered with the clashes left; one settled already is a conflict, a body
+/// that isn't a settlement invalid, nothing settled
+#[test]
+fn a_clash_is_settled_as_the_user_and_answered_with_the_clashes_left() {
+    use atm_common::clash::{ClashField, ClashId, ClashValue, FieldClash};
+    let clash = |id: &str| FieldClash {
+        id: ClashId::of(id),
+        task: atm_common::TaskId::parse("T-1").unwrap(),
+        field: ClashField::of("name"),
+        kept: Some(ClashValue::Text("One".into())),
+        sides: Vec::new(),
+    };
+    let atm = MemoryRuntime::of(
+        tasks_with(
+            &json!([{"id": "T-1", "name": "One", "status": "todo"}]),
+            &json!({}),
+        )
+        .with_clashes(vec![clash("c1"), clash("c2")]),
+    );
+    let app = app_on(&atm);
+    let settle = |body: Value| {
+        block_on(settle_clash(
+            app.state(),
+            WorkspaceId::default_workspace(),
+            project_id("p1"),
+            RequestBody::from_json(body),
+        ))
+    };
+    let left = as_json(&settle(json!({"clash": "c1", "value": "agreed"})).expect("settled"));
+    assert_eq!(left["clashes"][0]["id"], "c2");
+    assert_eq!(kind(settle(json!({"clash": "c1"}))), "conflict");
+    assert_eq!(kind(settle(json!({"clash": "c2", "other": 1}))), "invalid");
+    assert_eq!(atm.member("p1").clashes().unwrap().clashes.len(), 1);
+}
+
 #[test]
 fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
     let atm = fixture();

@@ -12,6 +12,7 @@ use specta_typescript::Typescript;
 use crate::agent_work::AgentWork;
 use crate::agents::{FolderSkills, SkillInstallReport};
 use crate::changes::{CommentRequest, ThreadAnswer};
+use crate::clashes::{ClashSettlement, ProjectClashes};
 use crate::customization::{CustomizationAnswer, CustomizationSnapshot};
 use crate::edit::{TaskEditAnswer, TaskEditRequest};
 use crate::inbox::{AskedList, ItemAnswer, NewTask, StatusMove};
@@ -52,6 +53,7 @@ pub fn page_types() -> Types {
         .register::<NewTask>()
         .register::<StatusMove>()
         .register::<TaskEditRequest>()
+        .register::<ClashSettlement>()
         .register::<CommentRequest>()
         .register::<Customization>()
         .register::<ReviewOpening>()
@@ -89,6 +91,7 @@ pub fn page_types() -> Types {
         .register::<TaskDetail>()
         .register::<TaskGraph>()
         .register::<AgentWork>()
+        .register::<ProjectClashes>()
         .register::<Timeline>()
         .register::<ProjectsTimeline>()
         .register::<WorkspaceEdit>()

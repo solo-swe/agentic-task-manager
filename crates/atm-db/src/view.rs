@@ -253,6 +253,25 @@ impl Store for StoreView {
         self.base().sync_status()
     }
 
+    /// The store's, keeping this collection's tasks
+    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
+        let clashes = self.base().clashes()?;
+        Ok(clashes
+            .into_iter()
+            .filter(|c| self.holds(&c.task))
+            .collect())
+    }
+
+    fn settle(
+        &mut self,
+        clash: &atm_common::clash::ClashId,
+        value: Option<&atm_common::clash::ClashValue>,
+    ) -> Result<()> {
+        let done = self.shared.store.borrow_mut().settle(clash, value);
+        self.refresh();
+        done
+    }
+
     fn stamp(&self) -> StoreStamp {
         self.base().stamp()
     }

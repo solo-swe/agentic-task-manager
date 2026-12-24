@@ -19,6 +19,7 @@ pub mod archive;
 pub mod changes;
 pub mod check;
 pub mod claims;
+pub mod clashes;
 pub mod code;
 pub mod commit_location;
 pub mod components;

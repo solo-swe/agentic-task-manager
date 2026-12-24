@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::search::SearchText;
 use atm_common::sync_status::SyncStatus;
 use atm_common::{
@@ -159,6 +160,27 @@ pub trait Store {
     /// When the store's record of its syncing can't be read.
     fn sync_status(&self) -> Option<Result<SyncStatus>> {
         None
+    }
+
+    /// Its tasks' fields whose writes on two replicas clashed and that no rule settled (ATM-1219), for a person to
+    /// settle: none for a store that doesn't sync.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn clashes(&self) -> Result<Vec<FieldClash>> {
+        Ok(Vec::new())
+    }
+
+    /// Settle the clash `clash` with `value` (none: unset the field), as the store's author.
+    ///
+    /// # Errors
+    /// `NotFound` for a store without clashes; `Conflict` when another value came since or it was settled already
+    /// (nothing written); the store can't be written.
+    fn settle(&mut self, clash: &ClashId, _value: Option<&ClashValue>) -> Result<()> {
+        Err(atm_common::Error::NotFound(format!(
+            "no clash {}: this project's store keeps none",
+            clash.as_str()
+        )))
     }
 
     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A

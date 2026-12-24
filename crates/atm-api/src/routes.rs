@@ -20,6 +20,7 @@
 mod annotations;
 mod changes;
 mod claims;
+mod clashes;
 mod conversation;
 mod customization;
 mod documents;
@@ -52,6 +53,7 @@ use axum::response::Response;
 
 use super::{send, send_error};
 
+pub use clashes::{is_settlement_path, serve_settlement};
 pub use conversation::{is_conversation_path, serve_conversation_change};
 pub use customization::{CUSTOMIZATION_PATH, serve_customization_change};
 pub use edits::{is_task_path, serve_task_change};
@@ -279,6 +281,8 @@ enum ProjectRead {
     Graph,
     /// Its agent work as the Agents tab draws it (ATM-1231)
     Work,
+    /// Its tasks' clashes for a person to settle (ATM-1219)
+    Clashes,
     Documents,
     Files,
     Claims,
@@ -311,6 +315,7 @@ impl ProjectRead {
             ["tally"] => Self::Tally,
             ["graph"] => Self::Graph,
             ["work"] => Self::Work,
+            ["clashes"] => Self::Clashes,
             ["documents"] => Self::Documents,
             ["files"] => Self::Files,
             ["claims"] => Self::Claims,
@@ -350,6 +355,7 @@ fn serve_project_read(
         ProjectRead::Tally => tally::get_tally(project, query),
         ProjectRead::Graph => graph::get_graph(project),
         ProjectRead::Work => work::get_work(project),
+        ProjectRead::Clashes => clashes::get_clashes(project),
         ProjectRead::Documents => documents::get_document(project, query, request),
         ProjectRead::Files => documents::get_file(project, query, request),
         ProjectRead::Logo => logo::get_logo(project, request),
@@ -447,6 +453,7 @@ pub fn serve(
             | ProjectRead::Tally
             | ProjectRead::Graph
             | ProjectRead::Work
+            | ProjectRead::Clashes
             | ProjectRead::Documents
             | ProjectRead::Files
             | ProjectRead::Reviews

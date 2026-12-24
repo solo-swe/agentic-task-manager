@@ -13,6 +13,7 @@ pub mod actor;
 pub mod api_version;
 pub mod archive;
 pub mod byte_count;
+pub mod clash;
 pub mod clock;
 pub mod collection;
 pub mod component;

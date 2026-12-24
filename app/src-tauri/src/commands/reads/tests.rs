@@ -210,6 +210,9 @@ fn a_workspace_or_project_that_isnt_there_is_not_found() {
         block_on(project_work(state(), default(), p9.clone())).map(drop)
     ));
     assert!(not_found(
+        block_on(project_clashes(state(), default(), p9.clone())).map(drop)
+    ));
+    assert!(not_found(
         block_on(project_task(
             state(),
             default(),
@@ -464,6 +467,15 @@ fn the_graph_is_atm_libs() {
     let app = app_on(&atm);
     let answer = block_on(project_graph(app.state(), default(), p1()));
     assert_eq!(answer, Ok(member(&atm).graph().expect("graph")));
+}
+
+/// The clashes are atm-lib's (ATM-1219)
+#[test]
+fn the_clashes_are_atm_libs() {
+    let atm = atm();
+    let app = app_on(&atm);
+    let answer = block_on(project_clashes(app.state(), default(), p1()));
+    assert_eq!(answer, Ok(member(&atm).clashes().expect("clashes")));
 }
 
 /// The agent work is atm-lib's (ATM-1231)

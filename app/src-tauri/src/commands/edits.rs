@@ -6,6 +6,7 @@
 use atm_common::task::CommentId;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::changes::{self, CommentRequest, ThreadAnswer};
+use atm_lib::clashes::{self, ClashSettlement, ProjectClashes};
 use atm_lib::edit::{TaskEditAnswer, TaskEditRequest, edit_by_request};
 use atm_lib::inbox::{ItemAnswer, NewTask, StatusMove, add_from_page, move_status};
 use tauri::State;
@@ -121,6 +122,26 @@ pub async fn resolve_task_thread(
     Ok(ThreadAnswer {
         thread: changes::thread_of(&resolved, &CommentId::parse(&thread)?),
     })
+}
+
+/// `POST …/projects/<p>/settlements` (ATM-1219): a clash settled with the person's value, as the user; through
+/// `clashes::settle`. Answers the project's clashes left.
+///
+/// # Errors
+/// No such workspace or project; a body that isn't a settlement; a clash that changed or was settled since; a store
+/// that keeps none.
+#[tauri::command]
+#[specta::specta]
+pub async fn settle_clash(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    settlement: RequestBody<ClashSettlement>,
+) -> Result<ProjectClashes, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let request = settlement.request()?;
+    clashes::settle(&mut project, &request)?;
+    Ok(clashes::project_clashes(&project)?)
 }
 
 #[cfg(test)]

@@ -629,6 +629,87 @@ fn set_status(store: &mut SidedbStore<InMemoryRepository>, status: &str) {
         .unwrap();
 }
 
+/// ATM-1219: a name two clones wrote apart is a clash no rule settles: listed on the task with each side's value and
+/// author; settled with a person's value, which the task then has, and listed no more; settled again, refused as
+/// changed
+#[test]
+fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
+    use atm_common::clash::ClashValue;
+    let rename = |store: &mut SidedbStore<InMemoryRepository>, name: &str| {
+        store
+            .change(&mut |work| {
+                let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
+                value["name"] = json!(name);
+                work.tasks()[0] = serde_json::from_value(value).unwrap();
+                Ok(())
+            })
+            .unwrap();
+    };
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    here.create(&record(&all_kinds())).unwrap();
+    sync(&mut here);
+    let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    sync(&mut there);
+    here.write_as(&atm_common::Actor::from("claude:a"));
+    there.write_as(&atm_common::Actor::from("claude:b"));
+    rename(&mut here, "here's");
+    sync(&mut here);
+    rename(&mut there, "there's");
+    sync(&mut there);
+    sync(&mut here);
+
+    let listed = there.clashes().unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let clash = &listed[0];
+    assert_eq!(
+        clash.task.to_string(),
+        "01a00000-0000-7000-8000-000000000001"
+    );
+    assert_eq!(clash.field.as_str(), "name");
+    let mut sides: Vec<_> = clash
+        .sides
+        .iter()
+        .map(|s| (s.value.clone(), s.author.as_ref().map(ToString::to_string)))
+        .collect();
+    sides.sort_by_key(|(_, author)| author.clone());
+    assert_eq!(
+        sides,
+        [
+            (
+                Some(ClashValue::Text("here's".into())),
+                Some("claude:a".into())
+            ),
+            (
+                Some(ClashValue::Text("there's".into())),
+                Some("claude:b".into())
+            ),
+        ]
+    );
+    assert!(clash.sides.iter().all(|s| s.at.is_some()));
+    // Listed on both replicas, by the same ID
+    assert_eq!(here.clashes().unwrap()[0].id, clash.id);
+
+    there
+        .settle(&clash.id, Some(&ClashValue::Text("agreed".into())))
+        .unwrap();
+    assert_eq!(there.list_tasks().unwrap()[0].name(), Some("agreed"));
+    assert_eq!(there.clashes().unwrap(), []);
+    let again = there.settle(&clash.id, Some(&ClashValue::Text("late".into())));
+    assert!(
+        matches!(again, Err(atm_common::Error::Conflict(_))),
+        "{again:?}"
+    );
+    assert_eq!(there.list_tasks().unwrap()[0].name(), Some("agreed"));
+    // A name that isn't a clash's is refused as such
+    let unknown = there.settle(&atm_common::clash::ClashId::of("nonsense"), None);
+    assert!(
+        matches!(unknown, Err(atm_common::Error::Invalid(_))),
+        "{unknown:?}"
+    );
+}
+
 fn status_of(store: &SidedbStore<InMemoryRepository>) -> String {
     store.list_tasks().unwrap()[0].status().unwrap().to_string()
 }

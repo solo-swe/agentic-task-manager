@@ -144,6 +144,19 @@ impl Store for MemoryStoreOpening {
         self.snapshot.sync_status()
     }
 
+    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
+        self.snapshot.clashes()
+    }
+
+    fn settle(
+        &mut self,
+        clash: &atm_common::clash::ClashId,
+        value: Option<&atm_common::clash::ClashValue>,
+    ) -> Result<()> {
+        let shared = self.shared.clone();
+        shared.write(&mut self.snapshot, |data| data.settle(clash, value))
+    }
+
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }

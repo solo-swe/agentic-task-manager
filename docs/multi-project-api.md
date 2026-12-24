@@ -403,6 +403,24 @@ archive's with "Include archived", and takes who works on a task now from the li
 isn't; the page asks again with each change while the tab is shown. Task data over the size limit: `413`. The app's
 command is `project_work`. The overview's Agents tab, of every project, reads its projects as before.
 
+### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
+
+On a store that syncs (sidedb, its ADR-010), a field two replicas wrote apart that no rule settles (atm's rules settle
+the status and the worker; a key clash is renumbered) is a clash, kept on every replica until a person settles it.
+
+`GET api/v2/workspaces/<w>/projects/<p>/clashes` (and `api/v1/projects/<p>/clashes`), no query, atm-lib's
+`clashes::project_clashes`: `{clashes}` (`ProjectClashes`), those on its tasks and its inbox's items, each a
+`FieldClash`: its `id` (the store's name for it, handed back as it is), its `task` (the task's ID), its `field` (the
+field's name in the task's record), the value the merge `kept` for now, and its `sides`, each one's `value` (none: it
+unset it), `author` and `at` (by the writer's clock). A value (`ClashValue`) is a text, a number, a flag, or a list or
+map of them. None on a store that doesn't sync. Never cached. The app's command is `project_clashes`.
+
+`POST api/v2/workspaces/<w>/projects/<p>/settlements` `{clash, value?}` (`ClashSettlement`), v2's path only, behind the
+checks of every change (I11), atm-lib's `clashes::settle` as the user at the machine (an agent's identity is refused):
+the field takes `value` (left out: it is unset), on every replica once synced. Answered with the project's clashes left.
+A clash that changed or was settled since: `409`, nothing written (the page reads the clashes again). A name that is no
+clash's: `400`; a store that keeps none: `404`. The app's command is `settle_clash`.
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

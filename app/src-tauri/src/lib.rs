@@ -31,10 +31,10 @@ use session::{
 use commands::workspaces::folder_dialog::choose_folder;
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
-    list_workspaces, logo, project_documents, project_graph, project_stats, project_sync,
-    project_tally, project_task, project_tasks, project_work, search, subscribe_links,
-    subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe, version,
-    workspace_members, worktrees,
+    list_workspaces, logo, project_clashes, project_documents, project_graph, project_stats,
+    project_sync, project_tally, project_task, project_tasks, project_work, search,
+    subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe,
+    version, workspace_members, worktrees,
 };
 use commands::{
     add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
@@ -48,6 +48,7 @@ use commands::{
 };
 use commands::{
     add_task, comment_on_task, edit_task, inbox_asked, move_task_status, resolve_task_thread,
+    settle_clash,
 };
 use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
@@ -116,6 +117,7 @@ macro_rules! app_commands {
             project_task,
             project_graph,
             project_work,
+            project_clashes,
             claims,
             worktrees,
             document,
@@ -148,6 +150,7 @@ macro_rules! app_commands {
             inbox_asked,
             add_task,
             edit_task,
+            settle_clash,
             move_task_status,
             comment_on_task,
             resolve_task_thread,

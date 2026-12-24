@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1233,
+    "next_number": 1234,
     "review": "async"
   },
   "tasks": [
@@ -30090,21 +30090,25 @@
     },
     {
       "id": "01a2a532-d4c0-704e-a41b-02a9d9f8ca78",
-      "name": "The dashboard on sidedb g: conflicts a person resolves",
+      "name": "The dashboard on sidedb g: conflicts listed and settled by atm",
       "type": "feature",
       "labels": [
         "storage"
       ],
-      "description": "Split from ATM-1215: the unsettled clashes shown for a person to resolve, kept current by the change feed.\n\nsidedb 0.5 lists and settles them (its ADR-010, answering SDB-IN-11; [the 0.5 spike](docs/sidedb-0.5-spike.md) §21):\n- `db.clashes().list(&ClashQuery::new().kind(..).item(..))`, paged: each `Clash` with its `id`, `item`, `field`, the value `kept` and its `sides` (each one's value, author, time and revision), listed on every replica until settled;\n- `db.clashes().settle(&clash.id, Some(value))` (or `None` to unset), refused with `Error::ClashChanged` when another value came since or someone settled it first (nothing written);\n- the feed's `Update::Clashes { item, clashes }`: the item's unsettled clashes as they are now, empty once settled;\n- a field atm's rules settle (the status, the worker) is never listed; a key clash is two tasks, renumbered by atm as before.\n\n## Change\n- atm-db: the store lists and settles clashes behind atm-db's generic interface (no sidedb in its generic code); the JSON store has none.\n- atm-lib and the routes: a project's clashes read (by task), and one settled with the person's value, as the user; a settle refused because it changed is its own answer.\n- The dashboard: a task with a clash says so on its card and in its details, with each side's value and author; the person picks one or writes another; the feed keeps it current.\n\n## Done when\ne2e specs cover a conflict shown and resolved from the page; a settle that changed meanwhile is refused and shown again.\n",
+      "description": "Split from ATM-1215: the unsettled clashes listed for a person to settle, behind atm-db's generic interface, atm-lib and the routes. The page's part went to [ATM-1233](g2).\n\nsidedb 0.5 lists and settles them (its ADR-010, answering SDB-IN-11; [the 0.5 spike](docs/sidedb-0.5-spike.md) §21): `db.clashes().list(&ClashQuery)` paged, `settle(&id, Some(value))`, `Error::ClashChanged` when another value came since or it was settled already. A field atm's rules settle (the status, the worker) is never listed; a key clash is two tasks, renumbered by atm as before.\n\n## Change\n- atm-common: `FieldClash` (its `ClashId`, task, `ClashField`, the value kept, its `ClashSide`s), `ClashValue`.\n- atm-db: `Store::clashes` and `Store::settle` (none and `NotFound` by default: the JSON store keeps none); the sidedb store lists every page of task clashes and settles with sidedb's own call, a changed clash a `Conflict`; the collection views and the memory store forward them.\n- atm-lib: `clashes::project_clashes` (both collections) and `clashes::settle` (a person only), the request `ClashSettlement`.\n- The routes: `GET …/clashes`, `POST /api/v2/…/projects/<p>/settlements` behind the change checks; the app's `project_clashes` and `settle_clash`. API 2.11.\n\n## Done when\nUnit tests of each layer; serve.test.mjs reads the route and is refused a settlement without the token, on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a597-e353-7390-950f-f4319af72f0f"
       ],
-      "files": [],
+      "files": [
+        "crates/atm-db/src/sidedb/clash.rs",
+        "crates/atm-lib/src/clashes.rs",
+        "crates/atm-api/src/routes/clashes.rs"
+      ],
       "created_at": "2026-12-23T23:18:21Z",
-      "updated_at": "2026-12-24T01:09:11Z",
+      "updated_at": "2026-12-24T02:59:01Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30132,7 +30136,13 @@
           "text": "Waiting on sidedb: has it shipped a list of unsettled clashes and a call to settle one (SDB-IN-11)? Answer once it has, naming the version. → sidedb 0.5 lists and settles clashes (ADR-010, SDB-IN-11): Clashes::list, Clashes::settle, Update::Clashes, Error::ClashChanged. Checked in the 0.5 spike (docs/sidedb-0.5-spike.md). It waits on ATM-1227 moving atm to 0.5.0.",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-24T02:44:22Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
@@ -30825,6 +30835,41 @@
         "Which design for the progress tab and activity? (a, recommended) A history route like the graph and work routes: each task as its node plus the fields the charts read (created, started, completed, skipped, review and block times, work, resolution), no text. The page keeps its charts and filters. (b) atm computes the burndown, velocity, components and activity series itself, the page sending its filters and range in the request (needs the filter mapping of ATM-1218 first)."
       ],
       "blocked_at": "2026-12-24T02:44:14Z"
+    },
+    {
+      "id": "01a2a5fc-9f35-7142-9d7f-c5af1b5dcf6b",
+      "name": "The dashboard on sidedb g2: conflicts settled on the page",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part g2 of the conflicts, split from [ATM-1219](g: the store, atm-lib and the routes): the page shows a task's clashes and lets a person settle one.\n\n## What is there (ATM-1219)\n- `GET …/projects/<p>/clashes` and the app's `project_clashes`: `{clashes}`, each a `FieldClash` (`id`, `task`, `field`, `kept`, `sides` with each one's `value`, `author`, `at`), docs/multi-project-api.md §2.5h.\n- `POST /api/v2/workspaces/<w>/projects/<p>/settlements` `{clash, value?}` and the app's `settle_clash`, as the user, answered with the clashes left; `409` when it changed or was settled since.\n\n## Change\n- A task with a clash says so on its card and in its details: the field, the value kept, and each side's value and author.\n- In the details, the person picks a side or writes another value, and settles it; a `409` reads the clashes again and shows them, with a line saying it changed meanwhile.\n- The clashes are asked again with each change atm tells of (the long poll and the app's subscription), so a settle on another replica clears them.\n- The e2e fixture serves the route and the command.\n\n## Done when\ne2e specs cover a conflict shown and resolved from the page; a settle that changed meanwhile is refused and shown again.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a532-d4c0-704e-a41b-02a9d9f8ca78"
+      ],
+      "files": [
+        "dashboard/src/lib/details/",
+        "dashboard/src/lib/kanban/"
+      ],
+      "created_at": "2026-12-24T02:58:46Z",
+      "updated_at": "2026-12-24T02:58:46Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T02:58:46Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "components": [
+        "dashboard"
+      ],
+      "number": 1233
     }
   ]
 }

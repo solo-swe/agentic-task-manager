@@ -247,3 +247,42 @@ fn what_the_store_derives_is_the_views_own() {
     assert_eq!(tasks.working_copy(), Some(Path::new("/main")));
     assert_eq!(tasks.stamp(), inbox.stamp(), "the store's stamp");
 }
+
+/// ATM-1219: a view lists the store's clashes on its own items; one settled through it goes from the store, a clash
+/// gone already is the store's conflict; a store that keeps none (the JSON store) lists none and settles none
+#[test]
+fn a_view_lists_its_own_items_clashes_and_settles_through_the_store() {
+    use atm_common::clash::{ClashField, ClashId, ClashValue, FieldClash};
+    let clash = |id: &str, task: &str| FieldClash {
+        id: ClashId::of(id),
+        task: tid(task),
+        field: ClashField::of("name"),
+        kept: Some(ClashValue::Text("kept".into())),
+        sides: Vec::new(),
+    };
+    let store = both().with_clashes(vec![clash("c1", "T-1"), clash("c2", "IN-1")]);
+    let (mut tasks, inbox) = views_of(store);
+    let listed = |view: &StoreView| -> Vec<String> {
+        view.clashes()
+            .unwrap()
+            .iter()
+            .map(|c| c.id.as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(listed(&tasks), ["c1"]);
+    assert_eq!(listed(&inbox), ["c2"]);
+    tasks
+        .settle(&ClashId::of("c1"), Some(&ClashValue::Text("mine".into())))
+        .unwrap();
+    assert_eq!(listed(&tasks), Vec::<String>::new());
+    assert!(matches!(
+        tasks.settle(&ClashId::of("c1"), None),
+        Err(atm_common::Error::Conflict(_))
+    ));
+    let (mut plain, _) = views_of(both());
+    assert_eq!(listed(&plain), Vec::<String>::new());
+    assert!(matches!(
+        plain.settle(&ClashId::of("c1"), None),
+        Err(atm_common::Error::NotFound(_))
+    ));
+}

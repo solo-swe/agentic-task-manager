@@ -125,6 +125,22 @@ impl Member {
         crate::task_graph::task_graph(&self.project()?)
     }
 
+    /// Its tasks' clashes for a person to settle ([`crate::clashes`], ATM-1219).
+    ///
+    /// # Errors
+    /// The store can't be read.
+    pub fn clashes(&self) -> Result<crate::clashes::ProjectClashes> {
+        crate::clashes::project_clashes(&self.project()?)
+    }
+
+    /// A clash settled as the user at the machine ([`Member::project_as_user`]) with the value `settlement` gives.
+    ///
+    /// # Errors
+    /// As [`crate::clashes::settle`].
+    pub fn settle(&self, settlement: &crate::clashes::ClashSettlement) -> Result<()> {
+        crate::clashes::settle(&mut self.project_as_user()?, settlement)
+    }
+
     /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231).
     ///
     /// # Errors
