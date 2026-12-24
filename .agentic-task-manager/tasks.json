@@ -30482,7 +30482,7 @@
       "description": "From [ATM-1226](docs/sidedb-0.5-spike.md): move atm from sidedb 0.4.0 to 0.5.0, as ATM-1207 moved it to 0.4.\n\n## Change\n- The workspace's pin `sidedb = \"=0.5.0\"` and the lock file.\n- atm-db's sidedb tests read the feed's `Update::Clashes { item, clashes }` (all of an item's unsettled clashes as they are now), not `Update::Clash`. atm's store itself reads no clash and needs no change (the spike's throwaway port: atm-db's and atm-fs's 473 tests pass).\n- CHANGELOG and WHATS-NEW: a project's sidedb store opened by this atm is upgraded to sidedb's store format 8, and an atm on 0.4 then refuses it; replicas of both still sync.\n- deny.toml unchanged: 0.5 has 0.4's dependencies. `cargo deny check` fails as before on loro's xxhash-rust and heapless 0.7 (ATM-1089).\n\n## Done when\nThe workspace builds and its tests pass on 0.5.0; the CLI suite's sidedb tests pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a58f-76ba-735e-98da-42f4e11f9adf"
       ],
@@ -30494,7 +30494,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-24T01:08:44Z",
-      "updated_at": "2026-12-24T01:13:51Z",
+      "updated_at": "2026-12-24T01:16:27Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30512,6 +30512,22 @@
       "started_at": "2026-12-24T01:13:51Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "1e6c1f9b36cfba2e749922aef6178313cf01362f",
+      "completed_at": "2026-12-24T01:16:27Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T01:16:27Z",
+          "kind": "review",
+          "text": "atm on sidedb =0.5.0: the pin, the lock file (sidedb only) and one atm-db test that reads Update::Clashes. All 3820 Rust tests and the CLI suite (1100) pass. For the release entry: a store opened by this atm moves to sidedb format 8, which atm on 0.4 then refuses, though replicas still sync. deny.toml unchanged (ATM-1089).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
