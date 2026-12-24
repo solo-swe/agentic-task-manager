@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1244,
+    "next_number": 1247,
     "review": "async"
   },
   "tasks": [
@@ -22685,7 +22685,10 @@
       "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb",
-        "01a2a296-bb3e-75cc-ad61-230a867c3c93"
+        "01a2a296-bb3e-75cc-ad61-230a867c3c93",
+        "01a2a74d-f9bf-77e1-8586-7ed3dbb25146",
+        "01a2a74e-1586-7640-84fd-3330b5827f53",
+        "01a2a74e-16d9-7566-b95d-7c1cbfafacc7"
       ],
       "files": [
         "crates/atm-db/src/",
@@ -22694,7 +22697,7 @@
         "dashboard/src/lib/details/"
       ],
       "created_at": "2026-12-18T07:17:39Z",
-      "updated_at": "2026-12-24T04:33:14Z",
+      "updated_at": "2026-12-24T09:07:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -22728,6 +22731,12 @@
           "at": "2026-12-24T04:33:14Z",
           "kind": "answer",
           "text": "Where does atm’s own undo and redo list live? (a) per user in atm’s local state, each change’s fields before and after per project, so atm task undo and the dashboard share it (recommended), (b) the dashboard window only, in memory, no CLI undo, (c) in the task store, synced, so another machine can undo it. The history itself comes from sidedb’s item revisions (who, when, which fields). → a: per user in atm’s local state, each change’s fields before and after per project, shared by atm task undo and the dashboard",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T09:07:23Z",
+          "kind": "note",
+          "text": "Split into ATM-1244 (undo and redo list, CLI), ATM-1245 (history from sidedb revisions, CLI) and ATM-1246 (the dashboard). This one is done when they are.",
           "by": "claude:1e915263"
         }
       ],
@@ -31704,6 +31713,113 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2a74d-f9bf-77e1-8586-7ed3dbb25146",
+      "number": 1244,
+      "name": "ATM-1120a: undo and redo of a task's change, from atm's own list (CLI)",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part of [ATM-1120](docs/adr/ADR-017-atm-on-sidedb.md): **undo and redo are atm's**, a UX construct and not a database operation (decided on ATM-1120).\n\n## Change\n- **atm's own undo and redo list**, per user in atm's local state (the state folder), per project: each change atm makes to a task (its edits, its state changes) recorded as the task's fields before and after, who made it and when. Kept short (the last changes of each task, a bound on the whole list), dropped when it is past that.\n- **`atm task undo <id>`** undoes the task's last change in the list, **`atm task redo <id>`** the last one undone. An undo writes back only the fields that change named, so later changes to other fields, another machine's included, are kept; a field changed since by someone else is refused with the reason, never overwritten.\n- **An undo is a change like any other** (ATM-1120's answer): it goes through atm's rules (a status change's timestamps, the worker, the dependencies), refused with the reason when the rules would not allow it now; it is a change in the store (it syncs, is in the history) and can itself be undone.\n- The same for every store: the list is atm's, not the store's.\n\n## Done when\nUndo of a rename keeps a later status change; undo of a status change goes through the rules (refused when they refuse); redo brings the change back; unit tests on the memory parts (the list in a `TestDir`), and a CLI scenario.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-cli/src/",
+        "crates/atm-db/src/state_files.rs"
+      ],
+      "created_at": "2026-12-24T09:07:14Z",
+      "updated_at": "2026-12-24T09:07:14Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T09:07:14Z"
+        }
+      ],
+      "related": [
+        "01a28803-7bbb-7284-97a1-2d9cede3b1fe"
+      ]
+    },
+    {
+      "id": "01a2a74e-1586-7640-84fd-3330b5827f53",
+      "number": 1245,
+      "name": "ATM-1120b: a task's history from its sidedb revisions (CLI)",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part of [ATM-1120](docs/adr/ADR-017-atm-on-sidedb.md): **a task's history**, from sidedb's item revisions (who, when, which fields).\n\n## Change\n- The store says a task's history: its revisions, newest first and paged (sidedb's `Items::history` with a `HistoryQuery`), each with its author (atm's actor, an agent's session or the person) and the fields it changed. A store that keeps none (the JSON store) says so, and atm says that plainly.\n- **`atm task details`** shows the latest revisions under the task (and `--json` gives them); a flag for more.\n- Close writes by one peer list as one revision (the 0.4 spike): said in the docs, not worked around.\n\n## Done when\nThe history shows an agent's and a person's changes by their names, newest first; the JSON store's project says it keeps none; unit tests on the memory parts, and a CLI scenario on a sidedb project.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-lib/src/",
+        "crates/atm-cli/src/"
+      ],
+      "created_at": "2026-12-24T09:07:22Z",
+      "updated_at": "2026-12-24T09:07:22Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T09:07:22Z"
+        }
+      ],
+      "related": [
+        "01a28803-7bbb-7284-97a1-2d9cede3b1fe"
+      ]
+    },
+    {
+      "id": "01a2a74e-16d9-7566-b95d-7c1cbfafacc7",
+      "number": 1246,
+      "name": "ATM-1120c: history and Undo in the dashboard",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part of [ATM-1120](docs/adr/ADR-017-atm-on-sidedb.md): **history and Undo in the dashboard**, on ATM-1120a's list and ATM-1120b's history.\n\n## Change\n- A task's details (panel and page) show its history: who changed what, and when; hidden where the store keeps none.\n- An **Undo** (and Redo) for the task's last change, through the same atm-lib call as `atm task undo`: refused with atm's reason when the rules or a later change refuse it.\n- The routes and the app's commands for both (the security architecture updated for the new entry points), their types from Rust (specta).\n\n## Done when\nIn the details, the history lists a rename and a status change by their authors; Undo takes the rename back and keeps the status; component tests and an e2e spec.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a74d-f9bf-77e1-8586-7ed3dbb25146",
+        "01a2a74e-1586-7640-84fd-3330b5827f53"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-api/src/routes/",
+        "app/src-tauri/src/commands/",
+        "dashboard/src/lib/details/",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-24T09:07:22Z",
+      "updated_at": "2026-12-24T09:07:22Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T09:07:22Z"
+        }
+      ],
+      "related": [
+        "01a28803-7bbb-7284-97a1-2d9cede3b1fe"
+      ]
     }
   ]
 }
