@@ -344,7 +344,10 @@ describe('loading', () => {
     f.loadProject.mockResolvedValue({ unchanged: true });
     f.loadClaims.mockResolvedValue(claims);
     s.loadedAt = 0;
+    const version = s.dataVersion;
     await s.loader.reload();
+    // A load of the same data still counts: the views ask atm again (ATM-1238)
+    expect(s.dataVersion).toBe(version + 1);
     expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
     expect(f.loadProject).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
     expect(s.meta).toBe(meta);

@@ -122,11 +122,16 @@ export interface ListShown {
   withArchive: boolean;
 }
 
-/** What a shown query left: its facets and its groups' pages */
+/** What a shown query left: its facets and its groups' pages, and the project's data they were asked of (`version`) */
 interface ShownPages {
   facets: TaskTallies | null;
   groups: Map<string, GroupPages>;
+  version: DataVersion;
 }
+
+/** Which load of the project's data the page has, counted (the dashboard's `dataVersion`): pages asked of an earlier
+ * one are asked again */
+export type DataVersion = number;
 
 /** How many queries shown lately are kept, to come back as they were */
 const KEPT_SHOWN = 8;
@@ -139,6 +144,8 @@ export class ListSource {
   query = $state.raw<URLSearchParams | null>(null);
   #shown: ListShown | null = null;
   #key = '';
+  /** The project's data the shown pages and facets were asked of */
+  #version: DataVersion | null = null;
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
   #groups = new Map<string, GroupPages>();
   #asked = 0;
@@ -162,14 +169,17 @@ export class ListSource {
     if (this.#kept.size > KEPT_SHOWN) this.#kept.delete(this.#kept.keys().next().value!);
   }
 
-  /** Show `shown`: a new project, query or Include archived starts over, but one shown lately (the last
-   * KEPT_SHOWN) comes back as it was left, asked again (a switch of tab back to a project shows it at once, T-525);
-   * the same asks again for what is loaded */
-  async show(shown: ListShown | null): Promise<void> {
+  /** Show `shown` of the project's data `version`: a new project, query or Include archived starts over, but one
+   * shown lately (the last KEPT_SHOWN) comes back as it was left (a switch of tab back to a project shows it at once,
+   * T-525). What is loaded is asked again only when the data moved since it was asked (ATM-1238: a switch of tab in
+   * the app ran this again, asking every page it held) */
+  async show(shown: ListShown | null, version: DataVersion): Promise<void> {
     const key = shown ? JSON.stringify([shown.project, shown.query.toString(), shown.withArchive]) : '';
+    if (key === this.#key && version === this.#version) return;
     const asked = ++this.#asked;
     if (key !== this.#key) {
-      if (this.#key) this.#keep(this.#key, { facets: this.facets, groups: this.#groups });
+      if (this.#key && this.#version !== null)
+        this.#keep(this.#key, { facets: this.facets, groups: this.#groups, version: this.#version });
       const kept = this.#kept.get(key);
       this.#kept.delete(key);
       this.#key = key;
@@ -178,7 +188,11 @@ export class ListSource {
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
       this.#groups = kept?.groups ?? new Map();
       this.facets = kept?.facets ?? null;
+      this.#version = version;
+      // Kept as asked of this data: nothing to ask again
+      if (kept?.facets && kept.version === version) return;
     }
+    this.#version = version;
     for (const group of this.#groups.values()) void group.refresh();
     if (!shown) return;
     try {

@@ -418,8 +418,7 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
     const kind = typeof derived.kind === 'string' && derived.kind in kinds ? derived.kind : 'todo';
     kinds[kind]++;
   }
-  const answer = JSON.parse(json) as Record<string, unknown>;
-  return JSON.stringify({ ...answer, tasks: ordered.slice(offset, offset + limit), total: kept.length, kinds });
+  return JSON.stringify({ ...parsedAnswer(json), tasks: ordered.slice(offset, offset + limit), total: kept.length, kinds });
 }
 
 /** The facets of the tasks route's `query` (ATM-1234, atm-lib's `filter_facets`) over the views `json` holds: a view
@@ -512,8 +511,20 @@ function asGraph(working: string | null, archived: string | null): string {
 }
 
 type ServedView = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+/** The last answers parsed, by their text: the fixture plays atm, which reads its tasks once, so a page or a tally asked
+ * of the same views costs no parse of them all (ATM-1238: the List's groups, each a request, are answered in turn).
+ * What it holds is only read */
+const parsedAnswers = new Map<string, Record<string, unknown>>();
+function parsedAnswer(json: string): Record<string, unknown> {
+  const known = parsedAnswers.get(json);
+  if (known) return known;
+  const answer = JSON.parse(json) as Record<string, unknown>;
+  if (parsedAnswers.size >= 16) parsedAnswers.delete(parsedAnswers.keys().next().value!);
+  parsedAnswers.set(json, answer);
+  return answer;
+}
 const viewsIn = (json: string | null): ServedView[] =>
-  json ? ((JSON.parse(json) as { tasks?: ServedView[] }).tasks ?? []) : [];
+  json ? (((parsedAnswer(json) as { tasks?: ServedView[] }).tasks ?? []) as ServedView[]) : [];
 const setField = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
 
 /** A view's graph node (atm-lib's `node_of`) */

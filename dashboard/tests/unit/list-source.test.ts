@@ -114,47 +114,60 @@ describe('ListSource', () => {
   it('asks the tally for the facets of the query; nothing for none', async () => {
     const loadTally = vi.fn(async () => tally(3));
     const source = new ListSource(loadTally, routeOf(3).load);
-    await source.show(null);
+    await source.show(null, 1);
     expect(loadTally).not.toHaveBeenCalled();
     expect(source.pages({ by: 'none', key: 'all' })).toBeNull();
     const query = new URLSearchParams('status=todo');
-    await source.show({ project: 'p1', query, withArchive: false });
+    await source.show({ project: 'p1', query, withArchive: false }, 1);
     expect(loadTally).toHaveBeenCalledWith('p1', 'tasks', undefined, query);
     expect(source.facets).toEqual(tally(3));
   });
 
-  it('each group’s pages are made once and asked after the render; a new query starts over, the same asks again', async () => {
+  it('each group’s pages are made once and asked after the render; a new query starts over; the same asks again only of new data', async () => {
     const { load, asked } = routeOf(3);
-    const source = new ListSource(async () => tally(3), load);
-    await source.show({ project: 'p1', query: new URLSearchParams('status=todo'), withArchive: false });
+    const loadTally = vi.fn(async () => tally(3));
+    const source = new ListSource(loadTally, load);
+    const todo = () => ({ project: 'p1', query: new URLSearchParams('status=todo'), withArchive: false });
+    await source.show(todo(), 1);
     const ui = source.pages({ by: 'label', key: 'ui' })!;
     expect(source.pages({ by: 'label', key: 'ui' })).toBe(ui);
     expect(asked).toEqual([]);
     await Promise.resolve();
     await vi.waitFor(() => expect(ids(ui)).toEqual(['T-1', 'T-2', 'T-3']));
     expect(asked).toEqual(['status=todo&label=ui&offset=0&limit=50']);
-    await source.show({ project: 'p1', query: new URLSearchParams('status=todo'), withArchive: false });
+    // The same query of the same data (a switch of tab, ATM-1238): nothing asked again
+    await source.show(todo(), 1);
+    expect([asked.length, loadTally.mock.calls.length]).toEqual([1, 1]);
+    // Of new data: its pages and its facets asked again
+    await source.show(todo(), 2);
     expect(source.pages({ by: 'label', key: 'ui' })).toBe(ui);
-    expect(asked).toHaveLength(2);
-    void source.show({ project: 'p1', query: new URLSearchParams('status=done'), withArchive: false });
+    expect([asked.length, loadTally.mock.calls.length]).toEqual([2, 2]);
+    void source.show({ project: 'p1', query: new URLSearchParams('status=done'), withArchive: false }, 2);
     expect(source.facets).toBeNull();
     expect(source.pages({ by: 'label', key: 'ui' })).not.toBe(ui);
   });
 
-  it('a query shown lately comes back as it was left, its facets and pages at once, and is asked again', async () => {
+  it('a query shown lately comes back as it was left, its facets and pages at once; asked again only of new data', async () => {
     const { load, asked } = routeOf(3);
     const source = new ListSource(async (project) => tally(project === 'p1' ? 1 : 2), load);
     const p1 = { project: 'p1', query: new URLSearchParams(), withArchive: false };
-    await source.show(p1);
+    await source.show(p1, 1);
     const pages = source.pages({ by: 'none', key: 'all' })!;
     await vi.waitFor(() => expect(ids(pages)).toHaveLength(3));
-    await source.show({ project: 'p2', query: new URLSearchParams(), withArchive: false });
+    await source.show({ project: 'p2', query: new URLSearchParams(), withArchive: false }, 1);
     expect(source.facets).toEqual(tally(2));
-    const back = source.show(p1);
+    // Back, the data as it was: shown as left, nothing asked
+    await source.show(p1, 1);
+    expect(source.facets).toEqual(tally(1));
+    expect(source.pages({ by: 'none', key: 'all' })).toBe(pages);
+    expect(asked).toHaveLength(1);
+    // Away and back after the data moved: shown as left at once, then asked again
+    await source.show({ project: 'p2', query: new URLSearchParams(), withArchive: false }, 1);
+    const back = source.show(p1, 2);
     expect(source.facets).toEqual(tally(1));
     expect(source.pages({ by: 'none', key: 'all' })).toBe(pages);
     await back;
-    await vi.waitFor(() => expect(asked.at(-1)).toBe('offset=0&limit=50'));
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
     expect(ids(pages)).toHaveLength(3);
   });
 
@@ -162,7 +175,7 @@ describe('ListSource', () => {
     const { load, asked } = routeOf(3);
     const source = new ListSource(async () => tally(3), load);
     expect(source.made('label:ui')).toBeNull();
-    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false });
+    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false }, 1);
     expect(source.made(groupPagesKey({ by: 'label', key: 'ui' }))).toBeNull();
     await Promise.resolve();
     expect(asked).toEqual([]);
@@ -173,7 +186,7 @@ describe('ListSource', () => {
   it('a failed tally is logged, the facets left as they were', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const source = new ListSource(async () => Promise.reject(new Error('HTTP 500')), routeOf(0).load);
-    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false });
+    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false }, 1);
     expect(source.facets).toBeNull();
     expect(error).toHaveBeenCalledWith('Loading the list’s counts failed:', expect.any(Error));
     error.mockRestore();

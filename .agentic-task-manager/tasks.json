@@ -31355,7 +31355,7 @@
       "number": 1238,
       "name": "The Graph tab’s first visit within its 200 ms budget with 500 tasks",
       "type": "bugfix",
-      "status": "todo",
+      "status": "in_progress",
       "description": "The first visit to the Graph tab misses its 200 ms budget in the timed e2e specs (`performance.spec.ts`, `@timed`):\n\n- **With 500 tasks** (`switching tabs`): 205–226 ms after ATM-1236. Before it (at ATM-1235's commit), 193–208 ms; it already failed there now and then.\n- **In the app** (`a click on a tab, and Next Tab round them all`): Graph is 257 ms after ATM-1236, against 459 ms before. A later visit by Next Tab takes about 95 ms, so the cost is the first draw.\n\nATM-1236 checked that a tab switch asks atm for no pages (`board-paging.spec.ts`). The paged views keep the pages they have while hidden, and a switch doesn't draw them again. What remains is the graph's own first draw of 500 nodes (layout, fit, nodes).\n\nProfile the first visit on a dev build, find where the time goes, and bring it under the budget. Don't raise the budget.\n",
       "labels": [
         "performance"
@@ -31367,7 +31367,7 @@
         "dashboard/src/lib/graph"
       ],
       "created_at": "2026-12-24T05:37:05Z",
-      "updated_at": "2026-12-24T05:37:11Z",
+      "updated_at": "2026-12-24T07:52:04Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31382,7 +31382,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-24T07:52:04Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T07:52:04Z"
+      }
     },
     {
       "id": "01a2a690-28a5-731f-8fe5-3d86111a5c14",

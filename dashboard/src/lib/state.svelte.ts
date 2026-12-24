@@ -113,6 +113,7 @@ import { projectKey, readView, sanitizeView } from './view-store';
 import { ProjectCache } from './project-cache.svelte';
 import { ViewSettings } from './view-settings.svelte';
 import { PageLoader } from './page-loader.svelte';
+import type { DataVersion } from './tasks/list-source.svelte';
 
 /** All projects' last tab, if the user's All Projects view still shows it; else the first it shows (ATM-903) */
 function savedOverviewTab(): OverviewTab {
@@ -210,6 +211,9 @@ export class DashboardState {
   claims = $state.raw<ClaimMap>(new Map());
   /** When the data was last loaded; "12 m ago" labels are relative to it. */
   loadedAt = $state(Date.now());
+  /** Which load of the project's data the page has, counted (ATM-1238): its views ask atm for their pages again when it
+   * moves, never on a switch of tab (a time can repeat, a fixed clock's always does) */
+  dataVersion = $state<DataVersion>(0);
   /** True once tasks.json has loaded successfully at least once. */
   loaded = $state(false);
 
@@ -779,8 +783,9 @@ export class DashboardState {
 
   /** Project `project`'s answer is in (the loader's, for the project shown): what comes with its tasks when it changed
    * (ATM-1218: its tasks are the views' own pages), its claims, its tally when it came (ATM-1221); then it is kept as
-   * shown (T-525). The clock moves either way, so the views ask atm again */
+   * shown (T-525). The data's version moves either way, so the views ask atm again */
   showLoaded(project: string, answer: { loaded: LoadedProject | null; claims: ClaimMap; tally?: TaskTallies | null }) {
+    this.dataVersion++;
     if (answer.tally) this.tally = answer.tally;
     if (answer.loaded) this.apply(answer.loaded, answer.claims);
     else {
