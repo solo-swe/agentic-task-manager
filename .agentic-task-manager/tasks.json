@@ -30019,7 +30019,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T00:07:54Z",
+      "updated_at": "2026-12-24T00:45:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30063,6 +30063,12 @@
           "at": "2026-12-24T00:07:54Z",
           "kind": "handoff",
           "text": "Split into ATM-1220 (the route pages and counts), ATM-1221 (header and filters from the server) and ATM-1222 (details, graph and the other views read their own). This task is now the list and board paged, after them.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T00:45:02Z",
+          "kind": "note",
+          "text": "From ATM-1221: two counts still read the loaded tasks and move here with the paging. The filter facets count each value given the other selections (Filters.svelte facetCounts over dashboard.searched), and the list says N of M tasks. The facets need a tally of the filtered tasks (the tally route with the filters), and N of M needs the page total.",
           "by": "claude:1e915263"
         }
       ]
@@ -30166,7 +30172,7 @@
       "description": "Part b2 of [ATM-1218](counts and long lists paged), split from it: the header, the scope bar and the filters' choices read from the server, not from the full load of the tasks.\n\n## Change\n- What the header and scope bar count (tasks by status, what needs you, the leftovers in closed sprints) and the values each filter offers (sprints, types, priorities, labels, components in use) come from atm, beside the stats (ATM-722), worked out by the store: on sidedb by its counts, on files in memory.\n- A saved view's filters are checked against those values, not against the loaded tasks.\n\n## Done when\nThese parts of the page read no task list (a unit test of each reader, with the full load empty); serve.test.mjs on both stores; e2e specs of the header counts and the filters still pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
       ],
@@ -30175,7 +30181,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T00:07:39Z",
-      "updated_at": "2026-12-24T00:20:15Z",
+      "updated_at": "2026-12-24T00:44:55Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30193,6 +30199,22 @@
       "started_at": "2026-12-24T00:20:15Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "5bdc2031a1a4c734844de5a359f4ca84154761a4",
+      "completed_at": "2026-12-24T00:44:55Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T00:44:55Z",
+          "kind": "review",
+          "text": "A tally route and app command (API 2.5) count tasks by sprint and kind and list the filter values, from atm-lib on both stores. The header, scope bar and filter options read it, and the needs-you chip reads the summary. Check: saved views are checked against the tally, and the e2e fixture tallies the views it serves. Facet counts and N of M still read loaded tasks (ATM-1218).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
