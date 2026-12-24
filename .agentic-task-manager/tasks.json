@@ -30835,7 +30835,7 @@
       "description": "Part b3f of [ATM-1218](the list and board paged), split from [ATM-1230](b3d): the progress tab and the activity widget read what they show from atm, not the page's full load of the tasks (and its archive).\n\n## Readers to move (as of ATM-1230)\n- The progress tab (`ProgressTab.svelte`): `dashboard.historyFiltered` (its burndown, velocity and components), the range's start (`rangeStart(range, dashboard.history, …)`) and \"Showing N of M tasks\".\n- The activity widget (`ActivityWidget.svelte`): its tasks (`dashboard.history`), its series (`activitySeries(dashboard.tasks, …)`) and its first completion.\n\n## Change\n- atm serves what they chart, for the filters and the range the progress tab applies: the burndown and velocity series, each component's progress, the activity series, the range's start and the counts shown (beside the stats route, ATM-722, or as its extension). A design of its own: the filters the page applies have to reach atm as the request's.\n- The views read those; none asks for the archive's list to chart it.\n\n## Done when\nNeither reads the full load (unit tests with it empty); the progress and activity e2e specs pass; serve.test.mjs reads what is new on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a5d6-897a-76b1-9dfc-a989cd36f6ce"
       ],
@@ -30844,7 +30844,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T02:31:07Z",
-      "updated_at": "2026-12-24T03:25:11Z",
+      "updated_at": "2026-12-24T03:37:00Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30881,6 +30881,12 @@
           "kind": "answer",
           "text": "Which design for the progress tab and activity? (a, recommended) A history route like the graph and work routes: each task as its node plus the fields the charts read (created, started, completed, skipped, review and block times, work, resolution), no text. The page keeps its charts and filters. (b) atm computes the burndown, velocity, components and activity series itself, the page sending its filters and range in the request (needs the filter mapping of ATM-1218 first). → (a): a history route like the graph and work routes, each task as its node plus the fields the charts read (created, started, completed, skipped, review and block times, work, resolution), no text. The page keeps its charts and filters.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T03:37:00Z",
+          "kind": "review",
+          "text": "Design (a): a history route and project_history command (API 2.12), each task as its graph node plus times, rounds, blocks, work, resolution, agent_work, no text. The progress tab and the Activity pill read it through HistorySource, never the archive list. Also fixes ATM-1228 feed test to run git through the one runner (I24).",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T03:25:11Z",
@@ -30889,10 +30895,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T03:25:11Z"
-      }
+      "commit": "0f4165ae5970c45e1c3b79b7b301d7f463418b41",
+      "review": "batch",
+      "completed_at": "2026-12-24T03:37:00Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a5fc-9f35-7142-9d7f-c5af1b5dcf6b",
