@@ -32603,7 +32603,7 @@
       "number": 1275,
       "name": "A sync interval sidedb refuses is named, not dropped",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "done",
       "description": "Found by [ATM-1271](docs/sidedb-0.7-spike.md#for-sidedb): atm takes any `atm.db.sync.interval` from sidedb's shortest up (`SyncInterval::parse`, 3600 s in its own test), but sidedb refuses an interval over its backoff cap, 900 s (`InvalidPolicy(\"a backoff cap of 900s is under the interval, 3600s\")`), and `SyncInterval::schedule` drops the refusal: the replica silently keeps sidedb's default.\n\n## Change\n- `SyncInterval::parse` refuses an interval sidedb would refuse, so `atm doctor` names it (as it names one too short).\n- The store says when sidedb refused a schedule, rather than dropping it.\n\n## Tests\nThe parse's table of cases (the shortest, the cap, past it), and the doctor's line.",
       "priority": "P3",
       "labels": [
@@ -32618,7 +32618,7 @@
         "crates/atm-fs/src/sidedb.rs"
       ],
       "created_at": "2026-12-24T21:16:54Z",
-      "updated_at": "2026-12-24T21:31:46Z",
+      "updated_at": "2026-12-24T21:31:48Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32634,10 +32634,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:31:46Z"
-      }
+      "commit": "ebc8ead6bb25428cda58ceafe8e9e344fe37e5e2",
+      "review": "batch",
+      "completed_at": "2026-12-24T21:31:48Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T21:31:48Z",
+          "kind": "review",
+          "text": "Fixed by making the interval work, not refusing it: the settings atm gives sidedb set a backoff cap no shorter than the interval (sidedb default is 15 min, and it refused a longer interval without a raised cap). Every interval atm takes is now applied. A new test runs the shortest to 86400 s, and the interval alone is still refused. Rust tests, clippy and the CLI suite pass.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
