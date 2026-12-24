@@ -5010,9 +5010,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sidedb"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "822c72bcc7dd827ed7aed5d2b82ed50b4c30f419d49034da9d4458d2d413fa51"
+checksum = "90d1acc68a12d01a1914ad310e4b519559d1c8eeb7516621740a8b4b24fc23ec"
 dependencies = [
  "cel",
  "clap",

@@ -588,7 +588,8 @@ fn sync(store: &mut SidedbStore<InMemoryRepository>) {
     store.loaded = OnceCell::new();
 }
 
-/// The fields of the clashes no rule settled, in the change feed of `store` after `since`
+/// The fields of the clashes no rule settled, in the change feed of `store` after `since` (sidedb 0.5: each item's
+/// unsettled clashes as they are now)
 fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
     let mut found = Vec::new();
     for update in store
@@ -597,8 +598,8 @@ fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String
         .changes(&ChangesQuery::new().since(since))
         .unwrap()
     {
-        if let Update::Clash { clash, .. } = update.unwrap() {
-            found.push(clash.field);
+        if let Update::Clashes { clashes, .. } = update.unwrap() {
+            found.extend(clashes.into_iter().map(|clash| clash.field));
         }
     }
     found
