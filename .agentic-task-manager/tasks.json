@@ -32168,7 +32168,7 @@
       "number": 1251,
       "name": "The dashboard on sidedb b1b1: what a page is ordered and filtered by, indexed",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part 1 of [ATM-1223](pages and counts read from sidedb), on [sidedb 0.6](docs/sidedb-0.6-spike.md) (ATM-1249): the schema's next version gives sidedb what a page of tasks is filtered and ordered by, indexed.\n\n## Change\n- **A lens from the current version** (the search lens's), named the same on every replica, as `schema::upgrade` applies them:\n  - the status's ID and kind derived from `{id, kind}` (`status_id`, `status_kind`), so a filter or a count by status or kind is sidedb's;\n  - labels and components indexed by their elements (`index` on a scalar holding a list: `eq`, `is_in`, `empty`);\n  - one `index_by` per order sidedb answers: `Key` (number), `Priority` (rank, number), `ReadyFirst` (ready descending, rank, number), `RecentlyStarted`, `RecentlyCompleted`, `RecentlyUpdated`, `RecentlyCreated` (atm's own timestamps, descending, then number). `Phase` (an unmigrated project's) stays atm-lib's, in memory.\n- **The priority's rank, a field the store writes beside each task** (as `open_issues`): the effective priority's place in the project's vocabulary (the default's for none). Written by the record's plan, which writes only the items whose value changed, so a reordered vocabulary rewrites the tasks whose rank moved, and no schema change follows it. Never part of what atm reads back.\n- The schema's tests: a database at the earlier version upgraded, idempotent; each order answers in atm's order on a few tasks (`TaskOrder::sort` as the oracle); labels and components found by an element and by none.\n\n## Done when\nA database at the current version opens at the new one, and sidedb answers a page in each of those orders, filtered by status, kind, label and component, the same as atm-lib's sort, in atm-db's tests.\n",
       "priority": "P2",
       "labels": [
@@ -32184,7 +32184,7 @@
         "crates/atm-db/src/sidedb/record.rs"
       ],
       "created_at": "2026-12-24T11:00:38Z",
-      "updated_at": "2026-12-24T11:00:44Z",
+      "updated_at": "2026-12-24T11:07:28Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32203,10 +32203,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T11:00:44Z"
-      }
+      "commit": "af711011480ca29f716c204e7d29c3108d94f15a",
+      "review": "batch",
+      "completed_at": "2026-12-24T11:07:28Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T11:07:28Z",
+          "kind": "review",
+          "text": "The page lens, the third schema version: status_id and status_kind derived, labels, components and the times indexed, one index_by per order (schema::order_keys, Phase left to atm-lib). The rank is a store field: a wrong or missing one is written again by the next change, and a reordered vocabulary rewrites the tasks whose rank moved. Each order checked against TaskOrder::sort.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a7b5-ca6b-7442-9912-48a2aa27f169",
