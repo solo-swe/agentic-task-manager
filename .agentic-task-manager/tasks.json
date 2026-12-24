@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1249,
+    "next_number": 1251,
     "review": "async"
   },
   "tasks": [
@@ -20010,13 +20010,14 @@
         "01a2a4fa-17be-764f-a7f6-11261a18d482",
         "01a2a4fa-19fb-7425-a12d-17ded137a83e",
         "01a2a4fa-1c2e-76d9-bb5f-fa55f1bcc767",
-        "01a2a568-4d54-749f-9b85-0ec5c127d059"
+        "01a2a568-4d54-749f-9b85-0ec5c127d059",
+        "01a2a7b1-5b18-71ac-b645-964077a4e6a4"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T07:50:36Z",
+      "updated_at": "2026-12-24T10:55:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -20094,7 +20095,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T01:09:18Z",
+      "updated_at": "2026-12-24T10:55:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -20125,6 +20126,12 @@
           "at": "2026-12-24T01:09:18Z",
           "kind": "note",
           "text": "sidedb 0.5.0 (ATM-1226, ATM-1227) has 0.4 dependencies: loro =1.21.1, cel =0.16.1, rusqlite 0.44, Apache-2.0. cargo deny check fails as on 0.4 (xxhash-rust BSL-1.0, heapless 0.7.17 advisories). The deny.toml decision is unchanged.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T10:55:52Z",
+          "kind": "note",
+          "text": "sidedb 0.6.0 (ATM-1248) has 0.5 dependencies: loro =1.21.1, cel =0.16.1, rusqlite 0.44, Apache-2.0. The deny.toml decision is unchanged.",
           "by": "claude:1e915263"
         }
       ],
@@ -30439,19 +30446,22 @@
       "labels": [
         "storage"
       ],
-      "description": "Follow-up of [ATM-1220](the tasks route pages and counts). ATM-1220 cuts the page in atm-lib after the filters, on both stores, so only the page's tasks are worked out and sent. But a project on sidedb still reads every task into memory when it opens (atm-db's sidedb store loads its item snapshot whole), and each view's derived facts (ready, waiting for, the tasks that point at it) read the other tasks.\n\n## Change\n- The sidedb store reads lazily: a page of a filtered list, its order and its count from sidedb's query (`Query::order`, `limit`, `after`; docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms, a count in 0.4 ms), without loading every task.\n- What the views derive from the other tasks comes from sidedb's derived values and indexes (its ready kind, links read by ID), not from the whole list.\n- The route, the app's command and the page stay as ATM-1220 left them.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
+      "description": "Follow-up of [ATM-1220](the tasks route pages and counts). ATM-1220 cuts the page in atm-lib after the filters, on both stores, so only the page's tasks are worked out and sent. But a project on sidedb still reads every task into memory when it opens (atm-db's sidedb store loads its item snapshot whole), and each view's derived facts (ready, waiting for, the tasks that point at it) read the other tasks.\n\nsidedb 0.6 gives what this waited for (SDB-IN-14 and SDB-IN-15; [the 0.6 spike](docs/sidedb-0.6-spike.md), section 23): `Order::by` over indexed and derived fields with indexes the schema declares (`KindSchema::index_by`, `Lens::index_by`), lists found by their elements (`index` on a scalar holding a list; `eq`, `is_in`, `empty`), and `Items::count`. The spike's To Do column at 10,000 tasks: a page of 50 in 1.7 ms, in atm's order, its count in 0.33 ms.\n\n## Change\n- **The Store trait gets an optional page answer**, as `ready_tasks` and `search` are (none: atm-lib pages in memory, as the JSON store keeps doing). sidedb's store answers a filtered list's page, in its order, and its count from sidedb's query, without loading every task.\n- **The schema's next version, a lens:**\n  - the status's kind and ID derived from `{id, kind}` and indexed;\n  - the priority's rank derived from the project's priority vocabulary (the default priority's rank for none), and derived again by a lens when the vocabulary is reordered;\n  - labels and components indexed by their elements;\n  - one `index_by` per `TaskOrder`: `Key` (number), `Priority` (rank, number), `ReadyFirst` (ready descending, rank, number), `RecentlyStarted`, `RecentlyCompleted`, `RecentlyUpdated` and `RecentlyCreated` (atm's timestamps, descending), `Phase` (phase, number).\n- **The page's start stays a count:** the IDs before it give its position (2.5 ms at the 2,500th in the spike).\n- **What the views derive from the other tasks** comes from sidedb's derived values (ready, waiting, blocked) and links read by ID for the page's tasks, not from the whole list.\n- The route, the app's command and the page stay as ATM-1220 left them.\n\nOnce a schema with `index_by` is set, an atm on sidedb 0.5 can't write the store: atm pins one sidedb version (ATM-1249), and the release notes say so.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
-        "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
+        "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
+        "01a2a7b1-0efc-74d2-b88d-c0eaaed6c2da"
       ],
       "files": [
         "crates/atm-db/src/sidedb.rs",
-        "crates/atm-lib/src/query.rs"
+        "crates/atm-lib/src/query.rs",
+        "docs/sidedb-0.6-spike.md",
+        "crates/atm-db/src/sidedb/schema.rs"
       ],
       "created_at": "2026-12-24T00:16:45Z",
-      "updated_at": "2026-12-24T08:32:29Z",
+      "updated_at": "2026-12-24T10:55:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30471,6 +30481,11 @@
           "from": "2026-12-24T04:08:35Z",
           "to": "2026-12-24T04:33:14Z",
           "on": "user"
+        },
+        {
+          "from": "2026-12-24T07:51:57Z",
+          "to": "2026-12-24T10:55:47Z",
+          "on": "user"
         }
       ],
       "notes": [
@@ -30485,23 +30500,21 @@
           "kind": "note",
           "text": "Asked of sidedb (2026-12-24): SDB-IN-14 order a query by an indexed or derived field, SDB-IN-15 index a list field elements for exact filters with ids and count. Revisit once sidedb has analyzed them.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T10:55:47Z",
+          "kind": "answer",
+          "text": "sidedb 0.5 cannot answer the pages the dashboard asks: Query orders only by ID, creation or last update (no order by a field, so not by key, priority, ready first, last started or completed), and a list field (labels, components) cannot be indexed, so it cannot filter on them. The chosen design (a) needs both. Which way? (1) Ask sidedb for ordering by a field and indexing list members (filed in its inbox), and wait. (2) Keep paging in memory but keep the read snapshot alive in the service between requests, so a page reads only what changed (recommended: no sidedb change, most of the gain). (3) Page from sidedb only the orders it has (recently updated or created, unfiltered), the rest in memory. → (1): sidedb delivered both in 0.6.0 (SDB-IN-14 Order::by with index_by, SDB-IN-15 lists indexed by their elements), checked in ATM-1248’s spike. Design (a) goes ahead on ATM-1249.",
+          "by": "claude:1e915263"
         }
       ],
-      "started_at": "2026-12-24T07:50:37Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T07:50:37Z"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "sidedb 0.5 cannot answer the pages the dashboard asks: Query orders only by ID, creation or last update (no order by a field, so not by key, priority, ready first, last started or completed), and a list field (labels, components) cannot be indexed, so it cannot filter on them. The chosen design (a) needs both. Which way? (1) Ask sidedb for ordering by a field and indexing list members (filed in its inbox), and wait. (2) Keep paging in memory but keep the read snapshot alive in the service between requests, so a page reads only what changed (recommended: no sidedb change, most of the gain). (3) Page from sidedb only the orders it has (recently updated or created, unfiltered), the rest in memory."
-      ],
-      "blocked_at": "2026-12-24T07:51:57Z"
+      "attempts": [
+        {
+          "from": "2026-12-24T07:50:37Z",
+          "to": "2026-12-24T07:51:57Z",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a583-3221-70e6-85c8-1095e326912d",
@@ -31989,7 +32002,7 @@
       "number": 1248,
       "name": "Try sidedb 0.6: a spike and its report",
       "type": "docs",
-      "status": "in_progress",
+      "status": "done",
       "description": "As [ATM-1226](docs/sidedb-0.5-spike.md) did for 0.5 (and ATM-1206 for 0.4): try sidedb 0.6 and report what it changes for atm.\n\n## What to do\n- Read what 0.6 offers from its public docs and its GitHub repository only (release notes, changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/` (a workspace of its own, never built by CI), 0.5's spike on 0.6, with a section for what 0.6 adds:\n  - what our open requests asked for: SDB-IN-14 (order a query by an indexed or derived field) and SDB-IN-15 (a list field's elements indexed for exact filters, with ids and a count), for ATM-1223's pages and counts;\n  - a store 0.5 wrote, opened by 0.6;\n  - atm's own sidedb store ported to 0.6 in a throwaway worktree, its tests run.\n- The report in `docs/` beside the earlier ones: what is new or changed since 0.5, what it fixes and breaks in atm, what of atm's own code it lets go, and what atm should adopt now, as which tasks.\n- Follow-up tasks with their dependencies; the sprint's waiting tasks (ATM-1223, ATM-1087, ATM-1089's dependencies) unblocked or updated.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).\n",
       "priority": "P1",
       "labels": [
@@ -32003,7 +32016,7 @@
         "docs/"
       ],
       "created_at": "2026-12-24T10:46:06Z",
-      "updated_at": "2026-12-24T10:46:11Z",
+      "updated_at": "2026-12-24T10:55:56Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32023,10 +32036,97 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T10:46:11Z"
-      }
+      "commit": "1fe48a9478d067dfef17f71112ba2ef1cf7800d0",
+      "review": "batch",
+      "completed_at": "2026-12-24T10:55:56Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T10:55:56Z",
+          "kind": "review",
+          "text": "sidedb 0.6 delivers SDB-IN-14 (Order::by with index_by) and SDB-IN-15 (lists found by their elements, count_by). atm compiles unchanged, 932 store tests pass. The To Do column at 10,000 tasks pages in 1.7 ms in atm’s order. Follow-ups: ATM-1249 (pin 0.6), ATM-1223 unblocked with the design, ATM-1250 (tallies by count_by). Check: the priority rank as a derived field from the vocabulary.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
+    },
+    {
+      "id": "01a2a7b1-0efc-74d2-b88d-c0eaaed6c2da",
+      "number": 1249,
+      "name": "atm on sidedb 0.6.0",
+      "type": "infra",
+      "status": "todo",
+      "description": "From [ATM-1248](docs/sidedb-0.6-spike.md): move atm from sidedb 0.5.0 to 0.6.0, as ATM-1227 moved it to 0.5.\n\n## Change\n- The workspace's pin `sidedb = \"=0.6.0\"` and the lock file. No code or test change: atm-db's, atm-fs's and atm-review's 932 tests pass on 0.6 unchanged (the spike's throwaway port).\n- CHANGELOG and WHATS-NEW: a project's sidedb store opened by this atm rebuilds its index once on the first open (about 1.3 s for 10,000 tasks); an atm on 0.5 can still open it until a schema with `index_by` is set (ATM-1223).\n- deny.toml unchanged: 0.6 has 0.5's dependencies. `cargo deny check` fails as before on loro's xxhash-rust and heapless 0.7 (ATM-1089).\n\n## Done when\nThe workspace builds and its tests pass on 0.6.0; the CLI suite's sidedb tests pass.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7a8-7d56-723c-b52d-ff38aceac8be"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "CHANGELOG.md",
+        "WHATS-NEW.md"
+      ],
+      "created_at": "2026-12-24T10:55:28Z",
+      "updated_at": "2026-12-24T10:55:28Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T10:55:28Z"
+        }
+      ],
+      "related": [
+        "01a2a597-e353-7390-950f-f4319af72f0f"
+      ]
+    },
+    {
+      "id": "01a2a7b1-5b18-71ac-b645-964077a4e6a4",
+      "number": 1250,
+      "name": "The dashboard on sidedb b1c: the filters’ tallies counted by sidedb",
+      "type": "feature",
+      "status": "todo",
+      "description": "Follow-up of [ATM-1223](pages and counts read from sidedb), from [ATM-1248](docs/sidedb-0.6-spike.md). The header's and the filters' counts (ATM-1221's tally: by status kind, priority, type, label and component, with the page's other filters) come from sidedb's `Items::count_by` on a project on sidedb, one call per field, rather than from every task in memory.\n\n## Change\n- The Store trait's optional answer for a tally (none: atm-lib tallies in memory, as the JSON store keeps doing); sidedb's store answers it with `count_by` over the fields ATM-1223's schema indexes (0.4 to 1.6 ms a field at 10,000 tasks in the spike).\n- A label or component counts once per task that has it; the tasks with none are the `None` count.\n- The route, the app's command and the page stay as they are.\n\n## Done when\nA project on sidedb with 5,000 tasks answers its tally without reading the tasks (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a568-4d54-749f-9b85-0ec5c127d059"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-lib/src/query.rs",
+        "tests/scripts/bench.mjs"
+      ],
+      "created_at": "2026-12-24T10:55:47Z",
+      "updated_at": "2026-12-24T10:55:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T10:55:47Z"
+        }
+      ],
+      "related": [
+        "01a2a55f-f5d9-7672-9ab0-1a1891012468",
+        "01a2a7a8-7d56-723c-b52d-ff38aceac8be"
+      ]
     }
   ]
 }
