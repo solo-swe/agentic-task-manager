@@ -497,9 +497,13 @@ export class DashboardState {
     return !!home && linkDown(machineLinks.of(home.machine)?.state);
   });
   /** Whether the List and the board load their tasks from atm a page at a time (ATM-1235, ATM-1236; the inbox's items
-   * and phases read as sprints too, ATM-1240): not yet where a page can't show what the loaded tasks do, until they go
-   * (ATM-1218): a remote project (ATM-1241), tasks shown from a linked worktree (ATM-1242) */
-  pagedViews = $derived(!(this.projectId && remoteHome(this.projectId)) && this.branches.size === 0);
+   * and phases read as sprints too, ATM-1240; a remote project through its machine, ATM-1241): not yet where a page
+   * can't show what the loaded tasks do, until they go (ATM-1218): a remote project whose atm isn't known to speak
+   * this page's API (an older one doesn't page), tasks shown from a linked worktree (ATM-1242) */
+  pagedViews = $derived.by(() => {
+    const home = this.projectId ? remoteHome(this.projectId) : undefined;
+    return (!home || machineLinks.speaksOurs(home.machine)) && this.branches.size === 0;
+  });
   /** The machines the views across projects leave out now, as their connections say (ATM-1041,
    * docs/remote-projects-design.md §5.4): each with how many projects and why */
   absent = $derived(absentMachines(this.projects, (machine) => machineLinks.of(machine)?.state));

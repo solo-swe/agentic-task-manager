@@ -31458,7 +31458,7 @@
       "number": 1241,
       "name": "The dashboard on sidedb b4g: a remote project paged",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Part b4g of [ATM-1218](the full load gone), split from [b4f](ATM-1240): the List and the board of a remote project are paged.\n\nToday the page shows a remote project (`<id>@<machine>`, docs/remote-projects-design.md) from its loaded tasks: `dashboard.pagedViews` is false for it. The page reads it through the machine's link.\n\n## Change\n- The machine link carries the tasks route's paging and the tally's filters, the same queries a local project gets.\n- The page's list source asks a remote project's pages as a local one's (`lib/api/remote`).\n- Its fallback in `pagedViews` goes.\n\n## Done when\nUnit tests cover the remote route's paged answer. An e2e spec opens a remote project's List and board paged, counting the tasks asked for.\n",
       "priority": "P1",
       "labels": [
@@ -31471,7 +31471,7 @@
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-24T06:31:51Z",
-      "updated_at": "2026-12-24T06:31:51Z",
+      "updated_at": "2026-12-24T06:49:44Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31486,7 +31486,17 @@
       ],
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
-      ]
+      ],
+      "started_at": "2026-12-24T06:49:44Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T06:49:44Z"
+      }
     },
     {
       "id": "01a2a6bf-b869-7599-8545-339668551edb",

@@ -5,6 +5,7 @@
 import type { LinkState } from '$generated/api';
 import { machineFacts, retryMachine, watchMachine } from '../api/machines';
 import { setMachineApi, setMachineConnected } from '../api/remote';
+import { apiFit, type ApiFit } from '../api-version';
 
 /** A machine's connection as last told: its state, the words for it, and when it was told (ms; a retry's time is
  * counted from it, ATM-1055) */
@@ -21,6 +22,8 @@ class MachineLinks {
   generation = $state(0);
   /** Why the last Retry now failed, until the next */
   problem = $state<string | null>(null);
+  /** How each machine's change API fits this page's, as its atm last said (ATM-1196); none before it answers */
+  fits = $state.raw<Record<string, ApiFit>>({});
 
   /** Watch machines `machines`, until the function returned */
   watch(machines: readonly string[]): () => void {
@@ -45,7 +48,15 @@ class MachineLinks {
   /** Ask atm on `machine` which change API it speaks: kept when it answers */
   async #askApi(machine: string) {
     const facts = await machineFacts(machine);
-    if (facts) setMachineApi(machine, facts.api);
+    if (!facts) return;
+    setMachineApi(machine, facts.api);
+    this.fits = { ...this.fits, [machine]: facts.api === null ? 'server-older' : apiFit(facts.api) };
+  }
+
+  /** Whether atm on `machine` answers the page's queries as this page asks them: its change API known to fit this
+   * page's (ATM-1241: an older one doesn't page the tasks) */
+  speaksOurs(machine: string): boolean {
+    return this.fits[machine] === 'compatible';
   }
 
   /** Machine `machine`'s connection, when told */

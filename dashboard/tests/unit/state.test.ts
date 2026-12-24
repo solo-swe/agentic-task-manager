@@ -589,6 +589,14 @@ describe('loading', () => {
       machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       expect(s.remoteDown).toBe(false);
       machineLinks.states = {};
+      // Paged once its atm is known to speak this page's API (ATM-1241); before, or an older one, the loaded tasks
+      machineLinks.fits = {};
+      expect(s.pagedViews).toBe(false);
+      machineLinks.fits = { box: 'server-older' };
+      expect(s.pagedViews).toBe(false);
+      machineLinks.fits = { box: 'compatible' };
+      expect(s.pagedViews).toBe(true);
+      machineLinks.fits = {};
     });
 
     // ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects

@@ -2442,11 +2442,17 @@ export class TasksServer {
         ? answer(200, { generated_at: '2026-11-17T10:00:00Z', ...(found as object) })
         : answer(404, { error: `no review ${review}` });
     }
+    const query = new URLSearchParams(request.path.split('?')[1] ?? '');
     if (route === 'tasks') {
-      const parsed = JSON.parse(asTaskViews(project.body)) as Record<string, unknown>;
+      // A page of a List or board query (ATM-1241), as the route answers it; without one, every view
+      const parsed = JSON.parse(
+        query.has('limit') ? asListPage(asTaskViews(project.body), query, null) : asTaskViews(project.body),
+      ) as Record<string, unknown>;
       delete parsed.generated_at;
       return answer(200, parsed);
     }
+    // Its tally with the filters' facets (ATM-1221, ATM-1234), of the same views
+    if (route === 'tally') return answer(200, JSON.parse(asTally(asTaskViews(project.body), null, query)));
     if (route === 'timeline') {
       const parsed = JSON.parse(asTimeline(project.body, null, new URLSearchParams(request.path.split('?')[1] ?? '')));
       delete parsed.generated_at;

@@ -42,8 +42,32 @@ test.describe('remote projects in the app', () => {
     expect(
       tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/projects/atm/tasks')),
     ).toBe(true);
+    // Its board paged through its machine, as a local project's (ATM-1241): each column a page of its own
+    await expect
+      .poll(() =>
+        tasksServer.remoteRequests.some((r) =>
+          r.startsWith('box GET api/v2/workspaces/work/projects/atm/tasks?status=todo&sort=ready_first&offset=0'),
+        ),
+      )
+      .toBe(true);
+    expect(
+      tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/projects/atm/tally')),
+    ).toBe(true);
     // Connected: nothing over the page
     await expect(page.locator('#remote-status')).toHaveCount(0);
+  });
+
+  test('an atm there of an older change API isn’t asked for pages: the board shows the tasks loaded (ATM-1241)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    tasksServer.machineWhoami = { ...tasksServer.machineWhoami, api: '3.0' };
+    await page.goto('/');
+    await page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"] [role="tab"]').click();
+    await page.locator('#tab-kanban').click();
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    expect(tasksServer.remoteRequests.some((r) => r.includes('/atm/tasks?') && r.includes('limit='))).toBe(false);
   });
 
   test('its machine away: what happened over the last answer, dimmed; Retry now connects again', async ({

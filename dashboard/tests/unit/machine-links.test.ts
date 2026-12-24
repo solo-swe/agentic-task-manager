@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MachineNotice } from '$generated/api';
+import { API_VERSION, type MachineNotice } from '$generated/api';
 
 // ATM-1039: the workspace's machines' connections, their watches and Retry now faked
 const f = vi.hoisted(() => ({
@@ -70,6 +70,18 @@ describe('the machines’ connections', () => {
     f.told.get('mini')!({ machine: 'mini', state: { kind: 'connected' }, words: null });
     await vi.waitFor(() => expect(f.facts).toHaveBeenCalledTimes(3));
     expect(f.api.mock.calls.map(([machine]) => machine)).toEqual(['box', 'box']);
+  });
+
+  it('a machine speaks this page’s API once its atm says a fitting one (ATM-1241): none before, an older or newer one not', async () => {
+    machineLinks.fits = {};
+    machineLinks.watch(['box', 'old', 'new', 'quiet']);
+    const answers: Record<string, string | null> = { box: API_VERSION, old: '3.0', new: '99.0', quiet: null };
+    f.facts.mockImplementation(async (machine: string) => ({ api: answers[machine] }));
+    expect(machineLinks.speaksOurs('box')).toBe(false);
+    for (const machine of Object.keys(answers))
+      f.told.get(machine)!({ machine, state: { kind: 'connected' }, words: null } as MachineNotice);
+    await vi.waitFor(() => expect(Object.keys(machineLinks.fits)).toHaveLength(4));
+    expect(Object.keys(answers).map((m) => machineLinks.speaksOurs(m))).toEqual([true, false, false, false]);
   });
 
   it('Retry now: a new connection, the watches started again; a refusal says why until the next', async () => {

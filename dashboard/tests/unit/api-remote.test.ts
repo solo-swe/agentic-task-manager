@@ -54,6 +54,15 @@ describe('a page URL’s route on its machine', () => {
   it.each([
     ['/api/v1/projects/atm%40box/tasks', 'api/v2/workspaces/work/projects/atm/tasks'],
     ['/api/v1/projects/atm@box/tasks?view=board', 'api/v2/workspaces/work/projects/atm/tasks?view=board'],
+    // A board column's page and the tally with its filters (ATM-1241), as a local project asks them
+    [
+      '/api/v1/projects/atm@box/tasks?status=todo&sort=ready_first&offset=50&limit=50',
+      'api/v2/workspaces/work/projects/atm/tasks?status=todo&sort=ready_first&offset=50&limit=50',
+    ],
+    [
+      '/api/v1/projects/atm@box/tally?label=ui&backlog=true',
+      'api/v2/workspaces/work/projects/atm/tally?label=ui&backlog=true',
+    ],
     ['/api/v2/workspaces/default/projects/atm@box/reviews/CR-1', 'api/v2/workspaces/work/projects/atm/reviews/CR-1'],
     ['/api/v1/projects/atm@box/documents/docs/a%20b.md', 'api/v2/workspaces/work/projects/atm/documents/docs/a%20b.md'],
     ['/p/atm@box/claims.json', 'api/v2/workspaces/work/projects/atm/claims'],
