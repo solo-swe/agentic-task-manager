@@ -31332,7 +31332,7 @@
       "number": 1239,
       "name": "The dashboard on sidedb b4e: references shown without the loaded tasks",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4e of [ATM-1218](the full load gone): the page shows a reference to a task without the loaded tasks.\n\nToday `dashboard.refOf` and `dashboard.findTask` look a key up in the loaded tasks and the archive (`taskMap`, `archiveMap`), as does the search's `named` (a key typed whole). They serve a card's dependencies and related tasks, the details panel, links in documents (CompMd) and in reviews, and the List's search for a key. Once the full load goes, there is nothing to look them up in.\n\n## Change\n- atm serves what a task view names with the view: its dependencies' and related tasks' key, name, status and kind, the way `derived.foreign` serves another project's (one shape for both). Cards and the details panel read those.\n- A reference typed or linked (a document, a review, the search) is resolved by atm: the tasks route by key (`only=` takes a key or an alias as well as an ID), asked when it is shown, with a cache per project.\n- `foreignTasks` and the loaded maps' lookups go from the state.\n\n## Done when\nUnit tests cover the refs served on both stores and the page's lookups with no tasks loaded. e2e covers a card's dependencies, a document's task link and a key typed in the search, with the fixture serving no full load.\n",
       "priority": "P1",
       "labels": [
@@ -31346,7 +31346,7 @@
         "dashboard/src/lib/state.svelte.ts"
       ],
       "created_at": "2026-12-24T05:39:55Z",
-      "updated_at": "2026-12-24T05:40:10Z",
+      "updated_at": "2026-12-24T06:31:00Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31368,10 +31368,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T05:40:10Z"
-      }
+      "commit": "d274be0b8f5079eee877cb7c219c567801206600",
+      "review": "batch",
+      "completed_at": "2026-12-24T06:31:00Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T06:31:00Z",
+          "kind": "review",
+          "text": "Check every task view carries derived.linked (the same project tasks it links, as TaskLink) and the details route serves the plain TaskView (API 4.0). only= resolves keys and aliases. The page reads refs from the task own view, opens details by any reference (address renamed to the key once atm answers, a missing one says so, the Omniboard falls back to the project), and the card tabs ask atm. findTask, archiveMap and foreignTasks are gone.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a690-2a0f-7179-a433-87b92057c732",
