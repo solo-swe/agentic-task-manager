@@ -30109,7 +30109,7 @@
       "description": "Part b1 of [ATM-1218](counts and long lists paged), split from it: the server pages and counts, so the page can load only what it shows.\n\n## Change\n- The tasks route (v1 and v2) and the app's `project_tasks` take `sort` (recently updated, recently created, or by key), `offset` and `limit`, and answer `total`: how many tasks the filters and search keep, before the page is cut.\n- On sidedb the count, the order and the page come from the database (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms); on files the same rules in memory, so the page has one path for both stores.\n- Without `limit` the answer is every match, as now, so nothing in the page changes until it asks for a page.\n\n## Done when\nserve.test.mjs pages and counts on both stores (the same tasks, in the same order); atm-lib and atm-db unit tests for the order, the page and the count, past the end and at each limit; the API version moves.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -30117,7 +30117,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-24T00:07:33Z",
-      "updated_at": "2026-12-24T00:07:54Z",
+      "updated_at": "2026-12-24T00:20:01Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30135,6 +30135,22 @@
       "started_at": "2026-12-24T00:07:54Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "34d7b62e4be5cb8592179c93e9f2b46b774226ae",
+      "completed_at": "2026-12-24T00:20:01Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T00:20:01Z",
+          "kind": "review",
+          "text": "Tasks route and project_tasks take sort (key, recently_updated, recently_created), offset and limit (1 to 1000), and answer total. Cut in atm-lib after the filters on both stores, views only for the page. API 2.4. Check: sidedb still loads its tasks whole on open, so paging from the database itself is ATM-1223.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
