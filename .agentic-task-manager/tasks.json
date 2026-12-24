@@ -32419,7 +32419,7 @@
       "number": 1272,
       "name": "atm on sidedb 0.7.0",
       "type": "infra",
-      "status": "in_progress",
+      "status": "done",
       "description": "From [ATM-1271](docs/sidedb-0.7-spike.md): move atm from sidedb 0.6.0 to 0.7.0, as ATM-1249 moved it to 0.6.\n\n## Change\n- The workspace's pin `sidedb = \"=0.7.0\"` and the lock file.\n- The port of 0.7's renames (the report's *What it breaks*), with no change of behavior:\n  - `repo.database(Some(name))` is `repo.database(name)`;\n  - `repo.create(name, Some(&schema))` is `repo.create_with(name).schema(&schema).build()`;\n  - atm's own syncs (atm-review's first sync and a new database's, and the tests') asked for one now: `sync_with(&SyncOptions::new().now())`.\n  - Files: `crates/atm-db/src/sidedb.rs`, `crates/atm-review/src/sidedb/store.rs`, `crates/atm-fs/src/sidedb.rs`, and the tests the report lists.\n- CHANGELOG and WHATS-NEW: nothing a user sees; a project's sidedb store opens as before, and an atm on 0.6 can still open it.\n- deny.toml unchanged: 0.7 has 0.6's dependencies. `cargo deny check` fails as before on loro's xxhash-rust and heapless 0.7 (ATM-1089).\n\n## Done when\nThe workspace builds and its tests pass on 0.7.0; the CLI suite's sidedb tests pass.",
       "priority": "P1",
       "labels": [
@@ -32437,7 +32437,7 @@
         "CHANGELOG.md"
       ],
       "created_at": "2026-12-24T21:16:54Z",
-      "updated_at": "2026-12-24T21:17:54Z",
+      "updated_at": "2026-12-24T21:21:40Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32457,10 +32457,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:17:54Z"
-      }
+      "commit": "d7b5d42b7ddd84efe4ba9610c7527ccf9f63cdf7",
+      "review": "batch",
+      "completed_at": "2026-12-24T21:21:40Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T21:21:40Z",
+          "kind": "review",
+          "text": "atm on sidedb =0.7.0: the pin, the lock file (sidedb only) and the port of the renames (database by name, create_with, sync_with now), no change of behavior. 3906 Rust tests, clippy and the CLI suite pass. Release entry left to the release, as with 0.5 and 0.6: nothing a user sees, and stores move between 0.6 and 0.7 both ways. deny.toml unchanged (ATM-1089).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9e9-ff33-76be-9010-f7ec79d14fc0",
