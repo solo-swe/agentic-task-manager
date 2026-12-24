@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1259,
+    "next_number": 1271,
     "review": "async"
   },
   "tasks": [
@@ -31940,6 +31940,404 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2a9c9-b5f1-770f-b8d3-7c671c02dc94",
+      "number": 1259,
+      "name": "atm review round hangs on git patch-id",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "Reported from CompMD (ATM-IN-77): `atm review round CR-601 --range 4aba705e..a745574b --note-file <file>` never ended, printing nothing and recording no round. atm waited with no CPU used, with one child, `git patch-id --stable`, also idle. `--dry-run` answered at once, and `atm review create` with the same range worked.\n\n## Change\n- Find why the round waits on `git patch-id`: likely the pipes to it block each other on a large diff (the range had `tasks.json`, about 1 MB), or its input is never closed. The round's first range shared no history with `main` (made by `git subtree split`), which may or may not matter.\n- Fix it so a round over such a range is recorded.\n- A git command atm waits on never hangs a command for good: a time limit, and a message naming what git didn't answer.\n\n## Tests\nA round over a range with a large file and over histories that share nothing, in the CLI suite or atm-vcs' integration tests.",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-vcs/src"
+      ],
+      "created_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:41:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:41:38Z"
+        }
+      ],
+      "from": [
+        "IN-77"
+      ]
+    },
+    {
+      "id": "01a2a9c9-b5f1-770f-b8d3-7c6851a3e5c1",
+      "number": 1260,
+      "name": "The stale-approval refusal says what happened",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "From ATM-IN-77: `atm task state CMD-839 done` refused with \"CMD-839's approval in CR-601 is stale: a commit landed on it since\". But the commit (`a745574b`) was made before CR-601 was opened: the review simply didn't contain it.\n\n## Change\nWhen the task's commit not in the approved review predates the review, the refusal says so: the review doesn't contain that commit, and a round adding it (or a review of it) is what approves it. The case of a commit made after the approval keeps its wording. Consider saying it when the review is opened too, if a task's commits are left out of its range.\n\n## Tests\natm-lib's unit tests of the refusal, for a commit before and after the review.",
+      "priority": "P3",
+      "labels": [
+        "reviews"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:41:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:41:38Z"
+        }
+      ],
+      "from": [
+        "IN-77"
+      ]
+    },
+    {
+      "id": "01a2a9c9-b5f1-770f-b8d3-7c692ae0eae3",
+      "number": 1261,
+      "name": "A review page's back link goes to the project's first shown tab when Reviews is off",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "From ATM-IN-76: a code review page opened or reloaded directly has a link back to the project's Reviews tab. Reviews is an optional tab, which the customization can turn off.\n\n## Change\nThe back link goes to the Reviews tab when it is shown, else to the project's first shown tab (its default), named so.\n\n## Tests\nA unit test of the link's target with Reviews on and off, and an e2e check in the review page's spec.",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib"
+      ],
+      "created_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:41:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:41:38Z"
+        }
+      ],
+      "from": [
+        "IN-76"
+      ]
+    },
+    {
+      "id": "01a2a9c9-b5f1-770f-b8d3-7c6ae425459e",
+      "number": 1262,
+      "name": "Needs-you shown as a mark, without numbers",
+      "type": "polish",
+      "status": "todo",
+      "description": "From ATM-IN-75: the counts that say what needs the user's attention (on the sidebar's rows and tabs) are a distraction.\n\n## Change\nShow a mark instead, as the review updates are shown, without a number; what waits stays in its tooltip and the needs-you list. The numbers' place is then free for the keyboard shortcut hints (ATM-IN-72's design).\n\n## Tests\nThe component tests and e2e specs that read the counts, changed to the mark; the screenshots at the sprint's end.",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/shell"
+      ],
+      "created_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:41:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:41:38Z"
+        }
+      ],
+      "from": [
+        "IN-75"
+      ]
+    },
+    {
+      "id": "01a2a9c9-b5f1-770f-b8d3-7c6bd7dd09f2",
+      "number": 1263,
+      "name": "Design: global keyboard shortcuts, with hints when Cmd or Ctrl is held",
+      "type": "docs",
+      "status": "todo",
+      "description": "From ATM-IN-72: research and design atm's keyboard shortcuts across the app and the dashboard, on familiar conventions (browsers, editors, Slack-like apps), building on what the code review page has.\n\n## What it covers\n- Show or hide the sidebar.\n- Close the current tab, where it can be closed (a project's row can't).\n- Jump to a tab: Cmd or Ctrl with a number.\n- Within a project, Cmd or Ctrl with Shift and a number: its tabs (Kanban, Inbox, ...).\n- Hints: holding Cmd or Ctrl shows each target's number where it is (the needs-you counts make room, ATM-IN-75), Shift too the project's tabs'.\n- What exists already, kept or changed, and the conflicts with the system's and the browser's own.\n\n## Done when\nA design document in `docs/` with the research and the shortcut table, and the implementation tasks it leads to proposed.",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "docs"
+      ],
+      "created_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:41:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:41:38Z"
+        }
+      ],
+      "from": [
+        "IN-72"
+      ]
+    },
+    {
+      "id": "01a2a9c9-b5f1-770f-b8d3-7c6cf0850321",
+      "number": 1264,
+      "name": "Review title bar: status pills become one icon, the details on hover",
+      "type": "polish",
+      "status": "todo",
+      "description": "From ATM-IN-74: the review's title bar shows its states as pills (\"needs info\", \"no one is listening\", ...), which take much of its room and say little at a glance.\n\n## Change\nOne icon in their place, its look the most pressing state; pointing at it (or focusing it) shows each state with its explanation. Read the same by a screen reader.\n\n## Tests\nThe review page's component tests and its e2e spec, changed to the icon; the screenshots at the sprint's end.",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib"
+      ],
+      "created_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:41:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:41:38Z"
+        }
+      ],
+      "from": [
+        "IN-74"
+      ]
+    },
+    {
+      "id": "01a2a9d1-17e8-725c-a0ba-128714b5318d",
+      "number": 1265,
+      "name": "The review's About box starts with its full title",
+      "type": "polish",
+      "status": "todo",
+      "description": "The review page's title bar often cuts a long CR title short. The review's information box (its About box, the first thing above the comments) starts with a line `Title: <the full title>`, wrapped, never cut.\n\n## Change\n- The About box's first line is the title in full.\n- When the About box is folded to one line, that line is the title.\n\n## Tests\nA component test of the About box with a long title (shown in full, first), and the folded state.",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/reviews/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T20:49:42Z",
+      "updated_at": "2026-12-24T20:49:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:49:42Z"
+        }
+      ],
+      "from": [
+        "IN-73"
+      ]
+    },
+    {
+      "id": "01a2a9d1-17e8-725c-a0ba-12884fb44611",
+      "number": 1266,
+      "name": "The sidebar rail keeps each row's full height, card tabs too, with their colored line and status icon",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "In the collapsed sidebar (the rail), every row keeps the height it has in the full sidebar, so nothing moves up or down when the sidebar slides open on hover. ATM-893 did this for plain tabs; card tabs (ATM-1110) are taller than the rail's rows, so they still jump.\n\n## Change\n- A card tab in the rail is as tall as in the full sidebar.\n- The rail shows each row's colored line and its status icon, so the rows stay recognizable.\n\n## Tests\nExtend the e2e test that checks showing or hiding the sidebar moves no row (`app.spec.ts`, ATM-893) to card tabs, and to hovering the rail open. Component tests of the rail row's line and icon.",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/shell/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T20:49:42Z",
+      "updated_at": "2026-12-24T20:49:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:49:42Z"
+        }
+      ],
+      "from": [
+        "IN-71"
+      ]
+    },
+    {
+      "id": "01a2a9d1-17e8-725c-a0ba-1289911bbae9",
+      "number": 1267,
+      "name": "A Clear button beside the sidebar's Open section closes every open tab",
+      "type": "feature",
+      "status": "todo",
+      "description": "A Clear button next to the sidebar's Open heading closes all the open tabs at once.\n\n## Change\n- Rows (the project rows and All) and pinned tabs stay; the window goes to the workspace's first row.\n- The closed tabs go onto the reopen list, so Reopen Closed Tab brings them back one at a time.\n- The button shows only when there is an open tab to close.\n\n## Tests\nUnit tests of the tabs' clear (rows and pins kept, the reopen list, the page shown after), a component test of the button, an e2e spec.",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "dashboard/src/lib/shell/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T20:49:42Z",
+      "updated_at": "2026-12-24T20:49:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:49:42Z"
+        }
+      ],
+      "from": [
+        "IN-70"
+      ]
+    },
+    {
+      "id": "01a2a9d1-17e8-725c-a0ba-128af294bfc9",
+      "number": 1268,
+      "name": "Dark mode: the Omniboard's project pills readable",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "On the All Projects board (the Omniboard), in dark mode, each card's project label is a filled pill whose text is the same color as its fill, so it can't be read.\n\n## Change\n- The pill's text and fill have enough contrast (WCAG AA for small text) in every theme, for every color of the project colors' palette.\n\n## Tests\nA unit test over the palette and the themes checking each pill's contrast, and the Omniboard card's screenshot in dark mode (regenerated at the sprint's end).",
+      "priority": "P1",
+      "labels": [
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/kanban/",
+        "dashboard/src/tokens.css",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T20:49:42Z",
+      "updated_at": "2026-12-24T20:49:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:49:42Z"
+        }
+      ],
+      "from": [
+        "IN-69"
+      ]
+    },
+    {
+      "id": "01a2a9da-02c8-70a7-8dc6-25ec26431bec",
+      "number": 1269,
+      "name": "The quick add's More… opens the new inbox item in the details' Edit mode",
+      "type": "polish",
+      "status": "todo",
+      "description": "Adding an inbox item with longer text uses the same editor as editing one (ATM-1171), not the quick add's plain box.\n\n## Change\n- The quick add (ATM-1173) gets a **More…** button, and Ctrl+Enter (⌘Enter on a Mac) does the same: it adds the item with what is typed so far (its first line the name, the rest the description; an empty box adds nothing and opens nothing), closes the quick add, and opens the new item's details already in Edit mode, with the focus in the description.\n- In the app, from the system-wide shortcut, More… brings the window forward on that item.\n- Enter, Shift+Enter and Esc keep what they do now.\n\n## Tests\nComponent tests of the quick add's More… and its key (the item added, the details opened in Edit mode, an empty box), and an e2e spec from `q` to the editor.",
+      "priority": "P2",
+      "labels": [
+        "inbox",
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/dialogs/",
+        "dashboard/src/lib/details/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T20:59:26Z",
+      "updated_at": "2026-12-24T20:59:26Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:59:26Z"
+        }
+      ],
+      "from": [
+        "IN-68"
+      ]
+    },
+    {
+      "id": "01a2a9da-02c8-70a7-8dc6-25edb78bc783",
+      "number": 1270,
+      "name": "The Inbox page's archived count is the inbox's own",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "The Inbox page shows \"N archived\" (the filters' Include archived, `dashboard.archivedCount`) with N the count of the project's archived **tasks**, not of its archived inbox items.\n\n## Change\n- On the Inbox page the count is the inbox collection's archived items, and Include archived shows only when there is one; on the Tasks page it stays the tasks' count.\n- Where atm serves the count (the summary or the archive's answer), it serves it per collection.\n\n## Tests\nUnit tests of the count per collection (none archived, tasks only, items only, both), a component test of the filters on each page.",
+      "priority": "P2",
+      "labels": [
+        "inbox",
+        "ux"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/state.svelte.ts",
+        "dashboard/src/lib/tasks/Filters.svelte",
+        "crates/atm-lib/src/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T20:59:26Z",
+      "updated_at": "2026-12-24T20:59:26Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T20:59:26Z"
+        }
+      ],
+      "from": [
+        "IN-78"
+      ]
     }
   ]
 }

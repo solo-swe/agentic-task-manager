@@ -1,7 +1,7 @@
 {
   "meta": {
     "collection": "inbox",
-    "next_number": 78,
+    "next_number": 79,
     "format": 2,
     "key": "ATM"
   },
@@ -677,111 +677,232 @@
       "name": "Inbox UI is clunky. Adding longer text, and especially editing is a weird ux.",
       "number": 68,
       "description": "Inbox UI is clunky. Adding longer text, and especially editing is a weird ux.",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-20T08:41:58Z",
-      "updated_at": "2026-12-20T08:41:58Z",
+      "updated_at": "2026-12-24T20:59:33Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:59:33Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:59:33Z",
+          "by": "claude:1e915263",
+          "text": "ATM-1171, 1172 and 1173 already made the inbox the task views with the details' Edit mode. What was left, adding longer text, became ATM-1269: the quick add's More… opens the new item in Edit mode. Creating tasks from the dashboard was decided against."
+        }
+      ]
     },
     {
       "id": "bf833773-218f-8095-9d75-e6fefa576654",
       "name": "Dark mode omniboard shows project labels in a color that is not readable at all, pill bgcolor and project names/icons are the same color or something is drawn over, it looks like there is a filled pill only, no text.",
       "number": 69,
       "description": "Dark mode omniboard shows project labels in a color that is not readable at all, pill bgcolor and project names/icons are the same color or something is drawn over, it looks like there is a filled pill only, no text.",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:32:26Z",
-      "updated_at": "2026-12-23T01:32:26Z",
+      "updated_at": "2026-12-24T20:49:53Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:49:53Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:49:53Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1268 (P1): the Omniboard's project pills get enough contrast in every theme, checked over the palette."
+        }
+      ]
     },
     {
       "id": "3469288e-9da8-86ca-8ff1-0710c2b94be4",
       "name": "Can we add a Clear/Clean button/icon next to Open in the sidebar, which closes all tabs with one click",
       "number": 70,
       "description": "Can we add a Clear/Clean button/icon next to Open in the sidebar, which closes all tabs with one click",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:33:09Z",
-      "updated_at": "2026-12-23T01:33:09Z",
+      "updated_at": "2026-12-24T20:49:53Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:49:53Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:49:53Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1267: Clear closes the open tabs, keeps rows and pins, and Reopen Closed Tab brings them back."
+        }
+      ]
     },
     {
       "id": "c597e8a4-0fa7-8189-b766-1c10b97dd3fa",
       "name": "when sidebar is in a strip mode, lets keep the heights of each card, so when hovered the tabs won't move vertically while sliding open. In the stip mode, we can show the colored line and status icon etc as appropriate so that height doesn't chantge with full sidebar and stipe.",
       "number": 71,
       "description": "when sidebar is in a strip mode, lets keep the heights of each card, so when hovered the tabs won't move vertically while sliding open. In the stip mode, we can show the colored line and status icon etc as appropriate so that height doesn't chantge with full sidebar and stipe.",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:34:47Z",
-      "updated_at": "2026-12-23T01:34:47Z",
+      "updated_at": "2026-12-24T20:49:52Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:49:52Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:49:52Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1266. ATM-893 already keeps plain tabs in place; card tabs are taller than the rail's rows, so the task covers them and the rail's colored line and status icon."
+        }
+      ]
     },
     {
       "id": "1ebc842c-bb2b-81c8-b22a-31c00d3146ce",
       "name": "Shortcuts design: let's do a research and make sure we are using familiar shotcuts. We can build on what we have built for Code Reviews, but we need to make them global. We need shortcuts for open/close sidebar, close the current tab (if possible, for instance project tabs cannot be closed), jump to tab (Cmd or Ctrl with numbers?) And within a project tab Ctrl+shift+number jumpt to a tab within project tab (like inbox, kanban etc)",
       "number": 72,
       "description": "Shortcuts design: let's do a research and make sure we are using familiar shotcuts. We can build on what we have built for Code Reviews, but we need to make them global. We need shortcuts for open/close sidebar, close the current tab (if possible, for instance project tabs cannot be closed), jump to tab (Cmd or Ctrl with numbers?) And within a project tab Ctrl+shift+number jumpt to a tab within project tab (like inbox, kanban etc)\n\nSome of this is already there, but we can make it visible when we press Ctrl/Cmd.",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:37:37Z",
-      "updated_at": "2026-12-23T01:41:48Z",
+      "updated_at": "2026-12-24T20:41:55Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:41:55Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:41:55Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1263: a research and design document for global keyboard shortcuts, with hints shown while Cmd or Ctrl is held. Its implementation tasks come from that document."
+        }
+      ]
     },
     {
       "id": "84af297f-5de2-8284-90d0-3c580ea23bd3",
       "name": "Review info (first comment) should start with a Title: <full CR title>, the title on the titlebar is not fully visible all the time it can be multiple lines and so on, having that there helps.",
       "number": 73,
       "description": "Review info (first comment) should start with a Title: <full CR title>, the title on the titlebar is not fully visible all the time it can be multiple lines and so on, having that there helps.",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:38:40Z",
-      "updated_at": "2026-12-23T01:38:40Z",
+      "updated_at": "2026-12-24T20:49:52Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:49:52Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:49:52Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1265: the review's About box starts with its full title, also when folded to one line."
+        }
+      ]
     },
     {
       "id": "4bb832a6-00bb-8ab5-a821-11b1fbf7cc0d",
       "name": "The way we show \"needs info\" \"no one is listening\" sort of pills on review titlebar is not super helpful, and they are taking a lot of space on titlebar, turn them into an icon and we can see detail when hovered.",
       "number": 74,
       "description": "The way we show \"needs info\" \"no one is listening\" sort of pills on review titlebar is not super helpful, and they are taking a lot of space on titlebar, turn them into an icon and we can see detail when hovered.",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:43:06Z",
-      "updated_at": "2026-12-23T01:43:06Z",
+      "updated_at": "2026-12-24T20:41:55Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:41:55Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:41:55Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1264: the review title bar's status pills become one icon, each state and its explanation shown on hover."
+        }
+      ]
     },
     {
       "id": "a4561da0-c277-8bf5-8070-778b6ac6caab",
       "name": "The way we show what needs users attention with numbers is distraction. Just show something similar to what we are doing with CR updates, no need for numbers. This way we can use the numbers for keyboard shotcut hints when Ctr/Cmd is pressed, or Ctrl+shift/Cmd+shift is pressed (as in ATM-IN-72)",
       "number": 75,
       "description": "The way we show what needs users attention with numbers is distraction. Just show something similar to what we are doing with CR updates, no need for numbers. This way we can use the numbers for keyboard shotcut hints when Ctr/Cmd is pressed, or Ctrl+shift/Cmd+shift is pressed (as in ATM-IN-72)",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T01:45:01Z",
-      "updated_at": "2026-12-23T01:45:01Z",
+      "updated_at": "2026-12-24T20:41:54Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:41:54Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:41:54Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1262: needs-you shown as a mark, without numbers. The shortcut hints that take the numbers' place are part of ATM-1263's design (ATM-IN-72)."
+        }
+      ]
     },
     {
       "id": "fcef3856-8eee-8cd9-a7ab-9708ff3a00db",
       "name": "atm Cr acreen has a link back to Reviews when review page is opened or refreshed directl, but Reviews tab is an optional feature/tab. Can we make it go back to project default (2hatever the first tab is)",
       "number": 76,
       "description": "atm Cr acreen has a link back to Reviews when review page is opened or refreshed directl, but Reviews tab is an optional feature/tab. Can we make it go back to project default (2hatever the first tab is)",
-      "status": "created",
+      "status": "injected",
       "created_at": "2026-12-23T02:47:19Z",
-      "updated_at": "2026-12-23T02:47:19Z",
+      "updated_at": "2026-12-24T20:41:54Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce"
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:41:54Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:41:54Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1261: the review page's back link goes to the project's first shown tab when the Reviews tab is turned off."
+        }
+      ]
     },
     {
       "id": "01a2a603-b712-7372-aad9-2b716cc0f620",
       "number": 77,
       "name": "**`atm review round` hangs when the new round's range has another history than the review's first round** (atm 0.52.0, Linux, 2026-12-24)",
-      "status": "created",
+      "status": "injected",
       "description": "**`atm review round` hangs when the new round's range has another history than the review's first round** (atm 0.52.0, Linux, 2026-12-24)\n\nWhat happened, in CompMD, on CR-601 (task CMD-839):\n\n- Round 1 was `8c892481..9be82bf2`: commits made by `git subtree split`, which share no history with `main`. It was approved.\n- The task also had a commit on `main`, `a745574b`, from `atm vcs commit`. So `atm task state CMD-839 done` refused: \"CMD-839's approval in CR-601 is stale: a commit landed on it since. Add a round (atm review round CR-601 …)\".\n- `atm review round CR-601 --range 4aba705e..a745574b --note-file <file>` never ended. Run twice: stopped after more than 2 minutes, then by a 45-second limit. Nothing was printed and no round was recorded. With `--dry-run` it answers at once.\n\nWhat the processes showed, the first time: atm waiting (`futex_do_wait`), no CPU used, with one child, `git patch-id --stable`, about 6 seconds younger than atm, sleeping and with no CPU used either.\n\nNot known: the cause. Two guesses, neither tested: the pipes to `git patch-id` block each other on a large diff (the range has `tasks.json`, 1 MB), or its input is never closed. That the two histories are unrelated may have nothing to do with it.\n\n`atm review create` with the same range and task worked at once (CR-603), which is how we went on.\n\nTwo things to look at:\n\n1. The hang itself, and a time limit or a message when git doesn't answer.\n2. The stale approval: CR-601 was opened after `a745574b` was committed, so no commit \"landed since\". The review only didn't contain it. Should atm say that when the review is opened, or word the refusal so?",
       "created_at": "2026-12-24T03:06:31Z",
-      "updated_at": "2026-12-24T03:06:31Z",
+      "updated_at": "2026-12-24T20:41:53Z",
       "created_by": "claude:e2b81b5b",
-      "updated_by": "claude:e2b81b5b",
-      "from_project": "CMD"
+      "updated_by": "claude:1e915263",
+      "from_project": "CMD",
+      "completed_at": "2026-12-24T20:41:53Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:41:53Z",
+          "by": "claude:1e915263",
+          "text": "Became two tasks in atm's current sprint: ATM-1259 (the hang on git patch-id, and a time limit with a message when git doesn't answer) and ATM-1260 (the stale-approval refusal worded for a commit the review never contained)."
+        }
+      ]
+    },
+    {
+      "id": "01a2a9d8-2bd0-7353-8f4a-d5bdbd078c70",
+      "number": 78,
+      "name": "ATM inbox page shows \"X archived tasks\" but I think X is all tasks not just inbox items. Should be fixed, and show only if there is inbox items archived, and show only their counts.",
+      "status": "injected",
+      "description": "ATM inbox page shows \"X archived tasks\" but I think X is all tasks not just inbox items. Should be fixed, and show only if there is inbox items archived, and show only their counts.",
+      "created_at": "2026-12-24T20:57:26Z",
+      "updated_at": "2026-12-24T20:59:33Z",
+      "created_by": "Hakan Serce",
+      "updated_by": "claude:1e915263",
+      "completed_at": "2026-12-24T20:59:33Z",
+      "completed_by": "claude:1e915263",
+      "comments": [
+        {
+          "id": "c1",
+          "at": "2026-12-24T20:59:33Z",
+          "by": "claude:1e915263",
+          "text": "Became ATM-1270: the Inbox page counts only archived inbox items, and shows Include archived only when there is one."
+        }
+      ]
     }
   ]
 }
