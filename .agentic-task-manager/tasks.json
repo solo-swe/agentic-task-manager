@@ -30414,7 +30414,7 @@
       "description": "Part b3c of [ATM-1218](the list and board paged), split from [ATM-1222](b3a): the small readers of the page's full load of the tasks read what they show from atm. The project tab and progress views are [ATM-1230](b3d), the agents tab [ATM-1231](b3e); the board's second argument and the filters' \"N of M\" stay with ATM-1218, whose paging replaces them.\n\n## Change\n- atm's tally (ATM-1221) also says, for each list, when its first task was created and how many problems a tolerant read found in its tasks.\n- The inbox view's empty state: the inbox's tally count.\n- The footer's problem count: the file's problems and the tally's.\n- The scope bar counts the archive's tasks once the page has loaded the archive, as before, from the tally rather than the archive's list.\n- The timeline page: All starts at the tally's first creation; a task's event opens its details, read by key (ATM-1222).\n- The reviews tab: a task key in review text is this project's by its shape (its key or an earlier one, and a number), not by a lookup among the loaded tasks; another project's as before.\n\n## Done when\nNone of these reads the full load; the inbox, timeline, reviews and footer e2e specs pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a55f-f868-7724-a6f9-7e48a739d8f8"
       ],
@@ -30422,7 +30422,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-24T00:46:09Z",
-      "updated_at": "2026-12-24T02:17:22Z",
+      "updated_at": "2026-12-24T02:22:21Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30443,6 +30443,22 @@
       "started_at": "2026-12-24T02:11:31Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "684e02fa87fa21b733c5b0d3db7fc5a5887a94d5",
+      "completed_at": "2026-12-24T02:22:21Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T02:22:21Z",
+          "kind": "review",
+          "text": "The tally (API 2.8) also gives each list its first creation and its task problems. Inbox empty state, footer problems, scope bar archive counting, timeline start and task opening, and review key links no longer read the full load. Project tab and progress are ATM-1230, agents tab ATM-1231. Check: review keys link by their shape, and the e2e fixture serves no archive on sidedb.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
