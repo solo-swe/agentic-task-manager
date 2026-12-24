@@ -32454,7 +32454,7 @@
       "number": 1256,
       "name": "The dashboard on sidedb b1b3c: the route’s answer without the tasks, and the benchmark",
       "type": "feature",
-      "status": "todo",
+      "status": "blocked",
       "description": "Part 3c of [ATM-1223](pages and counts read from sidedb), on ATM-1255: the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the route serves beside the page** reads no task on sidedb: the sprints' figures from the sprints' aggregates (`Store::sprint_counts`), the releases' from those and their tasks' counts, no archive hint (it keeps none), the settings and vocabulary from the lazy settings read (ATM-1254).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
       "priority": "P2",
       "labels": [
@@ -32471,7 +32471,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T11:20:48Z",
-      "updated_at": "2026-12-24T11:20:48Z",
+      "updated_at": "2026-12-24T11:35:30Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32483,7 +32483,22 @@
       ],
       "related": [
         "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
-      ]
+      ],
+      "started_at": "2026-12-24T11:34:59Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T11:34:59Z"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "The tasks route answers every page with the sprints and releases and their figures, and a release view holds its release notes, made from every task of the release. A page alone then still reads most tasks on sidedb. (a) Recommended: the sprints and releases leave the tasks route for routes of their own, asked once per data version as the tally is (API 4.4, the dashboard asks them there). (b) Keep them in the route, worked out from new store fields (carried, added mid-sprint) and aggregates, the release notes still reading each release tasks. (c) Keep them as they are: the page is lazy, the sprints and releases still read every task. Which?"
+      ],
+      "blocked_at": "2026-12-24T11:35:30Z"
     }
   ]
 }
