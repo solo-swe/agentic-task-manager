@@ -241,6 +241,19 @@ impl KindCounts {
         };
         *count = ListCount::new(count.get() + 1);
     }
+
+    /// The counts a store kept by kind (ATM-1252), `without_kind` of them with a status of no kind, counted as to do.
+    pub(crate) fn of_store(kinds: &atm_common::KindCounts, without_kind: ListCount) -> Self {
+        let of = |kind| ListCount::of_len(kinds.of(kind));
+        Self {
+            todo: ListCount::new(of(Kind::Todo).get().saturating_add(without_kind.get())),
+            active: of(Kind::Active),
+            review: of(Kind::Review),
+            blocked: of(Kind::Blocked),
+            done: of(Kind::Done),
+            skipped: of(Kind::Skipped),
+        }
+    }
 }
 
 /// The values a list's tasks have in each filter group, each once with how many tasks have it (ATM-1230: the project

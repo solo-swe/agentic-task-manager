@@ -61,6 +61,12 @@ struct DerivedData {
     /// ATM-1245); none: it plays a store that keeps no history (the JSON store)
     history:
         Option<std::collections::HashMap<TaskId, Vec<atm_common::revision_history::TaskRevision>>>,
+    /// The page a store with an index answers every query with ([`Store::task_page`], ATM-1252), and the queries it was
+    /// asked, for a test to read; none: it plays a store that keeps no index (the JSON store)
+    page: Option<(
+        crate::TaskIdPage,
+        std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
+    )>,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -207,6 +213,18 @@ impl MemoryStore {
         history: impl IntoIterator<Item = (TaskId, Vec<atm_common::revision_history::TaskRevision>)>,
     ) -> Self {
         self.derived.history = Some(history.into_iter().collect());
+        self
+    }
+
+    /// The same store, answering every page asked of it with `answer`, as one with an index would (ATM-1252), each
+    /// query it is asked kept in `asked`.
+    #[must_use]
+    pub fn with_page(
+        mut self,
+        answer: crate::TaskIdPage,
+        asked: std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
+    ) -> Self {
+        self.derived.page = Some((answer, asked));
         self
     }
 
@@ -441,6 +459,15 @@ impl Store for MemoryStore {
 
     fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
         self.derived.ready.clone().map(Ok)
+    }
+
+    fn task_page(&self, query: &crate::TaskPageQuery) -> Option<Result<crate::TaskIdPage>> {
+        let (answer, asked) = self.derived.page.as_ref()?;
+        asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(query.clone());
+        Some(Ok(answer.clone()))
     }
 
     fn sprint_counts(

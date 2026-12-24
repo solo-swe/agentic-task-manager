@@ -3413,8 +3413,20 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(await paged('sort=key&label=%3Anone'), [['FND-1', 'FND-2', 'FND-3'], 3]);
         const kinds = (await (await fetch(`${tasksUrl}?limit=1`)).json()).kinds;
         assert.deepEqual([kinds.todo, kinds.active], [2, 1]);
+        // The page from sidedb's index on sidedb (ATM-1252), the same as in memory on files: by priority (none is the
+        // default, P2), a label or none, a priority, ready and blocked (FND-3 waits on FND-1)
+        const edited = atm(['task', 'edit', 'FND-3', '--add-label', 'ui', '--priority', 'P0'], root);
+        assert.equal(edited.code, 0, edited.stderr);
+        assert.deepEqual(await paged('sort=priority'), [['FND-3', 'FND-1', 'FND-2'], 3]);
+        assert.deepEqual(await paged('sort=key&label=ui'), [['FND-3'], 1]);
+        assert.deepEqual(await paged('sort=key&label=ui&label=%3Anone'), [['FND-1', 'FND-2', 'FND-3'], 3]);
+        assert.deepEqual(await paged('sort=key&priority=P2'), [['FND-1', 'FND-2'], 2]);
+        assert.deepEqual(await paged('sort=ready_first&ready=true'), [['FND-1'], 1]);
+        assert.deepEqual(await paged('sort=key&blocked=true'), [['FND-3'], 1]);
+        assert.deepEqual(await paged('sort=priority&offset=1&limit=1'), [['FND-1'], 3]);
         const counted = (await (await fetch(`${tallyUrl}?status=todo`)).json()).working.facets;
-        assert.deepEqual([counted.matching, counted.label.none, counted.sprint.none], [2, 2, 2]);
+        // FND-3 labelled above: only FND-1 of the two to do has no label
+        assert.deepEqual([counted.matching, counted.label.none, counted.sprint.none], [2, 1, 2]);
         // One task's view by its key, with the tasks it links (ATM-1222, ATM-1239): the same on both stores; a key
         // of no task a 404
         const task = async (key) => (await fetch(`${tasksUrl}/${key}`)).json();

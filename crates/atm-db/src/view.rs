@@ -21,6 +21,7 @@ use atm_common::{
 use crate::interface::{
     ArchiveSupport, Problems, Store, StoredData, StoredSize, TaskBranchSupport,
 };
+use crate::page_query::{TaskIdPage, TaskPageQuery};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, collection_record};
@@ -230,6 +231,14 @@ impl Store for StoreView {
     fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
         let found = self.base().search(text)?;
         Ok(found.into_iter().filter(|id| self.holds(id)).collect())
+    }
+
+    /// The store's page, of this collection's tasks
+    fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
+        self.base().task_page(&TaskPageQuery {
+            collection: self.collection,
+            ..query.clone()
+        })
     }
 
     fn write_as(&mut self, author: &Actor) {

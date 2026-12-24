@@ -13,6 +13,7 @@ use atm_common::{
     Actor, KindCounts, MalformedValue, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
 };
 
+use crate::page_query::{TaskIdPage, TaskPageQuery};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::ChangeData;
@@ -140,6 +141,16 @@ pub trait Store {
             .filter(|t| text.finds(t))
             .filter_map(|t| t.id().cloned())
             .collect())
+    }
+
+    /// A page of its working tasks from its index (ATM-1252), when it keeps one that answers `query` as atm-lib would
+    /// in memory: the filters, the order and the cut. None when it keeps no such index, or when one of the query's
+    /// filters or its order is one it can't answer exactly; atm-lib then pages the tasks it lists.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn task_page(&self, _query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
+        None
     }
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change (the sidedb store's

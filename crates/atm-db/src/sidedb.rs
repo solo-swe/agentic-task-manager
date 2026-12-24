@@ -20,6 +20,7 @@
 
 pub mod clash;
 pub mod history;
+mod page;
 pub mod record;
 pub mod renumber;
 pub mod schema;
@@ -660,6 +661,19 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     /// sidedb's full-text index (ATM-1166): no task matched in memory.
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         self.searched_ids(text)
+    }
+
+    /// sidedb's index, on the page lens's fields (ATM-1252), where it answers the page exactly.
+    fn task_page(
+        &self,
+        query: &crate::page_query::TaskPageQuery,
+    ) -> Option<Result<crate::page_query::TaskIdPage>> {
+        let snapshot = match self.read() {
+            Ok(snapshot) => snapshot,
+            Err(e) => return Some(Err(e)),
+        };
+        let db = self.db()?;
+        page::task_page(db, &snapshot.part(query.collection).vocabulary, query)
     }
 
     /// Each change sidedb records is by `author`, by name (ADR-017 §2): the handle is opened again as that author,

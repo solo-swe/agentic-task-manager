@@ -715,6 +715,88 @@ fn none_keeps_the_tasks_without_a_label_or_component_and_a_page_counts_its_kinds
     assert_eq!((page.kinds.todo.get(), page.kinds.done.get()), (1, 2));
 }
 
+/// ATM-1252: a store with an index answers the page: its tasks, total and kinds as it gives them (a status of no kind
+/// counted as to do), from the filters mapped as atm-lib reads them; what only atm-lib answers (a stage, a release, the
+/// archive) never asks it
+#[test]
+fn a_store_with_an_index_answers_the_page_from_the_filters() {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut kinds = atm_common::KindCounts::default();
+    kinds.add_count(Kind::Done, 4);
+    let answer = atm_db::TaskIdPage {
+        ids: vec![tid("T-2")],
+        total: ListCount::new(7),
+        kinds,
+        without_kind: ListCount::new(3),
+    };
+    let store = MemoryStore::new(
+        vec![
+            task(json!({"id": "T-1", "status": "todo", "sprint": "Alpha"})),
+            task(json!({"id": "T-2", "status": "done", "labels": ["ui"]})),
+        ],
+        Vec::new(),
+        &serde_json::from_value(json!({"sprints": [{"id": "Alpha"}]})).unwrap(),
+    )
+    .unwrap()
+    .with_page(answer, std::sync::Arc::clone(&asked));
+    let p = in_memory(store);
+    let page = task_page(
+        &p,
+        &filters(|f| {
+            f.label = vec!["ui".into(), NO_VALUE.into()];
+            f.sprint = vec!["ALPHA".into()];
+            f.backlog = true;
+            f.priority = vec!["P1".into()];
+            f.ready = true;
+            f.only = vec![tid("T-2")];
+            f.page.order = Some(atm_common::task_page::TaskOrder::Priority);
+        }),
+    )
+    .unwrap();
+    let shown: Vec<&str> = page
+        .tasks
+        .iter()
+        .map(|v| v.id().unwrap().as_str())
+        .collect();
+    assert_eq!(shown, ["T-2"]);
+    assert_eq!(page.total.get(), 7);
+    assert_eq!((page.kinds.todo.get(), page.kinds.done.get()), (3, 4));
+    let query = asked.lock().unwrap().pop().expect("the store asked");
+    assert_eq!(
+        query.labels,
+        atm_db::ElementFilter {
+            values: vec![Label::parse("ui").unwrap()],
+            none: true
+        }
+    );
+    assert_eq!(
+        query.sprints,
+        Some(atm_db::SprintFilter {
+            sprints: vec![SprintId::parse("Alpha").unwrap()],
+            backlog: true
+        })
+    );
+    assert_eq!(
+        query.priorities,
+        [atm_common::PriorityId::parse("P1").unwrap()]
+    );
+    assert!(query.ready && !query.blocked);
+    assert_eq!(query.only, Some(vec![tid("T-2")]));
+    assert_eq!(
+        query.page.order,
+        Some(atm_common::task_page::TaskOrder::Priority)
+    );
+    // A stage, a release, the archive: atm-lib's alone, the store not asked
+    for only_here in [
+        filters(|f| f.stage = vec!["merged".into()]),
+        filters(|f| f.archived = true),
+        filters(|f| f.with_user = true),
+    ] {
+        task_page(&p, &only_here).unwrap();
+    }
+    assert!(asked.lock().unwrap().is_empty());
+}
+
 #[test]
 fn sprints_backlog_release_and_component() {
     let p = project_with(

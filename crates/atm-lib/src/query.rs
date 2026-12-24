@@ -636,6 +636,129 @@ fn kept_among<'p>(
     Ok((kept, kinds))
 }
 
+/// Each of `values` as `parse` reads it; none when one isn't (atm-lib then matches the texts in memory).
+fn parsed<T>(values: &[String], parse: impl Fn(&str) -> Result<T>) -> Option<Vec<T>> {
+    values.iter().map(|v| parse(v).ok()).collect()
+}
+
+/// A list field's group (labels, components) as the store filters it: its values, and [`NO_VALUE`] as none.
+fn element_filter<T>(
+    values: &[String],
+    parse: impl Fn(&str) -> Result<T>,
+) -> Option<atm_db::ElementFilter<T>> {
+    let given = given(values);
+    let (none, values): (Vec<String>, Vec<String>) = given.into_iter().partition(|v| v == NO_VALUE);
+    Some(atm_db::ElementFilter {
+        values: parsed(&values, parse)?,
+        none: !none.is_empty(),
+    })
+}
+
+/// The page of the working tasks the filters keep, from the store's index (ATM-1252), when every filter given is one a
+/// store answers and the store answers it ([`atm_db::Store::task_page`]); none to page them in memory. The sprints
+/// named are checked as in memory (an unknown one is refused).
+///
+/// # Errors
+/// An unknown sprint; the store can't be read.
+fn store_page(project: &Project, filters: &Filters) -> Result<Option<atm_db::TaskIdPage>> {
+    let in_memory_only = filters.archived
+        || !given(&filters.release).is_empty()
+        || !given(&filters.stage).is_empty()
+        || !given(&filters.agent).is_empty()
+        || filters.in_pr
+        || filters.with_user
+        || filters.question_for_you;
+    if in_memory_only {
+        return Ok(None);
+    }
+    let store = project.store();
+    let (Some(statuses), Some(types), Some(priorities), Some(labels), Some(components)) = (
+        parsed(&given(&filters.status), StatusId::parse),
+        parsed(&given(&filters.type_), TypeId::parse),
+        parsed(&given(&filters.priority), atm_common::PriorityId::parse),
+        element_filter(&filters.label, Label::parse),
+        element_filter(&filters.component, ComponentId::parse),
+    ) else {
+        return Ok(None);
+    };
+    let named = given(&filters.sprint);
+    let sprints = if named.is_empty() && !filters.backlog {
+        None
+    } else {
+        let planned = crate::sprints::planned_vocabulary(project)?;
+        Some(atm_db::SprintFilter {
+            sprints: sprint_names(&planned, &named)?,
+            backlog: filters.backlog,
+        })
+    };
+    // The tasks named, by their stored IDs (as `candidates_among`), and those a search found among them
+    let named_tasks: Vec<TaskId> = filters
+        .only
+        .iter()
+        .map(|r| {
+            project
+                .resolve_task(r.as_str())
+                .unwrap_or_else(|_| r.clone())
+        })
+        .collect();
+    let only = match &filters.search {
+        Some(text) => Some(
+            store
+                .search(text)?
+                .into_iter()
+                .filter(|id| named_tasks.is_empty() || named_tasks.contains(id))
+                .collect(),
+        ),
+        None if named_tasks.is_empty() => None,
+        None => Some(named_tasks),
+    };
+    let query = atm_db::TaskPageQuery {
+        statuses,
+        types,
+        priorities,
+        labels,
+        components,
+        sprints,
+        ready: filters.ready,
+        blocked: filters.blocked,
+        only,
+        page: filters.page,
+        ..atm_db::TaskPageQuery::of(project.collection())
+    };
+    store.task_page(&query).transpose()
+}
+
+/// The page's tasks, how many the filters keep, and those by kind: from the store's index where it answers
+/// ([`store_page`], ATM-1252), else kept, ordered (by `ready`) and cut in memory. A linked working copy's tasks are only
+/// atm-lib's to merge, so with `copies` it is always in memory.
+///
+/// # Errors
+/// As [`list_matching`].
+fn page_tasks<'p>(
+    project: &'p Project,
+    filters: &Filters,
+    copies: &'p [ShownCopy],
+    ready: &HashSet<TaskId>,
+) -> Result<(Vec<&'p Task>, ListCount, crate::tally::KindCounts)> {
+    let store = project.store();
+    let answered = if copies.is_empty() {
+        store_page(project, filters)?
+    } else {
+        None
+    };
+    if let Some(page) = answered {
+        let mut matching = Vec::with_capacity(page.ids.len());
+        for id in &page.ids {
+            matching.extend(store.get_task(id)?);
+        }
+        let kinds = crate::tally::KindCounts::of_store(&page.kinds, page.without_kind);
+        return Ok((matching, page.total, kinds));
+    }
+    let (kept, kinds) = kept_among(project, filters, copies)?;
+    let (matching, total) = filters.page.of(kept, store.vocabulary()?, ready);
+    Ok((matching, total, kinds))
+}
+
 /// The ready tasks' IDs: the working tasks' as the loop sees them, and the copies' ready where they were worked out.
 fn ready_among(project: &Project, copies: &[ShownCopy]) -> Result<HashSet<TaskId>> {
     let mut ready = ready_ids(project)?;
@@ -690,8 +813,7 @@ pub(crate) fn page_of(
         None
     };
     // Counted, then ordered and cut to the page (ATM-1220): only the page's tasks are worked out below
-    let (kept, kinds) = kept_among(project, filters, copies)?;
-    let (matching, total) = filters.page.of(kept, vocab, &ready);
+    let (matching, total, kinds) = page_tasks(project, filters, copies, &ready)?;
     // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
     let mut locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();

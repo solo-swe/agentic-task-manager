@@ -328,6 +328,21 @@ pub const STATUS_KIND: &str = "status_kind";
 pub const READY_FIELD: &str = "ready";
 /// A task's number, its key's.
 pub const NUMBER: &str = "number";
+/// Whether a to-do task's readiness is atm's rules' to judge, not [`READY`]'s ([`READY_UNSURE`]).
+pub const READY_UNSURE_FIELD: &str = "ready_unsure";
+
+/// A to-do task whose readiness [`READY`] can't tell as atm's rules do (`rules::unfinished_dependencies`): it depends on
+/// another project's task (`<project id>:<UUID>`, looked up there), on one the project doesn't have (no link to it:
+/// missing for the rules, met for sidedb), or on a skipped one (met only as a done task's duplicate). A page that
+/// reads readiness is the store's to answer only while no task is one of these.
+pub const READY_UNSURE: &str = "has(item.fields.status) && type(item.fields.status) == map && \
+    has(item.fields.status.kind) && item.fields.status.kind == 'todo' && \
+    has(item.fields.dependencies) && type(item.fields.dependencies) == list && \
+    (item.fields.dependencies.exists(d, type(d) == string && d.contains(':')) || \
+    item.fields.dependencies.filter(d, type(d) == string && !d.contains(':')).size() != \
+    neighbors.filter(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted).size() || \
+    neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
+    has(n.item.fields.status) && has(n.item.fields.status.kind) && n.item.fields.status.kind == 'skipped'))";
 
 /// A task's field of the status's map, or none.
 fn status_part(part: &str) -> String {
@@ -378,14 +393,16 @@ const PAGE_INDEXED: [&str; 6] = [
 
 /// The third version, from the search lens's (ATM-1251): what a page of tasks is filtered and ordered by, indexed, so
 /// sidedb answers a page, its count and its tallies. Labels and components found by their elements; the status's ID and
-/// kind derived; the rank the store writes; an index for each of [`PAGE_ORDERS`]. A sidedb before 0.6 reads a database
-/// at this version and never writes it (it can't read `index_by`).
+/// kind derived; the rank the store writes; whether a task's readiness is the rules' ([`READY_UNSURE`]); an index for
+/// each of [`PAGE_ORDERS`]. A sidedb before 0.6 reads a database at this version and never writes it (it can't read
+/// `index_by`).
 #[must_use]
 pub fn page_lens() -> Lens {
     let mut lens = Lens::new()
         .add_field(TASK, RANK, FieldType::Scalar, None)
         .derive(TASK, STATUS_ID, &status_part("id"))
-        .derive(TASK, STATUS_KIND, &status_part("kind"));
+        .derive(TASK, STATUS_KIND, &status_part("kind"))
+        .derive(TASK, READY_UNSURE_FIELD, READY_UNSURE);
     for field in PAGE_INDEXED {
         lens = lens.index(TASK, field);
     }

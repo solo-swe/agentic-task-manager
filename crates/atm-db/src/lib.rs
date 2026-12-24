@@ -28,6 +28,7 @@ pub mod machine_store;
 )]
 pub mod memory;
 pub mod open;
+pub mod page_query;
 pub mod readme;
 pub mod registry;
 pub mod server_record_store;
@@ -58,6 +59,7 @@ pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 pub use open::project_config;
+pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };

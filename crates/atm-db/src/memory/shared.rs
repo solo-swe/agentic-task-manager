@@ -133,6 +133,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.ready_tasks()
     }
 
+    fn task_page(&self, query: &crate::TaskPageQuery) -> Option<Result<crate::TaskIdPage>> {
+        self.snapshot.task_page(query)
+    }
+
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
