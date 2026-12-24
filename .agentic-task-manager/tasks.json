@@ -32337,7 +32337,7 @@
       "number": 1254,
       "name": "The dashboard on sidedb b1b3a: the store’s lazy reads",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Part 3a of [ATM-1223](pages and counts read from sidedb), from ATM-1253: the reads a page needs, without the whole item snapshot.\n\n## Change\n- **The Store trait's optional lazy reads**, as `ready_tasks` and `task_page` are (none: atm-lib reads its list, as the JSON store keeps doing):\n  - the project's settings, statuses, sprints and releases alone: a record without its tasks, and its vocabulary;\n  - tasks read by their IDs, owned;\n  - the tasks that name a task (by `dependencies`, `related` or `duplicate_of`), owned, for its backlinks.\n- **The sidedb store answers them** from sidedb's queries: the small kinds read alone (`Query::kind`), a task by its indexed `id`, and the tasks naming one by those fields indexed by their elements (the page lens's, amended while it is unreleased). Its whole snapshot is read only by what reads every task.\n- `StoreView` delegates them for its collection; the memory store answers none.\n\n## Done when\nThe sidedb store answers each read from a database with many tasks without reading its snapshot (a test that counts what it decodes), with the same tasks and settings as the snapshot's.\n",
       "priority": "P2",
       "labels": [
@@ -32354,7 +32354,7 @@
         "crates/atm-db/src/view.rs"
       ],
       "created_at": "2026-12-24T11:20:47Z",
-      "updated_at": "2026-12-24T11:20:47Z",
+      "updated_at": "2026-12-24T11:20:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32366,7 +32366,17 @@
       ],
       "related": [
         "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
-      ]
+      ],
+      "started_at": "2026-12-24T11:20:54Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T11:20:54Z"
+      }
     },
     {
       "id": "01a2a7c8-3f47-7610-bfab-a10f2aba4123",

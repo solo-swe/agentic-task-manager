@@ -129,6 +129,14 @@ impl StoreView {
             .map_err(Clone::clone)
     }
 
+    /// Those of `tasks` of this view's collection, as its record holds them.
+    fn own(&self, tasks: Vec<Task>) -> Vec<Task> {
+        tasks
+            .into_iter()
+            .filter(|task| task.collection() == self.collection)
+            .collect()
+    }
+
     /// Whether the store holds a task of this view's with the ID `id`.
     fn holds(&self, id: &TaskId) -> bool {
         self.snapshot()
@@ -239,6 +247,24 @@ impl Store for StoreView {
             collection: self.collection,
             ..query.clone()
         })
+    }
+
+    /// The store's settings, as this collection's record has them
+    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
+        let settings = self.base().settings_record()?;
+        Some(settings.map(|record| collection_record(&record, self.collection)))
+    }
+
+    /// The store's, of this collection
+    fn read_tasks(&self, ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
+        let read = self.base().read_tasks(ids)?;
+        Some(read.map(|tasks| self.own(tasks)))
+    }
+
+    /// The store's, of this collection
+    fn tasks_naming(&self, id: &TaskId) -> Option<Result<Vec<Task>>> {
+        let naming = self.base().tasks_naming(id)?;
+        Some(naming.map(|tasks| self.own(tasks)))
     }
 
     fn write_as(&mut self, author: &Actor) {

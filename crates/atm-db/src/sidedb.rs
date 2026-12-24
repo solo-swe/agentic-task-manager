@@ -20,6 +20,7 @@
 
 pub mod clash;
 pub mod history;
+mod lazy;
 mod page;
 pub mod record;
 pub mod renumber;
@@ -668,12 +669,33 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         &self,
         query: &crate::page_query::TaskPageQuery,
     ) -> Option<Result<crate::page_query::TaskIdPage>> {
-        let snapshot = match self.read() {
-            Ok(snapshot) => snapshot,
-            Err(e) => return Some(Err(e)),
-        };
         let db = self.db()?;
-        page::task_page(db, &snapshot.part(query.collection).vocabulary, query)
+        // The collection's vocabulary, from its settings alone (ATM-1254), as a view of the collection has it
+        let vocabulary = lazy::settings_record(db).and_then(|record| {
+            Vocabulary::of_record(&crate::working::collection_record(
+                &record,
+                query.collection,
+            ))
+        });
+        match vocabulary {
+            Ok(vocabulary) => page::task_page(db, &vocabulary, query),
+            Err(e) => Some(Err(e)),
+        }
+    }
+
+    /// The settings' items alone (ATM-1254).
+    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
+        Some(lazy::settings_record(self.db()?))
+    }
+
+    /// By their indexed IDs (ATM-1254).
+    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Option<Result<Vec<Task>>> {
+        Some(lazy::read_tasks(self.db()?, ids))
+    }
+
+    /// By the fields naming a task, indexed by their elements (ATM-1254).
+    fn tasks_naming(&self, id: &atm_common::TaskId) -> Option<Result<Vec<Task>>> {
+        Some(lazy::tasks_naming(self.db()?, id))
     }
 
     /// Each change sidedb records is by `author`, by name (ADR-017 §2): the handle is opened again as that author,

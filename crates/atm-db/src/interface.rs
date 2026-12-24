@@ -153,6 +153,33 @@ pub trait Store {
         None
     }
 
+    /// Its record without its tasks (the settings, statuses, sprints and releases), read without reading every task
+    /// (ATM-1254), for a store that keeps them apart (the items store); none for one that reads them with the tasks.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
+        None
+    }
+
+    /// Its working tasks with these IDs (those it holds, in its order), read without reading every task (ATM-1254), for
+    /// a store that reads a task alone (the items store); none for one that reads them all.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn read_tasks(&self, _ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
+        None
+    }
+
+    /// Its working tasks that name task `id` as a dependency, a related task or the one they duplicate (in its order),
+    /// for `id`'s backlinks, read without reading every task (ATM-1254); none for a store that reads them all.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn tasks_naming(&self, _id: &TaskId) -> Option<Result<Vec<Task>>> {
+        None
+    }
+
     /// Its writes from now on are by `author`, for a store that records who wrote each change (the sidedb store's
     /// history, ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
     fn write_as(&mut self, _author: &Actor) {}

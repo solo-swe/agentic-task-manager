@@ -381,14 +381,21 @@ pub const PAGE_ORDERS: [TaskOrder; 7] = [
     TaskOrder::RecentlyCreated,
 ];
 
-/// The task fields a page's filters and orders read that the first version doesn't index.
-const PAGE_INDEXED: [&str; 6] = [
+/// The task fields that name another task, for its backlinks (ATM-1254): the tasks naming one are found by these,
+/// indexed by their elements.
+pub const NAMING_FIELDS: [&str; 3] = ["dependencies", "related", "duplicate_of"];
+
+/// The task fields a page's filters, orders and views read that the first version doesn't index.
+const PAGE_INDEXED: [&str; 9] = [
     "labels",
     "components",
     "started_at",
     "completed_at",
     "updated_at",
     "created_at",
+    NAMING_FIELDS[0],
+    NAMING_FIELDS[1],
+    NAMING_FIELDS[2],
 ];
 
 /// The third version, from the search lens's (ATM-1251): what a page of tasks is filtered and ordered by, indexed, so

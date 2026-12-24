@@ -47,10 +47,10 @@ fn page_document() -> Value {
                 "dependencies": ["01a00000-0000-7000-8000-000000000004"]})),
             task(4, "in_progress", json!({"labels": ["api"], "started_at": "2026-12-12T09:00:00Z",
                 "updated_at": "2026-12-13T09:00:00Z"})),
-            task(5, "todo", json!({"priority": "P0"})),
+            task(5, "todo", json!({"priority": "P0", "related": ["01a00000-0000-7000-8000-000000000001"]})),
             task(6, "done", json!({"priority": "P2", "components": ["cli", "dashboard"],
                 "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-14T09:00:00Z"})),
-            task(7, "todo", json!({})),
+            task(7, "todo", json!({"duplicate_of": "01a00000-0000-7000-8000-000000000001"})),
             task(8, "in_progress", json!({"priority": "P1", "labels": [],
                 "started_at": "2026-12-15T09:00:00Z"}))
         ]
@@ -185,6 +185,110 @@ fn the_rank_follows_the_vocabulary_and_a_wrong_one_is_written_again() {
     let priority = listed_in(&store, TaskOrder::Priority);
     assert_eq!(priority, sorted_in(&store, TaskOrder::Priority));
     assert_eq!(priority[0], 2);
+}
+
+// ATM-1254: the store's lazy reads
+
+/// The settings, tasks by ID and the tasks naming one are read without the item snapshot, and are what it holds
+#[test]
+fn the_lazy_reads_are_the_snapshots_without_reading_it() {
+    let store = store_of(&page_document());
+    let settings = store.settings_record().unwrap().unwrap();
+    let read = store
+        .read_tasks(&[
+            id(3),
+            id(1),
+            atm_common::TaskId::parse("01a00000-0000-7000-8000-00000000000f").unwrap(),
+        ])
+        .unwrap()
+        .unwrap();
+    let naming = |n| -> Vec<u64> {
+        store
+            .tasks_naming(&id(n))
+            .unwrap()
+            .unwrap()
+            .iter()
+            .filter_map(Task::number)
+            .collect()
+    };
+    // Task 1 is related to by 5 and duplicated by 7; task 4 is depended on by 3; task 2 by none
+    let (named_1, named_4, named_2) = (naming(1), naming(4), naming(2));
+    let page = store
+        .task_page(&query(Some(TaskOrder::Key), 0, Some(2)))
+        .unwrap()
+        .unwrap();
+    assert!(store.loaded.get().is_none(), "the snapshot never read");
+    assert_eq!(named_1, [5, 7]);
+    assert_eq!(named_4, [3]);
+    assert_eq!(named_2, Vec::<u64>::new());
+    assert_eq!(page.ids, [id(1), id(2)]);
+    // What the snapshot holds
+    assert_eq!(settings, store.record().unwrap().with_tasks(Vec::new()));
+    let held = |n| store.get_task(&id(n)).unwrap().unwrap().clone();
+    assert_eq!(
+        read,
+        [held(1), held(3)],
+        "in the order they were made; one not held left out"
+    );
+    assert_eq!(store.read_tasks(&[]).unwrap().unwrap(), Vec::<Task>::new());
+}
+
+/// A view of one collection reads its own: an inbox item read lazily is the inbox view's, marked as the store's record
+/// marks it, never the tasks view's
+#[test]
+fn a_views_lazy_reads_are_its_collections() {
+    let mut store = store_of(&page_document());
+    store
+        .change(&mut |work| {
+            let mut item: Task = serde_json::from_value(json!({
+                "id": "01a00000-0000-7000-8000-00000000000a",
+                "name": "an item",
+                "status": "todo",
+                "related": ["01a00000-0000-7000-8000-000000000001"]
+            }))
+            .unwrap();
+            item.set_collection(Collection::Inbox);
+            work.tasks().push(item);
+            Ok(())
+        })
+        .unwrap();
+    let shared = crate::view::SharedStore::new(Box::new(store));
+    let item = atm_common::TaskId::parse("01a00000-0000-7000-8000-00000000000a").unwrap();
+    let tasks = shared.filtered_view(Collection::Tasks);
+    let inbox = shared.filtered_view(Collection::Inbox);
+    assert_eq!(
+        tasks
+            .read_tasks(std::slice::from_ref(&item))
+            .unwrap()
+            .unwrap(),
+        Vec::<Task>::new()
+    );
+    let read = inbox.read_tasks(&[item.clone(), id(1)]).unwrap().unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].collection(), Collection::Inbox);
+    let numbers = |naming: Vec<Task>| {
+        naming
+            .iter()
+            .map(|t| t.id().unwrap().clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        numbers(tasks.tasks_naming(&id(1)).unwrap().unwrap()),
+        [id(5), id(7)]
+    );
+    assert_eq!(
+        numbers(inbox.tasks_naming(&id(1)).unwrap().unwrap()),
+        [item]
+    );
+    // Each view's settings, as its record has them
+    assert_eq!(
+        inbox.settings_record().unwrap().unwrap().info(),
+        inbox.record().unwrap().info()
+    );
+    assert_eq!(
+        tasks.settings_record().unwrap().unwrap(),
+        tasks.record().unwrap().with_tasks(Vec::new())
+    );
 }
 
 // ATM-1252: the store's page answer
