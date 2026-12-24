@@ -1,8 +1,10 @@
 //! The tasks route on a project in memory: the query read as atm-lib's filters, the snapshot it answers with, its
 //! `ETag` moving with the task data and the query only, and its refusals.
 
+use atm_common::Revision;
 use atm_lib::runtime::MemoryRuntime;
-use atm_lib::workspaces::{MAX_SERVED_BYTES, Member, StoreStamp};
+use atm_lib::workspaces::{CopyStamp, MAX_SERVED_BYTES, Member, StoreStamp};
+use atm_lib::worktrees::WorkingCopy;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
@@ -301,6 +303,56 @@ fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
         assert_ne!(refused.error(), "", "{text}");
         assert_eq!(refused.tag(), "", "{text}");
+    }
+}
+
+/// A working copy at folder `path`, the main one or a linked one, its task data at `revision`
+fn copy(path: &str, main: bool, revision: u64) -> CopyStamp {
+    CopyStamp(
+        WorkingCopy {
+            path: path.to_string(),
+            branch: None,
+            main,
+        },
+        Some(Revision::counted(revision)),
+    )
+}
+
+/// A task a linked working copy got further with is shown from it (ATM-1242): its copies' task data is part of the
+/// answer, and with linked ones the claims too (a task decided elsewhere isn't shown from its copy); a claim alone
+/// changes nothing for a project with no linked copy
+#[test]
+fn the_tasks_are_tagged_by_the_working_copies_and_with_linked_ones_by_the_claims() {
+    let found = two_tasks().member("p1");
+    let stamped = |copies: Vec<CopyStamp>, claims: u64| Member {
+        entry: found.entry.clone(),
+        stamp: StoreStamp {
+            copies,
+            claims: Some(Revision::counted(claims)),
+            ..found.stamp.clone()
+        },
+        runtime: found.runtime.clone(),
+    };
+    let status =
+        |member: &Member, tag: &str| answer(get_tasks(member, &query(""), &having(tag))).status;
+    let main = stamped(vec![copy("/main", true, 1)], 1);
+    let tag = answer(get_tasks(&main, &query(""), &plain())).tag();
+    assert_eq!(
+        status(&stamped(vec![copy("/main", true, 1)], 2), &tag),
+        StatusCode::NOT_MODIFIED
+    );
+    let linked = vec![copy("/main", true, 1), copy("/wt", false, 1)];
+    assert_eq!(status(&stamped(linked.clone(), 1), &tag), StatusCode::OK);
+    let tag = answer(get_tasks(&stamped(linked.clone(), 1), &query(""), &plain())).tag();
+    assert_eq!(
+        status(&stamped(linked.clone(), 1), &tag),
+        StatusCode::NOT_MODIFIED
+    );
+    for changed in [
+        stamped(vec![copy("/main", true, 1), copy("/wt", false, 2)], 1),
+        stamped(linked, 2),
+    ] {
+        assert_eq!(status(&changed, &tag), StatusCode::OK);
     }
 }
 

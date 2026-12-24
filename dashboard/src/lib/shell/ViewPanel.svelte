@@ -8,6 +8,7 @@
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import { clashSource } from '../clash-source.svelte';
+  import { graphSource } from '../graph/graph-source.svelte';
   import { listQuery } from '../tasks/list-query';
   import { listSource } from '../tasks/list-source.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
@@ -55,6 +56,16 @@
   $effect(() => {
     void dashboard.loadedAt;
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
+  });
+  // The project's graph asked ahead of its tab's first visit, once the page is idle (ATM-1238): the tab draws it
+  // without waiting on atm, and asks for it again while shown; never for a project whose view has no Dependencies tab
+  $effect(() => {
+    const project = dashboard.projectId;
+    if (!dashboard.loaded || !project || !row.tabs.includes('graph')) return;
+    const ask = () => void graphSource.ahead(project);
+    if (typeof requestIdleCallback !== 'function') return void setTimeout(ask, 0);
+    const idle = requestIdleCallback(ask, { timeout: 1000 });
+    return () => cancelIdleCallback(idle);
   });
   // The List's facets and pages (ATM-1235), which the Filters' counts read too: the filters on, asked again with each
   // change atm tells of

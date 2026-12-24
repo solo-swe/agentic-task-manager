@@ -109,6 +109,7 @@ fn member_tasks(
         &member.stamp.inbox,
         filters.clone(),
         member.others_version(),
+        member.copies_version(),
     );
     let filters = Filters::try_from(filters)?;
     ReloadAnswer::of(known, &parts, || Ok(member.tasks(collection, &filters)?))

@@ -345,15 +345,26 @@ describe('loading', () => {
     f.loadClaims.mockResolvedValue(claims);
     s.loadedAt = 0;
     const version = s.dataVersion;
+    expect(version).toBeGreaterThan(0);
     await s.loader.reload();
-    // A load of the same data still counts: the views ask atm again (ATM-1238)
-    expect(s.dataVersion).toBe(version + 1);
+    // The same data: the views' pages stand (ATM-1238)
+    expect(s.dataVersion).toBe(version);
     expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
     expect(f.loadProject).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
     expect(s.meta).toBe(meta);
     expect(s.claims).toBe(claims);
-    // The views ask atm again for their pages
     expect(s.loadedAt).toBeGreaterThan(0);
+  });
+
+  it('a load that brings changed data moves the version of that project’s data alone (ATM-1238)', async () => {
+    const s = new DashboardState();
+    await s.loader.load();
+    const version = s.dataVersion;
+    await s.loader.reload();
+    expect(s.dataVersion).toBe(version + 1);
+    // Another project's data has a version of its own
+    s.projectId = 'p2';
+    expect(s.dataVersion).toBe(0);
   });
 
   it('a first load that fails says why; a reload that fails keeps what was shown, logged', async () => {

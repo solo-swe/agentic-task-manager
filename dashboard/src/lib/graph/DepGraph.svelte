@@ -21,7 +21,7 @@
   import { kindOf, taskKind } from '../vocab';
   import { taskLabel } from '../keys';
   import { filterTasks } from '../filters';
-  import { GraphSource } from './graph-source.svelte';
+  import { graphSource } from './graph-source.svelte';
   import { graphTasks } from './task-graph';
   import GraphControls from './GraphControls.svelte';
   import Minimap from './Minimap.svelte';
@@ -34,8 +34,9 @@
   const ANIMATION_MS = 280;
 
   // The graph's own read (ATM-1224): atm's nodes, asked again with each change while the graph is shown, not the
-  // tasks loaded into the page; the search and filters run on the nodes
-  const source = new GraphSource();
+  // tasks loaded into the page; the search and filters run on the nodes. Asked ahead of the tab's first visit
+  // (ATM-1238), so it draws what it holds at once
+  const source = graphSource;
   $effect(() => {
     void dashboard.loadedAt;
     if (dashboard.loaded && dashboard.tab === 'graph') void source.show(dashboard.projectId);
@@ -389,7 +390,9 @@
       {/if}
     {/if}
   </svg>
-  {#if dashboard.loaded && !loading && !empty}
+  <!-- Only while the graph is shown too: the minimap reads the layout, which a graph asked ahead of the tab's first
+       visit (ATM-1238) would otherwise work out while hidden, in the middle of whatever the user does then -->
+  {#if dashboard.loaded && dashboard.tab === 'graph' && !loading && !empty}
     <GraphControls
       k={view.k}
       onzoom={zoomBy}

@@ -34,6 +34,25 @@ describe('HistorySource', () => {
     expect(source.current).toBeNull();
   });
 
+  it('wanted, asks once for each version of a project’s data, and again after a failure (ATM-1238)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const load = vi.fn(async (project: string) => historyOf(project));
+    const source = new HistorySource(load);
+    await source.want('p1', 1);
+    await source.want('p1', 1);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(source.current).toEqual(historyOf('p1'));
+    await source.want('p1', 2);
+    await source.want('p2', 2);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(source.current).toEqual(historyOf('p2'));
+    load.mockRejectedValueOnce(new Error('HTTP 500'));
+    await source.want('p2', 3);
+    await source.want('p2', 3);
+    expect(load).toHaveBeenCalledTimes(5);
+    error.mockRestore();
+  });
+
   it('an answer to an earlier ask is dropped; a failure is logged and keeps the last history', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { load, pending } = deferred();

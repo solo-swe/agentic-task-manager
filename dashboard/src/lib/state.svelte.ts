@@ -211,9 +211,15 @@ export class DashboardState {
   claims = $state.raw<ClaimMap>(new Map());
   /** When the data was last loaded; "12 m ago" labels are relative to it. */
   loadedAt = $state(Date.now());
-  /** Which load of the project's data the page has, counted (ATM-1238): its views ask atm for their pages again when it
-   * moves, never on a switch of tab (a time can repeat, a fixed clock's always does) */
-  dataVersion = $state<DataVersion>(0);
+  /** Which change of each project's data the page has, counted, by its kept key (ATM-1238): moved by a load that
+   * brought changed data, never by one atm answered unchanged or by a switch of tab (a time can repeat, a fixed clock's
+   * always does) */
+  #dataVersions = $state<Record<string, DataVersion>>({});
+  /** The shown project's data version: its views ask atm for their pages again when it moves, and pages kept from
+   * when it was shown before only then */
+  get dataVersion(): DataVersion {
+    return this.projectId ? (this.#dataVersions[this.keptKey(this.projectId, this.collection)] ?? 0) : 0;
+  }
   /** True once tasks.json has loaded successfully at least once. */
   loaded = $state(false);
 
@@ -783,12 +789,14 @@ export class DashboardState {
 
   /** Project `project`'s answer is in (the loader's, for the project shown): what comes with its tasks when it changed
    * (ATM-1218: its tasks are the views' own pages), its claims, its tally when it came (ATM-1221); then it is kept as
-   * shown (T-525). The data's version moves either way, so the views ask atm again */
+   * shown (T-525). Changed, the data's version moves, so the views ask atm again */
   showLoaded(project: string, answer: { loaded: LoadedProject | null; claims: ClaimMap; tally?: TaskTallies | null }) {
-    this.dataVersion++;
     if (answer.tally) this.tally = answer.tally;
-    if (answer.loaded) this.apply(answer.loaded, answer.claims);
-    else {
+    if (answer.loaded) {
+      const key = this.keptKey(project, this.collection);
+      this.#dataVersions[key] = (this.#dataVersions[key] ?? 0) + 1;
+      this.apply(answer.loaded, answer.claims);
+    } else {
       // As it was: claims and the clock still move
       this.claims = answer.claims;
       this.loadedAt = Date.now();

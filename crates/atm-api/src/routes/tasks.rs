@@ -81,6 +81,7 @@ pub(super) fn collection_of(query: &Query) -> atm_common::Result<Collection> {
 /// ADR-019) the filters keep, each with its derived values, and in the same snapshot its meta and how big its task
 /// data is. Read tolerantly: the dashboard shows a malformed task file, with what is wrong with it (T-377). The `ETag`
 /// changes with the task data, the archive, the inbox (an item's tasks are the tasks naming it), the query, and the
+/// working copies a task is shown from (ATM-1242), the
 /// task data of the other projects its tasks name (docs/cross-project-freshness-design.md §5.3 D): a poll sees another
 /// project's change, and still gets a 304 for anything else.
 pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) -> Response {
@@ -101,6 +102,7 @@ pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) ->
         &stamp.inbox,
         query,
         project.others_version(),
+        project.copies_version(),
     ));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);

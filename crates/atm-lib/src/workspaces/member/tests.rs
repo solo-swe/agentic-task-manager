@@ -110,6 +110,39 @@ fn a_documents_version_and_the_head_are_its_version_controls() {
     assert_eq!(in_memory(Some(vcs)).head(), Some(head));
 }
 
+/// The tasks shown from linked working copies depend on the copies and the claims; with none linked, on the copies
+/// alone, so a claim moves nothing
+#[test]
+fn the_copies_version_holds_the_claims_only_with_a_linked_copy() {
+    let copy = |path: &str, main: bool| {
+        super::CopyStamp(
+            crate::worktrees::WorkingCopy {
+                path: path.into(),
+                branch: None,
+                main,
+            },
+            Some(Revision::counted(1)),
+        )
+    };
+    let claims = Revision::counted(7);
+    let with = |copies: Vec<super::CopyStamp>| Member {
+        stamp: StoreStamp {
+            copies,
+            claims: Some(claims.clone()),
+            ..StoreStamp::default()
+        },
+        ..in_memory(None)
+    };
+    let main = vec![copy("/main", true)];
+    assert_eq!(with(vec![]).copies_version(), (&[][..], None));
+    assert_eq!(with(main.clone()).copies_version(), (&main[..], None));
+    let linked = vec![copy("/main", true), copy("/wt", false)];
+    assert_eq!(
+        with(linked.clone()).copies_version(),
+        (&linked[..], Some(&claims))
+    );
+}
+
 /// A store whose working tasks are `size` bytes, or that has none
 fn with_tasks(size: Option<atm_common::ByteCount>) -> StoreStamp {
     StoreStamp {

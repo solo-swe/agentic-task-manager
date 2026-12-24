@@ -35,6 +35,19 @@ describe('GraphSource', () => {
     expect(source.current).toBeNull();
   });
 
+  it('asked ahead, asks for a project’s graph only when it holds none of it (ATM-1238)', async () => {
+    const load = vi.fn(async (project: string) => graphOf(project));
+    const source = new GraphSource(load);
+    await source.ahead('p1');
+    expect(source.current).toEqual(graphOf('p1'));
+    await source.ahead('p1');
+    expect(load).toHaveBeenCalledTimes(1);
+    // Another project's: its own asked, the last one's not shown for it
+    await source.ahead('p2');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(source.current).toEqual(graphOf('p2'));
+  });
+
   it('an answer to an earlier ask is dropped; a failure is logged and keeps the last graph', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { load, pending } = deferred();

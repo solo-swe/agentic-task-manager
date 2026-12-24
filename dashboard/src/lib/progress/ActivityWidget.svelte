@@ -23,7 +23,7 @@
   import { timeUse } from '../timeuse';
   import type { Task } from '../types';
   import ActivityDeepDive from './ActivityDeepDive.svelte';
-  import { HistorySource } from './history-source.svelte';
+  import { projectHistory } from './history-source.svelte';
   import { historyTasks } from './task-history';
   import Icon from '../ui/Icon.svelte';
   import InfoTip from '../ui/InfoTip.svelte';
@@ -51,11 +51,12 @@
     onopen?: (id: string) => void;
   } = $props();
   // A project's reads its own (ATM-1232): atm's history of the project, asked again with each change, not the tasks
-  // loaded into the page; its archive's too, which the deep dive counts (D-5.2)
-  const own = new HistorySource();
+  // loaded into the page; its archive's too, which the deep dive counts (D-5.2). The Progress tab's too, asked once a
+  // change (ATM-1238)
+  const own = projectHistory;
   $effect(() => {
-    void dashboard.loadedAt;
-    if (!source && dashboard.loaded) void own.show(dashboard.projectId);
+    const version = dashboard.dataVersion;
+    if (!source && dashboard.loaded) void own.want(dashboard.projectId, version);
   });
   const working = $derived(source ? [] : historyTasks(own.current, false));
   const tasks = $derived(source ? source.tasks : historyTasks(own.current, true));

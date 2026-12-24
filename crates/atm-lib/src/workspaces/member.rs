@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
 use atm_common::{
-    Claim, Collection, DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result,
+    Claim, Collection, DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result, Revision,
 };
-use atm_db::{OnChange, StoreStamp, Subscription};
+use atm_db::{CopyStamp, OnChange, StoreStamp, Subscription};
 use serde::Serialize;
 
 use super::MAX_SERVED_BYTES;
@@ -185,6 +185,20 @@ impl Member {
         self.project()
             .map(|p| foreign::named_version(&p))
             .unwrap_or_default()
+    }
+
+    /// What the tasks it shows from linked working copies depend on (ATM-1242: a task a linked copy got further with
+    /// is shown from it, unless the claims say it was decided elsewhere): the copies' task data, and with linked ones
+    /// the claims. With [`Member::stamp`]'s task data, for the tasks route's `ETag`; a claim alone moves nothing for a
+    /// project with no linked copy.
+    #[must_use]
+    pub fn copies_version(&self) -> (&[CopyStamp], Option<&Revision>) {
+        let copies = &self.stamp.copies;
+        let linked = copies.iter().any(|c| !c.0.main);
+        (
+            copies,
+            linked.then_some(self.stamp.claims.as_ref()).flatten(),
+        )
     }
 
     /// The claims of all its worktrees held now, from the shared claims store: an expired lease is left out, by atm's

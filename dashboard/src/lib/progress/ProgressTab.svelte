@@ -2,7 +2,7 @@
   import type { ProjectStats } from '$generated/api';
   import { BURNDOWN_RANGES, burndown, rangeSprint, rangeStart } from '../burndown';
   import { ACTIVE, BACKLOG, emptyFilters, FILTER_GROUPS, filterTasks } from '../filters';
-  import { HistorySource } from './history-source.svelte';
+  import { projectHistory } from './history-source.svelte';
   import { historyTasks } from './task-history';
   import { fromServed } from '../forecast';
   import { dashboard } from '../state.svelte';
@@ -17,11 +17,12 @@
 
   // Progress is history: archived tasks count too (D-5.2). The tab reads its own (ATM-1232): atm's history of the
   // project, its tasks and its archive's, asked again with each change while it is the selected tab (it stays mounted
-  // while hidden), not the tasks loaded into the page; the search and filters run on them as before
-  const source = new HistorySource();
+  // while hidden), not the tasks loaded into the page; the search and filters run on them as before. The Activity
+  // pill's too, asked once a change (ATM-1238)
+  const source = projectHistory;
   $effect(() => {
-    void dashboard.loadedAt;
-    if (dashboard.loaded && dashboard.tab === 'progress') void source.show(dashboard.projectId);
+    const version = dashboard.dataVersion;
+    if (dashboard.loaded && dashboard.tab === 'progress') void source.want(dashboard.projectId, version);
   });
   const history = $derived(historyTasks(source.current, true));
   // The status and stage filters don't apply here (T-239), nor the Sprint filter (T-323): see below
@@ -91,24 +92,28 @@
   });
   // The slice's figures and where the time went over the burndown's range, atm's (ATM-722, T-242): asked for again
   // on every load of the project (its stats change) and whenever the slice or the range does; only while the page is
-  // shown (ATM-776: it stays mounted when hidden, and asked atm twice at every start for a page no one saw)
+  // shown (ATM-776: it stays mounted when hidden, and asked atm twice at every start for a page no one saw). Once for
+  // each (ATM-1238: a reload asked four times, as the history and the clock came in): a period running to now is
+  // atm's to end, and one starting a while back (the last 14 days) is the same to the minute
+  let statsAsked: { key: string; stats: ProjectStats | null; count: number } = { key: '', stats: null, count: 0 };
   $effect(() => {
     const project = dashboard.projectId;
-    void dashboard.stats;
+    const stats = dashboard.stats;
     if (!project || dashboard.tab !== 'progress') return;
+    const ids = filtered ? tasks.map((t) => t.id) : undefined;
+    const key = JSON.stringify([project, ids ?? null, from === undefined ? null : Math.floor(from / 60_000), until]);
+    if (key === statsAsked.key && stats === statsAsked.stats) return;
+    const count = statsAsked.count + 1;
+    statsAsked = { key, stats, count };
     const request = {
-      ...(filtered ? { tasks: tasks.map((t) => t.id) } : {}),
-      ...(from !== undefined ? { from, to: until ?? now } : {}),
+      ...(ids ? { tasks: ids } : {}),
+      ...(from !== undefined ? { from, ...(until !== undefined ? { to: until } : {}) } : {}),
     };
-    let stale = false;
     loadStats(project, request)
       .then((answer) => {
-        if (!stale) served = answer;
+        if (count === statsAsked.count) served = answer;
       })
       .catch((e: unknown) => console.error('Loading the stats failed:', e));
-    return () => {
-      stale = true;
-    };
   });
   // Agent time, waiting on you and idle over the burndown's range, for the matching tasks
   const use = $derived(timeUseOf(served ? served.time_use : dashboard.stats?.time_use));

@@ -313,8 +313,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
 - **The archive** (ATM-1216): the answer's `archive` says whether the project's store keeps one, `kept` or
   `not_needed` (a project on sidedb: finished tasks stay, ATM-1083). The dashboard shows the archive's count, toggle
   and history only where one is kept, whatever a project moved to sidedb still has in `meta.archived`.
-- The ETag changes with the project's `tasks.json`, its archive, the query, and the task data of the other projects
-  its tasks name in `dependencies`, `related` or `duplicate_of`, the archive's too (T-554,
+- The ETag changes with the project's `tasks.json`, its archive, the query, its working copies' task data and, with
+  a linked one, the claims (ATM-1238: a task is shown from the linked copy where it got furthest, unless the claims
+  say it was decided elsewhere, ATM-1242), and the task data of the other projects its tasks name in `dependencies`, `related` or `duplicate_of`, the archive's too (T-554,
   [the freshness design](cross-project-freshness-design.md) §5.3 D): a poll sees another project's change that shows
   here, and still gets a `304` for a change in a project it doesn't name. Which projects it names is worked out once
   per stamp of its own data. A `tasks.json` over the size limit gets `413`, as the raw file does; an unknown project

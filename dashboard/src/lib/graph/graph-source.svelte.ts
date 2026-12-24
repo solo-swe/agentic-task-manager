@@ -15,6 +15,13 @@ export class GraphSource {
     this.#load = load;
   }
 
+  /** Ask for `project`'s graph ahead of its first draw, when this holds none of it (ATM-1238: the tab's first visit
+   * drew only once atm answered); a graph it holds is kept, and asked again when the tab shows it */
+  async ahead(project: string): Promise<void> {
+    if (project === this.#project && this.current !== null) return;
+    await this.show(project);
+  }
+
   /** Ask for `project`'s graph; nothing for none */
   async show(project: string | null): Promise<void> {
     const asked = ++this.#asked;
@@ -29,3 +36,6 @@ export class GraphSource {
     }
   }
 }
+
+/** The project's graph, the Graph tab's and asked ahead of it (shell/ViewPanel.svelte) */
+export const graphSource = new GraphSource();
