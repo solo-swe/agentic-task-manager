@@ -426,7 +426,10 @@ fn a_page_size_out_of_its_range_is_refused() {
         let filters: TaskFilters =
             serde_json::from_value(json!({"limit": limit})).expect("the page's filters");
         let refused = Filters::try_from(filters).unwrap_err();
-        assert!(matches!(refused, atm_common::Error::Invalid(_)), "{refused}");
+        assert!(
+            matches!(refused, atm_common::Error::Invalid(_)),
+            "{refused}"
+        );
     }
 }
 

@@ -88,30 +88,27 @@ describe('needingUser', () => {
   const needs = (id: string, reason?: DerivedFacts['needs_you'], more: Partial<Task> = {}) =>
     task('x', { id, name: id.toLowerCase(), derived: derived('review', reason ? { needs_you: reason } : {}), ...more });
 
-  it('lists the tasks atm says need you, with why, for the chips', () => {
+  it('lists the tasks atm says need you', () => {
     const tasks = [needs('A', 'review'), needs('B', 'blocked'), needs('C'), needs('D', 'together'), task('todo')];
     expect(needingUser(tasks).map((t) => t.id)).toEqual(['A', 'B', 'D']);
-    expect(needsYouItems(tasks)).toEqual([
-      { id: 'A', name: 'a', reason: 'review' },
-      { id: 'B', name: 'b', reason: 'blocked' },
-      { id: 'D', name: 'd', reason: 'together' },
-    ]);
-    expect(needsYouItems([needs('K', 'review', { key: 'ATM-7' })])).toEqual([
-      { id: 'K', key: 'ATM-7', name: 'k', reason: 'review' },
-    ]);
   });
+});
 
-  // ATM-640: listed once, as its review, in the same chip; matched by the review's ID (its number can change)
-  it('a task in review through a review waiting on you is left out; through another, or blocked, it stays', () => {
-    const cr = (id: string) => ({ id, ref: 'CR-1' });
-    const tasks = [
-      needs('A', 'review', { code_reviews: [cr('r-old'), cr('r1')] }),
-      needs('C', 'review', { code_reviews: [cr('r2')] }),
-      needs('D', 'review'),
-      needs('B', 'blocked', { code_reviews: [cr('r1')] }),
-    ];
-    expect(needsYouItems(tasks, [{ id: 'r1' }]).map((t) => t.id)).toEqual(['C', 'D', 'B']);
-    expect(needsYouItems(tasks, []).map((t) => t.id)).toEqual(['A', 'C', 'D', 'B']);
+// ATM-1221: the chips list the summary's tasks, not the page's; atm leaves out one in review through a review waiting
+// on you (ATM-640)
+describe('needsYouItems', () => {
+  it('lists the summary’s tasks with why and their keys, in its order, none without an ID', () => {
+    expect(
+      needsYouItems([
+        { id: 'A', name: 'a', reason: 'review' },
+        { id: null, name: 'lost', reason: 'blocked' },
+        { id: 'K', key: 'ATM-7', name: 'k', reason: 'together' },
+      ]),
+    ).toEqual([
+      { id: 'A', name: 'a', reason: 'review' },
+      { id: 'K', key: 'ATM-7', name: 'k', reason: 'together' },
+    ]);
+    expect(needsYouItems([])).toEqual([]);
   });
 });
 

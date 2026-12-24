@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the sync route how syncing went`, async () => {
+    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the sync route how syncing went`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3365,6 +3365,17 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(await paged('sort=key&offset=2&limit=2'), [['FND-3'], 3]);
         assert.deepEqual(await paged('search=config&sort=key&limit=1'), [['FND-1'], 2]);
         assert.equal((await fetch(`${tasksUrl}?limit=0`)).status, 400);
+        // The tally (ATM-1221): the same on both stores, of the tasks by default and of the inbox when named
+        const tallyUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/tally`;
+        const tally = await (await fetch(tallyUrl)).json();
+        assert.equal(tally.working.tasks, 3);
+        assert.deepEqual(
+          tally.working.sprints.map((s) => [s.sprint, s.tasks]),
+          [[null, 3]],
+        );
+        assert.deepEqual(tally.archived.sprints, []);
+        assert.equal((await (await fetch(`${tallyUrl}?collection=inbox`)).json()).working.tasks, 0);
+        assert.equal((await fetch(`${tallyUrl}?collection=nope`)).status, 400);
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

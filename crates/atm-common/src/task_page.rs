@@ -42,15 +42,30 @@ impl TaskOrder {
         let last = u64::MAX;
         match self {
             Self::Key => tasks.sort_by_key(|t| t.number().unwrap_or(last)),
-            Self::RecentlyUpdated => tasks.sort_by_key(|t| (t.updated_at().is_none(), Reverse(t.updated_at()))),
-            Self::RecentlyCreated => tasks.sort_by_key(|t| (t.created_at().is_none(), Reverse(t.created_at()))),
+            Self::RecentlyUpdated => {
+                tasks.sort_by_key(|t| (t.updated_at().is_none(), Reverse(t.updated_at())));
+            }
+            Self::RecentlyCreated => {
+                tasks.sort_by_key(|t| (t.created_at().is_none(), Reverse(t.created_at())));
+            }
         }
     }
 }
 
 /// How many tasks: a list's total, or how many come before a page.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash, Serialize, Deserialize, specta::Type,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Default,
+    Hash,
+    Serialize,
+    Deserialize,
+    specta::Type,
 )]
 #[serde(transparent)]
 pub struct ListCount(u32);
@@ -141,9 +156,9 @@ impl TaskPage {
             order.sort(&mut tasks);
         }
         let start = usize::try_from(self.start.get()).unwrap_or(usize::MAX);
-        let size = self
-            .size
-            .map_or(usize::MAX, |s| usize::try_from(s.get()).unwrap_or(usize::MAX));
+        let size = self.size.map_or(usize::MAX, |s| {
+            usize::try_from(s.get()).unwrap_or(usize::MAX)
+        });
         (tasks.into_iter().skip(start).take(size).collect(), total)
     }
 }

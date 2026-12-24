@@ -5,16 +5,13 @@
 // (until 0.48.0) is given up, on trial: `forgetSavedViews` removes it. Theme, mode, auto-refresh and the last-seen
 // version stay per browser (prefs.ts).
 import { BURNDOWN_RANGES, type BurndownRange } from './burndown';
-import { ACTIVE, FILTER_GROUPS, filterValues, type FilterGroup, type ListSort } from './filters';
-import { sprintKey } from './forecast';
+import { ACTIVE, FILTER_GROUPS, type FilterGroup, type ListSort } from './filters';
 import { ACTIVITY_PRESETS, type ActivityRange } from './insights';
 import { LIST_GROUP_BYS, type ListGroupBy } from './list-groups';
 import { forgetStored, getPref, readStored, writeStored } from './prefs';
-import { NO_SPRINTS, type SprintModel } from './sprints';
 import { DEFAULT_VIEW, VIEWS, type ViewId } from './tabs';
+import type { OfferedValues } from './tally';
 import type { ViewWindow } from './time-window';
-import type { Task } from './types';
-import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
 
 /** The per-project views kept across restarts until 0.48.0, in the browser's storage: forgotten (ATM-894) */
 export const VIEW_KEY_PREFIX = 'atm-dashboard:view:';
@@ -204,22 +201,17 @@ export function clearView(key: string): void {
 }
 
 /**
- * Drop what the tasks no longer have: filter values for removed sprints, releases, components, types, statuses,
- * priorities or labels, a focused sprint that has no tasks.
+ * Drop what the tasks no longer have, as atm's tally offers it (ATM-1221): filter values for removed sprints, releases,
+ * components, types, statuses, priorities or labels, a focused sprint that has no tasks.
  */
-export function sanitizeView(
-  view: SavedView,
-  tasks: Task[],
-  vocab: Vocabulary = DEFAULT_VOCABULARY,
-  model: SprintModel = NO_SPRINTS,
-): SavedView {
+export function sanitizeView(view: SavedView, offered: OfferedValues): SavedView {
   const keep = (group: FilterGroup) => {
-    const present = new Set(tasks.flatMap((t) => filterValues(group, t, vocab, model)));
+    const present = new Set<string>(offered[group]);
     // The active sprint, whichever it is, stays selected while none is active: it applies again once one starts
     if (group === 'sprint') present.add(ACTIVE);
     return view.filters[group].filter((v) => present.has(v));
   };
-  const sprints = new Set(tasks.map((t) => sprintKey(model, t)));
+  const sprints = new Set(offered.sprint);
   return {
     ...view,
     filters: Object.fromEntries(FILTER_GROUPS.map((g) => [g, keep(g)])) as SavedView['filters'],

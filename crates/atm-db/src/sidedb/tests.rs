@@ -1034,9 +1034,15 @@ fn the_sync_status_is_the_replicas_record_of_its_syncing() {
     assert_eq!(synced.last_failure, None);
     assert_eq!(synced.writes, WriteQueue::Empty);
     rename(&mut here, 0, "Written, not sent");
-    assert_eq!(here.sync_status().unwrap().unwrap().writes, WriteQueue::Waiting);
+    assert_eq!(
+        here.sync_status().unwrap().unwrap().writes,
+        WriteQueue::Waiting
+    );
     sync(&mut here);
-    assert_eq!(here.sync_status().unwrap().unwrap().writes, WriteQueue::Empty);
+    assert_eq!(
+        here.sync_status().unwrap().unwrap().writes,
+        WriteQueue::Empty
+    );
 }
 
 /// ATM-1082: the configured interval is the replica's schedule, set when the database is opened; the store works the

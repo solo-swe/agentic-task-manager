@@ -10,7 +10,6 @@
     type FilterGroup,
     type FilterOption,
   } from '../filters';
-  import { hasStage } from '../stages';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
@@ -32,10 +31,11 @@
   };
   /** Values a group shows before its "+N": the rest open on demand, and a selected one always shows */
   const SHOWN = 10;
-  const options = $derived(filterOptions(dashboard.base, dashboard.vocab, dashboard.sprints, dashboard.components));
+  // The values atm's tally offers (ATM-1221)
+  const options = $derived(filterOptions(dashboard.offered, dashboard.vocab, dashboard.sprints, dashboard.components));
   // Sprint, Release, Component and Labels only when some task has one; Stage only when some task is in a PR or
   // merged; Started by only when more than one actor started tasks
-  const anyStage = $derived(dashboard.base.some(hasStage));
+  const anyStage = $derived(dashboard.offered.stage.some((s) => s !== 'done'));
   const groups = $derived(
     FILTER_GROUPS.filter(
       (g) =>

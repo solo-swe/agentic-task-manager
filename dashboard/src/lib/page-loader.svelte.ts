@@ -27,6 +27,7 @@ import {
 import type { DashboardState } from './state.svelte';
 import { loadStats } from './stats';
 import { loadSync } from './sync-line';
+import { loadTally } from './tally';
 import { forgetSavedViews } from './view-store';
 import { loadWorktrees, type WorktreesResult } from './worktrees';
 
@@ -373,6 +374,11 @@ export class PageLoader {
       this.#archiveWanted
         ? this.#refreshArchive().catch((e) => console.error('Reloading the archive failed:', e))
         : undefined,
+      // The tally (ATM-1221): with the tasks, as their view is checked against it; a failure keeps the last (logged)
+      loadTally(project, collection).catch((e): null => {
+        console.error('Loading the tally failed:', e);
+        return null;
+      }),
     ]);
     // The whole project's figures (ATM-722), on every load: they run to now. Asked for with the rest, but the tasks
     // never wait for them (the figures take atm longer to work out): they come in when they come, if the page still
@@ -390,7 +396,7 @@ export class PageLoader {
       },
       (e) => console.error('Loading the sync status failed:', e),
     );
-    const [result, claims, trees] = await loads;
+    const [result, claims, trees, , tally] = await loads;
     // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's, the
     // worktrees neither
     if (!ticket.current(key)) return false;
@@ -400,6 +406,7 @@ export class PageLoader {
       loaded: result.unchanged ? null : result.loaded,
       claims,
       worktrees: trees.unchanged ? null : trees.worktrees,
+      tally,
     });
     return true;
   }

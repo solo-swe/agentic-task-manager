@@ -107,6 +107,15 @@ impl Member {
         crate::sync_line::sync_answer(&self.project()?)
     }
 
+    /// The tasks of `collection` counted and the values its filters offer ([`crate::tally`], ATM-1221).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn tallies(&self, collection: Collection) -> Result<crate::tally::TaskTallies> {
+        not_too_large(&self.stamp)?;
+        crate::tally::task_tallies(&self.project()?.on_collection(collection)?)
+    }
+
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
     /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). None when
     /// it can't be opened.

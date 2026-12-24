@@ -5,17 +5,23 @@ import {
   BACKLOG,
   emptyFilters,
   facetCounts,
+  FILTER_GROUPS,
   filterOptions,
   filterTasks,
+  filterValues,
   isActive,
   shownSprintOptions,
   sortTasks,
   sprintSelection,
   toggleFilter,
+  type FilterGroup,
   type Filters,
 } from '../../src/lib/filters';
+import type { Component } from '../../src/lib/components';
+import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
+import type { OfferedValues } from '../../src/lib/tally';
 import type { Task, TasksFile } from '../../src/lib/types';
-import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
+import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
 import { sprintModel, vocabulary, withKinds, withLinks } from './views';
 import standardFile from '../fixtures/standard.json';
 import edgeFile from '../fixtures/edge-cases.json';
@@ -64,9 +70,24 @@ const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => ({
   agent: new Set(f.agent),
 });
 
+/** filterOptions of the values `tasks` have, each by the page's filter rule (filterValues), as atm's tally offers them
+ * (ATM-1221): what each case below says of the values in use */
+function optionsOf(
+  tasks: Task[],
+  vocab: Vocabulary = DEFAULT_VOCABULARY,
+  sprints: SprintModel = NO_SPRINTS,
+  components?: Component[],
+) {
+  const values = (group: FilterGroup) => [
+    ...new Set(tasks.flatMap((t) => filterValues(group, t, vocab, sprints)).filter(Boolean)),
+  ];
+  const offered = Object.fromEntries(FILTER_GROUPS.map((g) => [g, values(g)])) as unknown as OfferedValues;
+  return filterOptions(offered, vocab, sprints, components);
+}
+
 describe('filterOptions', () => {
   it("derives options in the vocabulary's order, with its labels", () => {
-    const o = filterOptions(standard, undefined, model);
+    const o = optionsOf(standard, undefined, model);
     expect(o.sprint.map((x) => x.label)).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
     expect(o.type.map((x) => x.value)).toEqual(['feature', 'bugfix', 'test', 'infra', 'docs', 'refactor', 'polish']);
     expect(o.type[1].label).toBe('Bugfix');
@@ -82,13 +103,13 @@ describe('filterOptions', () => {
 
   it('offers no type for a task without one (an inbox item, ATM-1172)', () => {
     const items = [{ id: 'u1', name: 'A note', status: 'created' }] as unknown as Task[];
-    expect(filterOptions(items).type).toEqual([]);
-    expect(filterOptions([...items, standard[0]]).type.map((x) => x.value)).toEqual([standard[0].type]);
+    expect(optionsOf(items).type).toEqual([]);
+    expect(optionsOf([...items, standard[0]]).type.map((x) => x.value)).toEqual([standard[0].type]);
   });
 
   it('offers every status of the vocabulary, also when all tasks have the same one', () => {
     const allDone = standard.map((t) => ({ ...t, status: 'done' }));
-    expect(filterOptions(allDone).status.map((x) => x.value)).toEqual([
+    expect(optionsOf(allDone).status.map((x) => x.value)).toEqual([
       'todo',
       'in_progress',
       'in_review',
@@ -108,7 +129,7 @@ describe('filterOptions', () => {
       types: [{ id: 'test', label: 'Tests' }],
       phaseNames: new Map([[1, 'Core']]),
     });
-    const o = filterOptions(standard, vocab, sprintModel({}, standard, vocab));
+    const o = optionsOf(standard, vocab, sprintModel({}, standard, vocab));
     // Doing has no task but is the project's: listed. Statuses it doesn't list but tasks use come last
     expect(o.status.map((x) => x.label)).toEqual(['Doing', 'Backlog', 'Shipped', 'Blocked', 'In Progress', 'Skipped']);
     expect(o.type.slice(0, 3).map((x) => x.label)).toEqual(['Tests', 'Bugfix', 'Docs']);
@@ -120,11 +141,11 @@ describe('filterOptions', () => {
     const t = { name: 'x', type: 'feature', description: '', status: 'todo' };
     const tasks = [10, 2, 1].map((phase, i) => ({ ...t, id: `T-${i}`, phase })) as Task[];
     const m = sprintModel({}, tasks, DEFAULT_VOCABULARY);
-    expect(filterOptions(tasks, undefined, m).sprint.map((x) => x.value)).toEqual(['Phase 1', 'Phase 2', 'Phase 10']);
+    expect(optionsOf(tasks, undefined, m).sprint.map((x) => x.value)).toEqual(['Phase 1', 'Phase 2', 'Phase 10']);
   });
 
   it('puts unknown statuses last', () => {
-    expect(filterOptions(edgeFile.tasks as Task[]).status.map((x) => x.value)).toEqual([
+    expect(optionsOf(edgeFile.tasks as Task[]).status.map((x) => x.value)).toEqual([
       'todo',
       'in_progress',
       'in_review',
@@ -136,7 +157,7 @@ describe('filterOptions', () => {
   });
 
   it('is empty for no tasks, except the statuses, which come from the vocabulary', () => {
-    expect({ ...filterOptions([]), status: [] }).toEqual({
+    expect({ ...optionsOf([]), status: [] }).toEqual({
       sprint: [],
       release: [],
       component: [],
@@ -156,7 +177,7 @@ describe('filterOptions', () => {
       { ...standard[2], priority: 'urgent!' },
       standard[3],
     ];
-    expect(filterOptions(tasks).priority).toEqual([
+    expect(optionsOf(tasks).priority).toEqual([
       { value: 'P0', label: 'P0 Critical' },
       { value: 'P2', label: 'P2 Medium' },
       { value: 'P3', label: 'P3 Low' },
@@ -176,7 +197,7 @@ describe('sprints, releases and components (SR-7.1)', () => {
 
   it('the Sprint group: the active sprint, the planned ones, the backlog, then the closed ones', () => {
     // Alan Turing (planned) has no task here: left out. The active one is ACTIVE: whichever sprint is active (T-323)
-    expect(filterOptions(tasks, undefined, m).sprint).toEqual([
+    expect(optionsOf(tasks, undefined, m).sprint).toEqual([
       { value: ACTIVE, label: 'Ada Lovelace', state: 'active' },
       { value: BACKLOG, label: 'Backlog' },
       { value: 'Foundations', label: 'Foundations', state: 'closed' },
@@ -207,13 +228,13 @@ describe('sprints, releases and components (SR-7.1)', () => {
   });
 
   it("a task's release is its own, else its sprint's; tasks without one match only All", () => {
-    expect(filterOptions(tasks, undefined, m).release.map((o) => o.value)).toEqual(['1.0', '1.1']);
+    expect(optionsOf(tasks, undefined, m).release.map((o) => o.value)).toEqual(['1.0', '1.1']);
     expect(ids(filterTasks(tasks, filters({ release: ['1.0'] }), undefined, m))).toEqual(['T-001', 'T-002', 'T-003']);
     expect(facetCounts(tasks, filters({}), undefined, m).release.values.get('1.1')).toBe(1);
   });
 
   it('components: a task matches any of its components', () => {
-    expect(filterOptions(withComponents, undefined, m).component.map((o) => o.value)).toEqual(['api', 'ui']);
+    expect(optionsOf(withComponents, undefined, m).component.map((o) => o.value)).toEqual(['api', 'ui']);
     expect(ids(filterTasks(withComponents, filters({ component: ['ui'] }), undefined, m))).toEqual(['T-001', 'T-002']);
   });
 });
@@ -227,7 +248,7 @@ describe('labels', () => {
   ];
 
   it('offers the labels in the data, alphabetically; meta.labels sets their text and order first', () => {
-    expect(filterOptions(withLabels).label).toEqual([
+    expect(optionsOf(withLabels).label).toEqual([
       { value: 'api', label: 'api' },
       { value: 'spike-2', label: 'spike-2' },
       { value: 'ux', label: 'ux' },
@@ -238,7 +259,7 @@ describe('labels', () => {
         { id: 'nope', label: 'nope' },
       ],
     });
-    expect(filterOptions(withLabels, vocab).label.map((o) => o.label)).toEqual(['UX', 'api', 'spike-2']);
+    expect(optionsOf(withLabels, vocab).label.map((o) => o.label)).toEqual(['UX', 'api', 'spike-2']);
   });
 
   it('a task matches when it has any selected label; tasks without labels match only "All"', () => {
@@ -267,7 +288,7 @@ describe('the stage group', () => {
       done[2],
       { ...(standardFile.tasks.find((t) => t.status === 'todo') as Task), pr: { number: 3 } },
     ]);
-    expect(filterOptions(tasks).stage).toEqual([
+    expect(optionsOf(tasks).stage).toEqual([
       { value: 'done', label: 'Done' },
       { value: 'in_pr', label: 'In PR' },
       { value: 'merged', label: 'Merged' },
@@ -285,7 +306,7 @@ describe('the agent group', () => {
   ];
 
   it('offers who started tasks (an older agent field too), shortened; filters and counts by it', () => {
-    expect(filterOptions(started).agent).toEqual([
+    expect(optionsOf(started).agent).toEqual([
       { value: 'alice@host:/repo', label: 'alice@host' },
       { value: 'claude:aaaa', label: 'claude:aaaa' },
       { value: 'claude:bbbb', label: 'claude:bbbb' },

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NO_SPRINTS } from '../../src/lib/sprints';
-import type { Task } from '../../src/lib/types';
-import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
+import type { OfferedValues } from '../../src/lib/tally';
 import {
   clearView,
   defaultView,
@@ -13,14 +11,12 @@ import {
   type SavedView,
 } from '../../src/lib/view-store';
 
-// Each tab's view of a project (lib/view-store.ts, FR-5, ATM-894). Storage and the per-browser preferences (prefs.ts),
-// a task's filter values (filters.ts) and its sprint's key (forecast.ts) are other modules': faked, recording what
-// they were asked. Their constants (the filter groups, the views, the ranges) are kept
+// Each tab's view of a project (lib/view-store.ts, FR-5, ATM-894). Storage and the per-browser preferences (prefs.ts)
+// are another module's: faked. The constants (the filter groups, the views, the ranges) are kept
 const fakes = vi.hoisted(() => ({
   stored: { local: {}, session: {} } as Record<string, Record<string, unknown>>,
   prefs: {} as Record<string, unknown>,
   forgotten: [] as string[],
-  asked: [] as unknown[][],
 }));
 vi.mock('../../src/lib/prefs', () => ({
   readStored: (key: string, kept = 'local') => structuredClone((fakes.stored[kept][key] ?? {}) as object),
@@ -31,24 +27,10 @@ vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in fakes.prefs ? fakes.prefs[key] : fallback),
   forgetStored: (prefix: string) => void fakes.forgotten.push(prefix),
 }));
-vi.mock('../../src/lib/filters', async (actual) => ({
-  ...(await actual()),
-  // A task's values in a group: what its `values` field lists for it
-  filterValues: (group: string, task: Task, ...rest: unknown[]) => {
-    fakes.asked.push(['values', group, task.id, ...rest]);
-    return (task as unknown as { values: Record<string, string[]> }).values[group] ?? [];
-  },
-}));
-vi.mock('../../src/lib/forecast', async (actual) => ({
-  ...(await actual()),
-  sprintKey: (model: unknown, task: Task) => (fakes.asked.push(['sprint', model, task.id]), task.sprint ?? ':backlog'),
-}));
-
 beforeEach(() => {
   fakes.stored = { local: {}, session: {} };
   fakes.prefs = {};
   fakes.forgotten = [];
-  fakes.asked = [];
 });
 
 describe('projectKey', () => {
@@ -229,36 +211,30 @@ describe('reading and writing: the window’s session, not the browser’s stora
   });
 });
 
+// ATM-1221: checked against the values atm's tally offers, not the tasks
 describe('sanitizeView', () => {
-  /** A task with the values filters.ts would give it in each group (faked), and its sprint */
-  const task = (id: string, values: Record<string, string[]>, sprint?: string) =>
-    ({ id, values, ...(sprint ? { sprint } : {}) }) as unknown as Task;
-  const tasks = [
-    task(
-      'T-1',
-      {
-        sprint: ['Phase 0'],
-        release: ['1.0'],
-        component: ['api'],
-        type: ['feature'],
-        status: ['done'],
-        priority: ['P2'],
-        stage: ['done'],
-        label: ['ux'],
-        agent: ['claude:a'],
-      },
-      'Phase 0',
-    ),
-    task('T-2', { sprint: ['Phase 1'], type: ['test'], status: ['todo'], priority: ['P2'] }, 'Phase 1'),
-  ];
-  const vocab = DEFAULT_VOCABULARY;
-  const model = NO_SPRINTS;
-
-  it('asks each task’s values in each group, and its sprint, of the vocabulary and the sprints given', () => {
-    sanitizeView(defaultView(), [tasks[1]], vocab, model);
-    expect(fakes.asked).toContainEqual(['values', 'label', 'T-2', vocab, model]);
-    expect(fakes.asked).toContainEqual(['sprint', model, 'T-2']);
-  });
+  const offered: OfferedValues = {
+    sprint: ['Phase 0', 'Phase 1'],
+    release: ['1.0'],
+    component: ['api'],
+    type: ['feature', 'test'],
+    status: ['done', 'todo'],
+    priority: ['P2'],
+    stage: ['done'],
+    label: ['ux'],
+    agent: ['claude:a'],
+  };
+  const none: OfferedValues = {
+    sprint: [],
+    release: [],
+    component: [],
+    type: [],
+    status: [],
+    priority: [],
+    stage: [],
+    label: [],
+    agent: [],
+  };
 
   it('drops filter values and a focused sprint the tasks no longer have', () => {
     const view: SavedView = {
@@ -276,7 +252,7 @@ describe('sanitizeView', () => {
       },
       progressSprint: 'Phase 5',
     };
-    expect(sanitizeView(view, tasks, vocab, model)).toEqual({
+    expect(sanitizeView(view, offered)).toEqual({
       ...view,
       filters: {
         sprint: ['Phase 0'],
@@ -299,10 +275,19 @@ describe('sanitizeView', () => {
       filters: { ...defaultView().filters, sprint: ['Phase 1'] },
       progressSprint: 'Phase 0',
     };
-    expect(sanitizeView(view, tasks, vocab, model)).toEqual(view);
+    expect(sanitizeView(view, offered)).toEqual(view);
   });
 
   it('keeps "the active sprint" while none is active: it applies again once one starts (T-323)', () => {
-    expect(sanitizeView(defaultView(), tasks, vocab, model).filters.sprint).toEqual([':active']);
+    expect(sanitizeView(defaultView(), offered).filters.sprint).toEqual([':active']);
+  });
+
+  it('drops every value and the focused sprint when nothing is offered (no tasks, or no tally yet)', () => {
+    const view: SavedView = {
+      ...defaultView(),
+      filters: { ...defaultView().filters, label: ['ux'], status: ['todo'] },
+      progressSprint: 'Phase 0',
+    };
+    expect(sanitizeView(view, none)).toEqual({ ...view, filters: defaultView().filters, progressSprint: null });
   });
 });

@@ -2,7 +2,7 @@
 //! call as its REST route (I27); and the plain functions both use.
 
 use atm_common::document::{Document, DocumentList};
-use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
+use atm_common::{Collection, DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
@@ -10,6 +10,7 @@ use atm_lib::reviews::Annotations;
 use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::ProjectStats;
 use atm_lib::sync_line::SyncAnswer;
+use atm_lib::tally::TaskTallies;
 use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
@@ -196,6 +197,20 @@ pub fn sync_of(
     p: &ProjectId,
 ) -> Result<SyncAnswer, AppError> {
     Ok(workspaces.workspace(w)?.member(p)?.sync()?)
+}
+
+/// `GET …/projects/<p>/tally` (ATM-1221): the tasks of the project's `collection` counted and the values its filters
+/// offer.
+///
+/// # Errors
+/// No such workspace or project, task data over the limit, or task data that can't be read.
+pub fn tally_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    collection: Collection,
+) -> Result<TaskTallies, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.tallies(collection)?)
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
@@ -429,6 +444,27 @@ pub async fn project_sync(
     project: ProjectId,
 ) -> Result<SyncAnswer, AppError> {
     sync_of(&state.workspaces, &workspace, &project)
+}
+
+/// A project's tasks counted and the values its filters offer, for the header, scope bar and filters (ATM-1221): of
+/// `collection`, the tasks when not given.
+///
+/// # Errors
+/// As [`tally_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_tally(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    collection: Option<Collection>,
+) -> Result<TaskTallies, AppError> {
+    tally_of(
+        &state.workspaces,
+        &workspace,
+        &project,
+        collection.unwrap_or_default(),
+    )
 }
 
 /// A project's live claims; none when `known` is still their tag.

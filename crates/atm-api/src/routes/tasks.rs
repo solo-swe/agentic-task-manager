@@ -2,7 +2,7 @@
 
 use atm_common::Collection;
 use atm_common::search::SearchText;
-use atm_common::task_page::{PageSize, ListCount, TaskOrder, TaskPage};
+use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
 use atm_lib::query::Filters;
 use atm_lib::workspaces::{Member, too_large};
 use axum::http::HeaderMap;
@@ -63,7 +63,7 @@ fn task_filters(query: &Query) -> atm_common::Result<Filters> {
 ///
 /// # Errors
 /// `Invalid` for a collection atm doesn't know.
-fn collection_of(query: &Query) -> atm_common::Result<Collection> {
+pub(super) fn collection_of(query: &Query) -> atm_common::Result<Collection> {
     query
         .first("collection")
         .map_or(Ok(Collection::Tasks), Collection::named)

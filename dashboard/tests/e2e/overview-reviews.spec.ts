@@ -134,6 +134,8 @@ test.describe('Projects Overview: the Reviews tab', () => {
       summary({
         needs_you: { review: 0, blocked_on_user: 1, together: 0, code_reviews: 1 },
         needs_you_reviews: [{ id: 'r7', reference: 'CR-7', title: 'The editor', why: 'review' }],
+        // atm's list of the tasks needing you leaves out T-004, in review through CR-7 (ATM-1221: the header reads it)
+        needs_you_tasks: [{ id: 'T-005', name: 'Blocked task', reason: 'blocked' }],
       }),
     );
     await openDashboard(page, tasksServer, data, { tab: 'list' });

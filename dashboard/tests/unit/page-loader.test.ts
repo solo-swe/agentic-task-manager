@@ -16,6 +16,7 @@ const f = vi.hoisted(() => ({
   loadClaims: vi.fn(),
   loadWorktrees: vi.fn(),
   loadStats: vi.fn(),
+  loadTally: vi.fn(),
   loadProjectSources: vi.fn(),
   returnedMachines: vi.fn(),
 }));
@@ -38,6 +39,7 @@ vi.mock('../../src/lib/load', () => ({
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
+vi.mock('../../src/lib/tally', () => ({ loadTally: f.loadTally }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/remote-projects', () => ({
   remoteEntries: vi.fn(),
@@ -50,6 +52,7 @@ const { PageLoader } = await import('../../src/lib/page-loader.svelte');
 
 const LOADED = { tasks: [] };
 const CLAIMS = new Map();
+const TALLY = { working: { tasks: 0 } };
 
 /** The page the loader fills: the fields it reads and writes, and what it hands answers to */
 function fakePage() {
@@ -105,6 +108,7 @@ beforeEach(() => {
   f.loadClaims.mockResolvedValue(CLAIMS);
   f.loadWorktrees.mockResolvedValue({ unchanged: true });
   f.loadStats.mockResolvedValue({ total: 1 });
+  f.loadTally.mockResolvedValue(TALLY);
   f.loadProjectSources.mockResolvedValue([{ project: { id: 'p1' } }]);
   f.loadArchive.mockResolvedValue({ unchanged: false, tasks: [{ id: 'a' }], validators: { etag: 'archive-1' } });
   page = fakePage();
@@ -118,7 +122,14 @@ describe('PageLoader', () => {
     expect(page.workspaces).toEqual([{ id: 'default', projects: 1 }]);
     expect(page.projects).toEqual([{ id: 'p1', name: 'P1' }]);
     expect(page.listedIn).toBe('default');
-    expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, worktrees: null });
+    // The tally with the tasks, for the collection shown (ATM-1221)
+    expect(page.showLoaded).toHaveBeenCalledWith('p1', {
+      loaded: LOADED,
+      claims: CLAIMS,
+      worktrees: null,
+      tally: TALLY,
+    });
+    expect(f.loadTally).toHaveBeenCalledWith('p1', 'tasks');
     expect(page.showProjectData).toHaveBeenCalledOnce();
     expect(page.updates.checkServerBuild).toHaveBeenCalled();
     expect(loader.loadError).toBeNull();
@@ -137,8 +148,22 @@ describe('PageLoader', () => {
     expect(loader.reloadedAt).toBeGreaterThanOrEqual(before);
     expect(f.loadProjects).toHaveBeenLastCalledWith(expect.anything(), { etag: 'list-1' });
     expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
-    expect(page.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, worktrees: null });
+    expect(page.showLoaded).toHaveBeenLastCalledWith('p1', {
+      loaded: null,
+      claims: CLAIMS,
+      worktrees: null,
+      tally: TALLY,
+    });
     expect(f.forgetSavedViews).toHaveBeenCalledOnce();
+  });
+
+  it('the tally failing hands none, so the page keeps the last (logged)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.loadTally.mockRejectedValue(new Error('HTTP 500'));
+    await loaderOf(page).load();
+    expect(page.showLoaded).toHaveBeenCalledWith('p1', expect.objectContaining({ tally: null }));
+    expect(logged).toHaveBeenCalledWith('Loading the tally failed:', expect.any(Error));
+    logged.mockRestore();
   });
 
   it('a project forgotten is asked in full; one resumed with its kept validators; the shown one’s are given back', async () => {

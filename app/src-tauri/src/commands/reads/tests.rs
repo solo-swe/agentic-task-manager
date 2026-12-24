@@ -201,6 +201,9 @@ fn a_workspace_or_project_that_isnt_there_is_not_found() {
         block_on(project_sync(state(), default(), p9.clone())).map(drop)
     ));
     assert!(not_found(
+        block_on(project_tally(state(), default(), p9.clone(), None)).map(drop)
+    ));
+    assert!(not_found(
         block_on(claims(state(), default(), p9.clone(), None)).map(drop)
     ));
     assert!(not_found(
@@ -335,7 +338,14 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
     };
     let refused = Filters::try_from(unsearchable.clone()).expect_err("not a search");
     assert_eq!(
-        block_on(project_tasks(app.state(), default(), p1(), unsearchable, None)).map(drop),
+        block_on(project_tasks(
+            app.state(),
+            default(),
+            p1(),
+            unsearchable,
+            None
+        ))
+        .map(drop),
         Err(AppError::from(refused))
     );
 }
@@ -410,6 +420,25 @@ fn the_sync_status_is_atm_libs() {
     let answer = block_on(project_sync(app.state(), default(), p1()));
     assert_eq!(answer, Ok(member(&atm).sync().expect("sync")));
     assert_eq!(answer.expect("sync").sync, None);
+}
+
+/// The tally is atm-lib's (ATM-1221), of the tasks unless the page names another collection
+#[test]
+fn the_tally_is_atm_libs_for_the_collection_named() {
+    let atm = atm();
+    let app = app_on(&atm);
+    for (named, collection) in [
+        (None, Collection::Tasks),
+        (Some(Collection::Tasks), Collection::Tasks),
+        (Some(Collection::Inbox), Collection::Inbox),
+    ] {
+        let answer = block_on(project_tally(app.state(), default(), p1(), named));
+        assert_eq!(
+            answer,
+            Ok(member(&atm).tallies(collection).expect("tally")),
+            "{named:?}"
+        );
+    }
 }
 
 /// The claims and the working copies are atm-lib's; a reload of each nothing while they are as they were

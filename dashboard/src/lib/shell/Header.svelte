@@ -2,6 +2,7 @@
   // The title bar of the current page: a project's (counts, charts, filters), or a page without a project (the
   // overview of all projects, how to add a project, an unknown project; lib/routes.ts)
   import { dashboard } from '../state.svelte';
+  import { headerCounts } from '../tally';
   import { needsYouItems } from '../waiting';
   import Filters from '../tasks/Filters.svelte';
   import NeedsYouMenu from './NeedsYouMenu.svelte';
@@ -35,24 +36,22 @@
         ? 'Projects Overview'
         : 'Task Dashboard',
   );
-  // The sprints the tasks are in (an unmigrated project's phases, read as sprints) and the backlog (SR-7.6)
-  const inSprint = $derived(dashboard.tasks.map((t) => dashboard.sprints.sprintOf(t)));
-  const sprintCount = $derived(new Set(inSprint.filter(Boolean)).size);
-  const backlogCount = $derived(inSprint.filter((s) => !s).length);
+  // The sprints the tasks are in (an unmigrated project's phases, read as sprints) and the backlog (SR-7.6), as atm's
+  // tally counts them (ATM-1221)
+  const tallied = $derived(headerCounts(dashboard.tally));
   const counts = $derived(
-    `${dashboard.tasks.length} tasks` +
-      (sprintCount ? ` across ${sprintCount} sprint${sprintCount !== 1 ? 's' : ''}` : '') +
-      (backlogCount && sprintCount ? ` · ${backlogCount} in the backlog` : ''),
+    `${tallied.tasks} tasks` +
+      (tallied.sprints ? ` across ${tallied.sprints} sprint${tallied.sprints !== 1 ? 's' : ''}` : '') +
+      (tallied.backlog && tallied.sprints ? ` · ${tallied.backlog} in the backlog` : ''),
   );
   // Tasks that need the user: in review, or blocked on a question for the user (D-3.3)
   // With you: only the active sprint's, ready to start (T-347), as atm's summary counts them
   // And the project's reviews waiting on the user (ATM-575), from its summary: in the same chip, after the tasks; a
   // task in review through one of them is listed once, as its review (ATM-640)
-  const reviewsNeedingYou = $derived(
-    dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary?.needs_you_reviews ?? [],
-  );
-  // As atm says each task needs you (ATM-717: `derived.needs_you`)
-  const needYou = $derived(needsYouItems(dashboard.tasks, reviewsNeedingYou));
+  const summary = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary);
+  const reviewsNeedingYou = $derived(summary?.needs_you_reviews ?? []);
+  // As atm's summary lists the tasks that need you (ATM-717's rule; ATM-1221: not from the page's tasks)
+  const needYou = $derived(needsYouItems(summary?.needs_you_tasks ?? []));
   const present = $derived(dashboard.projects.filter((p) => !p.missing));
   // All projects' Board or List: the pages its search searches (ATM-737)
   const onAllTasks = $derived(

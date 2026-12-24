@@ -36,9 +36,12 @@ pub(super) fn wait_for_changes(workspace: &Workspace, query: &Query, wait: Durat
         None => None,
     };
     let mut watching = Vec::new();
-    for subscribed in [Some(workspace.subscribe(on_change.clone())), project.map(|p| p.subscribe(on_change))]
-        .into_iter()
-        .flatten()
+    for subscribed in [
+        Some(workspace.subscribe(on_change.clone())),
+        project.map(|p| p.subscribe(on_change)),
+    ]
+    .into_iter()
+    .flatten()
     {
         match subscribed {
             Ok(subscription) => watching.push(subscription),

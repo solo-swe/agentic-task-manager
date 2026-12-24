@@ -3,7 +3,7 @@ import { setApiWorkspace } from '../../src/lib/api/workspace';
 import { useTabHistory } from '../../src/lib/navigation';
 import { DashboardState } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
-import { asTaskViews, v1Tasks } from './api.helpers';
+import { asTally, asTaskViews, v1Tasks } from './api.helpers';
 
 // The dashboard's state (lib/state.svelte.ts) with every module under it together: the loaders, navigation, the view
 // store, the preferences, the client layer, against a fake atm serve (fetch stubbed) on a real page. Its own unit
@@ -25,6 +25,8 @@ const server = (projects: unknown = PROJECTS, data: { meta?: unknown; tasks?: un
       return ok({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
     const failure = path.startsWith('/api/projects') ? projectFailures.shift() : undefined;
     if (failure) return Promise.resolve(new Response('nope', { status: failure }));
+    // The tally of the same tasks (ATM-1221), which a view brought back is checked against
+    if (path.endsWith('/tally')) return ok(asTally(data));
     return ok(path.startsWith('/api/projects') ? projects : path.startsWith('/api/v1/') ? asTaskViews(data) : data);
   });
 /** A project with task keys (ADR-007): UUIDs stored, keys shown, ATM now and T before */
@@ -106,6 +108,7 @@ describe('DashboardState', () => {
           });
         if (path.startsWith('/api/v2/workspaces/work/projects?') || path === '/api/v2/workspaces/work/projects')
           return ok({ projects: [project('w1')] });
+        if (path.endsWith('/tally')) return ok(asTally(standard));
         if (path.startsWith('/api/v2/workspaces/work/'))
           return ok(path.includes('/tasks') ? asTaskViews(standard) : standard);
         return other(url);
@@ -122,6 +125,7 @@ describe('DashboardState', () => {
           '/api/v2/workspaces/work/projects/w1/tasks',
           '/api/v2/workspaces/work/projects/w1/claims',
           '/api/v2/workspaces/work/projects/w1/worktrees',
+          '/api/v2/workspaces/work/projects/w1/tally',
           '/api/v2/workspaces/work/projects/w1/stats',
           '/api/v2/workspaces/work/projects/w1/sync',
         ]);
@@ -147,12 +151,13 @@ describe('DashboardState', () => {
       await s.loader.load();
       expect(s.route).toEqual({ page: 'project', id: 'p2' });
       expect(s.projectId).toBe('p2');
-      // and its stats, atm's figures (ATM-722), and how its syncing has gone (ATM-1215)
+      // with its tally (ATM-1221), and its stats, atm's figures (ATM-722), and how its syncing has gone (ATM-1215)
       expect(urls()).toEqual([
         '/api/projects',
         v1Tasks('p2'),
         '/p/p2/claims.json',
         '/p/p2/worktrees.json',
+        '/api/v1/projects/p2/tally',
         '/api/v1/projects/p2/stats',
         '/api/v1/projects/p2/sync',
       ]);

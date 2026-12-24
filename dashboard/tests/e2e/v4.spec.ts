@@ -72,7 +72,8 @@ test.describe('v4 project', () => {
     page,
     tasksServer,
   }) => {
-    await openDashboard(page, tasksServer, 'v4', { tab: 'kanban' });
+    // The header counts what atm's summary lists (ATM-1221)
+    await openDashboard(page, tasksServer.withAtmSummary(), 'v4', { tab: 'kanban' });
     await expect(page.locator('.kanban-column[data-status="in_review"] .kanban-card')).toHaveCount(1);
     await expect(card(page, 'T-004').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
     await expect(page.locator('.kanban-column[data-status="blocked"] .kanban-card')).toHaveCount(2);

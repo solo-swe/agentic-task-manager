@@ -1,0 +1,124 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { KindCounts, SprintTally, TaskTallies, TaskTally } from '$generated/api';
+import { ACTIVE, BACKLOG } from '../../src/lib/filters';
+import type { SprintModel } from '../../src/lib/sprints';
+import { headerCounts, leftoversOf, loadTally, offeredValues, scopeCounts, sprintSize } from '../../src/lib/tally';
+
+// The tally's readers (lib/tally.ts, ATM-1221): pure over atm's answer, so the page reads no task for them; the route
+// is the http module's, faked by the fetch given
+const kinds = (k: Partial<KindCounts> = {}): KindCounts => ({
+  todo: 0,
+  active: 0,
+  review: 0,
+  blocked: 0,
+  done: 0,
+  skipped: 0,
+  ...k,
+});
+const sprint = (id: string | null, tasks: number, k: Partial<KindCounts>, open_in_closed = 0): SprintTally => ({
+  sprint: id,
+  tasks,
+  open_in_closed,
+  kinds: kinds(k),
+});
+const values = (v: Partial<TaskTally['values']> = {}): TaskTally['values'] => ({
+  release: [],
+  component: [],
+  type: [],
+  status: [],
+  priority: [],
+  label: [],
+  agent: [],
+  stage: [],
+  ...v,
+});
+const tally: TaskTallies = {
+  working: {
+    tasks: 6,
+    sprints: [
+      sprint('Now', 3, { todo: 1, active: 1, done: 1 }),
+      sprint('Old', 1, { todo: 1 }, 1),
+      sprint(null, 2, { todo: 1, skipped: 1 }),
+    ],
+    values: values({ label: ['ui'], type: ['feature'], stage: ['done'] }),
+  },
+  archived: {
+    tasks: 2,
+    sprints: [sprint('Old', 2, { done: 2 })],
+    values: values({ label: ['old'], type: ['feature'], stage: ['merged'] }),
+  },
+};
+const model = { sprints: [{ id: 'Now', state: 'active' }] } as unknown as SprintModel;
+
+describe('loadTally', () => {
+  it('asks the tally route, not cached, the inbox’s with its collection', async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(tally)));
+    expect(await loadTally('p1', 'tasks', fetchFn)).toEqual(tally);
+    expect(await loadTally('p1', 'inbox', fetchFn)).toEqual(tally);
+    const asked = fetchFn.mock.calls.map((call: unknown[]) => [String(call[0]), call[1]]);
+    expect(asked[0][0]).toMatch(/\/projects\/p1\/tally$/);
+    expect(asked[1][0]).toMatch(/\/projects\/p1\/tally\?collection=inbox$/);
+    expect(asked[0][1]).toEqual({ cache: 'no-store' });
+  });
+
+  it('a failed answer is an error', async () => {
+    await expect(loadTally('p1', 'tasks', async () => new Response('', { status: 500 }))).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('offeredValues', () => {
+  it('the working tasks’ values, the sprints holding tasks and the backlog for those in none', () => {
+    expect(offeredValues(tally, false)).toEqual({ ...values(tally.working.values), sprint: ['Now', 'Old', BACKLOG] });
+  });
+
+  it('with the archive, its values too, each once', () => {
+    const offered = offeredValues(tally, true);
+    expect(offered.label).toEqual(['ui', 'old']);
+    expect(offered.type).toEqual(['feature']);
+    expect(offered.stage).toEqual(['done', 'merged']);
+    expect(offered.sprint).toEqual(['Now', 'Old', BACKLOG]);
+  });
+
+  it('nothing before the tally comes', () => {
+    expect(offeredValues(null, true)).toEqual({ ...values(), sprint: [] });
+  });
+});
+
+describe('the counts', () => {
+  it('the header: the working tasks, the sprints holding some and the backlog', () => {
+    expect(headerCounts(tally)).toEqual({ tasks: 6, sprints: 2, backlog: 2 });
+    expect(headerCounts(null)).toEqual({ tasks: 0, sprints: 0, backlog: 0 });
+  });
+
+  it('a sprint’s size and the backlog’s, none for a sprint holding nothing', () => {
+    expect(sprintSize(tally, 'Now')).toBe(3);
+    expect(sprintSize(tally, null)).toBe(2);
+    expect(sprintSize(tally, 'Gone')).toBe(0);
+    expect(sprintSize(null, 'Now')).toBe(0);
+  });
+
+  it('the leftovers: open tasks in closed sprints, and those sprints', () => {
+    expect(leftoversOf(tally)).toEqual({ count: 1, sprints: ['Old'] });
+    expect(leftoversOf(null)).toEqual({ count: 0, sprints: [] });
+  });
+
+  it('a scope’s tasks by kind: every sprint’s without a selection, skipped ones left out of the total', () => {
+    expect(scopeCounts(tally, model, new Set(), false)).toEqual({
+      total: 5,
+      todo: 3,
+      active: 1,
+      review: 0,
+      blocked: 0,
+      done: 1,
+      skipped: 1,
+    });
+  });
+
+  it('the selected sprints’ (the active one by ACTIVE, any case), the backlog’s, the archive’s with it', () => {
+    expect(scopeCounts(tally, model, new Set([ACTIVE]), false)).toMatchObject({ total: 3, done: 1 });
+    expect(scopeCounts(tally, model, new Set(['old']), false)).toMatchObject({ total: 1, todo: 1, done: 0 });
+    expect(scopeCounts(tally, model, new Set(['Old']), true)).toMatchObject({ total: 3, todo: 1, done: 2 });
+    expect(scopeCounts(tally, model, new Set([BACKLOG]), false)).toMatchObject({ total: 1, skipped: 1 });
+    expect(scopeCounts(null, model, new Set(), true).total).toBe(0);
+  });
+});

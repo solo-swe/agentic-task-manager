@@ -82,14 +82,9 @@ export function needingUser(tasks: Task[]): Task[] {
  * and a summary's (the overview's cards, T-549) do */
 export type NeedsYouItem = TaskForYou & { id: string };
 
-/** needingUser as the chips list it. A task in review whose code review is one of `reviews` (those waiting on the user,
- * listed in the same chip) is waited on through it, so it isn't listed again, as atm's summary counts it (ATM-640) */
-export function needsYouItems(tasks: Task[], reviews: readonly { id: string }[] = []): NeedsYouItem[] {
-  const waiting = new Set(reviews.map((r) => r.id));
-  return tasks.flatMap((t) => {
-    const reason = t.derived?.needs_you;
-    if (!reason) return [];
-    if (reason === 'review' && (t.code_reviews ?? []).some((l) => l.id && waiting.has(l.id))) return [];
-    return [t.key ? { id: t.id, key: t.key, name: t.name, reason } : { id: t.id, name: t.name, reason }];
-  });
+/** The tasks a project's summary says need the user (`needs_you_tasks`, ATM-1221: atm's list, not the page's tasks), as
+ * the chips list them: a task in review through a code review waiting on the user isn't in it, as that review is
+ * listed in the same chip (ATM-640); one without an ID can't be opened, and isn't listed */
+export function needsYouItems(listed: readonly TaskForYou[]): NeedsYouItem[] {
+  return listed.filter((t): t is NeedsYouItem => t.id !== null);
 }

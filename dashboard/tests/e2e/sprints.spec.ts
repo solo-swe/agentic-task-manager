@@ -314,7 +314,8 @@ test.describe('scope bar (T-323)', () => {
       if (task.id === 'T-003') task.with = 'user';
       if (task.id === 'T-004') Object.assign(task, { status: 'in_review', review_state: 'changes_requested' });
     }
-    await openDashboard(page, tasksServer, data, { tab: 'kanban' });
+    // The header counts what atm's summary lists (ATM-1221)
+    await openDashboard(page, tasksServer.withAtmSummary(), data, { tab: 'kanban' });
     const card = (id: string) => page.locator(`.kanban-card[data-id="${id}"]`);
     await expect(card('T-003').locator('.with-user-chip')).toHaveText('with you');
     await expect(card('T-004').locator('.review-state-chip')).toHaveText('Changes requested');

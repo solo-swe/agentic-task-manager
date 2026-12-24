@@ -130,6 +130,9 @@ function projectCall(workspace: string, project: string, route: string[], query:
     case 'sync':
       // How its syncing has gone, for the sync line (ATM-1215)
       return { command: 'project_sync', args: at };
+    case 'tally':
+      // Its tasks counted and the values its filters offer (ATM-1221)
+      return { command: 'project_tally', args: { ...at, collection: query.get('collection') || null } };
     case 'documents':
       // No path (and no revision): the project's documents (ATM-765), as the route answers then
       if (!query.get('path') && !query.get('at'))

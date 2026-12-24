@@ -328,6 +328,27 @@ Never cached (no `ETag`): it moves with every sync, which changes no task, so th
 long poll brings at least every 25 s. The app's command is `project_sync`; the app's page reads it when a change comes,
 so a sync that works again shows there on the next change (sidedb tells of no recovery yet: SDB-IN-12).
 
+### 2.5d `…/tally`: the tasks counted, and the values each filter offers (ATM-1221)
+
+atm-lib's `tally::task_tallies`, for the page's header, scope bar and filters, which no longer count the loaded tasks:
+`GET api/v2/workspaces/<w>/projects/<p>/tally` (and `api/v1/projects/<p>/tally`); `?collection=inbox` tallies the
+inbox's items, as the tasks route's `collection` (any other name: `400`). The answer (`TaskTallies`) is `{working,
+archived}`, the working tasks' tally and the archive's (empty where no archive is kept), each a `TaskTally`:
+
+- `tasks`: how many;
+- `sprints`: each sprint holding some (`sprint` its ID, by name; `null` the backlog, last) with its `tasks`, its
+  `open_in_closed` (open tasks left in a sprint that closed: the scope bar's leftovers) and its `kinds` (`todo`,
+  `active`, `review`, `blocked`, `done`, `skipped`; a status without a kind counts as `todo`);
+- `values`: the values each filter can choose (`release`, `component`, `type`, `status`, `priority`, `label`, `agent`,
+  `stage`), each once, sorted by name, as each task's view says them (its effective release and priority, who worked on
+  it, its stage). The page orders and labels them by the vocabulary, and checks a link's or a saved view's filters
+  against them.
+
+Worked out in atm-lib from the views, on both stores (from the database on sidedb: ATM-1223). Never cached, as the
+stats aren't; the page asks with each load of the tasks, and waits for it, so a view is checked against it. Task data
+over the size limit: `413`. The app's command is `project_tally` (`collection` optional). What needs the user comes
+from the project's summary (`needs_you_tasks`, §3.2), not from here.
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

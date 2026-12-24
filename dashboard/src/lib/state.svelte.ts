@@ -105,7 +105,8 @@ import type { BoardScope } from './allboard';
 import type { ActivityRange } from './insights';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
-import type { ArchiveMode, ProjectStats, SyncStatus } from '$generated/api';
+import type { ArchiveMode, ProjectStats, SyncStatus, TaskTallies } from '$generated/api';
+import { offeredValues } from './tally';
 import type { ForeignTask } from '$generated/api';
 import { findTask, refView, taskLabel, type OtherProject, type RefView } from './keys';
 import type { ListGroupBy } from './list-groups';
@@ -366,6 +367,11 @@ export class DashboardState {
   /** How the project's syncing has gone, as atm says it (ATM-1215): null for a store that doesn't sync, and before it
    * comes */
   sync = $state.raw<SyncStatus | null>(null);
+  /** The project's tasks counted and the values its filters offer, as atm counts them (ATM-1221, lib/tally.ts): the
+   * header, the scope bar and the filters read these, not the tasks; null before it comes */
+  tally = $state.raw<TaskTallies | null>(null);
+  /** The values the filters offer: the working tasks', the archive's too while it is shown */
+  offered = $derived(offeredValues(this.tally, this.includeArchived));
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
   /** Open tasks left in closed sprints, which no loop takes until they are moved (T-323), as atm says it (ATM-719) */
@@ -645,6 +651,7 @@ export class DashboardState {
 
   /** Forget the tasks shown, their collection's (ADR-019): the project's tasks, or its inbox's items */
   #forgetCollection() {
+    this.tally = null;
     this.archive = [];
     this.archiveLoaded = false;
     this.includeArchived = false;
@@ -857,8 +864,13 @@ export class DashboardState {
   }
 
   /** Project `project`'s answer is in (the loader's, for the project shown): its tasks when they changed, its claims,
-   * and its worktrees when they changed; then it is kept as shown (T-525) */
-  showLoaded(project: string, answer: { loaded: LoadedTasks | null; claims: ClaimMap; worktrees: Worktree[] | null }) {
+   * and its worktrees when they changed, its tally when it came (ATM-1221: before the tasks, whose view is checked
+   * against it); then it is kept as shown (T-525) */
+  showLoaded(
+    project: string,
+    answer: { loaded: LoadedTasks | null; claims: ClaimMap; worktrees: Worktree[] | null; tally?: TaskTallies | null },
+  ) {
+    if (answer.tally) this.tally = answer.tally;
     if (answer.worktrees) this.#worktrees = answer.worktrees;
     if (answer.loaded) this.apply(answer.loaded, answer.claims);
     else {
@@ -1132,7 +1144,7 @@ export class DashboardState {
   private restoreView() {
     // The server's project id is meta.id (or stands in for it)
     this.view.key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
-    this.view.apply(sanitizeView(readView(this.view.key), this.tasks, this.vocab, this.sprints));
+    this.view.apply(sanitizeView(readView(this.view.key), offeredValues(this.tally, false)));
     this.followFilterParams(currentAddress());
     this.#sprintParam = 'restored';
   }
@@ -1142,7 +1154,7 @@ export class DashboardState {
     const key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
     if (!this.view.key || key === this.view.key) return;
     this.view.key = key;
-    this.view.apply(sanitizeView(readView(key), this.tasks, this.vocab, this.sprints));
+    this.view.apply(sanitizeView(readView(key), offeredValues(this.tally, false)));
   }
 
   /** The filters and search `address` names, when it names them (a link, Back, a tab's own address): the state's.
@@ -1152,7 +1164,7 @@ export class DashboardState {
   private followFilterParams(address: string) {
     const linked = filterParamsOf(address, this.sprints);
     if (!linked) return;
-    const offered = filterOptions(this.tasks, this.vocab, this.sprints, this.components);
+    const offered = filterOptions(offeredValues(this.tally, false), this.vocab, this.sprints, this.components);
     const filters = Object.fromEntries(
       FILTER_GROUPS.map((g) => {
         if (g === 'sprint') return [g, this.sprints.sprints.length ? linked.filters.sprint : this.view.filters.sprint];

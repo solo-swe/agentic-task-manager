@@ -32,6 +32,7 @@ const f = vi.hoisted(() => ({
   mergeWorktrees: vi.fn(),
   loadStats: vi.fn(),
   loadSync: vi.fn(),
+  loadTally: vi.fn(),
   loadProjectSources: vi.fn(),
   keptProjects: vi.fn(),
   keepProjects: vi.fn(),
@@ -122,6 +123,10 @@ vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees, mergeWorktrees: f.mergeWorktrees }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
 vi.mock('../../src/lib/sync-line', () => ({ loadSync: f.loadSync }));
+vi.mock('../../src/lib/tally', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/tally')>()),
+  loadTally: f.loadTally,
+}));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/kept-projects', () => ({ keptProjects: f.keptProjects, keepProjects: f.keepProjects }));
 // What the page offers to update (update-offer.svelte.ts): which checks it was asked for
@@ -237,6 +242,7 @@ beforeEach(() => {
   f.mergeWorktrees.mockReset().mockImplementation((tasks: Task[]) => ({ tasks, branches: new Map() }));
   f.loadStats.mockReset().mockResolvedValue({ progress: 1 });
   f.loadSync.mockReset().mockResolvedValue(null);
+  f.loadTally.mockReset().mockResolvedValue(null);
   f.loadProjectSources.mockReset().mockResolvedValue([]);
   f.keptProjects.mockReset().mockReturnValue(null);
   f.keepProjects.mockReset();
@@ -310,6 +316,41 @@ describe('loading', () => {
     expect(s.sync).toEqual(offline);
   });
 
+  it('the tally comes with the tasks and the filters offer its values; one failing keeps the last (ATM-1221)', async () => {
+    const tally = (label: string) => ({
+      working: {
+        tasks: 1,
+        sprints: [],
+        values: {
+          release: [],
+          component: [],
+          type: [],
+          status: [],
+          priority: [],
+          label: [label],
+          agent: [],
+          stage: [],
+        },
+      },
+      archived: {
+        tasks: 0,
+        sprints: [],
+        values: { release: [], component: [], type: [], status: [], priority: [], label: [], agent: [], stage: [] },
+      },
+    });
+    f.loadTally.mockResolvedValue(tally('ui'));
+    const s = new DashboardState();
+    await s.loader.load();
+    expect(f.loadTally).toHaveBeenCalledWith('p1', 'tasks');
+    expect(s.tally).toEqual(tally('ui'));
+    expect(s.offered.label).toEqual(['ui']);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.loadTally.mockRejectedValue(new Error('slow'));
+    await s.loader.reload();
+    expect(s.tally).toEqual(tally('ui'));
+    logged.mockRestore();
+  });
+
   it('the old per-project views are forgotten on the first load only (ATM-894)', async () => {
     const s = new DashboardState();
     await s.loader.load();
@@ -378,13 +419,15 @@ describe('loading', () => {
     f.loadWorktrees.mockRejectedValue(new Error('no'));
     f.loadStats.mockRejectedValue(new Error('slow'));
     f.loadSync.mockRejectedValue(new Error('slow'));
+    f.loadTally.mockRejectedValue(new Error('slow'));
     const s = new DashboardState();
     await s.loader.load();
     await settle();
     expect(s.loaded).toBe(true);
-    expect([s.stats, s.sync]).toEqual([null, null]);
+    expect([s.stats, s.sync, s.tally]).toEqual([null, null, null]);
     expect(logged.mock.calls.map(([m]) => m)).toEqual([
       'Loading the worktrees failed:',
+      'Loading the tally failed:',
       'Loading the stats failed:',
       'Loading the sync status failed:',
     ]);

@@ -3,6 +3,7 @@ import { componentLabel, componentOrder, type Component } from './components';
 import { compareTasks } from './keys';
 import { activeSprint, effectiveRelease, NO_SPRINTS, type SprintModel, type SprintState } from './sprints';
 import { STAGE_LABELS, STAGES, stageOf, type Stage } from './stages';
+import type { OfferedValues } from './tally';
 import type { Task } from './types';
 import { startedBy } from './work';
 import {
@@ -171,8 +172,8 @@ function valuesOf(group: FilterGroup, t: Task, vocab: Vocabulary, model: SprintM
  * recent first; only sprints that have tasks here, and the backlog when some task has no sprint. The active one's
  * value is ACTIVE, so selecting it follows the project to its next active sprint.
  */
-function sprintOptions(tasks: Task[], model: SprintModel): FilterOption[] {
-  const used = new Set(tasks.map((t) => model.sprintOf(t) ?? BACKLOG));
+function sprintOptions(holding: string[], model: SprintModel): FilterOption[] {
+  const used = new Set(holding);
   const rank = { active: 0, planned: 1, closed: 3 } as const;
   const sprints = model.sprints
     .map((s, i) => ({ s, i }))
@@ -191,37 +192,32 @@ function sprintOptions(tasks: Task[], model: SprintModel): FilterOption[] {
 }
 
 /**
- * Filter buttons for the values in the data: sprints (sprintOptions), releases alphabetically, components in the
- * project's order with their labels, types,
- * statuses and priorities in the vocabulary's order and with its labels. Statuses list the whole vocabulary, so a
- * status no task has yet (To Do once everything is done) can still be chosen.
+ * Filter buttons for the values in use (ATM-1221: as atm's tally offers them, lib/tally.ts): sprints (sprintOptions),
+ * releases alphabetically, components in the project's order with their labels, types, statuses and priorities in the
+ * vocabulary's order and with its labels. Statuses list the whole vocabulary, so a status no task has yet (To Do once
+ * everything is done) can still be chosen.
  */
 export function filterOptions(
-  tasks: Task[],
+  values: OfferedValues,
   vocab: Vocabulary = DEFAULT_VOCABULARY,
   model: SprintModel = NO_SPRINTS,
   components: readonly Component[] = [],
 ): Record<FilterGroup, FilterOption[]> {
-  const values = (group: FilterGroup) =>
-    [...new Set(tasks.flatMap((t) => valuesOf(group, t, vocab, model)))].sort((a, b) => a.localeCompare(b));
+  const named = (list: string[]) => [...new Set(list)].sort((a, b) => a.localeCompare(b));
   // A task without a type (an inbox item, ATM-1172) offers none
-  const types = [...new Set(tasks.flatMap((t) => (t.type ? [t.type] : [])))].sort(
-    byVocabulary(vocab.types.map((t) => t.id)),
-  );
+  const types = [...new Set(values.type)].sort(byVocabulary(vocab.types.map((t) => t.id)));
   // Every status of the project, also those no task has now, then any unknown one a task uses
-  const statuses = [...new Set([...vocab.statuses.map((s) => s.id), ...tasks.map((t) => t.status)])].sort(
+  const statuses = [...new Set([...vocab.statuses.map((s) => s.id), ...values.status])].sort(
     (a, b) => statusRank(vocab, a) - statusRank(vocab, b) || a.localeCompare(b),
   );
-  const priorities = [...new Set(tasks.map((t) => priorityOf(vocab, t)))].sort(
-    (a, b) => priorityRank(vocab, a) - priorityRank(vocab, b),
-  );
-  const labels = [...new Set(tasks.flatMap((t) => labelsOf(vocab, t)))].sort(labelOrder(vocab));
-  const agents = values('agent');
-  const stages = new Set(tasks.flatMap((t) => valuesOf('stage', t, vocab, model)));
+  const priorities = [...new Set(values.priority)].sort((a, b) => priorityRank(vocab, a) - priorityRank(vocab, b));
+  const labels = [...new Set(values.label)].sort(labelOrder(vocab));
+  const agents = named(values.agent);
+  const stages = new Set(values.stage);
   return {
-    sprint: sprintOptions(tasks, model),
-    release: values('release').map((r) => ({ value: r, label: r })),
-    component: values('component')
+    sprint: sprintOptions(values.sprint, model),
+    release: named(values.release).map((r) => ({ value: r, label: r })),
+    component: named(values.component)
       .sort(componentOrder(components))
       .map((c) => ({ value: c, label: componentLabel(components, c) })),
     type: types.map((t) => ({ value: t, label: typeLabel(vocab, t) })),

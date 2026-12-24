@@ -36,6 +36,7 @@ const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/(
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
+const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** All projects' timeline (ATM-816, the default workspace's) */
@@ -207,6 +208,64 @@ export function asTaskViews(
   const views = JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', bytes: body.length, ...read });
   viewCache.set(key, views);
   return views;
+}
+
+/** One list's tally (ATM-1221, atm-lib's `tally`) of the task views `json` holds, as atm serves them: counted by
+ * their sprint and kind, with each filter's values, each once, by name; the backlog's last. A projection of what atm
+ * derived for each task, so the header, the scope bar and the filters read what atm says */
+function tallyOfViews(json: string | null): Record<string, unknown> {
+  type View = {
+    task: Record<string, unknown>;
+    derived?: Record<string, unknown>;
+  };
+  const views = json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : [];
+  const sprints = new Map<
+    string | null,
+    { sprint: string | null; tasks: number; open_in_closed: number; kinds: Record<string, number> }
+  >();
+  const values: Record<string, Set<string>> = Object.fromEntries(
+    ['release', 'component', 'type', 'status', 'priority', 'label', 'agent', 'stage'].map((g) => [
+      g,
+      new Set<string>(),
+    ]),
+  );
+  const add = (group: string, value: unknown) => {
+    if (typeof value === 'string' && value) values[group].add(value);
+  };
+  for (const { task, derived = {} } of views) {
+    const key = typeof derived.sprint === 'string' ? derived.sprint : null;
+    const s = sprints.get(key) ?? {
+      sprint: key,
+      tasks: 0,
+      open_in_closed: 0,
+      kinds: { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 },
+    };
+    s.tasks++;
+    if (derived.in_closed_sprint === true) s.open_in_closed++;
+    const kind = typeof derived.kind === 'string' && derived.kind in s.kinds ? derived.kind : 'todo';
+    s.kinds[kind]++;
+    sprints.set(key, s);
+    add('release', derived.effective_release);
+    for (const c of Array.isArray(task.components) ? task.components : []) add('component', c);
+    add('type', task.type);
+    add('status', task.status);
+    add('priority', derived.priority);
+    for (const l of Array.isArray(task.labels) ? task.labels : []) add('label', l);
+    add('agent', task.started_by ?? task.agent);
+    add('stage', derived.stage);
+  }
+  return {
+    tasks: views.length,
+    sprints: [...sprints.values()].sort((a, b) =>
+      a.sprint === null ? 1 : b.sprint === null ? -1 : a.sprint < b.sprint ? -1 : a.sprint > b.sprint ? 1 : 0,
+    ),
+    values: Object.fromEntries(Object.entries(values).map(([g, set]) => [g, [...set].sort()])),
+  };
+}
+
+/** The tally route's answer (ATM-1221) for the working views and the archive's served */
+function asTally(working: string | null, archived: string | null): string {
+  return JSON.stringify({ working: tallyOfViews(working), archived: tallyOfViews(archived) });
 }
 
 /** The time atm counts by in this test (its `ATM_NOW`, which a debug build heeds), or the real time: what atm says by
@@ -1310,6 +1369,14 @@ export class TasksServer {
         return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
       return route.fulfill({ status: 200, contentType: 'application/json', body: this.syncAnswer(id) });
     });
+    await this.page.route(V1_TALLY, (route) => {
+      const url = new URL(route.request().url());
+      const id = decodeURIComponent(V1_TALLY.exec(url.href)![1]);
+      const answer = this.tallyAnswer(id, url.searchParams.get('collection') ?? 'tasks');
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
     await this.page.route(V1_TIMELINE, (route) => {
       const url = new URL(route.request().url());
       const id = decodeURIComponent(V1_TIMELINE.exec(url.href)![1]);
@@ -2064,6 +2131,26 @@ export class TasksServer {
     return this;
   }
 
+  /** The tally route's answer for `project`'s `collection` (ATM-1221): of the views the tasks route serves, and the
+   * archive's; null for a project or body atm refuses, as the tasks route */
+  private tallyAnswer(project: string, collection: string): string | null {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    if (body === null || !isTaskFile(body)) return null;
+    if (collection === 'inbox')
+      return mine
+        ? asTally(
+            asInboxViews(body, inboxFile(body, this.inbox)),
+            asInboxViews(body, inboxFile(body, this.inboxArchive)),
+          )
+        : null;
+    const working = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const archived = mine && this.archiveBody !== null ? asTaskViews(body, this.archiveBody, true) : null;
+    return asTally(working, archived);
+  }
+
   /** The sync route's answer for `project`: the default project's status, none for another */
   private syncAnswer(project: string): string {
     return JSON.stringify({ sync: project === this.projectId ? this.syncStatus : null });
@@ -2199,6 +2286,10 @@ export class TasksServer {
       case 'project_sync':
         if (!body) return unknown;
         return { ok: views(this.syncAnswer(project)) };
+      case 'project_tally': {
+        const answer = this.tallyAnswer(project, typeof args.collection === 'string' ? args.collection : 'tasks');
+        return answer === null ? unknown : { ok: views(answer) };
+      }
       case 'project_timeline': {
         if (!body || !isTaskFile(body)) return unknown;
         const query = new URLSearchParams();

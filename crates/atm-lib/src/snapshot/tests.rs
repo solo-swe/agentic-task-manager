@@ -183,7 +183,10 @@ fn a_page_of_what_the_filters_keep_comes_with_their_total() {
         (page(None, 0, None), vec!["T-3", "T-1", "T-4"]),
         (page(Some(TaskOrder::Key), 0, Some(2)), vec!["T-1", "T-3"]),
         (page(Some(TaskOrder::Key), 2, Some(2)), vec!["T-4"]),
-        (page(Some(TaskOrder::RecentlyUpdated), 0, Some(2)), vec!["T-1", "T-4"]),
+        (
+            page(Some(TaskOrder::RecentlyUpdated), 0, Some(2)),
+            vec!["T-1", "T-4"],
+        ),
         (page(Some(TaskOrder::Key), 3, Some(2)), vec![]),
     ] {
         let snapshot = task_snapshot(&p, &filters).unwrap();

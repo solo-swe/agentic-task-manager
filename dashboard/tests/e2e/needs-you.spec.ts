@@ -18,6 +18,11 @@ async function expectDetail(page: Page, id: string) {
 }
 
 test.describe('"need you" chip', () => {
+  // The chip counts what atm's summary of the project lists (ATM-1221), as atm serve gives it
+  test.beforeEach(({ tasksServer }) => {
+    tasksServer.withAtmSummary();
+  });
+
   test('one task needs you: the chip opens its details', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, v4({ 'T-005': 'agent', 'T-006': 'agent' }), { tab: 'list' });
     const chip = page.locator('#attention-count');

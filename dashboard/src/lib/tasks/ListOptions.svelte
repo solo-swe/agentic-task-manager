@@ -7,8 +7,9 @@
 
   const groupBy = $derived(dashboard.listGroups);
   const severalSprints = $derived(dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several');
-  const anyLabel = $derived(dashboard.base.some((t) => Array.isArray(t.labels) && t.labels.length > 0));
-  const anyComponent = $derived(dashboard.base.some((t) => Array.isArray(t.components) && t.components.length > 0));
+  // As atm's tally offers them (ATM-1221)
+  const anyLabel = $derived(dashboard.offered.label.length > 0);
+  const anyComponent = $derived(dashboard.offered.component.length > 0);
 </script>
 
 <!-- Drawn by the page, not the platform (.select-box, app.css), so it looks the same everywhere (T-281) -->

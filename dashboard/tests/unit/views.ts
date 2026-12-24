@@ -1,10 +1,11 @@
 // A task as atm's tasks route serves it, for unit tests that stub the API: its fields, and what atm derives for it,
 // as the test says atm answers (atm-lib's rules have their own tests; ATM-717). Only the values a test gives are its
 // answers: the rest are empty, so a component that reads one the test didn't give shows nothing for it.
-import type { DerivedFacts, SprintView } from '$generated/api';
-import type { Sprint, SprintModel } from '../../src/lib/sprints';
+import type { DerivedFacts, SprintTally, SprintView, TaskTallies, TaskTally } from '$generated/api';
+import { filterValues, type FilterGroup } from '../../src/lib/filters';
+import { NO_SPRINTS, type Sprint, type SprintModel } from '../../src/lib/sprints';
 import type { Task, TasksFile } from '../../src/lib/types';
-import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
+import { DEFAULT_VOCABULARY, taskKind, type Vocabulary } from '../../src/lib/vocab';
 import progress from '../fixtures/progress.json';
 
 const FIGURES = { done: 0, total: 0, percent: 100, added: 0, carried: 0, review_pending: 0 };
@@ -172,6 +173,55 @@ const PROGRESS_NO_AGENT_WORK = new Set([
 export const progressTasks: Task[] = withKinds(
   (progress.tasks as Task[]).map((x) => viewed(x, { agent_work: !PROGRESS_NO_AGENT_WORK.has(x.id) })),
 );
+
+/**
+ * A fake of atm's tally (ATM-1221, `tally::task_tallies`) for unit tests on fixtures: the working tasks and the
+ * archive's, each counted by sprint (`model`'s: the backlog last) and kind, with the values each filter offers by the
+ * page's filter rule (filters.ts filterValues). atm's rule is atm-lib's `tally` tests'; this gives the header, the
+ * scope bar and the filters what atm would.
+ */
+export function tallyOf(
+  tasks: readonly Task[],
+  archived: readonly Task[] = [],
+  vocab: Vocabulary = DEFAULT_VOCABULARY,
+  model: SprintModel = NO_SPRINTS,
+): TaskTallies {
+  const one = (list: readonly Task[]): TaskTally => {
+    const sprints = new Map<string | null, SprintTally>();
+    for (const t of list) {
+      const key = model.sprintOf(t) ?? null;
+      const s = sprints.get(key) ?? {
+        sprint: key,
+        tasks: 0,
+        open_in_closed: 0,
+        kinds: { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 },
+      };
+      s.tasks++;
+      if (t.derived?.in_closed_sprint) s.open_in_closed++;
+      s.kinds[taskKind(t) ?? 'todo']++;
+      sprints.set(key, s);
+    }
+    const values = (group: FilterGroup) =>
+      [...new Set(list.flatMap((t) => filterValues(group, t, vocab, model)).filter(Boolean))].sort();
+    return {
+      tasks: list.length,
+      sprints: [...sprints.values()].sort((a, b) =>
+        a.sprint === null ? 1 : b.sprint === null ? -1 : a.sprint.localeCompare(b.sprint),
+      ),
+      values: {
+        release: values('release'),
+        component: values('component'),
+        type: values('type'),
+        status: values('status'),
+        priority: values('priority'),
+        label: values('label'),
+        agent: values('agent'),
+        stage: values('stage'),
+      },
+    };
+  };
+  return { working: one(tasks), archived: one(archived) };
+}
 
 /** A task, with atm's answer of whether agent work is left on it */
 export const taskWith = (id: string, status: string, extra: Partial<Task> = {}, agentWork = true): Task =>

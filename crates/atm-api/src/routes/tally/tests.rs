@@ -1,0 +1,68 @@
+//! The tally route on a project in memory: atm-lib's answer for the collection the query names, untagged; a collection
+//! atm doesn't know, task data over the limit and a project that can't be opened their errors.
+
+use atm_common::test_dir::TestDir;
+use atm_lib::runtime::MemoryRuntime;
+use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
+use axum::http::StatusCode;
+use serde_json::json;
+
+use super::*;
+use crate::routes::test_support::{answer, project_with, query, unopenable};
+
+fn fixture() -> MemoryRuntime {
+    MemoryRuntime::of(project_with(
+        &json!([
+            {"id": "T-1", "status": "todo", "labels": ["ui"]},
+            {"id": "T-2", "status": "done"},
+            {"id": "I-1", "name": "An idea", "status": "open", "collection": "inbox"}
+        ]),
+        &json!({"project": "App", "key": "APP"}),
+    ))
+}
+
+#[test]
+fn the_tally_is_atm_libs_for_the_collection_named_untagged() {
+    let member = fixture().member("p1");
+    let tasks = answer(get_tally(&member, &query("")));
+    assert_eq!(tasks.status, StatusCode::OK);
+    assert_eq!(tasks.tag(), "", "never cached, as the stats aren't");
+    let body = tasks.json();
+    assert_eq!(body["working"]["tasks"], 2);
+    assert_eq!(body["working"]["values"]["label"], json!(["ui"]));
+    assert_eq!(body["archived"]["tasks"], 0);
+    let inbox = answer(get_tally(&member, &query("collection=inbox"))).json();
+    assert_eq!(inbox["working"]["tasks"], 1);
+    assert_eq!(inbox["working"]["values"]["status"], json!(["open"]));
+}
+
+#[test]
+fn an_unknown_collection_is_400() {
+    let refused = answer(get_tally(
+        &fixture().member("p1"),
+        &query("collection=nope"),
+    ));
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_ne!(refused.error(), "");
+}
+
+#[test]
+fn task_data_too_large_or_a_project_that_cant_be_opened_is_its_error() {
+    let found = fixture().member("p1");
+    let over = Member {
+        entry: found.entry.clone(),
+        stamp: StoreStamp {
+            size: MAX_SERVED_BYTES.next(),
+            ..found.stamp.clone()
+        },
+        runtime: found.runtime.clone(),
+    };
+    assert_eq!(
+        answer(get_tally(&over, &query(""))).status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let dir = TestDir::new();
+    let broken = answer(get_tally(&unopenable(&dir), &query("")));
+    assert_ne!(broken.status, StatusCode::OK);
+    assert_ne!(broken.error(), "");
+}

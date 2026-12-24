@@ -10,7 +10,7 @@ use crate::menu::Menus;
 use crate::quick_add::QuickAdd;
 use crate::session::Session;
 use atm_common::search::SearchText;
-use atm_common::task_page::{PageSize, ListCount, TaskOrder, TaskPage};
+use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
 use atm_common::{Collection, ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};

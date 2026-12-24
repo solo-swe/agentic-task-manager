@@ -2,12 +2,11 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import Header from '../../src/lib/shell/Header.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
-import type { Task, TasksFile } from '../../src/lib/types';
+import type { TasksFile } from '../../src/lib/types';
 import archive from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
-import { viewed } from './views';
 
 describe('Header', () => {
   beforeEach(() => loadIntoDashboard(standard));
@@ -56,20 +55,24 @@ describe('Header', () => {
     expect(container.querySelector('#subtitle')).toHaveTextContent('5 tasks across 2 sprints · 1 in the backlog');
   });
 
-  it('counts the tasks atm says need you, and lists them', async () => {
-    // atm's answers (ATM-717): T-005 waits for its review, T-008 on a question for you; T-006, approved, doesn't
-    const tasks = standard.tasks.map((t) =>
-      t.id === 'T-005'
-        ? viewed({ ...t, status: 'in_review' } as Task, { needs_you: 'review' })
-        : t.id === 'T-008'
-          ? viewed({ ...t, status: 'blocked', waiting_on: 'user', questions: ['Which DB?'] } as Task, {
-              needs_you: 'blocked',
-            })
-          : t.id === 'T-006'
-            ? viewed({ ...t, status: 'in_review', review_state: 'approved' } as Task, {})
-            : t,
-    );
-    loadIntoDashboard({ ...standard, tasks });
+  it('counts the tasks atm’s summary says need you, and lists them (ATM-1221: not the page’s tasks)', async () => {
+    // atm's summary (ATM-717): T-005 waits for its review, T-008 on a question for you; one without an ID isn't listed
+    loadIntoDashboard(standard);
+    const counts = { review: 1, blocked_on_user: 1, together: 0, code_reviews: 0 };
+    const summary = {
+      needs_you: counts,
+      needs_you_by_scope: { all: counts, active_sprint: counts },
+      needs_you_tasks: [
+        { id: 'T-005', name: 'Five', reason: 'review' },
+        { id: 'T-008', name: 'Eight', reason: 'blocked' },
+        { id: null, name: 'Lost', reason: 'blocked' },
+      ],
+      needs_you_reviews: [],
+    };
+    Object.assign(dashboard, {
+      projectId: 'p1',
+      projects: [{ id: 'p1', name: 'P1', summary } as unknown as (typeof dashboard.projects)[number]],
+    });
     const { container } = render(Header);
     const chip = container.querySelector('#attention-count')!;
     expect(chip).toHaveTextContent('2 need you');

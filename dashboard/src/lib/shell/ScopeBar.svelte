@@ -2,9 +2,9 @@
   import { DropdownMenu } from 'bits-ui';
   import { ACTIVE, BACKLOG, FILTER_GROUPS, FILTER_LABELS, filterOptions } from '../filters';
   import { formatWhen } from '../format';
-  import { countKinds, scopeTasks } from '../scope';
-  import { backlog, dueText, sprintTasks, type Sprint } from '../sprints';
+  import { dueText, type Sprint } from '../sprints';
   import { dashboard } from '../state.svelte';
+  import { leftoversOf, scopeCounts, sprintSize } from '../tally';
   import Icon from '../ui/Icon.svelte';
   import ListOptions from '../tasks/ListOptions.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
@@ -15,8 +15,10 @@
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
   const model = $derived(dashboard.sprints);
-  const own = $derived(scopeTasks(dashboard.history, model, dashboard.view.sprintSelection));
-  const counts = $derived(countKinds(own));
+  // The scope's tasks by kind, as atm's tally counts them (ATM-1221), the archive's too once the page has it
+  const counts = $derived(
+    scopeCounts(dashboard.tally, model, dashboard.view.sprintSelection, dashboard.archive.length > 0),
+  );
   // One sprint: atm's figures (ATM-720), the overview card's too; other scopes count their own tasks
   const summary = $derived(scope.kind === 'sprint' ? scope.sprint : undefined);
   const percent = $derived(
@@ -24,7 +26,8 @@
   );
   // The backlog as `atm sprint list` counts it: its unfinished tasks
   const backlogOpen = $derived(model.backlog);
-  const sizeOf = (sprint: Sprint) => sprintTasks(model, dashboard.tasks, sprint.id).length;
+  const sizeOf = (sprint: Sprint) => sprintSize(dashboard.tally, sprint.id);
+  const backlogSize = $derived(sprintSize(dashboard.tally, null));
   // The active sprint with nothing left to start: all done, or the rest waiting on a review or a decision
   const sprintEnded = $derived(
     scope.kind === 'sprint' &&
@@ -35,7 +38,7 @@
   );
   const tasks = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
   // What narrows the board within its sprints (T-323): the other filters, by group, and the search
-  const options = $derived(filterOptions(dashboard.base, dashboard.vocab, model, dashboard.components));
+  const options = $derived(filterOptions(dashboard.offered, dashboard.vocab, model, dashboard.components));
   const narrowing = $derived(
     [
       ...FILTER_GROUPS.filter((g) => g !== 'sprint' && dashboard.view.filters[g].size > 0).map(
@@ -48,11 +51,9 @@
       ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
-  // The closed sprints holding open tasks, in the sprints' order (T-323)
-  const leftoverSprints = $derived([
-    ...new Set(dashboard.leftovers.map((t) => model.sprintOf(t)).filter((s): s is string => s !== undefined)),
-  ]);
-  const them = $derived(dashboard.leftovers.length === 1 ? 'it' : 'them');
+  // The open tasks left in closed sprints, and those sprints (T-323), as atm's tally counts them (ATM-1221)
+  const leftovers = $derived(leftoversOf(dashboard.tally));
+  const them = $derived(leftovers.count === 1 ? 'it' : 'them');
   // Releases already shipped: a closed sprint's says "released" (T-323)
   const releasedIds = $derived(new Set(dashboard.releases.filter((r) => r.state !== 'planned').map((r) => r.id)));
   const dateOf = (iso: string | undefined) =>
@@ -126,14 +127,14 @@
 
 <!-- Open tasks left in closed sprints (T-323): the link shows those sprints, where they are the only open cards -->
 {#snippet leftoverNote()}
-  {#if dashboard.leftovers.length}
+  {#if leftovers.count}
     <span class="scope-leftovers" id="scope-leftovers"
       ><Icon name="info" size={13} />
       <button
         class="link-button"
         id="scope-show-leftovers"
-        onclick={() => dashboard.view.setSprintScope(leftoverSprints)}
-        >{tasks(dashboard.leftovers.length)} open in closed sprints</button
+        onclick={() => dashboard.view.setSprintScope(leftovers.sprints)}
+        >{tasks(leftovers.count)} open in closed sprints</button
       >&nbsp;· no loop takes {them} · move {them} with <code>/atm-plan-sprint</code></span
     >
   {/if}
@@ -170,12 +171,7 @@
                     {#each planned as s (s.id)}{@render choice([s.id], s.id, 'planned', tasks(sizeOf(s)))}{/each}
                   {/if}
                   <div class="menu-label">Everything</div>
-                  {#if backlog(model, dashboard.tasks).length}{@render choice(
-                      [BACKLOG],
-                      'Backlog',
-                      undefined,
-                      tasks(backlog(model, dashboard.tasks).length),
-                    )}{/if}
+                  {#if backlogSize}{@render choice([BACKLOG], 'Backlog', undefined, tasks(backlogSize))}{/if}
                   {@render choice([], 'All tasks')}
                   {#if closed.length}
                     <div class="menu-label">Closed</div>

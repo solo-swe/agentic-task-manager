@@ -207,7 +207,8 @@ fn a_search_keeps_the_tasks_it_finds_and_one_that_isnt_a_search_is_400() {
         {"id": "T-3", "name": "Configure CI", "status": "todo"}
     ])));
     let member = fixture.member("p1");
-    let found = |text: &str| ids(&answer(get_tasks(&member, &query(text), &plain())).unstamped()).join(" ");
+    let found =
+        |text: &str| ids(&answer(get_tasks(&member, &query(text), &plain())).unstamped()).join(" ");
     assert_eq!(found("search=config"), "T-1 T-2");
     assert_eq!(found("search=config%2A"), "T-1 T-2 T-3");
     assert_eq!(found("search=config+NOT+file"), "T-1");
@@ -242,12 +243,25 @@ fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() 
     assert_eq!(page(""), ("T-3 T-1 T-2".into(), json!(3)));
     assert_eq!(page("sort=key&limit=2"), ("T-1 T-2".into(), json!(3)));
     assert_eq!(page("sort=key&offset=2&limit=2"), ("T-3".into(), json!(3)));
-    assert_eq!(page("sort=recently_created&limit=1"), ("T-3".into(), json!(3)));
-    assert_eq!(page("status=todo&sort=key&offset=1"), ("T-3".into(), json!(2)));
+    assert_eq!(
+        page("sort=recently_created&limit=1"),
+        ("T-3".into(), json!(3))
+    );
+    assert_eq!(
+        page("status=todo&sort=key&offset=1"),
+        ("T-3".into(), json!(2))
+    );
     assert_eq!(page("sort=key&offset=9"), (String::new(), json!(3)));
     let tag = |text: &str| answer(get_tasks(&member, &query(text), &plain())).tag();
     assert_ne!(tag("sort=key&limit=2"), tag("sort=key&offset=2&limit=2"));
-    for text in ["sort=name", "offset=-1", "offset=x", "limit=0", "limit=1001", "limit=x"] {
+    for text in [
+        "sort=name",
+        "offset=-1",
+        "offset=x",
+        "limit=0",
+        "limit=1001",
+        "limit=x",
+    ] {
         let refused = answer(get_tasks(&member, &query(text), &plain()));
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
         assert_ne!(refused.error(), "", "{text}");

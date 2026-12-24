@@ -26,6 +26,9 @@ fn a_project_whose_store_syncs_answers_its_status() {
     );
     let p = MemoryRuntime::of(store().with_sync_status(status.clone())).open("p1");
     let answer = sync_answer(&p).unwrap();
-    assert_eq!(answer.sync.as_ref().map(|s| s.state), Some(SyncState::Offline));
+    assert_eq!(
+        answer.sync.as_ref().map(|s| s.state),
+        Some(SyncState::Offline)
+    );
     assert_eq!(answer.sync, Some(status));
 }

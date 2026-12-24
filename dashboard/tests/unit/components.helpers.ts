@@ -6,7 +6,7 @@ import type { Release } from '../../src/lib/releases';
 import type { SprintModel } from '../../src/lib/sprints';
 import type { TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
-import { sprintModel, withKinds, withLinks } from './views';
+import { sprintModel, tallyOf, withKinds, withLinks } from './views';
 
 /** What atm serves beside the tasks, as a test gives it */
 export interface TaskFileExtras {
@@ -31,6 +31,7 @@ export function loadIntoDashboard(
   const { tasks, taskMap, projectName, meta, bytes } = parseTasksFile(withTheirKinds, JSON.stringify(data).length);
   const archived = withKinds(archive?.tasks ?? [], vocab);
   const releases = (meta as { releases?: { id: string }[] } | undefined)?.releases ?? [];
+  const sprints = served.sprints ?? sprintModel(meta, [...tasks, ...archived], vocab);
   Object.assign(dashboard, {
     tasks,
     taskMap,
@@ -38,7 +39,9 @@ export function loadIntoDashboard(
     meta,
     tasksBytes: bytes,
     vocab,
-    sprints: served.sprints ?? sprintModel(meta, [...tasks, ...archived], vocab),
+    sprints,
+    // atm's tally of them (ATM-1221), which the header, the scope bar and the filters read
+    tally: tallyOf(tasks, archived, vocab, sprints),
     releases:
       served.releases ??
       releases.map((r) => ({

@@ -5,6 +5,7 @@
 // page is served at several paths (/projects/<id>/…, T-429).
 
 import { isTauri } from '@tauri-apps/api/core';
+import type { Collection } from '../collections';
 import { dashboardVersion } from '../release-notes';
 import { idSegment } from './id-segment';
 import { ipcFetch } from './ipc';
@@ -89,6 +90,13 @@ export function v1TasksUrl(project: string): string {
 /** How a project's syncing has gone, for the sync line (GET …/projects/<id>/sync, ATM-1215) */
 export function syncUrl(project: string): string {
   return projectRoute(project, 'sync');
+}
+
+/** A project's tasks counted and the values its filters offer (GET …/projects/<id>/tally, ATM-1221): its inbox's with
+ * `collection` inbox, as the tasks route's */
+export function tallyUrl(project: string, collection: Collection = 'tasks'): string {
+  const route = projectRoute(project, 'tally');
+  return collection === 'tasks' ? route : `${route}?collection=${collection}`;
 }
 
 /** A slice of a project's tasks and a period, as the stats route takes them (ATM-722): the IDs (none, the whole

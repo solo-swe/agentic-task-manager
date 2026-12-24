@@ -30,6 +30,7 @@ mod query;
 mod reviews;
 mod stats;
 mod sync;
+mod tally;
 mod tasks;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -267,6 +268,8 @@ enum ProjectRead {
     Stats,
     /// How its syncing has gone (ATM-1215)
     Sync,
+    /// Its tasks counted and the values its filters offer (ATM-1221)
+    Tally,
     Documents,
     Files,
     Claims,
@@ -295,6 +298,7 @@ impl ProjectRead {
             ["tasks"] => Self::Tasks,
             ["stats"] => Self::Stats,
             ["sync"] => Self::Sync,
+            ["tally"] => Self::Tally,
             ["documents"] => Self::Documents,
             ["files"] => Self::Files,
             ["claims"] => Self::Claims,
@@ -330,6 +334,7 @@ fn serve_project_read(
         ProjectRead::Tasks => tasks::get_tasks(project, query, request),
         ProjectRead::Stats => stats::get_stats(project, query),
         ProjectRead::Sync => sync::get_sync(project),
+        ProjectRead::Tally => tally::get_tally(project, query),
         ProjectRead::Documents => documents::get_document(project, query, request),
         ProjectRead::Files => documents::get_file(project, query, request),
         ProjectRead::Logo => logo::get_logo(project, request),
@@ -423,6 +428,7 @@ pub fn serve(
             read @ (ProjectRead::Tasks
             | ProjectRead::Stats
             | ProjectRead::Sync
+            | ProjectRead::Tally
             | ProjectRead::Documents
             | ProjectRead::Files
             | ProjectRead::Reviews

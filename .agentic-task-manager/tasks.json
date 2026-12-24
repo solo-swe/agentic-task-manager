@@ -30166,7 +30166,7 @@
       "description": "Part b2 of [ATM-1218](counts and long lists paged), split from it: the header, the scope bar and the filters' choices read from the server, not from the full load of the tasks.\n\n## Change\n- What the header and scope bar count (tasks by status, what needs you, the leftovers in closed sprints) and the values each filter offers (sprints, types, priorities, labels, components in use) come from atm, beside the stats (ATM-722), worked out by the store: on sidedb by its counts, on files in memory.\n- A saved view's filters are checked against those values, not against the loaded tasks.\n\n## Done when\nThese parts of the page read no task list (a unit test of each reader, with the full load empty); serve.test.mjs on both stores; e2e specs of the header counts and the filters still pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
       ],
@@ -30175,7 +30175,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T00:07:39Z",
-      "updated_at": "2026-12-24T00:07:39Z",
+      "updated_at": "2026-12-24T00:20:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30189,7 +30189,13 @@
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
-      "number": 1221
+      "number": 1221,
+      "started_at": "2026-12-24T00:20:15Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a55f-f868-7724-a6f9-7e48a739d8f8",

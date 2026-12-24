@@ -26,11 +26,19 @@ fn a_change_to_the_project_is_answered_at_once() {
             std::thread::sleep(Duration::from_millis(100));
             add_task(&atm, &json!({"id": "T-1", "name": "New", "status": "todo"}));
         });
-        answer(wait_for_changes(&workspace, &query("project=p1"), Duration::from_secs(30)))
+        answer(wait_for_changes(
+            &workspace,
+            &query("project=p1"),
+            Duration::from_secs(30),
+        ))
     });
     assert_eq!(answered.status, StatusCode::NO_CONTENT);
     assert_eq!(answered.body, b"");
-    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 /// With no change, the request is answered when the wait is over, the same way: the page reads again all the same
@@ -40,11 +48,18 @@ fn with_no_change_it_is_answered_when_the_wait_is_over() {
     let workspace = atm.workspaces().get(&workspace_named("default")).unwrap();
     for asked in ["", "project=p1"] {
         let started = Instant::now();
-        let answered = answer(wait_for_changes(&workspace, &query(asked), Duration::from_millis(50)));
+        let answered = answer(wait_for_changes(
+            &workspace,
+            &query(asked),
+            Duration::from_millis(50),
+        ));
         assert_eq!(answered.status, StatusCode::NO_CONTENT, "{asked}");
         assert!(started.elapsed() >= Duration::from_millis(50), "{asked}");
     }
-    assert!(QUIET_WAIT < Duration::from_secs(30), "under what a browser waits");
+    assert!(
+        QUIET_WAIT < Duration::from_secs(30),
+        "under what a browser waits"
+    );
 }
 
 /// A project the workspace doesn't list, a path among them, is not found, at once
@@ -54,8 +69,17 @@ fn a_project_it_hasnt_is_refused_at_once() {
     let workspace = atm.workspaces().get(&workspace_named("default")).unwrap();
     for asked in ["project=p9", "project=..%2Fp1"] {
         let started = Instant::now();
-        let answered = answer(wait_for_changes(&workspace, &query(asked), Duration::from_secs(30)));
-        assert_eq!(answered.status, StatusCode::NOT_FOUND, "{asked}: {}", answered.error());
+        let answered = answer(wait_for_changes(
+            &workspace,
+            &query(asked),
+            Duration::from_secs(30),
+        ));
+        assert_eq!(
+            answered.status,
+            StatusCode::NOT_FOUND,
+            "{asked}: {}",
+            answered.error()
+        );
         assert!(started.elapsed() < Duration::from_secs(20), "{asked}");
     }
 }
