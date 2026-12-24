@@ -1,6 +1,6 @@
 // How tests/scripts/fixtures/sidedb-store-<sidedb version>.bundle was made (ATM-1089): a project on sidedb, written by
-// this checkout's atm, synced to a bare remote by sidedb's own schedule, and that remote kept as one git bundle, its
-// data ref (refs/sidedb/db/atm) and main. sidedb-fixture.test.mjs reads it with the atm of the day, so a sidedb or Loro
+// this checkout's atm, synced to a bare remote (`atm sync`), and that remote kept as one git bundle of all its refs
+// (main and sidedb's own, whatever sidedb names them). sidedb-fixture.test.mjs reads it with the atm of the day, so a sidedb or Loro
 // upgrade that can't read data an older one wrote fails a test first. Made once per sidedb version that changes how
 // it writes; an old bundle is never made again, only a new one added beside it.
 //
@@ -60,12 +60,9 @@ try {
   git(['add', '-A'], root);
   git(['commit', '-q', '-m', 'fixture'], root);
   git(['push', '-q', 'origin', 'main'], root);
-  // sidedb syncs a few seconds after a write, inside the next call that finds it due
-  for (let i = 0; i < 30 && !git(['ls-remote', remote], root).includes('refs/sidedb/'); i++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    atm(root, ['task', 'list']);
-  }
-  assert.match(git(['ls-remote', remote], root), /refs\/sidedb\/db\/atm/, 'sidedb pushed its data ref');
+  // The data out now, not at sidedb's next due sync; the refs it writes are sidedb's to name
+  atm(root, ['sync']);
+  assert.notEqual(git(['ls-remote', remote], root).split('\n').length, 1, 'sidedb pushed its data beside main');
   const out = path.join(REPO, 'tests/scripts/fixtures', `sidedb-store-${version}.bundle`);
   git(['bundle', 'create', out, '--all'], remote);
   console.log(`wrote ${out}`);

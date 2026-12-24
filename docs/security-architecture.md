@@ -2353,10 +2353,10 @@ less `unfinished` and `refusal`, a draft named by its comment ID (`c7`).
   and `reviews/lifecycle.test.mjs`.
 
 **Sync on sidedb (ATM-1082, ADR-017 §6).** A project whose config says `store = sidedb` syncs its task items, and
-the syncing is sidedb's own: atm adds no sync command and starts none itself.
+the syncing is sidedb's own: atm starts none itself but `atm sync` (ATM-1088), which asks sidedb for one now.
 - **Where to:** sidedb's own transport, the clone's `origin` (or the remote git config names for the database, as
-  sidedb reads it), through its own ref (`refs/sidedb/db/<name>`); atm names no URL or remote, and nothing of a task or
-  a review chooses one.
+  sidedb reads it), through a ref of sidedb's own, whose name is sidedb's internal layout and never read by atm; atm
+  names no URL or remote, and nothing of a task or a review chooses one.
 - **When:** sidedb's schedule (every interval, soon after a write): a due sync runs inside any call, and in each
   followed change feed (the dashboard's and the review watches' subscriptions). The interval is the replica's
   (`store.sync_interval`, whole seconds, no shorter than sidedb's shortest; a bad value is read as none and named by
@@ -2399,7 +2399,7 @@ folder of reviews in the working tree. A new store of review data, so:
   atm-lib `query/tests.rs` (`not_synced`), `check/tests.rs` (the interval), `tests/scripts/reviews/sidedb.test.mjs`.
 
 **The task store on sidedb (ATM-1089, ADR-017 §8).** Two entry points come with `store = sidedb`: the data ref a pull
-brings (`refs/sidedb/db/<name>` from the clone's remote, which anyone who can push there can write) and sidedb's local
+brings (sidedb's ref from the clone's remote, which anyone who can push there can write) and sidedb's local
 store in the clone's git folder (`.git/sidedb/`, which anyone with the machine's account can write). Neither is ever
 run or used as a path, so:
 - **Item text is data, never commands** (I1): what pulled items say (names, descriptions, notes, questions, the

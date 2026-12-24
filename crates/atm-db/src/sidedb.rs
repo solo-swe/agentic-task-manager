@@ -1,6 +1,6 @@
 //! The sidedb store (ADR-017, ATM-1081): a project's tasks as sidedb items, in a database of the clone
-//! (`store = sidedb`, `store.database`), synced through a ref of its own (`refs/sidedb/db/<name>`), never in the working
-//! tree. One status per task, the same in every working copy and branch.
+//! (`store = sidedb`, `store.database`), synced by sidedb through a ref of its own (its name sidedb's, never read
+//! here), never in the working tree. One status per task, the same in every working copy and branch.
 //!
 //! The store keeps each item as what it is (a task, a sprint, a release, a status, the project's settings:
 //! [`record::ProjectItem`]). The rules read the record they always have, assembled from those
