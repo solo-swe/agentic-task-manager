@@ -31753,7 +31753,7 @@
       "number": 1245,
       "name": "ATM-1120b: a task's history from its sidedb revisions (CLI)",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part of [ATM-1120](docs/adr/ADR-017-atm-on-sidedb.md): **a task's history**, from sidedb's item revisions (who, when, which fields).\n\n## Change\n- The store says a task's history: its revisions, newest first and paged (sidedb's `Items::history` with a `HistoryQuery`), each with its author (atm's actor, an agent's session or the person) and the fields it changed. A store that keeps none (the JSON store) says so, and atm says that plainly.\n- **`atm task details`** shows the latest revisions under the task (and `--json` gives them); a flag for more.\n- Close writes by one peer list as one revision (the 0.4 spike): said in the docs, not worked around.\n\n## Done when\nThe history shows an agent's and a person's changes by their names, newest first; the JSON store's project says it keeps none; unit tests on the memory parts, and a CLI scenario on a sidedb project.\n",
       "priority": "P2",
       "labels": [
@@ -31769,7 +31769,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-24T09:07:22Z",
-      "updated_at": "2026-12-24T09:08:01Z",
+      "updated_at": "2026-12-24T09:19:16Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31788,10 +31788,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T09:08:01Z"
-      }
+      "commit": "a30ddc6e68d6c06db474082dc5515733d3df3b24",
+      "review": "batch",
+      "completed_at": "2026-12-24T09:19:16Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T09:19:16Z",
+          "kind": "review",
+          "text": "atm task details lists a task’s latest revisions (who, when, which fields), newest first, on a sidedb project: Store::task_history, sidedb’s Items::history with a HistoryQuery, a revision more asked to tell whether older ones are left. --history N for more, --json adds history. The JSON store keeps none: nothing shown, said plainly with --history. Check the text lines and that one writer’s close changes may be one revision (docs agent tasks.md).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a74e-16d9-7566-b95d-7c1cbfafacc7",
