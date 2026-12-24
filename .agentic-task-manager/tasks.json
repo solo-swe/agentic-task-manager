@@ -30026,7 +30026,7 @@
       "description": "Part b of [ATM-1087](the dashboard on sidedb): with every view paged (ATM-1220 to ATM-1242) and the loaded-tasks fallbacks gone (ATM-1243), the page's full load of the tasks goes.\n\n## Change\n- atm answers a project's facts without its tasks: its meta, vocabulary, sprints, releases, features, archive mode, problems, size and archive hint (the tasks route with no tasks asked for, or a route of its own), over HTTP, the app's commands and a remote machine.\n- The page's loader reads that instead of every task; `dashboard.tasks`, `taskMap`, the archive's full load, the worktree merge (`branches`, `mergeWorktrees`) and what kept them (T-525's kept answers) hold none.\n- The e2e fixture serves no full load: a spec counts that the project page asks for no task beyond its pages.\n\n## Done when\nThe project page loads only what it shows; e2e specs cover the count and the paging (a spec counts the tasks asked for).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
         "01a2a55f-f5d9-7672-9ab0-1a1891012468",
@@ -30049,7 +30049,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T07:26:51Z",
+      "updated_at": "2026-12-24T07:50:17Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30133,6 +30133,12 @@
           "kind": "handoff",
           "text": "Split: b4i ATM-1243 removes pagedViews and the loaded-tasks fallbacks first. Left here: the full load itself, which still brings the meta, vocabulary, sprints and releases, so atm needs an answer of the project without its tasks.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T07:50:17Z",
+          "kind": "review",
+          "text": "The project page loads a page of none (limit=0, API 4.2) instead of every task, and holds no tasks, archive or worktree merge. A remote atm not known to fit is asked the whole answer. Check the loader fallback, archivedCount from the tally, the scope bar archive counting while shown, and the e2e fixture page of none.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T07:26:51Z",
@@ -30141,10 +30147,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T07:26:51Z"
-      }
+      "commit": "53ac8bc8b961d0004df34ee44506186b07bac32c",
+      "review": "batch",
+      "completed_at": "2026-12-24T07:50:17Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a532-d4c0-704e-a41b-02a9d9f8ca78",
