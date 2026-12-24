@@ -19264,7 +19264,7 @@
       "description": "A8 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1). `atm db convert --to sidedb` moves a project from the JSON store, its inbox, review folders and live claims (as workers) to sidedb, and `--to json-git` back, under the locks. A stale clone meeting a converted project is told what happened and what to run.\n\n## What it carries\n- **Tasks**, the archive's included (they become items like any other), with their sprints and releases; one `Items::import` of JSON lines in one transaction (atm writes the lines itself, as `Change` isn't serializable).\n- **The inbox** and its archive, as `inbox_item`s linked to the tasks they became (ATM-1164).\n- **Reviews:** today's folders as ADR-018's data (ATM-1084): rounds as commit and note, chains with their anchors, drafts as comments, the recorded Rewrites. Old round kinds are read as they are (ADR-018 §9) and kept readable after the move.\n- **Statuses:** today's ids become the fixed ones, each status an item with its label and kind, each task's status written with its kind. On a project on sidedb, `atm db init --meta-file` refuses a changed status id (a new label is the rename).\n- **Live claims** become their tasks' workers.\n\nIt sets `store = sidedb` and `reviews = sidedb`, removes the task, inbox and review files from the tree, commits, and pushes the ref. Going back writes them all again; the ref stays on the remote, so nothing is lost.\n\n## Done when\nA copy of this repository is converted there and back with nothing lost, in a test.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-9460e0c9c2e7",
         "01a27c0e-cab4-7358-9a87-946183121dff",
@@ -19276,7 +19276,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T21:46:34Z",
+      "updated_at": "2026-12-24T22:30:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19300,6 +19300,12 @@
           "kind": "failure",
           "text": "On hold by Hakan: not started, given back untouched.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T22:30:20Z",
+          "kind": "review",
+          "text": "Check: atm db convert both ways (crates/atm-lib/src/convert.rs). Found and fixed on the way: a project description written as text on sidedb, a new review with replies refused by the sidedb review store, and unreadable reviews deleted (now refused). tests/scripts/convert-repository.mjs converts this repository there and back as its own CI step on Linux, with full history. The Rust coverage gate fails on every crate (floors 100 since ATM-956, not run in CI).",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T21:46:34Z",
@@ -19308,10 +19314,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:46:34Z"
-      }
+      "commit": "fc8f09da7fa4c3f6ed5b9c317e680b805d3232f1",
+      "review": "batch",
+      "completed_at": "2026-12-24T22:30:20Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946442a94b19",
