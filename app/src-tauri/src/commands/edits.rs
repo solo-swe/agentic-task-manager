@@ -9,6 +9,7 @@ use atm_lib::changes::{self, CommentRequest, ThreadAnswer};
 use atm_lib::clashes::{self, ClashSettlement, ProjectClashes};
 use atm_lib::edit::{TaskEditAnswer, TaskEditRequest, edit_by_request};
 use atm_lib::inbox::{ItemAnswer, NewTask, StatusMove, add_from_page, move_status};
+use atm_lib::undo::{self, UndoAnswer};
 use tauri::State;
 
 use super::request_body::RequestBody;
@@ -75,6 +76,50 @@ pub async fn edit_task(
     Ok(TaskEditAnswer {
         task: report.task,
         changed: report.changed,
+    })
+}
+
+/// `POST …/tasks/<key>/undo` (ATM-1246): the task's last change taken back, from the user's undo list, through atm's
+/// rules, as the user. Answers the task and which change it was.
+///
+/// # Errors
+/// No such workspace, project or task; nothing to undo; a change with no way back, or a field set since; what the rules
+/// refuse.
+#[tauri::command]
+#[specta::specta]
+pub async fn undo_task(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    key: String,
+) -> Result<UndoAnswer, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let task = project.working_task(&key)?;
+    let report = undo::undo_task(&mut project, &task)?;
+    Ok(UndoAnswer {
+        task: report.task,
+        change: report.kind,
+    })
+}
+
+/// `POST …/tasks/<key>/redo` (ATM-1246): the task's last undone change made again, as `undo_task` takes one back.
+///
+/// # Errors
+/// As [`undo_task`], with nothing undone to redo.
+#[tauri::command]
+#[specta::specta]
+pub async fn redo_task(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    key: String,
+) -> Result<UndoAnswer, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let task = project.working_task(&key)?;
+    let report = undo::redo_task(&mut project, &task)?;
+    Ok(UndoAnswer {
+        task: report.task,
+        change: report.kind,
     })
 }
 

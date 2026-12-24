@@ -31879,7 +31879,7 @@
       "number": 1246,
       "name": "ATM-1120c: history and Undo in the dashboard",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Part of [ATM-1120](docs/adr/ADR-017-atm-on-sidedb.md): **history and Undo in the dashboard**, on ATM-1120a's list and ATM-1120b's history.\n\n## Change\n- A task's details (panel and page) show its history: who changed what, and when; hidden where the store keeps none.\n- An **Undo** (and Redo) for the task's last change, through the same atm-lib call as `atm task undo`: refused with atm's reason when the rules or a later change refuse it.\n- The routes and the app's commands for both (the security architecture updated for the new entry points), their types from Rust (specta).\n\n## Done when\nIn the details, the history lists a rename and a status change by their authors; Undo takes the rename back and keeps the status; component tests and an e2e spec.\n",
       "priority": "P2",
       "labels": [
@@ -31898,7 +31898,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-24T09:07:22Z",
-      "updated_at": "2026-12-24T09:07:22Z",
+      "updated_at": "2026-12-24T09:55:31Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31910,7 +31910,17 @@
       ],
       "related": [
         "01a28803-7bbb-7284-97a1-2d9cede3b1fe"
-      ]
+      ],
+      "started_at": "2026-12-24T09:55:31Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T09:55:31Z"
+      }
     },
     {
       "id": "01a2a769-6c73-75af-8699-e2d20cb657bb",

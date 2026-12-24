@@ -414,6 +414,13 @@ route serves it (`{task, derived}`, API 4.0: `{task, linked}` before), from the 
 A key that names no task of the collection: `404`. Task data over the size limit: `413`. Never cached: the page asks
 again with each change atm tells of. The app's command is `project_task` (`key`, `collection` optional).
 
+**`…/tasks/<key>/changes`** (API 4.3, ATM-1246): a working task's history and undo for its details, atm-lib's
+`undo::task_changes`: `{history, undo, redo}`, `history` its latest revisions newest first (`{revisions, more,
+trimmed}`, each `{name, author, at, changed}`; `null` where the store keeps none: only the sidedb store does), `undo` and
+`redo` the change an undo or a redo would take back or make again now (`{kind: "edit"}` or `{kind: "status", command}`;
+`null` for none). `?limit=` 1 to 100 (10 by default; any other: `400`), `?collection=` as above. A key of no working task:
+`404`. Never cached. The app's command is `task_changes` (`key`, `collection` and `limit` optional).
+
 ### 2.5f `…/graph`: the tasks as the dependency graph draws them (ATM-1224)
 
 atm-lib's `task_graph::task_graph`, for the Graph tab, which no longer draws the tasks loaded into the page:
@@ -753,6 +760,7 @@ routes of its own but *Asked of you*. Under `api/v2/workspaces/<w>/projects/<p>/
 | `POST tasks` | `{collection: "inbox", text}` | an item added to the inbox, as the user (`atm inbox add`); a task of the tasks is refused (`atm task add` adds one) | `201`, `{item}` |
 | `PATCH tasks/<key>` | what `atm task edit` takes, as text (`name`, `description`, `add_labels`, …; ATM-1171) | a task's definition edited, as the user, by its collection's rule (a person edits an inbox item) | `200`, `{generated_at, task, changed}` |
 | `PUT tasks/<key>/status` | `{status: "discarded", reason}` or `{status: "created"}` | an inbox item moved, as the user (`atm inbox discard`, `restore`): its key (`ATM-IN-3`) or `IN-<n>` | `200`, `{item}` |
+| `POST tasks/<key>/undo`, `POST tasks/<key>/redo` | `{}` | its last change taken back, or its last undone change made again, from the user's undo list, through atm's rules (`atm task undo`, `redo`; ATM-1246) | `200`, `{generated_at, task, change}`; `404` with nothing to undo, `409`/`400` for what atm refuses |
 | `POST tasks/<key>/comments`, `POST tasks/<key>/comments/<thread>/resolution` | `{text, reply_to?, issue?}`; `{}` | its conversation (ATM-1169, ATM-1172): a comment, a thread resolved | `201`, `{generated_at, thread}`, the thread as it is now |
 | `GET inbox/asked` | — | *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): across the user's registered projects, the open items this project left there (`from_project`) with a question waiting on it; read only; also at `api/v1/projects/<p>/inbox/asked` | `200`, `{asked: [{project, project_name, item}]}` (the project's ID, its key or name, the item with its thread), with an `ETag`: `304` while it is unchanged |
 

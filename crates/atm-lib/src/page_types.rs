@@ -36,6 +36,7 @@ use crate::tally::TaskTallies;
 use crate::task_graph::TaskGraph;
 use crate::task_history::TaskHistory;
 use crate::timeline::{ProjectsTimeline, Timeline};
+use crate::undo::{TaskChangesAnswer, UndoAnswer};
 use crate::workspaces::{
     ClaimList, ProjectAddition, ProjectOrder, SearchResults, WorkspaceDeletion, WorkspaceEdit,
     WorkspaceList, WorkspaceMembers, WorkspaceProjects, WorktreeList,
@@ -121,6 +122,8 @@ pub fn page_types() -> Types {
         .register::<ItemAnswer>()
         .register::<TaskEditAnswer>()
         .register::<ThreadAnswer>()
+        .register::<TaskChangesAnswer>()
+        .register::<UndoAnswer>()
         .register::<CustomizationSnapshot>()
         .register::<CustomizationAnswer>()
 }

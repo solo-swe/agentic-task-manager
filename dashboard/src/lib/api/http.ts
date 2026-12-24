@@ -126,6 +126,12 @@ export function taskUrl(project: string, key: string, collection: Collection = '
   return collection === 'tasks' ? route : `${route}?collection=${collection}`;
 }
 
+/** One working task's revisions and what an undo and a redo of it would do (GET …/tasks/<key>/changes, ATM-1246) */
+export function taskChangesUrl(project: string, key: string, collection: Collection = 'tasks'): string {
+  const route = projectRoute(project, `tasks/${encodeURIComponent(key)}/changes`);
+  return collection === 'tasks' ? route : `${route}?collection=${collection}`;
+}
+
 /** A slice of a project's tasks and a period, as the stats route takes them (ATM-722): the IDs (none, the whole
  * project) and the period's start and end in ms */
 export interface StatsRequest {

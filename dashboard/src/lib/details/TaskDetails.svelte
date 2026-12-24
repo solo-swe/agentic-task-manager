@@ -37,6 +37,7 @@
   import { CONVERSATION_MARKS, conversationMark, threadsOf } from '../conversation';
   import ItemMoves from '../inbox/ItemMoves.svelte';
   import TaskConversation from './TaskConversation.svelte';
+  import TaskChanges from './TaskChanges.svelte';
   import { movedFrom, parseRef, refView, shortId, taskLabel, type RefView } from '../keys';
   import { inApp, v1FileUrl } from '../api/http';
   import { projectText } from '../project-documents';
@@ -166,12 +167,16 @@
   const inSprints = $derived(dashboard.has('sprints'));
   const reviewed = $derived(dashboard.has('reviews'));
 
+  /** Whether its history and undo show anything (ATM-1246): what atm answers for it, read by the section itself */
+  let changesShown = $state(false);
+
   // The sections in groups, one rail entry each (T-280); only the groups the task has
   const groups = $derived.by(() => {
     const list: { id: string; label: string; icon: IconName }[] = [{ id: 'info', label: 'Info', icon: 'file-text' }];
     if (anyLinks) list.push({ id: 'dependencies', label: 'Dependencies', icon: 'network' });
     if (notes.length) list.push({ id: 'notes', label: 'Notes', icon: 'message-square' });
     if (talkable) list.push({ id: 'conversation', label: 'Conversation', icon: 'reply' });
+    if (changesShown && !archived) list.push({ id: 'changes', label: 'History', icon: 'rotate-ccw' });
     if (claim || actors || attempts.length || task.commit || times.length)
       list.push({ id: 'activity', label: 'Activity', icon: 'history' });
     list.push({ id: 'ref', label: 'Ref', icon: 'paperclip' });
@@ -562,6 +567,12 @@
         <div class="label">Conversation</div>
         <TaskConversation {task} writable={!archived} />
       </div>
+    </div>
+  {/if}
+  {#if !archived}
+    <!-- Always mounted, as it reads what it shows; a group (and a rail entry) only once it shows something -->
+    <div class:detail-group={changesShown} data-group={changesShown ? 'changes' : undefined}>
+      <TaskChanges {task} {collection} onshown={(shown) => (changesShown = shown)} />
     </div>
   {/if}
   {#if claim || actors || attempts.length || task.commit || times.length}

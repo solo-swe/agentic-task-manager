@@ -15,6 +15,7 @@ use atm_lib::sync_line::SyncAnswer;
 use atm_lib::tally::TaskTallies;
 use atm_lib::task_graph::TaskGraph;
 use atm_lib::task_history::TaskHistory;
+use atm_lib::undo::TaskChangesAnswer;
 use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
@@ -263,6 +264,37 @@ pub fn task_of(
         .workspace(w)?
         .member(p)?
         .task_detail(collection, key)?)
+}
+
+/// How many revisions `task_changes` lists unless asked, and the most it lists, as the route's `limit`.
+const REVISIONS: u32 = 10;
+const MAX_REVISIONS: u32 = 100;
+
+/// `GET …/projects/<p>/tasks/<key>/changes?limit=` (ATM-1246): the working task's latest revisions and what an undo and
+/// a redo of it would do.
+///
+/// # Errors
+/// No such workspace, project or task; a limit outside 1 to 100.
+pub fn task_changes_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    collection: Collection,
+    key: &str,
+    limit: Option<u32>,
+) -> Result<TaskChangesAnswer, AppError> {
+    let limit = limit.unwrap_or(REVISIONS);
+    let limit = std::num::NonZeroU32::new(limit)
+        .filter(|n| n.get() <= MAX_REVISIONS)
+        .ok_or_else(|| {
+            atm_common::Error::Invalid(format!(
+                "limit: a number from 1 to {MAX_REVISIONS}, not {limit}"
+            ))
+        })?;
+    Ok(workspaces
+        .workspace(w)?
+        .member(p)?
+        .task_changes(collection, key, limit)?)
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
@@ -614,6 +646,30 @@ pub async fn project_task(
         &project,
         collection.unwrap_or_default(),
         &key,
+    )
+}
+
+/// A working task's latest revisions and what an undo and a redo of it would do (ATM-1246): the details' history.
+///
+/// # Errors
+/// As [`task_changes_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn task_changes(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    key: String,
+    collection: Option<Collection>,
+    limit: Option<u32>,
+) -> Result<TaskChangesAnswer, AppError> {
+    task_changes_of(
+        &state.workspaces,
+        &workspace,
+        &project,
+        collection.unwrap_or_default(),
+        &key,
+        limit,
     )
 }
 

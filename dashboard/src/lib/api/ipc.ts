@@ -126,6 +126,14 @@ function projectCall(workspace: string, project: string, route: string[], query:
   // One task by any reference, with the tasks it links (ATM-1222)
   if (first === 'tasks' && review && more.length === 0)
     return { command: 'project_task', args: { ...at, key: review, collection: query.get('collection') || null } };
+  // One task's revisions and what an undo and a redo of it would do (ATM-1246)
+  if (first === 'tasks' && review && more.length === 1 && more[0] === 'changes') {
+    const limit = query.get('limit');
+    return {
+      command: 'task_changes',
+      args: { ...at, key: review, collection: query.get('collection') || null, limit: limit ? Number(limit) : null },
+    };
+  }
   if (route.length !== 1) return null;
   switch (first) {
     case 'tasks':

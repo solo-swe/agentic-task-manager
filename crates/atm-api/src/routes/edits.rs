@@ -8,6 +8,8 @@
 //! | POST | `tasks` | an inbox item added (`{collection: "inbox", text}`, ATM-1182; atm-lib's [`NewTask`]) |
 //! | PATCH | `tasks/<key>` | its definition, from the details' Edit mode, with what `atm task edit` takes (ATM-1171; [`TaskEditRequest`]), never its status |
 //! | PUT | `tasks/<key>/status` | an inbox item discarded, with why, or restored (ATM-1182; [`StatusMove`]) |
+//! | POST | `tasks/<key>/undo` | its last change taken back, from the user's undo list, through atm's rules (ATM-1246; an empty object) |
+//! | POST | `tasks/<key>/redo` | its last undone change made again, the same way |
 
 use atm_common::inbox::ChangedItem;
 use atm_common::json_text::to_json;
@@ -27,7 +29,14 @@ enum Route<'a> {
     Add,
     Edit(&'a str),
     MoveStatus(&'a str),
+    Undo(&'a str),
+    Redo(&'a str),
 }
+
+/// An undo's and a redo's body: nothing to say, as the undo list says what to do.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoBody {}
 
 /// The workspace, the project and the resource past them a path names (`/api/v2/workspaces/<w>/projects/<p>/tasks…`),
 /// each part not empty.
@@ -55,7 +64,9 @@ fn tasks_of(path: &str) -> Option<(&str, &str, Vec<&str>)> {
 /// where a change may be made.
 #[must_use]
 pub fn is_task_path(path: &str) -> bool {
-    tasks_of(path).is_some_and(|(_, _, rest)| matches!(rest.as_slice(), [] | [_] | [_, "status"]))
+    tasks_of(path).is_some_and(|(_, _, rest)| {
+        matches!(rest.as_slice(), [] | [_] | [_, "status" | "undo" | "redo"])
+    })
 }
 
 /// The route for `method` on `resource` (past `tasks`): a resource no route has is 404, one the method isn't for 405.
@@ -67,7 +78,9 @@ fn route<'a>(
         ("POST", []) => Route::Add,
         ("PATCH", [key]) => Route::Edit(key),
         ("PUT", [key, "status"]) => Route::MoveStatus(key),
-        (_, [] | [_] | [_, "status"]) => {
+        ("POST", [key, "undo"]) => Route::Undo(key),
+        ("POST", [key, "redo"]) => Route::Redo(key),
+        (_, [] | [_] | [_, "status" | "undo" | "redo"]) => {
             return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method"));
         }
         _ => return Err((StatusCode::NOT_FOUND, "not found")),
@@ -111,6 +124,39 @@ pub fn serve_task_change(
             }),
             now,
         ),
+        Route::Undo(key) => undo(project, key, body, now, atm_lib::undo::undo_task),
+        Route::Redo(key) => undo(project, key, body, now, atm_lib::undo::redo_task),
+    }
+}
+
+/// Task `key`'s last change taken back or made again (`run`: atm-lib's undo or redo), in the collection holding it.
+fn undo(
+    project: Project,
+    key: &str,
+    body: &RequestBody,
+    now: Instant,
+    run: fn(&mut Project, &TaskId) -> atm_common::Result<atm_lib::undo::UndoReport>,
+) -> Response {
+    let done = body.object_request::<UndoBody>().and_then(|_| {
+        let (mut project, task) = holding(project, key)?;
+        run(&mut project, &task)
+    });
+    match done {
+        Ok(report) => send(
+            StatusCode::OK,
+            to_json(&stamped(
+                atm_lib::undo::UndoAnswer {
+                    task: report.task,
+                    change: report.kind,
+                },
+                now,
+            ))
+            .into_bytes(),
+            "application/json",
+            None,
+            &[],
+        ),
+        Err(e) => error_response(&e),
     }
 }
 

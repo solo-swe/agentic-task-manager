@@ -38,6 +38,10 @@ const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
 const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
+/** One task's revisions and its undo list (ATM-1246) */
+const V1_TASK_CHANGES = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)\/changes(\?.*)?$/;
+/** A task's last change undone or made again (ATM-1246) */
+const TASK_UNDO = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)\/(undo|redo)(?:\?.*)?$/;
 const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
 const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
 const V1_CLASHES = /\/api\/v1\/projects\/([^/]+)\/clashes$/;
@@ -1194,6 +1198,12 @@ export class TasksServer {
   taskEdits: { key: string; body: Record<string, unknown>; session: string | undefined }[] = [];
   /** What the next edit is answered with, when not atm's (a refusal); none: the edit is made on the served tasks */
   taskEditRefusal: { status: number; error: string } | null = null;
+  /** Each task's revisions as its store keeps them (ATM-1246), by key; none listed: a store that keeps none */
+  taskRevisions = new Map<string, unknown>();
+  /** The user's undo list as the fixture plays it (ATM-1246): each task's edits, as the fields' values before each */
+  undoList = new Map<string, { done: Record<string, unknown>[]; undone: Record<string, unknown>[] }>();
+  /** The undos and redos the page sent */
+  undoRequests: { key: string; way: string }[] = [];
 
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
@@ -1902,6 +1912,15 @@ export class TasksServer {
       const data = JSON.parse(this.body) as TasksData;
       const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown> | undefined;
       if (!task) return answer(404, { error: `no task ${key}` });
+      // The undo list keeps what each field the edit touches held before it
+      const before = Object.fromEntries(
+        Object.keys(body).map((field) => {
+          const name = /^(?:add|remove)_(.+)$/.exec(field)?.[1] ?? field;
+          return [name, task[name]];
+        }),
+      );
+      const kept = this.undoList.get(key) ?? { done: [], undone: [] };
+      this.undoList.set(key, { done: [...kept.done, before], undone: [] });
       for (const [field, value] of Object.entries(body)) {
         const list = /^(add|remove)_(.+)$/.exec(field);
         if (!list) {
@@ -1918,6 +1937,44 @@ export class TasksServer {
       }
       this.use(data);
       return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, changed: Object.keys(body) });
+    });
+    // A task's revisions and its undo list (ATM-1246), and its last edit undone or made again: each field set back
+    await this.page.route(V1_TASK_CHANGES, (route) => {
+      const [, , rawKey] = V1_TASK_CHANGES.exec(route.request().url())!;
+      const key = decodeURIComponent(rawKey);
+      const list = this.undoList.get(key);
+      const edit = (entries: unknown[] | undefined) => (entries?.length ? { kind: 'edit' } : null);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          history: this.taskRevisions.get(key) ?? null,
+          undo: edit(list?.done),
+          redo: edit(list?.undone),
+        }),
+      });
+    });
+    await this.page.route(TASK_UNDO, (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const [, , rawKey, way] = TASK_UNDO.exec(request.url())!;
+      const key = decodeURIComponent(rawKey);
+      this.undoRequests.push({ key, way });
+      const answer = (status: number, body: unknown) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const list = this.undoList.get(key) ?? { done: [], undone: [] };
+      const [from, to] = way === 'undo' ? [list.done, list.undone] : [list.undone, list.done];
+      const entry = from.pop();
+      if (!entry) return answer(404, { error: `no change of ${key} to ${way}` });
+      const data = JSON.parse(this.body ?? '{}') as TasksData;
+      const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown>;
+      to.push(Object.fromEntries(Object.keys(entry).map((field) => [field, task[field]])));
+      for (const [field, value] of Object.entries(entry)) {
+        if (value === undefined) delete task[field];
+        else task[field] = value;
+      }
+      this.use(data);
+      return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, change: { kind: 'edit' } });
     });
     await this.page.route(TASK_CHANGE, (route) => {
       const request = route.request();

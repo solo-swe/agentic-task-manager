@@ -64,6 +64,12 @@ fn only_a_projects_tasks_a_task_and_its_status_take_changes() {
             "/api/v2/workspaces/w/projects/p1/tasks/ATM-3/status/x",
             false,
         ),
+        ("/api/v2/workspaces/w/projects/p1/tasks/ATM-3/undo", true),
+        ("/api/v2/workspaces/w/projects/p1/tasks/ATM-3/redo", true),
+        (
+            "/api/v2/workspaces/w/projects/p1/tasks/ATM-3/changes",
+            false,
+        ),
         ("/api/v2/workspaces//projects/p1/tasks/ATM-3", false),
         ("/api/v2/workspaces/w/projects//tasks/ATM-3", false),
         ("/api/v2/workspaces/w/projects/p1/inbox", false),
@@ -83,6 +89,13 @@ fn a_method_and_resource_reach_their_route() {
             Method::PUT,
             vec!["IN-1", "status"],
             Ok(Route::MoveStatus("IN-1")),
+        ),
+        (Method::POST, vec!["T-1", "undo"], Ok(Route::Undo("T-1"))),
+        (Method::POST, vec!["T-1", "redo"], Ok(Route::Redo("T-1"))),
+        (
+            Method::GET,
+            vec!["T-1", "undo"],
+            Err(StatusCode::METHOD_NOT_ALLOWED),
         ),
         (Method::GET, vec![], Err(StatusCode::METHOD_NOT_ALLOWED)),
         (Method::PATCH, vec![], Err(StatusCode::METHOD_NOT_ALLOWED)),
@@ -341,6 +354,32 @@ fn an_edit_writes_as_the_user_and_answers_the_task() {
     let unchanged = send_to(&fixture, &Method::PATCH, T1, json!({"name": "One, better"}));
     assert_eq!(unchanged.status, StatusCode::OK);
     assert_eq!(unchanged.unstamped()["changed"], json!([]));
+}
+
+/// ATM-1246: an undo takes the task's last change back as the user, a redo makes it again, each answering the task and
+/// which change it was; nothing to undo is 404, a body with anything in it 400
+#[test]
+fn an_undo_and_a_redo_answer_the_task_and_the_change() {
+    let fixture = MemoryRuntime::of(project());
+    send_to(&fixture, &Method::PATCH, T1, json!({"name": "Renamed"}));
+    let undo = format!("{T1}/undo");
+    let redo = format!("{T1}/redo");
+    let got = send_to(&fixture, &Method::POST, &undo, json!({}));
+    assert_eq!(got.status, StatusCode::OK, "{:?}", got.unstamped());
+    assert_eq!(got.header("cache-control"), "no-store");
+    assert_eq!(got.unstamped()["change"], json!({"kind": "edit"}));
+    assert_eq!(got.unstamped()["task"]["name"], json!("One"));
+    assert_eq!(stored(&fixture)["name"], json!("One"));
+    assert_eq!(
+        send_to(&fixture, &Method::POST, &undo, json!({})).status,
+        StatusCode::NOT_FOUND
+    );
+    let refused = send_to(&fixture, &Method::POST, &redo, json!({"extra": 1}));
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(stored(&fixture)["name"], json!("One"));
+    let again = send_to(&fixture, &Method::POST, &redo, json!({}));
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(stored(&fixture)["name"], json!("Renamed"));
 }
 
 /// A method the path doesn't take, a body it doesn't, what atm-lib refuses, a task or project there isn't: each its

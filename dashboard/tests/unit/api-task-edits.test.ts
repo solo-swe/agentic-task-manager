@@ -6,6 +6,7 @@ import {
   moveItem,
   resolveThread,
   settleClash,
+  undoTask,
 } from '../../src/lib/api/task-edits';
 
 // A task's edit (lib/api/task-edits.ts, ATM-1171) alone: the changes' transport (review-changes' send) is faked,
@@ -47,6 +48,38 @@ describe('editTask', () => {
   it('answers what the transport answered, a refusal too', async () => {
     fakes.answer = { ok: false, message: 'only a person may edit a task in the inbox' };
     expect(await editTask('p1', 'ATM-1', { name: 'x' })).toEqual(fakes.answer);
+  });
+});
+
+// ATM-1246: an undo and a redo, each the task's POST of its own with an empty body, and the app's command
+describe('undoTask', () => {
+  it('is the task’s undo or redo POST and undo_task or redo_task', async () => {
+    await undoTask('p1', 'ATM-3', 'undo');
+    await undoTask('p1', 'a/b', 'redo');
+    expect(fakes.sent).toEqual([
+      [
+        'p1',
+        {
+          method: 'POST',
+          area: 'tasks',
+          resource: '/ATM-3/undo',
+          body: {},
+          command: 'undo_task',
+          args: { key: 'ATM-3' },
+        },
+      ],
+      [
+        'p1',
+        {
+          method: 'POST',
+          area: 'tasks',
+          resource: '/a%2Fb/redo',
+          body: {},
+          command: 'redo_task',
+          args: { key: 'a/b' },
+        },
+      ],
+    ]);
   });
 });
 

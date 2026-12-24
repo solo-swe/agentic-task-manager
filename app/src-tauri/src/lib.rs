@@ -33,8 +33,8 @@ use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_clashes, project_documents, project_graph, project_history,
     project_stats, project_sync, project_tally, project_task, project_tasks, project_work, search,
-    subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe,
-    version, workspace_members, worktrees,
+    subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, task_changes,
+    unsubscribe, version, workspace_members, worktrees,
 };
 use commands::{
     add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
@@ -47,8 +47,8 @@ use commands::{
     submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
-    add_task, comment_on_task, edit_task, inbox_asked, move_task_status, resolve_task_thread,
-    settle_clash,
+    add_task, comment_on_task, edit_task, inbox_asked, move_task_status, redo_task,
+    resolve_task_thread, settle_clash, undo_task,
 };
 use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
@@ -115,6 +115,7 @@ macro_rules! app_commands {
             project_sync,
             project_tally,
             project_task,
+            task_changes,
             project_graph,
             project_work,
             project_clashes,
@@ -151,6 +152,8 @@ macro_rules! app_commands {
             inbox_asked,
             add_task,
             edit_task,
+            undo_task,
+            redo_task,
             settle_clash,
             move_task_status,
             comment_on_task,

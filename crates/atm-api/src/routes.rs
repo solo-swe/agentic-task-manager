@@ -272,6 +272,8 @@ enum ProjectRead {
     Tasks,
     /// One task by any reference, with the tasks it links (ATM-1222)
     Task(String),
+    /// One working task's revisions and what an undo and a redo of it would do (ATM-1246)
+    TaskChanges(String),
     /// Its stats, progress and forecast (ATM-722)
     Stats,
     /// How its syncing has gone (ATM-1215)
@@ -313,6 +315,7 @@ impl ProjectRead {
         Some(match rest {
             ["tasks"] => Self::Tasks,
             ["tasks", key] if !key.is_empty() => Self::Task((*key).to_string()),
+            ["tasks", key, "changes"] if !key.is_empty() => Self::TaskChanges((*key).to_string()),
             ["stats"] => Self::Stats,
             ["sync"] => Self::Sync,
             ["tally"] => Self::Tally,
@@ -354,6 +357,7 @@ fn serve_project_read(
     match read {
         ProjectRead::Tasks => tasks::get_tasks(project, query, request),
         ProjectRead::Task(key) => task::get_task(project, &key, query),
+        ProjectRead::TaskChanges(key) => task::get_task_changes(project, &key, query),
         ProjectRead::Stats => stats::get_stats(project, query),
         ProjectRead::Sync => sync::get_sync(project),
         ProjectRead::Tally => tally::get_tally(project, query),

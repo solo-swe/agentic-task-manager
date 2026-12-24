@@ -2679,6 +2679,11 @@ invariants in §2 and the entries above as they landed. Together:
   that isn't one reads as an empty list. Each runs through the same atm-lib call as `atm task edit` or `atm task state`
   (`apply_edit`, `apply_status`), so every rule and check of those applies, as the project's actor; a field another
   change set since is refused, never written over. No command copied from task text, no path, no other project.
+- **From the page (ATM-1246):** `POST …/tasks/<key>/undo` and `…/redo` take an empty object (`deny_unknown_fields`)
+  behind the task routes' checks exactly (I11: the Host, the server's own Origin, the session token, JSON), each the
+  same atm-lib call as the CLI's, as the user; the app's `undo_task` and `redo_task` the same, from the app's own page
+  only (I27). `GET …/tasks/<key>/changes` and the app's `task_changes` are read only: the revisions and what the
+  user's undo list holds of the task, `limit` a number from 1 to 100. The page shows the revisions' authors as text.
 
 ## 4. Keeping it current
 

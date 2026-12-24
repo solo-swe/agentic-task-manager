@@ -52,6 +52,74 @@ fn a_key_of_no_task_of_the_collection_is_404_and_an_unknown_collection_400() {
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
 }
 
+/// ATM-1246: a task's revisions, as many as `limit` asks (null where the store keeps none), and what an undo and a
+/// redo would do; a limit out of 1 to 100 is 400
+#[test]
+fn a_tasks_changes_are_its_revisions_and_its_undo_lists() {
+    use atm_common::revision_history::{RevisionName, TaskRevision};
+    let revision = |name: &str| TaskRevision {
+        name: RevisionName::of(name),
+        author: Some(atm_common::Actor::named("Ada")),
+        at: None,
+        changed: None,
+    };
+    let store = project_with(
+        &json!([{"id": "T-1", "name": "One", "status": "todo"}]),
+        &json!({}),
+    )
+    .with_history([(
+        atm_common::TaskId::parse("T-1").unwrap(),
+        vec![revision("3"), revision("2"), revision("1")],
+    )]);
+    let fixture = MemoryRuntime::of(store);
+    let member = fixture.member("p1");
+    let two = answer(get_task_changes(&member, "T-1", &query("limit=2")));
+    assert_eq!(two.status, StatusCode::OK);
+    assert_eq!(two.tag(), "", "never cached");
+    let body = two.json();
+    assert_eq!(
+        body["history"]["revisions"].as_array().map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(body["history"]["more"], json!(true));
+    assert_eq!(
+        (body["undo"].clone(), body["redo"].clone()),
+        (json!(null), json!(null))
+    );
+    // An edit made: an undo would take it back
+    let edit = atm_lib::edit::TaskEdit {
+        name: Some("Renamed".into()),
+        ..atm_lib::edit::TaskEdit::default()
+    };
+    let mut project = fixture.member("p1").project().unwrap();
+    atm_lib::edit::edit_existing_task(
+        &mut project,
+        &atm_common::TaskId::parse("T-1").unwrap(),
+        &edit,
+    )
+    .unwrap();
+    let after = answer(get_task_changes(&member, "T-1", &query(""))).json();
+    assert_eq!(after["undo"], json!({"kind": "edit"}));
+    // The JSON store keeps no history
+    let plain = self::fixture();
+    assert_eq!(
+        answer(get_task_changes(&plain.member("p1"), "T-1", &query(""))).json()["history"],
+        json!(null)
+    );
+    for limit in ["0", "101", "x", "-1"] {
+        let refused = answer(get_task_changes(
+            &member,
+            "T-1",
+            &query(&format!("limit={limit}")),
+        ));
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{limit}");
+    }
+    assert_eq!(
+        answer(get_task_changes(&member, "T-9", &query(""))).status,
+        StatusCode::NOT_FOUND
+    );
+}
+
 #[test]
 fn task_data_too_large_or_a_project_that_cant_be_opened_is_its_error() {
     let found = fixture().member("p1");

@@ -60,6 +60,15 @@ describe('the IPC transport (T-457)', () => {
       command: 'project_task',
       args: { ...at('default'), key: 'IN 15', collection: 'inbox' },
     });
+    // One task's revisions and its undo list (ATM-1246), as many as `limit` asks
+    expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7/changes')).toEqual({
+      command: 'task_changes',
+      args: { ...at('w'), key: 'ATM-7', collection: null, limit: null },
+    });
+    expect(callFor('/api/v1/projects/p1/tasks/ATM-7/changes?limit=20')).toEqual({
+      command: 'task_changes',
+      args: { ...at('default'), key: 'ATM-7', collection: null, limit: 20 },
+    });
     // Nothing else: no whoami, no task file, nothing deeper than a route
     for (const url of [
       '/__atm/whoami',

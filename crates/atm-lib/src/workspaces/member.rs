@@ -177,6 +177,23 @@ impl Member {
         crate::task_detail::task_detail(&self.project()?.on_collection(collection)?, reference)
     }
 
+    /// The working task of `collection` that `reference` names: its latest `limit` revisions and what an undo and a
+    /// redo of it would do ([`crate::undo::task_changes`], ATM-1246).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`]; a reference that names no working task of it (`NotFound`).
+    pub fn task_changes(
+        &self,
+        collection: Collection,
+        reference: &str,
+        limit: std::num::NonZeroU32,
+    ) -> Result<crate::undo::TaskChangesAnswer> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?.on_collection(collection)?;
+        let id = project.working_task(reference)?;
+        crate::undo::task_changes(&project, &id, limit)
+    }
+
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
     /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). None when
     /// it can't be opened.

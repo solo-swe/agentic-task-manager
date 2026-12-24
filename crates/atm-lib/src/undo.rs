@@ -63,7 +63,7 @@ pub enum TaskCommand {
 }
 
 /// Which change it was, as the commands that report an undo name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", content = "command", rename_all = "snake_case")]
 pub enum ChangeKind {
     Edit,
@@ -323,6 +323,50 @@ fn changed_since(task: &Task, edit: &TaskEdit) -> Option<&'static str> {
     ]
     .into_iter()
     .find_map(|(field, differs)| differs.then_some(field))
+}
+
+/// A task's history and what its undo list holds of it, as the page reads them (ATM-1246): its latest revisions (none
+/// where the store keeps no history), and the change an undo would take back and a redo make again (none for none, or
+/// one with no command that way).
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct TaskChangesAnswer {
+    pub history: Option<atm_common::revision_history::TaskRevisions>,
+    pub undo: Option<ChangeKind>,
+    pub redo: Option<ChangeKind>,
+}
+
+/// The answer to an undo or a redo from the page: the task after it, and which change it took back or made again.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct UndoAnswer {
+    pub task: Task,
+    pub change: ChangeKind,
+}
+
+/// Task `id`'s latest `limit` revisions and what an undo and a redo of it would do now.
+///
+/// # Errors
+/// As [`crate::tasks::task_history`].
+pub fn task_changes(
+    project: &Project,
+    id: &TaskId,
+    limit: std::num::NonZeroU32,
+) -> Result<TaskChangesAnswer> {
+    let history = crate::tasks::task_history(project, id, limit)?;
+    let list = UndoList::of_text(&project.runtime().undo_store().text());
+    let changes = key_of(project).and_then(|key| list.task(&key, id).cloned());
+    let offered = |entry: Option<&UndoEntry>, way: Way| {
+        entry
+            .filter(|e| match way {
+                Way::Undo => e.back.is_some(),
+                Way::Redo => e.forward.is_some(),
+            })
+            .map(|e| e.kind)
+    };
+    Ok(TaskChangesAnswer {
+        history,
+        undo: offered(changes.as_ref().and_then(|c| c.done.last()), Way::Undo),
+        redo: offered(changes.as_ref().and_then(|c| c.undone.last()), Way::Redo),
+    })
 }
 
 /// What an undo or a redo did: which change of which task it took back or made again.

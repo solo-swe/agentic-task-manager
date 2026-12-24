@@ -108,6 +108,72 @@ fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
     assert!(!atm_common::actor::is_agent(task["updated_by"].as_str()));
 }
 
+/// ATM-1246: an edit undone and made again as the user, each answered with the task and which change it was; nothing
+/// left to undo is not found; the changes read says what an undo and a redo would do
+#[test]
+fn a_tasks_change_is_undone_and_redone_as_the_user() {
+    let atm = fixture();
+    let app = app_on(&atm);
+    let edit = RequestBody::from_json(json!({"name": "Renamed"}));
+    let w = WorkspaceId::default_workspace;
+    block_on(edit_task(
+        app.state(),
+        w(),
+        project_id("p1"),
+        "T-1".into(),
+        edit,
+    ))
+    .expect("edited");
+    let changes = |app: &tauri::App<tauri::test::MockRuntime>| {
+        as_json(
+            &crate::commands::task_changes_of(
+                &app.state::<AppState>().workspaces,
+                &w(),
+                &project_id("p1"),
+                atm_common::Collection::Tasks,
+                "T-1",
+                None,
+            )
+            .expect("read"),
+        )
+    };
+    assert_eq!(changes(&app)["undo"], json!({"kind": "edit"}));
+    assert_eq!(
+        changes(&app)["history"],
+        json!(null),
+        "the memory store keeps none"
+    );
+    let undone = as_json(
+        &block_on(undo_task(app.state(), w(), project_id("p1"), "T-1".into())).expect("undone"),
+    );
+    assert_eq!(undone["change"], json!({"kind": "edit"}));
+    assert_eq!(stored(&atm)["name"], json!("One"));
+    assert_eq!(changes(&app)["redo"], json!({"kind": "edit"}));
+    assert_eq!(
+        kind(block_on(undo_task(
+            app.state(),
+            w(),
+            project_id("p1"),
+            "T-1".into()
+        ))),
+        "not_found"
+    );
+    block_on(redo_task(app.state(), w(), project_id("p1"), "T-1".into())).expect("redone");
+    assert_eq!(stored(&atm)["name"], json!("Renamed"));
+    assert!(!atm_common::actor::is_agent(
+        stored(&atm)["updated_by"].as_str()
+    ));
+    let refused = crate::commands::task_changes_of(
+        &app.state::<AppState>().workspaces,
+        &w(),
+        &project_id("p1"),
+        atm_common::Collection::Tasks,
+        "T-1",
+        Some(0),
+    );
+    assert_eq!(kind(refused), "invalid");
+}
+
 /// A thread started as an issue, a reply in it, and its resolution, each answered with the thread as it is now and
 /// written as the user; a thread that isn't there, and a body with another field, refused
 #[test]
