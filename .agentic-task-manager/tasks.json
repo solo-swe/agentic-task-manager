@@ -31198,7 +31198,7 @@
       "number": 1237,
       "name": "The dashboard on sidedb b4d: atm answers a list or column a page at a time",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4d of [ATM-1218](the list and board paged), before [b4b](ATM-1235, the list) and [b4c](ATM-1236, the board): what atm answers so a list or a board column can be asked for a page at a time, as Hakan answered ATM-1235 and ATM-1236 (a query per group, per lane and column).\n\n## Change\n- **Orders:** the tasks route's `sort` takes `priority` (effective priority, most urgent first, then key: the List's priority sort) and the board's column orders: `ready_first` (To Do: ready first, then priority, then key), `recently_started` (In progress: the last started first), `recently_completed` (Done: the last completed first). The orders that need the vocabulary or the ready tasks are worked out in atm-lib.\n- **A none value:** `:none` in the `label` and `component` groups keeps the tasks with none (the List's No label and No component groups); the sprint group's backlog stays `backlog`.\n- **Counts by kind:** the tasks route answers, beside `total`, the kinds of the tasks its filters keep (`KindCounts`, before the page is cut): a group header's \"d of n done\" and a closed sprint's leftovers.\n- **The tally:** each list's `matching` (the tasks every group keeps: the filters' \"N of M\"), and each facet's `none` (the tasks the other groups keep with no value in it: No label, No component, the backlog).\n- API minor bump (fields and orders added), docs §2.5 and §2.5d.\n\n## Done when\natm-lib's tests of each order and of `:none`, the route's parsing, the counts; serve.test.mjs pages and counts on both stores.\n",
       "priority": "P1",
       "labels": [
@@ -31209,7 +31209,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-24T04:34:09Z",
-      "updated_at": "2026-12-24T04:34:14Z",
+      "updated_at": "2026-12-24T04:43:05Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31225,10 +31225,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T04:34:14Z"
-      }
+      "commit": "3d2777c6cda9d3b6dcafcd211ee4040492704225",
+      "review": "batch",
+      "completed_at": "2026-12-24T04:43:05Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T04:43:05Z",
+          "kind": "review",
+          "text": "Route orders priority, ready_first, recently_started, recently_completed (TaskOrder sort takes the vocabulary and ready tasks). :none in label and component keeps tasks with none. The tasks answer has kinds before the cut (TaskViewPage), the tally facets have matching and each facet none (the sprint facet values are now sprint IDs, the backlog its none). API 3.1. Check the orders and FacetCount none.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
