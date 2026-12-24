@@ -9,9 +9,24 @@ import type { DetailContent } from '../../src/lib/task-detail';
 import type { Task } from '../../src/lib/types';
 import { kindOf } from '../../src/lib/vocab';
 
+/** The task of `tasks` a reference names, as atm resolves one (its own tests have the rules): its ID, its key or an
+ * alias, any case, `~` before a key dropped */
+function named(ref: string, tasks: readonly Task[]): Task | undefined {
+  const text = ref
+    .trim()
+    .replace(/^~(?=.)/, '')
+    .toLowerCase();
+  return tasks.find(
+    (t) =>
+      t.id.toLowerCase() === text ||
+      t.key?.toLowerCase() === text ||
+      (Array.isArray(t.aliases) && t.aliases.some((a) => String(a).toLowerCase() === text)),
+  );
+}
+
 /** The task `key` names among the loaded tasks and the archive, with the tasks it links; null for none */
 export async function fromLoaded(_project: string, key: string): Promise<DetailContent | null> {
-  const task = dashboard.findTask(key);
+  const task = named(key, dashboard.tasks) ?? named(key, dashboard.archive);
   if (!task) return null;
   const archived = !dashboard.taskMap.has(task.id);
   const own = (refs: readonly unknown[] | undefined) =>
@@ -26,7 +41,7 @@ export async function fromLoaded(_project: string, key: string): Promise<DetailC
   ];
   const linked = new Map<string, TaskLink>();
   for (const id of ids) {
-    const other: Task | undefined = dashboard.taskMap.get(id) ?? dashboard.archiveMap.get(id);
+    const other: Task | undefined = dashboard.taskMap.get(id) ?? dashboard.archive.find((t) => t.id === id);
     if (!other || linked.has(id) || id === task.id) continue;
     linked.set(id, {
       id,

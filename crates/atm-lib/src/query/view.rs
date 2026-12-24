@@ -4,8 +4,8 @@
 
 use atm_common::inbox::TaskState;
 use atm_common::{
-    BlockedOn, Kind, PriorityId, ReleaseId, ReviewMode, SprintId, Task, TaskId, TaskReference,
-    TaskResolution,
+    BlockedOn, Kind, PriorityId, ProjectRecord, ReleaseId, ReviewMode, SprintId, StatusId, Task,
+    TaskId, TaskKey, TaskReference, TaskResolution, Vocabulary,
 };
 use serde::Serialize;
 
@@ -61,6 +61,11 @@ pub struct DerivedFacts {
     pub related_by: Vec<TaskId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub duplicated_by: Vec<TaskId>,
+    /// The tasks of this project it links (its dependencies, the tasks depending on it, those related to it either
+    /// way, the one it duplicates and those duplicating it), each once, in that order, so a front end shows them with
+    /// no other task loaded (ATM-1239); one in neither the working tasks nor the archive is left out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<TaskLink>,
     /// An inbox item's tasks (docs/inbox-as-tasks-design.md §4.2, read from their end), each as it is now.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(type = Vec<TaskState>)]
@@ -110,6 +115,45 @@ pub struct DerivedFacts {
     /// Where each of its code reviews stands (ATM-621).
     #[serde(skip_serializing_if = "CodeReviewStatuses::is_empty")]
     pub review_statuses: CodeReviewStatuses,
+}
+
+/// What a task's view shows of a task of this project it links.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct TaskLink {
+    pub id: TaskId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = TaskKey)]
+    pub key: Option<TaskKey>,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = StatusId)]
+    pub status: Option<StatusId>,
+    /// Its status's kind; none for a status the project doesn't define.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Kind)]
+    pub kind: Option<Kind>,
+    pub archived: bool,
+}
+
+impl TaskLink {
+    /// Task `task` (`id`), linked: from the archive or not.
+    #[must_use]
+    pub fn of(
+        id: TaskId,
+        task: &Task,
+        archived: bool,
+        record: &ProjectRecord,
+        vocab: &Vocabulary,
+    ) -> Self {
+        Self {
+            id,
+            key: atm_common::keys::key_of(record, task),
+            name: task.name().unwrap_or_default().to_owned(),
+            status: task.status().cloned(),
+            kind: task.kind(vocab),
+            archived,
+        }
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference

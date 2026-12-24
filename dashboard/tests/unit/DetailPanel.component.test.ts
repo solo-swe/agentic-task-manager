@@ -567,6 +567,14 @@ describe('DetailPanel', () => {
     });
   });
 
+  it('a reference that names no task says so, as atm answered (ATM-1239)', async () => {
+    const { container } = render(DetailPanel);
+    dashboard.showDetail('T-999');
+    await shown();
+    expect(container.querySelector('#detail-missing')?.textContent).toBe('No task T-999 in this project.');
+    expect(container.querySelector('.detail-title')).toBeNull();
+  });
+
   it('a plain description is one paragraph, as before', async () => {
     const container = await open({ description: 'Add the editor.' });
     await compmdSettled();

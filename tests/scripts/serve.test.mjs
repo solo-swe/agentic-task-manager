@@ -3405,19 +3405,26 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual([kinds.todo, kinds.active], [2, 1]);
         const counted = (await (await fetch(`${tallyUrl}?status=todo`)).json()).working.facets;
         assert.deepEqual([counted.matching, counted.label.none, counted.sprint.none], [2, 2, 2]);
-        // One task by its key, with the tasks it links (ATM-1222): the same on both stores; a key of no task a 404
+        // One task's view by its key, with the tasks it links (ATM-1222, ATM-1239): the same on both stores; a key
+        // of no task a 404
         const task = async (key) => (await fetch(`${tasksUrl}/${key}`)).json();
         const three = await task('FND-3');
-        assert.equal(three.task.task.name, 'Configure CI');
+        assert.equal(three.task.name, 'Configure CI');
         assert.deepEqual(
-          three.linked.map((l) => [l.key, l.name, l.archived]),
+          three.derived.linked.map((l) => [l.key, l.name, l.archived]),
           [['FND-1', 'Parse the config', false]],
         );
         assert.deepEqual(
-          (await task('FND-1')).linked.map((l) => l.key),
+          (await task('FND-1')).derived.linked.map((l) => l.key),
           ['FND-3'],
         );
         assert.equal((await fetch(`${tasksUrl}/FND-9`)).status, 404);
+        // A page's views carry them too (ATM-1239), so a card shows its dependencies with no other task loaded
+        const listed3 = (await (await fetch(`${tasksUrl}?sort=key&limit=3`)).json()).tasks;
+        assert.deepEqual(
+          listed3.map((v) => (v.derived.linked ?? []).map((l) => l.key)),
+          [['FND-3'], [], ['FND-1']],
+        );
         // The graph (ATM-1224): the same on both stores, each task's node and its edges, nothing of its text
         const graphUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/graph`;
         const graph = await (await fetch(graphUrl)).json();

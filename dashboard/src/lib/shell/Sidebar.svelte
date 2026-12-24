@@ -34,6 +34,7 @@
   import { tabActions } from '../tab-actions';
   import { rowBadge, tabBadge, tabSections } from '../tab-rows';
   import { tabCard, type CardSources, type TabCard } from '../tab-cards';
+  import { taskCards } from '../task-cards.svelte';
   import { knownDocumentTitle } from '../known-documents.svelte';
   import { knownReview } from '../reviews/known.svelte';
   import { featureOn, firstProjectTab } from '../customization';
@@ -203,7 +204,11 @@
   // Settings ▸ Sidebar's tab size (ATM-1110): as cards, a tab says under its id line the title of what it shows and
   // its status, from what the page has of its project (lib/tab-cards.ts); one it has nothing of stays one line
   const cardSources: CardSources = {
-    task: (project, ref) => dashboard.cardTask(project, ref),
+    // atm's answer for the task (ATM-1239), labeled by its project's vocabulary; none for a project not loaded
+    task: (project, ref) => {
+      const vocab = dashboard.cardVocab(project);
+      return vocab ? taskCards.of(project, ref, vocab, dashboard.loadedAt) : null;
+    },
     review: knownReview,
     document: knownDocumentTitle,
   };

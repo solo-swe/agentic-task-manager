@@ -22,7 +22,7 @@ use atm_review::ReviewReach;
 
 mod view;
 
-pub use view::{DerivedFacts, TaskView};
+pub use view::{DerivedFacts, TaskLink, TaskView};
 
 /// What a read keeps (`atm task list`'s options, the page's filters: ATM-1234); what isn't given keeps everything.
 /// Each list keeps a task with any of its values, every list together, as the page's filters do; an empty value is
@@ -60,7 +60,9 @@ pub struct Filters {
     pub with_user: bool,
     /// The archive's tasks instead of the working ones.
     pub archived: bool,
-    /// Only these tasks (ATM-1222: a task's details read by its key); none named keeps every task.
+    /// Only these tasks (ATM-1222: a task's details read by its key), each named by its ID or any reference people use
+    /// (a key, an earlier prefix's key, an alias: ATM-1239, a key typed in the page's search); none named keeps every
+    /// task, and one that names no task keeps none.
     pub only: Vec<TaskId>,
     /// Only tasks whose name, description, labels or notes' texts match this search (ATM-1166, ATM-1229): the working
     /// ones from the store's
@@ -354,12 +356,22 @@ pub(crate) fn candidates<'p>(
         store.list_tasks()?
     };
     let found = SearchFilter::of(store, filters.search.as_ref(), filters.archived)?;
+    // The tasks named, by their stored IDs: a reference that names none is kept as it is, and matches nothing
+    let only: Vec<TaskId> = filters
+        .only
+        .iter()
+        .map(|r| {
+            project
+                .resolve_task(r.as_str())
+                .unwrap_or_else(|_| r.clone())
+        })
+        .collect();
     let mut kept = Vec::new();
     for t in source {
         if !found.keeps(t) {
             continue;
         }
-        if !filters.only.is_empty() && !t.id().is_some_and(|id| filters.only.contains(id)) {
+        if !only.is_empty() && !t.id().is_some_and(|id| only.contains(id)) {
             continue;
         }
         let kind = t.kind(vocab);
@@ -524,6 +536,8 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
     // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated
     let sprints = crate::sprints::task_sprints(project)?;
     let links = crate::tasks::Backlinks::of(&tasks);
+    let record = store.record()?;
+    let targets = LinkTargets::of(project, &tasks)?;
     // What each inbox item became: the tasks whose `from` names it by its item ID (`IN-<n>`), which names an item of
     // the inbox and nothing else
     let made = if project.collection() == Collection::Inbox {
@@ -567,7 +581,7 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
                 in_scope: crate::waiting::in_active_scope(vocab, t),
             },
         );
-        let derived = DerivedFacts {
+        let mut derived = DerivedFacts {
             kind,
             work: crate::work::work_of(vocab, t, project.now()),
             sprint: place.map(|p| p.sprint.clone()),
@@ -578,6 +592,7 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
             required_by: links.required_by(t),
             related_by: links.related_by(t),
             duplicated_by: links.duplicated_by(t),
+            linked: Vec::new(),
             made_into: match &made {
                 Some(made) => crate::inbox::made_into(project, t, made)?,
                 None => None,
@@ -600,8 +615,9 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
             review_statuses,
             waiting_for,
         };
+        derived.linked = targets.linked(t, &derived)?;
         views.push(TaskView {
-            task: atm_common::keys::with_key(store.record()?, t),
+            task: atm_common::keys::with_key(record, t),
             derived,
         });
     }
@@ -610,6 +626,59 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
         total,
         kinds,
     })
+}
+
+/// The project's tasks a view's links name, by ID (ATM-1239): a working task, else the archive's, looked up there
+/// only for a link the working tasks don't have.
+struct LinkTargets<'p> {
+    working: std::collections::HashMap<&'p TaskId, &'p Task>,
+    store: &'p dyn atm_db::Store,
+    record: &'p atm_common::ProjectRecord,
+    vocab: &'p atm_common::Vocabulary,
+}
+
+impl<'p> LinkTargets<'p> {
+    fn of(project: &'p Project, tasks: &[&'p Task]) -> Result<Self> {
+        let store = project.store();
+        Ok(Self {
+            working: tasks
+                .iter()
+                .filter_map(|t| t.id().map(|id| (id, *t)))
+                .collect(),
+            store,
+            record: store.record()?,
+            vocab: store.vocabulary()?,
+        })
+    }
+
+    /// The tasks of this project `task` links, as [`DerivedFacts::linked`] lists them, from its facts' links read from
+    /// their end: each once, itself left out, one in neither the working tasks nor the archive left out.
+    fn linked(&self, task: &Task, facts: &DerivedFacts) -> Result<Vec<TaskLink>> {
+        let own = |r: &TaskReference| match r {
+            TaskReference::Task(id) => Some(id.clone()),
+            TaskReference::Foreign(_) => None,
+        };
+        let all = task
+            .dependencies()
+            .filter_map(own)
+            .chain(facts.required_by.iter().cloned())
+            .chain(task.related().filter_map(own))
+            .chain(facts.related_by.iter().cloned())
+            .chain(task.duplicate_of().and_then(own))
+            .chain(facts.duplicated_by.iter().cloned());
+        let mut linked: Vec<TaskLink> = Vec::new();
+        for id in all {
+            if task.id() == Some(&id) || linked.iter().any(|l| l.id == id) {
+                continue;
+            }
+            if let Some(t) = self.working.get(&id) {
+                linked.push(TaskLink::of(id, t, false, self.record, self.vocab));
+            } else if let Some(t) = archived_task(self.store, &id)? {
+                linked.push(TaskLink::of(id, &t, true, self.record, self.vocab));
+            }
+        }
+        Ok(linked)
+    }
 }
 
 /// What a tolerant read found wrong with the project's task data as a whole (T-377): entries left out, the

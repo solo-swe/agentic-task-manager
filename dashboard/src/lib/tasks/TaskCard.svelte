@@ -4,6 +4,7 @@
   import MadeInto from '../ui/MadeInto.svelte';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
+  import { taskLabel } from '../keys';
   import { followInPlace } from '../new-tab-clicks';
   import ReviewLink from '../details/ReviewLink.svelte';
   import { scrollToTask } from '../scroll';
@@ -49,7 +50,7 @@
     <a
       class="task-name"
       href={dashboard.taskAddress(task)}
-      onclick={(e) => followInPlace(e, () => dashboard.showDetail(task.id))}>{task.name}</a
+      onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task)))}>{task.name}</a
     >
     {#if excerpt}<div class="task-excerpt">{excerpt}</div>{/if}
     <div class="task-meta">
@@ -67,7 +68,7 @@
       {#if deps.length}
         <span class="deps-label">needs:</span>
         {#each deps as dep (dep)}
-          {@const ref = dashboard.refOf(dep)}
+          {@const ref = dashboard.refOf(dep, task)}
           <button
             type="button"
             class="dep-link"

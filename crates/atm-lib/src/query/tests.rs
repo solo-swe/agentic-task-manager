@@ -821,7 +821,12 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
         views[0]["derived"],
         json!({
             "kind": "todo", "ready": true, "waiting_for": [], "priority": "P2", "effective_review": "async", "archived": false,
-            "agent_work": true, "required_by": ["T-3"]
+            "agent_work": true, "required_by": ["T-3"],
+            // The tasks it links as they are (ATM-1239): its dependency from the archive, the task depending on it
+            "linked": [
+                {"id": "T-1", "name": "", "status": "done", "kind": "done", "archived": true},
+                {"id": "T-3", "name": "", "status": "todo", "kind": "todo", "archived": false}
+            ]
         })
     );
     assert_eq!(views[1]["derived"]["waiting_for"], json!(["T-2"]));
@@ -844,6 +849,7 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
         [
             "kind",
             "required_by",
+            "linked",
             "ready",
             "waiting_for",
             "priority",

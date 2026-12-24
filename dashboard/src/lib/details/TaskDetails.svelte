@@ -488,8 +488,15 @@
                     >· archived, {statusLabel(dashboard.vocab, dep.status ?? '').toLowerCase()}</span
                   >
                 </div>
+              {:else if dep}
+                {@render depItem('←', depId, dep.name, dep.status)}
               {:else}
-                {@render depItem('←', depId, dep?.name ?? '', dep?.status)}
+                <!-- In neither the working tasks nor the archive, as atm answered: shown, not linked -->
+                <div class="detail-dep-item archived" data-missing={depId}>
+                  <span class="detail-dep-arrow">←</span>
+                  <strong><TaskKey label={labelOf(depId)} /></strong>
+                  <span class="detail-muted">· not found</span>
+                </div>
               {/if}
             {/each}
           </div>
@@ -780,7 +787,7 @@
 {/snippet}
 
 {#snippet depItem(arrow: string, id: string, name: string, status: string | undefined)}
-  <button type="button" class="detail-dep-item" onclick={() => dashboard.showDetail(id)} title={name}>
+  <button type="button" class="detail-dep-item" onclick={() => dashboard.showDetail(labelOf(id))} title={name}>
     <span class="detail-dep-arrow">{arrow}</span>
     <strong><TaskKey label={labelOf(id)} /></strong>
     <span class="detail-dep-name">{name}</span>

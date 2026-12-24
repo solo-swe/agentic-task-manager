@@ -246,14 +246,15 @@ describe('DashboardState', () => {
       expect([s.peeking, s.route]).toEqual([false, { page: 'project', id: 'p3' }]);
     });
 
-    it('a task the Omniboard opens that its project doesn’t have opens the project instead', async () => {
+    it('a task the Omniboard opens is asked of atm by its reference, over the board, whether its project has it or not', async () => {
       fetchMock = server({ projects: [project('p2'), project('p3')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
       await s.loader.load();
+      // Whether it names a task is atm's to say when the details read it (ATM-1239): they say it names none
       await s.openOnBoard('p2', 'T-999');
-      expect([s.peeking, s.detailOpen]).toEqual([false, false]);
-      expect(location.pathname).toBe('/projects/p2');
+      expect([s.peeking, s.detailOpen, s.detailId]).toEqual([true, true, 'T-999']);
+      expect(location.pathname).toBe('/');
     });
 
     it("a task's address opens its details; closing them takes it out; Back past them closes them (T-429)", async () => {
@@ -281,40 +282,41 @@ describe('DashboardState', () => {
       history.replaceState(null, '', '/projects/p3/list?task=T-005');
       s.onNavigate();
       expect([s.detailOpen, s.detailId]).toEqual([true, 'T-005']);
-      // An unknown task opens nothing
+      // A reference no task has opens its details too, asked of atm, which says it names none (ATM-1239)
       history.replaceState(null, '', '/projects/p3/list?task=T-999');
       s.onNavigate();
-      expect(s.detailId).toBe('T-005');
+      expect([s.detailOpen, s.detailId]).toEqual([true, 'T-999']);
     });
 
-    it("a task's address takes its key in any case, an earlier prefix's, an alias or its UUID, and then shows its key (ADR-007 §5)", async () => {
+    it("a task's address is asked of atm as it names it, then shows the key atm answers with (ADR-007 §5, ATM-1239)", async () => {
       fetchMock = server({ projects: [project('p3')] }, KEYED);
       vi.stubGlobal('fetch', fetchMock);
       history.replaceState(null, '', '/projects/p3/list?task=t-2');
       const s = new DashboardState();
       await s.loader.load();
-      expect([s.detailOpen, s.detailId]).toEqual([true, U2]);
+      expect([s.detailOpen, s.detailId, location.search]).toEqual([true, 't-2', '?task=t-2']);
+      // atm's answer (the details panel's read) names it by its key, in place
+      const two = s.taskMap.get(U2)!;
+      const one = s.taskMap.get(U1)!;
+      s.nameShownTask(two);
       expect(location.search).toBe('?task=ATM-2');
-      for (const [ref, id, key] of [
-        ['T-1', U1, 'ATM-1'],
-        ['ATM-9', U2, 'ATM-2'],
-        [U1, U1, 'ATM-1'],
-        ['atm-2', U2, 'ATM-2'],
+      for (const [ref, task, key] of [
+        ['T-1', one, 'ATM-1'],
+        ['ATM-9', two, 'ATM-2'],
+        [U1, one, 'ATM-1'],
         // The task already open, written another way: its key still in the address
-        ['~ATM-2', U2, 'ATM-2'],
-        ['ATM-9', U2, 'ATM-2'],
-      ]) {
+        ['~ATM-2', two, 'ATM-2'],
+      ] as const) {
         history.replaceState(null, '', `/projects/p3/list?task=${ref}`);
         s.onNavigate();
-        expect([s.detailId, location.search]).toEqual([id, `?task=${key}`]);
+        expect(s.detailId).toBe(ref);
+        s.nameShownTask(task);
+        expect(location.search).toBe(`?task=${key}`);
       }
-      // Opening one from the page names it by its key too
+      // Opening one from the page by its UUID: by its key once atm answers
       s.showDetail(U1);
+      s.nameShownTask(one);
       expect(location.search).toBe('?task=ATM-1');
-      // Another prefix, or a number no task has, opens nothing
-      history.replaceState(null, '', '/projects/p3/list?task=LFB-2');
-      s.onNavigate();
-      expect([s.detailId, location.search]).toEqual([U1, '?task=LFB-2']);
     });
 
     it('an address that only switches the tab reloads nothing', async () => {
@@ -504,11 +506,11 @@ describe('DashboardState', () => {
     expect(s.filtered).toHaveLength(12);
   });
 
-  it('opens and closes the detail panel for known tasks only', async () => {
+  it('opens and closes the detail panel, for any reference: atm says whether it names a task (ATM-1239)', async () => {
     const s = new DashboardState();
     await s.loader.load();
     s.showDetail('T-999');
-    expect(s.detailOpen).toBe(false);
+    expect([s.detailId, s.detailOpen]).toEqual(['T-999', true]);
     s.showDetail('T-004');
     expect([s.detailId, s.detailOpen]).toEqual(['T-004', true]);
     s.closeDetail();

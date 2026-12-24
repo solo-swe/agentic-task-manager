@@ -4,6 +4,7 @@
   import MadeInto from '../ui/MadeInto.svelte';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
+  import { taskLabel } from '../keys';
   import { followInPlace } from '../new-tab-clicks';
   import ReviewLink from '../details/ReviewLink.svelte';
   import type { KanbanCard } from '../kanban';
@@ -30,7 +31,7 @@
   // The tasks it waits for, by their keys (ADR-007)
   const waitingOn = $derived(
     card.readiness && !card.readiness.ready
-      ? card.readiness.waitingOn.map((id) => dashboard.refOf(id).label).join(', ')
+      ? card.readiness.waitingOn.map((id) => dashboard.refOf(id, task).label).join(', ')
       : '',
   );
   const href = $derived(dashboard.taskAddress(task));
@@ -70,8 +71,10 @@
   </div>
   <!-- A real link to its details (ATM-698): Copy Link, ⌘-click and a middle click work as on any link; a plain
        click opens them here. It covers the card (`.card-link`), under the card's own links -->
-  <a class="kanban-card-name card-link" {href} onclick={(e) => followInPlace(e, () => dashboard.showDetail(task.id))}
-    >{task.name}</a
+  <a
+    class="kanban-card-name card-link"
+    {href}
+    onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task)))}>{task.name}</a
   >
   {#if loop && claim}
     <div class="kanban-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>

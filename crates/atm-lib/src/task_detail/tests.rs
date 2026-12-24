@@ -50,10 +50,10 @@ fn detail(reference: &str) -> Value {
 #[test]
 fn a_task_is_read_by_any_reference_with_the_tasks_it_links() {
     let one = detail("ATM-1");
-    assert_eq!(one["task"]["task"]["id"], ONE);
-    assert_eq!(one["task"]["derived"]["archived"], false);
+    assert_eq!(one["task"]["id"], ONE);
+    assert_eq!(one["derived"]["archived"], false);
     assert_eq!(
-        one["linked"],
+        one["derived"]["linked"],
         json!([
             {"id": TWO, "key": "ATM-2", "name": "two", "status": "done", "kind": "done", "archived": true},
             {"id": FOUR, "key": "ATM-4", "name": "four", "status": "nonsense", "archived": false},
@@ -61,29 +61,52 @@ fn a_task_is_read_by_any_reference_with_the_tasks_it_links() {
              "archived": false}
         ])
     );
-    assert_eq!(detail("ATM-9")["task"]["task"]["id"], ONE);
-    assert_eq!(detail(ONE)["task"]["task"]["id"], ONE);
+    assert_eq!(detail("ATM-9")["task"]["id"], ONE);
+    assert_eq!(detail(ONE)["task"]["id"], ONE);
 }
 
 /// Read from its end: what links to it, and nothing for a task that links to nothing
 #[test]
 fn the_links_are_read_from_either_end() {
     let three = detail("ATM-3");
-    assert_eq!(three["linked"][0]["id"], ONE);
-    assert_eq!(three["linked"].as_array().map(Vec::len), Some(1));
+    assert_eq!(three["derived"]["linked"][0]["id"], ONE);
+    assert_eq!(three["derived"]["linked"].as_array().map(Vec::len), Some(1));
     let four = detail("ATM-4");
-    assert_eq!(four["linked"][0]["id"], ONE);
-    assert_eq!(four["linked"].as_array().map(Vec::len), Some(1));
-    assert_eq!(detail("ATM-5")["linked"], json!([]));
+    assert_eq!(four["derived"]["linked"][0]["id"], ONE);
+    assert_eq!(four["derived"]["linked"].as_array().map(Vec::len), Some(1));
+    assert_eq!(detail("ATM-5")["derived"].get("linked"), None);
 }
 
 /// An archived task is the archive's view of it
 #[test]
 fn an_archived_task_is_read_from_the_archive() {
     let two = detail("ATM-2");
-    assert_eq!(two["task"]["task"]["id"], TWO);
-    assert_eq!(two["task"]["derived"]["archived"], true);
-    assert_eq!(two["linked"][0]["id"], ONE);
+    assert_eq!(two["task"]["id"], TWO);
+    assert_eq!(two["derived"]["archived"], true);
+    assert_eq!(two["derived"]["linked"][0]["id"], ONE);
+}
+
+/// The tasks named for a list (`only`, ATM-1239) are named by any reference: a key, an alias, a UUID; one that names
+/// no task keeps none, and none named keeps all
+#[test]
+fn a_list_of_the_tasks_named_takes_any_reference() {
+    let named = |refs: &[&str]| -> Vec<String> {
+        let filters = crate::query::Filters {
+            only: refs
+                .iter()
+                .map(|r| atm_common::TaskId::parse(r).expect(r))
+                .collect(),
+            ..crate::query::Filters::default()
+        };
+        crate::query::task_views(&project(), &filters)
+            .expect("its views")
+            .iter()
+            .map(|v| v.id().expect("an ID").as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(named(&["ATM-3", "atm-9", FIVE]), [ONE, THREE, FIVE]);
+    assert_eq!(named(&["ATM-77"]), Vec::<String>::new());
+    assert_eq!(named(&[]).len(), 4);
 }
 
 /// A reference that names no task is not found

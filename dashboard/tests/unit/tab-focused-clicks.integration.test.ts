@@ -33,7 +33,7 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
   });
 
   it('in the app, a card opens the task’s page in the tab, and its link names that page; no panel over the board', () => {
-    const task = dashboard.findTask('T-001') as Task;
+    const task = dashboard.taskMap.get('T-001') as Task;
     expect(dashboard.taskAddress(task)).toBe('/projects/fixture/tasks/T-001');
     dashboard.showDetail('T-001');
     expect(currentAddress()).toBe('/projects/fixture/tasks/T-001');
@@ -48,7 +48,7 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
 
   it('on the web app’s page, the details and the viewer over the page', () => {
     dashboard.layout = 'project';
-    const task = dashboard.findTask('T-001') as Task;
+    const task = dashboard.taskMap.get('T-001') as Task;
     expect(dashboard.taskAddress(task)).toMatch(/\?task=T-001$/);
     dashboard.showDetail('T-001');
     expect(currentAddress()).toMatch(/^\/projects\/fixture\/kanban\?task=T-001$/);

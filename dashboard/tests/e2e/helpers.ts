@@ -330,10 +330,21 @@ function groupKeeps(group: ListGroup, view: ServedView, query: URLSearchParams):
   return (own.length === 0 && given.includes(':none')) || own.some((o) => given.includes(o));
 }
 
-/** Whether the query's `only` (the IDs of the tasks a key typed whole names, ATM-1235) keeps a view: all, without */
+/** Whether the query's `only` (the tasks a key typed whole names, ATM-1235: by an ID, a key or an alias, any case, as
+ * atm resolves them, ATM-1239) keeps a view: all, without */
 function namedKeeps(view: ServedView, query: URLSearchParams): boolean {
-  const only = query.getAll('only').filter(Boolean);
-  return only.length === 0 || only.includes(String(view.task.id));
+  const only = query
+    .getAll('only')
+    .filter(Boolean)
+    .map((r) =>
+      r
+        .trim()
+        .replace(/^~(?=.)/, '')
+        .toLowerCase(),
+    );
+  if (only.length === 0) return true;
+  const names = [view.task.id, view.task.key, ...(Array.isArray(view.task.aliases) ? view.task.aliases : [])];
+  return names.some((n) => only.includes(String(n ?? '').toLowerCase()));
 }
 
 /** The tasks route's answer to a List query (ATM-1235) from the views `json` holds, as atm-lib answers it: the views
@@ -417,43 +428,41 @@ function queryOfFilters(filters: Record<string, unknown> | undefined): URLSearch
 }
 
 /** The one-task route's answer (ATM-1222, atm-lib's `task_detail`) for `key` among the working views and the
- * archive's served, as atm serves them: the task's view (by its key, an alias or its ID), and what the details show of
- * each task of the project it links; null for a key of no task. A projection of atm's views, as the tally's */
-function asTaskDetail(working: string | null, archived: string | null, key: string): string | null {
-  type View = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+ * archive's served, as atm serves them: the task's view (by its key, an alias or its ID, any case), the tasks it links
+ * in it (`derived.linked`, ATM-1239, as atm derived them); null for a key of no task */
+function asTaskDetail(
+  working: string | null,
+  archived: string | null,
+  key: string,
+  body: string | null = null,
+): string | null {
+  type View = { task: Record<string, unknown> };
   const views = (json: string | null) => (json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : []);
-  const [live, old] = [views(working), views(archived)];
-  const names = (v: View) => [v.task.id, v.task.key, ...(Array.isArray(v.task.aliases) ? v.task.aliases : [])];
-  const found = live.find((v) => names(v).includes(key)) ?? old.find((v) => names(v).includes(key));
-  if (!found) return null;
-  const own = (refs: unknown) =>
-    (Array.isArray(refs) ? refs : typeof refs === 'string' ? [refs] : []).filter(
-      (r): r is string => typeof r === 'string' && !/^[0-9a-f]{8}:/i.test(r),
+  const wanted = key
+    .trim()
+    .replace(/^~(?=.)/, '')
+    .toLowerCase();
+  // A key with one of the project's earlier prefixes and its number names the task of that number
+  const history = body ? ((JSON.parse(body) as { meta?: { key_history?: unknown } }).meta?.key_history ?? []) : [];
+  const earlier = /^(.+)-(\d+)$/.exec(wanted);
+  const number =
+    earlier && Array.isArray(history) && history.some((p) => String(p).toLowerCase() === earlier[1])
+      ? Number(earlier[2])
+      : null;
+  const names = (v: View) =>
+    [v.task.id, v.task.key, ...(Array.isArray(v.task.aliases) ? v.task.aliases : [])].map((n) =>
+      String(n ?? '').toLowerCase(),
     );
-  const { task, derived = {} } = found;
-  const ids = [
-    ...own(task.dependencies),
-    ...own(derived.required_by),
-    ...own(task.related),
-    ...own(derived.related_by),
-    ...own(task.duplicate_of),
-    ...own(derived.duplicated_by),
-  ];
-  const linked: Record<string, unknown>[] = [];
-  for (const id of ids) {
-    if (id === task.id || linked.some((l) => l.id === id)) continue;
-    const other = live.find((v) => v.task.id === id) ?? old.find((v) => v.task.id === id);
-    if (!other) continue;
-    linked.push({
-      id,
-      ...(other.task.key ? { key: other.task.key } : {}),
-      name: other.task.name ?? '',
-      ...(other.task.status ? { status: other.task.status } : {}),
-      ...(other.derived?.kind ? { kind: other.derived.kind } : {}),
-      archived: !live.includes(other),
-    });
+  const found = [...views(working), ...views(archived)].find(
+    (v) => names(v).includes(wanted) || (number !== null && v.task.number === number),
+  );
+  if (!found) return null;
+  // A store that keeps no archive (sidedb, ATM-1216) links no archived task: the views were derived on files
+  if (archived === null) {
+    const derived = (found as { derived?: { linked?: { archived?: boolean }[] } }).derived;
+    if (derived?.linked) derived.linked = derived.linked.filter((l) => !l.archived);
   }
-  return JSON.stringify({ task: found, linked });
+  return JSON.stringify(found);
 }
 
 /** The graph route's answer (ATM-1224, atm-lib's `task_graph`) for the working views and the archive's served: each
@@ -2546,7 +2555,7 @@ export class TasksServer {
       ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
       : asTaskViews(body);
     const archived = mine ? this.archivedViews(body) : null;
-    return asTaskDetail(working, archived, key);
+    return asTaskDetail(working, archived, key, body);
   }
 
   /** The tally route's answer for `project`'s `collection` (ATM-1221): of the views the tasks route serves, and the

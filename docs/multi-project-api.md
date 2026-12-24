@@ -164,7 +164,11 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   `wont_do` for a skipped one), `required_by`, `related_by` and `duplicated_by` (the working tasks pointing at it, for
   an archived task too; `related_by` leaves out those in its own `related`), and `in_closed_sprint` (an unfinished
   task left in a closed sprint, which the loop never takes). Every task the dashboard has comes with them, archived
-  ones and a worktree's copies too, so it works none of them out.
+  ones and a worktree's copies too, so it works none of them out. `linked` (ATM-1239): each task of the project it
+  links (its dependencies, the tasks depending on it, those related to it either way, the one it duplicates, those
+  duplicating it), once, in that order, as `TaskLink`: its `id`, `key`, `name`, `status`, `kind` and whether it is
+  `archived`; one that is in neither the working tasks nor the archive is left out, another project's is in
+  `derived.foreign`. So a card or the details show a task's links with no other task loaded.
 - **Where its work is** (ATM-1165, ADR-017 §2): `commit_location`, its recorded commit placed by git's refs as they are
   now: `branch` (a local branch holding it), `base` and `in_base` (merged into the base branch, locally or as `origin`
   has it), `release` (the first tag holding it). Derived, never stored; read for all the listed tasks at once (three
@@ -259,8 +263,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   (`?status=todo&status=blocked`) and keeping a task with any of its values, every group together (a task's release
   and priority its effective ones; an empty value none); `backlog` adds the tasks in no sprint (or one the project
   doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user` and `archived`
-  (`true` or `1`); `only` (repeatable, ATM-1235), the tasks of these IDs (the List asks for the task whose key the
-  search box holds whole, as the search can't find a key); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
+  (`true` or `1`); `only` (repeatable, ATM-1235), the tasks these name, each by its ID or any reference people use
+  (ATM-1239: a key, an earlier key, an alias), one naming no task keeping none (the List asks for the task whose key
+  the search box holds whole, as the search can't find a key); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
   the names, descriptions, labels and notes' texts (ATM-1229: a list one text, a phrase within one entry), `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
@@ -383,14 +388,9 @@ from the project's summary (`needs_you_tasks`, §3.2), not from here.
 atm-lib's `task_detail::task_detail`, for the details panel and a task's page, which no longer look their task up among
 the loaded tasks: `GET api/v2/workspaces/<w>/projects/<p>/tasks/<key>` (and `api/v1/projects/<p>/tasks/<key>`), the key
 any reference people use (a key, an earlier key, an alias, the UUID; an ID before task keys). `?collection=inbox` reads
-an inbox item, as the tasks route's `collection` (any other name: `400`). The answer (`TaskDetail`) is `{task, linked}`:
-
-- `task`: the task's view as the tasks route serves it (`{task, derived}`), from the working tasks or else the archive
-  (`derived.archived`);
-- `linked`: what the details show of each task of the project it links (its dependencies, the tasks depending on it,
-  those related to it either way, the one it duplicates, those duplicating it), each once in that order: its `id`, `key`,
-  `name`, `status`, `kind` and whether it is `archived`. One that is in neither is left out (the details say "not found");
-  another project's is named in the task's own `derived.foreign`.
+an inbox item, as the tasks route's `collection` (any other name: `400`). The answer is the task's view as the tasks
+route serves it (`{task, derived}`, API 4.0: `{task, linked}` before), from the working tasks or else the archive
+(`derived.archived`). The tasks it links are its view's `derived.linked` (ATM-1239), as every view carries them.
 
 A key that names no task of the collection: `404`. Task data over the size limit: `413`. Never cached: the page asks
 again with each change atm tells of. The app's command is `project_task` (`key`, `collection` optional).

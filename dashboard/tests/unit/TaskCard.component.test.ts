@@ -83,8 +83,10 @@ describe('TaskCard', () => {
     dashboard.projectId = null;
   });
 
-  it('dependency links show the target name and scroll to it', async () => {
-    render(TaskCard, { task: task('T-004') });
+  it('dependency links show the target name, as the task’s view links it (ATM-1239), and scroll to it', async () => {
+    const t = task('T-004');
+    const linked = [{ id: 'T-002', name: 'Write contributing guide', archived: false }];
+    render(TaskCard, { task: { ...t, derived: { ...t.derived, linked } as Task['derived'] } });
     const link = screen.getByText('T-002');
     expect(link).toHaveAttribute('title', 'Write contributing guide');
     await fireEvent.click(link);

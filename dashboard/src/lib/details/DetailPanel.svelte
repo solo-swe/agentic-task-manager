@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { taskPageAddress } from '../address';
   import { taskLabel } from '../keys';
@@ -18,6 +19,17 @@
     void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
   });
   const task = $derived(shown.current?.task);
+  // Once atm answers, the address names the task by its key (it was opened by any reference); a task opened on the
+  // Omniboard that atm says isn't there opens its project instead
+  $effect(() => {
+    // Only atm's answer moves it: what the state reads to decide isn't followed
+    const answered = task;
+    const missing = shown.missing;
+    untrack(() => {
+      if (answered) dashboard.nameShownTask(answered);
+      else if (missing) dashboard.shownTaskMissing();
+    });
+  });
   const archived = $derived(task?.derived?.archived === true);
   // The task's own page (/projects/<id>/tasks/<key>, docs/tab-focused-layout-design.md §5.3), for a project's task
   const pageHref = $derived.by(() => {
@@ -71,6 +83,9 @@
           {/if}
         {/snippet}
       </TaskDetails>
+    {:else if shown.missing}
+      <!-- A reference that names no task: atm says so (the page holds no list of the tasks to check it against) -->
+      <p class="detail-missing" id="detail-missing">No task {dashboard.detailId} in this project.</p>
     {/if}
   </div>
 </div>
@@ -109,6 +124,9 @@
     font-size: var(--text-2xl);
     margin-bottom: var(--space-7);
     padding-right: var(--space-10);
+  }
+  .detail-missing {
+    color: var(--text-muted);
   }
   .detail-open-page {
     display: inline-flex;

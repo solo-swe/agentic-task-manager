@@ -26,6 +26,7 @@ fn least() -> DerivedFacts {
         required_by: Vec::new(),
         related_by: Vec::new(),
         duplicated_by: Vec::new(),
+        linked: Vec::new(),
         made_into: None,
         ready: false,
         waiting_for: Vec::new(),
@@ -85,15 +86,15 @@ fn merged_commit() -> crate::commit_location::CommitLocation {
     }
 }
 
-#[test]
-fn every_fact_is_served_in_its_order() {
+/// Facts with every one there, its code review `r1` waiting
+fn every_fact() -> DerivedFacts {
     let (r1, waiting) = (
         ReviewId("r1".into()),
         CodeReviewStanding::Review(Status::Waiting),
     );
     let mut statuses = CodeReviewStatuses::default();
     statuses.insert(&r1, waiting);
-    let facts = DerivedFacts {
+    DerivedFacts {
         kind: Some(Kind::Review),
         work: Some(Work {
             spans: vec![Span {
@@ -110,6 +111,14 @@ fn every_fact_is_served_in_its_order() {
         required_by: vec![id("T-2")],
         related_by: vec![id("T-3")],
         duplicated_by: vec![id("T-4")],
+        linked: vec![TaskLink {
+            id: id("T-2"),
+            key: None,
+            name: "two".into(),
+            status: None,
+            kind: None,
+            archived: false,
+        }],
         made_into: Some(vec![atm_common::inbox::TaskState::missing(
             &atm_common::TaskHandle::Id(id("T-6")),
         )]),
@@ -136,8 +145,12 @@ fn every_fact_is_served_in_its_order() {
             status: Some(waiting),
         }),
         review_statuses: statuses,
-    };
-    let served = json!(facts);
+    }
+}
+
+#[test]
+fn every_fact_is_served_in_its_order() {
+    let served = json!(every_fact());
     let keys: Vec<&str> = served
         .as_object()
         .unwrap()
@@ -156,6 +169,7 @@ fn every_fact_is_served_in_its_order() {
             "required_by",
             "related_by",
             "duplicated_by",
+            "linked",
             "made_into",
             "ready",
             "waiting_for",

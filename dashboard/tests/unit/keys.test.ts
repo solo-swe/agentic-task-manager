@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   compareTasks,
-  findTask,
   foreignAddress,
   isUuid,
   keyOf,
@@ -25,8 +24,6 @@ function task(fields: Partial<Task> & { id: string }): Task {
 const a = task({ id: UUID_A, key: 'ATM-2', number: 2, name: 'Two' });
 const b = task({ id: UUID_B, key: 'ATM-10', number: 10, name: 'Ten', aliases: ['ATM-7'] });
 const c = task({ id: UUID_C, key: 'ATM-3', number: 3, name: 'Three' });
-const META = { key: 'ATM', key_history: ['T'] };
-const maps = (...tasks: Task[]) => [new Map(tasks.map((t) => [t.id, t]))];
 
 describe('taskLabel and movedFrom', () => {
   it('shows the key when there is one, else the ID: plain (ADR-009)', () => {
@@ -61,56 +58,6 @@ describe('compareTasks', () => {
   it('orders IDs naturally before task keys', () => {
     const ids = ['T-10', 'T-2', 'T-1'].map((id) => task({ id }));
     expect(ids.sort(compareTasks).map((t) => t.id)).toEqual(['T-1', 'T-2', 'T-10']);
-  });
-});
-
-describe('findTask', () => {
-  const tasks = maps(a, b, c);
-
-  it('finds a task by its UUID, in any case', () => {
-    expect(findTask(UUID_A, tasks, META)).toBe(a);
-    expect(findTask(UUID_A.toUpperCase(), tasks, META)).toBe(a);
-  });
-
-  it('finds a task by its key, in any case', () => {
-    expect(findTask('ATM-10', tasks, META)).toBe(b);
-    expect(findTask('atm-3', tasks, META)).toBe(c);
-    expect(findTask(' ATM-2 ', tasks, META)).toBe(a);
-  });
-
-  it('a key with the ~ an older atm printed finds its task; a ~ alone, nothing', () => {
-    expect(findTask('~ATM-10', tasks, META)).toBe(b);
-    expect(findTask(' ~atm-3 ', tasks, META)).toBe(c);
-    expect(findTask('~', tasks, META)).toBeUndefined();
-  });
-
-  it('finds a task by a key with an earlier prefix', () => {
-    expect(findTask('T-3', tasks, META)).toBe(c);
-    expect(findTask('t-10', tasks, META)).toBe(b);
-  });
-
-  it('finds a task by its alias, and a current key wins over it', () => {
-    expect(findTask('ATM-7', tasks, META)).toBe(b);
-    const seven = task({ id: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e', key: 'ATM-7', number: 7 });
-    expect(findTask('ATM-7', maps(a, b, seven), META)).toBe(seven);
-  });
-
-  it('finds nothing for another prefix, an unknown number or nothing', () => {
-    expect(findTask('LFB-2', tasks, META)).toBeUndefined();
-    expect(findTask('ATM-99', tasks, META)).toBeUndefined();
-    expect(findTask('', tasks, META)).toBeUndefined();
-  });
-
-  it('looks in the archive after the working tasks', () => {
-    const old = task({ id: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60', key: 'ATM-1', number: 1 });
-    expect(findTask('ATM-1', [new Map([[a.id, a]]), new Map([[old.id, old]])], META)).toBe(old);
-  });
-
-  it('matches an ID exactly before task keys', () => {
-    const legacy = maps(task({ id: 'T-001' }), task({ id: 'T-002' }));
-    expect(findTask('T-001', legacy, undefined)?.id).toBe('T-001');
-    expect(findTask('t-001', legacy, undefined)).toBeUndefined();
-    expect(findTask('T-1', legacy, {})).toBeUndefined();
   });
 });
 

@@ -803,6 +803,12 @@ collection, deserialized as atm-common's `Collection` (anything else refused); i
 ATM-1222 adds the task route (`…/projects/<p>/tasks/<key>`, a GET under I11) and its command `project_task`: read-only,
 of a registered project only (the same `member` lookup, under the tasks' size limit), its key resolved by atm-lib as a
 reference and never used as a path, an optional collection as `project_tally`'s; in the main window's capability.
+ATM-1239 serves its answer as the task's plain view, and every view gains `derived.linked`: the tasks of the same
+project it links (its own dependencies, related and duplicate, and those pointing at it), each by its ID, key, name,
+status and kind, read from the same store, never another project's (those stay `derived.foreign`'s); the page only
+shows them and opens one by its key. The tasks route's `only=` (and the app's `only`) takes any reference people use
+(a key, an earlier key, an alias), each resolved by atm-lib's `resolve_task` and compared, never used as a path or
+query text; one naming no task keeps none.
 ATM-1224 adds the graph route (`…/projects/<p>/graph`, a GET under I11) and its command `project_graph`: read-only, of
 a registered project only (the same `member` lookup, under the tasks' size limit), no arguments but the workspace and
 project; in the main window's capability.

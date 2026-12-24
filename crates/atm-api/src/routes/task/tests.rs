@@ -33,11 +33,11 @@ fn the_task_is_atm_libs_with_the_tasks_it_links_untagged() {
         "never cached: the page asks again with each change"
     );
     let body = one.json();
-    assert_eq!(body["task"]["task"]["name"], "One");
-    assert_eq!(body["linked"][0]["id"], "T-2");
-    assert_eq!(body["linked"][0]["status"], "done");
+    assert_eq!(body["task"]["name"], "One");
+    assert_eq!(body["derived"]["linked"][0]["id"], "T-2");
+    assert_eq!(body["derived"]["linked"][0]["status"], "done");
     let idea = answer(get_task(&member, "I-1", &query("collection=inbox"))).json();
-    assert_eq!(idea["task"]["task"]["name"], "An idea");
+    assert_eq!(idea["task"]["name"], "An idea");
 }
 
 #[test]

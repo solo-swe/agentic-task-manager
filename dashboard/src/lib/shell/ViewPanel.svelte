@@ -63,7 +63,7 @@
       filters: dashboard.view.filters,
       model: dashboard.sprints,
       search: dashboard.view.query,
-      named: dashboard.search.named(dashboard.base, dashboard.view.query).map((t) => t.id),
+      meta: dashboard.meta ?? undefined,
       sort: dashboard.view.listSort,
     }),
   );

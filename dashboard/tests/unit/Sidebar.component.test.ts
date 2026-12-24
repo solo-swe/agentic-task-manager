@@ -13,6 +13,7 @@ import { learnReviews } from '../../src/lib/reviews/known.svelte';
 import type { TasksFile } from '../../src/lib/types';
 import { loadIntoDashboard } from './components.helpers';
 import { summary as fullSummary } from './summary.helpers';
+import { shown } from './task-detail.fakes';
 
 // The app's sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1; ATM-961: no New Tab): the Projects rows, the
 // Pinned tabs, the Open ones
@@ -21,6 +22,11 @@ vi.mock('../../src/lib/api/http', async (original) => ({
   inApp: true,
 }));
 dashboard.layout = 'tab';
+// A card tab's task is atm's (ATM-1239), from what the test loaded
+vi.mock('../../src/lib/task-detail', async (actual) => ({
+  ...(await actual()),
+  loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
+}));
 // A move of a project in the workspace's order is atm's (api/workspace-changes.ts): a stand-in answers it
 const changes = vi.hoisted(() => ({
   moves: [] as [string, string, string | null][],
@@ -952,9 +958,11 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     expect(container.querySelector('.app-sidebar-card-title')).toBeNull();
   });
 
-  it('cards: a task’s, a review’s and a document’s tab show its title, the first two their status; the rest stay one line', () => {
+  it('cards: a task’s, a review’s and a document’s tab show its title, the first two their status; the rest stay one line', async () => {
     dashboard.setSidebarTabSize('card');
     const { container } = render(Sidebar);
+    // A task's, once atm answers for it (ATM-1239)
+    await shown();
     expect(cards(container)).toEqual([
       ['ALP-3', 'Sign in with a passkey', 'In Progress'],
       ['ALP - CR-7', 'The new sign-in', 'Approved'],
@@ -975,11 +983,12 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     expect(tabOf(container, '/projects/a/reviews/CR-9')).not.toHaveAttribute('aria-describedby');
   });
 
-  it('a tab whose item the page learns of becomes a card then, and follows what changes', () => {
+  it('a tab whose item the page learns of becomes a card then, and follows what changes', async () => {
     // (A review of its own: what the page knows is the page's, for every test after this one)
     appTabs.open('/projects/a/reviews/CR-11');
     dashboard.setSidebarTabSize('card');
     const { container } = render(Sidebar);
+    await shown();
     expect(row(container, '/projects/a/reviews/CR-11')).not.toHaveClass('card');
     learnReviews('a', [{ reference: 'CR-11', status: 'changes_requested', title: 'Passkeys' }]);
     learnReviews('a', [{ reference: 'CR-7', status: 'closed', title: 'The new sign-in' }]);
@@ -993,10 +1002,11 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     ]);
   });
 
-  it('grouped too, under its project’s header, titled without it', () => {
+  it('grouped too, under its project’s header, titled without it', async () => {
     dashboard.setSidebarTabSize('card');
     layoutBoth('grouped');
     const { container } = render(Sidebar);
+    await shown();
     expect(cards(container).map(([name, title]) => [name, title])).toEqual([
       ['ALP-3', 'Sign in with a passkey'],
       ['CR-7', 'The new sign-in'],

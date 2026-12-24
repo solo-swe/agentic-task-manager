@@ -3,6 +3,7 @@
 // column). Pure: the list's source sends them.
 import { ACTIVE, BACKLOG, FILTER_GROUPS, sprintSelection, type Filters, type ListSort } from '../filters';
 import type { ListGroupBy } from '../list-groups';
+import { isUuid, ownKey, type KeyMeta } from '../keys';
 import { activeSprint, type SprintModel } from '../sprints';
 
 /** How many tasks a page of a group holds */
@@ -13,17 +14,18 @@ export interface ListAsk {
   filters: Filters;
   model: SprintModel;
   search: string;
-  /** The IDs of the tasks the search text names whole (a key typed whole): asked for by ID instead of searched */
-  named?: readonly string[];
+  /** The project's keys, which say whether the search text is a key typed whole */
+  meta?: KeyMeta;
   sort: ListSort;
 }
 
 /**
  * The tasks route's query for the filters and the search (ATM-1234): each group's values repeated, the Sprint
- * filter's own values as atm takes them (the active sprint by its ID, the backlog as `backlog`); the sort as atm
+ * filter's own values as atm takes them (the active sprint by its ID, the backlog as `backlog`); a key or UUID typed
+ * whole as the task it names (`only`, which atm resolves: ATM-1239), as the search can't find a key; the sort as atm
  * names it (the file's order: none, atm's own)
  */
-export function listQuery({ filters, model, search, named = [], sort }: ListAsk): URLSearchParams {
+export function listQuery({ filters, model, search, meta, sort }: ListAsk): URLSearchParams {
   const query = new URLSearchParams();
   for (const group of FILTER_GROUPS) {
     const values = group === 'sprint' ? sprintSelection(filters.sprint, model) : filters[group];
@@ -33,8 +35,9 @@ export function listQuery({ filters, model, search, named = [], sort }: ListAsk)
       else query.append(group, value);
     }
   }
-  if (named.length) for (const id of named) query.append('only', id);
-  else if (search.trim()) query.set('search', search.trim());
+  const text = search.trim();
+  if (text && (ownKey(text, meta) || isUuid(text))) query.set('only', text);
+  else if (text) query.set('search', text);
   if (sort === 'priority') query.set('sort', 'priority');
   return query;
 }

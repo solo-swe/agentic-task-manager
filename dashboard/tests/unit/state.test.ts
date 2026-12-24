@@ -164,12 +164,6 @@ vi.mock('../../src/lib/task-search.svelte', () => ({
     }
   },
 }));
-vi.mock('../../src/lib/keys', async (actual) => ({
-  ...(await actual()),
-  // A reference is a task's ID or key, in the maps given
-  findTask: (ref: string, maps: ReadonlyMap<string, Task>[]) =>
-    maps.flatMap((m) => [...m.values()]).find((t) => t.id === ref || t.key === ref),
-}));
 
 const { DashboardState } = await import('../../src/lib/state.svelte');
 const { defaultView } = await import('../../src/lib/view-store');
@@ -735,35 +729,49 @@ describe('a project shown again (T-525)', () => {
     expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
   });
 
-  it('a card tab’s task (ATM-1110): from the project shown, or one kept; none from a project not loaded', async () => {
+  it('a card tab’s vocabulary (ATM-1110): the project shown’s, or one kept; none for a project not loaded', async () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
     const vocab = DEFAULT_VOCABULARY;
-    // The kind is atm's (a task's derived one); the label the project's own vocabulary's
-    const started = task('T-1', { key: 'P-1', status: 'in_progress', derived: { kind: 'active' } } as Partial<Task>);
-    f.loadTasks.mockResolvedValue(answered(loaded('One', [started], { vocab })));
+    f.loadTasks.mockResolvedValue(answered(loaded('One', [task('T-1')], { vocab })));
     f.address = '/projects/p1';
     const s = new DashboardState();
-    expect(s.cardTask('p1', 'P-1')).toBeNull();
+    expect(s.cardVocab('p1')).toBeNull();
     await s.loader.load();
-    const one = { name: 'Task T-1', kind: 'active', label: 'In Progress' };
-    expect(s.cardTask('p1', 'P-1')).toEqual(one);
-    expect(s.cardTask('p1', 'T-1')).toEqual(one);
-    expect(s.cardTask('p1', 'P-9')).toBeNull();
-    expect(s.cardTask('p2', 'B-1')).toBeNull();
+    expect(s.cardVocab('p1')).toEqual(vocab);
+    expect(s.cardVocab('p2')).toBeNull();
     f.address = '/projects/p2';
     const shipping = {
       ...vocab,
       statuses: vocab.statuses.map((d) => (d.id === 'done' ? { ...d, label: 'Shipped' } : d)),
     };
-    const shipped = task('B-1', { status: 'done', derived: { kind: 'done' } } as Partial<Task>);
-    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [shipped], { vocab: shipping })));
+    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')], { vocab: shipping })));
     s.onNavigate();
     await settle();
-    expect(s.cardTask('p2', 'B-1')).toEqual({ name: 'Task B-1', kind: 'done', label: 'Shipped' });
-    // p1's as kept, in its own vocabulary (not p2's, shown); p3 never loaded
-    expect(s.cardTask('p1', 'P-1')).toEqual(one);
-    expect(s.cardTask('p1', 'P-9')).toBeNull();
-    expect(s.cardTask('p3', 'C-1')).toBeNull();
+    expect(s.cardVocab('p2')).toEqual(shipping);
+    // p1's as kept, its own (not p2's, shown); p3 never loaded
+    expect(s.cardVocab('p1')).toEqual(vocab);
+    expect(s.cardVocab('p3')).toBeNull();
+  });
+});
+
+describe('a reference a task makes', () => {
+  it('this project’s task by its key, as the task’s view links it (ATM-1239); another’s as its view found it', () => {
+    const s = new DashboardState();
+    const other = `3f2a9c1e:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b`;
+    const one = task('T-1', {
+      derived: {
+        linked: [{ id: 'T-2', key: 'P-2', name: 'Two', archived: false }],
+        foreign: { [other]: { project: '3f2a9c1e', found: true, key: 'LIB-4', name: 'Lib four', places: [] } },
+      },
+    } as unknown as Partial<Task>);
+    expect(s.refOf('T-2', one)).toEqual({
+      label: 'P-2',
+      task: { id: 'T-2', key: 'P-2', name: 'Two', archived: false },
+    });
+    expect(s.refOf(other, one).label).toBe('LIB-4');
+    // Not linked by it (or no task given): in short, as the page knows nothing more of it
+    expect(s.refOf('T-9', one)).toEqual({ label: 'T-9' });
+    expect(s.refOf('T-2')).toEqual({ label: 'T-2' });
   });
 });
 
@@ -808,23 +816,32 @@ describe('the address', () => {
     expect(f.loadProjects.mock.calls.length).toBe(asked + 1);
   });
 
-  it('on the project’s page: its tab follows; a task named opens its details, by its key; none closes them', async () => {
+  it('on the project’s page: its tab follows; a task named opens its details, by its key once atm answers; none closes them', async () => {
     const s = await onProject();
     f.address = '/projects/p1/list?task=T-1';
     s.onNavigate();
+    // Asked of atm as the address names it (ATM-1239)
     expect([s.tab, s.detailOpen, s.detailId]).toEqual(['list', true, 'T-1']);
-    // Named otherwise than by its key: the key, in place
+    expect(f.went).toEqual([]);
+    // atm answered: named otherwise than by its key, the key, in place; by its key already, nothing
+    s.nameShownTask(task('T-1', { key: 'P-1' }));
     expect(f.went).toEqual([['/projects/p1/list?task=P-1', { replace: true, state: {} }]]);
+    f.address = '/projects/p1/list?task=P-1';
+    s.nameShownTask(task('T-1', { key: 'P-1' }));
+    expect(f.went).toHaveLength(1);
     f.address = '/projects/p1/list';
     s.onNavigate();
     expect(s.detailOpen).toBe(false);
+    // Closed, or with no task in the address, nothing is renamed
+    s.nameShownTask(task('T-1', { key: 'P-1' }));
+    expect(f.went).toHaveLength(1);
   });
 
   it('a task opened by its address on the first load opens its details', async () => {
     f.address = '/projects/p1/kanban?task=P-1';
     const s = new DashboardState();
     await s.loader.load();
-    expect([s.detailOpen, s.detailId]).toEqual([true, 'T-1']);
+    expect([s.detailOpen, s.detailId]).toEqual([true, 'P-1']);
   });
 });
 
@@ -837,15 +854,18 @@ describe('a task’s details', () => {
     return s;
   }
 
-  it('open in the address by the task’s key, a new entry; another task’s replace them; an unknown one, nothing', async () => {
+  it('open in the address as named, a new entry; another task’s replace them, one atm may not have too', async () => {
     const s = await onProject();
-    s.showDetail('T-1');
+    s.showDetail('P-1');
     s.showDetail('T-2');
     s.showDetail('nope');
+    // Whether a reference names a task is atm's to say when it is read (the details then say it names none)
     expect(f.went).toEqual([
       ['/projects/p1/kanban?task=P-1', { replace: false }],
       ['/projects/p1/kanban?task=T-2', { replace: true }],
+      ['/projects/p1/kanban?task=nope', { replace: true }],
     ]);
+    expect(s.detailId).toBe('nope');
     expect(s.taskAddress(task('T-2'))).toBe('/projects/p1/kanban?task=T-2');
   });
 
@@ -853,7 +873,7 @@ describe('a task’s details', () => {
     f.inApp = true;
     f.prefs = { layout: 'tab' };
     const s = await onProject();
-    s.showDetail('T-1');
+    s.showDetail('P-1');
     expect(f.went).toEqual([['/projects/p1/tasks/P-1', undefined]]);
     expect(s.taskAddress(task('T-1', { key: 'P-1' }))).toBe('/projects/p1/tasks/P-1');
   });
@@ -868,15 +888,28 @@ describe('a task’s details', () => {
     expect(f.did).toHaveLength(1);
   });
 
-  it('a task opened on the Omniboard opens over it, its project loaded underneath; one it lacks opens the project', async () => {
+  it('a task opened on the Omniboard opens over it, its project loaded underneath, the address as it was', async () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
     const s = new DashboardState();
     await s.loader.load();
     await s.openOnBoard('p1', 'T-2');
     expect([s.peeking, s.detailOpen, s.detailId, f.went]).toEqual([true, true, 'T-2', []]);
+    // Peeking, the address isn't renamed to its key either
+    s.nameShownTask(task('T-2', { key: 'P-2' }));
+    expect(f.went).toEqual([]);
+    // atm says the project hasn't it: its project's page instead, with it named
     await s.openOnBoard('p1', 'nope');
-    expect(s.peeking).toBe(false);
+    s.shownTaskMissing();
+    expect([s.peeking, s.detailOpen]).toEqual([false, false]);
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1?task=nope');
+  });
+
+  it('a reference atm says names no task, on the project’s page: the details stay, saying so', async () => {
+    const s = await onProject();
+    s.showDetail('nope');
+    const went = f.went.length;
+    s.shownTaskMissing();
+    expect([s.detailOpen, f.went.length]).toEqual([true, went]);
   });
 });
 
@@ -1282,7 +1315,7 @@ describe('the archive', () => {
     expect(f.loadArchive).toHaveBeenCalledTimes(1);
     expect(f.loadArchive).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
     expect([s.archiveLoaded, s.archivedCount, s.includeArchived]).toEqual([true, 1, true]);
-    expect(s.findTask('T-0')?.id).toBe('T-0');
+    expect(s.archive.map((t) => t.id)).toEqual(['T-0']);
     await s.loader.reload();
     expect(f.loadArchive).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"a"' });
   });

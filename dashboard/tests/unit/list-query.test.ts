@@ -28,15 +28,17 @@ describe('listQuery', () => {
     expect(ask(emptyFilters(), NO_SPRINTS, '  config*  ', 'priority')).toBe('search=config*&sort=priority');
   });
 
-  it('a key typed whole asks for its task by ID instead of searching', () => {
-    const named = listQuery({
-      filters: emptyFilters(),
-      model: NO_SPRINTS,
-      search: 'T-002',
-      named: ['T-002'],
-      sort: 'file',
-    });
-    expect(named.toString()).toBe('only=T-002');
+  it('a key or UUID typed whole asks for the task it names (atm resolves it) instead of searching', () => {
+    const asked = (search: string, meta?: { key?: string; key_history?: string[] }) =>
+      listQuery({ filters: emptyFilters(), model: NO_SPRINTS, search, meta, sort: 'file' }).toString();
+    const meta = { key: 'ATM', key_history: ['OLD'] };
+    expect(asked(' atm-12 ', meta)).toBe('only=atm-12');
+    expect(asked('OLD-3', meta)).toBe('only=OLD-3');
+    expect(asked('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', meta)).toBe('only=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b');
+    // Before task keys, an ID; another project's key or a word is searched
+    expect(asked('T-002')).toBe('only=T-002');
+    expect(asked('SDB-12', meta)).toBe('search=SDB-12');
+    expect(asked('parser', meta)).toBe('search=parser');
   });
 
   it('the Sprint filter’s own values: the active sprint by its ID, the backlog as backlog; the active one with none active is none', () => {

@@ -533,7 +533,7 @@ fn a_tasks_details_are_atm_libs_in_the_collection_named() {
         .task_detail(Collection::Tasks, "APP-1")
         .expect("atm-lib's");
     assert_eq!(json!(answer), json!(expected));
-    assert_eq!(json!(answer)["task"]["task"]["name"], "One");
+    assert_eq!(json!(answer)["task"]["name"], "One");
     for (key, named) in [("APP-9", None), ("APP-1", Some(Collection::Inbox))] {
         assert!(
             matches!(read(key, named), Err(AppError::NotFound(_))),

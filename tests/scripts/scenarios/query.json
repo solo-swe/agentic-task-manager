@@ -41,6 +41,10 @@
           "derived": {
             "kind": "todo",
             "required_by": ["T-3"],
+            "linked": [
+              { "id": "T-1", "name": "One", "status": "done", "kind": "done", "archived": true },
+              { "id": "T-3", "name": "Three", "status": "todo", "kind": "todo", "archived": false }
+            ],
             "ready": true,
             "waiting_for": [],
             "priority": "P2",
@@ -60,6 +64,7 @@
           },
           "derived": {
             "kind": "todo",
+            "linked": [{ "id": "T-2", "name": "Two", "status": "todo", "kind": "todo", "archived": false }],
             "ready": false,
             "waiting_for": ["T-2"],
             "priority": "P0",

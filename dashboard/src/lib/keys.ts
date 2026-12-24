@@ -69,9 +69,6 @@ export function shortId(id: string): string {
   return isUuid(id) ? id.slice(0, 8) : id;
 }
 
-/** The task a reference people type or link names (ADR-007 §5), among `tasks` (the working ones first, then the
- * archive's): its ID (a UUID in any case, or an ID from before task keys exactly); its current key, any case; a key
- * with one of the project's earlier prefixes (`meta.key_history`) and its number; or one of its own aliases. */
 /**
  * Whether `ref` reads as one of this project's task keys, without its tasks (ATM-1225): its key or an earlier one and a
  * number (`ATM-12`, `~ATM-12`), any case; an ID from before task keys (`T-12`) in a project without a key. Whether such
@@ -87,37 +84,6 @@ export function ownKey(ref: string, meta: KeyMeta | undefined): boolean {
   return prefixes.some((p) => String(p).toLowerCase() === m[1].toLowerCase());
 }
 
-export function findTask(
-  ref: string,
-  tasks: readonly ReadonlyMap<string, Task>[],
-  meta: KeyMeta | undefined,
-): Task | undefined {
-  // `~ATM-12`, as an older atm printed a key before ADR-009, is `ATM-12`
-  const text = ref.trim().replace(/^~(?=.)/, '');
-  if (!text) return undefined;
-  const exact = isUuid(text) ? text.toLowerCase() : text;
-  for (const map of tasks) {
-    const task = map.get(exact);
-    if (task) return task;
-  }
-  if (typeof meta?.key !== 'string' || !meta.key) return undefined;
-  const all = tasks.flatMap((map) => [...map.values()]);
-  const m = /^(.+)-(\d+)$/.exec(text);
-  if (m) {
-    const prefix = m[1].toLowerCase();
-    const number = Number(m[2]);
-    const prefixes = [meta.key, ...(Array.isArray(meta.key_history) ? meta.key_history : [])].map((p) =>
-      String(p).toLowerCase(),
-    );
-    if (prefixes.includes(prefix)) {
-      const found = all.find((t) => t.number === number);
-      if (found) return found;
-    }
-  }
-  const lower = text.toLowerCase();
-  return all.find((t) => Array.isArray(t.aliases) && t.aliases.some((a) => String(a).toLowerCase() === lower));
-}
-
 /** Another project the dashboard lists, and its tasks when they are loaded (the overview's) */
 export interface OtherProject {
   id: string;
@@ -125,12 +91,16 @@ export interface OtherProject {
   tasks?: readonly Task[];
 }
 
+/** What a reference shows of a task it names: one the view linking it carries (`derived.linked`, ATM-1239), or
+ * another project's loaded by the overview */
+export type NamedTask = TaskLabelFields & { name: string };
+
 /** How a dependency or related task shows: its label, the task when it is known, and for another project's task, that
  * project and a tooltip */
 export interface RefView {
   label: string;
-  /** The task, when it is loaded (this project's, or another's from the overview) */
-  task?: Task;
+  /** The task, when it is known (this project's, as the view linking it carries it, or another's from the overview) */
+  task?: NamedTask;
   /** Another project's task: the project's id */
   project?: string;
   /** What pointing at it says, for another project's task */
@@ -185,14 +155,15 @@ function foundView(found: ForeignTask, project: string, id: string, workspace: s
   };
 }
 
-/** How reference `ref` (a dependency, a related task) shows: this project's task by its key (`own` finds it by ID);
+/** How reference `ref` (a dependency, a related task) shows: this project's task by its key (`own` finds it by ID,
+ * among the tasks the view naming it links);
  * another project's (`<project id>:<UUID>`) as the server found it there (`foreign`, from the task views: its key,
  * status and where it opens, or why it can't be found); without that, by its key when that project is listed and its
  * tasks are loaded, otherwise in short (its project's name and the UUID's first 8 characters), saying it isn't loaded
  * here. */
 export function refView(
   ref: string,
-  own: (id: string) => Task | undefined,
+  own: (id: string) => NamedTask | undefined,
   others: readonly OtherProject[] = [],
   foreign?: (ref: string) => ForeignTask | undefined,
   workspace = 'default',

@@ -164,7 +164,7 @@ impl Member {
         crate::agent_work::agent_work(&self.project()?)
     }
 
-    /// The task of `collection` that `reference` names, with the tasks it links ([`crate::task_detail`], ATM-1222).
+    /// The view of the task of `collection` that `reference` names ([`crate::task_detail`], ATM-1222).
     ///
     /// # Errors
     /// As [`Member::tasks`]; a reference that names no task of it (`NotFound`).
@@ -172,7 +172,7 @@ impl Member {
         &self,
         collection: Collection,
         reference: &str,
-    ) -> Result<crate::task_detail::TaskDetail> {
+    ) -> Result<crate::query::TaskView> {
         not_too_large(&self.stamp)?;
         crate::task_detail::task_detail(&self.project()?.on_collection(collection)?, reference)
     }

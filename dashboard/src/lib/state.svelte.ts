@@ -107,8 +107,7 @@ import type { ViewWindow } from './time-window';
 import type { Task } from './types';
 import type { ArchiveMode, ProjectStats, SyncStatus, TaskTallies } from '$generated/api';
 import { offeredValues } from './tally';
-import type { ForeignTask } from '$generated/api';
-import { findTask, refView, taskLabel, type OtherProject, type RefView } from './keys';
+import { refView, taskLabel, type OtherProject, type RefView } from './keys';
 import type { ListGroupBy } from './list-groups';
 import type { ProjectSource } from './overview-data';
 import { scopeOf } from './scope';
@@ -116,7 +115,7 @@ import { statusListAddress } from './sprint-param';
 import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
 import type { Release } from './releases';
 import { NO_SPRINTS, type SprintModel } from './sprints';
-import { DEFAULT_VOCABULARY, statusLabel, taskKind, type StatusKind, type Vocabulary } from './vocab';
+import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
 import { mergeWorktrees, type Worktree } from './worktrees';
 import { projectKey, readView, sanitizeView } from './view-store';
 import { ProjectCache } from './project-cache.svelte';
@@ -296,18 +295,11 @@ export class DashboardState {
     setPref('sidebarTabSize', this.sidebarTabSize);
   }
 
-  /** Task `ref` of project `id` as a card tab shows it (ATM-1110): its name, its status's kind (atm's) and label, from the
-   * project shown or one kept from before (T-525); null for a project not loaded, or a task it doesn't have */
-  cardTask(id: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null {
-    let task: Task | undefined;
-    let vocab: Vocabulary;
-    if (id === this.projectId && this.loaded) [task, vocab] = [this.findTask(ref), this.vocab];
-    else {
-      const kept = this.kept.get(this.keptKey(id))?.loaded;
-      if (!kept) return null;
-      [task, vocab] = [findTask(ref, [kept.taskMap], kept.meta), kept.vocab];
-    }
-    return task ? { name: task.name, kind: taskKind(task), label: statusLabel(vocab, task.status) } : null;
+  /** The vocabulary a card tab of project `id` labels a task's status by (ATM-1110): the project shown's, or one kept
+   * from before (T-525); none for a project not loaded */
+  cardVocab(id: string): Vocabulary | null {
+    if (id === this.projectId && this.loaded) return this.vocab;
+    return this.kept.get(this.keptKey(id))?.loaded.vocab ?? null;
   }
 
   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */
@@ -376,9 +368,6 @@ export class DashboardState {
   components = $derived(this.vocab.components);
   /** Open tasks left in closed sprints, which no loop takes until they are moved (T-323), as atm says it (ATM-719) */
   leftovers = $derived(this.tasks.filter((t) => t.derived?.in_closed_sprint === true));
-  // Archived tasks by ID, for dependency stubs in the detail panel
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  archiveMap = $derived<ReadonlyMap<string, Task>>(new Map(this.archive.map((t) => [t.id, t])));
   /** How many tasks are archived: meta.archived (written by atm archive), else the loaded archive's size; none where
    * no archive is kept (ATM-1216), whatever a project moved to sidedb still has in its meta */
   archivedCount = $derived(
@@ -400,26 +389,15 @@ export class DashboardState {
     }),
   );
 
-  /** The task a reference people type or link names (a key, an earlier prefix's key, an alias, the UUID; an ID before
-   * task keys), among the loaded tasks and the archive */
-  findTask(ref: string): Task | undefined {
-    return findTask(ref, [this.taskMap, this.archiveMap], this.meta);
-  }
-
-  /** The other projects' tasks this project's tasks name, as the server found them there (ADR-007 §7, T-549): each
-   * task view's `derived.foreign`, by reference */
-  foreignTasks = $derived<ReadonlyMap<string, ForeignTask>>(
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew from the tasks, never changed
-    new Map(this.tasks.flatMap((t) => Object.entries(t.derived?.foreign ?? {}))),
-  );
-
-  /** How a dependency or related task shows: by its key, another project's as far as it is known (lib/keys.ts) */
-  refOf(ref: string): RefView {
+  /** How a dependency or related task of `task` shows (lib/keys.ts): this project's by its key, as the task's view
+   * links it (`derived.linked`, ATM-1239); another project's as the task's view found it there (`derived.foreign`),
+   * else as far as the overview knows it */
+  refOf(ref: string, task?: Task): RefView {
     return refView(
       ref,
-      (id) => this.taskMap.get(id) ?? this.archiveMap.get(id),
+      (id) => task?.derived?.linked?.find((l) => l.id === id),
       this.otherProjects,
-      (r) => this.foreignTasks.get(r),
+      (r) => task?.derived?.foreign?.[r],
       this.workspace,
     );
   }
@@ -863,13 +841,7 @@ export class DashboardState {
     const taskId = this.#peekTask;
     this.#peekTask = null;
     if (!taskId || !this.peeking || !this.projectId) return;
-    if (this.findTask(taskId)) {
-      this.showDetail(taskId);
-      return;
-    }
-    // Not in the data loaded (the board and the project disagree for a moment): its project's page, as before
-    this.peeking = false;
-    this.openProject(this.projectId, { task: taskId });
+    this.showDetail(taskId);
   }
 
   /** Project `project`'s answer is in (the loader's, for the project shown): its tasks when they changed, its claims,
@@ -1024,39 +996,49 @@ export class DashboardState {
   /** A task's details, in the address (?task=) on a project's page: opening them is a new history entry, so Back
    * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411).
    * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809) */
-  showDetail(id: string) {
-    const found = this.findTask(id);
-    const page = found ? this.pageOfTask(taskLabel(found)) : null;
+  showDetail(ref: string) {
+    const page = this.pageOfTask(ref);
     if (page) {
       navigate(page);
       return;
     }
     const wasOpen = this.detailOpen;
-    const task = this.openDetail(id);
-    if (!task || this.peeking || this.route.page !== 'project') return;
-    // The address names it by its key (ADR-007 §5), or its ID before task keys
-    const address = withTask(currentAddress(), taskLabel(task));
+    this.openDetail(ref);
+    if (this.peeking || this.route.page !== 'project') return;
+    // The address names it as it was given, and by its key once atm answers with it (nameShownTask)
+    const address = withTask(currentAddress(), ref);
     if (address !== currentAddress()) navigate(address, { replace: wasOpen });
   }
 
-  /** Shows the details of the task `id` names (its key, an earlier prefix's key, an alias, its UUID), without changing
-   * the address; the task, if one is found */
-  private openDetail(id: string): Task | undefined {
-    const task = this.findTask(id);
-    if (!task) return undefined;
-    this.detailId = task.id;
+  /** Shows the details of the task `ref` names (its key, an earlier prefix's key, an alias, its UUID), without changing
+   * the address: atm reads it by that reference (ATM-1239: the page holds no list of the tasks to look it up in) */
+  private openDetail(ref: string) {
+    this.detailId = ref.trim();
     this.detailOpen = true;
-    return task;
   }
 
-  /** The address names task `ref` (?task=): its details, and the address then names it by its current key (an
-   * earlier prefix, an alias or the UUID becomes the key, in place) */
+  /** The address names task `ref` (?task=): its details */
   private openAddressed(ref: string) {
-    const task = this.openDetail(ref);
-    if (!task || this.peeking || this.route.page !== 'project') return;
+    this.openDetail(ref);
+  }
+
+  /** atm says the details' reference names no task: opened on the Omniboard (the board and the project disagree for a
+   * moment), its project's page instead, as before; elsewhere the details say so */
+  shownTaskMissing() {
+    if (!this.peeking || !this.detailOpen || !this.projectId || !this.detailId) return;
+    this.peeking = false;
+    this.detailOpen = false;
+    this.openProject(this.projectId, { task: this.detailId });
+  }
+
+  /** The details' task came from atm: the address names it by its current key (ADR-007 §5; an earlier prefix, an alias
+   * or the UUID becomes the key, in place), or its ID before task keys */
+  nameShownTask(task: Task) {
+    if (!this.detailOpen || this.peeking || this.route.page !== 'project') return;
+    const named = taskOf(currentAddress());
     // Only when the address names it otherwise; in place, keeping the entry's own state (the document viewer's depth,
     // which its Back goes by)
-    if (taskOf(currentAddress()) === taskLabel(task)) return;
+    if (named === null || named === taskLabel(task)) return;
     navigate(withTask(currentAddress(), taskLabel(task)), { replace: true, state: entryState() });
   }
 
