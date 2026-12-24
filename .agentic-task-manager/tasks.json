@@ -30665,7 +30665,7 @@
       "description": "Part b3d of [ATM-1218](the list and board paged), split from [ATM-1225](b3c): the project tab and the progress widget read what they count from atm, not the page's full load of the tasks (and its archive). The progress tab and the activity widget went to [ATM-1232](b3f).\n\n## Readers moved\n- The project tab (`ProjectTab.svelte`): its vocabulary counts (each status, type, priority, label and sprint with how many tasks, the archive's too, `vocabCounts`) and each component's count, over `dashboard.history`.\n- The progress widget's \"Not done\" by resolution (`notDone(source)`, `ProgressWidget.svelte`), over the tasks and the archive.\n\n## Change\n- The tally (ATM-1221) counts its values: each filter's value is `{value, tasks}`, with how many tasks have it, and a new `resolutions` counts the finished tasks by resolution (API 2.9).\n- The views read those (`valueCounts`, `notDoneOf`); neither asks for the archive's list to count it.\n\n## Done when\nNeither reads the full load (unit tests with it empty); the project and widgets e2e specs pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a583-34ad-74e0-8cd6-3540cfaa5514"
       ],
@@ -30675,7 +30675,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T02:17:10Z",
-      "updated_at": "2026-12-24T02:31:15Z",
+      "updated_at": "2026-12-24T02:33:59Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30696,6 +30696,22 @@
       "started_at": "2026-12-24T02:22:30Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "51b517714ed65531f4ed52ed46c3397a5c7a3e30",
+      "completed_at": "2026-12-24T02:33:59Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T02:33:59Z",
+          "kind": "review",
+          "text": "Tally values now carry a count of tasks each, plus resolutions (API 2.9). The project tab counts and the progress widget not-done list read them, not the full load. Check valueCounts and notDoneOf in tally.ts, byResolution in relations.ts, and archive.spec: the popover loads no archive.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
