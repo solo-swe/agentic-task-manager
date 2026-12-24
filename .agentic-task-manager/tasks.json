@@ -32455,7 +32455,7 @@
       "number": 1256,
       "name": "The dashboard on sidedb b1b3c: the sprints and releases on routes of their own",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part 3c of [ATM-1223](pages and counts read from sidedb), on ATM-1255: the sprints and releases leave the tasks route for routes of their own (the answer to this task's question: option a).\n\n## Change\n- **Two routes** (API 4.4): `…/projects/<p>/sprints` (the sprint views with their figures, as the tasks route served them) and `…/projects/<p>/releases` (the release views, notes included), each with an `ETag` from the task data, so the page asks again only when the data changed. The app gets a command for each.\n- **The tasks route** no longer serves `sprints` and `releases`; `atm task list --json --all` still prints them, worked out beside the snapshot.\n- **The dashboard** asks the two routes with the project's load, once per data version (its last answer's `ETag`), and reads them from the tasks answer only from an older atm (one whose API doesn't fit).\n\n## Done when\nThe page shows the same sprints and releases from the new routes, and a page of tasks is served without them.\n",
       "priority": "P2",
       "labels": [
@@ -32473,7 +32473,7 @@
         "dashboard/src/lib/page-loader.svelte.ts"
       ],
       "created_at": "2026-12-24T11:20:48Z",
-      "updated_at": "2026-12-24T17:37:40Z",
+      "updated_at": "2026-12-24T18:02:04Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32506,6 +32506,12 @@
           "kind": "answer",
           "text": "The tasks route answers every page with the sprints and releases and their figures, and a release view holds its release notes, made from every task of the release. A page alone then still reads most tasks on sidedb. (a) Recommended: the sprints and releases leave the tasks route for routes of their own, asked once per data version as the tally is (API 4.4, the dashboard asks them there). (b) Keep them in the route, worked out from new store fields (carried, added mid-sprint) and aggregates, the release notes still reading each release tasks. (c) Keep them as they are: the page is lazy, the sprints and releases still read every task. Which? → a: the sprints and releases move to routes of their own, asked once per data version (API 4.4)",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T18:02:04Z",
+          "kind": "review",
+          "text": "Check the two routes (sprints, releases) and app commands, API 4.4, the tasks route without them, and the page asking them only when its task data changed. e2e: three test races fixed (agents, app T-525, graph-zoom). Failing before this task too: kanban.spec 51 and 417, app.spec 1546, and the needs-you screenshot.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T17:36:09Z",
@@ -32514,10 +32520,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T17:36:09Z"
-      }
+      "commit": "5a36ed26099a7a8b5d1bf49e6973d3c256408bed",
+      "review": "batch",
+      "completed_at": "2026-12-24T18:02:04Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a921-3ac3-7000-bafe-162f84bfea0c",
