@@ -31037,7 +31037,7 @@
       "number": 1235,
       "name": "The dashboard on sidedb b4b: the task list paged",
       "type": "feature",
-      "status": "todo",
+      "status": "blocked",
       "description": "Part b4b of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the task list loads only what it shows.\n\n## Change\n- The task list asks atm for its filters, search, sort and a page at a time (the tasks route's `offset` and `limit`, ATM-1220), loading more as it scrolls; its \"N of M tasks\" is the answer's `total`.\n- The filter facets read the tally's counts for the filters on (b4a), not the loaded tasks.\n- The list's group headers and Include archived read the same answers.\n\n## Done when\ne2e specs cover the count, the paging as it scrolls and a spec counts the tasks asked for; unit tests of the list's source with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
@@ -31052,7 +31052,7 @@
         "dashboard/src/lib/tasks/"
       ],
       "created_at": "2026-12-24T03:37:42Z",
-      "updated_at": "2026-12-24T03:37:42Z",
+      "updated_at": "2026-12-24T03:59:35Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31067,14 +31067,30 @@
       ],
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
-      ]
+      ],
+      "started_at": "2026-12-24T03:58:39Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T03:58:39Z"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Paging a grouped List: labels and components put a task in several groups plus No label, so one paged stream cannot fill grouped headers. (a) a query per group, each paged like a board column, with a none value for No label, No component and the backlog (recommended), (b) only the ungrouped List pages and a grouped List asks once for all its filtered tasks, (c) drop label and component grouping. Which?",
+        "The List sorts by priority, which the route lacks: add a priority order to atm (effective priority, then phase, then key)? Recommended: yes."
+      ],
+      "blocked_at": "2026-12-24T03:59:35Z"
     },
     {
       "id": "01a2a620-6695-708d-9b6c-56c7b5957271",
       "number": 1236,
       "name": "The dashboard on sidedb b4c: the board paged",
       "type": "feature",
-      "status": "todo",
+      "status": "blocked",
       "description": "Part b4c of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the board loads only what it shows.\n\n## Change\n- Each board column asks atm for its own query (the filters on, its status), a page each, loading more as it scrolls; its count is the answer's `total`; recently updated or created from the query's order.\n- A card moved between columns asks both columns again.\n\n## Done when\ne2e specs cover each column's count and paging, and a spec counts the tasks asked for; unit tests of the board's sources with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
@@ -31089,7 +31105,7 @@
         "dashboard/src/lib/kanban/"
       ],
       "created_at": "2026-12-24T03:37:50Z",
-      "updated_at": "2026-12-24T03:37:50Z",
+      "updated_at": "2026-12-24T03:59:35Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31104,7 +31120,13 @@
       ],
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
-      ]
+      ],
+      "waiting_on": "user",
+      "questions": [
+        "Board swimlanes by sprint with paged columns: (a) a query per lane and column, each paged, asked only for lanes on screen (recommended), (b) swimlanes ask once for all their filtered tasks and only the plain board pages, (c) one query per column answering per-sprint pages. Which?",
+        "Each column order moves to atm as route orders: To Do ready first then priority then key, In progress last started first, Done last completed first, the others phase then key. Fine? Recommended: yes."
+      ],
+      "blocked_at": "2026-12-24T03:59:35Z"
     }
   ]
 }
