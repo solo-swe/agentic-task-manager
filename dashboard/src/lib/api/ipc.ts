@@ -152,6 +152,12 @@ function projectCall(workspace: string, project: string, route: string[], query:
     case 'graph':
       // Its tasks as the dependency graph draws them (ATM-1224)
       return { command: 'project_graph', args: at };
+    case 'sprints':
+      // Its sprints with their figures (ATM-1256)
+      return { command: 'project_sprints', args: at };
+    case 'releases':
+      // Its releases with their figures and notes (ATM-1256)
+      return { command: 'project_releases', args: at };
     case 'work':
       // Its agent work as the Agents tab draws it (ATM-1231)
       return { command: 'project_work', args: at };

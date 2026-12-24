@@ -7,9 +7,11 @@ use atm_lib::Workspaces;
 use atm_lib::agent_work::AgentWork;
 use atm_lib::clashes::ProjectClashes;
 use atm_lib::query::{Filters, TaskView};
+use atm_lib::releases::ReleaseViews;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
 use atm_lib::snapshot::TaskSnapshot;
+use atm_lib::sprints::SprintViews;
 use atm_lib::stats::ProjectStats;
 use atm_lib::sync_line::SyncAnswer;
 use atm_lib::tally::TaskTallies;
@@ -234,6 +236,30 @@ pub fn graph_of(
     p: &ProjectId,
 ) -> Result<TaskGraph, AppError> {
     Ok(workspaces.workspace(w)?.member(p)?.graph()?)
+}
+
+/// `GET …/projects/<p>/sprints` (ATM-1256): the project's sprints with their figures.
+///
+/// # Errors
+/// No such workspace or project, task data over the limit, or task data that can't be read.
+pub fn sprints_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<SprintViews, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.sprints()?)
+}
+
+/// `GET …/projects/<p>/releases` (ATM-1256): the project's releases with their figures and notes.
+///
+/// # Errors
+/// No such workspace or project, task data over the limit, or task data that can't be read.
+pub fn releases_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<ReleaseViews, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.releases()?)
 }
 
 /// `GET …/projects/<p>/work` (ATM-1231): the project's agent work as the Agents tab draws it.
@@ -558,6 +584,34 @@ pub async fn project_graph(
     project: ProjectId,
 ) -> Result<TaskGraph, AppError> {
     graph_of(&state.workspaces, &workspace, &project)
+}
+
+/// A project's sprints with their figures (ATM-1256).
+///
+/// # Errors
+/// As [`sprints_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_sprints(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<SprintViews, AppError> {
+    sprints_of(&state.workspaces, &workspace, &project)
+}
+
+/// A project's releases with their figures and notes (ATM-1256).
+///
+/// # Errors
+/// As [`releases_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_releases(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<ReleaseViews, AppError> {
+    releases_of(&state.workspaces, &workspace, &project)
 }
 
 /// A project's tasks as the progress tab and the activity chart read them (ATM-1232).

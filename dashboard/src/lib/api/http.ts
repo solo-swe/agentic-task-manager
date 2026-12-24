@@ -104,6 +104,16 @@ export function graphUrl(project: string): string {
   return projectRoute(project, 'graph');
 }
 
+/** A project's sprints with their figures (GET …/projects/<id>/sprints, ATM-1256) */
+export function sprintsUrl(project: string): string {
+  return projectRoute(project, 'sprints');
+}
+
+/** A project's releases with their figures and notes (GET …/projects/<id>/releases, ATM-1256) */
+export function releasesUrl(project: string): string {
+  return projectRoute(project, 'releases');
+}
+
 /** A project's agent work as the Agents tab draws it (GET …/projects/<id>/work, ATM-1231) */
 export function workUrl(project: string): string {
   return projectRoute(project, 'work');

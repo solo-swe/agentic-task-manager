@@ -43,6 +43,7 @@ const V1_TASK_CHANGES = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)\/changes(
 /** A task's last change undone or made again (ATM-1246) */
 const TASK_UNDO = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)\/(undo|redo)(?:\?.*)?$/;
 const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
+const V1_PLAN = /\/api\/v1\/projects\/([^/]+)\/(sprints|releases)$/;
 const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
 const V1_CLASHES = /\/api\/v1\/projects\/([^/]+)\/clashes$/;
 const V1_HISTORY = /\/api\/v1\/projects\/([^/]+)\/history$/;
@@ -384,7 +385,22 @@ function withoutTasks(json: string): string {
     return json;
   }
   if (!answer || typeof answer !== 'object' || !Array.isArray(answer.tasks)) return json;
-  return JSON.stringify({ ...answer, tasks: [], total: answer.tasks.length });
+  // Without the sprints and releases, which atm serves on routes of their own (ATM-1256)
+  const rest = { ...answer };
+  delete rest.sprints;
+  delete rest.releases;
+  return JSON.stringify({ ...rest, tasks: [], total: answer.tasks.length });
+}
+
+/** The sprints or the releases route's answer (ATM-1256) of the task views served: atm's own, as `atm task list
+ * --derived --tolerant` prints them beside the tasks */
+function asPlan(views: string, part: 'sprints' | 'releases'): string {
+  const served = JSON.parse(views) as { sprints?: unknown; releases?: unknown };
+  return JSON.stringify(
+    part === 'sprints'
+      ? (served.sprints ?? { sprints: [], backlog: 0, from_phases: false })
+      : { releases: served.releases ?? [] },
+  );
 }
 
 function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<string> | null): string {
@@ -1745,6 +1761,13 @@ export class TasksServer {
         ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
         : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
     });
+    await this.page.route(V1_PLAN, (route) => {
+      const [, id, part] = V1_PLAN.exec(route.request().url())!;
+      const answer = this.planAnswer(decodeURIComponent(id), part as 'sprints' | 'releases');
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
     await this.page.route(V1_WORK, (route) => {
       const id = decodeURIComponent(V1_WORK.exec(route.request().url())![1]);
       const answer = this.workAnswer(id);
@@ -2544,6 +2567,9 @@ export class TasksServer {
     }
     // Its tally with the filters' facets (ATM-1221, ATM-1234), of the same views
     if (route === 'tally') return answer(200, JSON.parse(asTally(asTaskViews(project.body), null, query)));
+    // Its sprints and releases (ATM-1256), of the same views
+    if (route === 'sprints' || route === 'releases')
+      return answer(200, JSON.parse(asPlan(asTaskViews(project.body), route)));
     if (route === 'timeline') {
       const parsed = JSON.parse(asTimeline(project.body, null, new URLSearchParams(request.path.split('?')[1] ?? '')));
       delete parsed.generated_at;
@@ -2644,6 +2670,15 @@ export class TasksServer {
       : asTaskViews(body);
     const archived = mine ? this.archivedViews(body) : null;
     return as(working, archived);
+  }
+
+  /** How many times the page asked for the default project's sprints and releases (ATM-1256) */
+  planRequests = 0;
+
+  /** The sprints or the releases route's answer for `project` (ATM-1256): of the same views as the graph's */
+  private planAnswer(project: string, part: 'sprints' | 'releases'): string | null {
+    if (project === this.projectId) this.planRequests++;
+    return this.graphAnswer(project, (working) => asPlan(working ?? '{}', part));
   }
 
   /** The work route's answer for `project` (ATM-1231): of the same views as the graph's */
@@ -2932,6 +2967,11 @@ export class TasksServer {
         return { ok: views(this.syncAnswer(project)) };
       case 'project_graph': {
         const answer = this.graphAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_sprints':
+      case 'project_releases': {
+        const answer = this.planAnswer(project, command === 'project_sprints' ? 'sprints' : 'releases');
         return answer === null ? unknown : { ok: views(answer) };
       }
       case 'project_history': {

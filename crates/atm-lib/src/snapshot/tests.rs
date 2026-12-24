@@ -29,8 +29,6 @@ fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
             "archive",
             "meta",
             "vocabulary",
-            "sprints",
-            "releases",
             "bytes",
             "tasks",
             "total",
@@ -80,7 +78,7 @@ fn ids(snapshot: &Value) -> Vec<Value> {
 }
 
 #[test]
-fn a_snapshot_holds_the_meta_vocabulary_sprints_releases_tasks_and_problems() {
+fn a_snapshot_holds_the_meta_vocabulary_tasks_and_problems() {
     let meta = json!({"project": "atm", "sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}]});
     let p = project(
         &json!([{"id": "T-1", "name": "a", "type": "feature", "status": "todo", "sprint": "S1"}]),
@@ -90,14 +88,40 @@ fn a_snapshot_holds_the_meta_vocabulary_sprints_releases_tasks_and_problems() {
     let snapshot = task_snapshot(&p, &Filters::default()).unwrap();
     assert_eq!(snapshot["meta"]["project"], json!("atm"));
     assert!(snapshot["vocabulary"]["statuses"].is_array());
-    assert_eq!(snapshot["sprints"]["sprints"][0]["id"], json!("S1"));
-    assert_eq!(snapshot["sprints"]["backlog"], json!(0));
-    assert_eq!(snapshot["releases"][0]["id"], json!("1.0"));
     assert_eq!(ids(&snapshot), [json!("T-1")]);
     assert_eq!(snapshot["tasks"][0]["derived"]["kind"], json!("todo"));
     assert_eq!(snapshot["problems"], json!([]));
     assert!(snapshot["bytes"].is_u64());
     assert_eq!(snapshot.get("archive_hint"), None);
+}
+
+/// `atm task list --json --all` prints the snapshot with the sprints and releases, which the REST API serves apart
+/// (ATM-1256), and without its size
+#[test]
+fn a_listed_snapshot_holds_the_sprints_and_releases_and_no_size() {
+    let meta = json!({"project": "atm", "sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}]});
+    let p = project(
+        &json!([{"id": "T-1", "name": "a", "type": "feature", "status": "todo", "sprint": "S1"}]),
+        &json!([]),
+        &meta,
+    );
+    let listed = json!(super::listed_snapshot(&p, &Filters::default()).unwrap());
+    let keys: Vec<&String> = listed.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "meta",
+            "vocabulary",
+            "sprints",
+            "releases",
+            "tasks",
+            "problems"
+        ]
+    );
+    assert_eq!(listed["sprints"]["sprints"][0]["id"], json!("S1"));
+    assert_eq!(listed["sprints"]["backlog"], json!(0));
+    assert_eq!(listed["releases"][0]["id"], json!("1.0"));
+    assert_eq!(ids(&listed), [json!("T-1")]);
 }
 
 /// The snapshot names its collection and the features its policy turns on: every one for the tasks, none for the inbox

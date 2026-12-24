@@ -674,6 +674,12 @@ pub struct ReleaseView {
     pub notes: NoteDraft,
 }
 
+/// The releases route's answer (ATM-1256): every release as [`release_views`] gives them.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct ReleaseViews {
+    pub releases: Vec<ReleaseView>,
+}
+
 /// The releases for the dashboard, every one in the project's order (archived ones too).
 ///
 /// # Errors

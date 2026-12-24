@@ -238,6 +238,8 @@ test.describe('the dashboard in the atm app', () => {
     const tabs = page.locator('#app-sidebar-open [role="tab"]');
     await expect(tabs).toHaveCount(2);
     await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
+    // Its board in: the project's name shows as its load begins, its cards once its views come
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
     // What the switches show: the tabs' labels whenever they change, and whether the board was ever empty
     await page.evaluate(() => {
       const w = window as unknown as { __labels: string[]; __empty: boolean };

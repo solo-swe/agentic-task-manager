@@ -31,6 +31,7 @@ const f = vi.hoisted(() => ({
   loadStats: vi.fn(),
   loadSync: vi.fn(),
   loadTally: vi.fn(),
+  loadPlan: vi.fn(),
   loadProjectSources: vi.fn(),
   keptProjects: vi.fn(),
   keepProjects: vi.fn(),
@@ -124,6 +125,8 @@ vi.mock('../../src/lib/tally', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/tally')>()),
   loadTally: f.loadTally,
 }));
+// The sprints and releases (ATM-1256): none of their own here, a project's loaded answer keeping what a test gave it
+vi.mock('../../src/lib/plan', () => ({ loadPlan: f.loadPlan }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/kept-projects', () => ({ keptProjects: f.keptProjects, keepProjects: f.keepProjects }));
 // What the page offers to update (update-offer.svelte.ts): which checks it was asked for
@@ -222,6 +225,7 @@ beforeEach(() => {
   f.loadStats.mockReset().mockResolvedValue({ progress: 1 });
   f.loadSync.mockReset().mockResolvedValue(null);
   f.loadTally.mockReset().mockResolvedValue(null);
+  f.loadPlan.mockReset().mockResolvedValue({});
   f.loadProjectSources.mockReset().mockResolvedValue([]);
   f.keptProjects.mockReset().mockReturnValue(null);
   f.keepProjects.mockReset();

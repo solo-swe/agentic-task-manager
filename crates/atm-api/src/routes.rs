@@ -29,6 +29,7 @@ mod graph;
 mod history;
 mod inbox;
 mod logo;
+mod plan;
 mod query;
 mod reviews;
 mod stats;
@@ -282,6 +283,10 @@ enum ProjectRead {
     Tally,
     /// Its tasks as the dependency graph draws them (ATM-1224)
     Graph,
+    /// Its sprints with their figures (ATM-1256)
+    Sprints,
+    /// Its releases with their figures and notes (ATM-1256)
+    Releases,
     /// Its agent work as the Agents tab draws it (ATM-1231)
     Work,
     /// Its tasks' clashes for a person to settle (ATM-1219)
@@ -320,6 +325,8 @@ impl ProjectRead {
             ["sync"] => Self::Sync,
             ["tally"] => Self::Tally,
             ["graph"] => Self::Graph,
+            ["sprints"] => Self::Sprints,
+            ["releases"] => Self::Releases,
             ["work"] => Self::Work,
             ["clashes"] => Self::Clashes,
             ["history"] => Self::History,
@@ -362,6 +369,8 @@ fn serve_project_read(
         ProjectRead::Sync => sync::get_sync(project),
         ProjectRead::Tally => tally::get_tally(project, query),
         ProjectRead::Graph => graph::get_graph(project),
+        ProjectRead::Sprints => plan::get_sprints(project, request),
+        ProjectRead::Releases => plan::get_releases(project, request),
         ProjectRead::Work => work::get_work(project),
         ProjectRead::Clashes => clashes::get_clashes(project),
         ProjectRead::History => history::get_history(project),
@@ -461,6 +470,8 @@ pub fn serve(
             | ProjectRead::Sync
             | ProjectRead::Tally
             | ProjectRead::Graph
+            | ProjectRead::Sprints
+            | ProjectRead::Releases
             | ProjectRead::Work
             | ProjectRead::Clashes
             | ProjectRead::History

@@ -11,8 +11,6 @@ import { loadClaims, type Claim, type ClaimMap } from './claims';
 import { median } from './insights';
 import { browserFetch, type Fetch } from './api/http';
 import { loadArchive, loadTasks, type ProjectEntry, type Validators } from './load';
-import type { Release } from './releases';
-import type { SprintModel } from './sprints';
 import type { Task, TasksFile } from './types';
 import type { Vocabulary } from './vocab';
 
@@ -23,9 +21,6 @@ export interface ProjectSource {
   tasks: Task[];
   claims: ClaimMap;
   vocab: Vocabulary;
-  /** Its sprints and releases as atm serves them with the tasks (T-329, ATM-720) */
-  sprints: SprintModel;
-  releases: Release[];
   /** tasks.json's meta, for its ID (a reference to another project's task names it by it, ADR-007 §7) */
   meta?: TasksFile['meta'];
   /** The two files as last loaded, and their validators, for the next conditional load */
@@ -73,8 +68,6 @@ export async function loadProjectSources(
             tasks: withArchive(live, archived),
             claims,
             vocab: result.unchanged ? old!.vocab : result.loaded.vocab,
-            sprints: result.unchanged ? old!.sprints : result.loaded.sprints,
-            releases: result.unchanged ? old!.releases : result.loaded.releases,
             meta: result.unchanged ? old!.meta : result.loaded.meta,
             live,
             archived,

@@ -16,6 +16,7 @@ const f = vi.hoisted(() => ({
   loadClaims: vi.fn(),
   loadStats: vi.fn(),
   loadTally: vi.fn(),
+  loadPlan: vi.fn(),
   loadProjectSources: vi.fn(),
   returnedMachines: vi.fn(),
 }));
@@ -38,6 +39,7 @@ vi.mock('../../src/lib/load', () => ({
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
 vi.mock('../../src/lib/tally', () => ({ loadTally: f.loadTally }));
+vi.mock('../../src/lib/plan', () => ({ loadPlan: f.loadPlan }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/remote-projects', () => ({
   remoteEntries: vi.fn(),
@@ -51,6 +53,7 @@ const { PageLoader } = await import('../../src/lib/page-loader.svelte');
 const LOADED = { projectName: 'P1' };
 const CLAIMS = new Map();
 const TALLY = { working: { tasks: 0 } };
+const PLAN = { sprints: { sprints: [{ id: 'S1' }], backlog: 2 }, releases: [{ id: '1.0' }] };
 
 /** The page the loader fills: the fields it reads and writes, and what it hands answers to */
 function fakePage() {
@@ -105,6 +108,7 @@ beforeEach(() => {
   f.loadClaims.mockResolvedValue(CLAIMS);
   f.loadStats.mockResolvedValue({ total: 1 });
   f.loadTally.mockResolvedValue(TALLY);
+  f.loadPlan.mockResolvedValue(PLAN);
   f.loadProjectSources.mockResolvedValue([{ project: { id: 'p1' } }]);
   page = fakePage();
 });
@@ -117,9 +121,15 @@ describe('PageLoader', () => {
     expect(page.workspaces).toEqual([{ id: 'default', projects: 1 }]);
     expect(page.projects).toEqual([{ id: 'p1', name: 'P1' }]);
     expect(page.listedIn).toBe('default');
-    // What comes with its tasks, none of them (ATM-1218), and the tally, for the collection shown (ATM-1221)
-    expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
+    // What comes with its tasks, none of them (ATM-1218), with its sprints and releases from their own routes
+    // (ATM-1256), and the tally, for the collection shown (ATM-1221)
+    expect(page.showLoaded).toHaveBeenCalledWith('p1', {
+      loaded: { ...LOADED, ...PLAN },
+      claims: CLAIMS,
+      tally: TALLY,
+    });
     expect(f.loadProject).toHaveBeenCalledWith('p1', expect.anything(), undefined, 'tasks');
+    expect(f.loadPlan).toHaveBeenCalledWith('p1');
     expect(f.loadTally).toHaveBeenCalledWith('p1', 'tasks');
     expect(page.showProjectData).toHaveBeenCalledOnce();
     expect(page.updates.checkServerBuild).toHaveBeenCalled();
@@ -141,6 +151,21 @@ describe('PageLoader', () => {
     expect(f.loadProject).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
     expect(page.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, tally: TALLY });
     expect(f.forgetSavedViews).toHaveBeenCalledOnce();
+    // The sprints and releases once per data version: not asked again for the task data unchanged
+    expect(f.loadPlan).toHaveBeenCalledOnce();
+  });
+
+  it('the inbox has no sprints or releases to ask for; a failing plan fails the load', async () => {
+    page.collection = 'inbox';
+    await loaderOf(page).load();
+    expect(f.loadPlan).not.toHaveBeenCalled();
+    expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
+    page = fakePage();
+    f.loadPlan.mockRejectedValue(new Error('HTTP 500'));
+    const loader = loaderOf(page);
+    await loader.load();
+    expect(page.showLoaded).not.toHaveBeenCalled();
+    expect(loader.loadError).toBe('HTTP 500');
   });
 
   it('a remote atm not known to speak this page’s API is asked the whole answer: an older one refuses a page of none', async () => {
@@ -149,6 +174,8 @@ describe('PageLoader', () => {
     await loaderOf(page).load();
     expect(f.loadTasks).toHaveBeenCalledWith('p1', expect.anything(), undefined, 'tasks');
     expect(f.loadProject).not.toHaveBeenCalled();
+    // Its sprints and releases came with the whole answer
+    expect(f.loadPlan).not.toHaveBeenCalled();
     expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
   });
 

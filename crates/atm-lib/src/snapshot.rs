@@ -27,12 +27,8 @@ pub struct TaskSnapshot {
     /// The project's settings as read (a tolerant read leaves out what doesn't work), served as the file has them (its
     /// `meta`): an empty object when it is empty or not one.
     pub meta: ProjectInfo,
-    /// As atm resolved it.
+    /// As atm resolved it. The sprints and releases with their figures are routes of their own (ATM-1256).
     pub vocabulary: VocabularyView,
-    /// With their figures.
-    pub sprints: SprintViews,
-    /// With their figures.
-    pub releases: Vec<ReleaseView>,
     /// How big the working task data is where the store keeps it.
     pub bytes: atm_common::ByteCount,
     /// The tasks the filters keep, each with what atm derives for it: the page asked for, all without one.
@@ -59,12 +55,6 @@ impl Default for TaskSnapshot {
             archive: ArchiveMode::Kept,
             vocabulary: crate::vocabulary::served(&vocabulary, &meta),
             meta,
-            sprints: SprintViews {
-                sprints: Vec::new(),
-                backlog: 0,
-                from_phases: false,
-            },
-            releases: Vec::new(),
             bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
             total: ListCount::default(),
@@ -75,36 +65,41 @@ impl Default for TaskSnapshot {
     }
 }
 
-/// A snapshot as `atm task list --json --all` prints it: without its size, which only the REST API serves.
+/// A snapshot as `atm task list --json --all` prints it: without its size, which only the REST API serves, and with the
+/// sprints and releases, which the REST API serves on routes of their own (ATM-1256).
 #[derive(Debug, Clone, Serialize)]
-pub struct ListedSnapshot<'a> {
-    pub meta: &'a ProjectInfo,
-    pub vocabulary: &'a VocabularyView,
-    pub sprints: &'a SprintViews,
-    pub releases: &'a [ReleaseView],
-    pub tasks: &'a [TaskView],
-    pub problems: &'a [String],
+pub struct ListedSnapshot {
+    pub meta: ProjectInfo,
+    pub vocabulary: VocabularyView,
+    pub sprints: SprintViews,
+    pub releases: Vec<ReleaseView>,
+    pub tasks: Vec<TaskView>,
+    pub problems: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub archive_hint: Option<&'a ArchiveHint>,
+    pub archive_hint: Option<ArchiveHint>,
 }
 
-impl TaskSnapshot {
-    /// The snapshot without its size ([`ListedSnapshot`]).
-    #[must_use]
-    pub fn listed(&self) -> ListedSnapshot<'_> {
-        ListedSnapshot {
-            meta: &self.meta,
-            vocabulary: &self.vocabulary,
-            sprints: &self.sprints,
-            releases: &self.releases,
-            tasks: &self.tasks,
-            problems: &self.problems,
-            archive_hint: self.archive_hint.as_ref(),
-        }
-    }
+/// The project's tasks the filters keep as `atm task list --json --all` prints them ([`ListedSnapshot`]).
+///
+/// # Errors
+/// As [`task_snapshot`].
+pub fn listed_snapshot(
+    project: &Project,
+    filters: &crate::query::Filters,
+) -> Result<ListedSnapshot> {
+    let snapshot = task_snapshot(project, filters)?;
+    Ok(ListedSnapshot {
+        meta: snapshot.meta,
+        vocabulary: snapshot.vocabulary,
+        sprints: crate::sprints::sprint_views(project)?,
+        releases: crate::releases::release_views(project)?,
+        tasks: snapshot.tasks,
+        problems: snapshot.problems,
+        archive_hint: snapshot.archive_hint,
+    })
 }
 
-/// The project's tasks the filters keep, with its meta, vocabulary, sprints, releases and size in the same snapshot.
+/// The project's tasks the filters keep, with its meta, vocabulary and size in the same snapshot.
 ///
 /// # Errors
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
@@ -134,8 +129,6 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         archive,
         vocabulary: crate::vocabulary::served(store.vocabulary()?, &meta),
         meta,
-        sprints: crate::sprints::sprint_views(project)?,
-        releases: crate::releases::release_views(project)?,
         bytes: store.stored_size().working,
         tasks,
         total,

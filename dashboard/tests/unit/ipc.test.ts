@@ -41,6 +41,12 @@ describe('the IPC transport (T-457)', () => {
     });
     // The graph's own read (ATM-1224)
     expect(callFor('/api/v1/projects/p1/graph')).toEqual({ command: 'project_graph', args: at('default') });
+    // The sprints' and releases' own reads (ATM-1256)
+    expect(callFor('/api/v1/projects/p1/sprints')).toEqual({ command: 'project_sprints', args: at('default') });
+    expect(callFor('/api/v2/workspaces/w/projects/p1/releases')).toEqual({
+      command: 'project_releases',
+      args: at('w'),
+    });
     // The agents tab's own read (ATM-1231)
     expect(callFor('/api/v1/projects/p1/work')).toEqual({ command: 'project_work', args: at('default') });
     // The progress tab's and the activity chart's own read (ATM-1232)
@@ -76,7 +82,7 @@ describe('the IPC transport (T-457)', () => {
       '/api/v2/workspaces/w/projects/p1/tasks/x/comments',
       '/api/v2/workspaces/w/projects/p1/tasks/',
       '/api/v2',
-      '/api/v1/projects/p1/sprints',
+      '/api/v1/projects/p1/milestones',
       '/api/v2/workspaces/w/settings',
       '/api/v2/workspaces/w/search/x',
       '/api/projects/p1',

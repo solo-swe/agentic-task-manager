@@ -88,6 +88,27 @@ impl Member {
         task_snapshot(&self.project()?.on_collection(collection)?, filters)
     }
 
+    /// Its sprints with their figures ([`crate::sprints::sprint_views`]): their route's answer (ATM-1256).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn sprints(&self) -> Result<crate::sprints::SprintViews> {
+        not_too_large(&self.stamp)?;
+        crate::sprints::sprint_views(&self.project()?)
+    }
+
+    /// Its releases with their figures and notes ([`crate::releases::release_views`]): their route's answer
+    /// (ATM-1256).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn releases(&self) -> Result<crate::releases::ReleaseViews> {
+        not_too_large(&self.stamp)?;
+        Ok(crate::releases::ReleaseViews {
+            releases: crate::releases::release_views(&self.project()?)?,
+        })
+    }
+
     /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]).
     ///
     /// # Errors

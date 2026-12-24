@@ -78,6 +78,8 @@ test.describe('graph sizing', () => {
 
   test('a medium graph is scaled down to fit entirely', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', GRAPH);
+    // Once it is laid out: the graph reads its own nodes, after the page's load
+    await expect(svg(page)).toHaveAttribute('viewBox', /\S/);
     const v = await view(page);
     const { w, h } = contentSize('standard');
     expect(v.k).toBeLessThan(1);

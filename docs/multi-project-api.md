@@ -219,8 +219,10 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   The dashboard reads it, and each task's `derived.kind`, instead of parsing `meta`. A list a tolerant read can't use
   is its default here (below).
 
-- **The sprints and releases** (ATM-720; atm-lib's `sprints::sprint_views` and `releases::release_views`):
-  - The response's `sprints` is `{ sprints, backlog, from_phases }`: every sprint in the project's order, closed ones
+- **The sprints and releases** (ATM-720; atm-lib's `sprints::sprint_views` and `releases::release_views`), served on
+  routes of their own since API 4.4 (ATM-1256, §2.5j), so a page of tasks reads none of the others for them; an atm
+  before 4.4 serves them in this response:
+  - `sprints` is `{ sprints, backlog, from_phases }`: every sprint in the project's order, closed ones
     too, with its stored fields and its figures over the working tasks and the archive:
     - `done`, `total` and `percent`: the summary's one rule, done of the tasks but the skipped, 100 with none;
     - `added`, `carried` and `review_pending`;
@@ -229,7 +231,7 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
 
     `backlog` is the unfinished tasks in no sprint, as `atm sprint list` counts them. An unmigrated project's phases
     are served as the sprints `atm db migrate` would make (the migration's rule, on a copy), with `from_phases`.
-  - The response's `releases` lists every release, archived ones too, with its `sprints`, its tasks by stage (`total`,
+  - `releases` lists every release, archived ones too, with its `sprints`, its tasks by stage (`total`,
     `done`, `in_pr`, `merged`) and its `notes` (`{ groups, open }`, as `atm release notes` drafts them, with task keys).
   - Each task's `derived.sprint` is the sprint it is in, and `derived.carried` how many sprints it was carried through
     before it.
@@ -465,6 +467,17 @@ is left on it, where the burndown's forecast ends), its `work` and its review
 `reviews` and `blocks` (each `{from, to, by?}`), what it has of them; nothing of its text. The page runs its charts,
 search and filters on them as on tasks (the archive's count: progress is history). Never cached; asked again with each
 change while shown. Task data over the size limit: `413`. The app's command is `project_history`.
+
+### 2.5j `…/sprints` and `…/releases`: the sprints and releases with their figures (ATM-1256)
+
+The sprints and releases §2.5 describes, which the tasks route served with every page until API 4.4:
+`GET api/v2/workspaces/<w>/projects/<p>/sprints` (and `api/v1/projects/<p>/sprints`), no query, answers
+`{generated_at, sprints, backlog, from_phases}` (`SprintViews`); `…/releases` answers `{generated_at, releases}`
+(`ReleaseViews`), each release with its figures and notes. Each has an `ETag` of its own from the working tasks and the
+archive: `304` until the task data changes. The page asks for both with the project's load when its task data
+changed, so once per data version; from an atm before 4.4, it reads them from the tasks route's answer. `atm task list
+--json --all` still prints them beside the tasks. Task data over the size limit: `413`. The app's commands are
+`project_sprints` and `project_releases`.
 
 ### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
 

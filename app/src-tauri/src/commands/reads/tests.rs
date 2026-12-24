@@ -213,6 +213,12 @@ fn a_workspace_or_project_that_isnt_there_is_not_found() {
         block_on(project_graph(state(), default(), p9.clone())).map(drop)
     ));
     assert!(not_found(
+        block_on(project_sprints(state(), default(), p9.clone())).map(drop)
+    ));
+    assert!(not_found(
+        block_on(project_releases(state(), default(), p9.clone())).map(drop)
+    ));
+    assert!(not_found(
         block_on(project_work(state(), default(), p9.clone())).map(drop)
     ));
     assert!(not_found(
@@ -484,6 +490,17 @@ fn the_graph_is_atm_libs() {
     let app = app_on(&atm);
     let answer = block_on(project_graph(app.state(), default(), p1()));
     assert_eq!(answer, Ok(member(&atm).graph().expect("graph")));
+}
+
+/// The sprints and the releases are atm-lib's (ATM-1256)
+#[test]
+fn the_sprints_and_releases_are_atm_libs() {
+    let atm = atm();
+    let app = app_on(&atm);
+    let sprints = block_on(project_sprints(app.state(), default(), p1()));
+    assert_eq!(sprints, Ok(member(&atm).sprints().expect("sprints")));
+    let releases = block_on(project_releases(app.state(), default(), p1()));
+    assert_eq!(releases, Ok(member(&atm).releases().expect("releases")));
 }
 
 /// The history is atm-lib's (ATM-1232)

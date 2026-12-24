@@ -22,6 +22,7 @@ import type {
   MachineOs,
   ProjectSummary,
   SearchResults,
+  SprintViews,
   TaskSnapshot,
   TaskTallies,
   WorkingCopy,
@@ -377,6 +378,9 @@ type TaskViewList = Partial<Omit<TaskSnapshot, 'collection' | 'features' | 'arch
   archive?: unknown;
   problems?: unknown;
   archive_hint?: unknown;
+  /** What an atm before API 4.4 served with the tasks, rather than on routes of their own (ATM-1256) */
+  sprints?: SprintViews;
+  releases?: unknown;
 };
 
 /** Whether an answer says its project keeps an archive (ATM-1216): kept unless it says not, as an older atm's answer

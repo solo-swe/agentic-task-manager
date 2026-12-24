@@ -88,7 +88,7 @@ const source = (
   tasks: Task[],
   claims = new Map<string, Claim>(),
   vocab: Vocabulary = DEFAULT_VOCABULARY,
-): ProjectSource => ({ project: p, tasks: withKinds(tasks, vocab), claims, vocab, sprints: NO_SPRINTS, releases: [] });
+): ProjectSource => ({ project: p, tasks: withKinds(tasks, vocab), claims, vocab });
 
 describe('combinedTimeline', () => {
   const MIN = 60_000;
@@ -365,8 +365,6 @@ describe('loadProjectSources', () => {
         tasks: [live[0], archived[0]],
         claims,
         vocab,
-        sprints,
-        releases: [{ id: '1.0' }],
         meta: { project: 'A' },
         live,
         archived,

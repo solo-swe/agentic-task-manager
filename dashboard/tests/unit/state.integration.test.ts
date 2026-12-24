@@ -4,7 +4,7 @@ import { useTabHistory } from '../../src/lib/navigation';
 import { DashboardState } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
-import { asTally, asTaskViews, v1Tasks } from './api.helpers';
+import { asPlan, asTally, asTaskViews, planRoute, v1Tasks } from './api.helpers';
 
 // The dashboard's state (lib/state.svelte.ts) with every module under it together: the loaders, navigation, the view
 // store, the preferences, the client layer, against a fake atm serve (fetch stubbed) on a real page. Its own unit
@@ -28,6 +28,9 @@ const server = (projects: unknown = PROJECTS, data: { meta?: unknown; tasks?: un
     if (failure) return Promise.resolve(new Response('nope', { status: failure }));
     // The tally of the same tasks (ATM-1221), which a view brought back is checked against
     if (path.endsWith('/tally')) return ok(asTally(data));
+    // Its sprints and releases (ATM-1256)
+    const plan = planRoute(path);
+    if (plan) return ok(asPlan(data, plan));
     return ok(path.startsWith('/api/projects') ? projects : path.startsWith('/api/v1/') ? asTaskViews(data) : data);
   });
 /** A project with task keys (ADR-007): UUIDs stored, keys shown, ATM now and T before */
@@ -108,6 +111,8 @@ describe('DashboardState', () => {
         if (path.startsWith('/api/v2/workspaces/work/projects?') || path === '/api/v2/workspaces/work/projects')
           return ok({ projects: [project('w1')] });
         if (path.endsWith('/tally')) return ok(asTally(standard));
+        const plan = planRoute(path);
+        if (plan) return ok(asPlan(standard, plan));
         if (path.startsWith('/api/v2/workspaces/work/'))
           return ok(path.includes('/tasks') ? asTaskViews(standard) : standard);
         return other(url);
@@ -126,6 +131,9 @@ describe('DashboardState', () => {
           '/api/v2/workspaces/work/projects/w1/tally',
           '/api/v2/workspaces/work/projects/w1/stats',
           '/api/v2/workspaces/work/projects/w1/sync',
+          // Its sprints and releases once its task data is in (ATM-1256)
+          '/api/v2/workspaces/work/projects/w1/sprints',
+          '/api/v2/workspaces/work/projects/w1/releases',
         ]);
         s.openWorkspace('default');
         expect(location.pathname).toBe('/');
@@ -157,6 +165,8 @@ describe('DashboardState', () => {
         '/api/v1/projects/p2/tally',
         '/api/v1/projects/p2/stats',
         '/api/v1/projects/p2/sync',
+        '/api/v1/projects/p2/sprints',
+        '/api/v1/projects/p2/releases',
       ]);
     });
 

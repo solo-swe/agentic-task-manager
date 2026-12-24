@@ -3425,7 +3425,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(await paged('sort=key&blocked=true'), [['FND-3'], 1]);
         assert.deepEqual(await paged('sort=priority&offset=1&limit=1'), [['FND-1'], 3]);
         const counted = (await (await fetch(`${tallyUrl}?status=todo`)).json()).working.facets;
-        // FND-3 labelled above: only FND-1 of the two to do has no label
+        // FND-3 given a label above: only FND-1 of the two to do has no label
         assert.deepEqual([counted.matching, counted.label.none, counted.sprint.none], [2, 1, 2]);
         // One task's view by its key, with the tasks it links (ATM-1222, ATM-1239): the same on both stores; a key
         // of no task a 404
@@ -3564,10 +3564,23 @@ describe('a page from its tasks alone (ATM-1255)', () => {
             })),
           ];
         };
+        // The sprints and releases on routes of their own (ATM-1256), the tasks route without them
+        const plan = async (route) => {
+          const answer = await fetch(tasksUrl.replace(/tasks$/, route));
+          assert.equal(answer.status, 200, route);
+          assert.match(answer.headers.get('etag') ?? '', /^"[0-9a-f]{16}"$/, route);
+          const { generated_at, ...body } = await answer.json();
+          assert.equal(typeof generated_at, 'string');
+          return body;
+        };
+        const page = await (await fetch(`${tasksUrl}?limit=0`)).json();
         shown[store] = {
           key: await views('sort=key&limit=5'),
           board: await views('sort=ready_first&status=todo&limit=2'),
           cut: await views('sort=key&offset=2&limit=2&sprint=S1'),
+          sprints: await plan('sprints'),
+          releases: await plan('releases'),
+          inTasks: ['sprints', 'releases'].filter((part) => part in page),
         };
       } finally {
         atm(['service', 'stop'], root);
@@ -3583,5 +3596,11 @@ describe('a page from its tasks alone (ATM-1255)', () => {
     assert.deepEqual([of('PGE-5').ready, of('PGE-5').sprint], [true, 'S1']);
     assert.deepEqual(of('PGE-3').linked, ['PGE-2', 'PGE-1']);
     assert.deepEqual(shown.files.board, [3, [{ ...of('PGE-5') }, { ...of('PGE-2') }]]);
+    assert.deepEqual(
+      shown.files.sprints.sprints.map((s) => [s.id, s.total, s.done]),
+      [['S1', 5, 1]],
+    );
+    assert.deepEqual(shown.files.releases, { releases: [] });
+    assert.deepEqual(shown.files.inTasks, []);
   });
 });

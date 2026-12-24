@@ -5,8 +5,8 @@
 use super::commands::{
     AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, clashes_of, document_of,
     documents_of, file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, graph_of,
-    history_of, logo_of, members_of, review_of, reviews_of, search_in, stats_of, sync_of, tally_of,
-    task_of, work_of, workspaces_of,
+    history_of, logo_of, members_of, releases_of, review_of, reviews_of, search_in, sprints_of,
+    stats_of, sync_of, tally_of, task_of, work_of, workspaces_of,
 };
 use super::*;
 use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
@@ -590,6 +590,18 @@ fn expected_answers(
             serde_json::to_value(graph_of(workspaces, &work, &app).expect("graph")).expect("json"),
         ),
         (
+            "project_sprints",
+            with(json!({})),
+            serde_json::to_value(sprints_of(workspaces, &work, &app).expect("sprints"))
+                .expect("json"),
+        ),
+        (
+            "project_releases",
+            with(json!({})),
+            serde_json::to_value(releases_of(workspaces, &work, &app).expect("releases"))
+                .expect("json"),
+        ),
+        (
             "project_work",
             with(json!({})),
             serde_json::to_value(work_of(workspaces, &work, &app).expect("work")).expect("json"),
@@ -865,6 +877,8 @@ fn app_with_the_reads(
             project_tally,
             project_task,
             project_graph,
+            project_sprints,
+            project_releases,
             project_work,
             project_clashes,
             project_history,

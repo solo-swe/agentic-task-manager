@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1257,
+    "next_number": 1258,
     "review": "async"
   },
   "tasks": [
@@ -32293,7 +32293,8 @@
       ],
       "dependencies": [
         "01a2a7b5-ca6b-7442-9912-48a2aa27f169",
-        "01a2a7c8-40f3-705d-a867-e485bd472e3f"
+        "01a2a7c8-40f3-705d-a867-e485bd472e3f",
+        "01a2a921-3ac3-7000-bafe-162f84bfea0c"
       ],
       "requirements": [],
       "use_cases": [],
@@ -32303,7 +32304,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T11:00:39Z",
-      "updated_at": "2026-12-24T11:20:54Z",
+      "updated_at": "2026-12-24T17:37:41Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32452,10 +32453,10 @@
     {
       "id": "01a2a7c8-40f3-705d-a867-e485bd472e3f",
       "number": 1256,
-      "name": "The dashboard on sidedb b1b3c: the route’s answer without the tasks, and the benchmark",
+      "name": "The dashboard on sidedb b1b3c: the sprints and releases on routes of their own",
       "type": "feature",
-      "status": "blocked",
-      "description": "Part 3c of [ATM-1223](pages and counts read from sidedb), on ATM-1255: the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the route serves beside the page** reads no task on sidedb: the sprints' figures from the sprints' aggregates (`Store::sprint_counts`), the releases' from those and their tasks' counts, no archive hint (it keeps none), the settings and vocabulary from the lazy settings read (ATM-1254).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
+      "status": "in_progress",
+      "description": "Part 3c of [ATM-1223](pages and counts read from sidedb), on ATM-1255: the sprints and releases leave the tasks route for routes of their own (the answer to this task's question: option a).\n\n## Change\n- **Two routes** (API 4.4): `…/projects/<p>/sprints` (the sprint views with their figures, as the tasks route served them) and `…/projects/<p>/releases` (the release views, notes included), each with an `ETag` from the task data, so the page asks again only when the data changed. The app gets a command for each.\n- **The tasks route** no longer serves `sprints` and `releases`; `atm task list --json --all` still prints them, worked out beside the snapshot.\n- **The dashboard** asks the two routes with the project's load, once per data version (its last answer's `ETag`), and reads them from the tasks answer only from an older atm (one whose API doesn't fit).\n\n## Done when\nThe page shows the same sprints and releases from the new routes, and a page of tasks is served without them.\n",
       "priority": "P2",
       "labels": [
         "storage"
@@ -32468,10 +32469,11 @@
       "files": [
         "crates/atm-lib/src/snapshot.rs",
         "crates/atm-lib/src/sprints/views.rs",
-        "tests/scripts/bench.mjs"
+        "crates/atm-api/src/routes.rs",
+        "dashboard/src/lib/page-loader.svelte.ts"
       ],
       "created_at": "2026-12-24T11:20:48Z",
-      "updated_at": "2026-12-24T11:35:30Z",
+      "updated_at": "2026-12-24T17:37:40Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32484,7 +32486,29 @@
       "related": [
         "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
       ],
-      "started_at": "2026-12-24T11:34:59Z",
+      "blocks": [
+        {
+          "from": "2026-12-24T11:35:30Z",
+          "to": "2026-12-24T17:36:05Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-24T11:34:59Z",
+          "to": "2026-12-24T11:35:30Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-24T17:36:05Z",
+          "kind": "answer",
+          "text": "The tasks route answers every page with the sprints and releases and their figures, and a release view holds its release notes, made from every task of the release. A page alone then still reads most tasks on sidedb. (a) Recommended: the sprints and releases leave the tasks route for routes of their own, asked once per data version as the tally is (API 4.4, the dashboard asks them there). (b) Keep them in the route, worked out from new store fields (carried, added mid-sprint) and aggregates, the release notes still reading each release tasks. (c) Keep them as they are: the page is lazy, the sprints and releases still read every task. Which? → a: the sprints and releases move to routes of their own, asked once per data version (API 4.4)",
+          "by": "claude:1e915263"
+        }
+      ],
+      "started_at": "2026-12-24T17:36:09Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
         "name": "Hakan Serce",
@@ -32492,13 +32516,43 @@
       },
       "worker": {
         "who": "claude:1e915263",
-        "since": "2026-12-24T11:34:59Z"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "The tasks route answers every page with the sprints and releases and their figures, and a release view holds its release notes, made from every task of the release. A page alone then still reads most tasks on sidedb. (a) Recommended: the sprints and releases leave the tasks route for routes of their own, asked once per data version as the tally is (API 4.4, the dashboard asks them there). (b) Keep them in the route, worked out from new store fields (carried, added mid-sprint) and aggregates, the release notes still reading each release tasks. (c) Keep them as they are: the page is lazy, the sprints and releases still read every task. Which?"
+        "since": "2026-12-24T17:36:09Z"
+      }
+    },
+    {
+      "id": "01a2a921-3ac3-7000-bafe-162f84bfea0c",
+      "number": 1257,
+      "name": "The dashboard on sidedb b1b3d: the rest of the route without the tasks, and the benchmark",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 3d of [ATM-1223](pages and counts read from sidedb), on ATM-1256 (the sprints and releases on routes of their own): the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the tasks route serves beside the page** reads no task on sidedb: the settings and vocabulary from the lazy settings read (ATM-1254), no archive hint (sidedb keeps no archive), the file's problems none (sidedb has no file to be malformed).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
       ],
-      "blocked_at": "2026-12-24T11:35:30Z"
+      "dependencies": [
+        "01a2a7c8-40f3-705d-a867-e485bd472e3f"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/snapshot.rs",
+        "tests/scripts/bench.mjs"
+      ],
+      "created_at": "2026-12-24T17:37:36Z",
+      "updated_at": "2026-12-24T17:37:36Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T17:37:36Z"
+        }
+      ],
+      "related": [
+        "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
+      ]
     }
   ]
 }

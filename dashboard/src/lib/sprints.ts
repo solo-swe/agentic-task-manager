@@ -1,4 +1,5 @@
-// Sprints (docs/sprints-and-releases-design.md), as atm serves them with the tasks (ATM-720): each sprint in the
+// Sprints (docs/sprints-and-releases-design.md), as atm serves them on their own route (ATM-720, ATM-1256: with the
+// tasks from an atm before API 4.4; lib/plan.ts): each sprint in the
 // project's order with its figures (done, total and percent by one rule, added, carried, the sprint review pending,
 // the days to its due date by the project's day), the backlog as `atm sprint list` counts it, and each task's sprint
 // (`derived.sprint`). An unmigrated project's phases come as the sprints `atm db migrate` would make (`fromPhases`,
@@ -24,8 +25,8 @@ export interface SprintModel {
 /** A project without sprints */
 export const NO_SPRINTS: SprintModel = { sprints: [], derived: false, backlog: 0, sprintOf: () => undefined };
 
-/** The sprints atm serves with the tasks (the response's `sprints`), as the dashboard uses them; none before atm has
- * served any */
+/** The sprints atm serves (the sprints route's answer, or an older atm's tasks answer's `sprints`), as the dashboard
+ * uses them; none before atm has served any */
 export function fromServedSprints(served: SprintViews | undefined): SprintModel {
   if (!served) return NO_SPRINTS;
   return {

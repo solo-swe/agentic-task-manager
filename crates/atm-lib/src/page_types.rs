@@ -20,6 +20,7 @@ use crate::machines::{
     MachineAddition, MachineCatalog, MachineList, MachineRemoval, MachineSuggestionList,
     RemoteAddition, RemoteEntryRemoval, RemoteProjectMove,
 };
+use crate::releases::ReleaseViews;
 use crate::remote::{ConnectionNotice, MachineNotice, RemoteChangeNotice, RemoteReply};
 use crate::review_drafts::{DraftUpdate, NewDraft};
 use crate::review_pages::{ReviewList, ReviewPage};
@@ -30,6 +31,7 @@ use crate::review_requests::{
 };
 use crate::reviews::{Annotations, ReviewHeader};
 use crate::snapshot::TaskSnapshot;
+use crate::sprints::SprintViews;
 use crate::stats::ProjectStats;
 use crate::sync_line::SyncAnswer;
 use crate::tally::TaskTallies;
@@ -74,6 +76,8 @@ pub fn page_types() -> Types {
         .register::<WorkspaceMembers>()
         .register::<WorkspaceProjects>()
         .register::<TaskSnapshot>()
+        .register::<SprintViews>()
+        .register::<ReleaseViews>()
         .register::<Claim>()
         .register::<SearchResults>()
         .register::<ReviewList>()

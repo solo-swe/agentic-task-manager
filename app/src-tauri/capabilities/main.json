@@ -16,6 +16,8 @@
     "allow-project-task",
     "allow-task-changes",
     "allow-project-graph",
+    "allow-project-sprints",
+    "allow-project-releases",
     "allow-project-work",
     "allow-project-clashes",
     "allow-project-history",

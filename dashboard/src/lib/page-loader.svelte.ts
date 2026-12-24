@@ -24,6 +24,7 @@ import {
   type AbsentMachine,
   type RemoteEntry,
 } from './remote-projects';
+import { loadPlan } from './plan';
 import type { DashboardState } from './state.svelte';
 import { loadStats } from './stats';
 import { loadSync } from './sync-line';
@@ -356,8 +357,17 @@ export class PageLoader {
     const [result, claims, tally] = await loads;
     // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's
     if (!ticket.current(key)) return false;
+    // Its sprints and releases (ATM-1256), from their own routes, once per data version: when the task data changed.
+    // An atm not known to speak this page's API served them with the tasks; the inbox has none
+    const planned = page.viewsFit === 'compatible' && collection === 'tasks' && !result.unchanged;
+    const loaded = planned
+      ? { ...result.loaded, ...(await loadPlan(project)) }
+      : result.unchanged
+        ? null
+        : result.loaded;
+    if (!ticket.current(key)) return false;
     if (!result.unchanged) this.#tasks = result.validators;
-    page.showLoaded(project, { loaded: result.unchanged ? null : result.loaded, claims, tally });
+    page.showLoaded(project, { loaded, claims, tally });
     return true;
   }
 

@@ -268,7 +268,9 @@ fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() 
     // A page of none (ATM-1218): what comes with the tasks, and their total, without any
     let none = answer(get_tasks(&member, &query("limit=0"), &plain())).unstamped();
     assert_eq!((ids(&none).len(), &none["total"]), (0, &json!(3)));
-    assert!(!none["meta"].is_null() && !none["vocabulary"].is_null() && !none["sprints"].is_null());
+    assert!(!none["meta"].is_null() && !none["vocabulary"].is_null());
+    // The sprints and releases are routes of their own (ATM-1256)
+    assert!(none.get("sprints").is_none() && none.get("releases").is_none());
     // The List's and the board's orders (ATM-1237): T-1 and T-3 to do and ready (no dependencies), by number
     assert_eq!(page("sort=priority"), ("T-1 T-2 T-3".into(), json!(3)));
     assert_eq!(page("sort=ready_first"), ("T-1 T-3 T-2".into(), json!(3)));

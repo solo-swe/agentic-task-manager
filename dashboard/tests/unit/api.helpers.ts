@@ -5,6 +5,17 @@ import { sprintModel, tallyOf, withKinds } from './views';
 /** GET api/v1/projects/<id>/tasks for a project holding `data` as its tasks.json: its meta, its size, its sprints and
  * each task as a view, in its sprint (ATM-720; the sprints are views.ts's fake of atm's). The other derived values are
  * left out. */
+/** The sprints or the releases route's answer (ATM-1256) for the task data, as `asTaskViews` counts the sprints; no
+ * releases */
+export function asPlan(data: { meta?: unknown; tasks?: unknown[] }, route: 'sprints' | 'releases') {
+  return route === 'sprints' ? asTaskViews(data).sprints : { releases: [] };
+}
+
+/** The plan route a request's path names, if it names one */
+export function planRoute(path: string): 'sprints' | 'releases' | null {
+  return path.endsWith('/sprints') ? 'sprints' : path.endsWith('/releases') ? 'releases' : null;
+}
+
 export function asTaskViews(data: { meta?: unknown; tasks?: unknown[] }, bytes = JSON.stringify(data).length) {
   const tasks = (data.tasks ?? []) as Task[];
   const model = sprintModel(data.meta as TasksFile['meta'], tasks);

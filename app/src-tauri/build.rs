@@ -51,6 +51,8 @@ const COMMANDS: &[&str] = &[
     "project_task",
     "task_changes",
     "project_graph",
+    "project_sprints",
+    "project_releases",
     "project_work",
     "project_clashes",
     "project_history",

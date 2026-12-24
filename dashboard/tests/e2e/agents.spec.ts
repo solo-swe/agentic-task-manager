@@ -69,7 +69,8 @@ test.describe('Agents tab', () => {
       },
     ]);
     await openAgents(page, tasksServer);
-    expect(await barsOf(page, 'claude:bob00002')).toEqual(['T-002', 'T-005', 'T-007']);
+    // Once the lanes are drawn: the panel shows before its work comes in
+    await expect.poll(() => barsOf(page, 'claude:bob00002')).toEqual(['T-002', 'T-005', 'T-007']);
     await expect(lane(page, 'claude:bob00002').locator('.agent-now')).toHaveText('Now: T-007');
   });
 
