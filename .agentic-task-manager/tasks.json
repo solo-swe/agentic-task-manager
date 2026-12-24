@@ -30410,14 +30410,14 @@
       "description": "As [ATM-1206](sidedb 0.4) did for 0.4 (and ATM-1125 for 0.3, the earlier tasks for 0.1 and 0.2): try sidedb 0.5 and report what it changes for atm.\n\n## What to do\n- Read what 0.5 offers from its public docs and its GitHub repository only (release notes, changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/` (a workspace of its own, never built by CI) that runs atm's real cases on 0.5:\n  - the task and inbox collections, the paged and counted reads ATM-1220 and ATM-1223 need, the search (ATM-1166);\n  - the schema's derived values, lenses, hooks and CEL rules (key renumbering, the owner and worker earliest-wins rule of ATM-1085);\n  - sync, its status and feeds (one per review watch, one for the dashboard), and what our open requests asked for (SDB-IN-11 conflicts for ATM-1219, SDB-IN-12 recovery);\n  - the project config's `atm.db.*` parameters.\n- The report in `docs/` beside the earlier ones, covering:\n  - what is new or changed since 0.4;\n  - what it fixes in atm's integration, and what it breaks;\n  - what of atm's own code it lets go, such as counts, tallies or derived calculations sidedb could do;\n  - what atm should adopt now, and as which tasks.\n- Follow-up tasks for what the report recommends, with their dependencies; the sprint's waiting tasks unblocked or updated.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "spikes/",
         "docs/"
       ],
       "created_at": "2026-12-24T00:59:32Z",
-      "updated_at": "2026-12-24T00:59:38Z",
+      "updated_at": "2026-12-24T01:09:25Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30435,6 +30435,22 @@
       "started_at": "2026-12-24T00:59:38Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "f4cd2ca13aa3c229a45a2035e6f4bbc829d22ff5",
+      "completed_at": "2026-12-24T01:09:25Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T01:09:25Z",
+          "kind": "review",
+          "text": "sidedb 0.5 delivers SDB-IN-11 (clashes listed and settled) and SDB-IN-12 (recovery on a followed feed). Its list search answers ATM-1166. Everything from 0.4 holds, and atm store compiles unchanged (one test line, 473 tests pass). Follow-ups: ATM-1227 (pin 0.5), ATM-1228 (sync line from the feed), ATM-1229 (labels and notes search). ATM-1219 is unblocked. Check: format 8 means no going back to 0.4.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
