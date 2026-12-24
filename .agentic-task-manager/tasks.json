@@ -29827,7 +29827,7 @@
       "description": "Part d of [ATM-1087](the dashboard on sidedb): a sync line from sidedb’s sync status, kept current by the change feed (part a). Offline when the last failure is later than the last success, its message as the tooltip. Otherwise Synced and how long ago, with N changes waiting when writes are pending. Conflicts are ATM-1215’s follow-up task, waiting on sidedb (SDB-IN-11). Done when: e2e specs cover the sync line, synced and offline.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a4f9-e718-721e-adaa-10772ce3c359"
       ],
@@ -29835,7 +29835,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:23Z",
-      "updated_at": "2026-12-23T23:44:56Z",
+      "updated_at": "2026-12-24T00:00:28Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29863,11 +29863,26 @@
           "kind": "answer",
           "text": "Conflicts: sidedb 0.4 keeps clashes (Update::Clash in the feed) but has no call to list the unsettled ones and none to settle one, and its docs don’t say whether writing the field again clears a clash. Ask sidedb for a clashes list and a resolve call first (I file it in its inbox), and do the sync line alone now? Or have the page read clashes from the feed from its start and settle one by writing the chosen value? → Do the sync line now. Conflicts move to a task of their own, waiting on sidedb’s clashes list and resolve call (SDB-IN-11).; The sync line: sidedb says the last success, the failures in a row, the last failure’s message, the next sync due and whether writes are waiting to go out, but nothing called offline. Show offline when the last failure is later than the last success, with its message as the tooltip? → Offline when the last failure is later than the last success, its message as the tooltip. Otherwise Synced and how long ago, with N changes waiting when writes are pending.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T00:00:28Z",
+          "kind": "review",
+          "text": "Sync line in the footer and the app status bar: Synced N m ago, or Offline (red, failure message in its tooltip), plus changes waiting (sidedb gives a yes or no, not a count). New GET sync route (v1 and v2) and app command project_sync, API 2.3. Check: the state rule in atm-common sync_status, and that the app shows a recovery only on the next change (waits on SDB-IN-12).",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-23T23:44:56Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "27292460f4ed349b35f82b3415bd29fe1ec20551",
+      "review": "batch",
+      "completed_at": "2026-12-24T00:00:28Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
