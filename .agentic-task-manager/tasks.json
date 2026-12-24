@@ -32320,7 +32320,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:49:42Z",
-      "updated_at": "2026-12-24T21:25:48Z",
+      "updated_at": "2026-12-24T21:34:25Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32342,7 +32342,9 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-24T21:25:48Z"
-      }
+      },
+      "commit": "92cd89565fc4d598fa9fae8d1b925c43edb28947",
+      "review": "batch"
     },
     {
       "id": "01a2a9da-02c8-70a7-8dc6-25ec26431bec",
