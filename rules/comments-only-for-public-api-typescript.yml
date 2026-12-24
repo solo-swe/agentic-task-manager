@@ -1,0 +1,48 @@
+id: comments-only-for-public-api-typescript
+language: TypeScript
+severity: error
+message: "No comments but public API documentation: name and organize the code so it says what the comment would."
+note: "JSDoc (`/** … */`) documents what a module exports (its public members too); tool directives stay; a comment that is truly needed goes on the line after `// ast-grep-ignore: comments-only-for-public-api-typescript`."
+utils:
+  documented-export:
+    any:
+      - kind: export_statement
+      - all:
+          - any:
+              - kind: public_field_definition
+              - kind: method_definition
+          - not:
+              has:
+                kind: private_property_identifier
+          - not:
+              has:
+                kind: accessibility_modifier
+                regex: "^(private|protected)$"
+          - inside:
+              kind: export_statement
+              stopBy: end
+      - all:
+          - any:
+              - kind: property_signature
+              - kind: method_signature
+          - inside:
+              kind: export_statement
+              stopBy: end
+rule:
+  all:
+    - kind: comment
+    - not:
+        regex: "^//\\s*(ast-grep-ignore|eslint-|@ts-|prettier-ignore|svelte-ignore)|^/\\*\\s*(eslint-|global |prettier-ignore)"
+    - not:
+        all:
+          - regex: "^/\\*\\*"
+          - precedes:
+              stopBy:
+                not:
+                  kind: comment
+              matches: documented-export
+ignores:
+  - "spikes/**"
+  - "dashboard/dist/**"
+  - "dashboard/node_modules/**"
+  - ".generated/**"

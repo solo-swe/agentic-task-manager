@@ -1,0 +1,63 @@
+id: comments-only-for-public-api-rust
+language: Rust
+severity: error
+message: "No comments but public API documentation: name and organize the code so it says what the comment would."
+note: "A doc comment documents an item marked `pub` (a variant of a pub enum, a method of a pub trait); a comment that is truly needed goes on the line after `// ast-grep-ignore: comments-only-for-public-api-rust`."
+rule:
+  any:
+    - all:
+        - any:
+            - kind: line_comment
+            - kind: block_comment
+        - not:
+            has:
+              any:
+                - kind: outer_doc_comment_marker
+                - kind: inner_doc_comment_marker
+        - not:
+            regex: "^//\\s*ast-grep-ignore"
+    - all:
+        - any:
+            - kind: line_comment
+            - kind: block_comment
+        - has:
+            kind: outer_doc_comment_marker
+        - not:
+            inside:
+              kind: macro_definition
+              stopBy: end
+        - precedes:
+            stopBy:
+              not:
+                any:
+                  - kind: line_comment
+                  - kind: block_comment
+                  - kind: attribute_item
+            all:
+              - not:
+                  any:
+                    - kind: line_comment
+                    - kind: block_comment
+                    - kind: attribute_item
+              - not:
+                  has:
+                    kind: visibility_modifier
+                    regex: "^pub$"
+              - not:
+                  all:
+                    - kind: enum_variant
+                    - inside:
+                        kind: enum_item
+                        stopBy: end
+                        has:
+                          kind: visibility_modifier
+                          regex: "^pub$"
+              - not:
+                  inside:
+                    kind: trait_item
+                    stopBy: end
+                    has:
+                      kind: visibility_modifier
+                      regex: "^pub$"
+ignores:
+  - "spikes/**"
