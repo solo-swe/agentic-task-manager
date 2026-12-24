@@ -32793,7 +32793,8 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-24T23:36:19Z"
-      }
+      },
+      "commit": "7e769d14e3b2c92f4cf719de8dfaee3203a0b4a6"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723b0555d792",

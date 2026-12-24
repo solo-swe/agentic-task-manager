@@ -65,6 +65,9 @@ unused-allowed-license = "allow"
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+deny = [
+  { crate = "sidedb", wrappers = ["atm-db", "atm-review", "atm-fs"], reason = "a store's implementation: only the crates holding its modules use it, everything else the Store traits" },
+]
 
 [sources]
 unknown-registry = "deny"

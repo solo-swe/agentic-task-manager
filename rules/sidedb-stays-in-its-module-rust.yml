@@ -1,0 +1,24 @@
+id: sidedb-stays-in-its-module-rust
+language: Rust
+severity: error
+message: "sidedb is a store's implementation: outside its own modules, talk to the Store traits and assume nothing about how sidedb works."
+note: "Move what needs sidedb into its module (crates/atm-db/src/sidedb, crates/atm-review/src/sidedb, crates/atm-fs/src/sidedb), and give the trait a capability that says the difference in the store's own words."
+rule:
+  all:
+    - any:
+        - kind: identifier
+        - kind: type_identifier
+        - kind: field_identifier
+        - kind: string_content
+    - regex: "(?i)sidedb"
+    - not:
+        inside:
+          kind: mod_item
+ignores:
+  - "spikes/**"
+  - "crates/atm-db/src/sidedb.rs"
+  - "crates/atm-db/src/sidedb/**"
+  - "crates/atm-review/src/sidedb.rs"
+  - "crates/atm-review/src/sidedb/**"
+  - "crates/atm-fs/src/sidedb.rs"
+  - "crates/atm-fs/src/sidedb/**"
