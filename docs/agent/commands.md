@@ -62,6 +62,9 @@ run:
 - `atm task resolve <id> <thread>`: resolve an open issue you started (only a person resolves another's); `atm task
   details <id>` shows the conversation, each thread with its state
 - `atm claim hold <id> && <command>`: keep your claim alive while a long command runs
+- `atm sync`: on a project on sidedb, sync its tasks and reviews with the remote now, instead of within sidedb's
+  minute (before taking work another machine may have taken, or to get yours out before you stop); on the task files
+  it says git carries them (`atm docs claims`)
 - `atm vcs commit <id> --file F …`: commit the task's files (`atm docs rules`)
 - `atm code annotate <path>[:<first>-<last>] [--at REV] [--json]`: what is behind lines before you change them: the
   task that wrote each, every commit that changed it, the review rounds it went through and the comments on it (on an

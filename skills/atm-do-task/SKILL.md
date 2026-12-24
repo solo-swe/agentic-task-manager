@@ -83,6 +83,10 @@ again). If the merge gave the task to someone else, atm refuses your commands on
 exit code 4): leave it to them and tell the user. After Step 7b, commit `tasks.json` once more and push it with the
 work. `atm docs shared` has the detail.
 
+**On a project on sidedb** (its `.agentic-task-manager/config` says `store = sidedb`): there is no `tasks.json` to
+commit or merge; the tasks sync by themselves, within a minute. Run `atm sync` before taking the task and once it is
+started, instead of the pull and push above, and again after Step 7b. `atm docs claims` has the detail.
+
 If the task has notes (`"notes"`), read them first: a `rejection` says what a reviewer wants changed, a `handoff` what
 the previous agent left unfinished, a `failure` why an earlier attempt failed. A task with `code_reviews` has had
 reviews (`atm review comments <CR> --open` lists what is still open in one).

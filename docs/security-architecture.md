@@ -2413,6 +2413,9 @@ run or used as a path, so:
 - **Commit IDs read from items are checked before they reach the VCS:** a task's commit is hexadecimal digits only
   (`CommitSha`), so an item naming `HEAD`, a ref, a range or an option doesn't read as one; a review's commits are full
   object IDs (`CommitId`, above).
+- **`atm sync` (ATM-1088)** runs the same sync now, with the clone's own remote and git credentials, as sidedb's
+  schedule would within its minute; it takes no argument, so no remote or path comes from its caller, and a project on
+  the task files syncs nothing. The skills pre-approve it for the task loop.
 - **Old data stays readable:** a bundle of a project's remote as sidedb 0.7 wrote it is read by every build, so a
   sidedb or Loro upgrade that can't read it fails a test before any user's data.
 - **Dependencies:** `sidedb` (=0.7.0), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass

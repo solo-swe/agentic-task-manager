@@ -19388,7 +19388,7 @@
       "description": "A10 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). `docs/agent/` and the skills cover `atm sync`, owner and worker in place of claims, and a project on sidedb. Then the agent sandbox is run (AGENTS.md, Security), since the skills change.\n\n## Done when\nThe sandbox passes.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94638375c2a6"
       ],
@@ -19397,9 +19397,9 @@
         "skills/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:34:33Z",
+      "updated_at": "2026-12-24T22:30:33Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "claude:1e915263",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -19410,7 +19410,17 @@
       "components": [
         "docs"
       ],
-      "number": 1088
+      "number": 1088,
+      "started_at": "2026-12-24T22:30:33Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T22:30:33Z"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9466da41ff4c",

@@ -43,6 +43,26 @@ fn finished() -> WorkingFolder<'static> {
 }
 
 #[test]
+fn sync_on_the_task_files_says_git_carries_them_and_its_dry_run_does_nothing() {
+    let mut f = finished();
+    super::sync(TEXT, &mut f).unwrap();
+    assert_eq!(
+        printed(),
+        "Nothing to sync: this project's data is in its files, which git pushes and pulls.\n"
+    );
+    super::sync(JSON, &mut f).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&printed()).unwrap(),
+        json!({"carrier": "git"})
+    );
+    super::sync(DRY, &mut f).unwrap();
+    assert_eq!(
+        printed(),
+        "[dry-run] would sync this project's data with its remote\n"
+    );
+}
+
+#[test]
 fn the_archive_moves_what_finished_long_enough_ago_and_says_what_it_kept() {
     let mut f = finished();
     let out = db(&mut f, &["archive"], TEXT).unwrap();

@@ -119,6 +119,9 @@ enum Command {
     /// The task files' maintenance
     #[command(subcommand)]
     Db(DbCommand),
+    /// Sync the project's data with its remote now (a project on sidedb: its tasks and reviews; on the task files, git
+    /// carries them)
+    Sync,
     /// Validate tasks.json: schema, vocabularies, dependencies.
     Doctor {
         /// Also warn about missing files
@@ -474,6 +477,7 @@ fn dispatch(
         Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
         Command::Code(command) => commands::code::run(command, ctx, folder).map(|()| 0),
         Command::Db(command) => commands::db::run(command, ctx, folder),
+        Command::Sync => commands::db::sync(ctx, folder).map(|()| 0),
         Command::Doctor { files } => commands::maintenance::doctor(files, ctx, folder),
         Command::Service {
             action,

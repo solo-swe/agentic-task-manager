@@ -70,6 +70,9 @@ review, so there is nothing to ask.
 people's loops work on one branch, so the loop syncs around each task whatever its push flags: it pulls
 (`git pull --no-rebase`) before taking a task, commits `tasks.json` and pushes the start at once, and after finishing a
 task commits `tasks.json` once more and pushes it with the work (step 7). With `--no-commit` it can't: say so and stop.
+On a project on sidedb (its `.agentic-task-manager/config` says `store = sidedb`; `atm docs claims`), there is no
+`tasks.json`: the loop runs `atm sync` before taking a task, once it is started and after finishing it, in place of
+those commits, pulls and pushes of `tasks.json`.
 
 ## Locate tasks.json
 

@@ -61,6 +61,7 @@ pub mod stats;
 pub mod status;
 pub mod stores;
 pub mod summary;
+pub mod sync;
 pub mod sync_line;
 pub mod tally;
 pub mod task_branches;

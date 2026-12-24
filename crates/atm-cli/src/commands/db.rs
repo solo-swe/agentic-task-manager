@@ -714,5 +714,37 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     Ok(())
 }
 
+/// `atm sync --json`'s answer.
+#[derive(serde::Serialize)]
+struct SyncAnswer {
+    carrier: atm_lib::sync::DataCarrier,
+}
+
+/// `atm sync`: the project's stores on sidedb synced with its remote now; on the task files, said that git carries
+/// them.
+pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    if ctx.dry_run {
+        say!(
+            folder,
+            "[dry-run] would sync this project's data with its remote"
+        );
+        return Ok(());
+    }
+    let project = folder.project()?;
+    let carrier = atm_lib::sync::sync(project)?;
+    if ctx.json {
+        print_json(&SyncAnswer { carrier });
+        return Ok(());
+    }
+    match carrier {
+        atm_lib::sync::DataCarrier::Sidedb => say!(project, "Synced with the remote."),
+        atm_lib::sync::DataCarrier::Git => say!(
+            project,
+            "Nothing to sync: this project's data is in its files, which git pushes and pulls."
+        ),
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
