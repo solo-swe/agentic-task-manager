@@ -31101,7 +31101,7 @@
         "dashboard/src/lib/tasks/"
       ],
       "created_at": "2026-12-24T03:37:42Z",
-      "updated_at": "2026-12-24T04:34:13Z",
+      "updated_at": "2026-12-24T05:08:38Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31138,7 +31138,9 @@
           "text": "Paging a grouped List: labels and components put a task in several groups plus No label, so one paged stream cannot fill grouped headers. (a) a query per group, each paged like a board column, with a none value for No label, No component and the backlog (recommended), (b) only the ungrouped List pages and a grouped List asks once for all its filtered tasks, (c) drop label and component grouping. Which? → a: a query per group, each paged like a board column, with a none value for No label, No component and the backlog; The List sorts by priority, which the route lacks: add a priority order to atm (effective priority, then phase, then key)? Recommended: yes. → Yes: a priority order in atm (effective priority, then phase, then key)",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "commit": "57318b811fa5d4d8dab908dbf39648587577c731",
+      "review": "batch"
     },
     {
       "id": "01a2a620-6695-708d-9b6c-56c7b5957271",
