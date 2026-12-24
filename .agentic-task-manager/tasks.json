@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1243,
+    "next_number": 1244,
     "review": "async"
   },
   "tasks": [
@@ -30023,7 +30023,7 @@
       "labels": [
         "storage"
       ],
-      "description": "Part b of [ATM-1087](the dashboard on sidedb), the last of b1 to b3: with every other reader of the full load moved off it (ATM-1220, ATM-1221, ATM-1222, as Hakan asked: every view's full load replaced before paging is turned on), the task list and board load only what they show, and the full load goes.\n\n## Change\n- The task list asks atm for its filters, search, sort and a page at a time, loading more as it scrolls; its \"12 tasks match\" is the answer's `total` (sidedb's count).\n- The board asks for each column as its own query, a page each, with the column's count from its `total`; recently updated or created from the query's order.\n- One path for both stores: atm pages from the database on sidedb and in memory on files.\n- The page's full load of the tasks is removed.\n\n## Done when\ne2e specs cover the count and the paging; the task list and board load only what they show (a spec counts the tasks asked for).\n",
+      "description": "Part b of [ATM-1087](the dashboard on sidedb): with every view paged (ATM-1220 to ATM-1242) and the loaded-tasks fallbacks gone (ATM-1243), the page's full load of the tasks goes.\n\n## Change\n- atm answers a project's facts without its tasks: its meta, vocabulary, sprints, releases, features, archive mode, problems, size and archive hint (the tasks route with no tasks asked for, or a route of its own), over HTTP, the app's commands and a remote machine.\n- The page's loader reads that instead of every task; `dashboard.tasks`, `taskMap`, the archive's full load, the worktree merge (`branches`, `mergeWorktrees`) and what kept them (T-525's kept answers) hold none.\n- The e2e fixture serves no full load: a spec counts that the project page asks for no task beyond its pages.\n\n## Done when\nThe project page loads only what it shows; e2e specs cover the count and the paging (a spec counts the tasks asked for).\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -30042,13 +30042,14 @@
         "01a2a690-28a5-731f-8fe5-3d86111a5c14",
         "01a2a690-2a0f-7179-a433-87b92057c732",
         "01a2a6bf-b70b-70c0-877d-6ca5d28dadcc",
-        "01a2a6bf-b869-7599-8545-339668551edb"
+        "01a2a6bf-b869-7599-8545-339668551edb",
+        "01a2a6e5-3bce-72a3-85e7-a784cb43a5a6"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T06:32:04Z",
+      "updated_at": "2026-12-24T07:13:03Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30082,6 +30083,11 @@
         {
           "from": "2026-12-24T00:06:28Z",
           "to": "2026-12-24T00:07:54Z",
+          "by": "claude:1e915263"
+        },
+        {
+          "from": "2026-12-24T07:11:48Z",
+          "to": "2026-12-24T07:13:03Z",
           "by": "claude:1e915263"
         }
       ],
@@ -30120,6 +30126,12 @@
           "at": "2026-12-24T06:32:04Z",
           "kind": "note",
           "text": "Also here now: once b4f, b4g and b4h (ATM-1240, 1241, 1242) are done, dashboard.pagedViews goes, with the loaded-tasks branches of TaskGrid, KanbanBoard, Filters and ScopeBar (the scope bar showing N from the facets matching).",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T07:13:03Z",
+          "kind": "handoff",
+          "text": "Split: b4i ATM-1243 removes pagedViews and the loaded-tasks fallbacks first. Left here: the full load itself, which still brings the meta, vocabulary, sprints and releases, so atm needs an answer of the project without its tasks.",
           "by": "claude:1e915263"
         }
       ]
@@ -31568,6 +31580,40 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2a6e5-3bce-72a3-85e7-a784cb43a5a6",
+      "number": 1243,
+      "name": "The dashboard on sidedb b4i: the loaded-tasks fallbacks gone",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part of [ATM-1218](the full load gone), split from it: now that every view pages (ATM-1235, 1236, 1240, 1241, 1242), the page stops falling back to the loaded tasks.\n\n## Change\n- `dashboard.pagedViews` goes, with the loaded-tasks branches of TaskGrid, KanbanBoard, Filters, ScopeBar and InboxView: the List, the board, the filters' counts, the scope bar's \"showing N\" and *Waiting on you* read atm's pages and tally only.\n- A remote project whose atm doesn't speak this page's API (an older one, which doesn't page) shows, in place of the List and the board, that its machine runs an older atm to update.\n- The derived lists nothing reads any more go from the page's state: `base`, `searched`, `filtered`, `unscoped`, `historyFiltered`, `history`, `leftovers`.\n\n## Done when\nNo view reads `dashboard.tasks`, `taskMap` or a list derived from them; unit, component and e2e tests updated (the older remote atm's notice covered).\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a6bf-b869-7599-8545-339668551edb"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/"
+      ],
+      "created_at": "2026-12-24T07:12:50Z",
+      "updated_at": "2026-12-24T07:12:50Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T07:12:50Z"
+        }
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ]
     }
   ]
 }
