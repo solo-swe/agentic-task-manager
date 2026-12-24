@@ -31085,7 +31085,7 @@
       "number": 1235,
       "name": "The dashboard on sidedb b4b: the task list paged",
       "type": "feature",
-      "status": "todo",
+      "status": "done",
       "description": "Part b4b of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the task list loads only what it shows.\n\n## Change\n- The task list asks atm for its filters, search, sort and a page at a time (the tasks route's `offset` and `limit`, ATM-1220), loading more as it scrolls; its \"N of M tasks\" is the answer's `total`.\n- The filter facets read the tally's counts for the filters on (b4a), not the loaded tasks.\n- The list's group headers and Include archived read the same answers.\n\n## Done when\ne2e specs cover the count, the paging as it scrolls and a spec counts the tasks asked for; unit tests of the list's source with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
@@ -31101,7 +31101,7 @@
         "dashboard/src/lib/tasks/"
       ],
       "created_at": "2026-12-24T03:37:42Z",
-      "updated_at": "2026-12-24T05:08:38Z",
+      "updated_at": "2026-12-24T05:08:49Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31137,10 +31137,29 @@
           "kind": "answer",
           "text": "Paging a grouped List: labels and components put a task in several groups plus No label, so one paged stream cannot fill grouped headers. (a) a query per group, each paged like a board column, with a none value for No label, No component and the backlog (recommended), (b) only the ungrouped List pages and a grouped List asks once for all its filtered tasks, (c) drop label and component grouping. Which? → a: a query per group, each paged like a board column, with a none value for No label, No component and the backlog; The List sorts by priority, which the route lacks: add a priority order to atm (effective priority, then phase, then key)? Recommended: yes. → Yes: a priority order in atm (effective priority, then phase, then key)",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T05:08:49Z",
+          "kind": "review",
+          "text": "The List pages from atm: a query per group (lib/tasks/list-query.ts), GroupPages and ListSource (list-source.svelte.ts) driven from ViewPanel, groups and counts from the tally facets (pagedGroups), headers from each group kinds, more as it scrolls. Filters counts and N of M read the facets. A key typed whole asks only=ID (new route param). A label filter with label grouping shows only the selected labels groups. Check TaskGrid and the fixture projection.",
+          "by": "claude:1e915263"
         }
       ],
       "commit": "57318b811fa5d4d8dab908dbf39648587577c731",
-      "review": "batch"
+      "review": "batch",
+      "started_at": "2026-12-24T05:08:48Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "completed_at": "2026-12-24T05:08:49Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a620-6695-708d-9b6c-56c7b5957271",
