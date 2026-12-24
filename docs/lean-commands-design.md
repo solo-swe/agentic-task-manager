@@ -1,0 +1,178 @@
+# Lean commands: every atm command does only the work it needs
+
+Status: proposed (2026-12-24), for Hakan's review. Follows the profile taken while benchmarking sidedb (ATM-1090).
+
+## 1. What was measured
+
+A release atm, 10,000 tasks (`tests/scripts/bench.mjs`'s generator), `ATM_TIMINGS` phases added to the sidedb store
+and to `atm db convert`.
+
+**A status change on sidedb: 1.5 s, of which the write is 3 ms.**
+
+| Step | Time |
+|---|---|
+| Full read #1: claim renewal, before every command, opens the project a second time and lists every task | ~570 ms |
+| Full read #2: the command reads the whole record | ~560 ms |
+| ↳ each full read: sidedb's change feed from the start ~430 ms, atm's decode ~100 ms, the records built ~27 ms | |
+| atm's rules on the whole record (a snapshot of every task, the ready tasks recomputed) | ~45 ms |
+| The plan: every item's fields compared, before and after | ~20 ms |
+| **The import of the one item that changed** | **~3 ms** |
+| The feed read back after the write | ~37 ms |
+| The rest (open, the view printed) | ~190 ms |
+
+On the files the same command takes 650 ms, `tasks.json` parsed three times (~90 ms each) for the same reason: a
+second project opened for claim renewal, and whole reads where one task is asked for.
+
+**A command on a 3-task project:** 3 ms on the files, ~25 ms on sidedb: opening the repository and the database,
+upgrading the schema and attaching the schedule on every open, the reviews' database too.
+
+**`atm db convert` of 10,000 tasks: 12.1 s.** `tasks.json` read 0.17 s; the database created 0.04 s; the plan
+0.06 s; **the import of 10,000 items, one call, 3.8 s (~380 µs an item); a second import for the links, as they need
+the new items' IDs, 5.9 s (~590 µs a link)**; the feed read back 1.6 s; the sync 0.11 s. Neither a batch nor a
+manual-sync handle is used. **This repository (538 reviews): 15.4 s, 13.1 s of it the reviews:** each review imported
+reads and settles every review already in the store, so the cost grows with the square of their number.
+
+**jsongit plays no part on sidedb:** a command on a project on sidedb parses no `tasks.json` and keeps no file up to
+date; it takes the task folder's lock file and checks that no `tasks.json` is left over, both trivial. Nothing here
+calls for converting every project to sidedb; the files store gains from the same changes.
+
+## 2. Why
+
+1. **Every command builds the whole project.** atm-lib's rules work on a `ProjectRecord` of every task, and
+   `Store::change` hands the whole record to a closure and diffs it afterwards. That was cheap when the store was one
+   JSON file read once; on sidedb it means reading, decoding and comparing every item to write one.
+2. **A command opens its project more than once.** Claim renewal opens its own project before the command opens its
+   own, so the stores are opened and read twice.
+3. **The feed is used as a loader.** The sidedb store fills its snapshot by reading the change feed from the start:
+   every item, every field, decoded whether asked for or not.
+4. **Decoding copies.** Each item's fields are cloned into a map of owned strings, copied again to add the status ID,
+   then deserialized through serde.
+5. **The open is repeated work.** Each command opens the repository, upgrades the schema, attaches the schedule and
+   opens the reviews' database, whatever it needs.
+6. **Each command is a new process.** Whatever a command opened and read is gone when it exits; the next starts cold.
+   `atm service`, one per user, already keeps an open store per project, up to date from the change feed, for the
+   dashboard; the CLI doesn't use it.
+
+## 3. The design
+
+### 3.1 One open per process
+
+A command opens its project once. Claim renewal, the command and anything after them share that project and its
+stores. A store opens nothing until it is asked for: the reviews' database only for a command about reviews.
+
+### 3.2 Reads by key and by index, never every item
+
+- **One task:** resolved by its key, ID or alias through the store's index (`read_tasks`, and a key lookup), decoded
+  alone. `details`, `show`, `note`, `edit`, `comment`, `state` read nothing else of the tasks.
+- **A few tasks:** a task's dependencies and the tasks that depend on it (`tasks_naming`), the agent's own tasks by
+  their worker, the ready tasks (sidedb's derived `ready`, already indexed).
+- **The settings:** the project's settings item and its statuses, without a task.
+- **Lists:** `task list` and the dashboard read the fields they show, a page at a time where there are pages; the
+  routes already do since ATM-1257.
+- **Every item is read only by what needs every item:** `atm doctor`, `atm db convert`, an export, and the first load
+  of the service's cache.
+
+### 3.3 Writes of what changed: the change set
+
+atm-lib's rules stop taking and returning the whole record. Each rule reads a **scope** (the tasks it names, those it
+needs to judge them, the settings) and gives a **change set**: the items it creates, the fields it sets and unsets on
+each, the links it makes and removes. The store writes exactly that:
+
+- **sidedb:** the change set is the import's lines, in one batch, on a handle whose sync is atm's to ask for. No plan
+  over every item, no read back: the batch gives the items it wrote, and the open snapshot (in the service) takes them
+  from the feed.
+- **json-git:** reads its file under the lock as today, applies the change set, writes the file. Its cost stays one
+  parse and one write, now once a command.
+
+The rules stay in atm-lib and stay one implementation for both stores. What follows a change (the tasks it made
+ready, the view printed) is read from the change set and a scoped read, never recomputed from every task. Keys two
+clones gave alike are renumbered when a sync brings the other clone's tasks, not on every change.
+
+An ADR records the change set (it replaces `ChangeData`'s whole record), with what a scope may hold.
+
+### 3.4 Claim renewal reads only the agent's own tasks
+
+Claim renewal is not a claim per task: it scans every task to find the one or two this agent works on, then writes
+only those. It becomes: the local record of this machine's claims, and the tasks whose worker is this agent (by
+index), read when a renewal can be due; a heartbeat written to each of them, at most every ten minutes, in the
+command's own batch. Nothing is read when nothing can be due.
+
+### 3.5 Decode what is asked, without copies
+
+An item is decoded only when atm asks for it, straight from sidedb's item into atm's type (a deserializer over the
+item's fields, the status ID read in place), with no map of owned strings in between.
+
+### 3.6 The open costs what it must
+
+The schema is upgraded only when the database's schema isn't atm's latest (a version compared, not a schema written);
+the schedule and the author are set once; the reviews' database is opened only when asked for. A command on a small
+project costs about what it costs on the files.
+
+### 3.7 `atm service` keeps the stores open
+
+The service already holds each project's store open and current. With it running, a CLI command's store calls go to
+it over its local socket (the one the app's remote projects use, ADR-013's same-user rule, I39): reads from its open
+snapshot, writes as one batch through its handle. The command keeps its own context (its actor, its working copy, its
+clock); the service holds the data. Without a service the command opens the store itself, as §3.1 to §3.6 make cheap.
+A design task settles the calls, their security (who may ask, for which project) and what the service does when a
+command's store is behind.
+
+### 3.8 Convert in one pass
+
+`atm db convert` writes the tasks as one batch on a manual-sync handle, their links in the same batch, and counts what
+it wrote from the change set, with no read back. Reviews are imported without reading and settling every review each
+time: one batch for all of them.
+
+### 3.9 Guards
+
+- The benchmark measures each command at 1,000, 10,000 and 50,000 tasks on both stores, in CI at 10,000, with
+  budgets.
+- A CLI test runs every single-task command with `ATM_TIMINGS` on 10,000 tasks and fails when one reads every item,
+  as `bench.mjs --page --check` does for the dashboard's routes.
+
+## 4. Targets
+
+| On 10,000 tasks, a release atm | Today | Target, no service | Target, with the service |
+|---|---|---|---|
+| A command on a 3-task project, sidedb | 25 ms | ≤ 5 ms | ≤ 5 ms |
+| `task state` (start, done) | 1.5 s | ≤ 30 ms | ≤ 10 ms |
+| `task details` | 1.2 s | ≤ 20 ms | ≤ 5 ms |
+| `task list` | 2.7 s | ≤ 300 ms | ≤ 100 ms |
+| The same on the files | 0.65 s | one parse (~100 ms) | — |
+| `db convert`, 10,000 tasks | 12 s | ≤ 2 s | — |
+| `db convert`, this repository's 538 reviews | 13 s | ≤ 2 s | — |
+
+What is left after these is sidedb's own import and feed speed, asked of sidedb (task q).
+
+## 5. Tasks
+
+In order: measure, then the cheap fixes any store gains from, then the change set, then the service. Each says what
+it removes.
+
+| | Task | Removes | Depends on |
+|---|---|---|---|
+| a | **Measure:** the phases committed, `bench.mjs --stores` fixed (its sizes, the clone's bytes), the open's cost split, the CLI guard of §3.9 added (failing cases marked to do) | guessing | — |
+| b | **One open per process:** claim renewal and the command share the project and its stores, on both stores | full read #1, the second `tasks.json` parse | a |
+| c | **Claim renewal reads only the agent's own tasks** (§3.4), its heartbeats in the command's write | the scan of every task | b |
+| d | **Single-task commands read by key** (§3.2): resolving a key or ID through the index, `details`, `show`, `note`, `edit`, `comment` reading their task alone | full read #2 for them | b |
+| e | **Decode what is asked, without copies** (§3.5) | the ~100 ms decode, most of it never needed | d |
+| f | **The open costs what it must** (§3.6): the schema compared by version, the reviews' database opened when asked | ~20 ms a command | a |
+| g | **Design and ADR: the change set** (§3.3): scopes, change sets, what replaces `ChangeData`, json-git's side; reviewed with Hakan | — | a |
+| h1 | **Status changes on the change set:** `state`, `loop next --claim`, take-over, block, release; what follows read from the change set | the whole-record change, the plan, the read back | g, d |
+| h2 | **Task edits, notes and the conversation on the change set** | the same, for edits | h1 |
+| h3 | **Sprints, releases, labels, components and settings on the change set** | the same, for the settings | h1 |
+| h4 | **The inbox's commands on the change set** | the same, for the inbox | h1 |
+| i | **The whole-record path removed from the sidedb store:** no plan over every item, no read back; renumbering moved to after a sync | the old path | h1–h4 |
+| j | **One batch per command on a manual-sync handle** (absorbs ATM-1273): the command's writes in one batch, the sync asked for at its end when due | one transaction a write | h1 |
+| k | **Convert in one pass** (§3.8): tasks and links in one batch, no read back; reviews in one batch without settling every review | ~10 s of 12; the reviews' square growth | j |
+| l | **Design: the CLI's stores through `atm service`** (§3.7): the calls, the socket's checks (I39), a store that is behind, the fallback; `docs/security-architecture.md` | — | g |
+| m1 | **The service answers store calls** for its projects over its socket | — | l, i |
+| m2 | **The CLI uses the service when it runs**, its own open store otherwise | every command's cold open | m1 |
+| n | **`task list` reads only what it prints** | the list's record building | e |
+| o | **The benchmark's guards in CI** (§3.9): budgets at 10,000 tasks on both stores, the full-read guard green | regressions | i, n |
+| p | **`bench.mjs --dashboard` fixed:** its fake server lacks today's routes (404s) | a broken benchmark | — |
+| q | **Requests to sidedb** (its inbox, as before): import throughput (~380 µs an item, ~590 µs a link), links to items created in the same import, the speed of a feed read from the start | sidedb's share | a |
+| r | **ATM-1090's numbers in `docs/`** from the benchmark after o, and ATM-1073's analysis on them | — | o |
+
+ATM-1273 (one batch per change) becomes task j. ATM-1274 (the server's handles sync only when atm asks) stays as it
+is and fits j and m1. ATM-1090 and ATM-1073 wait on o.

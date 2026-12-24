@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1276,
+    "next_number": 1302,
     "review": "async"
   },
   "tasks": [
@@ -19397,7 +19397,7 @@
         "skills/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T22:38:56Z",
+      "updated_at": "2026-12-24T22:43:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19417,7 +19417,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "ecb7ad2d563134286981d98aeca18138e66f50c4",
+      "commit": "5cae0c906e70bc445352820a7ed9d859fb1505d6",
       "review": "batch",
       "completed_at": "2026-12-24T22:38:56Z",
       "completed_by": "claude:1e915263",
@@ -19535,16 +19535,17 @@
       "description": "A12 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Measure 1,000, 10,000 and 50,000 tasks on sidedb against the JSON store, through git, with `tests/scripts/bench.mjs`. Its numbers feed ATM-1073's analysis of the default (§6 question 8).\n\n## Done when\nThe numbers are in `docs/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [
-        "01a27c0e-cab4-7358-9a87-94638375c2a6"
+        "01a27c0e-cab4-7358-9a87-94638375c2a6",
+        "01a2aa69-24e0-7458-b3fe-725051730651"
       ],
       "files": [
         "tests/scripts/bench.mjs",
         "docs/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T22:39:14Z",
+      "updated_at": "2026-12-24T23:36:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19565,18 +19566,21 @@
           "kind": "note",
           "text": "ATM-1166: measure atm task list --search over 10,000 tasks on sidedb too, against the JSON store (its index pages every match, as sidedb counts none without reading them).",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T23:36:00Z",
+          "kind": "handoff",
+          "text": "bench.mjs --stores is written (uncommitted). The run showed sidedb doing far too much work, so the numbers wait for docs/lean-commands-design.md (ATM-1280 to ATM-1301). ATM-1301 takes them.",
+          "by": "claude:1e915263"
         }
       ],
-      "started_at": "2026-12-24T22:39:14Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T22:39:14Z"
-      }
+      "attempts": [
+        {
+          "from": "2026-12-24T22:39:14Z",
+          "to": "2026-12-24T23:36:00Z",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a27c1b-ca0f-7720-ad9d-467da0c47b8f",
@@ -32626,7 +32630,7 @@
       "number": 1273,
       "name": "One change of atm's, one sidedb batch",
       "type": "feature",
-      "status": "todo",
+      "status": "skipped",
       "description": "From [ATM-1271](docs/sidedb-0.7-spike.md#what-atm-should-adopt-as-tasks), task 3. One change of atm's on sidedb is up to two imports (the tasks', then the inbox's) and the links after them; on sidedb's schedule each write can start a push when a sync is due. In `Database::batch` they make one push and one revision on the remote (the spike: 100 writes, 99 pushes one at a time, 1 in a batch).\n\n## Change\n- `SidedbStore`'s write (`crates/atm-db/src/sidedb.rs`, `write` and `write_part`) and the review store's writes in one `batch` each.\n- A batch isn't a transaction (an error undoes no write): a failing write leaves what it leaves today, and the error is returned as now.\n\n## Tests\nA store test that a change of both collections makes one sync (a counting remote, or the database's status), and that a failing write still returns its error.",
       "priority": "P2",
       "labels": [
@@ -32642,7 +32646,7 @@
         "crates/atm-review/src/sidedb/store.rs"
       ],
       "created_at": "2026-12-24T21:16:54Z",
-      "updated_at": "2026-12-24T21:16:54Z",
+      "updated_at": "2026-12-24T23:35:55Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32650,6 +32654,15 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-24T21:16:54Z"
+        }
+      ],
+      "skipped_at": "2026-12-24T23:35:55Z",
+      "notes": [
+        {
+          "at": "2026-12-24T23:35:55Z",
+          "kind": "note",
+          "text": "Skipped: Absorbed by ATM-1292 (one batch per command, the sync when asked)",
+          "by": "claude:1e915263"
         }
       ]
     },
@@ -32739,6 +32752,866 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-723abcf17932",
+      "number": 1276,
+      "name": "Comments only for public API: the sweep",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Make `rules/comments-only-for-public-api-rust.yml`, `rules/module-docs-only-at-crate-roots-rust.yml` and `rules/comments-only-for-public-api-typescript.yml` pass (`ast-grep scan`): about 21,500 comments.\n\n## Change\n- Delete every comment that isn't public API documentation: inline `//` notes, block comments, doc comments on private and `pub(crate)` items, module docs outside crate roots. Where a deleted comment said something the code doesn't, say it with a better name or a function first.\n- A public module's docs move to `///` on its `pub mod` line, short.\n- Public doc comments stay, short: what the name can't say.\n- A comment that is truly needed stays after `// ast-grep-ignore: <rule>`: rare, each one justified.\n\n## Done when\nThe three rules report nothing, and the build, clippy and the tests pass.",
+      "priority": "P0",
+      "labels": [
+        "code-health"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/",
+        "app/src-tauri/src/",
+        "dashboard/src/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-723b0555d792",
+      "number": 1277,
+      "name": "sidedb stays in its module: the boundary fixed",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Make `rules/sidedb-stays-in-its-module-rust.yml` and `-typescript.yml` pass: nothing outside `crates/atm-db/src/sidedb`, `crates/atm-review/src/sidedb` and `crates/atm-fs/src/sidedb` names sidedb or assumes how it works. Everything else talks to the `Store` and `ReviewStore` traits; a difference between stores is a capability the trait answers, in the store's own words.\n\n## Change\n- **The registries:** atm-db and atm-review register their own stores; atm-lib's `stores.rs` names no implementation; `ReviewStoreKind` isn't public.\n- **`atm db convert`:** source and target are stores by key; each store gives its whole content and takes it (no `StoreTarget::Sidedb`), names its own files to remove, and reports a leftover from another store as its own problem. No JSON store file names in atm-lib.\n- **`atm sync`:** store-neutral: `Store::sync` and `ReviewStore::sync` answer what they did in the store's words, or the command goes (Hakan decides).\n- **`check.rs`:** a store checks its own configuration keys (the sync interval is sidedb's).\n- **User text:** `task history`'s message and `atm sync`'s output say the store's own words.\n- **Tests:** atm-lib's, atm-review's, atm-vcs's and the dashboard's e2e fixtures use stores by capability, not by name; the sidedb cases move into the sidedb modules' tests.\n\n## Done when\nThe two rules report nothing (one `ast-grep-ignore` at each registration point at most), and the build, clippy and the tests pass.",
+      "priority": "P0",
+      "labels": [
+        "code-health",
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-db/src/",
+        "crates/atm-review/src/",
+        "crates/atm-cli/src/",
+        "dashboard/tests/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-723ccaaa352c",
+      "number": 1278,
+      "name": "Type names: Placed, Given and Written renamed",
+      "type": "refactor",
+      "status": "todo",
+      "description": "`rules/no-adjective-or-participle-types-rust.yml` fails on three types: `Placed<T>` (`crates/atm-db/src/sidedb/record.rs`), `Given<T>` (`crates/atm-lib/src/machines/catalog.rs`) and `Written` (`crates/atm-review/src/folder/tests/committed.rs`). Rename each after what the data is (`ListEntry`, …).\n\n## Done when\n`ast-grep scan` reports no naming error, and the build and tests pass.",
+      "priority": "P0",
+      "labels": [
+        "code-health"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb/record.rs",
+        "crates/atm-lib/src/machines/catalog.rs",
+        "crates/atm-review/src/folder/tests/committed.rs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-723d6e4659eb",
+      "number": 1279,
+      "name": "CI green again",
+      "type": "infra",
+      "status": "todo",
+      "description": "CI on `atm-on-sidedb` fails apart from the rules: `cargo make dashboard` on Windows (Rust build and Clippy), the e2e suite's atm build failing to install a tool (exit 100), and cargo-deny reporting `atomic-polyfill` unmaintained (RUSTSEC-2023-0089, heapless 0.7 under loro: ignoring it needs Hakan's approval). Find each cause, fix it, and iterate until every job passes.\n\n## Done when\nA push of the branch passes `CI passed`.",
+      "priority": "P0",
+      "labels": [
+        "code-health",
+        "ci"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723abcf17932",
+        "01a2aa69-24e0-7458-b3fe-723b0555d792",
+        "01a2aa69-24e0-7458-b3fe-723ccaaa352c"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        ".github/workflows/ci.yml",
+        "deny.toml"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-723e0b4e35fd",
+      "number": 1280,
+      "name": "Lean commands a: measure",
+      "type": "test",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §1, §3.9. Commit the `ATM_TIMINGS` phases of the sidedb store and `atm db convert`; fix `bench.mjs --stores` (its sizes, the clone's bytes, a release atm); split the cost of opening a project on sidedb (repository, database, schema, schedule, the reviews' database); add the CLI guard: single-task commands on 10,000 tasks must read no item beyond their own (`atm timing: sidedb: every item read` never said), its failing cases marked to do.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "tests/scripts/bench.mjs",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-lib/src/convert.rs",
+        "tests/scripts/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-723ff23212e8",
+      "number": 1281,
+      "name": "Lean commands b: one open per process",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.1. Claim renewal (`renew_own_claims`) and the command share one project and its stores, on both stores: no second open, no second full read, no second `tasks.json` parse. A store opens nothing until asked.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723e0b4e35fd"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-cli/src/cli.rs",
+        "crates/atm-cli/src/commands.rs",
+        "crates/atm-lib/src/claims.rs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7240ab27a59c",
+      "number": 1282,
+      "name": "Lean commands c: claim renewal reads only the agent's own tasks",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.4. Renewal reads the machine's claims record and the tasks whose worker is this agent (a store query by worker), only when a renewal can be due, and writes their heartbeats in the command's own write. No scan of every task.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723ff23212e8"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/claims.rs",
+        "crates/atm-db/src/interface.rs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-72410a8efa4d",
+      "number": 1283,
+      "name": "Lean commands d: single-task commands read by key",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.2. Resolving a key, ID or alias goes through the store's index; `task details`, `show`, `note`, `edit` and `comment` read their task alone, decoded alone. The guard of task a passes for them.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723ff23212e8"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/project.rs",
+        "crates/atm-lib/src/tasks.rs",
+        "crates/atm-db/src/interface.rs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7242e4a4ffa2",
+      "number": 1284,
+      "name": "Lean commands e: decode what is asked, without copies",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.5. An item is decoded only when asked for, straight from the store's item into atm's type (a deserializer over its fields, the status read in place), with no map of owned strings in between. Measured before and after.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-72410a8efa4d"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb/",
+        "crates/atm-fs/src/sidedb/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-72434c5c5f28",
+      "number": 1285,
+      "name": "Lean commands f: the open costs what it must",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.6. The schema upgraded only when it isn't atm's latest (a version compared), the schedule and author set once, the reviews' store opened only when asked. A command on a 3-task project on sidedb within 5 ms.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723e0b4e35fd"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-review/src/sidedb/",
+        "crates/atm-lib/src/project.rs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724475850425",
+      "number": 1286,
+      "name": "Lean commands g: design and ADR, the change set",
+      "type": "docs",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.3. Design, with an ADR: rules read a scope (the tasks they name, those needed to judge them, the settings) and give a change set (items created, fields set and unset, links made and removed); `Store` reads scopes and applies change sets, replacing `ChangeData`'s whole record. Each store applies it its own way, behind the trait. What follows a change read from the change set; renumbering after a sync. Reviewed with Hakan before any of h1–h4.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723e0b4e35fd"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "docs/adr/",
+        "docs/lean-commands-design.md"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ],
+      "review": "blocker"
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7245e5256b78",
+      "number": 1287,
+      "name": "Lean commands h1: status changes on the change set",
+      "type": "refactor",
+      "status": "todo",
+      "description": "As the approved change-set design says: `task state`, `loop next --claim`, take-over, block and release read their scope and write their change set; what they made ready read from it. `task state` on 10,000 tasks within 30 ms with no service.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-724475850425",
+        "01a2aa69-24e0-7458-b3fe-72410a8efa4d"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-db/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-72469737ef05",
+      "number": 1288,
+      "name": "Lean commands h2: task edits, notes and the conversation on the change set",
+      "type": "refactor",
+      "status": "todo",
+      "description": "As the approved change-set design says, for `task edit`, `task note`, `task comment`, `task resolve`, `task add` and undo and redo.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7245e5256b78"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7247439ddd39",
+      "number": 1289,
+      "name": "Lean commands h3: sprints, releases, labels, components and settings on the change set",
+      "type": "refactor",
+      "status": "todo",
+      "description": "As the approved change-set design says, for the project's lists and settings: their own items written, no task read unless the rule needs one.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7245e5256b78"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7248c3528216",
+      "number": 1290,
+      "name": "Lean commands h4: the inbox's commands on the change set",
+      "type": "refactor",
+      "status": "todo",
+      "description": "As the approved change-set design says, for the inbox's add, edit, reply, inject, discard and restore.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7245e5256b78"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7249bfab6c81",
+      "number": 1291,
+      "name": "Lean commands i: the whole-record path removed from the stores",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Once every change goes through change sets: the whole-record `change`, the plan over every item and the read back go; renumbering runs after a sync brings another clone's tasks.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7245e5256b78",
+        "01a2aa69-24e0-7458-b3fe-72469737ef05",
+        "01a2aa69-24e0-7458-b3fe-7247439ddd39",
+        "01a2aa69-24e0-7458-b3fe-7248c3528216"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724ace48fbed",
+      "number": 1292,
+      "name": "Lean commands j: one batch per command, the sync when asked",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.3 (absorbs ATM-1273). A command's writes are one batch behind the `Store` trait, and the store syncs when atm asks at the command's end, if due, never inside each write.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7245e5256b78"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724bb80af1e1",
+      "number": 1293,
+      "name": "Lean commands k: convert in one pass",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.8. `atm db convert` writes tasks and their links in one batch with no read back, and the reviews in one batch without reading and settling every review per review. 10,000 tasks within 2 s; this repository's 538 reviews within 2 s.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-724ace48fbed",
+        "01a2aa69-24e0-7458-b3fe-723b0555d792"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/convert.rs",
+        "crates/atm-db/src/",
+        "crates/atm-review/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724c1b0a7d68",
+      "number": 1294,
+      "name": "Lean commands l: design, the CLI's stores through atm service",
+      "type": "docs",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.7. Design: with `atm service` running, a CLI command's store calls go to the service's open stores over its local socket; the calls, their checks (same user, which projects; I39), a store that is behind, the fallback to opening its own; `docs/security-architecture.md`. Reviewed with Hakan before m1.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-724475850425"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "docs/lean-commands-design.md",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ],
+      "review": "blocker"
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724dea56df21",
+      "number": 1295,
+      "name": "Lean commands m1: the service answers store calls",
+      "type": "feature",
+      "status": "todo",
+      "description": "As the approved design says: the service answers store calls for its projects over its socket, from its open stores.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-724c1b0a7d68",
+        "01a2aa69-24e0-7458-b3fe-7249bfab6c81"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-api/src/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724e5c6f5213",
+      "number": 1296,
+      "name": "Lean commands m2: the CLI uses the service when it runs",
+      "type": "feature",
+      "status": "todo",
+      "description": "As the approved design says: a command's stores go through the running service, its own open store otherwise. `task state` on 10,000 tasks within 10 ms with the service.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-724dea56df21"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-cli/src/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-724fa00e1c88",
+      "number": 1297,
+      "name": "Lean commands n: task list reads only what it prints",
+      "type": "refactor",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.2. `task list` reads the fields it shows from the store, with no project record built: 10,000 tasks within 300 ms with no service.",
+      "priority": "P2",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7242e4a4ffa2"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-cli/src/commands/task.rs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-725051730651",
+      "number": 1298,
+      "name": "Lean commands o: the benchmark's guards in CI",
+      "type": "test",
+      "status": "todo",
+      "description": "[The design](docs/lean-commands-design.md) §3.9, §4. Budgets at 10,000 tasks on both stores in CI (generous, as the large-file benchmark's), and the full-read guard of task a green.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance",
+        "ci"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-7249bfab6c81",
+        "01a2aa69-24e0-7458-b3fe-724fa00e1c88"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "tests/scripts/bench.mjs",
+        ".github/workflows/ci.yml"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7251307f72f7",
+      "number": 1299,
+      "name": "Lean commands p: bench.mjs --dashboard fixed",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "`node tests/scripts/bench.mjs --dashboard` fails: its fake server lacks today's routes (tally, stats, sync, sprints, releases, workspaces' changes, customization, whoami) and the page shows no card. Serve what the page asks, as the e2e fixture does.",
+      "priority": "P2",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "tests/scripts/bench.mjs"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-7252fe35558f",
+      "number": 1300,
+      "name": "Lean commands q: requests to sidedb",
+      "type": "docs",
+      "status": "todo",
+      "description": "File in sidedb's inbox (as before), with task a's numbers: import throughput (~380 µs an item, ~590 µs a link at 10,000), links to items created in the same import, and the speed of reading the feed from the start (~43 µs an item).",
+      "priority": "P2",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-723e0b4e35fd"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aa69-24e0-7458-b3fe-72534af3354a",
+      "number": 1301,
+      "name": "Lean commands r: the sidedb benchmark's numbers in docs",
+      "type": "docs",
+      "status": "todo",
+      "description": "Once task o is done: `bench.mjs --stores` at 1,000, 10,000 and 50,000 tasks on a release atm, its numbers in `docs/` for ATM-1090, then ATM-1073's analysis on them.",
+      "priority": "P2",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2aa69-24e0-7458-b3fe-725051730651"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "docs/"
+      ],
+      "created_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:35:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T23:35:47Z"
+        }
+      ]
     }
   ]
 }
