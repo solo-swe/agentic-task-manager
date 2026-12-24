@@ -30,9 +30,9 @@ fn files_in(folder: &Path) -> Vec<(String, Vec<u8>)> {
     files
 }
 
-type Written = (ReviewModel, Vec<(String, Vec<u8>)>);
+type ReviewFiles = (ReviewModel, Vec<(String, Vec<u8>)>);
 
-fn waiting_and_approved() -> (Written, Written) {
+fn waiting_and_approved() -> (ReviewFiles, ReviewFiles) {
     let dir = TestDir::new();
     let mut store = file_store(&dir.path().join(atm_common::TASK_DIR));
     let header = keep(&mut store, &new_review("Named")).unwrap();
@@ -61,7 +61,7 @@ fn file(review: &ReviewModel, name: &str) -> String {
     )
 }
 
-fn files((review, files): &Written, comments: bool) -> Vec<(String, Vec<u8>)> {
+fn files((review, files): &ReviewFiles, comments: bool) -> Vec<(String, Vec<u8>)> {
     files
         .iter()
         .filter(|(name, _)| comments || name != COMMENTS_FILE)

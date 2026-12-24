@@ -34,7 +34,7 @@ pub struct StoredLink {
 
 /// An entry of one of the project's lists, with its place among them.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Placed<T> {
+pub struct ListEntry<T> {
     pub place: i64,
     pub entry: T,
 }
@@ -54,9 +54,9 @@ pub struct TaskItem {
 pub enum ProjectItem {
     /// The project's settings, but its statuses, sprints and releases.
     Project(Box<ProjectInfo>),
-    Status(Placed<TermEntry>),
-    Sprint(Placed<Sprint>),
-    Release(Placed<Release>),
+    Status(ListEntry<TermEntry>),
+    Sprint(ListEntry<Sprint>),
+    Release(ListEntry<Release>),
     Task(Box<TaskItem>),
 }
 
@@ -128,15 +128,15 @@ pub fn decode(
     };
     let item = match kind {
         PROJECT => ProjectItem::Project(Box::new(typed(fields, &PROJECT_FIELDS)?)),
-        STATUS => ProjectItem::Status(Placed {
+        STATUS => ProjectItem::Status(ListEntry {
             place,
             entry: typed(fields, &STATUS_FIELDS)?,
         }),
-        SPRINT => ProjectItem::Sprint(Placed {
+        SPRINT => ProjectItem::Sprint(ListEntry {
             place,
             entry: typed(fields, &SPRINT_FIELDS)?,
         }),
-        RELEASE => ProjectItem::Release(Placed {
+        RELEASE => ProjectItem::Release(ListEntry {
             place,
             entry: typed(fields, &RELEASE_FIELDS)?,
         }),

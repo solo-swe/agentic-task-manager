@@ -32758,7 +32758,7 @@
       "number": 1276,
       "name": "Comments only for public API: the sweep",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Make `rules/comments-only-for-public-api-rust.yml`, `rules/module-docs-only-at-crate-roots-rust.yml` and `rules/comments-only-for-public-api-typescript.yml` pass (`ast-grep scan`): about 21,500 comments.\n\n## Change\n- Delete every comment that isn't public API documentation: inline `//` notes, block comments, doc comments on private and `pub(crate)` items, module docs outside crate roots. Where a deleted comment said something the code doesn't, say it with a better name or a function first.\n- A public module's docs move to `///` on its `pub mod` line, short.\n- Public doc comments stay, short: what the name can't say.\n- A comment that is truly needed stays after `// ast-grep-ignore: <rule>`: rare, each one justified.\n\n## Done when\nThe three rules report nothing, and the build, clippy and the tests pass.",
       "priority": "P0",
       "labels": [
@@ -32774,7 +32774,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:36:19Z",
+      "updated_at": "2026-12-24T23:48:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32790,11 +32790,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T23:36:19Z"
+      "commit": "f40e832f966553ef98b62cc0b9b6ce65a69a1676",
+      "review": "batch",
+      "completed_at": "2026-12-24T23:48:54Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
       },
-      "commit": "7e769d14e3b2c92f4cf719de8dfaee3203a0b4a6"
+      "notes": [
+        {
+          "at": "2026-12-24T23:48:54Z",
+          "kind": "review",
+          "text": "Check: 21,500 comments removed by tools/ast-grep ranges (no comment rule hits), 67 allow reasons moved into reason attributes, empty catch blocks allowed in ESLint, the API types fingerprint now ignores comments and layout (types unchanged, compared). Clippy, 3925 Rust tests, dashboard check, unit and integration tests pass.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723b0555d792",
@@ -32836,7 +32848,7 @@
       "number": 1278,
       "name": "Type names: Placed, Given and Written renamed",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "`rules/no-adjective-or-participle-types-rust.yml` fails on three types: `Placed<T>` (`crates/atm-db/src/sidedb/record.rs`), `Given<T>` (`crates/atm-lib/src/machines/catalog.rs`) and `Written` (`crates/atm-review/src/folder/tests/committed.rs`). Rename each after what the data is (`ListEntry`, …).\n\n## Done when\n`ast-grep scan` reports no naming error, and the build and tests pass.",
       "priority": "P0",
       "labels": [
@@ -32851,7 +32863,7 @@
         "crates/atm-review/src/folder/tests/committed.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-24T23:49:00Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32860,7 +32872,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-24T23:49:00Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T23:49:00Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723d6e4659eb",

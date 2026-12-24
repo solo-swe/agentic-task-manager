@@ -17,13 +17,13 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for AnswerValue<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         #[serde(untagged)]
-        enum Given<T> {
+        enum AnswerShape<T> {
             Read(T),
             Other(IgnoredAny),
         }
-        Ok(Self(match Given::<T>::deserialize(deserializer)? {
-            Given::Read(value) => Some(value),
-            Given::Other(_) => None,
+        Ok(Self(match AnswerShape::<T>::deserialize(deserializer)? {
+            AnswerShape::Read(value) => Some(value),
+            AnswerShape::Other(_) => None,
         }))
     }
 }
