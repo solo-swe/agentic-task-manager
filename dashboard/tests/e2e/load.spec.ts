@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test';
 import { expect, openDashboard, test } from './helpers';
 
 /** A project's tasks, as the dashboard loads them (docs/multi-project-api.md §2.5) */
@@ -30,10 +31,12 @@ test.describe('loading tasks.json', () => {
     page,
     tasksServer,
   }) => {
-    const first = page.waitForRequest(V1_TASKS);
+    // The page's whole load, not a List's or a column's page (ATM-1235, ATM-1236), which is never cached
+    const whole = (r: Request) => V1_TASKS.test(r.url()) && !new URL(r.url()).searchParams.has('limit');
+    const first = page.waitForRequest(whole);
     await openDashboard(page, tasksServer, 'minimal');
     expect((await first).headers()['if-none-match']).toBeUndefined();
-    const second = page.waitForRequest(V1_TASKS);
+    const second = page.waitForRequest(whole);
     await page.locator('#reload-btn').click();
     expect((await second).headers()['if-none-match']).toBe('"v1"');
     await expect.poll(() => tasksServer.notModified).toBe(1);

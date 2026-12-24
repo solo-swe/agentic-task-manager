@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { KindCounts, TaskTallies } from '$generated/api';
 import type { TaskPageAnswer } from '../../src/lib/load';
-import { GroupPages, ListSource } from '../../src/lib/tasks/list-source.svelte';
+import { GroupPages, groupPagesKey, ListSource } from '../../src/lib/tasks/list-source.svelte';
 import type { Task } from '../../src/lib/types';
 
 // Where the List reads its tasks (lib/tasks/list-source.svelte.ts, ATM-1235): atm's pages of each group's query and the
@@ -139,6 +139,35 @@ describe('ListSource', () => {
     void source.show({ project: 'p1', query: new URLSearchParams('status=done'), withArchive: false });
     expect(source.facets).toBeNull();
     expect(source.pages({ by: 'label', key: 'ui' })).not.toBe(ui);
+  });
+
+  it('a query shown lately comes back as it was left, its facets and pages at once, and is asked again', async () => {
+    const { load, asked } = routeOf(3);
+    const source = new ListSource(async (project) => tally(project === 'p1' ? 1 : 2), load);
+    const p1 = { project: 'p1', query: new URLSearchParams(), withArchive: false };
+    await source.show(p1);
+    const pages = source.pages({ by: 'none', key: 'all' })!;
+    await vi.waitFor(() => expect(ids(pages)).toHaveLength(3));
+    await source.show({ project: 'p2', query: new URLSearchParams(), withArchive: false });
+    expect(source.facets).toEqual(tally(2));
+    const back = source.show(p1);
+    expect(source.facets).toEqual(tally(1));
+    expect(source.pages({ by: 'none', key: 'all' })).toBe(pages);
+    await back;
+    await vi.waitFor(() => expect(asked.at(-1)).toBe('offset=0&limit=50'));
+    expect(ids(pages)).toHaveLength(3);
+  });
+
+  it('made gives the pages made already and asks for none: nothing before a show or for a key not made', async () => {
+    const { load, asked } = routeOf(3);
+    const source = new ListSource(async () => tally(3), load);
+    expect(source.made('label:ui')).toBeNull();
+    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false });
+    expect(source.made(groupPagesKey({ by: 'label', key: 'ui' }))).toBeNull();
+    await Promise.resolve();
+    expect(asked).toEqual([]);
+    const ui = source.pages({ by: 'label', key: 'ui' })!;
+    expect(source.made(groupPagesKey({ by: 'label', key: 'ui' }))).toBe(ui);
   });
 
   it('a failed tally is logged, the facets left as they were', async () => {

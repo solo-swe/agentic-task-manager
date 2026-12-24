@@ -112,6 +112,9 @@ export class GroupPages {
   }
 }
 
+/** The key of a List group's pages in its source */
+export const groupPagesKey = (group: ListGroupKey): string => `${group.by}:${group.key}`;
+
 /** What the List shows: its project, its query (lib/tasks/list-query.ts's `listQuery`) and Include archived */
 export interface ListShown {
   project: string;
@@ -119,15 +122,31 @@ export interface ListShown {
   withArchive: boolean;
 }
 
+/** What a shown query left: its facets and its groups' pages */
+interface ShownPages {
+  facets: TaskTallies | null;
+  groups: Map<string, GroupPages>;
+}
+
+/** How many queries shown lately are kept, to come back as they were */
+const KEPT_SHOWN = 8;
+
 /** The List's facets and its groups' pages */
 export class ListSource {
   /** atm's tally with the facets of the filters on; null before it answers */
   facets = $state.raw<TaskTallies | null>(null);
+  /** The query shown (the filters on): what a board column narrows (ATM-1236); null while nothing is shown */
+  query = $state.raw<URLSearchParams | null>(null);
   #shown: ListShown | null = null;
   #key = '';
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
   #groups = new Map<string, GroupPages>();
   #asked = 0;
+  /** How many groups' pages were made: what a render that made some reads, to run again and track them */
+  #made = $state(0);
+  /** What was shown lately, by its key, the oldest first */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache, read only by show()
+  #kept = new Map<string, ShownPages>();
   readonly #loadTally: typeof loadTally;
   readonly #loadPage: typeof loadTaskPage;
 
@@ -136,19 +155,31 @@ export class ListSource {
     this.#loadPage = loadPage;
   }
 
-  /** Show `shown`: a new project, query or Include archived starts over; the same asks again for what is loaded */
+  /** Keep `pages` of `key`, the oldest dropped past KEPT_SHOWN */
+  #keep(key: string, pages: ShownPages) {
+    this.#kept.delete(key);
+    this.#kept.set(key, pages);
+    if (this.#kept.size > KEPT_SHOWN) this.#kept.delete(this.#kept.keys().next().value!);
+  }
+
+  /** Show `shown`: a new project, query or Include archived starts over, but one shown lately (the last
+   * KEPT_SHOWN) comes back as it was left, asked again (a switch of tab back to a project shows it at once, T-525);
+   * the same asks again for what is loaded */
   async show(shown: ListShown | null): Promise<void> {
     const key = shown ? JSON.stringify([shown.project, shown.query.toString(), shown.withArchive]) : '';
     const asked = ++this.#asked;
     if (key !== this.#key) {
+      if (this.#key) this.#keep(this.#key, { facets: this.facets, groups: this.#groups });
+      const kept = this.#kept.get(key);
+      this.#kept.delete(key);
       this.#key = key;
       this.#shown = shown;
+      this.query = shown?.query ?? null;
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
-      this.#groups = new Map();
-      this.facets = null;
-    } else {
-      for (const group of this.#groups.values()) void group.refresh();
+      this.#groups = kept?.groups ?? new Map();
+      this.facets = kept?.facets ?? null;
     }
+    for (const group of this.#groups.values()) void group.refresh();
     if (!shown) return;
     try {
       const facets = await this.#loadTally(shown.project, 'tasks', undefined, shown.query);
@@ -162,14 +193,33 @@ export class ListSource {
   pages(group: ListGroupKey): GroupPages | null {
     const shown = this.#shown;
     if (!shown) return null;
-    const key = `${group.by}:${group.key}`;
+    return this.pagesOf(groupPagesKey(group), groupQuery(shown.query, group));
+  }
+
+  /** The pages of `key` made already, asking for none: what a view kept while its tab is hidden shows */
+  made(key: string): GroupPages | null {
+    void this.#made;
+    return this.#shown ? (this.#groups.get(key) ?? null) : null;
+  }
+
+  /** The pages of a query of the shown filters' own (a board column's, ATM-1236), by its key; made, and its first page
+   * asked after the render, when first wanted; none before anything is shown */
+  pagesOf(key: string, query: URLSearchParams): GroupPages | null {
+    const shown = this.#shown;
+    if (!shown) return null;
+    void this.#made;
     let pages = this.#groups.get(key);
     if (!pages) {
-      pages = new GroupPages(shown.project, groupQuery(shown.query, group), shown.withArchive, this.#loadPage);
+      pages = new GroupPages(shown.project, query, shown.withArchive, this.#loadPage);
       this.#groups.set(key, pages);
-      // Asked after the render that wanted it: a page asked during it would change state the render reads
+      // Asked after the render that wanted it: a page asked during it would change state the render reads. The render
+      // that made the pages doesn't track their state (Svelte leaves out what a reaction made itself), so counting
+      // the pages made runs it again, to read them as pages made before
       const first = pages;
-      queueMicrotask(() => void first.start());
+      queueMicrotask(() => {
+        this.#made++;
+        void first.start();
+      });
     }
     return pages;
   }

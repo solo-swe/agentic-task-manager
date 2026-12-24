@@ -1,12 +1,16 @@
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import KanbanColumns from '../../src/lib/kanban/KanbanColumns.svelte';
-import { buildBoard } from '../../src/lib/kanban';
+import KanbanColumns, { type PagedColumn } from '../../src/lib/kanban/KanbanColumns.svelte';
+import { buildBoard, type KanbanColumn } from '../../src/lib/kanban';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 import { vocabulary } from './views';
+
+/** The paged board's columns (ATM-1236) of `columns` as loaded whole: each its cards' count, no pages left */
+const paged = (columns: KanbanColumn[]): PagedColumn[] =>
+  columns.map((c) => ({ ...c, count: c.cards.length, pages: null }));
 
 // standard.json's done tasks: T-001, T-002, T-003, T-004, T-012
 const staged = (workflow?: string) => {
@@ -21,7 +25,7 @@ const staged = (workflow?: string) => {
   const vocab = vocabulary({ workflow: workflow ? { type: workflow, verify: true, trailers: [] } : null });
   loadIntoDashboard({ ...standard, meta: {}, tasks }, undefined, vocab);
   const board = buildBoard(dashboard.tasks, dashboard.tasks, { showSkipped: false, statusFilter: new Set() });
-  return render(KanbanColumns, { columns: board, showAllDone: false, onshowall: () => {} }).container;
+  return render(KanbanColumns, { columns: paged(board), showAllDone: false, onshowall: () => {} }).container;
 };
 
 describe('KanbanColumns: a closed sprint’s board (T-323)', () => {
@@ -29,7 +33,7 @@ describe('KanbanColumns: a closed sprint’s board (T-323)', () => {
     loadIntoDashboard({ ...standard, meta: {}, tasks: (standard.tasks as Task[]).filter((t) => t.status === 'done') });
     const board = buildBoard(dashboard.tasks, dashboard.tasks, { showSkipped: false, statusFilter: new Set() });
     const { container } = render(KanbanColumns, {
-      columns: board,
+      columns: paged(board),
       showAllDone: false,
       foldEmpty: true,
       onshowall: () => {},

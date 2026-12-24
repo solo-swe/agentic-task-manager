@@ -278,7 +278,10 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   The List asks this way (ATM-1235, `lib/tasks/list-source.svelte.ts`): the tally with its filters says its groups
   and their counts (§2.5d's facets), and each group asks for its own pages of 50 (its value in place of the filter's:
   a sprint or `backlog`, a label or component or `:none`), more as its end scrolls into view; with Include archived,
-  the archive's pages after the working ones.
+  the archive's pages after the working ones. The board too (ATM-1236): each column asks for its statuses (in place of
+  the status filter's; none when that filter leaves it empty) in its order (`ready_first`, `recently_started`,
+  `recently_completed`, else `key`), its count the answer's `total`; grouped by sprint, each lane's columns with the
+  lane's sprint, asked once the lane is on screen.
 - **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
   and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BACKLOG } from '../../src/lib/filters';
-import type { FilterFacets } from '$generated/api';
-import { groupList, NO_VALUE, pagedGroups } from '../../src/lib/list-groups';
+import type { FilterFacets, TaskTallies } from '$generated/api';
+import { groupList, NO_VALUE, pagedGroups, severalSprints, shownFacets } from '../../src/lib/list-groups';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { sprintModel, vocabulary, withKinds } from './views';
@@ -69,6 +69,21 @@ describe('pagedGroups (ATM-1235)', () => {
       ['all', 'All', 9],
     ]);
     expect(pagedGroups([], 'label', new Set(), model, vocab)).toEqual([]);
+  });
+});
+
+describe('shownFacets and severalSprints', () => {
+  it('the working tasks’ facets, the archive’s too with it; several sprints when the kept tasks are in two or more', () => {
+    const working = facets({ sprint: facet({ S1: 2 }) });
+    const archived = facets({ sprint: facet({ S1: 1 }, 1) });
+    const tally = { working: { facets: working }, archived: { facets: archived } } as unknown as TaskTallies;
+    expect(shownFacets(tally, false)).toEqual([working]);
+    expect(shownFacets(tally, true)).toEqual([working, archived]);
+    expect(shownFacets(null, true)).toEqual([]);
+    // S1 in both lists is one sprint; the archive's backlog makes two
+    expect(severalSprints([working])).toBe(false);
+    expect(severalSprints([working, facets({ sprint: facet({ S1: 1 }) })])).toBe(false);
+    expect(severalSprints([working, archived])).toBe(true);
   });
 });
 

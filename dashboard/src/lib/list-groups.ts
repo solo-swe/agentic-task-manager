@@ -1,9 +1,9 @@
 // The List tab's groups (T-323): by sprint, the planning view (the active sprint, the planned ones in order, the
 // backlog, then the closed ones, most recent first), by label or by component, the way /atm-plan-sprint groups the
 // backlog, or none.
-import type { FilterFacets } from '$generated/api';
+import type { FilterFacets, TaskTallies } from '$generated/api';
 import { componentLabel, componentOrder, taskComponents, type Component } from './components';
-import { BACKLOG } from './filters';
+import { ACTIVE, BACKLOG } from './filters';
 import type { Sprint, SprintModel } from './sprints';
 import type { Task } from './types';
 import { labelOrder, labelsOf, labelText, type Vocabulary } from './vocab';
@@ -118,6 +118,32 @@ export function pagedGroups(
 }
 
 const sum = (counts: readonly number[]) => counts.reduce((n, c) => n + c, 0);
+
+/** The facets a paged view reads (ATM-1235): the working tasks', and the archive's too `withArchive`; none before the
+ * tally comes */
+export function shownFacets(tally: TaskTallies | null, withArchive: boolean): FilterFacets[] {
+  if (!tally) return [];
+  return withArchive ? [tally.working.facets, tally.archived.facets] : [tally.working.facets];
+}
+
+/** Whether the tasks the filters keep are in more than one sprint (the backlog, BACKLOG, one of them), among the
+ * sprints `selected` (the Sprint filter as it applies; all, when empty): cards name their sprint then, where the view
+ * doesn't group by sprint */
+export function severalSprints(facets: readonly FilterFacets[], selected: ReadonlySet<string> = new Set()): boolean {
+  const sprints = new Set<string>();
+  for (const f of facets) {
+    for (const v of f.sprint.values) if (v.tasks > 0) sprints.add(v.value);
+    if (f.sprint.none > 0) sprints.add(BACKLOG);
+  }
+  const shown = selected.size ? [...sprints].filter((s) => selected.has(s)) : [...sprints];
+  return shown.length > 1;
+}
+
+/** The Sprint filter as it applies, `selection` (filters.ts's `sprintSelection`), with the active sprint by its ID */
+export function sprintsSelected(selection: ReadonlySet<string>, model: SprintModel): ReadonlySet<string> {
+  const active = model.sprints.find((s) => s.state === 'active')?.id;
+  return new Set([...selection].map((v) => (v === ACTIVE && active ? active : v)));
+}
 
 export function groupList(
   tasks: Task[],

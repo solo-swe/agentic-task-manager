@@ -61,8 +61,8 @@
   );
   // How many tasks each button would show, given the search and the selections in the other groups: atm's facets of
   // the filters on (ATM-1235), not the loaded tasks
-  // (the inbox's items, which the page still loads whole, counted as loaded)
-  const inTasks = $derived(dashboard.collection === 'tasks');
+  // (where the views don't page yet, `dashboard.pagedViews`, the inbox's items among them: the loaded tasks counted)
+  const inTasks = $derived(dashboard.pagedViews);
   const counts = $derived(
     inTasks
       ? facetCountsOf(listSource.facets, dashboard.includeArchived, dashboard.sprints)

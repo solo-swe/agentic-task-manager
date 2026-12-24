@@ -1,7 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { BACKLOG } from '../../src/lib/filters';
-import { buildBoard, buildLanes, readiness } from '../../src/lib/kanban';
+import {
+  boardColumns,
+  buildBoard,
+  buildLanes,
+  columnCards,
+  columnOrder,
+  columnQuery,
+  OTHER_COLUMN,
+  readiness,
+} from '../../src/lib/kanban';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { derived, sprintModel, vocabulary, withKinds } from './views';
@@ -32,6 +41,76 @@ const all = { showSkipped: false, statusFilter: new Set<string>() };
 /** A to-do task's derived values as atm gives them: ready, or waiting for these */
 const said = (...waitingFor: string[]): Task['derived'] =>
   derived({ kind: 'todo', ready: !waitingFor.length, waiting_for: waitingFor, priority: 'P2' });
+
+describe('the paged board (ATM-1236)', () => {
+  const opts = (o: Partial<Parameters<typeof boardColumns>[2]> = {}) => ({
+    showSkipped: false,
+    statusFilter: new Set<string>(),
+    vocab: DEFAULT_VOCABULARY,
+    ...o,
+  });
+  const ids = (columns: ReturnType<typeof boardColumns>) => columns.map((c) => c.id);
+
+  it('its columns: the vocabulary’s, skipped behind its toggle or the filter, Review off only while a task is in it, Other for the unknown kept', () => {
+    expect(ids(boardColumns(new Set(), new Set(), opts()))).toEqual([
+      'todo',
+      'in_progress',
+      'in_review',
+      'blocked',
+      'done',
+    ]);
+    expect(ids(boardColumns(new Set(), new Set(), opts({ showSkipped: true }))).at(-1)).toBe('skipped');
+    expect(ids(boardColumns(new Set(), new Set(), opts({ statusFilter: new Set(['skipped']) }))).at(-1)).toBe(
+      'skipped',
+    );
+    expect(ids(boardColumns(new Set(), new Set(), opts({ reviews: false })))).not.toContain('in_review');
+    expect(ids(boardColumns(new Set(['in_review']), new Set(), opts({ reviews: false })))).toContain('in_review');
+    // Only the unknown statuses a status filter names, when one is on
+    expect(ids(boardColumns(new Set(), new Set(['odd']), opts({ statusFilter: new Set(['todo']) })))).not.toContain(
+      OTHER_COLUMN,
+    );
+    const other = boardColumns(new Set(), new Set(['todo', 'odd', 'weird']), opts()).at(-1)!;
+    expect([other.id, other.label, other.kind, other.statuses]).toEqual([
+      OTHER_COLUMN,
+      'Other',
+      undefined,
+      ['odd', 'weird'],
+    ]);
+  });
+
+  it('each column’s order and query: its statuses in place of the filter’s, a lane’s sprint, none when the filter empties it', () => {
+    expect(['todo', 'active', 'done', 'review', undefined].map((k) => columnOrder(k as never))).toEqual([
+      'ready_first',
+      'recently_started',
+      'recently_completed',
+      'key',
+      'key',
+    ]);
+    const [todo, , , , done] = boardColumns(new Set(), new Set(), opts());
+    const base = new URLSearchParams('label=ui&sort=priority&sprint=S1');
+    expect(columnQuery(base, todo)!.toString()).toBe('label=ui&sort=ready_first&sprint=S1&status=todo');
+    expect(columnQuery(base, done, BACKLOG)!.toString()).toBe(
+      'label=ui&sort=recently_completed&status=done&backlog=true',
+    );
+    expect(columnQuery(base, done, 'S2')!.get('sprint')).toBe('S2');
+    const filtered = new URLSearchParams('status=done');
+    expect(columnQuery(filtered, todo)).toBeNull();
+    expect(columnQuery(filtered, done)!.getAll('status')).toEqual(['done']);
+  });
+
+  it('a column’s cards in atm’s order: a to-do task’s readiness, the one atm takes next marked', () => {
+    const tasks = [
+      { id: 'T-2', name: 'b', type: 'feature', status: 'todo', derived: derived({ kind: 'todo', ready: false }) },
+      { id: 'T-1', name: 'a', type: 'feature', status: 'todo', derived: derived({ kind: 'todo', ready: true }) },
+    ] as Task[];
+    const cards = columnCards(tasks, 'todo', 'T-1');
+    expect(cards.map((c) => [c.task.id, c.readiness?.ready, c.nextUp])).toEqual([
+      ['T-2', false, false],
+      ['T-1', true, true],
+    ]);
+    expect(columnCards(tasks, 'done', null)[0].readiness).toBeUndefined();
+  });
+});
 
 describe('readiness: atm’s word, for every task (T-366, T-387)', () => {
   const said = derived({ kind: 'todo', ready: true, priority: 'P2' });

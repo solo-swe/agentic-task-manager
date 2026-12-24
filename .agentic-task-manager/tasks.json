@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1238,
+    "next_number": 1239,
     "review": "async"
   },
   "tasks": [
@@ -31166,7 +31166,7 @@
       "number": 1236,
       "name": "The dashboard on sidedb b4c: the board paged",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Part b4c of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the board loads only what it shows.\n\n## Change\n- Each board column asks atm for its own query (the filters on, its status), a page each, loading more as it scrolls; its count is the answer's `total`; recently updated or created from the query's order.\n- A card moved between columns asks both columns again.\n\n## Done when\ne2e specs cover each column's count and paging, and a spec counts the tasks asked for; unit tests of the board's sources with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
@@ -31182,7 +31182,7 @@
         "dashboard/src/lib/kanban/"
       ],
       "created_at": "2026-12-24T03:37:50Z",
-      "updated_at": "2026-12-24T04:34:14Z",
+      "updated_at": "2026-12-24T05:09:04Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31212,7 +31212,17 @@
           "text": "Board swimlanes by sprint with paged columns: (a) a query per lane and column, each paged, asked only for lanes on screen (recommended), (b) swimlanes ask once for all their filtered tasks and only the plain board pages, (c) one query per column answering per-sprint pages. Which? → a: a query per lane and column, each paged, asked only for lanes on screen; Each column order moves to atm as route orders: To Do ready first then priority then key, In progress last started first, Done last completed first, the others phase then key. Fine? Recommended: yes. → Yes: the column orders move to atm as route orders",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-24T05:09:04Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T05:09:04Z"
+      }
     },
     {
       "id": "01a2a653-f4eb-75c1-909a-8329b2795908",
@@ -31263,6 +31273,40 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2a68d-920e-7693-aeb9-0f0fdaadb242",
+      "number": 1238,
+      "name": "The Graph tab’s first visit within its 200 ms budget with 500 tasks",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "The first visit to the Graph tab misses its 200 ms budget in the timed e2e specs (`performance.spec.ts`, `@timed`):\n\n- **With 500 tasks** (`switching tabs`): 205–226 ms after ATM-1236. Before it (at ATM-1235's commit), 193–208 ms; it already failed there now and then.\n- **In the app** (`a click on a tab, and Next Tab round them all`): Graph is 257 ms after ATM-1236, against 459 ms before. A later visit by Next Tab takes about 95 ms, so the cost is the first draw.\n\nATM-1236 checked that a tab switch asks atm for no pages (`board-paging.spec.ts`). The paged views keep the pages they have while hidden, and a switch doesn't draw them again. What remains is the graph's own first draw of 500 nodes (layout, fit, nodes).\n\nProfile the first visit on a dev build, find where the time goes, and bring it under the budget. Don't raise the budget.\n",
+      "labels": [
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/graph"
+      ],
+      "created_at": "2026-12-24T05:37:05Z",
+      "updated_at": "2026-12-24T05:37:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T05:37:05Z"
+        }
+      ],
+      "related": [
+        "01a2a620-6695-708d-9b6c-56c7b5957271"
+      ],
+      "components": [
+        "dashboard"
+      ]
     }
   ]
 }

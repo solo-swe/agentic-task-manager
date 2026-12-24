@@ -347,12 +347,20 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
   const number = (v: ServedView) => (typeof v.task.number === 'number' ? v.task.number : Number.MAX_SAFE_INTEGER);
   const priority = (v: ServedView) => String(v.derived?.priority ?? '');
   const sort = query.get('sort');
-  const ordered =
-    sort === 'key'
-      ? [...kept].sort((a, b) => number(a) - number(b))
-      : sort === 'priority'
-        ? [...kept].sort((a, b) => priority(a).localeCompare(priority(b)) || number(a) - number(b))
-        : kept;
+  const ready = (v: ServedView) => (v.derived?.ready === true ? 0 : 1);
+  // Newest first, a task without the time last (atm-common's `TaskOrder`)
+  const newest = (field: string) => (a: ServedView, b: ServedView) => {
+    const at = (v: ServedView) => (typeof v.task[field] === 'string' ? Date.parse(v.task[field] as string) : -Infinity);
+    return at(b) - at(a) || 0;
+  };
+  const orders: Record<string, (a: ServedView, b: ServedView) => number> = {
+    key: (a, b) => number(a) - number(b),
+    priority: (a, b) => priority(a).localeCompare(priority(b)) || number(a) - number(b),
+    ready_first: (a, b) => ready(a) - ready(b) || priority(a).localeCompare(priority(b)) || number(a) - number(b),
+    recently_started: newest('started_at'),
+    recently_completed: newest('completed_at'),
+  };
+  const ordered = sort && orders[sort] ? [...kept].sort(orders[sort]) : kept;
   const offset = Number(query.get('offset') ?? 0);
   const limit = Number(query.get('limit') ?? ordered.length);
   const kinds: Record<string, number> = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };

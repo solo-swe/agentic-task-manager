@@ -1,81 +1,93 @@
 <script lang="ts">
-  import { ACTIVE, BACKLOG, sprintSelection } from '../filters';
-  import { pagedGroups, type PagedGroup } from '../list-groups';
-  import { activeSprint } from '../sprints';
+  import { BACKLOG, sortTasks, sprintSelection } from '../filters';
+  import {
+    groupList,
+    pagedGroups,
+    severalSprints,
+    shownFacets,
+    sprintsSelected,
+    type PagedGroup,
+  } from '../list-groups';
+  import { countKinds } from '../scope';
   import { dashboard } from '../state.svelte';
+  import type { Task } from '../types';
   import Icon from '../ui/Icon.svelte';
   import ListOptions from './ListOptions.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import TaskCard from './TaskCard.svelte';
-  import { listSource } from './list-source.svelte';
-  import type { GroupPages } from './list-source.svelte';
+  import { groupPagesKey, listSource } from './list-source.svelte';
+  import { loadMore } from './load-more';
 
   // The List loads only what it shows (ATM-1235): atm's facets of the filters on say its groups and their counts, and
-  // each group asks atm for its own tasks, a page at a time, as it is shown and scrolled. The order and the groups are
-  // part of the project's saved view (dashboard state). Grouped by sprint (T-323), the List is the planning view: the
-  // active sprint, the planned ones in order, the backlog, the closed ones folded. That applies where it shows more than
-  // one sprint; one sprint's tasks are listed as they are.
-  // The source is driven by the view panel (shell/ViewPanel.svelte), as the Filters' counts read it too
+  // each group asks atm for its own tasks, a page at a time, as it is shown and scrolled (the source is driven by the
+  // view panel, shell/ViewPanel.svelte, as the Filters' counts read it too). Where a page can't show what the loaded
+  // tasks do yet (`dashboard.pagedViews`: the inbox's items, a remote project, phases, worktrees), the loaded tasks.
+  // The order and the groups are part of the project's saved view (dashboard state). Grouped by sprint (T-323), the
+  // List is the planning view: the active sprint, the planned ones in order, the backlog, the closed ones folded. That
+  // applies where it shows more than one sprint; one sprint's tasks are listed as they are.
   const groupBy = $derived(dashboard.listGroups);
-  const facets = $derived(
-    listSource.facets
-      ? [listSource.facets.working.facets, ...(dashboard.includeArchived ? [listSource.facets.archived.facets] : [])]
-      : [],
+  const paged = $derived(dashboard.pagedViews);
+  // Pages are asked for only while the List is the tab shown; hidden, it keeps those it has
+  const asking = $derived(paged && dashboard.tab === 'list');
+  const facets = $derived(shownFacets(listSource.facets, dashboard.includeArchived));
+  const sprints = $derived(
+    sprintsSelected(sprintSelection(dashboard.view.filters.sprint, dashboard.sprints), dashboard.sprints),
   );
   // The values of the grouping's own filter, as it applies: a group the filters narrow lists only those
   const selected = $derived.by((): ReadonlySet<string> => {
-    if (groupBy === 'sprint') {
-      const active = activeSprint(dashboard.sprints)?.id;
-      return new Set(
-        [...sprintSelection(dashboard.view.filters.sprint, dashboard.sprints)].map((v) =>
-          v === ACTIVE && active ? active : v,
-        ),
-      );
-    }
+    if (groupBy === 'sprint') return sprints;
     if (groupBy === 'label' || groupBy === 'component') return dashboard.view.filters[groupBy];
     return new Set();
   });
-  const groups = $derived(
-    pagedGroups(facets, groupBy, selected, dashboard.sprints, dashboard.vocab, dashboard.components),
+
+  /** A group shown: atm's (its tasks in its pages) or the loaded tasks' (`tasks`) */
+  type ShownGroup = PagedGroup & { tasks?: Task[] };
+  const groups = $derived<ShownGroup[]>(
+    paged
+      ? pagedGroups(facets, groupBy, selected, dashboard.sprints, dashboard.vocab, dashboard.components)
+      : groupList(dashboard.filtered, groupBy, dashboard.sprints, dashboard.vocab, dashboard.components).map((g) => ({
+          ...g,
+          count: g.tasks.length,
+          tasks: sortTasks(g.tasks, dashboard.view.listSort, dashboard.vocab),
+        })),
   );
   // A closed sprint still holding open tasks (reopened after it closed) doesn't fold away with the others (T-323)
-  const leftover = (g: PagedGroup) =>
-    (dashboard.tally?.working.sprints.find((s) => s.sprint === g.key)?.open_in_closed ?? 0) > 0;
+  const leftover = (g: ShownGroup) => {
+    if (g.tasks) {
+      const c = countKinds(g.tasks);
+      return c.total > c.done;
+    }
+    return (dashboard.tally?.working.sprints.find((s) => s.sprint === g.key)?.open_in_closed ?? 0) > 0;
+  };
   const open = $derived(groups.filter((g) => g.sprint?.state !== 'closed' || leftover(g)));
   const closed = $derived(groups.filter((g) => g.sprint?.state === 'closed' && !leftover(g)));
-  const matching = $derived(facets.reduce((n, f) => n + f.matching, 0));
+  const nothing = $derived(
+    paged ? !!listSource.facets && facets.reduce((n, f) => n + f.matching, 0) === 0 : dashboard.filtered.length === 0,
+  );
   // Cards name their sprint when the list shows several and doesn't group by them
   const showSprint = $derived(
     groupBy !== 'sprint' &&
-      facets.reduce((n, f) => n + f.sprint.values.filter((v) => v.tasks > 0).length + (f.sprint.none > 0 ? 1 : 0), 0) >
-        1,
+      (paged
+        ? severalSprints(facets, sprints)
+        : new Set(dashboard.filtered.map((t) => dashboard.sprints.sprintOf(t) ?? BACKLOG)).size > 1),
   );
   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
-
-  /** Load a group's next page when its end scrolls into view (where the browser can tell) */
-  function more(node: HTMLElement, pages: GroupPages) {
-    if (typeof IntersectionObserver === 'undefined') return;
-    let current = pages;
-    const seen = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) void current.next();
-    });
-    seen.observe(node);
-    return {
-      update(next: GroupPages) {
-        current = next;
-      },
-      destroy() {
-        seen.disconnect();
-      },
-    };
-  }
 </script>
 
-{#snippet group(g: PagedGroup)}
-  {@const pages = listSource.pages({ by: groupBy, key: g.key })}
+<!-- A group's pages: those it has first, so that a switch of tab, which only changes `asking`, doesn't draw the List
+     again -->
+{#snippet group(g: ShownGroup)}
+  {@const pages = paged
+    ? (listSource.made(groupPagesKey({ by: groupBy, key: g.key })) ??
+      (asking ? listSource.pages({ by: groupBy, key: g.key }) : null))
+    : null}
+  {@const tasks = g.tasks ?? pages?.tasks ?? []}
   {@const count = pages?.total ?? g.count}
-  {@const kinds = pages?.kinds}
-  {@const total = kinds ? count - kinds.skipped : count}
+  {@const done = g.tasks
+    ? countKinds(g.tasks)
+    : pages && pages.total !== null
+      ? { done: pages.kinds.done, total: count - pages.kinds.skipped }
+      : null}
   <section class="list-group" data-group={g.key}>
     {#if groupBy !== 'none'}
       <header class="list-group-header">
@@ -83,12 +95,12 @@
         <strong class="list-group-name">{g.label}</strong>
         {#if g.sprint?.state === 'planned'}<span class="sprint-state">planned</span>{/if}
         <span class="list-group-count"
-          >{tasksText(count)}{#if kinds && pages?.total !== null}&nbsp;· {kinds.done} of {total} done{/if}</span
+          >{tasksText(count)}{#if done}&nbsp;· {done.done} of {done.total} done{/if}</span
         >
         {#if g.sprint?.goal}<span class="list-group-goal" title={g.sprint.goal}>{g.sprint.goal}</span>{/if}
-        {#if g.sprint?.state === 'closed' && kinds && pages?.total !== null && total > kinds.done}
+        {#if g.sprint?.state === 'closed' && done && done.total > done.done}
           <span class="scope-leftovers list-group-leftovers"
-            >{total - kinds.done} open after closing · move them with <code>/atm-plan-sprint</code></span
+            >{done.total - done.done} open after closing · move them with <code>/atm-plan-sprint</code></span
           >
         {/if}
         {#if groupBy === 'sprint' && g.key === BACKLOG}
@@ -97,7 +109,7 @@
       </header>
     {/if}
     <div class="task-grid">
-      {#each pages?.tasks ?? [] as task (task.id)}
+      {#each tasks as task (task.id)}
         <TaskCard {task} {showSprint} />
       {/each}
     </div>
@@ -105,7 +117,7 @@
       <!-- The rest a page at a time: as the end scrolls into view, or on a click -->
       <button
         class="finished-chip list-more"
-        use:more={pages}
+        use:loadMore={pages}
         disabled={pages.loading}
         onclick={() => void pages.next()}
         >{pages.loading ? 'Loading…' : `Show more · ${count - pages.tasks.length} left`}</button
@@ -143,7 +155,7 @@
           {#each closed as g (g.key)}{@render group(g)}{/each}
         {/if}
       {/if}
-      {#if listSource.facets && matching === 0}
+      {#if nothing}
         <div style="color:var(--text-muted);padding:var(--space-6);font-size:var(--text-lg)">
           No tasks match current filters
         </div>

@@ -140,10 +140,11 @@ test.describe('performance with 500 tasks and a large archive', { tag: '@timed' 
     await timeAction(page, '#tab-kanban', "document.querySelector('#kanban .kanban-card')?.offsetParent");
     await timeAction(page, '#tab-graph', "document.querySelector('#panel-graph:not([hidden]) #dep-graph')");
     expect(tasksServer.archiveRequests).toBe(0);
-    // The first visit to Progress loads it (once); after that, switches are measured
-    // with it loaded
+    // The first visit to Progress loads its history from atm (ATM-1232), never the archive; after that, switches are
+    // measured with it loaded
     await page.locator('#tab-progress').click();
-    await expect.poll(() => tasksServer.archiveRequests).toBe(1);
+    await expect.poll(() => tasksServer.historyRequests).toBeGreaterThan(0);
+    expect(tasksServer.archiveRequests).toBe(0);
     await expect(page.locator('#sprint-table')).toBeVisible();
     await page.locator('#tab-kanban').click();
     const timings = {
