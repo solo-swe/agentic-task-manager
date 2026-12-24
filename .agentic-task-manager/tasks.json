@@ -31744,7 +31744,7 @@
       "number": 1244,
       "name": "ATM-1120a: undo and redo of a task's change, from atm's own list (CLI)",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part of [ATM-1120](docs/adr/ADR-017-atm-on-sidedb.md): **undo and redo are atm's**, a UX construct and not a database operation (decided on ATM-1120).\n\n## Change\n- **atm's own undo and redo list**, per user in atm's local state (the state folder), per project: each change atm makes to a task (its edits, its state changes) recorded as the task's fields before and after, who made it and when. Kept short (the last changes of each task, a bound on the whole list), dropped when it is past that.\n- **`atm task undo <id>`** undoes the task's last change in the list, **`atm task redo <id>`** the last one undone. An undo writes back only the fields that change named, so later changes to other fields, another machine's included, are kept; a field changed since by someone else is refused with the reason, never overwritten.\n- **An undo is a change like any other** (ATM-1120's answer): it goes through atm's rules (a status change's timestamps, the worker, the dependencies), refused with the reason when the rules would not allow it now; it is a change in the store (it syncs, is in the history) and can itself be undone.\n- The same for every store: the list is atm's, not the store's.\n\n## Done when\nUndo of a rename keeps a later status change; undo of a status change goes through the rules (refused when they refuse); redo brings the change back; unit tests on the memory parts (the list in a `TestDir`), and a CLI scenario.\n",
       "priority": "P2",
       "labels": [
@@ -31759,7 +31759,7 @@
         "crates/atm-db/src/state_files.rs"
       ],
       "created_at": "2026-12-24T09:07:14Z",
-      "updated_at": "2026-12-24T09:55:16Z",
+      "updated_at": "2026-12-24T09:55:18Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31792,6 +31792,12 @@
           "kind": "answer",
           "text": "Undo writes back only the fields a change named, so it must read and set a task’s fields by name, and Task is a typed struct with no field access. Which? (a) Two Task methods in atm-common, the fields two tasks differ in and a task with some fields taken from another, built on json_record’s serde, so raw JSON stays inside json_record where the lenient reading already uses it (recommended). (b) Undo restores the whole task as it was before the change, refused when anything changed since. (c) Each undoable change records typed what it changed (name, status, sprint, …), one case per field atm edits. → Hakan: wrong lens, think idiomatic Rust. The Command pattern (as the undo crate’s Edit, apply and undo): each undoable change is a typed command that gives its inverse when applied. TaskEdit’s inverse sets the fields it changed back (the before values of name, sprint, …, its adds and removes swapped for what it actually added or removed). A status command’s inverse is the command leading back (start and release, block and unblock, skip and reopen), none where no command leads back (undo refused, saying so). Undo runs the inverse through the same atm-lib call, so the rules apply. Redo runs the command again. No generic fields.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T09:55:18Z",
+          "kind": "review",
+          "text": "Undo and redo by the Command pattern: each atm task edit and atm task state change kept in the user’s undo list (state folder undo.json, per project and task, 20 changes a task, 200 tasks a project) as the command that makes it again and the one that takes it back. An edit’s back is the edit setting what it changed as it was (adds and removes swapped), refused when a field was set since. Status: start and release, block to unblock, skip to reopen, none for done or review moves (undo stops there). Undo runs through the same atm-lib call, so the rules judge it.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T09:55:16Z",
@@ -31800,10 +31806,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T09:55:16Z"
-      }
+      "commit": "41834aa3cdf3cf275676a91e4da1728832652ed4",
+      "review": "batch",
+      "completed_at": "2026-12-24T09:55:18Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a74e-1586-7640-84fd-3330b5827f53",
