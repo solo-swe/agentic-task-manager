@@ -1,6 +1,5 @@
 import { shortAgent } from './claims';
 import { componentLabel, componentOrder, type Component } from './components';
-import { compareTasks } from './keys';
 import { activeSprint, effectiveRelease, NO_SPRINTS, type SprintModel, type SprintState } from './sprints';
 import { STAGE_LABELS, STAGES, stageOf, type Stage } from './stages';
 import type { OfferedValues } from './tally';
@@ -264,41 +263,5 @@ export interface FacetCounts {
   values: ReadonlyMap<string, number>;
 }
 
-/**
- * Faceted counts for the filter buttons: for each group, how many tasks each value would show given the selections
- * in the other groups (the group's own selection is ignored, so a count says what clicking that value adds).
- */
-export function facetCounts(
-  tasks: Task[],
-  filters: Filters,
-  vocab: Vocabulary = DEFAULT_VOCABULARY,
-  model: SprintModel = NO_SPRINTS,
-): Record<FilterGroup, FacetCounts> {
-  const result = {} as Record<FilterGroup, FacetCounts>;
-  filters = applied(filters, model);
-  for (const group of FILTER_GROUPS) {
-    const others = filterTasks(tasks, { ...filters, [group]: new Set<string>() }, vocab, model);
-    const values = new Map<string, number>();
-    for (const t of others) {
-      for (const v of valuesOf(group, t, vocab, model)) values.set(v, (values.get(v) ?? 0) + 1);
-    }
-    result[group] = { all: others.length, values };
-  }
-  return result;
-}
-
+/** The List tab's order (atm's, ATM-1235): as in the file, or by priority (most urgent first), then phase, then ID */
 export type ListSort = 'file' | 'priority';
-
-/**
- * The List tab's order: as in the file, or by priority (most urgent first), then phase, then ID — the order agents
- * pick tasks in within a phase.
- */
-export function sortTasks(tasks: Task[], sort: ListSort, vocab: Vocabulary = DEFAULT_VOCABULARY): Task[] {
-  if (sort === 'file') return tasks;
-  return [...tasks].sort(
-    (a, b) =>
-      priorityRank(vocab, priorityOf(vocab, a)) - priorityRank(vocab, priorityOf(vocab, b)) ||
-      a.phase - b.phase ||
-      compareTasks(a, b),
-  );
-}

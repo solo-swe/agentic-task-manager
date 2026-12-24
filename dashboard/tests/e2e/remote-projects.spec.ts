@@ -57,7 +57,7 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('#remote-status')).toHaveCount(0);
   });
 
-  test('an atm there of an older change API isn’t asked for pages: the board shows the tasks loaded (ATM-1241)', async ({
+  test('an atm there of an older change API isn’t asked for pages: the board and List say to update it (ATM-1243)', async ({
     page,
     tasksServer,
   }) => {
@@ -66,7 +66,11 @@ test.describe('remote projects in the app', () => {
     await page.goto('/');
     await page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"] [role="tab"]').click();
     await page.locator('#tab-kanban').click();
-    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    const held = 'Build box runs an older atm: update it to see its tasks here.';
+    await expect(page.locator('#kanban .views-held')).toHaveText(held);
+    await expect(page.locator('#kanban .kanban-card')).toHaveCount(0);
+    await page.locator('#tab-list').click();
+    await expect(page.locator('#phases .views-held')).toHaveText(held);
     expect(tasksServer.remoteRequests.some((r) => r.includes('/atm/tasks?') && r.includes('limit='))).toBe(false);
   });
 

@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import InboxView from '../../src/lib/inbox/InboxView.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
+import { GroupPages, listSource } from '../../src/lib/tasks/list-source.svelte';
 import type { TasksFile } from '../../src/lib/types';
 import { loadIntoDashboard } from './components.helpers';
 
@@ -80,14 +81,35 @@ describe('InboxView', () => {
     expect(container.querySelector('#inbox-waiting-filter')).toBeNull();
   });
 
-  it('Waiting on you lists the items with a question for you', async () => {
+  it('Waiting on you lists the items with a question for you, as atm answers its query (ATM-1240)', async () => {
     loadIntoDashboard(data([asking, { id: 'u2', key: 'ATM-IN-2', name: 'Other', status: 'todo' }]));
-    const { container } = render(InboxView);
-    const toggle = container.querySelector('#inbox-waiting-filter')!;
-    expect(toggle).toHaveTextContent('Waiting on you (1)');
-    await fireEvent.click(toggle);
-    expect([...container.querySelectorAll<HTMLElement>('#inbox-waiting .task-card')].map((c) => c.dataset.id)).toEqual([
-      'u1',
-    ]);
+    dashboard.tab = 'inbox';
+    listSource.query = new URLSearchParams('collection=inbox');
+    // atm's pages: the item with a question for Waiting on you, none for the board's columns
+    const kinds = { todo: 1, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+    const waiting = new GroupPages('p1', new URLSearchParams(), false, async () => ({
+      tasks: [dashboard.taskMap.get('u1')!],
+      total: 1,
+      kinds,
+    }));
+    await waiting.start();
+    const asked: string[] = [];
+    const pagesOf = vi.spyOn(listSource, 'pagesOf').mockImplementation((key, query) => {
+      asked.push(`${key} ${query}`);
+      return key === 'inbox:waiting' ? waiting : null;
+    });
+    try {
+      const { container } = render(InboxView);
+      const toggle = container.querySelector('#inbox-waiting-filter')!;
+      expect(toggle).toHaveTextContent('Waiting on you (1)');
+      expect(asked).toContain('inbox:waiting collection=inbox&question_for_you=true');
+      await fireEvent.click(toggle);
+      expect(
+        [...container.querySelectorAll<HTMLElement>('#inbox-waiting .task-card')].map((c) => c.dataset.id),
+      ).toEqual(['u1']);
+    } finally {
+      pagesOf.mockRestore();
+      listSource.query = null;
+    }
   });
 });

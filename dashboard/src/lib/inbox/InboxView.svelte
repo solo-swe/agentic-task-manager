@@ -9,7 +9,6 @@
   import { inApp } from '../api/http';
   import { addInboxItem } from '../api/task-edits';
   import { appTabs } from '../app-tabs.svelte';
-  import { conversationMark } from '../conversation';
   import KanbanBoard from '../kanban/KanbanBoard.svelte';
   import { getPref, setPref } from '../prefs';
   import { dashboard } from '../state.svelte';
@@ -32,18 +31,16 @@
   }
 
   // Waiting on you: the items whose conversation has a question for you, among those the filters keep: asked of atm
-  // as a query of its own (ATM-1240, `question_for_you`), its count the answer's; where the views aren't paged yet (a
-  // remote project of an older atm: ATM-1218), the loaded items
+  // as a query of its own (ATM-1240, `question_for_you`), its count the answer's; of a remote project's atm only once
+  // it is known to page (ATM-1243)
   let waitingOnly = $state(false);
   const waitingPages = $derived.by(() => {
     const query = listSource.query;
-    if (!dashboard.pagedViews || !query || dashboard.tab !== 'inbox') return null;
+    if (dashboard.viewsFit !== 'compatible' || !query || dashboard.tab !== 'inbox') return null;
     return listSource.pagesOf('inbox:waiting', questionQuery(query));
   });
-  const waiting = $derived(
-    waitingPages ? waitingPages.tasks : dashboard.filtered.filter((t) => conversationMark(t) === 'for-you'),
-  );
-  const waitingCount = $derived(waitingPages ? (waitingPages.total ?? 0) : waiting.length);
+  const waiting = $derived(waitingPages?.tasks ?? []);
+  const waitingCount = $derived(waitingPages?.total ?? 0);
 
   // The quick-add box: its draft kept on its tab (docs/tabs-and-navigation-design.md §4.2), the first tab it is shown
   // on (the app's first page is made before its tabs are started)

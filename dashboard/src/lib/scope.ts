@@ -2,8 +2,6 @@
 // active one by default), the backlog, several of them, or all tasks; a project without sprints has no scope.
 import { ACTIVE, BACKLOG } from './filters';
 import { activeSprint, type Sprint, type SprintModel } from './sprints';
-import type { Task } from './types';
-import { taskKind } from './vocab';
 
 /** A set of tasks by kind of status; `total` leaves the skipped ones out, as every progress figure does (T-162) */
 export interface ScopeCounts {
@@ -14,16 +12,6 @@ export interface ScopeCounts {
   review: number;
   blocked: number;
   skipped: number;
-}
-
-export function countKinds(tasks: Task[]): ScopeCounts {
-  const counts: ScopeCounts = { total: 0, done: 0, todo: 0, active: 0, review: 0, blocked: 0, skipped: 0 };
-  for (const t of tasks) {
-    const kind = taskKind(t) ?? 'todo';
-    counts[kind]++;
-    if (kind !== 'skipped') counts.total++;
-  }
-  return counts;
 }
 
 export type Scope =
@@ -70,12 +58,4 @@ export function scopeOf(model: SprintModel, selected: ReadonlySet<string>): Scop
       ...(selected.has(BACKLOG) ? ['Backlog'] : []),
     ],
   };
-}
-
-/** The scope's own tasks, before the other filters and the search */
-export function scopeTasks(tasks: Task[], model: SprintModel, selected: ReadonlySet<string>): Task[] {
-  if (selected.size === 0) return tasks;
-  const active = activeSprint(model)?.id;
-  const ids = new Set([...selected].map((v) => (v === ACTIVE ? active : v)).map((v) => v?.toLowerCase()));
-  return tasks.filter((t) => ids.has(model.sprintOf(t)?.toLowerCase() ?? BACKLOG));
 }

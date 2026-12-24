@@ -3,15 +3,7 @@
   import { BACKLOG, sprintSelection } from '../filters';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
-  import {
-    boardColumns,
-    buildBoard,
-    buildLanes,
-    columnCards,
-    columnQuery,
-    type BoardColumn,
-    type KanbanColumn,
-  } from '../kanban';
+  import { boardColumns, columnCards, columnQuery, type BoardColumn } from '../kanban';
   import { pagedGroups, severalSprints, shownFacets, sprintsSelected } from '../list-groups';
   import { dashboard } from '../state.svelte';
   import { listSource } from '../tasks/list-source.svelte';
@@ -19,6 +11,7 @@
   import { phaseColor } from '../theme';
   import KanbanColumns, { type PagedColumn } from './KanbanColumns.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
+  import ViewsHeld from '../ui/ViewsHeld.svelte';
 
   // The board loads only what it shows (ATM-1236): each column asks atm for its own query (the filters on, its status,
   // its order), a page at a time, more as it scrolls, its count atm's; grouped by sprint, each lane's columns are asked
@@ -31,24 +24,16 @@
     dashboard.view.kanbanGroupBySprint && (dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several'),
   );
   const showSkipped = $derived(dashboard.view.kanbanShowSkipped);
-  // Where a page can't show what the loaded tasks do yet (`dashboard.pagedViews`: the inbox's items, a remote
-  // project, phases, worktrees), the loaded tasks; pages are asked for only while the board is the tab shown
-  const paged = $derived(dashboard.pagedViews);
   // Pages are asked for only while the board is shown: its tab, or `asked` where a page shows it as its own (the
-  // inbox's, ATM-1240)
+  // inbox's, ATM-1240); of a remote project's atm only once it is known to page (`dashboard.viewsFit`, ATM-1243)
   let { asked }: { asked?: boolean } = $props();
-  const asking = $derived(paged && (asked ?? dashboard.tab === 'kanban'));
+  const asking = $derived(dashboard.viewsFit === 'compatible' && (asked ?? dashboard.tab === 'kanban'));
   const facets = $derived(shownFacets(listSource.facets, dashboard.includeArchived));
   const selectedSprints = $derived(
     sprintsSelected(sprintSelection(dashboard.view.filters.sprint, dashboard.sprints), dashboard.sprints),
   );
   // Cards name their sprint only when the board shows more than one (SR-7.3); a lane names its own
-  const showSprint = $derived(
-    !groupBySprint &&
-      (paged
-        ? severalSprints(facets, selectedSprints)
-        : new Set(dashboard.filtered.map((t) => dashboard.sprints.sprintOf(t) ?? BACKLOG)).size > 1),
-  );
+  const showSprint = $derived(!groupBySprint && severalSprints(facets, selectedSprints));
   // A closed sprint's board is mostly Done (T-323): its empty columns fold so the cards get the width
   const foldEmpty = $derived(dashboard.scope.kind === 'sprint' && dashboard.scope.sprint.state === 'closed');
   const laneColor = (index: number) => (index < 0 ? 'var(--text-muted)' : phaseColor(index));
@@ -57,7 +42,6 @@
     showSkipped,
     statusFilter: dashboard.view.filters.status,
     vocab: dashboard.vocab,
-    sprints: dashboard.sprints,
     reviews: featureOn(customization.value, 'reviews'),
   });
   // Next up is atm's own answer (T-321): the open project's summary, which every poll reloads with the tasks
@@ -86,21 +70,10 @@
     });
   }
 
-  /** The loaded tasks' columns, as the paged board draws them: every card loaded */
-  const whole = (columns: KanbanColumn[]): PagedColumn[] =>
-    columns.map((c) => ({ ...c, count: c.cards.length, pages: null }));
-  const loadedOptions = $derived({ ...options, nextUp });
-  const loadedBoard = $derived(
-    paged || groupBySprint ? [] : whole(buildBoard(dashboard.filtered, dashboard.tasks, loadedOptions)),
-  );
-  const loadedLanes = $derived(
-    paged || !groupBySprint ? [] : buildLanes(dashboard.filtered, dashboard.tasks, loadedOptions),
-  );
-
   // The lanes: the sprints holding tasks the filters keep, in the project's order, the backlog last (FR-3.7, SR-7.3)
   const laneOrder = $derived([...dashboard.sprints.sprints.map((s) => s.id), BACKLOG]);
   const lanes = $derived(
-    groupBySprint && paged
+    groupBySprint
       ? pagedGroups(facets, 'sprint', selectedSprints, dashboard.sprints, dashboard.vocab).sort(
           (a, b) => laneOrder.indexOf(a.key) - laneOrder.indexOf(b.key),
         )
@@ -125,25 +98,8 @@
       >
     </div>
   {/if}
-  {#if groupBySprint && !paged}
-    {#each loadedLanes as lane (lane.key)}
-      {@const color = laneColor(lane.index)}
-      <div class="kanban-lane" data-sprint={lane.key}>
-        <div class="kanban-lane-header">
-          <span class="phase-badge" style="background:color-mix(in srgb, {color} 12.5%, transparent);color:{color}"
-            ><SprintMarker state={dashboard.sprints.sprints[lane.index]?.state} />{lane.key === BACKLOG
-              ? 'Backlog'
-              : lane.key}</span
-          >
-          <span class="kanban-lane-progress">{lane.done}/{lane.total} done</span>
-        </div>
-        <KanbanColumns
-          columns={whole(lane.columns)}
-          {showAllDone}
-          onshowall={(all) => (dashboard.view.kanbanShowAllDone = all)}
-        />
-      </div>
-    {/each}
+  {#if dashboard.viewsHeld}
+    <ViewsHeld words={dashboard.viewsHeld} />
   {:else if groupBySprint}
     {#each lanes as lane (lane.key)}
       {@const index = laneIndex(lane.key)}
@@ -168,7 +124,7 @@
     {/each}
   {:else}
     <KanbanColumns
-      columns={paged ? pagedColumns(columns) : loadedBoard}
+      columns={pagedColumns(columns)}
       {showAllDone}
       {showSprint}
       {foldEmpty}

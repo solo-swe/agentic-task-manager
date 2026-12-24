@@ -151,18 +151,9 @@ vi.mock('../../src/lib/view-store', async (actual) => ({
   writeView: f.writeView,
   forgetSavedViews: f.forgetSavedViews,
 }));
-vi.mock('../../src/lib/filters', async (actual) => ({
-  ...(await actual()),
-  // The rules are filters.ts's: here, the filters keep every task
-  filterTasks: (tasks: Task[]) => tasks,
-}));
 vi.mock('../../src/lib/task-search.svelte', () => ({
-  // The search is task-search's: here, it keeps the tasks whose name has the words
-  TaskSearch: class {
-    matches(tasks: Task[], query: string) {
-      return tasks.filter((t) => t.name.includes(query));
-    }
-  },
+  // The search is task-search's, asked of atm: none here
+  TaskSearch: class {},
 }));
 
 const { DashboardState } = await import('../../src/lib/state.svelte');
@@ -589,13 +580,19 @@ describe('loading', () => {
       machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       expect(s.remoteDown).toBe(false);
       machineLinks.states = {};
-      // Paged once its atm is known to speak this page's API (ATM-1241); before, or an older one, the loaded tasks
+      // Its views ask for pages once its atm is known to speak this page's API (ATM-1241); an older or newer one says
+      // so in their place, one not known yet nothing (ATM-1243)
       machineLinks.fits = {};
-      expect(s.pagedViews).toBe(false);
+      expect([s.viewsFit, s.viewsHeld]).toEqual(['unknown', null]);
       machineLinks.fits = { box: 'server-older' };
-      expect(s.pagedViews).toBe(false);
+      expect([s.viewsFit, s.viewsHeld]).toEqual([
+        'server-older',
+        'Build box runs an older atm: update it to see its tasks here.',
+      ]);
+      machineLinks.fits = { box: 'server-newer' };
+      expect(s.viewsHeld).toBe('Build box runs a newer atm: update this app to see its tasks here.');
       machineLinks.fits = { box: 'compatible' };
-      expect(s.pagedViews).toBe(true);
+      expect([s.viewsFit, s.viewsHeld]).toEqual(['compatible', null]);
       machineLinks.fits = {};
     });
 
@@ -986,8 +983,6 @@ describe('the project’s view', () => {
       'view:t1|p1',
       expect.objectContaining({ listGroupBy: 'label', query: 'Task' }),
     );
-    // Searched by the words kept: the search is filters.ts' (faked)
-    expect(s.searched.map((t) => t.id)).toEqual(['T-1', 'T-2']);
   });
 
   it('no key yet: nothing saved', () => {

@@ -3,7 +3,6 @@
   import {
     FILTER_GROUPS,
     FILTER_LABELS,
-    facetCounts,
     filterOptions,
     isActive,
     shownSprintOptions,
@@ -61,18 +60,8 @@
   );
   // How many tasks each button would show, given the search and the selections in the other groups: atm's facets of
   // the filters on (ATM-1235), not the loaded tasks
-  // (where the views don't page yet, `dashboard.pagedViews`, the inbox's items among them: the loaded tasks counted)
-  const inTasks = $derived(dashboard.pagedViews);
-  const counts = $derived(
-    inTasks
-      ? facetCountsOf(listSource.facets, dashboard.includeArchived, dashboard.sprints)
-      : facetCounts(dashboard.searched, dashboard.view.filters, dashboard.vocab, dashboard.sprints),
-  );
-  const shown = $derived(
-    inTasks
-      ? matchingOf(listSource.facets, dashboard.includeArchived)
-      : { matching: dashboard.filtered.length, of: dashboard.base.length },
-  );
+  const counts = $derived(facetCountsOf(listSource.facets, dashboard.includeArchived, dashboard.sprints));
+  const shown = $derived(matchingOf(listSource.facets, dashboard.includeArchived));
   // The Sprint filter as it applies: "the active sprint" while none is active selects nothing, so it shows no chip
   const applied = $derived({ ...dashboard.view.filters, sprint: dashboard.view.sprintSelection });
   const selected = $derived(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Sprint, SprintState } from '$generated/api';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
-import { countKinds, lastClosed, scopeOf, scopeTasks } from '../../src/lib/scope';
+import { lastClosed, scopeOf } from '../../src/lib/scope';
 import { NO_SPRINTS } from '../../src/lib/sprints';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
@@ -12,7 +12,6 @@ const file = sprintsFile as TasksFile;
 const tasks = withKinds(file.tasks as Task[]);
 const vocab = DEFAULT_VOCABULARY;
 const model = sprintModel(file.meta, tasks, vocab);
-const ids = (list: Task[]) => list.map((t) => t.id);
 const withStates = (states: Record<string, SprintState>) =>
   sprintModel(
     {
@@ -57,19 +56,6 @@ describe('scopeOf (T-323)', () => {
       kind: 'several',
       names: ['Foundations', 'Ada Lovelace', 'Backlog'],
     });
-  });
-});
-
-describe('scopeTasks and countKinds', () => {
-  it("the scope's own tasks: all, a sprint (ACTIVE or by name), the backlog", () => {
-    expect(scopeTasks(tasks, model, new Set())).toHaveLength(5);
-    expect(ids(scopeTasks(tasks, model, new Set([ACTIVE])))).toEqual(['T-002', 'T-003', 'T-004']);
-    expect(ids(scopeTasks(tasks, model, new Set(['Foundations', BACKLOG])))).toEqual(['T-001', 'T-005']);
-  });
-
-  it('counts by kind; the total leaves the skipped out', () => {
-    const counted = countKinds(withKinds([...tasks, { ...tasks[0], id: 'T-009', status: 'skipped' }]));
-    expect(counted).toEqual({ total: 5, done: 1, todo: 3, active: 1, review: 0, blocked: 0, skipped: 1 });
   });
 });
 

@@ -11,8 +11,6 @@ import { waitLine } from './waiting';
 /** What the card state reads of the dashboard */
 export interface CardContext {
   sprints: SprintModel;
-  /** Open tasks in closed sprints (reopened after it closed, T-323) */
-  leftovers: readonly Task[];
   claims: ReadonlyMap<string, Claim>;
   /** When the data was loaded: what "waiting 12 m" counts from */
   loadedAt: number;
@@ -24,7 +22,7 @@ export interface CardState {
   /** Its sprint's color, by the sprint's place in the project's sprints; the backlog muted */
   sprintColor: string;
   typeStyle: ReturnType<typeof typeStyle>;
-  /** Open in a closed sprint: the badge says so */
+  /** Open in a closed sprint (reopened after it closed, T-323), as atm says it (ATM-719): the badge says so */
   stranded: boolean;
   kind: ReturnType<typeof taskKind>;
   /** The claim on it, while it is active */
@@ -44,7 +42,7 @@ export function taskCardState(task: Task, context: CardContext): CardState {
     sprint,
     sprintColor: sprintIndex < 0 ? 'var(--text-muted)' : phaseColor(sprintIndex),
     typeStyle: typeStyle(task.type),
-    stranded: context.leftovers.includes(task),
+    stranded: task.derived?.in_closed_sprint === true,
     kind,
     claim: kind === 'active' ? context.claims.get(task.id) : undefined,
     wait: waitLine(task, context.loadedAt),

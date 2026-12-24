@@ -1,5 +1,6 @@
 import { inApp } from './api/http';
 import { onWriteLost, remoteHome } from './api/remote';
+import { holdsChanges, machineViewsHeld, type ApiFit } from './api-version';
 import { keptProjects } from './kept-projects';
 import { linkDown } from './machine-link';
 import { machineLinks } from './machines/links.svelte';
@@ -48,15 +49,7 @@ import {
   type Mode,
   type ModePref,
 } from './appearance';
-import {
-  emptyFilters,
-  FILTER_GROUPS,
-  filterOptions,
-  filtersFrom,
-  filterTasks,
-  type FilterGroup,
-  type Filters,
-} from './filters';
+import { FILTER_GROUPS, filterOptions, filtersFrom, type FilterGroup, type Filters } from './filters';
 import { TaskSearch } from './task-search.svelte';
 import type { DialogId } from './dialogs';
 import { openPage } from './page-tabs';
@@ -121,9 +114,6 @@ import { projectKey, readView, sanitizeView } from './view-store';
 import { ProjectCache } from './project-cache.svelte';
 import { ViewSettings } from './view-settings.svelte';
 import { PageLoader } from './page-loader.svelte';
-
-/** A filter group with nothing selected ("All"), for the groups the Progress tab doesn't apply */
-const NO_VALUES = emptyFilters().status;
 
 /** All projects' last tab, if the user's All Projects view still shows it; else the first it shows (ATM-903) */
 function savedOverviewTab(): OverviewTab {
@@ -346,10 +336,6 @@ export class DashboardState {
   get onProject(): boolean {
     return this.route.page === 'project';
   }
-  /** tasks.json's tasks, then the archived ones it doesn't have: the history views use these */
-  history = $derived(
-    this.archive.length ? [...this.tasks, ...this.archive.filter((t) => !this.taskMap.has(t.id))] : this.tasks,
-  );
   /** The project's sprints and which sprint each task is in (lib/sprints.ts); read from phases until it is migrated */
   sprints = $state.raw<SprintModel>(NO_SPRINTS);
   /** The project's releases, with their figures, as atm serves them (ATM-720) */
@@ -366,8 +352,6 @@ export class DashboardState {
   offered = $derived(offeredValues(this.tally, this.includeArchived));
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
-  /** Open tasks left in closed sprints, which no loop takes until they are moved (T-323), as atm says it (ATM-719) */
-  leftovers = $derived(this.tasks.filter((t) => t.derived?.in_closed_sprint === true));
   /** How many tasks are archived: meta.archived (written by atm archive), else the loaded archive's size; none where
    * no archive is kept (ATM-1216), whatever a project moved to sidedb still has in its meta */
   archivedCount = $derived(
@@ -411,32 +395,10 @@ export class DashboardState {
     () => this.sprints,
     () => this.tab,
   );
-  /** The tasks the lists, the board and the graph start from: tasks.json's, plus the archive's with Include archived */
-  base = $derived(this.includeArchived ? this.history : this.tasks);
   /** The search, answered by atm (ATM-1214); asked by the layout as the text, the project or its data change */
   readonly search = new TaskSearch();
-  /** Tasks matching the search, before the filters (the filter counts are based on these) */
-  searched = $derived(this.search.matches(this.base, this.view.query));
-  filtered = $derived(filterTasks(this.searched, this.view.filters, this.vocab, this.sprints));
   /** What the Kanban, List and Graph show, by sprint (the scope bar) */
   scope = $derived(scopeOf(this.sprints, this.view.sprintSelection));
-  /** The tasks matching the search and the filters but Sprint, which scopes only the Kanban, List and Graph (T-323) */
-  unscoped = $derived(
-    filterTasks(this.searched, { ...this.view.filters, sprint: NO_VALUES }, this.vocab, this.sprints),
-  );
-  /**
-   * The Progress tab's tasks: the history (archived tasks too, once loaded) matching the search and filters, except
-   * the status and stage filters. Progress *is* the split by status, so those would make it meaningless (T-239).
-   * Nor the Sprint filter: the tab shows every sprint and focuses one itself (T-323).
-   */
-  historyFiltered = $derived(
-    filterTasks(
-      this.search.matches(this.history, this.view.query),
-      { ...this.view.filters, sprint: NO_VALUES, status: NO_VALUES, stage: NO_VALUES },
-      this.vocab,
-      this.sprints,
-    ),
-  );
 
   /** Task shown in the detail panel; the panel keeps its last content while closed. */
   detailId = $state<string | null>(null);
@@ -496,13 +458,18 @@ export class DashboardState {
     const home = this.projectId ? remoteHome(this.projectId) : undefined;
     return !!home && linkDown(machineLinks.of(home.machine)?.state);
   });
-  /** Whether the List and the board load their tasks from atm a page at a time (ATM-1235, ATM-1236; the inbox's items
-   * and phases read as sprints too, ATM-1240; a remote project through its machine, ATM-1241; each task from the
-   * worktree where it got furthest, ATM-1242): not yet a remote project whose atm isn't known to speak this page's
-   * API (an older one doesn't page), until the loaded tasks go (ATM-1218) */
-  pagedViews = $derived.by(() => {
+  /** How the shown project's atm fits this page's API: this machine's is the page's own; a remote project's as its
+   * machine said it (ATM-1241), unknown until it says. The List and the board ask atm for pages only where it fits
+   * (an older atm doesn't page, ATM-1243) */
+  viewsFit = $derived.by((): ApiFit => {
     const home = this.projectId ? remoteHome(this.projectId) : undefined;
-    return !home || machineLinks.speaksOurs(home.machine);
+    return home ? (machineLinks.fits[home.machine] ?? 'unknown') : 'compatible';
+  });
+  /** Why the List and the board show no tasks: a remote project whose atm said an API that doesn't fit this page's
+   * (ATM-1243); null otherwise, and while it hasn't said */
+  viewsHeld = $derived.by((): string | null => {
+    const home = this.projectId ? remoteHome(this.projectId) : undefined;
+    return home && holdsChanges(this.viewsFit) ? machineViewsHeld(home.machineName, this.viewsFit) : null;
   });
   /** The machines the views across projects leave out now, as their connections say (ATM-1041,
    * docs/remote-projects-design.md §5.4): each with how many projects and why */

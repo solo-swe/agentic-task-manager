@@ -38,3 +38,11 @@ export function machineChangesHeld(machineName: string, fit: ApiFit): string {
     ? `${machineName} runs a newer atm: update this app to make changes there.`
     : `${machineName} runs an older atm: update it to make changes there.`;
 }
+
+/** Why a remote project's List and board show no tasks (ATM-1243): the atm there is of another API than this app's,
+ * whose queries an older one doesn't page */
+export function machineViewsHeld(machineName: string, fit: ApiFit): string {
+  return fit === 'server-newer'
+    ? `${machineName} runs a newer atm: update this app to see its tasks here.`
+    : `${machineName} runs an older atm: update it to see its tasks here.`;
+}

@@ -1,16 +1,29 @@
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import KanbanColumns, { type PagedColumn } from '../../src/lib/kanban/KanbanColumns.svelte';
-import { buildBoard, type KanbanColumn } from '../../src/lib/kanban';
+import { boardColumns, columnCards } from '../../src/lib/kanban';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 import { vocabulary } from './views';
 
-/** The paged board's columns (ATM-1236) of `columns` as loaded whole: each its cards' count, no pages left */
-const paged = (columns: KanbanColumn[]): PagedColumn[] =>
-  columns.map((c) => ({ ...c, count: c.cards.length, pages: null }));
+/** The paged board's columns (ATM-1236) of the loaded tasks, as atm's pages would fill them: each column's tasks
+ * whole, its count theirs, no pages left */
+function board(): PagedColumn[] {
+  const tasks = dashboard.tasks;
+  const statuses = new Set(tasks.map((t) => t.status));
+  return boardColumns(statuses, statuses, { showSkipped: false, statusFilter: new Set(), vocab: dashboard.vocab }).map(
+    (def) => {
+      const cards = columnCards(
+        tasks.filter((t) => def.statuses.includes(t.status)),
+        def.kind,
+        null,
+      );
+      return { id: def.id, label: def.label, kind: def.kind, cards, count: cards.length, pages: null };
+    },
+  );
+}
 
 // standard.json's done tasks: T-001, T-002, T-003, T-004, T-012
 const staged = (workflow?: string) => {
@@ -24,16 +37,14 @@ const staged = (workflow?: string) => {
   // The project's workflow, as atm serves it with the vocabulary
   const vocab = vocabulary({ workflow: workflow ? { type: workflow, verify: true, trailers: [] } : null });
   loadIntoDashboard({ ...standard, meta: {}, tasks }, undefined, vocab);
-  const board = buildBoard(dashboard.tasks, dashboard.tasks, { showSkipped: false, statusFilter: new Set() });
-  return render(KanbanColumns, { columns: paged(board), showAllDone: false, onshowall: () => {} }).container;
+  return render(KanbanColumns, { columns: board(), showAllDone: false, onshowall: () => {} }).container;
 };
 
 describe('KanbanColumns: a closed sprint’s board (T-323)', () => {
   it('foldEmpty folds the empty columns, not Done, and widens Done', () => {
     loadIntoDashboard({ ...standard, meta: {}, tasks: (standard.tasks as Task[]).filter((t) => t.status === 'done') });
-    const board = buildBoard(dashboard.tasks, dashboard.tasks, { showSkipped: false, statusFilter: new Set() });
     const { container } = render(KanbanColumns, {
-      columns: paged(board),
+      columns: board(),
       showAllDone: false,
       foldEmpty: true,
       onshowall: () => {},

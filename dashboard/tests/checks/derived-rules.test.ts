@@ -39,7 +39,6 @@ const ALLOWED: Record<string, string> = {
     'sorts the Omniboard’s done cards by when, as the summary serves them, and says when a card was done (its board’s and its List’s, ATM-832)',
   'lib/graph/DepGraph.svelte': 'colors a node by its status’s kind',
   'lib/progress/ProgressWidget.svelte': 'colors the status split by kind',
-  'lib/kanban.ts': 'orders a column’s cards by when they entered it',
   'lib/projectinfo.ts': 'counts the vocabulary’s statuses for the Project tab',
   // Still the dashboard's, to move (ATM-722's review: the agents' lanes and the Activity timeline)
   'lib/timeline.ts': 'the Activity timeline (to move)',

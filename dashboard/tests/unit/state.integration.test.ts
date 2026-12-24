@@ -79,7 +79,6 @@ describe('DashboardState', () => {
     expect(s.tasks).toHaveLength(12);
     expect(s.taskMap.get('T-004')?.name).toBe('User login');
     expect(s.projectName).toBe('Standard Project');
-    expect(s.filtered).toHaveLength(12);
   });
 
   describe('pages', () => {
@@ -495,15 +494,6 @@ describe('DashboardState', () => {
     expect(s.loader.reloading).toBe(true);
     vi.advanceTimersByTime(400);
     expect(s.loader.reloading).toBe(false);
-  });
-
-  it('filters', async () => {
-    const s = new DashboardState();
-    await s.loader.load();
-    s.view.toggleFilter('sprint', 'Phase 1');
-    expect(s.filtered.map((t) => t.id)).toEqual(['T-004', 'T-005', 'T-006', 'T-007']);
-    s.view.toggleFilter('sprint', 'all');
-    expect(s.filtered).toHaveLength(12);
   });
 
   it('opens and closes the detail panel, for any reference: atm says whether it names a task (ATM-1239)', async () => {

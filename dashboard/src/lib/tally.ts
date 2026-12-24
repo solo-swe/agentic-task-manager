@@ -144,7 +144,7 @@ export function leftoversOf(tally: TaskTallies | null): { count: number; sprints
   return { count: left.reduce((n, s) => n + s.open_in_closed, 0), sprints: left.map((s) => s.sprint!) };
 }
 
-/** The tasks of the scope `selected` (the Sprint filter as it applies) by kind, as scope.ts countKinds counts tasks:
+/** The tasks of the scope `selected` (the Sprint filter as it applies) by kind:
  * every sprint's without a selection; the archive's too `withArchive` */
 export function scopeCounts(
   tally: TaskTallies | null,

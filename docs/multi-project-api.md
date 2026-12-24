@@ -300,7 +300,8 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   lane's sprint, asked once the lane is on screen. The Inbox page's board and list ask the same way with
   `collection=inbox`, and its Waiting on you with `question_for_you` (ATM-1240). A remote project's are asked of its
   machine through the app's `remote_request`, the same queries on its v2 route (ATM-1241), once atm there said a
-  change API that fits the page's; an older one, or before it says, is shown from the loaded tasks.
+  change API that fits the page's; before it says, nothing is asked, and of an older or newer one the board and the
+  list say that the machine's atm (or the app) needs an update (ATM-1243).
 - **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
   and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the

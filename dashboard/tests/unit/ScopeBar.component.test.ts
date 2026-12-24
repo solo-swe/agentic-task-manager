@@ -8,6 +8,13 @@ import type { Sprint as StoredSprint } from '$generated/api';
 import type { Task, TasksFile } from '../../src/lib/types';
 import sprintsFile from '../fixtures/sprints.json';
 import { loadIntoDashboard, settled } from './components.helpers';
+import { matchingOf } from '../../src/lib/tally';
+
+// How many tasks the filters keep is atm's facets' (ATM-1243: lib/tally.ts reads them), stubbed here
+vi.mock('../../src/lib/tally', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/tally')>()),
+  matchingOf: vi.fn(() => ({ matching: 0, of: 0 })),
+}));
 
 // fixtures/sprints.json: "Ada Lovelace" is active (due 2026-04-12, T-002–T-004), "Foundations" closed (T-001),
 // "Alan Turing" planned (no tasks); T-005 is in the backlog
@@ -51,10 +58,12 @@ describe('ScopeBar (T-323)', () => {
   it('narrowed by other filters or the search: "showing N, filtered"; ✕ clears them and keeps the sprint', async () => {
     dashboard.view.setSprintScope([ACTIVE]);
     dashboard.view.toggleFilter('status', 'todo');
+    // atm keeps 2 of the active sprint's tasks to do
+    vi.mocked(matchingOf).mockReturnValue({ matching: 2, of: 5 });
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '.sprint-progress')).toBe('0 of 3 done');
-    // It names what narrows the board (T-323)
+    // It names what narrows the board (T-323), with atm's count
     expect(text(container, '#scope-filtered')).toBe('showing 2, filtered: Status To Do');
     await fireEvent.click(container.querySelector('#scope-filtered button')!);
     expect(dashboard.view.filters.status.size).toBe(0);

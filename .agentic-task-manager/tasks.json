@@ -31586,7 +31586,7 @@
       "number": 1243,
       "name": "The dashboard on sidedb b4i: the loaded-tasks fallbacks gone",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Part of [ATM-1218](the full load gone), split from it: now that every view pages (ATM-1235, 1236, 1240, 1241, 1242), the page stops falling back to the loaded tasks.\n\n## Change\n- `dashboard.pagedViews` goes, with the loaded-tasks branches of TaskGrid, KanbanBoard, Filters, ScopeBar and InboxView: the List, the board, the filters' counts, the scope bar's \"showing N\" and *Waiting on you* read atm's pages and tally only.\n- A remote project whose atm doesn't speak this page's API (an older one, which doesn't page) shows, in place of the List and the board, that its machine runs an older atm to update.\n- The derived lists nothing reads any more go from the page's state: `base`, `searched`, `filtered`, `unscoped`, `historyFiltered`, `history`, `leftovers`.\n\n## Done when\nNo view reads `dashboard.tasks`, `taskMap` or a list derived from them; unit, component and e2e tests updated (the older remote atm's notice covered).\n",
       "priority": "P1",
       "labels": [
@@ -31601,7 +31601,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-24T07:12:50Z",
-      "updated_at": "2026-12-24T07:12:50Z",
+      "updated_at": "2026-12-24T07:13:03Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31613,7 +31613,17 @@
       ],
       "related": [
         "01a2a4fa-323d-7135-aa25-41162d26484f"
-      ]
+      ],
+      "started_at": "2026-12-24T07:13:03Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T07:13:03Z"
+      }
     }
   ]
 }

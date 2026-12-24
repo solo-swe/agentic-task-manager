@@ -4,9 +4,10 @@
   import { formatWhen } from '../format';
   import { dueText, type Sprint } from '../sprints';
   import { dashboard } from '../state.svelte';
-  import { leftoversOf, scopeCounts, sprintSize } from '../tally';
+  import { leftoversOf, matchingOf, scopeCounts, sprintSize } from '../tally';
   import Icon from '../ui/Icon.svelte';
   import ListOptions from '../tasks/ListOptions.svelte';
+  import { listSource } from '../tasks/list-source.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
 
   // Above the Kanban, List and Graph (T-323, SR-7.2): which tasks they show, by sprint, and that scope's progress. The
@@ -49,6 +50,8 @@
       ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
+  // How many tasks the filters and the search keep, as atm's facets of them say (ATM-1243)
+  const shown = $derived(matchingOf(listSource.facets, dashboard.includeArchived));
   // The open tasks left in closed sprints, and those sprints (T-323), as atm's tally counts them (ATM-1221)
   const leftovers = $derived(leftoversOf(dashboard.tally));
   const them = $derived(leftovers.count === 1 ? 'it' : 'them');
@@ -113,7 +116,7 @@
   </span>
   {#if dashboard.view.narrowed}
     <span class="scope-filtered" id="scope-filtered" title="Filtered by {narrowing}"
-      >showing {dashboard.filtered.length}, filtered: <span class="scope-filters">{narrowing}</span><button
+      >showing {shown.matching}, filtered: <span class="scope-filters">{narrowing}</span><button
         class="chip-clear"
         aria-label="Clear the other filters and the search"
         title="Clear the other filters and the search"

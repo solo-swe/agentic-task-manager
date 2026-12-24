@@ -30,7 +30,6 @@ const claim: Claim = {
 };
 const context = (tasks: Task[]): CardContext => ({
   sprints: sprintModel(meta, tasks),
-  leftovers: [leftover],
   claims: new Map([['T-3', claim]]),
   loadedAt: NOW,
 });
@@ -46,8 +45,9 @@ describe('taskCardState', () => {
     });
   });
 
-  it('stranded only when open in a closed sprint', () => {
-    expect(taskCardState(leftover, context(all)).stranded).toBe(true);
+  it('stranded only when open in a closed sprint, as atm says it', () => {
+    expect(taskCardState(viewed(leftover, { in_closed_sprint: true }), context(all)).stranded).toBe(true);
+    expect(taskCardState(leftover, context(all)).stranded).toBe(false);
     expect(taskCardState(inS2, context(all)).stranded).toBe(false);
   });
 

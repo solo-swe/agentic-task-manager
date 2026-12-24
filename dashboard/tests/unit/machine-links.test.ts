@@ -72,16 +72,21 @@ describe('the machines’ connections', () => {
     expect(f.api.mock.calls.map(([machine]) => machine)).toEqual(['box', 'box']);
   });
 
-  it('a machine speaks this page’s API once its atm says a fitting one (ATM-1241): none before, an older or newer one not', async () => {
+  it('each machine’s fit once its atm says its API (ATM-1241): none before; one that says none is older', async () => {
     machineLinks.fits = {};
     machineLinks.watch(['box', 'old', 'new', 'quiet']);
     const answers: Record<string, string | null> = { box: API_VERSION, old: '3.0', new: '99.0', quiet: null };
     f.facts.mockImplementation(async (machine: string) => ({ api: answers[machine] }));
-    expect(machineLinks.speaksOurs('box')).toBe(false);
+    expect(machineLinks.fits.box).toBeUndefined();
     for (const machine of Object.keys(answers))
       f.told.get(machine)!({ machine, state: { kind: 'connected' }, words: null } as MachineNotice);
     await vi.waitFor(() => expect(Object.keys(machineLinks.fits)).toHaveLength(4));
-    expect(Object.keys(answers).map((m) => machineLinks.speaksOurs(m))).toEqual([true, false, false, false]);
+    expect(Object.keys(answers).map((m) => machineLinks.fits[m])).toEqual([
+      'compatible',
+      'server-older',
+      'server-newer',
+      'server-older',
+    ]);
   });
 
   it('Retry now: a new connection, the watches started again; a refusal says why until the next', async () => {

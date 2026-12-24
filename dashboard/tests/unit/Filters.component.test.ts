@@ -1,7 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Filters from '../../src/lib/tasks/Filters.svelte';
-import { facetCounts } from '../../src/lib/filters';
+import { FILTER_GROUPS, filterTasks, filterValues, type FacetCounts, type FilterGroup } from '../../src/lib/filters';
 import { dashboard } from '../../src/lib/state.svelte';
 import { facetCountsOf, matchingOf } from '../../src/lib/tally';
 import standard from '../fixtures/standard.json';
@@ -15,14 +15,32 @@ vi.mock('../../src/lib/tally', async (actual) => ({
   matchingOf: vi.fn(),
 }));
 
+const searched = () => dashboard.search.matches(dashboard.tasks, dashboard.view.query);
+/** The tasks the search and the filters keep */
+const kept = () => filterTasks(searched(), dashboard.view.filters, dashboard.vocab, dashboard.sprints);
+/** Each group's counts among the tasks the other groups keep, as atm's facets give them */
+function facets(): Record<FilterGroup, FacetCounts> {
+  const result = {} as Record<FilterGroup, FacetCounts>;
+  for (const group of FILTER_GROUPS) {
+    const others = filterTasks(
+      searched(),
+      { ...dashboard.view.filters, [group]: new Set<string>() },
+      dashboard.vocab,
+      dashboard.sprints,
+    );
+    const values = new Map<string, number>();
+    for (const t of others)
+      for (const v of filterValues(group, t, dashboard.vocab, dashboard.sprints))
+        values.set(v, (values.get(v) ?? 0) + 1);
+    result[group] = { all: others.length, values };
+  }
+  return result;
+}
+const keptIds = () => kept().map((t) => t.id);
+
 beforeEach(() => {
-  vi.mocked(facetCountsOf).mockImplementation(() =>
-    facetCounts(dashboard.searched, dashboard.view.filters, dashboard.vocab, dashboard.sprints),
-  );
-  vi.mocked(matchingOf).mockImplementation(() => ({
-    matching: dashboard.filtered.length,
-    of: dashboard.base.length,
-  }));
+  vi.mocked(facetCountsOf).mockImplementation(facets);
+  vi.mocked(matchingOf).mockImplementation(() => ({ matching: kept().length, of: dashboard.tasks.length }));
 });
 
 const button = (container: HTMLElement, group: string, value: string) =>
@@ -86,7 +104,7 @@ describe('Filters', () => {
     expect([...dashboard.view.filters.type]).toEqual(['feature']);
     expect(button(container, 'type', 'feature')).toHaveClass('active');
     expect(button(container, 'type', 'all')).toHaveTextContent('clear');
-    expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-004', 'T-005', 'T-011']);
+    expect(keptIds()).toEqual(['T-004', 'T-005', 'T-011']);
     expect(container.querySelector('.filter-chip[data-filter="type"]')).toHaveTextContent('Type: Feature');
     expect(container.querySelector('#match-count')).toHaveTextContent('3 of 12 tasks');
 
@@ -133,7 +151,7 @@ describe('Filters', () => {
     );
     expect(button(container, 'label', 'ux')).toHaveAttribute('aria-label', 'ux, 3 tasks');
     await fireEvent.click(button(container, 'label', 'api'));
-    expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-001']);
+    expect(keptIds()).toEqual(['T-001']);
     expect(container.querySelector('.filter-chip[data-filter="label"]')).toHaveTextContent('Labels: api');
   });
 
@@ -158,7 +176,7 @@ describe('Filters', () => {
     const input = container.querySelector('#task-search') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'T-004' } });
     expect(dashboard.view.query).toBe('T-004');
-    expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-004']);
+    expect(keptIds()).toEqual(['T-004']);
     expect(container.querySelector('#match-count')).toHaveTextContent('1 of 12 tasks');
     await openPanel(container);
     expect(button(container, 'type', 'feature')).toHaveAttribute('aria-label', 'Feature, 1 task');

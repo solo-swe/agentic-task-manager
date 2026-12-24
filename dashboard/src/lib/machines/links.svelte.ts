@@ -53,12 +53,6 @@ class MachineLinks {
     this.fits = { ...this.fits, [machine]: facts.api === null ? 'server-older' : apiFit(facts.api) };
   }
 
-  /** Whether atm on `machine` answers the page's queries as this page asks them: its change API known to fit this
-   * page's (ATM-1241: an older one doesn't page the tasks) */
-  speaksOurs(machine: string): boolean {
-    return this.fits[machine] === 'compatible';
-  }
-
   /** Machine `machine`'s connection, when told */
   of(machine: string): MachineLink | undefined {
     return this.states[machine];
