@@ -21,6 +21,18 @@ ignore = [
   # Tauri moves: wry 0.58 is on gtk 0.19, so a stable Tauri on wry 0.58 or later (checked again in ATM-938). No crate
   # in the tree calls the unsound iterator
   { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter: Tauri 2's GTK 3 webview, Linux only; nothing in the tree calls VariantStrIter" },
+  # Unsound, through sidedb (ATM-1089, approved by Hakan, 2026-12-24): heapless 0.7.17, which postcard 1.2 (loro 1.21's
+  # encoding, sidedb's CRDT) holds at ^0.7. atm calls no heapless code itself; they go when loro or postcard moves to
+  # heapless 0.9, asked of sidedb
+  { id = "RUSTSEC-2026-0574", reason = "heapless 0.7 FindMutView::pop: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0575", reason = "heapless 0.7 Spsc::peek ordering: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0576", reason = "heapless 0.7 IndexMap::truncate: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0577", reason = "heapless 0.7 panicking Drop: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0578", reason = "heapless 0.7 SortedLinkedList::zeroize: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0579", reason = "heapless 0.7 Deque::try_from: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0580", reason = "heapless 0.7 treiber stack race: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0581", reason = "heapless 0.7 Deque::make_contiguous: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
+  { id = "RUSTSEC-2026-0582", reason = "heapless 0.7 IndexMap::insert at u16::MAX: via postcard 1.2 (loro, sidedb); atm calls no heapless code" },
 ]
 
 [licenses]
@@ -29,8 +41,10 @@ version = 2
 # dirs) came with the atm app (T-455, approved by Hakan): used unmodified, MPL-2.0's copyleft is per file. CC0-1.0
 # (notify, the app's watcher, T-456, approved): public domain. CDLA-Permissive-2.0 (webpki-roots, Mozilla's root
 # certificates as data, via the registry client compmd-host's `client` feature brings, which tauri-plugin-compmd 0.12.0
-# always asks for; approved by Hakan): a permissive license for data
+# always asks for; approved by Hakan): a permissive license for data. BSL-1.0 (xxhash-rust, via loro, sidedb's CRDT;
+# ATM-1089, approved by Hakan): the Boost license, permissive, OSI-approved
 allow = [
+  "BSL-1.0",
   "CC0-1.0",
   "CDLA-Permissive-2.0",
   "MIT",

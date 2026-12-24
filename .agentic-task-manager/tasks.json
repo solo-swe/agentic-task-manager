@@ -19402,7 +19402,7 @@
       "description": "A11 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md)'s *For security*, §8).\n\n- `docs/security-architecture.md` gains the data ref and sidedb's local store as entry points, with their invariants and checks: item text is data, never commands; no item text in the commit messages atm writes; a schema a pull brings is data (atm sets its own, sidedb bounds its CEL); commit IDs read from items checked before they reach the VCS.\n- `sidedb` (=0.3.0), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass `cargo deny`.\n- atm's own encoding fixtures check what it reads from the data ref, so a sidedb or Loro upgrade that breaks reading old data fails a test first.\n- **The platforms, at the end:** the CLI suite on sidedb on Linux, macOS and Windows, with git's cost on a project of this size measured on each (the spikes measured Linux and Windows; this is the integrated build's test).\n\n## Done when\nThe security checks pass, with the new invariants and their checks; the CLI suite on sidedb passes on the three systems.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945e1b6951bb"
       ],
@@ -19411,7 +19411,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T10:55:52Z",
+      "updated_at": "2026-12-24T21:40:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19457,7 +19457,17 @@
           "to": "2026-12-23T17:27:51Z",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-24T21:40:14Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T21:40:14Z"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946746256093",
