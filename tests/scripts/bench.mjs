@@ -6,7 +6,7 @@
 // Prints a table. With --check it fails when a timing is far over its limit: the limits are generous, to catch large
 // regressions on slow CI runners, not to measure precisely.
 //
-// Usage: node tests/scripts/bench.mjs [--cli] [--dashboard] [--check] [--sizes 1000,10000]
+// Usage: node tests/scripts/bench.mjs [--cli] [--dashboard] [--check] [--sizes 1000,10000] [--atm <path>]
 //        (no --cli or --dashboard: both). `pnpm run bench` in dashboard/ runs both; `cargo make bench` the CLI's as CI
 //        checks it, `cargo make bench-profile` the profile on a release atm.
 //        node tests/scripts/bench.mjs --profile [--sizes N]
@@ -19,12 +19,14 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { ATM, REPO, baseEnv, makeProject, removeDir, tempDir } from './helpers.mjs';
+import { ATM as BUILT, REPO, baseEnv, makeProject, removeDir, tempDir } from './helpers.mjs';
 
 const args = process.argv.slice(2);
 const wantCli = args.includes('--cli') || !args.includes('--dashboard');
 const wantDashboard = args.includes('--dashboard') || !args.includes('--cli');
 const check = args.includes('--check');
+/** The atm measured: --atm's (a release build, say), else the suite's */
+const ATM = args.includes('--atm') ? path.resolve(args[args.indexOf('--atm') + 1]) : BUILT;
 const sizes = (args.includes('--sizes') ? args[args.indexOf('--sizes') + 1] : '1000,10000').split(',').map(Number);
 
 // Seconds; generous on purpose (shared CI runners are slow and noisy)
@@ -256,9 +258,6 @@ function profileCli(n) {
 /** How many tasks one `atm task add --json-file` adds: its file stays under the 1 MiB an option file may be */
 const BATCH = 1000;
 
-/** The sidedb store's line when it reads every item (atm-db's `read`, said with ATM_TIMINGS) */
-const EVERY_ITEM = 'atm timing: sidedb: every item read';
-
 /**
  * A project of `n` tasks for the page benchmark (ATM-1257), on `store` (`files` or `sidedb`), listed in the state
  * folder `home`: five sprints, the first active; each task in one of them, depending on the one before, a third of
@@ -332,7 +331,11 @@ async function benchPage(n) {
         if (!answer.ok) throw new Error(`${store}: tasks?${query}: HTTP ${answer.status}`);
         const body = await answer.json();
         const ms = performance.now() - t;
-        return { ms, body, everyItem: said.slice(before).includes(EVERY_ITEM) };
+        // Each full read the request made, by its time
+        const reads = [...said.slice(before).matchAll(/atm timing: sidedb: every item read ([\d.]+) ms/g)].map((m) =>
+          Number(m[1]),
+        );
+        return { ms, body, reads, everyItem: reads.length > 0 };
       };
       const board = 'sort=ready_first&status=todo&limit=50';
       const first = await timed(board);
@@ -344,6 +347,8 @@ async function benchPage(n) {
         page: median(again.map((r) => r.ms)),
         load: load.ms,
         everyItem: [first, ...again, load].some((r) => r.everyItem),
+        // A page's full reads after the first: how many, and their time together
+        reads: again.at(-1).reads,
         keys: first.body.tasks.map((v) => v.task.key),
         total: first.body.total,
       };
@@ -363,7 +368,10 @@ if (args.includes('--page')) {
     for (const [store, r] of Object.entries({ files, sidedb }))
       console.log(
         `${n} tasks on ${store}: the board's page ${seconds(r.first)} s first, ${seconds(r.page)} s after; ` +
-          `the project's load ${seconds(r.load)} s; every task read: ${r.everyItem && store === 'sidedb' ? 'yes' : 'no'}`,
+          `the project's load ${seconds(r.load)} s; every task read: ` +
+          (r.reads.length
+            ? `${r.reads.length} times a page, ${seconds(r.reads.reduce((a, b) => a + b, 0))} s of it`
+            : 'no'),
       );
     if (sidedb.everyItem) {
       console.error(`bench: ${n} tasks: the sidedb store read every task for a page`);
