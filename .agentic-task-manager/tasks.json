@@ -31166,7 +31166,7 @@
       "number": 1236,
       "name": "The dashboard on sidedb b4c: the board paged",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4c of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the board loads only what it shows.\n\n## Change\n- Each board column asks atm for its own query (the filters on, its status), a page each, loading more as it scrolls; its count is the answer's `total`; recently updated or created from the query's order.\n- A card moved between columns asks both columns again.\n\n## Done when\ne2e specs cover each column's count and paging, and a spec counts the tasks asked for; unit tests of the board's sources with the loaded tasks empty.\n",
       "priority": "P1",
       "labels": [
@@ -31182,7 +31182,7 @@
         "dashboard/src/lib/kanban/"
       ],
       "created_at": "2026-12-24T03:37:50Z",
-      "updated_at": "2026-12-24T05:09:04Z",
+      "updated_at": "2026-12-24T05:38:37Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31211,6 +31211,12 @@
           "kind": "answer",
           "text": "Board swimlanes by sprint with paged columns: (a) a query per lane and column, each paged, asked only for lanes on screen (recommended), (b) swimlanes ask once for all their filtered tasks and only the plain board pages, (c) one query per column answering per-sprint pages. Which? → a: a query per lane and column, each paged, asked only for lanes on screen; Each column order moves to atm as route orders: To Do ready first then priority then key, In progress last started first, Done last completed first, the others phase then key. Fine? Recommended: yes. → Yes: the column orders move to atm as route orders",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T05:38:37Z",
+          "kind": "review",
+          "text": "Check each board column asks atm for its own query a page at a time (count is the answer total, more as its end scrolls in), sprint lanes ask only once on screen, ordered by the sprint order with the backlog last. Pages are asked only while the tab is shown and kept while hidden (a tab switch asks nothing). Fixed a Svelte gap where a render never tracked pages it made. The graph budget miss is ATM-1238, borderline before this.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T05:09:04Z",
@@ -31219,10 +31225,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T05:09:04Z"
-      }
+      "commit": "41fabe95ece272ac29205956ebb8b61dd96ce1b2",
+      "review": "batch",
+      "completed_at": "2026-12-24T05:38:37Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a653-f4eb-75c1-909a-8329b2795908",
