@@ -107,13 +107,18 @@ impl Member {
         crate::sync_line::sync_answer(&self.project()?)
     }
 
-    /// The tasks of `collection` counted and the values its filters offer ([`crate::tally`], ATM-1221).
+    /// The tasks of `collection` counted and the values its filters offer ([`crate::tally`], ATM-1221), with the facets
+    /// of `filters` (ATM-1234).
     ///
     /// # Errors
     /// As [`Member::tasks`].
-    pub fn tallies(&self, collection: Collection) -> Result<crate::tally::TaskTallies> {
+    pub fn tallies(
+        &self,
+        collection: Collection,
+        filters: &Filters,
+    ) -> Result<crate::tally::TaskTallies> {
         not_too_large(&self.stamp)?;
-        crate::tally::task_tallies(&self.project()?.on_collection(collection)?)
+        crate::tally::task_tallies(&self.project()?.on_collection(collection)?, filters)
     }
 
     /// Its tasks as the dependency graph draws them ([`crate::task_graph`], ATM-1224).

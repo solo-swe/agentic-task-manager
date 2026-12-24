@@ -254,9 +254,12 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   here, no longer from `tasks-archive.json` (a project without one: `404`, an empty archive). Without it, the response
   carries `archive_hint` when atm suggests archiving (its `bytes`, `finished`, `archivable`, `auto` and `text`, as
   `atm project status --json` has it): the dashboard's footer notice.
-- **Filters**, as `atm task list` takes them: `status`, `label` and `sprint` repeatable (`?status=todo&status=blocked`);
-  `type`, `priority`, `agent`, `release`, `component`; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user`
-  and `archived` (`true` or `1`); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
+- **Filters**, as the page's filters and `atm task list` take them (ATM-1234): the groups `sprint`, `release`,
+  `component`, `type`, `status`, `priority`, `stage` (`done`, `in_pr`, `merged`), `label` and `agent`, each repeatable
+  (`?status=todo&status=blocked`) and keeping a task with any of its values, every group together (a task's release
+  and priority its effective ones; an empty value none); `backlog` adds the tasks in no sprint (or one the project
+  doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user` and `archived`
+  (`true` or `1`); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
   the names and descriptions, `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
@@ -348,11 +351,17 @@ archived}`, the working tasks' tally and the archive's (empty where no archive i
 - `resolutions`: the finished tasks counted by resolution (`{value, tasks}`, in the order first met: ATM-1230, the
   progress widget's "ended without being done");
 - `first_created`: when its first task was created (ATM-1225: where the timeline's All starts), left out without one;
-- `problems`: how many problems a tolerant read found in its tasks (T-377: the status bar's count, with the file's own).
+- `problems`: how many problems a tolerant read found in its tasks (T-377: the status bar's count, with the file's own);
+- `facets` (ATM-1234): the tasks route's filters, given in the same query (§2.5; `archived` and the page left out, as
+  each list is tallied whole), counted group by group: for `sprint`, `release`, `component`, `type`, `status`,
+  `priority`, `stage`, `label` and `agent`, `{tasks, values}`, how many tasks the other groups (and the search and the
+  flags) keep, and each of the group's values among them (`{value, tasks}`, sorted; the sprint's `null` the backlog).
+  Without filters each facet counts the whole list. A filter naming no such sprint or release: `400`.
 
 Worked out in atm-lib from the views, on both stores (from the database on sidedb: ATM-1223). Never cached, as the
 stats aren't; the page asks with each load of the tasks, and waits for it, so a view is checked against it. Task data
-over the size limit: `413`. The app's command is `project_tally` (`collection` optional). What needs the user comes
+over the size limit: `413`. The app's command is `project_tally`, with the `filters` `project_tasks` takes (their
+`collection` the list tallied). What needs the user comes
 from the project's summary (`needs_you_tasks`, §3.2), not from here.
 
 ### 2.5e `…/tasks/<key>`: one task, for the details (ATM-1222)

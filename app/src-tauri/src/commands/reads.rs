@@ -204,18 +204,23 @@ pub fn sync_of(
     Ok(workspaces.workspace(w)?.member(p)?.sync()?)
 }
 
-/// `GET …/projects/<p>/tally` (ATM-1221): the tasks of the project's `collection` counted and the values its filters
-/// offer.
+/// `GET …/projects/<p>/tally` (ATM-1221): the tasks of the collection `filters` name counted, the values its filters
+/// offer, and the facets of `filters` (ATM-1234).
 ///
 /// # Errors
-/// No such workspace or project, task data over the limit, or task data that can't be read.
+/// No such workspace or project, task data over the limit, a filter naming no such sprint or release, or task data
+/// that can't be read.
 pub fn tally_of(
     workspaces: &Workspaces,
     w: &WorkspaceId,
     p: &ProjectId,
-    collection: Collection,
+    filters: TaskFilters,
 ) -> Result<TaskTallies, AppError> {
-    Ok(workspaces.workspace(w)?.member(p)?.tallies(collection)?)
+    let collection = filters.collection;
+    Ok(workspaces
+        .workspace(w)?
+        .member(p)?
+        .tallies(collection, &Filters::try_from(filters)?)?)
 }
 
 /// `GET …/projects/<p>/graph` (ATM-1224): the project's tasks as the dependency graph draws them.
@@ -493,8 +498,8 @@ pub async fn project_sync(
     sync_of(&state.workspaces, &workspace, &project)
 }
 
-/// A project's tasks counted and the values its filters offer, for the header, scope bar and filters (ATM-1221): of
-/// `collection`, the tasks when not given.
+/// A project's tasks counted and the values its filters offer, for the header, scope bar and filters (ATM-1221), with
+/// the facets of the page's filters (ATM-1234): of the collection they name, the tasks when not given.
 ///
 /// # Errors
 /// As [`tally_of`].
@@ -504,14 +509,9 @@ pub async fn project_tally(
     state: State<'_, AppState>,
     workspace: WorkspaceId,
     project: ProjectId,
-    collection: Option<Collection>,
+    filters: TaskFilters,
 ) -> Result<TaskTallies, AppError> {
-    tally_of(
-        &state.workspaces,
-        &workspace,
-        &project,
-        collection.unwrap_or_default(),
-    )
+    tally_of(&state.workspaces, &workspace, &project, filters)
 }
 
 /// A project's tasks as the dependency graph draws them (ATM-1224).

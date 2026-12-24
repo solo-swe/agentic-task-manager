@@ -9,8 +9,8 @@ use atm_common::search::SearchText;
 use atm_common::task::Note;
 use atm_common::task_page::{ListCount, TaskPage};
 use atm_common::{
-    Claim, Collection, Error, ForeignReference, Instant, Kind, Label, ReleaseId, Result, SprintId,
-    StatusId, Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
+    Claim, Collection, ComponentId, Error, ForeignReference, Instant, Kind, Label, ReleaseId,
+    Result, SprintId, StatusId, Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
 };
 use serde::Serialize;
 
@@ -24,7 +24,9 @@ mod view;
 
 pub use view::{DerivedFacts, TaskView};
 
-/// What a read keeps (`atm task list`'s options); what isn't given keeps everything.
+/// What a read keeps (`atm task list`'s options, the page's filters: ATM-1234); what isn't given keeps everything.
+/// Each list keeps a task with any of its values, every list together, as the page's filters do; an empty value is
+/// none given.
 #[derive(Debug, Clone, Default)]
 #[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags
 pub struct Filters {
@@ -32,20 +34,22 @@ pub struct Filters {
     pub sprint: Vec<String>,
     /// Only tasks in no sprint.
     pub backlog: bool,
-    /// Only tasks in this release (their own, or their sprint's).
-    pub release: Option<String>,
-    /// Only tasks in this component.
-    pub component: Option<String>,
+    /// Only tasks in these releases (their own, or their sprint's).
+    pub release: Vec<String>,
+    /// Only tasks in these components.
+    pub component: Vec<String>,
     /// Only these statuses.
     pub status: Vec<String>,
-    /// Only this type.
-    pub type_: Option<String>,
-    /// Only this (effective) priority.
-    pub priority: Option<String>,
-    /// Only tasks with all of these labels.
+    /// Only these types.
+    pub type_: Vec<String>,
+    /// Only these (effective) priorities.
+    pub priority: Vec<String>,
+    /// Only tasks at these stages (`in_pr`, `merged`: atm's [`task_stage`]).
+    pub stage: Vec<String>,
+    /// Only tasks with any of these labels.
     pub label: Vec<String>,
-    /// Only tasks started by this agent.
-    pub agent: Option<String>,
+    /// Only tasks worked on by these actors.
+    pub agent: Vec<String>,
     /// Only to-do tasks whose dependencies are done.
     pub ready: bool,
     /// Only blocked tasks and to-do tasks still waiting.
@@ -138,49 +142,128 @@ fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<SprintId>> {
         .collect()
 }
 
-/// The tasks `--sprint` (repeatable), `--backlog`, `--release` and `--component` keep (SR-3.2): `task list`'s and
-/// `project status`'s scope. A task's release is its effective one (its own, else its sprint's).
-pub(crate) struct Scope {
-    names: Vec<SprintId>,
-    backlog: bool,
-    release: Option<ReleaseId>,
-    component: Option<String>,
+/// One of the page's filter groups (ATM-1234): a task is kept when every group keeps it, and a group keeps a task
+/// with any of its values (every task, when none is given). The tally counts each group's values among the tasks the
+/// other groups keep (its facets).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilterGroup {
+    Sprint,
+    Release,
+    Component,
+    Type,
+    Status,
+    Priority,
+    Stage,
+    Label,
+    Agent,
 }
 
-impl Scope {
-    /// The scope of the filters, after checking that the sprints and the release they name exist.
+impl FilterGroup {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Sprint,
+        Self::Release,
+        Self::Component,
+        Self::Type,
+        Self::Status,
+        Self::Priority,
+        Self::Stage,
+        Self::Label,
+        Self::Agent,
+    ];
+}
+
+/// The values each filter group was given (SR-3.2, ATM-1234), `task list`'s and `project status`'s scope among them:
+/// the sprints by their names, any of them or the backlog (`--backlog`: no sprint, or one the project doesn't have);
+/// a task's release is its effective one (its own, else its sprint's), its priority its effective one.
+pub(crate) struct FilterGroups {
+    sprint: Vec<SprintId>,
+    backlog: bool,
+    release: Vec<ReleaseId>,
+    component: Vec<String>,
+    type_: Vec<String>,
+    status: Vec<String>,
+    priority: Vec<String>,
+    stage: Vec<String>,
+    label: Vec<String>,
+    agent: Vec<String>,
+}
+
+/// The values given, an empty one left out (an option given as an empty text keeps everything).
+fn given(values: &[String]) -> Vec<String> {
+    values.iter().filter(|v| !v.is_empty()).cloned().collect()
+}
+
+/// Whether a group given `values` keeps a task whose own are `own`: one of them is among the values, or none is given.
+fn any_of<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) -> bool {
+    values.is_empty() || own.into_iter().any(|o| values.iter().any(|v| v == o))
+}
+
+impl FilterGroups {
+    /// The groups of the filters, after checking that the sprints and the releases they name exist.
     pub(crate) fn new(vocab: &Vocabulary, filters: &Filters) -> Result<Self> {
-        let names = sprint_names(vocab, &filters.sprint)?;
-        // An option given as an empty text keeps everything
-        let release = match filters.release.as_deref().filter(|r| !r.is_empty()) {
-            None => None,
-            Some(given) => Some(vocab.release_named(given)?.id().clone()),
-        };
-        let component = filters.component.clone().filter(|c| !c.is_empty());
+        let release = given(&filters.release)
+            .iter()
+            .map(|name| Ok(vocab.release_named(name)?.id().clone()))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
-            names,
+            sprint: sprint_names(vocab, &given(&filters.sprint))?,
             backlog: filters.backlog,
             release,
-            component,
+            component: given(&filters.component),
+            type_: given(&filters.type_),
+            status: given(&filters.status),
+            priority: given(&filters.priority),
+            stage: given(&filters.stage),
+            label: given(&filters.label),
+            agent: given(&filters.agent),
         })
     }
 
-    pub(crate) fn keeps(&self, vocab: &Vocabulary, t: &Task) -> bool {
-        let sprint = vocab.sprint_id_of(t);
-        if !self.names.is_empty() && !sprint.is_some_and(|s| self.names.contains(s)) {
-            return false;
+    /// Whether `group` keeps `t`.
+    pub(crate) fn keeps(&self, group: FilterGroup, vocab: &Vocabulary, t: &Task) -> bool {
+        match group {
+            FilterGroup::Sprint => {
+                let sprint = vocab.sprint_id_of(t);
+                (self.sprint.is_empty() && !self.backlog)
+                    || (self.backlog && sprint.is_none())
+                    || sprint.is_some_and(|s| self.sprint.contains(s))
+            }
+            FilterGroup::Release => {
+                self.release.is_empty()
+                    || vocab
+                        .effective_release(t)
+                        .is_some_and(|r| self.release.contains(r))
+            }
+            FilterGroup::Component => {
+                any_of(&self.component, t.components().map(ComponentId::as_str))
+            }
+            FilterGroup::Type => any_of(&self.type_, t.task_type().map(TypeId::as_str)),
+            FilterGroup::Status => any_of(&self.status, t.status().map(StatusId::as_str)),
+            FilterGroup::Priority => any_of(&self.priority, [vocab.priority_of(t).as_str()]),
+            FilterGroup::Stage => any_of(&self.stage, task_stage(vocab, t)),
+            FilterGroup::Label => any_of(&self.label, t.labels().map(Label::as_str)),
+            FilterGroup::Agent => {
+                self.agent.is_empty()
+                    || t.worked_by()
+                        .is_some_and(|w| self.agent.iter().any(|a| *w == a.as_str()))
+            }
         }
-        if self.backlog && sprint.is_some() {
-            return false;
-        }
-        if let Some(release) = &self.release
-            && vocab.effective_release(t) != Some(release)
-        {
-            return false;
-        }
-        self.component
-            .as_deref()
-            .is_none_or(|c| t.components().any(|own| own == c))
+    }
+
+    /// The groups that don't keep `t`, in [`FilterGroup::ALL`]'s order, worked out as they are asked for.
+    pub(crate) fn misses<'a>(
+        &'a self,
+        vocab: &'a Vocabulary,
+        t: &'a Task,
+    ) -> impl Iterator<Item = FilterGroup> + 'a {
+        FilterGroup::ALL
+            .into_iter()
+            .filter(move |&group| !self.keeps(group, vocab, t))
+    }
+
+    /// Whether every group keeps `t`.
+    pub(crate) fn keep_all(&self, vocab: &Vocabulary, t: &Task) -> bool {
+        self.misses(vocab, t).next().is_none()
     }
 }
 
@@ -226,17 +309,31 @@ impl<'a> SearchFilter<'a> {
 /// # Errors
 /// An unknown sprint or release (exit code 2); task data that can't be read.
 pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<&'p Task>> {
+    let vocab = project.store().vocabulary()?;
+    let (candidates, groups) = candidates(project, filters)?;
+    Ok(candidates
+        .into_iter()
+        .filter(|t| groups.keep_all(vocab, t))
+        .collect())
+}
+
+/// The tasks of the filters' list (the archive's with `archived`) that what isn't a filter group keeps (the search,
+/// the tasks named, `ready`, `blocked`, `in_pr`, `with_user`), in the project's order, and the groups that judge them.
+///
+/// # Errors
+/// As [`list_matching`].
+pub(crate) fn candidates<'p>(
+    project: &'p Project,
+    filters: &Filters,
+) -> Result<(Vec<&'p Task>, FilterGroups)> {
     let store = project.store();
     let vocab = store.vocabulary()?;
-    let ready = ready_ids(project)?;
-    let scope = Scope::new(vocab, filters)?;
-    // An option given as an empty text keeps everything
-    let given = |o: &Option<String>| o.clone().filter(|v| !v.is_empty());
-    let (type_, priority, agent) = (
-        given(&filters.type_),
-        given(&filters.priority),
-        given(&filters.agent),
-    );
+    let groups = FilterGroups::new(vocab, filters)?;
+    let ready = if filters.ready || filters.blocked {
+        ready_ids(project)?
+    } else {
+        HashSet::new()
+    };
     let source = if filters.archived {
         store.list_archived()?
     } else {
@@ -245,7 +342,7 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
     let found = SearchFilter::of(store, filters.search.as_ref(), filters.archived)?;
     let mut kept = Vec::new();
     for t in source {
-        if !scope.keeps(vocab, t) || !found.keeps(t) {
+        if !found.keeps(t) {
             continue;
         }
         if !filters.only.is_empty() && !t.id().is_some_and(|id| filters.only.contains(id)) {
@@ -253,20 +350,7 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
         }
         let kind = t.kind(vocab);
         let in_ready = t.id().is_some_and(|id| ready.contains(id));
-        let keep = (filters.status.is_empty()
-            || t.status()
-                .is_some_and(|s| filters.status.iter().any(|f| s == f)))
-            && type_
-                .as_ref()
-                .is_none_or(|ty| t.task_type().is_some_and(|own| own == ty))
-            && priority
-                .as_ref()
-                .is_none_or(|p| vocab.priority_of(t) == p.as_str())
-            && filters.label.iter().all(|l| t.labels().any(|own| own == l))
-            && agent
-                .as_ref()
-                .is_none_or(|a| t.worked_by().is_some_and(|w| *w == a.as_str()))
-            && (!filters.ready || in_ready)
+        let keep = (!filters.ready || in_ready)
             && (!filters.blocked
                 || kind == Some(Kind::Blocked)
                 || (kind == Some(Kind::Todo) && !in_ready))
@@ -276,7 +360,7 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
             kept.push(t);
         }
     }
-    Ok(kept)
+    Ok((kept, groups))
 }
 
 /// How a finished task ended (SR-2.8, ATM-719): its own resolution, else the default (`done` for a done task,

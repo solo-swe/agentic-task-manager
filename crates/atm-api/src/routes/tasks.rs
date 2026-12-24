@@ -11,16 +11,16 @@ use axum::response::Response;
 use super::query::Query;
 use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
 
-/// atm-lib's filters from the route's query (docs/layered-architecture.md §6.2): the list filters repeatable, the
-/// flags `true` or `1`, `search` a search as `atm task list --search` takes it (ATM-1214; empty: none), the page
+/// atm-lib's filters from the route's query (docs/layered-architecture.md §6.2): every list filter repeatable, as the
+/// page writes them (ATM-1234: `release`, `component`, `type`, `priority`, `stage` and `agent` as `sprint`, `status`
+/// and `label` were; one value is a list of one), the flags `true` or `1`, `search` a search as `atm task list --search` takes it (ATM-1214; empty: none), the page
 /// (ATM-1220) `sort` (`key`, `recently_updated`, `recently_created`), `offset` and `limit`, other parameters ignored.
 ///
 /// # Errors
 /// `Invalid` for a search that isn't one, an order atm doesn't know, an offset that isn't a count, a limit out of
 /// 1 to 1,000.
-fn task_filters(query: &Query) -> atm_common::Result<Filters> {
+pub(super) fn task_filters(query: &Query) -> atm_common::Result<Filters> {
     let all = |name: &str| -> Vec<String> { query.all(name).map(String::from).collect() };
-    let first = |name: &str| query.first(name).map(String::from);
     let flag = |name: &str| {
         query
             .first(name)
@@ -34,13 +34,14 @@ fn task_filters(query: &Query) -> atm_common::Result<Filters> {
     Ok(Filters {
         sprint: all("sprint"),
         backlog: flag("backlog"),
-        release: first("release"),
-        component: first("component"),
+        release: all("release"),
+        component: all("component"),
         status: all("status"),
-        type_: first("type"),
-        priority: first("priority"),
+        type_: all("type"),
+        priority: all("priority"),
+        stage: all("stage"),
         label: all("label"),
-        agent: first("agent"),
+        agent: all("agent"),
         ready: flag("ready"),
         blocked: flag("blocked"),
         in_pr: flag("in_pr"),

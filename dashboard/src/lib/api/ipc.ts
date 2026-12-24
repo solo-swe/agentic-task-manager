@@ -37,10 +37,15 @@ interface Call {
   image?: boolean;
 }
 
-/** The filters of a tasks route's query, as the `project_tasks` command takes them (`TaskFilters`) */
+/**
+ * The filters of a tasks route's query, as the `project_tasks` and `project_tally` commands take them (`TaskFilters`):
+ * each group's values repeated (ATM-1234)
+ */
 function taskFilters(query: URLSearchParams): Record<string, unknown> {
   const flag = (name: string) => ['true', '1'].includes((query.get(name) ?? '').toLowerCase());
   const first = (name: string) => query.get(name) || undefined;
+  // A group's values, an empty one none
+  const all = (name: string) => query.getAll(name).filter(Boolean);
   // A whole number as one; anything else as it came, for the app to refuse as the route does (ATM-1220)
   const count = (name: string) => {
     const given = first(name);
@@ -50,13 +55,14 @@ function taskFilters(query: URLSearchParams): Record<string, unknown> {
     collection: first('collection') ?? 'tasks',
     sprint: query.getAll('sprint'),
     backlog: flag('backlog'),
-    release: first('release'),
-    component: first('component'),
-    status: query.getAll('status'),
-    type: first('type'),
-    priority: first('priority'),
-    label: query.getAll('label'),
-    agent: first('agent'),
+    release: all('release'),
+    component: all('component'),
+    status: all('status'),
+    type: all('type'),
+    priority: all('priority'),
+    stage: all('stage'),
+    label: all('label'),
+    agent: all('agent'),
     ready: flag('ready'),
     blocked: flag('blocked'),
     in_pr: flag('in_pr'),
@@ -146,8 +152,8 @@ function projectCall(workspace: string, project: string, route: string[], query:
       // Its tasks' clashes for a person to settle (ATM-1219)
       return { command: 'project_clashes', args: at };
     case 'tally':
-      // Its tasks counted and the values its filters offer (ATM-1221)
-      return { command: 'project_tally', args: { ...at, collection: query.get('collection') || null } };
+      // Its tasks counted, the values its filters offer (ATM-1221) and the facets of the query's filters (ATM-1234)
+      return { command: 'project_tally', args: { ...at, filters: taskFilters(query) } };
     case 'documents':
       // No path (and no revision): the project's documents (ATM-765), as the route answers then
       if (!query.get('path') && !query.get('at'))

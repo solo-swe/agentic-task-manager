@@ -42,8 +42,33 @@ fn the_tally_is_atm_libs_for_the_collection_named_untagged() {
     );
 }
 
+/// The query's filters, the tasks route's, give the facets (ATM-1234): each group's values among the tasks the others
+/// keep; the totals stay the list's
 #[test]
-fn an_unknown_collection_is_400() {
+fn the_querys_filters_give_the_facets() {
+    let member = fixture().member("p1");
+    let body = answer(get_tally(&member, &query("status=todo&label=ui&label=api"))).json();
+    assert_eq!(body["working"]["tasks"], 2);
+    // T-2, done, has no label: the labels drop it from the status's facet
+    assert_eq!(
+        body["working"]["facets"]["status"],
+        json!({"tasks": 1, "values": [{"value": "todo", "tasks": 1}]})
+    );
+    let body = answer(get_tally(&member, &query("status=todo"))).json();
+    assert_eq!(
+        body["working"]["facets"]["status"],
+        json!({"tasks": 2, "values": [{"value": "done", "tasks": 1}, {"value": "todo", "tasks": 1}]})
+    );
+    assert_eq!(
+        body["working"]["facets"]["label"],
+        json!({"tasks": 1, "values": [{"value": "ui", "tasks": 1}]})
+    );
+}
+
+#[test]
+fn an_unknown_collection_or_sprint_is_400() {
+    let unknown = answer(get_tally(&fixture().member("p1"), &query("sprint=Nope")));
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
     let refused = answer(get_tally(
         &fixture().member("p1"),
         &query("collection=nope"),

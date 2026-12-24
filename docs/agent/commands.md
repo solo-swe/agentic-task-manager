@@ -33,7 +33,8 @@ work and starts your review watch). These are the commands it reads with:
 - `atm task deps <id>`: what a task waits for, and what waits for it
 - `atm task list [--status S] [--sprint NAME | --backlog] [--type T] [--priority P] [--label L] [--ready]
 [--blocked] [--in-pr] [--archived] [--search TEXT]`: one line per task (key, status, priority, name, labels), then a
-  line counting them. `--search` keeps the tasks whose name or description match an FTS5 search: words are whole
+  line counting them. Each value filter repeats and keeps a task with any of its values (`--label a --label b`: either
+  label), the filters together; `--sprint NAME --backlog` keeps that sprint's tasks and the backlog's. `--search` keeps the tasks whose name or description match an FTS5 search: words are whole
   and all required, `OR`, `NOT`, `"a phrase"` and `prefix*` work, and a key or anything with `-` goes in double quotes
   (`--search '"ATM-12" OR dash*'`); `atm inbox list --search` searches the inbox's items the same way
 - `atm claim list`: who works on what; `atm project workflow`: how the project pushes

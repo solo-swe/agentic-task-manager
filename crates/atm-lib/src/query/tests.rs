@@ -383,10 +383,12 @@ fn an_unknown_sprint_in_a_project_without_sprints_says_there_are_none() {
         ids(
             &p,
             &filters(|f| {
-                f.release = Some(String::new());
-                f.component = Some(String::new());
-                f.priority = Some(String::new());
-                f.agent = Some(String::new());
+                f.release = vec![String::new()];
+                f.component = vec![String::new()];
+                f.priority = vec![String::new()];
+                f.agent = vec![String::new()];
+                f.stage = vec![String::new()];
+                f.label = vec![String::new()];
             })
         ),
         ["T-1"]
@@ -412,7 +414,7 @@ fn the_effective_priority_is_filtered_on() {
     let p = project(json!([{"id": "T-1"}, {"id": "T-2", "priority": "P0"}]));
     // the default priority is P2: a task without one has it
     assert_eq!(
-        ids(&p, &filters(|f| f.priority = Some("P2".into()))),
+        ids(&p, &filters(|f| f.priority = vec!["P2".into()])),
         ["T-1"]
     );
 }
@@ -519,33 +521,98 @@ fn a_store_deriving_its_ready_tasks_names_the_candidates_the_rule_judges() {
 }
 
 #[test]
-fn filters_combine_and_labels_need_all() {
+fn filters_combine_and_each_keeps_any_of_its_values() {
     let p = project(json!([
         {"id": "T-1", "type": "test", "status": "done", "labels": ["api"]},
-        {"id": "T-2", "type": "test", "status": "todo", "priority": "P0", "labels": ["api", "ux"]},
-        {"id": "T-3", "type": "test", "status": "todo", "labels": ["api", "ux"]},
-        {"id": "T-4", "type": "docs", "status": "todo", "labels": ["api", "ux"]}
+        {"id": "T-2", "type": "test", "status": "todo", "priority": "P0", "labels": ["ux"]},
+        {"id": "T-3", "type": "test", "status": "todo", "labels": ["api"]},
+        {"id": "T-4", "type": "docs", "status": "todo", "labels": ["ux"]},
+        {"id": "T-5", "type": "bug", "status": "todo", "labels": ["db"]}
     ]));
     let filters = Filters {
         label: vec!["api".into(), "ux".into()],
         status: vec!["todo".into()],
-        priority: Some("P2".into()),
-        type_: Some("test".into()),
+        priority: vec!["P2".into()],
+        type_: vec!["test".into(), "docs".into()],
         ..Filters::default()
     };
-    assert_eq!(ids(&p, &filters), ["T-3"]);
+    assert_eq!(ids(&p, &filters), ["T-3", "T-4"]);
+    let filters = Filters {
+        priority: vec!["P0".into(), "P2".into()],
+        type_: vec!["test".into()],
+        ..Filters::default()
+    };
+    assert_eq!(ids(&p, &filters), ["T-1", "T-2", "T-3"]);
     // An empty text keeps everything
     assert_eq!(
         ids(
             &p,
             &Filters {
-                type_: Some(String::new()),
+                type_: vec![String::new()],
                 ..Filters::default()
             }
         )
         .len(),
-        4
+        5
     );
+}
+
+/// The page's groups (ATM-1234), each over the same tasks: a group keeps a task with any of its values, the groups
+/// together; the sprint's backlog is one of its values, beside the sprints named
+#[test]
+fn each_group_keeps_a_task_with_any_of_its_values() {
+    let p = project_with(
+        json!({"sprints": [{"id": "S1"}, {"id": "S2"}]}),
+        json!([
+            {"id": "T-1", "status": "done", "sprint": "S1", "pr": {"number": 1}},
+            {"id": "T-2", "status": "done", "sprint": "S2", "pr": {"number": 2}, "merged_at": M},
+            {"id": "T-3", "status": "done"},
+            {"id": "T-4", "status": "todo", "sprint": "S1"}
+        ]),
+        json!([]),
+    );
+    let cases: [(&str, Filters, &[&str]); 7] = [
+        (
+            "one sprint",
+            filters(|f| f.sprint = vec!["S1".into()]),
+            &["T-1", "T-4"],
+        ),
+        (
+            "a sprint or the backlog",
+            filters(|f| {
+                f.sprint = vec!["S2".into()];
+                f.backlog = true;
+            }),
+            &["T-2", "T-3"],
+        ),
+        ("the backlog", filters(|f| f.backlog = true), &["T-3"]),
+        (
+            "one stage",
+            filters(|f| f.stage = vec!["merged".into()]),
+            &["T-2"],
+        ),
+        (
+            "two stages",
+            filters(|f| f.stage = vec!["in_pr".into(), "done".into()]),
+            &["T-1", "T-3"],
+        ),
+        (
+            "stage and sprint together",
+            filters(|f| {
+                f.stage = vec!["in_pr".into(), "done".into()];
+                f.sprint = vec!["S1".into()];
+            }),
+            &["T-1"],
+        ),
+        (
+            "a stage no task has",
+            filters(|f| f.stage = vec!["nope".into()]),
+            &[],
+        ),
+    ];
+    for (case, filters, expected) in cases {
+        assert_eq!(ids(&p, &filters), expected, "{case}");
+    }
 }
 
 #[test]
@@ -584,7 +651,7 @@ fn sprints_backlog_release_and_component() {
         ids(
             &p,
             &Filters {
-                release: Some("1.0".into()),
+                release: vec!["1.0".into()],
                 ..Filters::default()
             }
         ),
@@ -594,7 +661,17 @@ fn sprints_backlog_release_and_component() {
         ids(
             &p,
             &Filters {
-                component: Some("api".into()),
+                release: vec!["1.0".into(), "2.0".into()],
+                ..Filters::default()
+            }
+        ),
+        ["T-1", "T-2"]
+    );
+    assert_eq!(
+        ids(
+            &p,
+            &Filters {
+                component: vec!["api".into()],
                 ..Filters::default()
             }
         ),
@@ -616,7 +693,7 @@ fn sprints_backlog_release_and_component() {
         list_matching(
             &p,
             &Filters {
-                release: Some("9".into()),
+                release: vec!["1.0".into(), "9".into()],
                 ..Filters::default()
             }
         )
@@ -635,7 +712,7 @@ fn agents_pull_requests_and_work_together() {
         ids(
             &p,
             &Filters {
-                agent: Some("alice".into()),
+                agent: vec!["alice".into()],
                 ..Filters::default()
             }
         ),

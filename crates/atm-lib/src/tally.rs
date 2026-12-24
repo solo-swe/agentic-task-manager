@@ -4,15 +4,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atm_common::task_page::ListCount;
+use atm_common::task_page::{ListCount, TaskPage};
 use atm_common::{
     Actor, ComponentId, Instant, Kind, Label, PriorityId, ReleaseId, Result, SprintId, StatusId,
-    TaskResolution, TypeId,
+    Task, TaskResolution, TypeId, Vocabulary,
 };
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::query::{Filters, TaskView, task_views};
+use crate::query::{FilterGroup, Filters, TaskView, candidates, task_stage, task_views};
 
 /// The working tasks' tally and the archive's (an empty one where the store keeps no archive).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
@@ -37,6 +37,153 @@ pub struct TaskTally {
     /// Its finished tasks by how they ended (ATM-1230: the progress widget's "Not done"), each resolution as atm says
     /// it (a done task's default `done`, a skipped one's `wont_do`), in the order first met.
     pub resolutions: Vec<ValueUse<TaskResolution>>,
+    /// Each filter group's values counted among the tasks the page's filters keep but for that group's own (ATM-1234:
+    /// what choosing one more value would give); every task's, without filters.
+    pub facets: FilterFacets,
+}
+
+/// The filters' facets (ATM-1234), group by group as the page's filters name them. A task's values are those the
+/// filters judge: its sprint (none, the backlog: no sprint or one the project doesn't have), its effective release and
+/// priority, its stage, who worked on it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
+pub struct FilterFacets {
+    pub sprint: Facet<Option<SprintId>>,
+    pub release: Facet<ReleaseId>,
+    pub component: Facet<ComponentId>,
+    #[serde(rename = "type")]
+    pub type_id: Facet<TypeId>,
+    pub status: Facet<StatusId>,
+    pub priority: Facet<PriorityId>,
+    pub stage: Facet<String>,
+    pub label: Facet<Label>,
+    pub agent: Facet<Actor>,
+}
+
+/// One filter group's facet: how many tasks the other groups keep, and each of the group's values among them, once
+/// per task, sorted by value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct Facet<T> {
+    pub tasks: ListCount,
+    pub values: Vec<ValueUse<T>>,
+}
+
+impl<T> Default for Facet<T> {
+    fn default() -> Self {
+        Self {
+            tasks: ListCount::default(),
+            values: Vec::new(),
+        }
+    }
+}
+
+/// A facet being counted: its tasks, and each value's.
+struct FacetCount<T> {
+    tasks: usize,
+    values: BTreeMap<T, usize>,
+}
+
+impl<T: Ord> FacetCount<T> {
+    fn new() -> Self {
+        Self {
+            tasks: 0,
+            values: BTreeMap::new(),
+        }
+    }
+
+    /// One more task, with `values`.
+    fn add(&mut self, values: impl IntoIterator<Item = T>) {
+        self.tasks += 1;
+        count(&mut self.values, values);
+    }
+
+    fn facet(self) -> Facet<T> {
+        Facet {
+            tasks: ListCount::of_len(self.tasks),
+            values: uses(self.values),
+        }
+    }
+}
+
+/// The facets being counted, a [`FacetCount`] per group.
+struct FacetCounts {
+    sprint: FacetCount<Option<SprintId>>,
+    release: FacetCount<ReleaseId>,
+    component: FacetCount<ComponentId>,
+    type_id: FacetCount<TypeId>,
+    status: FacetCount<StatusId>,
+    priority: FacetCount<PriorityId>,
+    stage: FacetCount<String>,
+    label: FacetCount<Label>,
+    agent: FacetCount<Actor>,
+}
+
+impl FacetCounts {
+    fn new() -> Self {
+        Self {
+            sprint: FacetCount::new(),
+            release: FacetCount::new(),
+            component: FacetCount::new(),
+            type_id: FacetCount::new(),
+            status: FacetCount::new(),
+            priority: FacetCount::new(),
+            stage: FacetCount::new(),
+            label: FacetCount::new(),
+            agent: FacetCount::new(),
+        }
+    }
+
+    /// Task `t` counted in `group`'s facet, with its values in that group.
+    fn add(&mut self, group: FilterGroup, vocab: &Vocabulary, t: &Task) {
+        match group {
+            FilterGroup::Sprint => self.sprint.add([vocab.sprint_id_of(t).cloned()]),
+            FilterGroup::Release => self.release.add(vocab.effective_release(t).cloned()),
+            FilterGroup::Component => self.component.add(t.components().cloned()),
+            FilterGroup::Type => self.type_id.add(t.task_type().cloned()),
+            FilterGroup::Status => self.status.add(t.status().cloned()),
+            FilterGroup::Priority => self.priority.add([vocab.priority_of(t).clone()]),
+            FilterGroup::Stage => self.stage.add(task_stage(vocab, t).map(str::to_string)),
+            FilterGroup::Label => self.label.add(t.labels().cloned()),
+            FilterGroup::Agent => self.agent.add(t.worked_by().cloned()),
+        }
+    }
+
+    fn facets(self) -> FilterFacets {
+        FilterFacets {
+            sprint: self.sprint.facet(),
+            release: self.release.facet(),
+            component: self.component.facet(),
+            type_id: self.type_id.facet(),
+            status: self.status.facet(),
+            priority: self.priority.facet(),
+            stage: self.stage.facet(),
+            label: self.label.facet(),
+            agent: self.agent.facet(),
+        }
+    }
+}
+
+/// The facets of `filters` on its list (the archive's with `archived`): a task every group keeps counts in each
+/// group's facet, one that a single group doesn't keep in that group's only, one that two don't in none.
+///
+/// # Errors
+/// As [`crate::query::list_matching`].
+pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacets> {
+    let vocab = project.store().vocabulary()?;
+    let (candidates, groups) = candidates(project, filters)?;
+    let mut counts = FacetCounts::new();
+    for t in candidates {
+        let mut misses = groups.misses(vocab, t);
+        match (misses.next(), misses.next()) {
+            (None, _) => {
+                for group in FilterGroup::ALL {
+                    counts.add(group, vocab, t);
+                }
+            }
+            (Some(group), None) => counts.add(group, vocab, t),
+            (Some(_), Some(_)) => {}
+        }
+    }
+    Ok(counts.facets())
 }
 
 /// A sprint's tasks in one list (`sprint` none: the backlog's).
@@ -116,22 +263,33 @@ fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Ite
     }
 }
 
-/// The project's tasks tallied, the working ones and the archive's.
+/// The project's tasks tallied, the working ones and the archive's, each with the facets of `filters` (whose
+/// `archived`, page and order are left out: each list is tallied whole).
 ///
 /// # Errors
-/// Task data that can't be read.
-pub fn task_tallies(project: &Project) -> Result<TaskTallies> {
-    let working = task_views(project, &Filters::default())?;
-    let archived = task_views(
-        project,
-        &Filters {
-            archived: true,
-            ..Filters::default()
-        },
-    )?;
+/// A filter naming no such sprint or release; task data that can't be read.
+pub fn task_tallies(project: &Project, filters: &Filters) -> Result<TaskTallies> {
+    let list = |archived: bool| -> Result<TaskTally> {
+        let mut tally = tally(&task_views(
+            project,
+            &Filters {
+                archived,
+                ..Filters::default()
+            },
+        )?);
+        tally.facets = filter_facets(
+            project,
+            &Filters {
+                archived,
+                page: TaskPage::default(),
+                ..filters.clone()
+            },
+        )?;
+        Ok(tally)
+    };
     Ok(TaskTallies {
-        working: tally(&working),
-        archived: tally(&archived),
+        working: list(false)?,
+        archived: list(true)?,
     })
 }
 
@@ -198,6 +356,7 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
             stage: uses(stage),
         },
         resolutions,
+        facets: FilterFacets::default(),
         first_created: views.iter().filter_map(|v| v.task.created_at()).min(),
         problems: ListCount::of_len(
             views

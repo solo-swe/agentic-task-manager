@@ -3,6 +3,7 @@ use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::task_tallies;
+use crate::query::Filters;
 use crate::runtime::MemoryRuntime;
 
 fn tasks(list: &Value) -> Vec<Task> {
@@ -10,24 +11,31 @@ fn tasks(list: &Value) -> Vec<Task> {
 }
 
 fn tallies(working: &Value, archive: &Value, meta: &Value) -> Value {
+    filtered(working, archive, meta, &Filters::default())
+}
+
+fn filtered(working: &Value, archive: &Value, meta: &Value, filters: &Filters) -> Value {
     let store = MemoryStore::new(
         tasks(working),
         tasks(archive),
         meta.as_object().expect("meta"),
     )
     .expect("a store");
-    json!(task_tallies(&MemoryRuntime::of(store).open("p1")).expect("tallies"))
+    json!(task_tallies(&MemoryRuntime::of(store).open("p1"), filters).expect("tallies"))
 }
 
 /// No tasks: nothing counted and nothing offered, the archive's too
 #[test]
 fn an_empty_project_tallies_nothing() {
+    let none = json!({"tasks": 0, "values": []});
     let empty = json!({
         "tasks": 0, "sprints": [],
         "values": {"release": [], "component": [], "type": [], "status": [], "priority": [], "label": [],
                    "agent": [], "stage": []},
         "problems": 0,
-        "resolutions": []
+        "resolutions": [],
+        "facets": {"sprint": none, "release": none, "component": none, "type": none, "status": none,
+                   "priority": none, "stage": none, "label": none, "agent": none}
     });
     assert_eq!(
         tallies(&json!([]), &json!([]), &json!({})),
@@ -152,6 +160,124 @@ fn the_values_in_use_are_each_filters_once_with_their_tasks_as_the_views_say_the
     assert_eq!(counted("label"), pairs(&[("mac", 1), ("ui", 2)]));
     assert_eq!(counted("agent"), pairs(&[("claude:a", 1), ("claude:b", 1)]));
     assert_eq!(counted("stage"), pairs(&[("done", 1)]));
+}
+
+/// One facet as (value, tasks) pairs, a missing value as "-", and how many tasks it counted among
+fn facet(t: &Value, list: &str, group: &str) -> (u64, Vec<(String, u64)>) {
+    let facet = &t[list]["facets"][group];
+    let values = facet["values"]
+        .as_array()
+        .expect(group)
+        .iter()
+        .map(|u| {
+            (
+                u["value"].as_str().unwrap_or("-").to_owned(),
+                u["tasks"].as_u64().expect("tasks"),
+            )
+        })
+        .collect();
+    (facet["tasks"].as_u64().expect("tasks"), values)
+}
+
+fn counts(tasks: u64, list: &[(&str, u64)]) -> (u64, Vec<(String, u64)>) {
+    (
+        tasks,
+        list.iter().map(|(v, n)| ((*v).to_owned(), *n)).collect(),
+    )
+}
+
+const FACETED: &str = r#"[
+    {"id": "T-1", "status": "todo", "type": "bug", "labels": ["ui"], "sprint": "S", "priority": "P1"},
+    {"id": "T-2", "status": "todo", "type": "feature", "labels": ["api"], "sprint": "S"},
+    {"id": "T-3", "status": "done", "type": "feature", "labels": ["ui", "api"]},
+    {"id": "T-4", "status": "in_progress", "type": "bug", "sprint": "Gone"}
+]"#;
+
+/// Without filters each facet counts every task of its list: the sprint's none is the backlog, a sprint the project
+/// doesn't have among it
+#[test]
+fn without_filters_the_facets_count_every_task() {
+    let working: Value = serde_json::from_str(FACETED).expect("tasks");
+    let t = tallies(
+        &working,
+        &json!([{"id": "T-0", "status": "done", "type": "bug"}]),
+        &json!({"sprints": [{"id": "S", "state": "active"}]}),
+    );
+    assert_eq!(
+        facet(&t, "working", "sprint"),
+        counts(4, &[("-", 2), ("S", 2)])
+    );
+    assert_eq!(
+        facet(&t, "working", "type"),
+        counts(4, &[("bug", 2), ("feature", 2)])
+    );
+    assert_eq!(
+        facet(&t, "working", "label"),
+        counts(4, &[("api", 2), ("ui", 2)])
+    );
+    assert_eq!(
+        facet(&t, "working", "priority"),
+        counts(4, &[("P1", 1), ("P2", 3)])
+    );
+    assert_eq!(facet(&t, "working", "stage"), counts(4, &[("done", 1)]));
+    assert_eq!(facet(&t, "archived", "type"), counts(1, &[("bug", 1)]));
+}
+
+/// A task every group keeps counts in each facet, one a single group doesn't keep in that group's alone, one two
+/// groups don't keep in none; the archive's by the same filters
+#[test]
+fn each_facet_counts_the_tasks_the_other_groups_keep() {
+    let working: Value = serde_json::from_str(FACETED).expect("tasks");
+    let t = filtered(
+        &working,
+        &json!([{"id": "T-0", "status": "done", "type": "bug"}]),
+        &json!({"sprints": [{"id": "S", "state": "active"}]}),
+        &Filters {
+            type_: vec!["feature".into()],
+            label: vec!["ui".into()],
+            ..Filters::default()
+        },
+    );
+    // T-3 is kept; T-1 only the type misses, T-2 only the label; T-4 both
+    assert_eq!(
+        facet(&t, "working", "type"),
+        counts(2, &[("bug", 1), ("feature", 1)])
+    );
+    assert_eq!(
+        facet(&t, "working", "label"),
+        counts(2, &[("api", 2), ("ui", 1)])
+    );
+    assert_eq!(facet(&t, "working", "status"), counts(1, &[("done", 1)]));
+    assert_eq!(facet(&t, "working", "sprint"), counts(1, &[("-", 1)]));
+    assert_eq!(facet(&t, "archived", "type"), counts(0, &[]));
+    // The totals stay the whole list's
+    assert_eq!(t["working"]["tasks"], 4);
+    // What isn't a group narrows every facet: the search's, the flags'
+    let t = filtered(
+        &working,
+        &json!([]),
+        &json!({"sprints": [{"id": "S", "state": "active"}]}),
+        &Filters {
+            type_: vec!["feature".into()],
+            with_user: true,
+            ..Filters::default()
+        },
+    );
+    assert_eq!(facet(&t, "working", "type"), counts(0, &[]));
+}
+
+/// A filter naming no such sprint or release is refused, as the tasks route refuses it
+#[test]
+fn the_facets_refuse_an_unknown_sprint() {
+    let store = MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).expect("a store");
+    let refused = task_tallies(
+        &MemoryRuntime::of(store).open("p1"),
+        &Filters {
+            sprint: vec!["Nope".into()],
+            ..Filters::default()
+        },
+    );
+    assert_eq!(refused.map(|_| ()).unwrap_err().code(), 2);
 }
 
 /// The finished tasks by how they ended, each resolution as atm says it (a done task's default, a skipped one's), in

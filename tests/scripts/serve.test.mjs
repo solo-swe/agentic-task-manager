@@ -3380,6 +3380,21 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(tally.archived.sprints, []);
         assert.equal((await (await fetch(`${tallyUrl}?collection=inbox`)).json()).working.tasks, 0);
         assert.equal((await fetch(`${tallyUrl}?collection=nope`)).status, 400);
+        // The page's filters (ATM-1234): the same on both stores, each group any of its values, the groups together;
+        // the tally's facets count each group's values among the tasks the other groups keep
+        assert.deepEqual(await paged('sort=key&status=todo&status=in_progress'), [['FND-1', 'FND-2', 'FND-3'], 3]);
+        assert.deepEqual(await paged('sort=key&type=bug&type=feature&status=todo'), [['FND-1', 'FND-3'], 2]);
+        assert.deepEqual(await paged('sort=key&type=bug'), [[], 0]);
+        const faceted = (await (await fetch(`${tallyUrl}?status=todo&type=feature`)).json()).working.facets;
+        assert.deepEqual(faceted.status, {
+          tasks: 3,
+          values: [
+            { value: 'in_progress', tasks: 1 },
+            { value: 'todo', tasks: 2 },
+          ],
+        });
+        assert.deepEqual(faceted.type, { tasks: 2, values: [{ value: 'feature', tasks: 2 }] });
+        assert.equal((await fetch(`${tallyUrl}?sprint=Nope`)).status, 400);
         // One task by its key, with the tasks it links (ATM-1222): the same on both stores; a key of no task a 404
         const task = async (key) => (await fetch(`${tasksUrl}/${key}`)).json();
         const three = await task('FND-3');

@@ -26,24 +26,24 @@ pub struct ListArgs {
     /// Only tasks with no sprint
     #[arg(long)]
     backlog: bool,
-    /// Only tasks in this release
+    /// Only tasks in this release (repeatable: any of them)
     #[arg(long)]
-    release: Option<String>,
-    /// Only tasks in this component
+    release: Vec<String>,
+    /// Only tasks in this component (repeatable: any of them)
     #[arg(long)]
-    component: Option<String>,
-    /// Only this task type
+    component: Vec<String>,
+    /// Only this task type (repeatable: any of them)
     #[arg(long = "type")]
-    type_: Option<String>,
-    /// Only this priority
+    type_: Vec<String>,
+    /// Only this priority (repeatable: any of them)
     #[arg(long)]
-    priority: Option<String>,
-    /// Only tasks with this label (repeatable)
+    priority: Vec<String>,
+    /// Only tasks with this label (repeatable: any of them)
     #[arg(long)]
     label: Vec<String>,
-    /// Only tasks started by this agent (`--agent` until 0.43.0, which reads as running as someone else: ATM-679)
+    /// Only tasks started by this agent, repeatable: any of them (`--agent` until 0.43.0, which reads as running as someone else: ATM-679)
     #[arg(long = "started-by", alias = "agent")]
-    agent: Option<String>,
+    agent: Vec<String>,
     /// Only to-do tasks whose dependencies are done
     #[arg(long)]
     ready: bool,
@@ -80,6 +80,7 @@ impl ListArgs {
             status: self.status,
             type_: self.type_,
             priority: self.priority,
+            stage: Vec::new(),
             label: self.label,
             agent: self.agent,
             ready: self.ready,

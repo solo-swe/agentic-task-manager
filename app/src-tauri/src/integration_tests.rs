@@ -569,9 +569,18 @@ fn expected_answers(
         ),
         (
             "project_tally",
-            with(json!({"collection": "inbox"})),
+            with(json!({"filters": {"collection": "inbox"}})),
             serde_json::to_value(
-                tally_of(workspaces, &work, &app, atm_common::Collection::Inbox).expect("tally"),
+                tally_of(
+                    workspaces,
+                    &work,
+                    &app,
+                    TaskFilters {
+                        collection: atm_common::Collection::Inbox,
+                        ..TaskFilters::default()
+                    },
+                )
+                .expect("tally"),
             )
             .expect("json"),
         ),

@@ -386,8 +386,8 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let filters = Filters {
                 sprint,
                 backlog,
-                release,
-                component,
+                release: release.into_iter().collect(),
+                component: component.into_iter().collect(),
                 ..Filters::default()
             };
             let project = folder.project()?;

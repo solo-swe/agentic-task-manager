@@ -2589,7 +2589,8 @@ export class TasksServer {
         return answer === null ? { error: { kind: 'not_found', message: 'no such task' } } : { ok: views(answer) };
       }
       case 'project_tally': {
-        const answer = this.tallyAnswer(project, typeof args.collection === 'string' ? args.collection : 'tasks');
+        const filters = (args.filters ?? {}) as { collection?: unknown };
+        const answer = this.tallyAnswer(project, typeof filters.collection === 'string' ? filters.collection : 'tasks');
         return answer === null ? unknown : { ok: views(answer) };
       }
       case 'project_timeline': {

@@ -201,7 +201,13 @@ fn a_workspace_or_project_that_isnt_there_is_not_found() {
         block_on(project_sync(state(), default(), p9.clone())).map(drop)
     ));
     assert!(not_found(
-        block_on(project_tally(state(), default(), p9.clone(), None)).map(drop)
+        block_on(project_tally(
+            state(),
+            default(),
+            p9.clone(),
+            TaskFilters::default()
+        ))
+        .map(drop)
     ));
     assert!(not_found(
         block_on(project_graph(state(), default(), p9.clone())).map(drop)
@@ -444,23 +450,31 @@ fn the_sync_status_is_atm_libs() {
     assert_eq!(answer.expect("sync").sync, None);
 }
 
-/// The tally is atm-lib's (ATM-1221), of the tasks unless the page names another collection
+/// The tally is atm-lib's (ATM-1221), of the collection the filters name, with their facets (ATM-1234); a filter
+/// naming no such sprint is refused
 #[test]
-fn the_tally_is_atm_libs_for_the_collection_named() {
+fn the_tally_is_atm_libs_for_the_collection_and_filters_named() {
     let atm = atm();
     let app = app_on(&atm);
-    for (named, collection) in [
-        (None, Collection::Tasks),
-        (Some(Collection::Tasks), Collection::Tasks),
-        (Some(Collection::Inbox), Collection::Inbox),
-    ] {
-        let answer = block_on(project_tally(app.state(), default(), p1(), named));
+    for collection in [Collection::Tasks, Collection::Inbox] {
+        let filters = TaskFilters {
+            collection,
+            type_: vec!["bug".into()],
+            ..TaskFilters::default()
+        };
+        let lib = Filters::try_from(filters.clone()).expect("filters");
+        let answer = block_on(project_tally(app.state(), default(), p1(), filters));
         assert_eq!(
             answer,
-            Ok(member(&atm).tallies(collection).expect("tally")),
-            "{named:?}"
+            Ok(member(&atm).tallies(collection, &lib).expect("tally")),
+            "{collection:?}"
         );
     }
+    let unknown = TaskFilters {
+        sprint: vec!["Nope".into()],
+        ..TaskFilters::default()
+    };
+    assert!(block_on(project_tally(app.state(), default(), p1(), unknown)).is_err());
 }
 
 /// The graph is atm-lib's (ATM-1224)

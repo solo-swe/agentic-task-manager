@@ -284,21 +284,23 @@ pub struct TaskFilters {
     pub sprint: Vec<String>,
     /// In no sprint.
     pub backlog: bool,
-    /// In this release.
-    pub release: Option<String>,
-    /// In this component.
-    pub component: Option<String>,
+    /// In these releases (ATM-1234: any of the values of each list, every list together).
+    pub release: Vec<String>,
+    /// In these components.
+    pub component: Vec<String>,
     /// With these statuses.
     pub status: Vec<String>,
-    /// Of this type.
+    /// Of these types.
     #[serde(rename = "type")]
-    pub type_: Option<String>,
-    /// Of this priority.
-    pub priority: Option<String>,
-    /// With all these labels.
+    pub type_: Vec<String>,
+    /// Of these priorities.
+    pub priority: Vec<String>,
+    /// At these stages.
+    pub stage: Vec<String>,
+    /// With any of these labels.
     pub label: Vec<String>,
-    /// Worked on by this agent.
-    pub agent: Option<String>,
+    /// Worked on by these actors.
+    pub agent: Vec<String>,
     /// Ready to start.
     pub ready: bool,
     /// Waiting on a dependency.
@@ -338,6 +340,7 @@ impl TryFrom<TaskFilters> for Filters {
             status: f.status,
             type_: f.type_,
             priority: f.priority,
+            stage: f.stage,
             label: f.label,
             agent: f.agent,
             ready: f.ready,

@@ -28,19 +28,21 @@ fn no_query_keeps_every_task() {
 }
 
 #[test]
-fn the_list_filters_repeat_and_the_others_take_the_first() {
+fn every_filter_repeats() {
     let filters = task_filters(&query(
         "sprint=S1&sprint=S+2&status=todo&status=blocked&label=a&label=b\
-         &release=1.0&release=2.0&component=api&type=bugfix&priority=P1&agent=claude%3Aa",
+         &release=1.0&release=2.0&component=api&type=bugfix&type=docs&priority=P1\
+         &stage=merged&stage=in_pr&agent=claude%3Aa",
     ));
     assert_eq!(filters.sprint, ["S1", "S 2"]);
     assert_eq!(filters.status, ["todo", "blocked"]);
     assert_eq!(filters.label, ["a", "b"]);
-    assert_eq!(filters.release.as_deref(), Some("1.0"));
-    assert_eq!(filters.component.as_deref(), Some("api"));
-    assert_eq!(filters.type_.as_deref(), Some("bugfix"));
-    assert_eq!(filters.priority.as_deref(), Some("P1"));
-    assert_eq!(filters.agent.as_deref(), Some("claude:a"));
+    assert_eq!(filters.release, ["1.0", "2.0"]);
+    assert_eq!(filters.component, ["api"]);
+    assert_eq!(filters.type_, ["bugfix", "docs"]);
+    assert_eq!(filters.priority, ["P1"]);
+    assert_eq!(filters.stage, ["merged", "in_pr"]);
+    assert_eq!(filters.agent, ["claude:a"]);
     // A blank value is no value
     assert_eq!(
         task_filters(&query("sprint=&status=")).sprint,

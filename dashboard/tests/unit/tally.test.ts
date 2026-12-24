@@ -44,6 +44,19 @@ const values = (v: Partial<TaskTally['values']> = {}): TaskTally['values'] => ({
 });
 /** A value with how many tasks have it */
 const use = (value: string, tasks = 1) => ({ value, tasks });
+/** No facets: the page doesn't read them yet (ATM-1235 does) */
+const none = { tasks: 0, values: [] };
+const facets: TaskTally['facets'] = {
+  sprint: none,
+  release: none,
+  component: none,
+  type: none,
+  status: none,
+  priority: none,
+  stage: none,
+  label: none,
+  agent: none,
+};
 const tally: TaskTallies = {
   working: {
     tasks: 6,
@@ -59,6 +72,7 @@ const tally: TaskTallies = {
       { value: 'done', tasks: 1 },
       { value: 'wont_do', tasks: 1 },
     ],
+    facets,
   },
   archived: {
     tasks: 2,
@@ -70,6 +84,7 @@ const tally: TaskTallies = {
       { value: 'done', tasks: 1 },
       { value: 'obsolete', tasks: 1 },
     ],
+    facets,
   },
 };
 const model = { sprints: [{ id: 'Now', state: 'active' }] } as unknown as SprintModel;

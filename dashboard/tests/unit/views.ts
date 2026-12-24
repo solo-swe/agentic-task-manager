@@ -215,6 +215,13 @@ export function tallyOf(
       const r = t.derived?.resolution ?? resolutionOf(t, taskKind(t));
       if (r) resolutions.set(r, (resolutions.get(r) ?? 0) + 1);
     }
+    // Without filters (ATM-1234), each facet counts every task: the sprint's by sprint, the backlog's as none
+    const facet = (group: FilterGroup) => ({ tasks: list.length, values: values(group) });
+    const bySprint = new Map<string | null, number>();
+    for (const t of list) {
+      const key = model.sprintOf(t) ?? null;
+      bySprint.set(key, (bySprint.get(key) ?? 0) + 1);
+    }
     return {
       tasks: list.length,
       sprints: [...sprints.values()].sort((a, b) =>
@@ -233,6 +240,22 @@ export function tallyOf(
       ...(created.length ? { first_created: new Date(Math.min(...created)).toISOString() } : {}),
       problems: list.reduce((n, t) => n + (t.derived?.problems?.length ?? 0), 0),
       resolutions: [...resolutions].map(([value, tasks]) => ({ value, tasks }) as TaskTally['resolutions'][number]),
+      facets: {
+        sprint: {
+          tasks: list.length,
+          values: [...bySprint]
+            .sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : a < b ? -1 : a > b ? 1 : 0))
+            .map(([value, tasks]) => ({ value, tasks })),
+        },
+        release: facet('release'),
+        component: facet('component'),
+        type: facet('type'),
+        status: facet('status'),
+        priority: facet('priority'),
+        stage: facet('stage'),
+        label: facet('label'),
+        agent: facet('agent'),
+      },
     };
   };
   return { working: one(tasks), archived: one(archived) };

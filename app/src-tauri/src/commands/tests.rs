@@ -341,9 +341,9 @@ fn a_window_file_or_json_error_is_a_failure_with_its_message() {
 #[test]
 fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     let filters: TaskFilters = serde_json::from_value(json!({
-        "sprint": ["S1", "S2"], "backlog": true, "release": "0.41.0", "component": "app",
-        "status": ["todo"], "type": "bug", "priority": "high", "label": ["ui", "mac"],
-        "agent": "claude:x", "ready": true, "blocked": true, "in_pr": true, "with_user": true,
+        "sprint": ["S1", "S2"], "backlog": true, "release": ["0.41.0"], "component": ["app", "cli"],
+        "status": ["todo"], "type": ["bug"], "priority": ["high"], "stage": ["merged"],
+        "label": ["ui", "mac"], "agent": ["claude:x"], "ready": true, "blocked": true, "in_pr": true, "with_user": true,
         "archived": true, "search": "config*", "sort": "recently_updated", "offset": 50, "limit": 25,
     }))
     .expect("the page's filters");
@@ -360,13 +360,14 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     );
     assert_eq!(lib.sprint, ["S1", "S2"]);
     assert!(lib.backlog && lib.ready && lib.blocked && lib.in_pr && lib.with_user && lib.archived);
-    assert_eq!(lib.release.as_deref(), Some("0.41.0"));
-    assert_eq!(lib.component.as_deref(), Some("app"));
+    assert_eq!(lib.release, ["0.41.0"]);
+    assert_eq!(lib.component, ["app", "cli"]);
     assert_eq!(lib.status, ["todo"]);
-    assert_eq!(lib.type_.as_deref(), Some("bug"));
-    assert_eq!(lib.priority.as_deref(), Some("high"));
+    assert_eq!(lib.type_, ["bug"]);
+    assert_eq!(lib.priority, ["high"]);
+    assert_eq!(lib.stage, ["merged"]);
     assert_eq!(lib.label, ["ui", "mac"]);
-    assert_eq!(lib.agent.as_deref(), Some("claude:x"));
+    assert_eq!(lib.agent, ["claude:x"]);
 }
 
 /// What the page leaves out keeps everything
@@ -381,7 +382,8 @@ fn no_filters_filter_nothing() {
         .expect("no search");
     assert!(tasks.sprint.is_empty() && tasks.status.is_empty() && tasks.label.is_empty());
     assert!(!tasks.backlog && !tasks.ready && !tasks.blocked && !tasks.archived);
-    assert!(tasks.release.is_none() && tasks.type_.is_none() && tasks.agent.is_none());
+    assert!(tasks.release.is_empty() && tasks.type_.is_empty() && tasks.agent.is_empty());
+    assert!(tasks.component.is_empty() && tasks.priority.is_empty() && tasks.stage.is_empty());
     assert_eq!(tasks.page, TaskPage::default());
     let reviews = atm_lib::review_pages::ReviewQuery::from(
         serde_json::from_value::<ReviewFilters>(json!({})).expect("{}"),

@@ -11,7 +11,7 @@ use atm_common::{
 
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
-use crate::query::{Filters, Scope};
+use crate::query::{FilterGroups, Filters};
 use crate::summary::NamedTask;
 
 mod glance;
@@ -98,11 +98,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let archived = |id: &TaskId| crate::query::archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
-    let in_scope = Scope::new(vocab, scope)?;
+    let in_scope = FilterGroups::new(vocab, scope)?;
     let tasks: Vec<&Task> = all
         .iter()
         .copied()
-        .filter(|t| in_scope.keeps(vocab, t))
+        .filter(|t| in_scope.keep_all(vocab, t))
         .collect();
     let kind = |t: &Task| t.kind(vocab);
     // A field a task doesn't have counts under `None`

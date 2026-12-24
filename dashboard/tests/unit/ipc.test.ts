@@ -47,6 +47,10 @@ describe('the IPC transport (T-457)', () => {
     expect(callFor('/api/v1/projects/p1/history')).toEqual({ command: 'project_history', args: at('default') });
     // The clashes (ATM-1233)
     expect(callFor('/api/v1/projects/p1/clashes')).toEqual({ command: 'project_clashes', args: at('default') });
+    // The tally takes the tasks route's filters, for its facets (ATM-1234)
+    const tally = callFor('/api/v1/projects/p1/tally?collection=inbox&label=a&label=b')!;
+    expect(tally.command).toBe('project_tally');
+    expect(tally.args.filters).toMatchObject({ collection: 'inbox', label: ['a', 'b'], type: [] });
     // One task by its key (ATM-1222), the inbox's with its collection
     expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7')).toEqual({
       command: 'project_task',
@@ -192,19 +196,20 @@ describe('the IPC transport (T-457)', () => {
     });
   });
 
-  it('reads a tasks route’s flags as true only for "true" or "1", any case, and its single filters empty as none', () => {
+  it('reads a tasks route’s flags as true only for "true" or "1", any case, and its groups’ empty values as none', () => {
     const filters = (query: string) => callFor(`/api/v1/projects/p1/tasks${query}`)!.args.filters;
     expect(filters('')).toEqual({
       collection: 'tasks',
       sprint: [],
       backlog: false,
-      release: undefined,
-      component: undefined,
+      release: [],
+      component: [],
       status: [],
-      type: undefined,
-      priority: undefined,
+      type: [],
+      priority: [],
+      stage: [],
       label: [],
-      agent: undefined,
+      agent: [],
       ready: false,
       blocked: false,
       in_pr: false,
@@ -238,16 +243,19 @@ describe('the IPC transport (T-457)', () => {
     // The collection, as the command takes it: the inbox's items when the query names it
     expect(filters('?collection=inbox')).toMatchObject({ collection: 'inbox' });
     expect(
-      filters('?release=0.41.0&component=api&type=bug&priority=high&agent=claude%3Aa&label=x&label=y&release=0.42.0'),
+      filters(
+        '?release=0.41.0&component=api&type=bug&priority=high&agent=claude%3Aa&label=x&label=y&release=0.42.0&stage=merged',
+      ),
     ).toMatchObject({
-      release: '0.41.0',
-      component: 'api',
-      type: 'bug',
-      priority: 'high',
-      agent: 'claude:a',
+      release: ['0.41.0', '0.42.0'],
+      component: ['api'],
+      type: ['bug'],
+      priority: ['high'],
+      stage: ['merged'],
+      agent: ['claude:a'],
       label: ['x', 'y'],
     });
-    expect(filters('?release=&type=')).toMatchObject({ release: undefined, type: undefined });
+    expect(filters('?release=&type=&status=')).toMatchObject({ release: [], type: [], status: [] });
   });
 
   it('the documents route without a path is the listing (ATM-765), with its query; with a revision, a document', () => {
