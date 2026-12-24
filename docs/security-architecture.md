@@ -2668,6 +2668,18 @@ invariants in §2 and the entries above as they landed. Together:
   remote script, touches credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
 - **Checks run:** listed in ATM-750's outcome.
 
+**A task's history and undo (ATM-1245, ATM-1244, the sprint atm on sidedb).**
+
+- **History:** `atm task details` lists a task's latest revisions from the sidedb store's item history (who, when,
+  which fields), read only; `--history N` is a number clap checks (1 or more). The authors are what writers claimed
+  (sidedb records them as given), shown as text, never acted on.
+- **Undo:** `atm task undo <id>` and `atm task redo <id>` read and write only the user's undo list, atm-db's
+  `UndoStore` (in a file backend, the state folder's `undo.json`, mode 0600, written atomically under its lock),
+  never a project's files. The list holds commands atm made (an edit's fields, a status step), read leniently: text
+  that isn't one reads as an empty list. Each runs through the same atm-lib call as `atm task edit` or `atm task state`
+  (`apply_edit`, `apply_status`), so every rule and check of those applies, as the project's actor; a field another
+  change set since is refused, never written over. No command copied from task text, no path, no other project.
+
 ## 4. Keeping it current
 
 This document changes **in the same PR** as a change that:

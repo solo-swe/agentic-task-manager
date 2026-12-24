@@ -3,7 +3,8 @@
 //! the value set.
 
 /// What an edit does to one field.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FieldChange<T> {
     /// The field stays as it is.
     #[default]

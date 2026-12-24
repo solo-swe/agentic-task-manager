@@ -9,7 +9,7 @@ use atm_common::{
     Clock, Environment, Processes, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId,
 };
 
-use atm_db::{StoreRegistry, WatchStore, WorkspaceStore};
+use atm_db::{StoreRegistry, UndoStore, WatchStore, WorkspaceStore};
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::Project;
@@ -47,6 +47,9 @@ pub trait ProjectRuntime: Send + Sync {
 
     /// Where the agents' review watches keep what they know between watches (ATM-624).
     fn watch_store(&self) -> &dyn WatchStore;
+
+    /// Where its user's undo list is kept (ATM-1244): the changes atm made to tasks, to take back and make again.
+    fn undo_store(&self) -> &dyn UndoStore;
 
     /// The workspaces, each with the projects it lists.
     fn listed_workspaces(&self) -> Vec<ListedWorkspace>;

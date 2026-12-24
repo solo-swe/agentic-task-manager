@@ -212,6 +212,32 @@ fn details_list_a_tasks_latest_revisions_where_its_store_keeps_them() {
     );
 }
 
+/// ATM-1244: undo takes a task's last change back and redo makes it again, each saying which change it was
+#[test]
+fn undo_and_redo_say_which_change_they_took_back_or_made_again() {
+    let mut f = three();
+    task(&mut f, &["edit", "T-3", "--name", "Renamed"], TEXT);
+    assert_eq!(task(&mut f, &["undo", "T-3"], TEXT), "Undid T-3's edit\n");
+    assert_eq!(
+        stored_tasks(f.project().unwrap())[2]["name"],
+        json!("Later")
+    );
+    let redone = task_json(&mut f, &["redo", "T-3"], JSON);
+    assert_eq!(redone["change"], json!({"kind": "edit"}));
+    assert_eq!(redone["task"]["name"], json!("Renamed"));
+    assert_eq!(
+        task(&mut f, &["undo", "T-3"], DRY),
+        "[dry-run] would undo T-3's last change\n"
+    );
+    assert_eq!(
+        stored_tasks(f.project().unwrap())[2]["name"],
+        json!("Renamed")
+    );
+    // Nothing of T-1 to undo
+    assert!(run(command(&["undo", "T-1"]), TEXT, &mut f).is_err());
+    assert_eq!(printed(), "");
+}
+
 #[test]
 fn deps_say_what_a_task_waits_for_and_what_waits_for_it() {
     let mut f = three();

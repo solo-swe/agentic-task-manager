@@ -36,6 +36,7 @@ pub mod stamp;
 pub mod state_files;
 pub mod store_registry;
 pub mod subscription;
+pub mod undo_store;
 pub mod view;
 pub mod watch_store;
 pub mod working;
@@ -64,6 +65,7 @@ pub use sidedb::SidedbStore;
 pub use stamp::{CopyStamp, StoreStamp};
 pub use store_registry::{StoreFactory, StoreRegistry};
 pub use subscription::{OnChange, Subscription, poll_stamp};
+pub use undo_store::{FileUndoStore, MemoryUndoStore, UndoStore};
 pub use view::{SharedStore, StoreView};
 pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};
 pub use workspace_store::{

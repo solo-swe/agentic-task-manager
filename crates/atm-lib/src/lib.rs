@@ -68,6 +68,7 @@ pub mod task_graph;
 pub mod task_history;
 pub mod tasks;
 pub mod timeline;
+pub mod undo;
 pub mod vocabulary;
 pub mod waiting;
 pub mod work;

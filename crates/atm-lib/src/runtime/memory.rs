@@ -58,6 +58,8 @@ pub struct MemoryRuntime {
     git: Arc<ScriptedGit>,
     /// The user's customization, shared by every runtime it builds, so one sees what another changed
     customization: Arc<MemoryCustomizationStore>,
+    /// The user's undo list, shared by every runtime it builds, so a later command undoes an earlier one's change
+    undo: Arc<atm_db::MemoryUndoStore>,
     /// What its agents' review watches keep, shared by every runtime it builds
     watches: Arc<MemoryWatchStore>,
     /// Its user's dashboard server's record, shared by every runtime it builds
@@ -81,6 +83,7 @@ impl Default for MemoryRuntime {
             processes: Arc::default(),
             git: Arc::default(),
             customization: Arc::default(),
+            undo: Arc::default(),
             watches: Arc::default(),
             server_record: Arc::default(),
             machines: Arc::default(),
@@ -369,6 +372,7 @@ impl MemoryRuntime {
             .with_scheme(Arc::new(scheme))
             .with_stores(stores)
             .with_customization(Arc::clone(&self.customization) as Arc<dyn CustomizationStore>)
+            .with_undo(Arc::clone(&self.undo) as Arc<dyn atm_db::UndoStore>)
             .with_watches(Arc::clone(&self.watches) as Arc<dyn WatchStore>)
             .with_server_record(Arc::clone(&self.server_record) as Arc<dyn ServerRecordStore>)
             .with_machines(Arc::clone(&self.machines) as Arc<dyn MachineStore>)

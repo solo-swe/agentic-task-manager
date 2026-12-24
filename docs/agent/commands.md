@@ -32,6 +32,9 @@ work and starts your review watch). These are the commands it reads with:
 - `atm task details <id>…`: tasks in full, with their notes; on a project on sidedb, each task's latest revisions
   too (who changed which fields, when), `--history <N>` for more
 - `atm task deps <id>`: what a task waits for, and what waits for it
+- `atm task undo <id>` / `atm task redo <id>`: take a task's last change back (an edit, or a start, release, block or
+  skip) or make the undone one again, from your own undo list, through the same rules as any change; refused for a
+  change with no way back (done, a review's moves) or a field another change set since
 - `atm task list [--status S] [--sprint NAME | --backlog] [--type T] [--priority P] [--label L] [--ready]
 [--blocked] [--in-pr] [--archived] [--search TEXT]`: one line per task (key, status, priority, name, labels), then a
   line counting them. Each value filter repeats and keeps a task with any of its values (`--label a --label b`: either

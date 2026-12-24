@@ -140,6 +140,17 @@ pub enum TaskCommand {
     /// Decide a task's review: approve it, ask for changes, or reject it; it stays in review
     #[command(subcommand)]
     Review(review::ReviewCommand),
+    /// Take a task's last change back (an edit, or a status change with a way back), through atm's rules: from your
+    /// own undo list, whatever store the project is on.
+    Undo {
+        /// The task ID
+        task_id: String,
+    },
+    /// Make a task's last undone change again, through atm's rules.
+    Redo {
+        /// The task ID
+        task_id: String,
+    },
     /// Delete tasks made by mistake or moved elsewhere, for good (a person's decision): refused for a task at work, one
     /// another waits for, or, without --force, one with history (commits, reviews, a PR, notes).
     Delete {
@@ -216,7 +227,53 @@ pub fn run(command: TaskCommand, ctx: Context, folder: &mut WorkingFolder) -> Re
             agent,
         } => delete(&task_ids, force, agent.as_deref(), ctx, folder),
         TaskCommand::Review(command) => review::run(command, ctx, folder),
+        TaskCommand::Undo { task_id } => undo_or_redo(&task_id, Way::Undo, ctx, folder),
+        TaskCommand::Redo { task_id } => undo_or_redo(&task_id, Way::Redo, ctx, folder),
     }
+}
+
+/// Which of `atm task undo` and `atm task redo` runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Undo,
+    Redo,
+}
+
+/// What `atm task undo --json` and `atm task redo --json` print: the task after it, and which change it was.
+#[derive(serde::Serialize)]
+struct UndoneChange<'a> {
+    task: &'a atm_common::Task,
+    change: atm_lib::undo::ChangeKind,
+}
+
+/// `atm task undo TASK` and `atm task redo TASK` (ATM-1244).
+fn undo_or_redo(task_id: &str, way: Way, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let id = folder.resolved_one(task_id)?;
+    let verb = match way {
+        Way::Undo => "undo",
+        Way::Redo => "redo",
+    };
+    if ctx.dry(&format!("{verb} {task_id}'s last change")) {
+        return Ok(());
+    }
+    let project = folder.project()?;
+    let report = match way {
+        Way::Undo => atm_lib::undo::undo_task(project, &id)?,
+        Way::Redo => atm_lib::undo::redo_task(project, &id)?,
+    };
+    if ctx.json {
+        print_json(&UndoneChange {
+            task: &report.task,
+            change: report.kind,
+        });
+        return Ok(());
+    }
+    let done = match way {
+        Way::Undo => "Undid",
+        Way::Redo => "Redid",
+    };
+    folder.say(&format!("{done} {task_id}'s {}", report.kind.name()));
+    Ok(())
 }
 
 /// `atm task delete TASK_IDS… [--force]` (ATM-862).

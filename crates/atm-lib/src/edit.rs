@@ -545,7 +545,7 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTa
 /// What `atm task edit` changes: what isn't given (`None`, or an empty list) changes nothing; `backlog` takes the task
 /// out of its sprint; `components_auto` adds the components its files are in. An entry to remove that the task can't
 /// hold (a label that isn't one) is simply not there to remove.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
 pub struct TaskEdit {
     /// A new name.
@@ -783,6 +783,23 @@ fn edit_task(
 /// An unknown task (it says when the task is archived), an invalid value, a dependency that doesn't exist or makes a
 /// cycle, what the policy refuses: nothing is written then.
 pub fn edit_existing_task(
+    project: &mut Project,
+    task_id: &TaskId,
+    edit: &TaskEdit,
+) -> Result<TaskEditReport> {
+    let before = project.store().get_task(task_id)?.cloned();
+    let report = apply_edit(project, task_id, edit)?;
+    if let Some(before) = before {
+        crate::undo::record_edit(project, task_id, &before, &report.task);
+    }
+    Ok(report)
+}
+
+/// [`edit_existing_task`] without keeping it in the user's undo list: an undo or a redo, which the list moves itself.
+///
+/// # Errors
+/// As [`edit_existing_task`].
+pub(crate) fn apply_edit(
     project: &mut Project,
     task_id: &TaskId,
     edit: &TaskEdit,

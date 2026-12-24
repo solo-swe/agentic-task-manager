@@ -14,7 +14,8 @@ use atm_common::{
 };
 
 /// A status command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Command {
     /// To do (or back from review) -> in progress.
     Start,
@@ -200,7 +201,8 @@ impl BlockCause {
 
 /// How a skipped task ended (SR-2.8): `wont_do` (the default, stored as nothing), `obsolete` or `duplicate`, a
 /// duplicate perhaps naming the task it duplicates.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SkipResolution {
     WontDo,
     Obsolete,

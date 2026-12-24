@@ -130,6 +130,21 @@ pub fn change_task_status(
     task_id: &TaskId,
     status: Option<&str>,
 ) -> Result<StatusChange> {
+    let changed = apply_status(project, change, task_id, status)?;
+    crate::undo::record_status(project, task_id, change);
+    Ok(changed)
+}
+
+/// [`change_task_status`] without keeping it in the user's undo list: an undo or a redo, which the list moves itself.
+///
+/// # Errors
+/// As [`change_task_status`].
+pub(crate) fn apply_status(
+    project: &mut Project,
+    change: &StatusCommand,
+    task_id: &TaskId,
+    status: Option<&str>,
+) -> Result<StatusChange> {
     let command = change.command();
     // An agent's review is a code review (ATM-770): the dashboard decides a task through one, so a task asked into
     // review without one would wait on a decision nobody there can make. Opening the review puts the task in review
