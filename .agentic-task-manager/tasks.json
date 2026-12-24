@@ -31458,7 +31458,7 @@
       "number": 1241,
       "name": "The dashboard on sidedb b4g: a remote project paged",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4g of [ATM-1218](the full load gone), split from [b4f](ATM-1240): the List and the board of a remote project are paged.\n\nToday the page shows a remote project (`<id>@<machine>`, docs/remote-projects-design.md) from its loaded tasks: `dashboard.pagedViews` is false for it. The page reads it through the machine's link.\n\n## Change\n- The machine link carries the tasks route's paging and the tally's filters, the same queries a local project gets.\n- The page's list source asks a remote project's pages as a local one's (`lib/api/remote`).\n- Its fallback in `pagedViews` goes.\n\n## Done when\nUnit tests cover the remote route's paged answer. An e2e spec opens a remote project's List and board paged, counting the tasks asked for.\n",
       "priority": "P1",
       "labels": [
@@ -31471,7 +31471,7 @@
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-24T06:31:51Z",
-      "updated_at": "2026-12-24T06:53:35Z",
+      "updated_at": "2026-12-24T06:53:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31493,12 +31493,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T06:49:44Z"
-      },
       "commit": "8bb0d798d572a7ed47d159ec78b2db37ba708ab2",
-      "review": "batch"
+      "review": "batch",
+      "completed_at": "2026-12-24T06:53:47Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T06:53:47Z",
+          "kind": "review",
+          "text": "Check a remote project pages its List and board through its machine (the queries cross remote_request unchanged to its v2 routes) once atm there said a change API that fits this page, kept per machine in machineLinks.fits. An older atm, or one that has not said yet, shows the loaded tasks. The e2e fixture remote side now answers paged tasks and the tally.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a6bf-b869-7599-8545-339668551edb",
