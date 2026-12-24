@@ -6,6 +6,12 @@ import { expect, loadFixture, openDashboard, openView, test } from './helpers';
 // noisier, so the budget is doubled there. Timed (@timed): in a project of their own, after the others
 // (playwright.config.ts, ATM-641)
 const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
+// The Graph tab's first visit with 500 tasks lays them out (dagre, about 120 ms) and draws them (about 100 ms): about
+// 210 ms in the browser, 260 to 300 in the app. Its own budget for now, accepted with Hakan (ATM-1238), its fix a task
+// of its own (ATM-1247)
+const GRAPH_FIRST_VISIT_MS = 300 * (process.env.CI ? 2 : 1);
+/** A measure's budget: the Graph's first visit's own, every other one's the same */
+const budgetOf = (measure: string) => (measure === 'graph' ? GRAPH_FIRST_VISIT_MS : BUDGET_MS);
 
 /** Click `selector`, then wait until `done()` holds and two frames have been painted; returns elapsed ms. */
 function timeAction(page: Page, selector: string, done: string) {
@@ -120,7 +126,7 @@ test.describe('performance in the app: its tabs (T-525)', { tag: '@timed' }, () 
       timings[`next tab: ${i === 0 ? 'back to the large project' : tab.name}`] = await sinceStarted(page, tab.done);
     }
     console.log('tab switch in the app (ms):', JSON.stringify(timings));
-    for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(BUDGET_MS);
+    for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(budgetOf(tab));
   });
 });
 
@@ -181,7 +187,7 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
       agents: await timeAction(page, '#tab-agents', "document.querySelector('#panel-agents .agents-grid')"),
     };
     console.log('tab switch (ms):', JSON.stringify(timings));
-    for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(BUDGET_MS);
+    for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(budgetOf(tab));
   });
 
   // ATM-629: a node's labels are drawn only where they can be read; below that, it names its task on hover

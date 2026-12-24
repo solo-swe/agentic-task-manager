@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1247,
+    "next_number": 1248,
     "review": "async"
   },
   "tasks": [
@@ -31857,6 +31857,35 @@
       ],
       "related": [
         "01a28803-7bbb-7284-97a1-2d9cede3b1fe"
+      ]
+    },
+    {
+      "id": "01a2a769-6c73-75af-8699-e2d20cb657bb",
+      "number": 1247,
+      "name": "The Graph tab's first visit back within 200 ms with 500 tasks",
+      "type": "polish",
+      "status": "todo",
+      "description": "From ATM-1238. With 500 tasks the Graph tab's first visit takes about 210 ms in the browser and 260 to 300 ms in the app: dagre's layout about 120 ms, drawing the 500 nodes about 100 ms. Its budget is 300 ms for now (`GRAPH_FIRST_VISIT_MS` in `dashboard/tests/e2e/performance.spec.ts`); this brings it back under 200 ms.\n\nNot a store question: the time is all in the page.\n\n## Options measured or weighed in ATM-1238\n- Laying out ahead on the page's thread (an idle callback after the graph is asked ahead): collides with the next click (the app's List went to 320 ms). Taken out.\n- dagre's longest-path or tight-tree ranker instead of network simplex: much faster, but the graph looks different and its screenshots change.\n- The layout in a Web Worker: needs `worker-src blob:` in the page's Content-Security-Policy, recorded in docs/security-architecture.md.\n- Drawing fewer elements per node (a node is a group, a rect, a title and a `use` while unlabeled).\n\n## Done when\nThe Graph's first visit within 200 ms in both timed specs, `GRAPH_FIRST_VISIT_MS` gone.\n",
+      "priority": "P3",
+      "labels": [
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/graph/",
+        "dashboard/tests/e2e/performance.spec.ts"
+      ],
+      "created_at": "2026-12-24T09:37:13Z",
+      "updated_at": "2026-12-24T09:38:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "related": [
+        "01a2a68d-920e-7693-aeb9-0f0fdaadb242"
+      ],
+      "components": [
+        "dashboard"
       ]
     }
   ]
