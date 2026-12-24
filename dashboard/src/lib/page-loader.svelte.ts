@@ -244,7 +244,6 @@ export class PageLoader {
       this.#projects = result.validators;
       this.#local = result.projects;
       page.remote = result.remote;
-      page.listedIn = workspace;
       if (inApp) keepProjects(workspace, result.listed, result.remoteListed, result.validators);
     }
     // In the app, its remote projects too, read through their machines (ATM-1039); the browser's server reaches none
@@ -256,6 +255,9 @@ export class PageLoader {
       this.#remoteShown = shown;
       page.projects = [...this.#local, ...remote];
     }
+    // Listed once the whole list is in, its remote projects with it (ATM-1258): the workspace's rows are made from it,
+    // and a list without them would close their rows, a tab shown among them
+    if (!result.unchanged) page.listedIn = workspace;
     return page.showRoute();
   }
 
@@ -295,11 +297,7 @@ export class PageLoader {
       if (!kept) return undefined;
       setApiWorkspace(workspace);
       page.workspace = workspace;
-      page.projects = kept.projects;
-      this.#local = kept.projects;
-      this.#remoteShown = '[]';
-      page.remote = kept.remote;
-      page.listedIn = workspace;
+      this.#showKept(kept);
       page.projectSources = [];
       page.projectId = null;
       this.#projects = kept.validators;
@@ -310,12 +308,27 @@ export class PageLoader {
     const kept = keptProjects(workspace);
     if (!kept) return undefined;
     page.workspace = workspace;
-    page.projects = kept.projects;
-    this.#local = kept.projects;
-    page.remote = kept.remote;
-    page.listedIn = workspace;
+    this.#showKept(kept);
     this.#projects = kept.validators;
     return page.showRoute();
+  }
+
+  /** The workspace's list as last kept, listed: its own projects, and its remote ones as their machines last answered
+   * in this window (as the list names them, before one has), so its rows are never made without them (ATM-1258: a tab
+   * shown among them closed, an All Projects tab opened in its place) */
+  #showKept(kept: { projects: ProjectEntry[]; remote: RemoteProject[] }) {
+    const page = this.#page;
+    const remote = inApp
+      ? remoteSources(kept.remote).flatMap((source) =>
+          remoteEntries(source, this.#remoteListed[sourceKey(source)]?.projects ?? null),
+        )
+      : [];
+    setRemoteHomes(remote.map((e) => [e.id, e.home] as const));
+    this.#local = kept.projects;
+    this.#remoteShown = JSON.stringify(remote);
+    page.remote = kept.remote;
+    page.projects = [...kept.projects, ...remote];
+    page.listedIn = page.workspace;
   }
 
   /** What comes with the project's tasks, and its claims, shown (the project's page, or a task opened on the

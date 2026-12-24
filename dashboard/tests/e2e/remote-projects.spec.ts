@@ -57,6 +57,33 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('#remote-status')).toHaveCount(0);
   });
 
+  // ATM-1258: a switch back made the workspace's rows from its own projects alone, before its remote ones were read:
+  // the remote project's row shown closed, and All Projects shown in its place
+  test('a workspace switched away from and back shows its remote project’s page as it was left', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    tasksServer.workspaces(['work']);
+    await page.goto('/');
+    const remote = page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
+    await remote.locator('[role="tab"]').click();
+    await page.locator('#tab-list').click();
+    await expect(page).toHaveTitle(/Minimal Project @ Build box/);
+    const left = await page.evaluate(() => location.pathname);
+    expect(left).toMatch(/\/list$/);
+    const workspaces = page.locator('#sidebar-workspaces');
+    for (let round = 0; round < 2; round++) {
+      await workspaces.locator('.sidebar-workspace[data-id="work"]').click();
+      await expect(workspaces.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+      await workspaces.locator('.sidebar-workspace[data-id="default"]').click();
+      await expect(workspaces.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+      await expect.poll(() => page.evaluate(() => location.pathname)).toBe(left);
+      await expect(page).toHaveTitle(/Minimal Project @ Build box/);
+      await expect(remote.locator('[role="tab"]')).toHaveAttribute('aria-selected', 'true');
+    }
+  });
+
   test('an atm there of an older change API isn’t asked for pages: the board and List say to update it (ATM-1243)', async ({
     page,
     tasksServer,
