@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1251,
+    "next_number": 1254,
     "review": "async"
   },
   "tasks": [
@@ -30449,10 +30449,11 @@
       "description": "Follow-up of [ATM-1220](the tasks route pages and counts). ATM-1220 cuts the page in atm-lib after the filters, on both stores, so only the page's tasks are worked out and sent. But a project on sidedb still reads every task into memory when it opens (atm-db's sidedb store loads its item snapshot whole), and each view's derived facts (ready, waiting for, the tasks that point at it) read the other tasks.\n\nsidedb 0.6 gives what this waited for (SDB-IN-14 and SDB-IN-15; [the 0.6 spike](docs/sidedb-0.6-spike.md), section 23): `Order::by` over indexed and derived fields with indexes the schema declares (`KindSchema::index_by`, `Lens::index_by`), lists found by their elements (`index` on a scalar holding a list; `eq`, `is_in`, `empty`), and `Items::count`. The spike's To Do column at 10,000 tasks: a page of 50 in 1.7 ms, in atm's order, its count in 0.33 ms.\n\n## Change\n- **The Store trait gets an optional page answer**, as `ready_tasks` and `search` are (none: atm-lib pages in memory, as the JSON store keeps doing). sidedb's store answers a filtered list's page, in its order, and its count from sidedb's query, without loading every task.\n- **The schema's next version, a lens:**\n  - the status's kind and ID derived from `{id, kind}` and indexed;\n  - the priority's rank derived from the project's priority vocabulary (the default priority's rank for none), and derived again by a lens when the vocabulary is reordered;\n  - labels and components indexed by their elements;\n  - one `index_by` per `TaskOrder`: `Key` (number), `Priority` (rank, number), `ReadyFirst` (ready descending, rank, number), `RecentlyStarted`, `RecentlyCompleted`, `RecentlyUpdated` and `RecentlyCreated` (atm's timestamps, descending), `Phase` (phase, number).\n- **The page's start stays a count:** the IDs before it give its position (2.5 ms at the 2,500th in the spike).\n- **What the views derive from the other tasks** comes from sidedb's derived values (ready, waiting, blocked) and links read by ID for the page's tasks, not from the whole list.\n- The route, the app's command and the page stay as ATM-1220 left them.\n\nOnce a schema with `index_by` is set, an atm on sidedb 0.5 can't write the store: atm pins one sidedb version (ATM-1249), and the release notes say so.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
-        "01a2a7b1-0efc-74d2-b88d-c0eaaed6c2da"
+        "01a2a7b1-0efc-74d2-b88d-c0eaaed6c2da",
+        "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
       ],
       "files": [
         "crates/atm-db/src/sidedb.rs",
@@ -30461,7 +30462,7 @@
         "crates/atm-db/src/sidedb/schema.rs"
       ],
       "created_at": "2026-12-24T00:16:45Z",
-      "updated_at": "2026-12-24T10:55:47Z",
+      "updated_at": "2026-12-24T11:00:43Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30514,7 +30515,17 @@
           "to": "2026-12-24T07:51:57Z",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-24T10:59:32Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T10:59:32Z"
+      }
     },
     {
       "id": "01a2a583-3221-70e6-85c8-1095e326912d",
@@ -32149,6 +32160,113 @@
       "related": [
         "01a2a55f-f5d9-7672-9ab0-1a1891012468",
         "01a2a7a8-7d56-723c-b52d-ff38aceac8be"
+      ]
+    },
+    {
+      "id": "01a2a7b5-c8a8-74ff-a92a-9723da2464c7",
+      "number": 1251,
+      "name": "The dashboard on sidedb b1b1: what a page is ordered and filtered by, indexed",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 1 of [ATM-1223](pages and counts read from sidedb), on [sidedb 0.6](docs/sidedb-0.6-spike.md) (ATM-1249): the schema's next version gives sidedb what a page of tasks is filtered and ordered by, indexed.\n\n## Change\n- **A lens from the current version** (the search lens's), named the same on every replica, as `schema::upgrade` applies them:\n  - the status's ID and kind derived from `{id, kind}` (`status_id`, `status_kind`), so a filter or a count by status or kind is sidedb's;\n  - labels and components indexed by their elements (`index` on a scalar holding a list: `eq`, `is_in`, `empty`);\n  - one `index_by` per order sidedb answers: `Key` (number), `Priority` (rank, number), `ReadyFirst` (ready descending, rank, number), `RecentlyStarted`, `RecentlyCompleted`, `RecentlyUpdated`, `RecentlyCreated` (atm's own timestamps, descending, then number). `Phase` (an unmigrated project's) stays atm-lib's, in memory.\n- **The priority's rank, a field the store writes beside each task** (as `open_issues`): the effective priority's place in the project's vocabulary (the default's for none). Written by the record's plan, which writes only the items whose value changed, so a reordered vocabulary rewrites the tasks whose rank moved, and no schema change follows it. Never part of what atm reads back.\n- The schema's tests: a database at the earlier version upgraded, idempotent; each order answers in atm's order on a few tasks (`TaskOrder::sort` as the oracle); labels and components found by an element and by none.\n\n## Done when\nA database at the current version opens at the new one, and sidedb answers a page in each of those orders, filtered by status, kind, label and component, the same as atm-lib's sort, in atm-db's tests.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7b1-0efc-74d2-b88d-c0eaaed6c2da"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb/schema.rs",
+        "crates/atm-db/src/sidedb/record.rs"
+      ],
+      "created_at": "2026-12-24T11:00:38Z",
+      "updated_at": "2026-12-24T11:00:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T11:00:38Z"
+        }
+      ],
+      "related": [
+        "01a2a568-4d54-749f-9b85-0ec5c127d059"
+      ]
+    },
+    {
+      "id": "01a2a7b5-ca6b-7442-9912-48a2aa27f169",
+      "number": 1252,
+      "name": "The dashboard on sidedb b1b2: the store’s page answer",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 2 of [ATM-1223](pages and counts read from sidedb), on part 1's schema: the Store trait's optional page answer, and atm-lib asking it.\n\n## Change\n- **`Store::task_page`**, optional as `ready_tasks` and `search` are (none: atm-lib pages in memory, as the JSON store keeps doing): given the filters a store's index can answer (status, type, priority, label, component, sprint or the backlog, ready, blocked, the tasks named, a search's IDs), an order, a start and a size, it answers the page's task IDs in that order, how many the filters keep and those by kind. sidedb's store answers from its query: the start's position from the IDs before it, `Items::count`, and `count_by` the status kind. A filter or order it can't answer (stage, agent, release, in PR, with the user, a question for you, `Phase`) answers none, and atm-lib pages in memory.\n- **atm-lib's `page_of`** asks the store first, and works out only the page's views, as now.\n- One answer on both stores: the route's tests and a CLI scenario give the same pages, totals and kinds on a JSON project and a sidedb one.\n\n## Done when\nA page of a project on sidedb is ordered, cut and counted by sidedb, with the same answer as the JSON store's, in atm-lib's tests and the CLI suite.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7b5-c8a8-74ff-a92a-9723da2464c7"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-lib/src/query.rs"
+      ],
+      "created_at": "2026-12-24T11:00:38Z",
+      "updated_at": "2026-12-24T11:00:38Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T11:00:38Z"
+        }
+      ],
+      "related": [
+        "01a2a568-4d54-749f-9b85-0ec5c127d059"
+      ]
+    },
+    {
+      "id": "01a2a7b5-cc26-72a4-88c9-7ac1455428a1",
+      "number": 1253,
+      "name": "The dashboard on sidedb b1b3: a page read without the other tasks",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 3 of [ATM-1223](pages and counts read from sidedb), on part 2: a page of a project on sidedb is read without reading the other tasks.\n\n## Change\n- **The sidedb store reads lazily:** the record's small items (the settings, statuses, sprints and releases) read alone, and a task read by its ID, without the whole item snapshot. What reads every task (a change, the rules, the CLI's lists) still reads them all, as now.\n- **A page's views from the page's tasks:** what each view derives from the other tasks comes from sidedb: ready, waiting and blocked from its derived values, the tasks that point at it (required by, related by, duplicated by) from its links read from their other end, the tasks it links and waits for read by ID, its sprint's place from the sprint items.\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time and that it reads no other task.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7b5-ca6b-7442-9912-48a2aa27f169"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-lib/src/query.rs",
+        "tests/scripts/bench.mjs"
+      ],
+      "created_at": "2026-12-24T11:00:39Z",
+      "updated_at": "2026-12-24T11:00:39Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T11:00:39Z"
+        }
+      ],
+      "related": [
+        "01a2a568-4d54-749f-9b85-0ec5c127d059"
       ]
     }
   ]
