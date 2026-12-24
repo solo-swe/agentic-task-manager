@@ -17,6 +17,7 @@
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskWaits from '../ui/TaskWaits.svelte';
+  import WorkPlaceChip from '../ui/WorkPlaceChip.svelte';
 
   // `showSprint`: the board shows tasks of more than one sprint, so the card names its own (SR-7.3)
   let { card, showSprint = false }: { card: KanbanCard; showSprint?: boolean } = $props();
@@ -54,6 +55,7 @@
     <!-- What describes it, as the user chose (ATM-905); then where it stands, when that applies -->
     <CardChips {task} compact typed={dashboard.has('types_and_priorities')} />
     <StageChip {task} />
+    <WorkPlaceChip {task} />
     {#if mark}<span class="badge conversation-mark" data-mark={mark}>{CONVERSATION_MARKS[mark]}</span>{/if}
     {#if reviewed && kind === 'review' && task.review_state && task.review_state !== 'waiting'}
       <span class="badge review-state-chip" data-review-state={task.review_state}

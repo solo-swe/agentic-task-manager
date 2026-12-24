@@ -29953,13 +29953,13 @@
       "description": "Part f of [ATM-1087](the dashboard on sidedb): where each task’s work is (commits, branch, PR, merged, release), from ATM-1165, on its card and in its details. Done when: e2e specs cover the card and the details.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:24Z",
-      "updated_at": "2026-12-23T22:16:24Z",
+      "updated_at": "2026-12-24T00:00:37Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29973,7 +29973,13 @@
         "01a27c0e-cab4-7358-9a87-946442a94b19",
         "01a29539-bf8e-7151-86b5-07926c26e230"
       ],
-      "number": 1217
+      "number": 1217,
+      "started_at": "2026-12-24T00:00:37Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a4fa-323d-7135-aa25-41162d26484f",

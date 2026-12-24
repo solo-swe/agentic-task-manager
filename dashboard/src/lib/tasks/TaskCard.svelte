@@ -21,6 +21,7 @@
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskWaits from '../ui/TaskWaits.svelte';
+  import WorkPlaceChip from '../ui/WorkPlaceChip.svelte';
 
   // `showSprint`: the list shows tasks of more than one sprint and doesn't group by them, so the card names its own
   let { task, showSprint = false }: { task: Task; showSprint?: boolean } = $props();
@@ -58,6 +59,7 @@
       <CardChips {task} typed={dashboard.has('types_and_priorities')} />
       <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
       <StageChip {task} />
+      <WorkPlaceChip {task} />
       {#if mark}<span class="badge conversation-mark" data-mark={mark}>{CONVERSATION_MARKS[mark]}</span>{/if}
       <BranchChip {task} />
       {#if deps.length}

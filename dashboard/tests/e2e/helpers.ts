@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
-import { API_VERSION, type SyncStatus } from '../../../.generated/dashboard/api';
+import { API_VERSION, type CommitLocation, type SyncStatus } from '../../../.generated/dashboard/api';
 import { compmdVersion } from '../../build/compmd';
 import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
@@ -2072,9 +2072,25 @@ export class TasksServer {
   /** The default project's task views (as text) as atm serves them: with the statuses of the reviews each task links,
    * and on sidedb with no archive kept */
   private servedViews(text: string): string {
-    const reviewed = this.withReviewStatuses(text);
+    const reviewed = this.withCommitLocations(this.withReviewStatuses(text));
     if (!this.sidedb) return reviewed;
     return JSON.stringify({ ...(JSON.parse(reviewed) as Record<string, unknown>), archive: 'not_needed' });
+  }
+
+  /** Where the default project's tasks' work is, by task ID (ATM-1217): what atm reads from git's refs into each
+   * task's `derived.commit_location`. The fixture's views come from atm run outside git, so a test sets them here;
+   * atm's own reading is tested by atm-lib's `commit_location` tests and the CLI suite */
+  commitLocations: Record<string, CommitLocation> = {};
+
+  /** Task views (as text) with where each task's work is, as atm serves them */
+  private withCommitLocations(text: string): string {
+    if (!Object.keys(this.commitLocations).length) return text;
+    const parsed = JSON.parse(text) as { tasks?: { task: { id?: string }; derived: Record<string, unknown> }[] };
+    for (const view of parsed.tasks ?? []) {
+      const location = view.task.id ? this.commitLocations[view.task.id] : undefined;
+      if (location) view.derived = { ...view.derived, commit_location: location };
+    }
+    return JSON.stringify(parsed);
   }
 
   /** Task views (as text) with the statuses of the reviews each task links, as atm serves them */

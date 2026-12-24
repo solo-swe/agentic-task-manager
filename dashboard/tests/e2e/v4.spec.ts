@@ -33,6 +33,41 @@ test.describe('v4 project', () => {
     await expect(matchCount(page)).toHaveText('1 of 10 tasks');
   });
 
+  test('where each task’s work is (ATM-1217): its branch or release on its cards, the sentence in its details', async ({
+    page,
+    tasksServer,
+  }) => {
+    // As atm reads git: T-003's commit on a branch only, T-001's merged and shipped in a release
+    tasksServer.commitLocations = {
+      'T-003': {
+        commit: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
+        base: 'main',
+        in_base: false,
+        branch: 'fast-releases',
+      },
+      'T-001': { commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', base: 'main', in_base: true, release: 'v1.2.0' },
+    };
+    await openDashboard(page, tasksServer, 'v4', { tab: 'kanban' });
+    const place = (id: string) => card(page, id).locator('.work-place-chip');
+    await expect(place('T-003')).toHaveText('fast-releases');
+    await expect(place('T-003')).toHaveAttribute('title', 'On fast-releases, not in main yet');
+    // Released, beside the stage chip's Merged
+    await expect(card(page, 'T-001').locator('.stage-chip')).toHaveText('Merged');
+    await expect(place('T-001')).toHaveText('v1.2.0');
+    await expect(place('T-001')).toHaveAttribute('data-place', 'released');
+    // A task atm places nowhere has none
+    await expect(place('T-002')).toHaveCount(0);
+
+    await page.getByRole('tab', { name: 'List' }).click();
+    await expect(page.locator('.task-card[data-id="T-003"] .work-place-chip')).toHaveText('fast-releases');
+    await page.locator('.task-card[data-id="T-003"] .task-name').click();
+    await expect(page.locator('#detail-commit code')).toHaveText('0f1e2d3');
+    await expect(page.locator('#detail-work-place')).toHaveText('On fast-releases, not in main yet');
+    await page.keyboard.press('Escape');
+    await page.locator('.task-card[data-id="T-001"] .task-name').click();
+    await expect(page.locator('#detail-work-place')).toHaveText('Released in v1.2.0');
+  });
+
   test('In Review and Blocked: columns, how long they wait, on whom; the header counts what needs you', async ({
     page,
     tasksServer,

@@ -18,6 +18,7 @@
   import { formatDateTime } from '../format';
   import { taskTimes } from '../work';
   import { commitRef } from '../repo';
+  import { workPlaceOf } from '../work-place';
   import { referenceTo, type DocumentRef } from '../documents';
   import { cutOff, scrollBehavior } from '../scroll';
   import RepoRef from '../ui/RepoRef.svelte';
@@ -141,6 +142,8 @@
   );
   // Created, started, sent for review, finished, how long the work took, last updated
   const times = $derived(taskTimes(task, dashboard.loadedAt));
+  // Where its work is (ATM-1217), as atm reads git now
+  const workPlace = $derived(workPlaceOf(task));
   // Its conversation (ATM-1172): shown once it has one, or once the user starts one (the header's Comment), so a short
   // task still fits the panel; written in while it is a working task
   let starting = $state<string | null>(null);
@@ -581,6 +584,12 @@
             {#if ref.kind === 'link' && !task.pr && !task.merged_at}
               <span class="commit-unpushed" id="detail-commit-note">The link works once the commit is pushed</span>
             {/if}
+            <!-- Where its work is (ATM-1217): its release, the base branch, or the branch holding it, as git has it now -->
+            {#if workPlace}
+              <div class="detail-work-place" id="detail-work-place" data-place={workPlace.kind}>
+                {workPlace.sentence}
+              </div>
+            {/if}
           </div>
         </div>
       {/if}
@@ -775,6 +784,15 @@
     margin-left: var(--space-4);
     font-size: var(--text-sm);
     color: var(--text-muted);
+  }
+  /* Where its work is (ATM-1217), under the commit: muted on a branch, green once the base or a release has it */
+  .detail-work-place {
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .detail-work-place:is([data-place='merged'], [data-place='released']) {
+    color: var(--green);
   }
   /* The title and the close button on one line; a long title wraps beside it */
   .detail-head {
