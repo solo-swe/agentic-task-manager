@@ -3,6 +3,8 @@ import type { KindCounts, SprintTally, TaskTallies, TaskTally } from '$generated
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import type { SprintModel } from '../../src/lib/sprints';
 import {
+  facetCountsOf,
+  matchingOf,
   firstCreated,
   headerCounts,
   leftoversOf,
@@ -99,10 +101,56 @@ describe('loadTally', () => {
     expect(asked[0][0]).toMatch(/\/projects\/p1\/tally$/);
     expect(asked[1][0]).toMatch(/\/projects\/p1\/tally\?collection=inbox$/);
     expect(asked[0][1]).toEqual({ cache: 'no-store' });
+    // With the List's filters, for their facets (ATM-1235)
+    await loadTally('p1', 'tasks', fetchFn, new URLSearchParams('label=ui'));
+    await loadTally('p1', 'inbox', fetchFn, new URLSearchParams('label=ui'));
+    await loadTally('p1', 'tasks', fetchFn, new URLSearchParams());
+    const more = fetchFn.mock.calls.slice(2).map((call: unknown[]) => String(call[0]));
+    expect(more[0]).toMatch(/\/tally\?label=ui$/);
+    expect(more[1]).toMatch(/\/tally\?collection=inbox&label=ui$/);
+    expect(more[2]).toMatch(/\/tally$/);
   });
 
   it('a failed answer is an error', async () => {
     await expect(loadTally('p1', 'tasks', async () => new Response('', { status: 500 }))).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('facetCountsOf and matchingOf (ATM-1235)', () => {
+  const counted: TaskTallies = {
+    ...tally,
+    working: {
+      ...tally.working,
+      facets: {
+        ...facets,
+        matching: 4,
+        sprint: { tasks: 5, values: [use('Now', 3), use('Old', 1)], none: 1 },
+        label: { tasks: 4, values: [use('ui', 2)], none: 2 },
+      },
+    },
+    archived: {
+      ...tally.archived,
+      facets: { ...facets, matching: 1, label: { tasks: 2, values: [use('ui'), use('old')], none: 0 } },
+    },
+  };
+
+  it('each group’s tasks and its values’ counts; the sprint’s none as the backlog, the active one’s as ACTIVE too', () => {
+    const counts = facetCountsOf(counted, false, model);
+    expect(counts.label.all).toBe(4);
+    expect([...counts.label.values]).toEqual([['ui', 2]]);
+    expect(counts.sprint.all).toBe(5);
+    expect(Object.fromEntries(counts.sprint.values)).toEqual({ Now: 3, [ACTIVE]: 3, Old: 1, [BACKLOG]: 1 });
+    expect(counts.type.all).toBe(0);
+  });
+
+  it('the archive’s added with it; nothing before the tally comes', () => {
+    const counts = facetCountsOf(counted, true, model);
+    expect(counts.label.all).toBe(6);
+    expect(Object.fromEntries(counts.label.values)).toEqual({ ui: 3, old: 1 });
+    expect(matchingOf(counted, false)).toEqual({ matching: 4, of: 6 });
+    expect(matchingOf(counted, true)).toEqual({ matching: 5, of: 8 });
+    expect(matchingOf(null, true)).toEqual({ matching: 0, of: 0 });
+    expect(facetCountsOf(null, true, model).sprint).toEqual({ all: 0, values: new Map() });
   });
 });
 

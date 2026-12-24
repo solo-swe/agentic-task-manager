@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { ACTIVE, BACKLOG, emptyFilters, type Filters } from '../../src/lib/filters';
+import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
+import { groupQuery, listQuery, pageQuery } from '../../src/lib/tasks/list-query';
+
+// The List's queries (lib/tasks/list-query.ts, ATM-1235): what the page's filters, search and sort ask atm's tasks route
+const withSprints = {
+  ...NO_SPRINTS,
+  sprints: [
+    { id: 'S1', state: 'active' },
+    { id: 'S0', state: 'closed' },
+  ],
+} as unknown as SprintModel;
+const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => {
+  const all = emptyFilters();
+  for (const [group, values] of Object.entries(f)) all[group as keyof Filters] = new Set(values);
+  return all;
+};
+const ask = (f: Filters, model = NO_SPRINTS, search = '', sort: 'file' | 'priority' = 'file') =>
+  listQuery({ filters: f, model, search, sort }).toString();
+
+describe('listQuery', () => {
+  it('names each group’s values, the search and the sort as atm takes them; nothing for no filters', () => {
+    expect(ask(emptyFilters())).toBe('');
+    expect(ask(filters({ label: ['ui', 'api'], status: ['todo'], stage: ['merged'] }))).toBe(
+      'status=todo&stage=merged&label=ui&label=api',
+    );
+    expect(ask(emptyFilters(), NO_SPRINTS, '  config*  ', 'priority')).toBe('search=config*&sort=priority');
+  });
+
+  it('a key typed whole asks for its task by ID instead of searching', () => {
+    const named = listQuery({
+      filters: emptyFilters(),
+      model: NO_SPRINTS,
+      search: 'T-002',
+      named: ['T-002'],
+      sort: 'file',
+    });
+    expect(named.toString()).toBe('only=T-002');
+  });
+
+  it('the Sprint filter’s own values: the active sprint by its ID, the backlog as backlog; the active one with none active is none', () => {
+    expect(ask(filters({ sprint: [ACTIVE, BACKLOG, 'S0'] }), withSprints)).toBe('sprint=S1&backlog=true&sprint=S0');
+    expect(ask(filters({ sprint: [ACTIVE] }), NO_SPRINTS)).toBe('');
+  });
+});
+
+describe('groupQuery and pageQuery', () => {
+  const base = new URLSearchParams('sprint=S1&backlog=true&label=ui&status=todo');
+
+  it('a group’s own value replaces the filter’s for its group; ungrouped, the query as it is', () => {
+    expect(groupQuery(base, { by: 'none', key: 'all' }).toString()).toBe(base.toString());
+    expect(groupQuery(base, { by: 'sprint', key: 'S0' }).toString()).toBe('label=ui&status=todo&sprint=S0');
+    expect(groupQuery(base, { by: 'sprint', key: BACKLOG }).toString()).toBe('label=ui&status=todo&backlog=true');
+    expect(groupQuery(base, { by: 'label', key: ':none' }).toString()).toBe(
+      'sprint=S1&backlog=true&status=todo&label=%3Anone',
+    );
+    expect(groupQuery(base, { by: 'component', key: 'app' }).get('component')).toBe('app');
+  });
+
+  it('a page: from an offset, its size, of the archive when asked', () => {
+    expect(pageQuery(new URLSearchParams('sort=priority'), 50, false)).toBe('sort=priority&offset=50&limit=50');
+    expect(pageQuery(new URLSearchParams(), 0, true, 10)).toBe('offset=0&limit=10&archived=true');
+  });
+});

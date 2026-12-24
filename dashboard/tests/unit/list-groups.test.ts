@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BACKLOG } from '../../src/lib/filters';
-import { groupList } from '../../src/lib/list-groups';
+import type { FilterFacets } from '$generated/api';
+import { groupList, NO_VALUE, pagedGroups } from '../../src/lib/list-groups';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { sprintModel, vocabulary, withKinds } from './views';
@@ -13,6 +14,63 @@ const tasks = withKinds(file.tasks as Task[]);
 const vocab = DEFAULT_VOCABULARY;
 const model = sprintModel(file.meta, tasks, vocab);
 const shape = (groups: ReturnType<typeof groupList>) => groups.map((g) => [g.key, g.tasks.map((t) => t.id)]);
+
+/** A facet of `values` (value → tasks) and `none`, among `tasks` */
+const facet = (values: Record<string, number>, none = 0, tasks = 0) => ({
+  tasks,
+  values: Object.entries(values).map(([value, n]) => ({ value, tasks: n })),
+  none,
+});
+const facets = (f: Partial<FilterFacets>): FilterFacets => ({
+  matching: 0,
+  sprint: facet({}),
+  release: facet({}),
+  component: facet({}),
+  type: facet({}),
+  status: facet({}),
+  priority: facet({}),
+  stage: facet({}),
+  label: facet({}),
+  agent: facet({}),
+  ...f,
+});
+const groupsOf = (groups: ReturnType<typeof pagedGroups>) => groups.map((g) => [g.key, g.label, g.count]);
+
+describe('pagedGroups (ATM-1235)', () => {
+  it('by sprint: the active, the planned, the backlog, the closed; only those holding tasks, the archive’s added', () => {
+    const working = facets({ sprint: facet({ Foundations: 2, 'Ada Lovelace': 3 }, 1) });
+    const archived = facets({ sprint: facet({ Foundations: 4 }) });
+    expect(groupsOf(pagedGroups([working, archived], 'sprint', new Set(), model, vocab))).toEqual([
+      ['Ada Lovelace', 'Ada Lovelace', 3],
+      [BACKLOG, 'Backlog', 1],
+      ['Foundations', 'Foundations', 6],
+    ]);
+    expect(pagedGroups([working], 'sprint', new Set(), model, vocab)[0].sprint?.state).toBe('active');
+    // A group the filters narrow lists only the values selected
+    expect(groupsOf(pagedGroups([working], 'sprint', new Set([BACKLOG]), model, vocab))).toEqual([
+      [BACKLOG, 'Backlog', 1],
+    ]);
+  });
+
+  it('by label or component: in their order, the tasks with none last; ungrouped, every task the filters keep', () => {
+    const f = facets({ matching: 7, label: facet({ ux: 2, api: 3 }, 2), component: facet({ app: 1 }, 6) });
+    expect(groupsOf(pagedGroups([f], 'label', new Set(), model, vocab))).toEqual([
+      ['api', 'api', 3],
+      ['ux', 'ux', 2],
+      [NO_VALUE, 'No label', 2],
+    ]);
+    expect(groupsOf(pagedGroups([f], 'component', new Set(['app']), model, vocab))).toEqual([['app', 'app', 1]]);
+    expect(groupsOf(pagedGroups([f], 'component', new Set(), model, vocab)).at(-1)).toEqual([
+      NO_VALUE,
+      'No component',
+      6,
+    ]);
+    expect(groupsOf(pagedGroups([f, facets({ matching: 2 })], 'none', new Set(), model, vocab))).toEqual([
+      ['all', 'All', 9],
+    ]);
+    expect(pagedGroups([], 'label', new Set(), model, vocab)).toEqual([]);
+  });
+});
 
 describe('groupList (T-323)', () => {
   it('by sprint: the active one, the planned ones in order, the backlog, then the closed ones, most recent first', () => {

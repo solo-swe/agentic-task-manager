@@ -60,16 +60,19 @@ test.describe('priority', () => {
     await openDashboard(page, tasksServer, withPriorities(), { tab: 'list' });
     // One list, not a group per sprint (T-323)
     await page.locator('#list-group').selectOption('none');
-    expect((await visibleCardIds(page)).slice(0, 3)).toEqual(['T-001', 'T-002', 'T-003']);
+    // The List asks atm for its page (ATM-1235): read once it came
+    await expect.poll(async () => (await visibleCardIds(page)).slice(0, 3)).toEqual(['T-001', 'T-002', 'T-003']);
     await page.locator('#list-sort').selectOption('priority');
-    // P0 (by phase), P1, then the P2s by phase and ID
-    expect((await visibleCardIds(page)).slice(0, 4)).toEqual(['T-006', 'T-009', 'T-002', 'T-001']);
+    // P0, P1, then the P2s by number (atm's priority order, ATM-1237)
+    await expect
+      .poll(async () => (await visibleCardIds(page)).slice(0, 4))
+      .toEqual(['T-006', 'T-009', 'T-002', 'T-001']);
     await openFilters(page);
     await filterButton(page, 'priority', 'P3').click();
 
     await page.goto('/?view=list');
     await expect(page.locator('#list-sort')).toHaveValue('priority');
     await expect(page.locator('.filter-chip')).toHaveText(['Priority: P3 Low']);
-    expect(await visibleCardIds(page)).toEqual(['T-011']);
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-011']);
   });
 });

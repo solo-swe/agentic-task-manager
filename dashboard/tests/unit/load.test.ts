@@ -4,6 +4,7 @@ import { setApiWorkspace } from '../../src/lib/api/workspace';
 import {
   DEFAULT_PROJECT_NAME,
   findTasks,
+  loadTaskPage,
   loadArchive,
   loadProjects,
   loadTasks,
@@ -445,6 +446,37 @@ describe('loadArchive', () => {
     const odd = await loadArchive('p1', vi.fn().mockResolvedValue(jsonResponse({ tasks: 'x' })));
     expect(!odd.unchanged && odd.tasks).toEqual([]);
     await expect(loadArchive('p1', vi.fn().mockResolvedValue(jsonResponse('boom', 500)))).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('loadTaskPage (ATM-1235)', () => {
+  it('asks the tasks route with the query, never cached, and answers its tasks, total and kinds', async () => {
+    const kinds = { todo: 2, active: 0, review: 0, blocked: 0, done: 1, skipped: 0 };
+    const views = { ...asTaskViews(archive), total: 40, kinds };
+    const fetchFn = vi.fn(async () => jsonResponse(views));
+    const page = await loadTaskPage('p1', 'label=ui&offset=0&limit=3', fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(`${v1Tasks('p1')}?label=ui&offset=0&limit=3`, { cache: 'no-store' });
+    expect(page.tasks.map((t) => t.id)).toEqual(['T-090', 'T-091', 'T-092']);
+    expect([page.total, page.kinds]).toEqual([40, kinds]);
+    // An answer without them (an older atm's) counts none
+    const bare = await loadTaskPage(
+      'p1',
+      'offset=0',
+      vi.fn(async () => jsonResponse({ tasks: [] })),
+    );
+    expect([bare.total, bare.kinds.todo]).toEqual([0, 0]);
+  });
+
+  it('no archive is an empty one; a refusal or anything else that fails rejects', async () => {
+    const missing = vi.fn().mockResolvedValue(jsonResponse({ error: 'no archive' }, 404));
+    expect(await loadTaskPage('p1', 'offset=0&archived=true', missing)).toEqual({
+      tasks: [],
+      total: 0,
+      kinds: { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 },
+    });
+    await expect(loadTaskPage('p1', 'offset=0', missing)).rejects.toThrow('HTTP 404');
+    const refused = vi.fn().mockResolvedValue(jsonResponse({ error: 'no sprint X' }, 400));
+    await expect(loadTaskPage('p1', 'sprint=X', refused)).rejects.toThrow('HTTP 400');
   });
 });
 

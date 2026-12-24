@@ -283,6 +283,131 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
   };
 }
 
+/** The page's filter groups, as atm-lib's filters name them (ATM-1234) */
+const LIST_GROUPS = [
+  'sprint',
+  'release',
+  'component',
+  'type',
+  'status',
+  'priority',
+  'stage',
+  'label',
+  'agent',
+] as const;
+type ListGroup = (typeof LIST_GROUPS)[number];
+
+/** A view's values in a filter group, as atm-lib's filters judge them: its sprint, its effective release and priority,
+ * its stage, who started it */
+function groupValues(group: ListGroup, { task, derived = {} }: ServedView): string[] {
+  const one = (v: unknown) => (typeof v === 'string' && v ? [v] : []);
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x) : []);
+  const of: Record<ListGroup, () => string[]> = {
+    sprint: () => one(derived.sprint),
+    release: () => one(derived.effective_release),
+    component: () => list(task.components),
+    type: () => one(task.type),
+    status: () => one(task.status),
+    priority: () => one(derived.priority),
+    stage: () => one(derived.stage),
+    label: () => list(task.labels),
+    agent: () => one(task.started_by ?? task.agent),
+  };
+  return of[group]();
+}
+
+/** Whether a filter group of the tasks route's `query` keeps a view (atm-lib's `FilterGroups`): any of its values, the
+ * sprints named or the backlog, `:none` a task with no label or component */
+function groupKeeps(group: ListGroup, view: ServedView, query: URLSearchParams): boolean {
+  const own = groupValues(group, view);
+  const given = query.getAll(group).filter(Boolean);
+  if (group === 'sprint') {
+    const backlog = query.get('backlog') === 'true';
+    if (!given.length && !backlog) return true;
+    return (backlog && own.length === 0) || own.some((o) => given.includes(o));
+  }
+  if (!given.length) return true;
+  return (own.length === 0 && given.includes(':none')) || own.some((o) => given.includes(o));
+}
+
+/** Whether the query's `only` (the IDs of the tasks a key typed whole names, ATM-1235) keeps a view: all, without */
+function namedKeeps(view: ServedView, query: URLSearchParams): boolean {
+  const only = query.getAll('only').filter(Boolean);
+  return only.length === 0 || only.includes(String(view.task.id));
+}
+
+/** The tasks route's answer to a List query (ATM-1235) from the views `json` holds, as atm-lib answers it: the views
+ * the query's groups keep (and its search, `found`: the IDs atm's search finds), in its order (`key`, `priority`; none:
+ * the file's), its page, how many it keeps and those by kind. A projection of atm's views, as the tally's */
+function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<string> | null): string {
+  const kept = viewsIn(json)
+    .filter((v) => found === null || found.has(String(v.task.id)))
+    .filter((v) => namedKeeps(v, query))
+    .filter((v) => LIST_GROUPS.every((g) => groupKeeps(g, v, query)));
+  const number = (v: ServedView) => (typeof v.task.number === 'number' ? v.task.number : Number.MAX_SAFE_INTEGER);
+  const priority = (v: ServedView) => String(v.derived?.priority ?? '');
+  const sort = query.get('sort');
+  const ordered =
+    sort === 'key'
+      ? [...kept].sort((a, b) => number(a) - number(b))
+      : sort === 'priority'
+        ? [...kept].sort((a, b) => priority(a).localeCompare(priority(b)) || number(a) - number(b))
+        : kept;
+  const offset = Number(query.get('offset') ?? 0);
+  const limit = Number(query.get('limit') ?? ordered.length);
+  const kinds: Record<string, number> = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+  for (const { derived = {} } of kept) {
+    const kind = typeof derived.kind === 'string' && derived.kind in kinds ? derived.kind : 'todo';
+    kinds[kind]++;
+  }
+  const answer = JSON.parse(json) as Record<string, unknown>;
+  return JSON.stringify({ ...answer, tasks: ordered.slice(offset, offset + limit), total: kept.length, kinds });
+}
+
+/** The facets of the tasks route's `query` (ATM-1234, atm-lib's `filter_facets`) over the views `json` holds: a view
+ * every group keeps counts in each group's facet, one a single group misses in that group's alone */
+function facetsOfViews(json: string | null, query: URLSearchParams, found: ReadonlySet<string> | null) {
+  const counts = Object.fromEntries(
+    LIST_GROUPS.map((g) => [g, { tasks: 0, values: new Map<string, number>(), none: 0 }]),
+  ) as Record<ListGroup, { tasks: number; values: Map<string, number>; none: number }>;
+  let matching = 0;
+  const add = (group: ListGroup, view: ServedView) => {
+    const facet = counts[group];
+    facet.tasks++;
+    const own = [...new Set(groupValues(group, view))];
+    if (!own.length) facet.none++;
+    for (const v of own) facet.values.set(v, (facet.values.get(v) ?? 0) + 1);
+  };
+  for (const view of viewsIn(json).filter(
+    (v) => (found === null || found.has(String(v.task.id))) && namedKeeps(v, query),
+  )) {
+    const misses = LIST_GROUPS.filter((g) => !groupKeeps(g, view, query));
+    if (misses.length === 0) {
+      matching++;
+      for (const g of LIST_GROUPS) add(g, view);
+    } else if (misses.length === 1) add(misses[0], view);
+  }
+  const sorted = (values: Map<string, number>) =>
+    [...values].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([value, tasks]) => ({ value, tasks }));
+  return {
+    matching,
+    ...Object.fromEntries(
+      LIST_GROUPS.map((g) => [g, { tasks: counts[g].tasks, values: sorted(counts[g].values), none: counts[g].none }]),
+    ),
+  };
+}
+
+/** The tasks route's query a command's `TaskFilters` say (the app's IPC: ATM-1234), as the route's own */
+function queryOfFilters(filters: Record<string, unknown> | undefined): URLSearchParams {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters ?? {})) {
+    if (Array.isArray(value)) for (const v of value) query.append(name, String(v));
+    else if (value === true) query.set(name, 'true');
+    else if (typeof value === 'string' || typeof value === 'number') query.set(name, String(value));
+  }
+  return query;
+}
+
 /** The one-task route's answer (ATM-1222, atm-lib's `task_detail`) for `key` among the working views and the
  * archive's served, as atm serves them: the task's view (by its key, an alias or its ID), and what the details show of
  * each task of the project it links; null for a key of no task. A projection of atm's views, as the tally's */
@@ -403,9 +528,21 @@ function asWork(working: string | null, archived: string | null): string {
   return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
-/** The tally route's answer (ATM-1221) for the working views and the archive's served */
-function asTally(working: string | null, archived: string | null): string {
-  return JSON.stringify({ working: tallyOfViews(working), archived: tallyOfViews(archived) });
+/** The tally route's answer (ATM-1221) for the working views and the archive's served, each list with the facets of
+ * the tasks route's `query` (ATM-1234; `found`, the IDs its search finds in each list) */
+function asTally(
+  working: string | null,
+  archived: string | null,
+  query: URLSearchParams = new URLSearchParams(),
+  found: { working: ReadonlySet<string> | null; archived: ReadonlySet<string> | null } = {
+    working: null,
+    archived: null,
+  },
+): string {
+  return JSON.stringify({
+    working: { ...tallyOfViews(working), facets: facetsOfViews(working, query, found.working) },
+    archived: { ...tallyOfViews(archived), facets: facetsOfViews(archived, query, found.archived) },
+  });
 }
 
 /** The time atm counts by in this test (its `ATM_NOW`, which a debug build heeds), or the real time: what atm says by
@@ -1441,6 +1578,11 @@ export class TasksServer {
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
     await this.page.route(V1_TASKS, (route) => {
       const query = new URL(route.request().url()).searchParams;
+      // A page of a List query (ATM-1235): what its groups and its search keep, as atm answers it
+      if (query.has('limit') && query.get('collection') !== 'inbox') {
+        const answer = this.listAnswer(decodeURIComponent(V1_TASKS.exec(route.request().url())![1]), query);
+        return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
+      }
       // ?search=: what atm's search finds (ATM-1214), a 400 with its words for a text that isn't one
       const search = query.get('search');
       if (search !== null && query.get('collection') !== 'inbox') {
@@ -1540,7 +1682,7 @@ export class TasksServer {
     await this.page.route(V1_TALLY, (route) => {
       const url = new URL(route.request().url());
       const id = decodeURIComponent(V1_TALLY.exec(url.href)![1]);
-      const answer = this.tallyAnswer(id, url.searchParams.get('collection') ?? 'tasks');
+      const answer = this.tallyAnswer(id, url.searchParams.get('collection') ?? 'tasks', url.searchParams);
       return answer === null
         ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
         : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
@@ -2401,7 +2543,11 @@ export class TasksServer {
 
   /** The tally route's answer for `project`'s `collection` (ATM-1221): of the views the tasks route serves, and the
    * archive's; null for a project or body atm refuses, as the tasks route */
-  private tallyAnswer(project: string, collection: string): string | null {
+  private tallyAnswer(
+    project: string,
+    collection: string,
+    query: URLSearchParams = new URLSearchParams(),
+  ): string | null {
     const mine = project === this.projectId;
     const body = mine ? this.body : (this.others.get(project)?.body ?? null);
     if (body === null || !isTaskFile(body)) return null;
@@ -2416,8 +2562,50 @@ export class TasksServer {
       ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
       : asTaskViews(body);
     const archived = mine ? this.archivedViews(body) : null;
-    return asTally(working, archived);
+    const search = query.get('search');
+    const found = search
+      ? { working: this.searchFound(body, false, search), archived: this.searchFound(body, true, search) }
+      : undefined;
+    return asTally(working, archived, query, found);
   }
+
+  /** The IDs atm's search finds among the default project's working tasks or its archive's (ATM-1214); none for a text
+   * that isn't a search */
+  private searchFound(body: string, archived: boolean, text: string): ReadonlySet<string> {
+    if (archived && this.archiveBody === null) return new Set();
+    const found = atmSearch(body, this.archiveBody, archived, text);
+    return new Set('views' in found ? viewsIn(found.views).map((v) => String(v.task.id)) : []);
+  }
+
+  /** The tasks route's answer to the List's query (ATM-1235: a page of a group), as atm answers it: what its groups and
+   * its search keep, its page, its total and its kinds; a text that isn't a search is atm's refusal. Counted, as the
+   * pages the List asks for, in `listRequests` */
+  private listAnswer(project: string, query: URLSearchParams): { status: number; body: string } {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    const archived = query.get('archived') === 'true';
+    if (body === null || (archived && (!mine || this.archiveBody === null)))
+      return { status: 404, body: '{"error": "not found"}' };
+    if (mine) this.listRequests.push(query.toString());
+    const views = archived
+      ? asTaskViews(body, this.archiveBody, true)
+      : mine
+        ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+        : asTaskViews(body);
+    const search = query.get('search');
+    if (search) {
+      const found = atmSearch(body, this.archiveBody, archived, search);
+      if ('refused' in found) return { status: 400, body: JSON.stringify({ error: found.refused }) };
+      return {
+        status: 200,
+        body: asListPage(views, query, new Set(viewsIn(found.views).map((v) => String(v.task.id)))),
+      };
+    }
+    return { status: 200, body: asListPage(views, query, null) };
+  }
+
+  /** The List's page queries (ATM-1235) the default project's tasks route was asked, in order */
+  listRequests: string[] = [];
 
   /** The default project's archive's views (as text), for the answers that hold them apart (the tally, the graph, a
    * task's details); none without an archive, and none on sidedb, which keeps none (ATM-1216) */
@@ -2531,7 +2719,14 @@ export class TasksServer {
       case 'project_tasks': {
         this.projectTaskRequests++;
         if (!body) return unknown;
-        const filters = args.filters as { archived?: boolean; collection?: string } | undefined;
+        const filters = args.filters as { archived?: boolean; collection?: string; limit?: unknown } | undefined;
+        // A page of a List query (ATM-1235), as the route answers it
+        if (filters?.limit !== undefined && filters.collection !== 'inbox') {
+          const answer = this.listAnswer(project, queryOfFilters(filters));
+          return answer.status === 200
+            ? { ok: views(answer.body) }
+            : { error: { kind: answer.status === 404 ? 'not_found' : 'invalid', message: answer.body } };
+        }
         if (filters?.collection === 'inbox')
           return project !== this.projectId
             ? unknown
@@ -2589,8 +2784,12 @@ export class TasksServer {
         return answer === null ? { error: { kind: 'not_found', message: 'no such task' } } : { ok: views(answer) };
       }
       case 'project_tally': {
-        const filters = (args.filters ?? {}) as { collection?: unknown };
-        const answer = this.tallyAnswer(project, typeof filters.collection === 'string' ? filters.collection : 'tasks');
+        const filters = (args.filters ?? {}) as Record<string, unknown>;
+        const answer = this.tallyAnswer(
+          project,
+          typeof filters.collection === 'string' ? filters.collection : 'tasks',
+          queryOfFilters(filters),
+        );
         return answer === null ? unknown : { ok: views(answer) };
       }
       case 'project_timeline': {

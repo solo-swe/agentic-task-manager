@@ -63,6 +63,7 @@ function taskFilters(query: URLSearchParams): Record<string, unknown> {
     stage: all('stage'),
     label: all('label'),
     agent: all('agent'),
+    only: all('only'),
     ready: flag('ready'),
     blocked: flag('blocked'),
     in_pr: flag('in_pr'),

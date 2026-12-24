@@ -5,18 +5,22 @@
 import type { FilterValues, SprintTally, TaskTallies } from '$generated/api';
 import { browserFetch, tallyUrl, type Fetch } from './api/http';
 import type { Collection } from './collections';
-import { ACTIVE, BACKLOG } from './filters';
+import { ACTIVE, BACKLOG, FILTER_GROUPS, type FacetCounts, type FilterGroup } from './filters';
 import { byResolution } from './relations';
 import type { ScopeCounts } from './scope';
 import { activeSprint, type SprintModel } from './sprints';
 
-/** atm's tally of `project`'s tasks (its inbox's items, with `collection` inbox) */
+/** atm's tally of `project`'s tasks (its inbox's items, with `collection` inbox), with the facets of the tasks route's
+ * `filters` (ATM-1234: lib/tasks/list-query.ts) when given */
 export async function loadTally(
   project: string,
   collection: Collection = 'tasks',
   fetchFn: Fetch = browserFetch,
+  filters?: URLSearchParams,
 ): Promise<TaskTallies> {
-  const resp = await fetchFn(tallyUrl(project, collection), { cache: 'no-store' });
+  const url = tallyUrl(project, collection);
+  const query = filters?.toString();
+  const resp = await fetchFn(query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, { cache: 'no-store' });
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
   return (await resp.json()) as TaskTallies;
 }
@@ -68,6 +72,45 @@ export function valueCounts(tally: TaskTallies | null, withArchive: boolean, gro
   for (const t of lists(tally, withArchive))
     for (const use of t.values[group]) counts.set(use.value, (counts.get(use.value) ?? 0) + use.tasks);
   return counts;
+}
+
+/**
+ * The Filters' counts (ATM-1235) from atm's facets of the filters on (`tally`, asked with them: lib/tasks/list-query.ts),
+ * the archive's added `withArchive`: per group, the tasks the other groups keep (`all`) and each value's among them; the
+ * sprint's tasks with none as BACKLOG, and the active sprint's as ACTIVE too. Empty before the tally comes.
+ */
+export function facetCountsOf(
+  tally: TaskTallies | null,
+  withArchive: boolean,
+  model: SprintModel,
+): Record<FilterGroup, FacetCounts> {
+  const active = activeSprint(model)?.id;
+  const counts = Object.fromEntries(
+    FILTER_GROUPS.map((group) => [group, { all: 0, values: new Map<string, number>() }]),
+  ) as Record<FilterGroup, { all: number; values: Map<string, number> }>;
+  for (const t of lists(tally, withArchive))
+    for (const group of FILTER_GROUPS) {
+      const facet = t.facets[group];
+      const own = counts[group];
+      own.all += facet.tasks;
+      const add = (value: string, n: number) => own.values.set(value, (own.values.get(value) ?? 0) + n);
+      for (const use of facet.values) {
+        add(use.value, use.tasks);
+        if (group === 'sprint' && use.value === active) add(ACTIVE, use.tasks);
+      }
+      if (group === 'sprint' && facet.none) add(BACKLOG, facet.none);
+    }
+  return counts;
+}
+
+/** The tasks the filters on keep (ATM-1235: the Filters' "N of M tasks"), as atm's facets count them, and the list's
+ * tasks; the archive's added `withArchive`. Both 0 before the tally comes */
+export function matchingOf(tally: TaskTallies | null, withArchive: boolean): { matching: number; of: number } {
+  const all = lists(tally, withArchive);
+  return {
+    matching: all.reduce((n, t) => n + t.facets.matching, 0),
+    of: all.reduce((n, t) => n + t.tasks, 0),
+  };
 }
 
 /** The finished tasks that weren't done, by how they ended (SR-2.8, ATM-1230: the progress widget's "Not done"), as

@@ -1,8 +1,8 @@
 //! A project's tasks, with what atm derives for them (docs/multi-project-api.md §2.5).
 
-use atm_common::Collection;
 use atm_common::search::SearchText;
 use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
+use atm_common::{Collection, TaskId};
 use atm_lib::query::Filters;
 use atm_lib::workspaces::{Member, too_large};
 use axum::http::HeaderMap;
@@ -13,7 +13,8 @@ use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchan
 
 /// atm-lib's filters from the route's query (docs/layered-architecture.md §6.2): every list filter repeatable, as the
 /// page writes them (ATM-1234: `release`, `component`, `type`, `priority`, `stage` and `agent` as `sprint`, `status`
-/// and `label` were; one value is a list of one), the flags `true` or `1`, `search` a search as `atm task list --search` takes it (ATM-1214; empty: none), the page
+/// and `label` were; one value is a list of one), the flags `true` or `1`, `only` the tasks of these IDs (ATM-1235: a
+/// key typed whole in the search box), `search` a search as `atm task list --search` takes it (ATM-1214; empty: none), the page
 /// (ATM-1220) `sort` (`key`, `recently_updated`, `recently_created`), `offset` and `limit`, other parameters ignored.
 ///
 /// # Errors
@@ -47,7 +48,11 @@ pub(super) fn task_filters(query: &Query) -> atm_common::Result<Filters> {
         in_pr: flag("in_pr"),
         with_user: flag("with_user"),
         archived: flag("archived"),
-        only: Vec::new(),
+        only: query
+            .all("only")
+            .filter(|id| !id.is_empty())
+            .map(TaskId::parse)
+            .collect::<atm_common::Result<_>>()?,
         search,
         page: TaskPage {
             order: query.first("sort").map(TaskOrder::named).transpose()?,

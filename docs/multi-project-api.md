@@ -259,7 +259,8 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   (`?status=todo&status=blocked`) and keeping a task with any of its values, every group together (a task's release
   and priority its effective ones; an empty value none); `backlog` adds the tasks in no sprint (or one the project
   doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user` and `archived`
-  (`true` or `1`); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
+  (`true` or `1`); `only` (repeatable, ATM-1235), the tasks of these IDs (the List asks for the task whose key the
+  search box holds whole, as the search can't find a key); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
   the names, descriptions, labels and notes' texts (ATM-1229: a list one text, a phrase within one entry), `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
@@ -274,6 +275,10 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   order, as before. Cut in atm-lib after the filters, on both stores, so only the page's tasks are worked out; a
   project on sidedb still reads its tasks whole when it opens (paging from the database is a follow-up). An order atm
   doesn't know, an offset that isn't a count or a limit out of range gets `400`. Each page is its own `ETag`.
+  The List asks this way (ATM-1235, `lib/tasks/list-source.svelte.ts`): the tally with its filters says its groups
+  and their counts (§2.5d's facets), and each group asks for its own pages of 50 (its value in place of the filter's:
+  a sprint or `backlog`, a label or component or `:none`), more as its end scrolls into view; with Include archived,
+  the archive's pages after the working ones.
 - **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
   and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the

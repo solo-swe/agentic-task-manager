@@ -11,6 +11,8 @@
     type FilterOption,
   } from '../filters';
   import { dashboard } from '../state.svelte';
+  import { facetCountsOf, matchingOf } from '../tally';
+  import { listSource } from './list-source.svelte';
   import Icon from '../ui/Icon.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
 
@@ -57,8 +59,20 @@
       dashboard.view.filterClosedSprints,
     ),
   );
-  // How many tasks each button would show, given the search and the selections in the other groups
-  const counts = $derived(facetCounts(dashboard.searched, dashboard.view.filters, dashboard.vocab, dashboard.sprints));
+  // How many tasks each button would show, given the search and the selections in the other groups: atm's facets of
+  // the filters on (ATM-1235), not the loaded tasks
+  // (the inbox's items, which the page still loads whole, counted as loaded)
+  const inTasks = $derived(dashboard.collection === 'tasks');
+  const counts = $derived(
+    inTasks
+      ? facetCountsOf(listSource.facets, dashboard.includeArchived, dashboard.sprints)
+      : facetCounts(dashboard.searched, dashboard.view.filters, dashboard.vocab, dashboard.sprints),
+  );
+  const shown = $derived(
+    inTasks
+      ? matchingOf(listSource.facets, dashboard.includeArchived)
+      : { matching: dashboard.filtered.length, of: dashboard.base.length },
+  );
   // The Sprint filter as it applies: "the active sprint" while none is active selects nothing, so it shows no chip
   const applied = $derived({ ...dashboard.view.filters, sprint: dashboard.view.sprintSelection });
   const selected = $derived(
@@ -170,7 +184,7 @@
             <div {...props} class="filter-panel" hidden={!dashboard.filtersOpen}>
               <div class="filter-panel-head">
                 <span class="match-count" id="match-count" aria-live="polite"
-                  ><strong>{dashboard.filtered.length}</strong> of {dashboard.base.length} tasks</span
+                  ><strong>{shown.matching}</strong> of {shown.of} tasks</span
                 >
                 <div class="active-filters" id="active-filters">
                   {#each selected as s (s.group)}

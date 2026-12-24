@@ -64,13 +64,20 @@ export class TaskSearch {
   matches(tasks: Task[], text: string): Task[] {
     const words = text.trim();
     if (!words) return tasks;
-    const named = words.toLowerCase();
-    const byName = tasks.filter((t) => t.id.toLowerCase() === named || t.key?.toLowerCase() === named);
+    const byName = this.named(tasks, words);
     if (byName.length) return byName;
     const found = this.#found;
     if (!found) return tasks;
     if ('refused' in found) return [];
     return tasks.filter((t) => found.ids.has(t.id));
+  }
+
+  /** The tasks of `tasks` whose key or ID `text` is, typed whole (ATM-1235: the List asks atm for them by their IDs);
+   * none for a blank text */
+  named(tasks: readonly Task[], text: string): Task[] {
+    const named = text.trim().toLowerCase();
+    if (!named) return [];
+    return tasks.filter((t) => t.id.toLowerCase() === named || t.key?.toLowerCase() === named);
   }
 }
 

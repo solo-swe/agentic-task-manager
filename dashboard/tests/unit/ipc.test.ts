@@ -210,6 +210,7 @@ describe('the IPC transport (T-457)', () => {
       stage: [],
       label: [],
       agent: [],
+      only: [],
       ready: false,
       blocked: false,
       in_pr: false,

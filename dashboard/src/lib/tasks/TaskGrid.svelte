@@ -1,50 +1,94 @@
 <script lang="ts">
-  import { BACKLOG, sortTasks } from '../filters';
-  import { groupList, type ListGroup } from '../list-groups';
-  import { countKinds } from '../scope';
+  import { ACTIVE, BACKLOG, sprintSelection } from '../filters';
+  import { pagedGroups, type PagedGroup } from '../list-groups';
+  import { activeSprint } from '../sprints';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
   import ListOptions from './ListOptions.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import TaskCard from './TaskCard.svelte';
+  import { listSource } from './list-source.svelte';
+  import type { GroupPages } from './list-source.svelte';
 
-  // The order and the groups are part of the project's saved view (dashboard state). Grouped by sprint (T-323), the
-  // List is the planning view: the active sprint, the planned ones in order, the backlog, the closed ones folded. That
-  // applies where it shows more than one sprint; one sprint's tasks are listed as they are.
+  // The List loads only what it shows (ATM-1235): atm's facets of the filters on say its groups and their counts, and
+  // each group asks atm for its own tasks, a page at a time, as it is shown and scrolled. The order and the groups are
+  // part of the project's saved view (dashboard state). Grouped by sprint (T-323), the List is the planning view: the
+  // active sprint, the planned ones in order, the backlog, the closed ones folded. That applies where it shows more than
+  // one sprint; one sprint's tasks are listed as they are.
+  // The source is driven by the view panel (shell/ViewPanel.svelte), as the Filters' counts read it too
   const groupBy = $derived(dashboard.listGroups);
+  const facets = $derived(
+    listSource.facets
+      ? [listSource.facets.working.facets, ...(dashboard.includeArchived ? [listSource.facets.archived.facets] : [])]
+      : [],
+  );
+  // The values of the grouping's own filter, as it applies: a group the filters narrow lists only those
+  const selected = $derived.by((): ReadonlySet<string> => {
+    if (groupBy === 'sprint') {
+      const active = activeSprint(dashboard.sprints)?.id;
+      return new Set(
+        [...sprintSelection(dashboard.view.filters.sprint, dashboard.sprints)].map((v) =>
+          v === ACTIVE && active ? active : v,
+        ),
+      );
+    }
+    if (groupBy === 'label' || groupBy === 'component') return dashboard.view.filters[groupBy];
+    return new Set();
+  });
   const groups = $derived(
-    groupList(dashboard.filtered, groupBy, dashboard.sprints, dashboard.vocab, dashboard.components).map((g) => ({
-      ...g,
-      tasks: sortTasks(g.tasks, dashboard.view.listSort, dashboard.vocab),
-    })),
+    pagedGroups(facets, groupBy, selected, dashboard.sprints, dashboard.vocab, dashboard.components),
   );
   // A closed sprint still holding open tasks (reopened after it closed) doesn't fold away with the others (T-323)
-  const leftover = (g: ListGroup) => {
-    const c = countKinds(g.tasks);
-    return c.total > c.done;
-  };
+  const leftover = (g: PagedGroup) =>
+    (dashboard.tally?.working.sprints.find((s) => s.sprint === g.key)?.open_in_closed ?? 0) > 0;
   const open = $derived(groups.filter((g) => g.sprint?.state !== 'closed' || leftover(g)));
   const closed = $derived(groups.filter((g) => g.sprint?.state === 'closed' && !leftover(g)));
+  const matching = $derived(facets.reduce((n, f) => n + f.matching, 0));
   // Cards name their sprint when the list shows several and doesn't group by them
   const showSprint = $derived(
-    groupBy !== 'sprint' && new Set(dashboard.filtered.map((t) => dashboard.sprints.sprintOf(t) ?? BACKLOG)).size > 1,
+    groupBy !== 'sprint' &&
+      facets.reduce((n, f) => n + f.sprint.values.filter((v) => v.tasks > 0).length + (f.sprint.none > 0 ? 1 : 0), 0) >
+        1,
   );
   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+
+  /** Load a group's next page when its end scrolls into view (where the browser can tell) */
+  function more(node: HTMLElement, pages: GroupPages) {
+    if (typeof IntersectionObserver === 'undefined') return;
+    let current = pages;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) void current.next();
+    });
+    seen.observe(node);
+    return {
+      update(next: GroupPages) {
+        current = next;
+      },
+      destroy() {
+        seen.disconnect();
+      },
+    };
+  }
 </script>
 
-{#snippet group(g: ListGroup)}
-  {@const counts = countKinds(g.tasks)}
+{#snippet group(g: PagedGroup)}
+  {@const pages = listSource.pages({ by: groupBy, key: g.key })}
+  {@const count = pages?.total ?? g.count}
+  {@const kinds = pages?.kinds}
+  {@const total = kinds ? count - kinds.skipped : count}
   <section class="list-group" data-group={g.key}>
     {#if groupBy !== 'none'}
       <header class="list-group-header">
         {#if g.sprint}<SprintMarker state={g.sprint.state} />{/if}
         <strong class="list-group-name">{g.label}</strong>
         {#if g.sprint?.state === 'planned'}<span class="sprint-state">planned</span>{/if}
-        <span class="list-group-count">{tasksText(g.tasks.length)} · {counts.done} of {counts.total} done</span>
+        <span class="list-group-count"
+          >{tasksText(count)}{#if kinds && pages?.total !== null}&nbsp;· {kinds.done} of {total} done{/if}</span
+        >
         {#if g.sprint?.goal}<span class="list-group-goal" title={g.sprint.goal}>{g.sprint.goal}</span>{/if}
-        {#if g.sprint?.state === 'closed' && counts.total > counts.done}
+        {#if g.sprint?.state === 'closed' && kinds && pages?.total !== null && total > kinds.done}
           <span class="scope-leftovers list-group-leftovers"
-            >{counts.total - counts.done} open after closing · move them with <code>/atm-plan-sprint</code></span
+            >{total - kinds.done} open after closing · move them with <code>/atm-plan-sprint</code></span
           >
         {/if}
         {#if groupBy === 'sprint' && g.key === BACKLOG}
@@ -53,10 +97,23 @@
       </header>
     {/if}
     <div class="task-grid">
-      {#each g.tasks as task (task.id)}
+      {#each pages?.tasks ?? [] as task (task.id)}
         <TaskCard {task} {showSprint} />
       {/each}
     </div>
+    {#if pages?.more}
+      <!-- The rest a page at a time: as the end scrolls into view, or on a click -->
+      <button
+        class="finished-chip list-more"
+        use:more={pages}
+        disabled={pages.loading}
+        onclick={() => void pages.next()}
+        >{pages.loading ? 'Loading…' : `Show more · ${count - pages.tasks.length} left`}</button
+      >
+    {/if}
+    {#if pages?.failed}
+      <div class="list-failed">The tasks couldn’t be loaded: {pages.failed}</div>
+    {/if}
   </section>
 {/snippet}
 
@@ -79,14 +136,14 @@
           aria-expanded={dashboard.view.listShowClosed}
           onclick={() => (dashboard.view.listShowClosed = !dashboard.view.listShowClosed)}
           ><SprintMarker state="closed" />{closed.length === 1 ? closed[0].label : `${closed.length} closed sprints`}
-          · {tasksText(closed.reduce((n, g) => n + g.tasks.length, 0))}
+          · {tasksText(closed.reduce((n, g) => n + g.count, 0))}
           <Icon name="chevron-down" size={12} /></button
         >
         {#if dashboard.view.listShowClosed}
           {#each closed as g (g.key)}{@render group(g)}{/each}
         {/if}
       {/if}
-      {#if dashboard.filtered.length === 0}
+      {#if listSource.facets && matching === 0}
         <div style="color:var(--text-muted);padding:var(--space-6);font-size:var(--text-lg)">
           No tasks match current filters
         </div>
@@ -132,10 +189,18 @@
     font-size: var(--text-sm);
   }
   .list-closed-toggle,
-  .list-archived-toggle {
+  .list-archived-toggle,
+  .list-more {
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
+  }
+  .list-more {
+    margin-top: var(--space-3);
+  }
+  .list-failed {
+    margin-top: var(--space-3);
+    color: var(--text-muted);
   }
 </style>

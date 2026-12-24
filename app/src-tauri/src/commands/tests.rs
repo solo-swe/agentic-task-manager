@@ -343,7 +343,7 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     let filters: TaskFilters = serde_json::from_value(json!({
         "sprint": ["S1", "S2"], "backlog": true, "release": ["0.41.0"], "component": ["app", "cli"],
         "status": ["todo"], "type": ["bug"], "priority": ["high"], "stage": ["merged"],
-        "label": ["ui", "mac"], "agent": ["claude:x"], "ready": true, "blocked": true, "in_pr": true, "with_user": true,
+        "label": ["ui", "mac"], "agent": ["claude:x"], "only": ["T-7"], "ready": true, "blocked": true, "in_pr": true, "with_user": true,
         "archived": true, "search": "config*", "sort": "recently_updated", "offset": 50, "limit": 25,
     }))
     .expect("the page's filters");
@@ -368,6 +368,13 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     assert_eq!(lib.stage, ["merged"]);
     assert_eq!(lib.label, ["ui", "mac"]);
     assert_eq!(lib.agent, ["claude:x"]);
+    assert_eq!(
+        lib.only
+            .iter()
+            .map(atm_common::TaskId::as_str)
+            .collect::<Vec<_>>(),
+        ["T-7"]
+    );
 }
 
 /// What the page leaves out keeps everything

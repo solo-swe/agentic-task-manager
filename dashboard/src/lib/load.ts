@@ -18,6 +18,7 @@ import type {
   ArchiveHint,
   ArchiveMode,
   Board,
+  KindCounts,
   MachineOs,
   ProjectSummary,
   SearchResults,
@@ -425,6 +426,39 @@ export async function loadArchive(
   const file = await fetchFile(`${v1TasksUrl(project)}?archived=true`, fetchFn, since, { tasks: [] });
   if (file.unchanged) return file;
   return { unchanged: false, tasks: viewedTasks((file.data ?? {}) as TaskViewList), validators: file.validators };
+}
+
+/** A page of what a list query keeps (ATM-1235): its tasks, how many the query keeps in all, and those by kind */
+export interface TaskPageAnswer {
+  tasks: Task[];
+  total: number;
+  kinds: KindCounts;
+}
+
+const NO_KINDS: KindCounts = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+
+/**
+ * A page of a project's tasks the tasks route's `query` keeps (its filters, search, sort, offset and limit:
+ * lib/tasks/list-query.ts), never cached, as the List asks again with each change. The archive of a project without
+ * one (404, with `archived`) is empty; a refusal (400) or anything else that fails is an error with its words.
+ */
+export async function loadTaskPage(
+  project: string,
+  query: string,
+  fetchFn: Fetch = browserFetch,
+): Promise<TaskPageAnswer> {
+  const answer = await request<TaskViewList>(`${v1TasksUrl(project)}?${query}`, { cache: 'no-store' }, fetchFn);
+  if (answer.ok && !answer.unchanged) {
+    const list = answer.body ?? {};
+    return {
+      tasks: viewedTasks(list),
+      total: typeof list.total === 'number' ? list.total : 0,
+      kinds: list.kinds ?? NO_KINDS,
+    };
+  }
+  if (!answer.ok && answer.status === 404 && new URLSearchParams(query).get('archived') === 'true')
+    return { tasks: [], total: 0, kinds: NO_KINDS };
+  throw new Error(answer.ok ? 'HTTP 304' : answer.status ? 'HTTP ' + answer.status : answer.message);
 }
 
 /** What a search found (ATM-1214): the IDs of the tasks it keeps, or atm's words for a text that isn't a search */

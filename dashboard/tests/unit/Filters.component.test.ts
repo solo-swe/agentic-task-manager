@@ -1,9 +1,29 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Filters from '../../src/lib/tasks/Filters.svelte';
+import { facetCounts } from '../../src/lib/filters';
 import { dashboard } from '../../src/lib/state.svelte';
+import { facetCountsOf, matchingOf } from '../../src/lib/tally';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
+
+// The counts are atm's facets of the filters on (ATM-1235: lib/tally.ts reads them), stubbed here by the fixture's
+// tasks counted as atm counts them, the search and the filters applied
+vi.mock('../../src/lib/tally', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/tally')>()),
+  facetCountsOf: vi.fn(),
+  matchingOf: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.mocked(facetCountsOf).mockImplementation(() =>
+    facetCounts(dashboard.searched, dashboard.view.filters, dashboard.vocab, dashboard.sprints),
+  );
+  vi.mocked(matchingOf).mockImplementation(() => ({
+    matching: dashboard.filtered.length,
+    of: dashboard.base.length,
+  }));
+});
 
 const button = (container: HTMLElement, group: string, value: string) =>
   container.querySelector(`.filter-btn[data-filter="${group}"][data-value="${value}"]`) as HTMLElement;

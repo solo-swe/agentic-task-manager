@@ -1,0 +1,179 @@
+// Where the List reads its tasks (ATM-1235): atm's answers to its queries, a page at a time, rather than the tasks the
+// page loaded. The tally's facets of the filters on say which groups there are and how many tasks each holds; each
+// group asks for its own pages as it is shown and scrolled (its working tasks, then with Include archived the
+// archive's). A change of the project, the filters, the search, the sort, the groups or Include archived starts over;
+// a change to the project's data asks again for what was loaded, the last answers kept meanwhile so the List doesn't
+// blank.
+import type { KindCounts, TaskTallies } from '$generated/api';
+import { loadTaskPage, type TaskPageAnswer } from '../load';
+import { loadTally } from '../tally';
+import type { Task } from '../types';
+import { groupQuery, PAGE_SIZE, pageQuery, type ListGroupKey } from './list-query';
+
+const NO_KINDS: KindCounts = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+
+/** A list of a group's pages: the working tasks', then the archive's */
+interface PagedList {
+  archived: boolean;
+  /** How many tasks the query keeps in it, and by kind; unknown before its first page */
+  total: number | null;
+  kinds: KindCounts;
+  tasks: Task[];
+}
+
+const addKinds = (a: KindCounts, b: KindCounts): KindCounts => ({
+  todo: a.todo + b.todo,
+  active: a.active + b.active,
+  review: a.review + b.review,
+  blocked: a.blocked + b.blocked,
+  done: a.done + b.done,
+  skipped: a.skipped + b.skipped,
+});
+
+/** One group's tasks, a page at a time */
+export class GroupPages {
+  /** The tasks loaded so far, the working ones first */
+  tasks = $state.raw<Task[]>([]);
+  /** How many tasks the group holds and by kind, once its lists' first pages came; null before */
+  total = $state<number | null>(null);
+  kinds = $state.raw<KindCounts>(NO_KINDS);
+  loading = $state(false);
+  /** Why the last page failed, or null */
+  failed = $state<string | null>(null);
+  #lists: PagedList[];
+  readonly #project: string;
+  readonly #query: URLSearchParams;
+  readonly #load: typeof loadTaskPage;
+  #asked = 0;
+
+  constructor(project: string, query: URLSearchParams, withArchive: boolean, load: typeof loadTaskPage = loadTaskPage) {
+    this.#project = project;
+    this.#query = query;
+    this.#load = load;
+    this.#lists = [false, ...(withArchive ? [true] : [])].map((archived) => ({
+      archived,
+      total: null,
+      kinds: NO_KINDS,
+      tasks: [],
+    }));
+  }
+
+  /** Whether some of its tasks aren't loaded yet */
+  more = $state(true);
+
+  #unfinished(): PagedList | undefined {
+    return this.#lists.find((l) => l.total === null || l.tasks.length < l.total);
+  }
+
+  /** Load its first pages: each list's, so its total and kinds are known at once */
+  async start(): Promise<void> {
+    await this.#ask(this.#lists.map((list) => ({ list, offset: 0, size: PAGE_SIZE })));
+  }
+
+  /** Load its next page: of the working tasks until they are all here, then of the archive's */
+  async next(): Promise<void> {
+    const list = this.#unfinished();
+    if (this.loading || !list) return;
+    await this.#ask([{ list, offset: list.tasks.length, size: PAGE_SIZE }]);
+  }
+
+  /** Ask again for as much as is loaded, after a change to the project's data */
+  async refresh(): Promise<void> {
+    await this.#ask(this.#lists.map((list) => ({ list, offset: 0, size: Math.max(list.tasks.length, PAGE_SIZE) })));
+  }
+
+  async #ask(pages: { list: PagedList; offset: number; size: number }[]): Promise<void> {
+    const asked = ++this.#asked;
+    this.loading = true;
+    try {
+      const answers: TaskPageAnswer[] = await Promise.all(
+        pages.map(({ list, offset, size }) =>
+          this.#load(this.#project, pageQuery(this.#query, offset, list.archived, Math.min(size, 1000))),
+        ),
+      );
+      if (asked !== this.#asked) return;
+      pages.forEach(({ list, offset }, i) => {
+        list.total = answers[i].total;
+        list.kinds = answers[i].kinds;
+        list.tasks = offset === 0 ? answers[i].tasks : [...list.tasks, ...answers[i].tasks];
+      });
+      this.tasks = this.#lists.flatMap((l) => l.tasks);
+      this.total = this.#lists.every((l) => l.total !== null)
+        ? this.#lists.reduce((n, l) => n + (l.total ?? 0), 0)
+        : null;
+      this.kinds = this.#lists.reduce((k, l) => addKinds(k, l.kinds), NO_KINDS);
+      this.more = this.#unfinished() !== undefined;
+      this.failed = null;
+    } catch (e) {
+      if (asked === this.#asked) this.failed = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (asked === this.#asked) this.loading = false;
+    }
+  }
+}
+
+/** What the List shows: its project, its query (lib/tasks/list-query.ts's `listQuery`) and Include archived */
+export interface ListShown {
+  project: string;
+  query: URLSearchParams;
+  withArchive: boolean;
+}
+
+/** The List's facets and its groups' pages */
+export class ListSource {
+  /** atm's tally with the facets of the filters on; null before it answers */
+  facets = $state.raw<TaskTallies | null>(null);
+  #shown: ListShown | null = null;
+  #key = '';
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
+  #groups = new Map<string, GroupPages>();
+  #asked = 0;
+  readonly #loadTally: typeof loadTally;
+  readonly #loadPage: typeof loadTaskPage;
+
+  constructor(load: typeof loadTally = loadTally, loadPage: typeof loadTaskPage = loadTaskPage) {
+    this.#loadTally = load;
+    this.#loadPage = loadPage;
+  }
+
+  /** Show `shown`: a new project, query or Include archived starts over; the same asks again for what is loaded */
+  async show(shown: ListShown | null): Promise<void> {
+    const key = shown ? JSON.stringify([shown.project, shown.query.toString(), shown.withArchive]) : '';
+    const asked = ++this.#asked;
+    if (key !== this.#key) {
+      this.#key = key;
+      this.#shown = shown;
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
+      this.#groups = new Map();
+      this.facets = null;
+    } else {
+      for (const group of this.#groups.values()) void group.refresh();
+    }
+    if (!shown) return;
+    try {
+      const facets = await this.#loadTally(shown.project, 'tasks', undefined, shown.query);
+      if (asked === this.#asked) this.facets = facets;
+    } catch (e) {
+      if (asked === this.#asked) console.error('Loading the list’s counts failed:', e);
+    }
+  }
+
+  /** The pages of `group`, its first asked for when it is first wanted; none before anything is shown */
+  pages(group: ListGroupKey): GroupPages | null {
+    const shown = this.#shown;
+    if (!shown) return null;
+    const key = `${group.by}:${group.key}`;
+    let pages = this.#groups.get(key);
+    if (!pages) {
+      pages = new GroupPages(shown.project, groupQuery(shown.query, group), shown.withArchive, this.#loadPage);
+      this.#groups.set(key, pages);
+      // Asked after the render that wanted it: a page asked during it would change state the render reads
+      const first = pages;
+      queueMicrotask(() => void first.start());
+    }
+    return pages;
+  }
+}
+
+/** The List's source, driven by its grid while it is shown */
+export const listSource = new ListSource();

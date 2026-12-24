@@ -43,6 +43,14 @@ fn every_filter_repeats() {
     assert_eq!(filters.priority, ["P1"]);
     assert_eq!(filters.stage, ["merged", "in_pr"]);
     assert_eq!(filters.agent, ["claude:a"]);
+    // The tasks a key typed whole names (ATM-1235), by their IDs
+    let only = task_filters(&query("only=T-1&only=&only=T-2")).only;
+    assert_eq!(
+        only.iter()
+            .map(atm_common::TaskId::as_str)
+            .collect::<Vec<_>>(),
+        ["T-1", "T-2"]
+    );
     // A blank value is no value
     assert_eq!(
         task_filters(&query("sprint=&status=")).sprint,

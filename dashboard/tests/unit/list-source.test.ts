@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { KindCounts, TaskTallies } from '$generated/api';
+import type { TaskPageAnswer } from '../../src/lib/load';
+import { GroupPages, ListSource } from '../../src/lib/tasks/list-source.svelte';
+import type { Task } from '../../src/lib/types';
+
+// Where the List reads its tasks (lib/tasks/list-source.svelte.ts, ATM-1235): atm's pages of each group's query and the
+// tally's facets, the page's loaded tasks never read (none are loaded here); atm's reads are the loaders
+const kinds = (k: Partial<KindCounts> = {}): KindCounts => ({
+  todo: 0,
+  active: 0,
+  review: 0,
+  blocked: 0,
+  done: 0,
+  skipped: 0,
+  ...k,
+});
+const task = (id: string) => ({ id, name: id }) as Task;
+
+/** A fake of the tasks route over `working` and `archived` tasks: a page from `offset`, `limit` long, of the list the
+ * query names, each answer saying the list's total and its kinds (all to do, here) */
+function routeOf(working: number, archived = 0) {
+  const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}-${i + 1}`);
+  const lists = { working: ids('T', working), archived: ids('A', archived) };
+  const asked: string[] = [];
+  const load = vi.fn(async (_project: string, query: string): Promise<TaskPageAnswer> => {
+    asked.push(query);
+    const q = new URLSearchParams(query);
+    const list = q.get('archived') === 'true' ? lists.archived : lists.working;
+    const offset = Number(q.get('offset'));
+    const limit = Number(q.get('limit'));
+    return {
+      tasks: list.slice(offset, offset + limit).map(task),
+      total: list.length,
+      kinds: kinds({ todo: list.length }),
+    };
+  });
+  return { load, asked };
+}
+
+const ids = (pages: GroupPages) => pages.tasks.map((t) => t.id);
+
+describe('GroupPages', () => {
+  it('starts with its first page, its total and its kinds; the next pages follow until none are left', async () => {
+    const { load, asked } = routeOf(120);
+    const pages = new GroupPages('p1', new URLSearchParams('label=ui'), false, load);
+    expect([pages.total, pages.more]).toEqual([null, true]);
+    await pages.start();
+    expect(ids(pages)).toHaveLength(50);
+    expect([pages.total, pages.kinds.todo, pages.more]).toEqual([120, 120, true]);
+    expect(asked).toEqual(['label=ui&offset=0&limit=50']);
+    await pages.next();
+    await pages.next();
+    expect(ids(pages)).toHaveLength(120);
+    expect(ids(pages).at(-1)).toBe('T-120');
+    expect(pages.more).toBe(false);
+    await pages.next();
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it('with the archive, its first pages are both lists’; the archive’s tasks follow the working ones', async () => {
+    const { load, asked } = routeOf(60, 30);
+    const pages = new GroupPages('p1', new URLSearchParams(), true, load);
+    await pages.start();
+    expect(asked).toEqual(['offset=0&limit=50', 'offset=0&limit=50&archived=true']);
+    expect([pages.total, pages.kinds.todo]).toEqual([90, 90]);
+    expect(ids(pages)).toEqual([
+      ...Array.from({ length: 50 }, (_, i) => `T-${i + 1}`),
+      ...Array.from({ length: 30 }, (_, i) => `A-${i + 1}`),
+    ]);
+    await pages.next();
+    expect(asked.at(-1)).toBe('offset=50&limit=50');
+    expect(ids(pages)).toHaveLength(90);
+    expect(ids(pages).slice(48, 52)).toEqual(['T-49', 'T-50', 'T-51', 'T-52']);
+    expect(pages.more).toBe(false);
+  });
+
+  it('an empty group has nothing more; a refresh asks again for as much as was loaded', async () => {
+    const empty = routeOf(0);
+    const none = new GroupPages('p1', new URLSearchParams(), false, empty.load);
+    await none.start();
+    expect([ids(none), none.total, none.more]).toEqual([[], 0, false]);
+    const { load, asked } = routeOf(80);
+    const pages = new GroupPages('p1', new URLSearchParams(), false, load);
+    await pages.start();
+    await pages.next();
+    await pages.refresh();
+    expect(asked.at(-1)).toBe('offset=0&limit=80');
+    expect(ids(pages)).toHaveLength(80);
+  });
+
+  it('a failure says why and keeps what was loaded; an answer to an earlier ask is dropped', async () => {
+    const pending: { give: (a: TaskPageAnswer) => void; fail: (e: Error) => void }[] = [];
+    const load = vi.fn(() => new Promise<TaskPageAnswer>((give, fail) => pending.push({ give, fail })));
+    const pages = new GroupPages('p1', new URLSearchParams(), false, load);
+    const first = pages.start();
+    const again = pages.refresh();
+    pending[1].give({ tasks: [task('new')], total: 1, kinds: kinds({ todo: 1 }) });
+    await again;
+    pending[0].give({ tasks: [task('old')], total: 1, kinds: kinds({ todo: 1 }) });
+    await first;
+    expect(ids(pages)).toEqual(['new']);
+    const failing = pages.refresh();
+    expect(pages.loading).toBe(true);
+    pending[2].fail(new Error('HTTP 500'));
+    await failing;
+    expect([ids(pages), pages.failed, pages.loading]).toEqual([['new'], 'HTTP 500', false]);
+  });
+});
+
+const tally = (matching: number) => ({ working: { facets: { matching } } }) as unknown as TaskTallies;
+
+describe('ListSource', () => {
+  it('asks the tally for the facets of the query; nothing for none', async () => {
+    const loadTally = vi.fn(async () => tally(3));
+    const source = new ListSource(loadTally, routeOf(3).load);
+    await source.show(null);
+    expect(loadTally).not.toHaveBeenCalled();
+    expect(source.pages({ by: 'none', key: 'all' })).toBeNull();
+    const query = new URLSearchParams('status=todo');
+    await source.show({ project: 'p1', query, withArchive: false });
+    expect(loadTally).toHaveBeenCalledWith('p1', 'tasks', undefined, query);
+    expect(source.facets).toEqual(tally(3));
+  });
+
+  it('each group’s pages are made once and asked after the render; a new query starts over, the same asks again', async () => {
+    const { load, asked } = routeOf(3);
+    const source = new ListSource(async () => tally(3), load);
+    await source.show({ project: 'p1', query: new URLSearchParams('status=todo'), withArchive: false });
+    const ui = source.pages({ by: 'label', key: 'ui' })!;
+    expect(source.pages({ by: 'label', key: 'ui' })).toBe(ui);
+    expect(asked).toEqual([]);
+    await Promise.resolve();
+    await vi.waitFor(() => expect(ids(ui)).toEqual(['T-1', 'T-2', 'T-3']));
+    expect(asked).toEqual(['status=todo&label=ui&offset=0&limit=50']);
+    await source.show({ project: 'p1', query: new URLSearchParams('status=todo'), withArchive: false });
+    expect(source.pages({ by: 'label', key: 'ui' })).toBe(ui);
+    expect(asked).toHaveLength(2);
+    void source.show({ project: 'p1', query: new URLSearchParams('status=done'), withArchive: false });
+    expect(source.facets).toBeNull();
+    expect(source.pages({ by: 'label', key: 'ui' })).not.toBe(ui);
+  });
+
+  it('a failed tally is logged, the facets left as they were', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const source = new ListSource(async () => Promise.reject(new Error('HTTP 500')), routeOf(0).load);
+    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false });
+    expect(source.facets).toBeNull();
+    expect(error).toHaveBeenCalledWith('Loading the list’s counts failed:', expect.any(Error));
+    error.mockRestore();
+  });
+});

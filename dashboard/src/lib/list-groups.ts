@@ -1,6 +1,7 @@
 // The List tab's groups (T-323): by sprint, the planning view (the active sprint, the planned ones in order, the
 // backlog, then the closed ones, most recent first), by label or by component, the way /atm-plan-sprint groups the
 // backlog, or none.
+import type { FilterFacets } from '$generated/api';
 import { componentLabel, componentOrder, taskComponents, type Component } from './components';
 import { BACKLOG } from './filters';
 import type { Sprint, SprintModel } from './sprints';
@@ -53,6 +54,70 @@ function byValues(tasks: Task[], valuesOf: (t: Task) => string[], order: (a: str
     .sort((a, b) => (a === NONE ? 1 : b === NONE ? -1 : order(a, b)))
     .map((key) => ({ key, tasks: of.get(key)! }));
 }
+
+/** A group of the paged List (ATM-1235): its key as its query names it, its label, and how many tasks it holds */
+export interface PagedGroup {
+  /** A sprint's ID or BACKLOG, a label or a component, NO_VALUE (`:none`) for the tasks with none, 'all' ungrouped */
+  key: string;
+  label: string;
+  count: number;
+  /** Grouped by sprint: the sprint (none for the backlog) */
+  sprint?: Sprint;
+}
+
+/** The value of the label and component groups that keeps the tasks with none (atm-lib's `NO_VALUE`) */
+export const NO_VALUE = ':none';
+
+/**
+ * The paged List's groups (ATM-1235), from atm's facets of the filters on (`facets`, the working tasks' and, with
+ * Include archived, the archive's): each value the group's facet counts among the tasks the other filters keep, and
+ * its tasks with none; a group the filters narrow lists only the values selected (`selected`: the filter as it
+ * applies, the backlog BACKLOG). In the same order and with the same labels as the loaded List's groups.
+ */
+export function pagedGroups(
+  facets: readonly FilterFacets[],
+  by: ListGroupBy,
+  selected: ReadonlySet<string>,
+  model: SprintModel,
+  vocab: Vocabulary,
+  projectComponents: readonly Component[] = [],
+): PagedGroup[] {
+  if (by === 'none') return [{ key: 'all', label: 'All', count: sum(facets.map((f) => f.matching)) }];
+  const counts = new Map<string, number>();
+  for (const f of facets) {
+    const facet = f[by];
+    for (const { value, tasks } of facet.values) counts.set(value, (counts.get(value) ?? 0) + tasks);
+    if (facet.none) {
+      const none = by === 'sprint' ? BACKLOG : NO_VALUE;
+      counts.set(none, (counts.get(none) ?? 0) + facet.none);
+    }
+  }
+  const kept = (key: string) => (counts.get(key) ?? 0) > 0 && (selected.size === 0 || selected.has(key));
+  if (by === 'sprint') {
+    const state = (s: Sprint['state']) => model.sprints.filter((x) => x.state === s);
+    return [...state('active'), ...state('planned'), undefined, ...state('closed').reverse()]
+      .map((sprint) => {
+        const key = sprint?.id ?? BACKLOG;
+        return { key, label: sprint?.id ?? 'Backlog', count: counts.get(key) ?? 0, sprint };
+      })
+      .filter((g) => kept(g.key));
+  }
+  const order = by === 'label' ? labelOrder(vocab) : componentOrder(projectComponents);
+  const named = (key: string) =>
+    by === 'label'
+      ? key === NO_VALUE
+        ? 'No label'
+        : labelText(vocab, key)
+      : key === NO_VALUE
+        ? 'No component'
+        : componentLabel(projectComponents, key);
+  return [...counts.keys()]
+    .filter(kept)
+    .sort((a, b) => (a === NO_VALUE ? 1 : b === NO_VALUE ? -1 : order(a, b)))
+    .map((key) => ({ key, label: named(key), count: counts.get(key)! }));
+}
+
+const sum = (counts: readonly number[]) => counts.reduce((n, c) => n + c, 0);
 
 export function groupList(
   tasks: Task[],

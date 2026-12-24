@@ -8,6 +8,8 @@
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import { clashSource } from '../clash-source.svelte';
+  import { listQuery } from '../tasks/list-query';
+  import { listSource } from '../tasks/list-source.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
   import KanbanBoard from '../kanban/KanbanBoard.svelte';
@@ -53,6 +55,26 @@
   $effect(() => {
     void dashboard.loadedAt;
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
+  });
+  // The List's facets and pages (ATM-1235), which the Filters' counts read too: the filters on, asked again with each
+  // change atm tells of
+  const listAsk = $derived(
+    listQuery({
+      filters: dashboard.view.filters,
+      model: dashboard.sprints,
+      search: dashboard.view.query,
+      named: dashboard.search.named(dashboard.base, dashboard.view.query).map((t) => t.id),
+      sort: dashboard.view.listSort,
+    }),
+  );
+  $effect(() => {
+    void dashboard.loadedAt;
+    const project = dashboard.projectId;
+    void listSource.show(
+      dashboard.loaded && project && dashboard.collection === 'tasks'
+        ? { project, query: listAsk, withArchive: dashboard.includeArchived }
+        : null,
+    );
   });
 </script>
 
