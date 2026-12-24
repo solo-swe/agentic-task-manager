@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 import { useTabHistory } from '../../src/lib/navigation';
 import { DashboardState } from '../../src/lib/state.svelte';
+import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { asTally, asTaskViews, v1Tasks } from './api.helpers';
 
@@ -67,18 +68,17 @@ describe('DashboardState', () => {
   it('starts empty and unloaded', () => {
     const s = new DashboardState();
     expect(s.loaded).toBe(false);
-    expect(s.tasks).toEqual([]);
     expect(s.projectName).toBe('Task Dashboard');
   });
 
-  it('loads tasks', async () => {
+  it('loads what comes with the project’s tasks, none of them: its views ask for their own pages (ATM-1218)', async () => {
     const s = new DashboardState();
     await s.loader.load();
     expect(s.loaded).toBe(true);
     expect(s.loader.loadError).toBeNull();
-    expect(s.tasks).toHaveLength(12);
-    expect(s.taskMap.get('T-004')?.name).toBe('User login');
     expect(s.projectName).toBe('Standard Project');
+    const asked = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.includes('/tasks'));
+    expect(asked).toEqual(['/api/v1/projects/p1/tasks?limit=0']);
   });
 
   describe('pages', () => {
@@ -123,7 +123,6 @@ describe('DashboardState', () => {
           '/api/v2/workspaces/work/projects',
           '/api/v2/workspaces/work/projects/w1/tasks',
           '/api/v2/workspaces/work/projects/w1/claims',
-          '/api/v2/workspaces/work/projects/w1/worktrees',
           '/api/v2/workspaces/work/projects/w1/tally',
           '/api/v2/workspaces/work/projects/w1/stats',
           '/api/v2/workspaces/work/projects/w1/sync',
@@ -143,7 +142,7 @@ describe('DashboardState', () => {
       }
     });
 
-    it('with one project, loads the project list, then its tasks (v1) and its files from p/<id>/', async () => {
+    it('with one project, loads the project list, then what comes with its tasks (v1) and its claims', async () => {
       fetchMock = server({ projects: [project('gone', true), project('p2')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
@@ -155,7 +154,6 @@ describe('DashboardState', () => {
         '/api/projects',
         v1Tasks('p2'),
         '/p/p2/claims.json',
-        '/p/p2/worktrees.json',
         '/api/v1/projects/p2/tally',
         '/api/v1/projects/p2/stats',
         '/api/v1/projects/p2/sync',
@@ -172,7 +170,7 @@ describe('DashboardState', () => {
       const s = new DashboardState();
       await s.loader.load();
       expect(s.loaded).toBe(true);
-      expect(s.tasks.length).toBeGreaterThan(0);
+      expect(s.projectName).toBe('Standard Project');
       expect(s.stats).toBeNull();
       answerStats(new Response(JSON.stringify({ progress: { archived: 0 } }), { status: 200 }));
       await vi.waitFor(() => expect(s.stats).toEqual({ progress: { archived: 0 } }));
@@ -295,8 +293,7 @@ describe('DashboardState', () => {
       await s.loader.load();
       expect([s.detailOpen, s.detailId, location.search]).toEqual([true, 't-2', '?task=t-2']);
       // atm's answer (the details panel's read) names it by its key, in place
-      const two = s.taskMap.get(U2)!;
-      const one = s.taskMap.get(U1)!;
+      const [one, two] = KEYED.tasks as unknown as Task[];
       s.nameShownTask(two);
       expect(location.search).toBe('?task=ATM-2');
       for (const [ref, task, key] of [
@@ -370,7 +367,7 @@ describe('DashboardState', () => {
       await vi.waitFor(() => expect([s.projectId, s.loaded]).toEqual(['p2', true]));
       held.waiting[0](asTaskViews(OTHER));
       await first;
-      expect([s.projectId, s.projectName, s.tasks.length]).toEqual(['p2', 'Standard Project', 12]);
+      expect([s.projectId, s.projectName, s.meta?.id]).toEqual(['p2', 'Standard Project', undefined]);
     });
 
     it("an older poll's answer coming after a newer one's changes nothing", async () => {
@@ -385,7 +382,8 @@ describe('DashboardState', () => {
       expect(s.projectName).toBe('Standard Project');
       held.waiting[0](asTaskViews(OTHER));
       await older;
-      expect([s.projectName, s.tasks.length]).toEqual(['Standard Project', 12]);
+      // OTHER's meta (id `other`) not taken
+      expect([s.projectName, s.meta?.id]).toEqual(['Standard Project', undefined]);
     });
 
     it('a poll waits while a load is still out; a reload asked for goes ahead', async () => {
@@ -431,23 +429,6 @@ describe('DashboardState', () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(held.waiting).toHaveLength(2);
     });
-
-    it("project A's archive coming after B is shown is not B's", async () => {
-      const archiveOf = (id: string) => (url: string) => url.startsWith(v1Tasks(id)) && url.includes('archived');
-      const held = holding(server({ projects: [project('p2'), project('p3')] }), archiveOf('p3'));
-      vi.stubGlobal('fetch', held.fn);
-      history.replaceState(null, '', '/projects/p3');
-      const s = new DashboardState();
-      await s.loader.load();
-      s.loader.wantArchive();
-      await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      history.replaceState(null, '', '/projects/p2');
-      s.onNavigate();
-      await vi.waitFor(() => expect([s.projectId, s.loaded]).toEqual(['p2', true]));
-      held.waiting[0]({ ...asTaskViews(OTHER), archived: true });
-      await new Promise((r) => setTimeout(r, 0));
-      expect([s.archive, s.archiveLoaded]).toEqual([[], false]);
-    });
   });
 
   it('keeps showing the same project across reloads', async () => {
@@ -455,7 +436,7 @@ describe('DashboardState', () => {
     await s.loader.load();
     fetchMock.mockClear();
     await s.loader.reload();
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(v1Tasks('p1'));
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(`${v1Tasks('p1')}?limit=0`);
   });
 
   it('records an initial load failure', async () => {
@@ -472,7 +453,7 @@ describe('DashboardState', () => {
     await s.loader.load();
     failProjects(500);
     await s.loader.reload();
-    expect(s.tasks).toHaveLength(12);
+    expect([s.loaded, s.projectName]).toEqual([true, 'Standard Project']);
     expect(s.loader.loadError).toBeNull();
     expect(error).toHaveBeenCalledWith('Reload failed:', expect.any(Error));
   });
@@ -484,7 +465,7 @@ describe('DashboardState', () => {
     await s.loader.reload();
     expect(s.loaded).toBe(true);
     expect(s.loader.loadError).toBeNull();
-    expect(s.tasks).toHaveLength(12);
+    expect(s.projectName).toBe('Standard Project');
   });
 
   it('shows the reloading flag for 400ms', async () => {

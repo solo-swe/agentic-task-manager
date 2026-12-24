@@ -5,13 +5,13 @@ import { boardColumns, columnCards } from '../../src/lib/kanban';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTasks, loadIntoDashboard } from './components.helpers';
 import { vocabulary } from './views';
 
 /** The paged board's columns (ATM-1236) of the loaded tasks, as atm's pages would fill them: each column's tasks
  * whole, its count theirs, no pages left */
 function board(): PagedColumn[] {
-  const tasks = dashboard.tasks;
+  const tasks = fixtureTasks();
   const statuses = new Set(tasks.map((t) => t.status));
   return boardColumns(statuses, statuses, { showSkipped: false, statusFilter: new Set(), vocab: dashboard.vocab }).map(
     (def) => {

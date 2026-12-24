@@ -5,7 +5,7 @@ import { FILTER_GROUPS, filterTasks, filterValues, type FacetCounts, type Filter
 import { dashboard } from '../../src/lib/state.svelte';
 import { facetCountsOf, matchingOf } from '../../src/lib/tally';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTasks, loadIntoDashboard } from './components.helpers';
 
 // The counts are atm's facets of the filters on (ATM-1235: lib/tally.ts reads them), stubbed here by the fixture's
 // tasks counted as atm counts them, the search and the filters applied
@@ -15,7 +15,7 @@ vi.mock('../../src/lib/tally', async (actual) => ({
   matchingOf: vi.fn(),
 }));
 
-const searched = () => dashboard.search.matches(dashboard.tasks, dashboard.view.query);
+const searched = () => dashboard.search.matches(fixtureTasks(), dashboard.view.query);
 /** The tasks the search and the filters keep */
 const kept = () => filterTasks(searched(), dashboard.view.filters, dashboard.vocab, dashboard.sprints);
 /** Each group's counts among the tasks the other groups keep, as atm's facets give them */
@@ -40,7 +40,7 @@ const keptIds = () => kept().map((t) => t.id);
 
 beforeEach(() => {
   vi.mocked(facetCountsOf).mockImplementation(facets);
-  vi.mocked(matchingOf).mockImplementation(() => ({ matching: kept().length, of: dashboard.tasks.length }));
+  vi.mocked(matchingOf).mockImplementation(() => ({ matching: kept().length, of: fixtureTasks().length }));
 });
 
 const button = (container: HTMLElement, group: string, value: string) =>

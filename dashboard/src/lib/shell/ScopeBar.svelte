@@ -16,8 +16,10 @@
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
   const model = $derived(dashboard.sprints);
-  // The scope's tasks by kind, as atm's tally counts them (ATM-1221), the archive's too once the page has it
-  const counts = $derived(scopeCounts(dashboard.tally, model, dashboard.view.sprintSelection, dashboard.archiveLoaded));
+  // The scope's tasks by kind, as atm's tally counts them (ATM-1221), the archive's too while it is shown
+  const counts = $derived(
+    scopeCounts(dashboard.tally, model, dashboard.view.sprintSelection, dashboard.includeArchived),
+  );
   // One sprint: atm's figures (ATM-720), the overview card's too; other scopes count their own tasks
   const summary = $derived(scope.kind === 'sprint' ? scope.sprint : undefined);
   const percent = $derived(

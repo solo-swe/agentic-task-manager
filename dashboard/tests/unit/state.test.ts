@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LoadedTasks, ProjectEntry, RemoteProject } from '../../src/lib/load';
+import type { LoadedProject, ProjectEntry, RemoteProject } from '../../src/lib/load';
 import type { Task } from '../../src/lib/types';
 import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 
-// The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
+// The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, stats.ts,
 // overview-data.ts), what it offers to update (update-offer.svelte.ts), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
 // kept-projects.ts), the app's tabs, the page's build (release-notes.ts), the transport (http.ts), and the rules it
 // asks of filters.ts and keys.ts are other modules': faked, recording what they were asked. The address codecs
@@ -25,11 +25,9 @@ const f = vi.hoisted(() => ({
   loadWorkspaces: vi.fn(),
   loadProjects: vi.fn(),
   listRemote: vi.fn(),
+  loadProject: vi.fn(),
   loadTasks: vi.fn(),
-  loadArchive: vi.fn(),
   loadClaims: vi.fn(),
-  loadWorktrees: vi.fn(),
-  mergeWorktrees: vi.fn(),
   loadStats: vi.fn(),
   loadSync: vi.fn(),
   loadTally: vi.fn(),
@@ -116,11 +114,10 @@ vi.mock('../../src/lib/load', async (actual) => ({
   projectsFrom: (await actual<typeof import('../../src/lib/load')>()).projectsFrom,
   loadWorkspaces: f.loadWorkspaces,
   loadProjects: f.loadProjects,
+  loadProject: f.loadProject,
   loadTasks: f.loadTasks,
-  loadArchive: f.loadArchive,
 }));
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
-vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees, mergeWorktrees: f.mergeWorktrees }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
 vi.mock('../../src/lib/sync-line', () => ({ loadSync: f.loadSync }));
 vi.mock('../../src/lib/tally', async (actual) => ({
@@ -173,14 +170,12 @@ const project = (id: string, missing = false): ProjectEntry => ({
 const task = (id: string, more: Partial<Task> = {}): Task =>
   ({ id, name: `Task ${id}`, type: 'feature', status: 'todo', ...more }) as Task;
 
-/** A project's tasks as load.ts would give them */
-function loaded(name: string, tasks: Task[], more: Partial<LoadedTasks> = {}): LoadedTasks {
+/** What comes with a project's tasks, as load.ts's `loadProject` would give it (ATM-1218: none of them) */
+function loaded(name: string, more: Partial<LoadedProject> = {}): LoadedProject {
   return {
     collection: 'tasks',
     features: ['claims', 'sprints', 'reviews', 'types_and_priorities'],
     archive: 'kept',
-    tasks,
-    taskMap: new Map(tasks.map((t) => [t.id, t])),
     projectName: name,
     meta: { project: name },
     bytes: 10,
@@ -192,7 +187,7 @@ function loaded(name: string, tasks: Task[], more: Partial<LoadedTasks> = {}): L
     ...more,
   };
 }
-const answered = (l: LoadedTasks, etag = '"t1"') => ({ unchanged: false, loaded: l, validators: { etag } });
+const answered = (l: LoadedProject, etag = '"t1"') => ({ unchanged: false, loaded: l, validators: { etag } });
 const listed = (...projects: ProjectEntry[]) => ({
   unchanged: false,
   projects,
@@ -220,11 +215,10 @@ beforeEach(() => {
   setApiWorkspace('default');
   f.loadWorkspaces.mockReset().mockResolvedValue({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
   f.loadProjects.mockReset().mockResolvedValue(listed(project('p1')));
-  f.loadTasks.mockReset().mockResolvedValue(answered(loaded('One', [task('T-1', { key: 'P-1' }), task('T-2')])));
-  f.loadArchive.mockReset().mockResolvedValue({ unchanged: false, tasks: [task('T-0')], validators: { etag: '"a"' } });
+  f.loadProject.mockReset().mockResolvedValue(answered(loaded('One')));
+  // The whole answer, which a remote atm not known to speak this page's API is asked (its tasks unread)
+  f.loadTasks.mockReset().mockResolvedValue(answered(loaded('One')));
   f.loadClaims.mockReset().mockResolvedValue(new Map());
-  f.loadWorktrees.mockReset().mockResolvedValue({ unchanged: true });
-  f.mergeWorktrees.mockReset().mockImplementation((tasks: Task[]) => ({ tasks, branches: new Map() }));
   f.loadStats.mockReset().mockResolvedValue({ progress: 1 });
   f.loadSync.mockReset().mockResolvedValue(null);
   f.loadTally.mockReset().mockResolvedValue(null);
@@ -250,7 +244,7 @@ describe('loading', () => {
   it('starts empty and unloaded, read from the address and the preferences', () => {
     f.prefs = { overviewTab: 'agents', boardScope: 'all', boardHidden: ['a', 3], theme: 'nope', autoRefreshSeconds: 9 };
     const s = new DashboardState();
-    expect([s.loaded, s.tasks, s.projectName]).toEqual([false, [], 'Task Dashboard']);
+    expect([s.loaded, s.projectName]).toEqual([false, 'Task Dashboard']);
     expect([s.overviewTab, s.boardScope, s.boardHidden, s.theme, s.autoRefreshSeconds]).toEqual([
       'agents',
       'all',
@@ -263,13 +257,12 @@ describe('loading', () => {
     expect(new DashboardState().overviewTab).toBe('projects');
   });
 
-  it('the workspaces, the project list, then the one project’s tasks, claims, worktrees and stats, applied', async () => {
+  it('the workspaces, the project list, then what comes with the one project’s tasks, its claims and stats, applied', async () => {
     const s = new DashboardState();
     await s.loader.load();
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', undefined);
-    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
+    expect(f.loadProject).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
     expect(f.loadClaims).toHaveBeenCalledWith('p1');
-    expect(f.loadWorktrees).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
     expect(f.loadStats).toHaveBeenCalledWith('p1');
     expect([s.loaded, s.loader.loadError, s.projectId, s.projectName, s.route]).toEqual([
       true,
@@ -278,7 +271,6 @@ describe('loading', () => {
       'One',
       { page: 'project', id: 'p1' },
     ]);
-    expect(s.tasks.map((t) => t.id)).toEqual(['T-1', 'T-2']);
     // The landing page showing the one project: its address, in place
     expect(f.went[0]).toEqual(['/projects/p1', { replace: true }]);
     await settle();
@@ -343,33 +335,22 @@ describe('loading', () => {
     expect(f.forgetSavedViews).toHaveBeenCalledTimes(1);
   });
 
-  it('asked again, with the last answers’ validators; unchanged tasks are kept, claims and worktrees follow', async () => {
+  it('asked again, with the last answers’ validators; unchanged, the claims and the clock still move', async () => {
     const s = new DashboardState();
     await s.loader.load();
-    const tasks = s.tasks;
+    const meta = s.meta;
     const claims = new Map([['T-1', { task: 'T-1' }]]);
     f.loadProjects.mockResolvedValue({ unchanged: true });
-    f.loadTasks.mockResolvedValue({ unchanged: true });
+    f.loadProject.mockResolvedValue({ unchanged: true });
     f.loadClaims.mockResolvedValue(claims);
-    f.loadWorktrees.mockResolvedValue({ unchanged: false, worktrees: [{ branch: 'b' }], validators: { etag: '"w"' } });
+    s.loadedAt = 0;
     await s.loader.reload();
     expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
-    expect(s.tasks).toBe(tasks);
+    expect(f.loadProject).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
+    expect(s.meta).toBe(meta);
     expect(s.claims).toBe(claims);
-    expect(f.mergeWorktrees).toHaveBeenLastCalledWith(tasks, [{ branch: 'b' }]);
-    await s.loader.reload();
-    expect(f.loadWorktrees).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"w"' });
-  });
-
-  it('the worktrees merged in: the tasks and their branches are worktrees.ts’ answer', async () => {
-    const merged = [task('T-9')];
-    f.mergeWorktrees.mockReturnValue({ tasks: merged, branches: new Map([['T-9', 'dev']]) });
-    const s = new DashboardState();
-    await s.loader.load();
-    expect(s.tasks).toBe(merged);
-    expect([...s.taskMap.keys()]).toEqual(['T-9']);
-    expect(s.branches.get('T-9')).toBe('dev');
+    // The views ask atm again for their pages
+    expect(s.loadedAt).toBeGreaterThan(0);
   });
 
   it('a first load that fails says why; a reload that fails keeps what was shown, logged', async () => {
@@ -380,11 +361,11 @@ describe('loading', () => {
     await s.loader.load();
     expect([s.loader.loadError, s.loaded]).toEqual([null, true]);
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    f.loadTasks.mockRejectedValue(new Error('offline'));
+    f.loadProject.mockRejectedValue(new Error('offline'));
     await s.loader.reload();
     expect(logged).toHaveBeenCalledWith('Reload failed:', expect.any(Error));
     expect(s.loader.loadError).toBeNull();
-    expect(s.tasks.map((t) => t.id)).toEqual(['T-1', 'T-2']);
+    expect(s.projectName).toBe('One');
   });
 
   it('a reload shows its spinner for 400 ms', async () => {
@@ -399,9 +380,8 @@ describe('loading', () => {
     expect(s.loader.reloading).toBe(false);
   });
 
-  it('the worktrees failing leaves the board on the main worktree’s tasks; the stats failing, the last ones', async () => {
+  it('the stats, the sync status or the tally failing keeps the last ones, logged', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    f.loadWorktrees.mockRejectedValue(new Error('no'));
     f.loadStats.mockRejectedValue(new Error('slow'));
     f.loadSync.mockRejectedValue(new Error('slow'));
     f.loadTally.mockRejectedValue(new Error('slow'));
@@ -411,7 +391,6 @@ describe('loading', () => {
     expect(s.loaded).toBe(true);
     expect([s.stats, s.sync, s.tally]).toEqual([null, null, null]);
     expect(logged.mock.calls.map(([m]) => m)).toEqual([
-      'Loading the worktrees failed:',
       'Loading the tally failed:',
       'Loading the stats failed:',
       'Loading the sync status failed:',
@@ -426,7 +405,7 @@ describe('loading', () => {
     await s.loader.load();
     expect(s.route).toEqual({ page: 'overview' });
     expect([s.projectId, s.loaded, s.projectSourcesLoaded]).toEqual([null, false, true]);
-    expect(f.loadTasks).not.toHaveBeenCalled();
+    expect(f.loadProject).not.toHaveBeenCalled();
     expect(f.loadProjectSources).toHaveBeenCalledWith([project('a'), project('b')], []);
     expect(s.projectSources).toBe(sources);
   });
@@ -461,14 +440,14 @@ describe('loading', () => {
     const loading = s.loader.load();
     await settle();
     // Shown from the list kept, before atm answered
-    expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
+    expect(f.loadProject).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
     expect(s.loaded).toBe(true);
     answer(listed(project('p1')));
     await loading;
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', { etag: '"k"' });
     expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], [], { etag: '"l1"' });
     // The same page: not loaded again
-    expect(f.loadTasks).toHaveBeenCalledTimes(1);
+    expect(f.loadProject).toHaveBeenCalledTimes(1);
   });
 
   // ATM-1039 (docs/remote-projects-design.md §5.1): another machine's projects, read through it
@@ -548,6 +527,7 @@ describe('loading', () => {
       await s.loader.load();
       await settle();
       expect(s.projects.map((p) => p.id)).toEqual(['p1', 'atm@box']);
+      // Its atm's API not known yet: the whole answer (ATM-1218)
       expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined, 'tasks');
     });
 
@@ -699,16 +679,16 @@ describe('answers that come late (ATM-675, ATM-781)', () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
     f.address = '/projects/p1';
     let answer: (v: unknown) => void = () => {};
-    f.loadTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    f.loadProject.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const s = new DashboardState();
     const first = s.loader.load();
     await settle();
     f.address = '/projects/p2';
-    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')])));
+    f.loadProject.mockResolvedValueOnce(answered(loaded('Two')));
     await s.loader.reload();
-    answer(answered(loaded('One', [task('A-1')])));
+    answer(answered(loaded('One')));
     await first;
-    expect([s.projectId, s.projectName, s.tasks.map((t) => t.id)]).toEqual(['p2', 'Two', ['B-1']]);
+    expect([s.projectId, s.projectName]).toEqual(['p2', 'Two']);
   });
 });
 
@@ -719,25 +699,25 @@ describe('a project shown again (T-525)', () => {
     const s = new DashboardState();
     await s.loader.load();
     f.address = '/projects/p2';
-    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')])));
+    f.loadProject.mockResolvedValueOnce(answered(loaded('Two')));
     s.onNavigate();
     await settle();
     expect(s.projectName).toBe('Two');
     // Back to p1: shown from what was kept, while its load is still out
     let answer: (v: unknown) => void = () => {};
-    f.loadTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    f.loadProject.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     f.address = '/projects/p1';
     s.onNavigate();
     expect([s.projectId, s.projectName, s.loaded]).toEqual(['p1', 'One', true]);
     answer({ unchanged: true });
     await settle();
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
+    expect(f.loadProject).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
   });
 
   it('a card tab’s vocabulary (ATM-1110): the project shown’s, or one kept; none for a project not loaded', async () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
     const vocab = DEFAULT_VOCABULARY;
-    f.loadTasks.mockResolvedValue(answered(loaded('One', [task('T-1')], { vocab })));
+    f.loadProject.mockResolvedValue(answered(loaded('One', { vocab })));
     f.address = '/projects/p1';
     const s = new DashboardState();
     expect(s.cardVocab('p1')).toBeNull();
@@ -749,7 +729,7 @@ describe('a project shown again (T-525)', () => {
       ...vocab,
       statuses: vocab.statuses.map((d) => (d.id === 'done' ? { ...d, label: 'Shipped' } : d)),
     };
-    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')], { vocab: shipping })));
+    f.loadProject.mockResolvedValueOnce(answered(loaded('Two', { vocab: shipping })));
     s.onNavigate();
     await settle();
     expect(s.cardVocab('p2')).toEqual(shipping);
@@ -1097,7 +1077,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     /** Projects p1, p2 and p3 visited in `order`, each at `address(id)`: the tab each one showed */
     async function visit(order: string[], address: (id: string) => string) {
       f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
-      f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
+      f.loadProject.mockImplementation(async (id: string) => answered(loaded(id)));
       f.address = address(order[0]);
       const s = new DashboardState();
       await s.loader.load();
@@ -1140,7 +1120,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
   describe('each project remembers its own tab (ATM-1074)', () => {
     beforeEach(() => {
       f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
-      f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
+      f.loadProject.mockImplementation(async (id: string) => answered(loaded(id)));
     });
 
     it('a tab its address names becomes the project’s own: on load, on a link, on a tab chosen', async () => {
@@ -1309,53 +1289,32 @@ describe('pages, tabs and workspaces', () => {
 });
 
 describe('the archive', () => {
-  it('loaded once wanted, then with each load, conditionally; included, it is wanted', async () => {
+  it('counted from meta.archived, else as atm’s tally counts it; included on request', async () => {
+    f.loadTally.mockResolvedValue({ working: { tasks: 2 }, archived: { tasks: 3 } });
     const s = new DashboardState();
     await s.loader.load();
+    expect(s.archivedCount).toBe(3);
     s.setIncludeArchived(true);
-    s.loader.wantArchive();
-    await settle();
-    expect(f.loadArchive).toHaveBeenCalledTimes(1);
-    expect(f.loadArchive).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
-    expect([s.archiveLoaded, s.archivedCount, s.includeArchived]).toEqual([true, 1, true]);
-    expect(s.archive.map((t) => t.id)).toEqual(['T-0']);
+    expect(s.includeArchived).toBe(true);
+    f.loadProject.mockResolvedValueOnce(answered(loaded('One', { meta: { project: 'One', archived: 7 } })));
     await s.loader.reload();
-    expect(f.loadArchive).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"a"' });
+    expect(s.archivedCount).toBe(7);
   });
 
-  it('a project that keeps none (sidedb, ATM-1216) counts none, whatever its meta says, and is never asked for one', async () => {
+  it('a project that keeps none (sidedb, ATM-1216) counts none, whatever its meta says, and is never included', async () => {
     const s = new DashboardState();
     s.includeArchived = true;
-    f.loadTasks.mockResolvedValueOnce(
-      answered(loaded('One', [task('T-1')], { archive: 'not_needed', meta: { project: 'One', archived: 7 } })),
+    f.loadProject.mockResolvedValueOnce(
+      answered(loaded('One', { archive: 'not_needed', meta: { project: 'One', archived: 7 } })),
     );
     await s.loader.load();
     expect([s.archiveMode, s.archivedCount, s.includeArchived]).toEqual(['not_needed', 0, false]);
     s.setIncludeArchived(true);
-    await settle();
     expect(s.includeArchived).toBe(false);
-    expect(f.loadArchive).not.toHaveBeenCalled();
-    // A project that keeps one again: its count, and the archive asked for when included
-    f.loadTasks.mockResolvedValueOnce(
-      answered(loaded('One', [task('T-1')], { meta: { project: 'One', archived: 7 } })),
-    );
+    // A project that keeps one again: its count
+    f.loadProject.mockResolvedValueOnce(answered(loaded('One', { meta: { project: 'One', archived: 7 } })));
     await s.loader.reload();
     expect([s.archiveMode, s.archivedCount]).toEqual(['kept', 7]);
-    s.setIncludeArchived(true);
-    await settle();
-    expect(f.loadArchive).toHaveBeenCalledTimes(1);
-  });
-
-  it('a failure is logged; with no project, nothing is asked', async () => {
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    new DashboardState().loader.wantArchive();
-    expect(f.loadArchive).not.toHaveBeenCalled();
-    const s = new DashboardState();
-    await s.loader.load();
-    f.loadArchive.mockRejectedValueOnce(new Error('no'));
-    s.loader.wantArchive();
-    await settle();
-    expect(logged).toHaveBeenCalledWith('Loading the archive failed:', expect.any(Error));
   });
 });
 

@@ -63,14 +63,14 @@ export interface ProjectEntry {
   logo?: string | null;
 }
 
-export interface LoadedTasks {
+/** What atm serves with a project's tasks: what a project's page loads, its tasks being its views' own pages
+ * (ATM-1218) */
+export interface LoadedProject {
   /** The collection they are of (ADR-019), and what its policy turns on */
   collection: Collection;
   features: Feature[];
   /** Whether the project's store keeps an archive (ATM-1216): a project on sidedb keeps none, and shows no archive */
   archive: ArchiveMode;
-  tasks: Task[];
-  taskMap: Map<string, Task>;
   projectName: string;
   meta: TasksFile['meta'];
   /** The file's size, in characters (≈ bytes: task files are mostly ASCII), for the archive notice (D-5.4) */
@@ -84,6 +84,12 @@ export interface LoadedTasks {
   /** Its sprints and releases as atm counts them (ATM-720) */
   sprints: SprintModel;
   releases: Release[];
+}
+
+/** A project with all its tasks: what the views across projects read */
+export interface LoadedTasks extends LoadedProject {
+  tasks: Task[];
+  taskMap: Map<string, Task>;
 }
 
 /** What atm serves beside the tasks, for parseTasksFile */
@@ -105,13 +111,25 @@ export function parseTasksFile(
 ): LoadedTasks {
   const tasks = data.tasks ?? [];
   return {
+    ...projectFacts(data.meta, bytes, problems, archiveHint, served),
+    tasks,
+    taskMap: new Map(tasks.map((t) => [t.id, t])),
+  };
+}
+
+function projectFacts(
+  meta: TasksFile['meta'],
+  bytes: number,
+  problems: string[],
+  archiveHint: ArchiveHint | null,
+  served: TaskFileExtras,
+): LoadedProject {
+  return {
     collection: served.collection ?? 'tasks',
     features: served.features ?? [...EVERY_FEATURE],
     archive: served.archive ?? 'kept',
-    tasks,
-    taskMap: new Map(tasks.map((t) => [t.id, t])),
-    projectName: data.meta?.project || DEFAULT_PROJECT_NAME,
-    meta: data.meta,
+    projectName: meta?.project || DEFAULT_PROJECT_NAME,
+    meta,
     bytes,
     problems,
     archiveHint,
@@ -375,6 +393,26 @@ function viewedTasks(list: TaskViewList): Task[] {
     : [];
 }
 
+/** What a v1 tasks response serves with its tasks */
+function factsOf(list: TaskViewList): LoadedProject {
+  const problems = Array.isArray(list.problems) ? list.problems.filter((p): p is string => typeof p === 'string') : [];
+  return projectFacts(
+    list.meta,
+    // atm says how big its task data is; an answer without it (none is) counts as small
+    typeof list.bytes === 'number' ? list.bytes : 0,
+    problems,
+    isHint(list.archive_hint) ? list.archive_hint : null,
+    {
+      collection: collectionOf(list.collection),
+      features: featuresOf(list.features),
+      archive: archiveModeOf(list.archive),
+      vocab: fromServed(list.vocabulary),
+      sprints: fromServedSprints(list.sprints),
+      releases: Array.isArray(list.releases) ? list.releases : [],
+    },
+  );
+}
+
 /**
  * Fetches a project's tasks of `collection` (from the v1 route, with its meta: its tasks, or its inbox's items),
  * conditionally when `since` is given: a 304 means unchanged, and nothing is parsed. Rejects with "HTTP <status>" for
@@ -390,26 +428,31 @@ export async function loadTasks(
   const file = await fetchFile(url, fetchFn, since);
   if (file.unchanged) return file;
   const list = (file.data ?? {}) as TaskViewList;
-  const problems = Array.isArray(list.problems) ? list.problems.filter((p): p is string => typeof p === 'string') : [];
+  const tasks = viewedTasks(list);
   return {
     unchanged: false,
-    loaded: parseTasksFile(
-      { meta: list.meta, tasks: viewedTasks(list) },
-      // atm says how big its task data is; an answer without it (none is) counts as small
-      typeof list.bytes === 'number' ? list.bytes : 0,
-      problems,
-      isHint(list.archive_hint) ? list.archive_hint : null,
-      {
-        collection: collectionOf(list.collection),
-        features: featuresOf(list.features),
-        archive: archiveModeOf(list.archive),
-        vocab: fromServed(list.vocabulary),
-        sprints: fromServedSprints(list.sprints),
-        releases: Array.isArray(list.releases) ? list.releases : [],
-      },
-    ),
+    loaded: { ...factsOf(list), tasks, taskMap: new Map(tasks.map((t) => [t.id, t])) },
     validators: file.validators,
   };
+}
+
+export type ProjectResult = { unchanged: true } | { unchanged: false; loaded: LoadedProject; validators: Validators };
+
+/**
+ * Fetches what atm serves with a project's tasks of `collection`, none of them (ATM-1218: the tasks route's page of
+ * none, `limit=0`), conditionally when `since` is given, as `loadTasks`: what a project's page loads, its views asking
+ * for their own pages.
+ */
+export async function loadProject(
+  project: string,
+  fetchFn: Fetch = browserFetch,
+  since?: Validators,
+  collection: Collection = 'tasks',
+): Promise<ProjectResult> {
+  const query = collection === 'tasks' ? 'limit=0' : `collection=${collection}&limit=0`;
+  const file = await fetchFile(`${v1TasksUrl(project)}?${query}`, fetchFn, since);
+  if (file.unchanged) return file;
+  return { unchanged: false, loaded: factsOf((file.data ?? {}) as TaskViewList), validators: file.validators };
 }
 
 export type ArchiveResult = { unchanged: true } | { unchanged: false; tasks: Task[]; validators: Validators };

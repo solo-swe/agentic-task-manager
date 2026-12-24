@@ -370,6 +370,19 @@ function questionKeeps(view: ServedView, query: URLSearchParams): boolean {
 /** The tasks route's answer to a List query (ATM-1235) from the views `json` holds, as atm-lib answers it: the views
  * the query's groups keep (and its search, `found`: the IDs atm's search finds), in its order (`key`, `priority`; none:
  * the file's), its page, how many it keeps and those by kind. A projection of atm's views, as the tally's */
+/** The tasks route's page of none (ATM-1218, `limit=0`) of the views `json` holds: what comes with them and their total,
+ * none of them; an answer that isn't views (a test's broken body) as it is */
+function withoutTasks(json: string): string {
+  let answer: Record<string, unknown>;
+  try {
+    answer = JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return json;
+  }
+  if (!answer || typeof answer !== 'object' || !Array.isArray(answer.tasks)) return json;
+  return JSON.stringify({ ...answer, tasks: [], total: answer.tasks.length });
+}
+
 function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<string> | null): string {
   const kept = viewsIn(json)
     .filter((v) => found === null || found.has(String(v.task.id)))
@@ -1621,8 +1634,10 @@ export class TasksServer {
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
     await this.page.route(V1_TASKS, (route) => {
       const query = new URL(route.request().url()).searchParams;
+      // A page of none (ATM-1218): what a project's page loads, the rest of the answer as the load's below
+      const none = query.get('limit') === '0';
       // A page of a List query (ATM-1235): what its groups and its search keep, as atm answers it
-      if (query.has('limit')) {
+      if (query.has('limit') && !none) {
         const answer = this.listAnswer(decodeURIComponent(V1_TASKS.exec(route.request().url())![1]), query);
         return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
       }
@@ -1649,10 +1664,11 @@ export class TasksServer {
         if (!mine || this.body === null) return route.fulfill({ status: 404, body: 'not found' });
         this.inboxRequests.push(route.request().url());
         const items = query.get('archived') === 'true' ? this.inboxArchive : this.inbox;
+        const views = asInboxViews(this.body, inboxFile(this.body, items));
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: asInboxViews(this.body, inboxFile(this.body, items)),
+          body: none ? withoutTasks(views) : views,
         });
       }
       // ?archived=true: the archive's tasks (T-372), as tasks-archive.json was served: counted, a 404 without one
@@ -1667,11 +1683,13 @@ export class TasksServer {
               body: asTaskViews(this.body, this.archiveBody, true),
             });
       }
-      return answerTasks(route, V1_TASKS, (body) =>
-        body === this.body
-          ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
-          : asTaskViews(body),
-      );
+      return answerTasks(route, V1_TASKS, (body) => {
+        const views =
+          body === this.body
+            ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+            : asTaskViews(body);
+        return none ? withoutTasks(views) : views;
+      });
     });
     await this.page.route(V1_STATS, (route) => {
       const url = new URL(route.request().url());
@@ -2801,8 +2819,11 @@ export class TasksServer {
         this.projectTaskRequests++;
         if (!body) return unknown;
         const filters = args.filters as { archived?: boolean; collection?: string; limit?: unknown } | undefined;
+        // A page of none (ATM-1218): what a project's page loads, as the load below with no task
+        const none = filters?.limit === 0;
+        const loaded = (text: string) => views(none ? withoutTasks(text) : text);
         // A page of a List query (ATM-1235), as the route answers it
-        if (filters?.limit !== undefined) {
+        if (filters?.limit !== undefined && !none) {
           const answer = this.listAnswer(project, queryOfFilters(filters));
           return answer.status === 200
             ? { ok: views(answer.body) }
@@ -2811,14 +2832,14 @@ export class TasksServer {
         if (filters?.collection === 'inbox')
           return project !== this.projectId
             ? unknown
-            : { ok: views(asInboxViews(body, inboxFile(body, filters.archived ? this.inboxArchive : this.inbox))) };
+            : { ok: loaded(asInboxViews(body, inboxFile(body, filters.archived ? this.inboxArchive : this.inbox))) };
         const archived = filters?.archived;
         if (archived)
           return this.archiveBody === null || project !== this.projectId
             ? { error: { kind: 'not_found', message: 'not found' } }
             : { ok: views(asTaskViews(body, this.archiveBody, true)) };
         return {
-          ok: views(
+          ok: loaded(
             project === this.projectId
               ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
               : asTaskViews(body),

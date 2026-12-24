@@ -237,7 +237,7 @@ fn a_search_keeps_the_tasks_it_finds_and_one_that_isnt_a_search_is_400() {
 }
 
 /// The page (ATM-1220): `sort`, `offset` and `limit` cut what the filters keep, and `total` counts it before the cut;
-/// each page is a version of its own; an order atm doesn't know, an offset that isn't a count or a limit out of 1 to
+/// each page is a version of its own; an order atm doesn't know, an offset that isn't a count or a limit out of 0 to
 /// 1,000 is the request's fault, untagged
 #[test]
 fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() {
@@ -263,6 +263,10 @@ fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() 
         ("T-3".into(), json!(2))
     );
     assert_eq!(page("sort=key&offset=9"), (String::new(), json!(3)));
+    // A page of none (ATM-1218): what comes with the tasks, and their total, without any
+    let none = answer(get_tasks(&member, &query("limit=0"), &plain())).unstamped();
+    assert_eq!((ids(&none).len(), &none["total"]), (0, &json!(3)));
+    assert!(!none["meta"].is_null() && !none["vocabulary"].is_null() && !none["sprints"].is_null());
     // The List's and the board's orders (ATM-1237): T-1 and T-3 to do and ready (no dependencies), by number
     assert_eq!(page("sort=priority"), ("T-1 T-2 T-3".into(), json!(3)));
     assert_eq!(page("sort=ready_first"), ("T-1 T-3 T-2".into(), json!(3)));
@@ -278,7 +282,6 @@ fn a_page_of_what_the_filters_keep_comes_with_its_total_and_a_bad_page_is_400() 
         "sort=name",
         "offset=-1",
         "offset=x",
-        "limit=0",
         "limit=1001",
         "limit=x",
     ] {

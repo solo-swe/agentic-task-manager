@@ -31,8 +31,9 @@ test.describe('loading tasks.json', () => {
     page,
     tasksServer,
   }) => {
-    // The page's whole load, not a List's or a column's page (ATM-1235, ATM-1236), which is never cached
-    const whole = (r: Request) => V1_TASKS.test(r.url()) && !new URL(r.url()).searchParams.has('limit');
+    // The page's load, a page of none (ATM-1218), not a List's or a column's page (ATM-1235, ATM-1236), which is
+    // never cached
+    const whole = (r: Request) => V1_TASKS.test(r.url()) && new URL(r.url()).searchParams.get('limit') === '0';
     const first = page.waitForRequest(whole);
     await openDashboard(page, tasksServer, 'minimal');
     expect((await first).headers()['if-none-match']).toBeUndefined();

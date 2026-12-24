@@ -6,7 +6,7 @@ import { loadClaims } from './claims';
 import { keepProjects, keptProjects } from './kept-projects';
 import { latest, type Ticket } from './latest';
 import {
-  loadArchive,
+  loadProject,
   loadProjects,
   loadTasks,
   loadWorkspaces,
@@ -29,18 +29,18 @@ import { loadStats } from './stats';
 import { loadSync } from './sync-line';
 import { loadTally } from './tally';
 import { forgetSavedViews } from './view-store';
-import { loadWorktrees, type WorktreesResult } from './worktrees';
 
 const RELOAD_SPIN_MS = 400;
 /** How long the list waits for a machine's projects (ATM-1039): one slower, or away, shows its last answer */
 const REMOTE_LIST_MS = 3000;
 
 /** A project's validators, kept with it (T-525) so the load after going back to it asks only what changed */
-export type ProjectValidators = { validators: Validators | undefined; worktreesValidators: Validators | undefined };
+export type ProjectValidators = { validators: Validators | undefined };
 
 /** What the page asks the server, and when (ATM-1143, out of the dashboard's state): the workspaces, the project list,
- * the project's files, the archive and the overview's sources, each asked with what was last answered (its ETag) and
- * applied only while it is the latest answer for what is shown (ATM-675); the dashboard's state shows each answer. */
+ * what comes with the project's tasks (ATM-1218: its views ask for their own pages) and the overview's sources, each
+ * asked with what was last answered (its ETag) and applied only while it is the latest answer for what is shown
+ * (ATM-675); the dashboard's state shows each answer. */
 export class PageLoader {
   readonly #page: DashboardState;
 
@@ -59,18 +59,14 @@ export class PageLoader {
   // The last answers' ETag / Last-Modified: a poll asks whether they changed, and skips the work when they haven't
   #tasks: Validators | undefined;
   #projects: Validators | undefined;
-  #archive: Validators | undefined;
-  #worktrees: Validators | undefined;
-  #archiveWanted = false;
   /** The old per-project views are removed on the first load (ATM-894) */
   #savedViewsForgotten = false;
   /** What is shown, by workspace, project and collection: a load's answer applies only while it is (ATM-675) */
   #shownKey = () =>
     this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
-  /** The page's loads (a load, a task opened on the Omniboard), the archive's and the overview's: only the latest
-   * one's answer is applied, and only while what it was for is shown (ATM-675, audit D1) */
+  /** The page's loads (a load, a task opened on the Omniboard) and the overview's: only the latest one's answer is
+   * applied, and only while what it was for is shown (ATM-675, audit D1) */
   #loads = latest(this.#shownKey);
-  #archiveLoads = latest(this.#shownKey);
   #sourcesLoads = latest(() => this.#page.workspace);
   /** A tick came while a load was out, and no load has started since */
   #pollMissed = false;
@@ -129,16 +125,6 @@ export class PageLoader {
     else await this.reload();
   }
 
-  /**
-   * A view needs history (D-5.2): load the archive now, and keep it current with the polls from then on. Failures
-   * are logged only; the views then show tasks.json alone.
-   */
-  wantArchive() {
-    if (this.#archiveWanted) return;
-    this.#archiveWanted = true;
-    void this.#refreshArchive().catch((e) => console.error('Loading the archive failed:', e));
-  }
-
   /** The workspaces read again, after the Workspaces screen changed them (ATM-844) */
   reloadWorkspaces(): Promise<void> {
     return this.#refreshWorkspaces();
@@ -159,39 +145,16 @@ export class PageLoader {
   forgetProject() {
     this.loadError = null;
     this.#tasks = undefined;
-    this.#archive = undefined;
-    this.#worktrees = undefined;
-    this.#archiveWanted = false;
   }
 
   /** A project shown again from what was kept of it (T-525): asked with its validators as they were */
   resumeProject(kept: ProjectValidators) {
     this.#tasks = kept.validators;
-    this.#worktrees = kept.worktreesValidators;
   }
 
   /** The project shown's validators, to keep with it */
   projectValidators(): ProjectValidators {
-    return { validators: this.#tasks, worktreesValidators: this.#worktrees };
-  }
-
-  async #refreshArchive() {
-    const page = this.#page;
-    if (!page.projectId) return;
-    const key = this.#shownKey();
-    const ticket = this.#archiveLoads.ask();
-    try {
-      const result = await loadArchive(page.projectId, browserFetch, page.archiveLoaded ? this.#archive : undefined);
-      // Another project shown by now, or a newer answer already in: this one changes nothing
-      if (!ticket.current(key)) return;
-      if (!result.unchanged) {
-        this.#archive = result.validators;
-        page.archive = result.tasks;
-      }
-      page.archiveLoaded = true;
-    } finally {
-      ticket.done();
-    }
+    return { validators: this.#tasks };
   }
 
   async #fetchAndApply() {
@@ -354,26 +317,20 @@ export class PageLoader {
     return page.showRoute();
   }
 
-  /** The project's tasks, claims and worktrees, shown (the project's page, or a task opened on the Omniboard);
-   * whether they were: not when another project (or the same ID in another workspace) is shown by the time they come,
-   * or a newer load was asked for (ATM-675) */
+  /** What comes with the project's tasks, and its claims, shown (the project's page, or a task opened on the
+   * Omniboard); whether they were: not when another project (or the same ID in another workspace) is shown by the
+   * time they come, or a newer load was asked for (ATM-675). Its tasks are its views' own pages (ATM-1218), each from
+   * the worktree where it got furthest (ATM-1242) */
   async #loadProjectData(project: string, ticket: Ticket): Promise<boolean> {
     const page = this.#page;
     const collection = page.collection;
     const key = page.keptKey(project, collection);
     const loads = Promise.all([
       // The validators are this project's collection's (forgetProject forgets another's), from its page or the
-      // Omniboard
-      loadTasks(project, browserFetch, this.#tasks, collection),
+      // Omniboard. A remote atm not known to speak this page's API (an older one refuses a page of none) is asked
+      // the whole answer, its tasks unread
+      (page.viewsFit === 'compatible' ? loadProject : loadTasks)(project, browserFetch, this.#tasks, collection),
       loadClaims(project),
-      // Worktrees are extra: a failure leaves the board on the main worktree's tasks (logged only)
-      loadWorktrees(project, browserFetch, this.#worktrees).catch((e): WorktreesResult => {
-        console.error('Loading the worktrees failed:', e);
-        return { unchanged: true };
-      }),
-      this.#archiveWanted
-        ? this.#refreshArchive().catch((e) => console.error('Reloading the archive failed:', e))
-        : undefined,
       // The tally (ATM-1221): with the tasks, as their view is checked against it; a failure keeps the last (logged)
       loadTally(project, collection).catch((e): null => {
         console.error('Loading the tally failed:', e);
@@ -396,18 +353,11 @@ export class PageLoader {
       },
       (e) => console.error('Loading the sync status failed:', e),
     );
-    const [result, claims, trees, , tally] = await loads;
-    // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's, the
-    // worktrees neither
+    const [result, claims, tally] = await loads;
+    // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's
     if (!ticket.current(key)) return false;
-    if (!trees.unchanged) this.#worktrees = trees.validators;
     if (!result.unchanged) this.#tasks = result.validators;
-    page.showLoaded(project, {
-      loaded: result.unchanged ? null : result.loaded,
-      claims,
-      worktrees: trees.unchanged ? null : trees.worktrees,
-      tally,
-    });
+    page.showLoaded(project, { loaded: result.unchanged ? null : result.loaded, claims, tally });
     return true;
   }
 

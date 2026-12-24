@@ -33,6 +33,26 @@ test.describe('the paged board', () => {
     expect(tasksServer.listRequests).toContain('status=todo&sort=ready_first&offset=50&limit=50');
   });
 
+  test('the project page asks atm for no task beyond its pages (ATM-1218): its load is a page of none', async ({
+    page,
+    tasksServer,
+  }) => {
+    const asked: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (/\/api\/v1\/projects\/[^/]+\/tasks$/.test(url.pathname)) asked.push(url.search);
+    });
+    await openDashboard(page, tasksServer, many(120, 3), { tab: 'kanban' });
+    await expect(page.locator('.kanban-column[data-status="todo"] .kanban-card')).toHaveCount(50);
+    await page.locator('#tab-list').click();
+    await expect(page.locator('.task-card').first()).toBeVisible();
+    // Every request for its tasks names its page: the load's of none, the views' of 50 at most
+    expect(asked).toContain('?limit=0');
+    expect(asked.every((query) => /[?&]limit=(0|[1-9]\d?)(&|$)/.test(query))).toBe(true);
+    const shown = asked.map((query) => Number(new URLSearchParams(query).get('limit')));
+    expect(Math.max(...shown)).toBeLessThanOrEqual(50);
+  });
+
   test('a project still on phases is paged too (ATM-1240): its phases as sprints, the other columns by phase then key', async ({
     page,
     tasksServer,

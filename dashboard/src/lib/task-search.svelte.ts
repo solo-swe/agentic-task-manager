@@ -6,7 +6,7 @@ import type { Collection } from './collections';
 import { findTasks, type SearchFound } from './load';
 import type { Task } from './types';
 
-/** What a search is asked of: a project's collection, the archive too once it is loaded */
+/** What a search is asked of: a project's collection, the archive too where one is kept */
 export interface SearchScope {
   project: string;
   collection: Collection;

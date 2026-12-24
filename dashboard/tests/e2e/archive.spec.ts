@@ -72,7 +72,9 @@ test.describe('archive', () => {
     await closeFilters(page);
     await expect(page.locator('.task-card')).toHaveCount(15);
     await expect(matchCount(page)).toHaveText('15 of 15 tasks');
-    expect(tasksServer.archiveRequests).toBe(1);
+    // The archive's tasks as the List's own pages (ATM-1218), never its whole load
+    expect(tasksServer.listRequests.some((q) => q.includes('archived=true'))).toBe(true);
+    expect(tasksServer.archiveRequests).toBe(0);
     await page.locator('#task-search').fill('guidelines');
     await expect(page.locator('.task-card')).toHaveCount(1);
     await page.locator('.task-card[data-id="T-091"] .task-name').click();

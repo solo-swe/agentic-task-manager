@@ -123,7 +123,8 @@ Before the first claim there is no store yet, and the answer is an empty list.
   got further than every other, by the merge driver's ranking (atm-common's `Progress`: to do; then active, blocked or in review;
   then done or skipped), the first listed on a tie, the main worktree's first; a task only linked worktrees have, from
   the first of them. The dashboard shows all of them on one board as `shown` says, with that worktree's branch on its
-  card, and ranks nothing itself.
+  card, and ranks nothing itself: from the tasks route's answer below, merged by atm (ATM-1218: the page no longer
+  reads this file).
 - The v1 tasks route and the tally (§2.5) serve the project's tasks merged so already (ATM-1242, API 4.1): each
   shown copy in place of the main worktree's, those only linked worktrees have after the rest, each with the branch
   it is from (its path when detached or unknown) in `derived.from_worktree`; filtered, grouped, ordered, counted and
@@ -283,7 +284,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   `recently_updated` or `recently_created`, newest first, a task
   without the time last; ATM-1237's for the List and the board: `priority`, the most urgent effective priority first,
   then by number; `ready_first`, the ready tasks first, then by priority and number; `recently_started` and
-  `recently_completed`, newest first), `offset` (how many to skip) and `limit` (1 to 1,000) cut what the filters keep,
+  `recently_completed`, newest first), `offset` (how many to skip) and `limit` (0 to 1,000; 0, API 4.2, ATM-1218: no
+  task, what comes with them and their count alone, which a project's page loads, its views asking for their own
+  pages; an atm on an older API, refusing it, is asked the whole answer) cut what the filters keep,
   and the answer's `total` counts it before the cut: a filter's "12 tasks match"; its `kinds` (ATM-1237) counts those
   tasks by the kind of their status (`todo`, `active`, `review`, `blocked`, `done`, `skipped`): a list group's "3 of 8
   done". In the `label` and `component` groups `:none` keeps the tasks with none (the List's No label and No component

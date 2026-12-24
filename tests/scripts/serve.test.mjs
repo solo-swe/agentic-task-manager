@@ -3376,7 +3376,9 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(await paged('sort=key&limit=2'), [['FND-1', 'FND-2'], 3]);
         assert.deepEqual(await paged('sort=key&offset=2&limit=2'), [['FND-3'], 3]);
         assert.deepEqual(await paged('search=config&sort=key&limit=1'), [['FND-1'], 2]);
-        assert.equal((await fetch(`${tasksUrl}?limit=0`)).status, 400);
+        // A page of none (ATM-1218): the project's facts and the total, no task
+        assert.deepEqual(await paged('limit=0'), [[], 3]);
+        assert.equal((await fetch(`${tasksUrl}?limit=1001`)).status, 400);
         // The tally (ATM-1221): the same on both stores, of the tasks by default and of the inbox when named
         const tallyUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/tally`;
         const tally = await (await fetch(tallyUrl)).json();

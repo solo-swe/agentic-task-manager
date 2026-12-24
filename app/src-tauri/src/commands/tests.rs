@@ -428,18 +428,21 @@ fn a_search_that_isnt_one_is_refused() {
     );
 }
 
-/// A page size out of 1 to 1,000 is refused before anything is read (ATM-1220)
+/// A page size out of 0 to 1,000 is refused before anything is read (ATM-1220); a page of none is the project's load
+/// (ATM-1218)
 #[test]
 fn a_page_size_out_of_its_range_is_refused() {
-    for limit in [0, 1001] {
-        let filters: TaskFilters =
-            serde_json::from_value(json!({"limit": limit})).expect("the page's filters");
-        let refused = Filters::try_from(filters).unwrap_err();
-        assert!(
-            matches!(refused, atm_common::Error::Invalid(_)),
-            "{refused}"
-        );
-    }
+    let filters: TaskFilters =
+        serde_json::from_value(json!({"limit": 1001})).expect("the page's filters");
+    let refused = Filters::try_from(filters).unwrap_err();
+    assert!(
+        matches!(refused, atm_common::Error::Invalid(_)),
+        "{refused}"
+    );
+    let none: TaskFilters =
+        serde_json::from_value(json!({"limit": 0})).expect("the page's filters");
+    let page = Filters::try_from(none).expect("a page of none").page;
+    assert_eq!(page.size.map(PageSize::get), Some(0));
 }
 
 /// A filter of the wrong shape is refused before any command runs (Tauri's deserializing)

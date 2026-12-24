@@ -3,7 +3,6 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
@@ -148,10 +147,11 @@ impl ListCount {
     }
 }
 
-/// How many tasks a page holds at most: 1 to [`PageSize::MAX`].
+/// How many tasks a page holds at most: 0 to [`PageSize::MAX`]. A page of none asks for what comes with the tasks
+/// (the project's facts, how many tasks the query keeps) without any of them (ATM-1218: what a page loads first).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(transparent)]
-pub struct PageSize(NonZeroU32);
+pub struct PageSize(u32);
 
 impl PageSize {
     /// The most a page holds: a page is what a view shows, never the whole of a long list.
@@ -160,7 +160,7 @@ impl PageSize {
     /// A page's size as a query gives it.
     ///
     /// # Errors
-    /// `Invalid` for one that isn't a whole number from 1 to [`PageSize::MAX`].
+    /// `Invalid` for one that isn't a whole number from 0 to [`PageSize::MAX`].
     pub fn parse(text: &str) -> Result<Self> {
         text.parse::<u32>()
             .map_err(|_| Self::refused(text))
@@ -170,21 +170,22 @@ impl PageSize {
     /// A page of `size` tasks.
     ///
     /// # Errors
-    /// `Invalid` for 0 or more than [`PageSize::MAX`].
+    /// `Invalid` for more than [`PageSize::MAX`].
     pub fn new(size: u32) -> Result<Self> {
-        NonZeroU32::new(size)
-            .filter(|n| n.get() <= Self::MAX)
-            .map(Self)
-            .ok_or_else(|| Self::refused(&size.to_string()))
+        if size <= Self::MAX {
+            Ok(Self(size))
+        } else {
+            Err(Self::refused(&size.to_string()))
+        }
     }
 
     fn refused(text: &str) -> Error {
-        Error::Invalid(format!("a page holds 1 to {} tasks, not {text}", Self::MAX))
+        Error::Invalid(format!("a page holds 0 to {} tasks, not {text}", Self::MAX))
     }
 
     #[must_use]
     pub const fn get(self) -> u32 {
-        self.0.get()
+        self.0
     }
 }
 

@@ -6,6 +6,7 @@ import {
   findTasks,
   loadTaskPage,
   loadArchive,
+  loadProject,
   loadProjects,
   loadTasks,
   loadWorkspaces,
@@ -425,6 +426,35 @@ describe('loadTasks', () => {
   it('rejects on invalid JSON', async () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse('{ not json'));
     await expect(loadTasks('p1', fetchFn)).rejects.toThrow(SyntaxError);
+  });
+});
+
+describe('loadProject (ATM-1218)', () => {
+  it('asks the tasks route for none of its tasks, its collection named; takes what comes with them', async () => {
+    const answer = { ...asTaskViews(standard, 99), tasks: [], archive: 'not_needed', archive_hint: null };
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(answer), { headers: { ETag: '"p1"' } }));
+    const result = await loadProject('p1', fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(`${v1Tasks('p1')}?limit=0`, { cache: 'no-store', headers: {} });
+    expect(result.unchanged).toBe(false);
+    if (result.unchanged) return;
+    expect([result.loaded.projectName, result.loaded.bytes, result.loaded.archive]).toEqual([
+      'Standard Project',
+      99,
+      'not_needed',
+    ]);
+    expect(result.loaded.sprints.sprints.map((s) => s.id)).toEqual(['Phase 0', 'Phase 1', 'Phase 2']);
+    expect('tasks' in result.loaded).toBe(false);
+    expect(result.validators).toEqual({ etag: '"p1"' });
+    await loadProject('p1', fetchFn, undefined, 'inbox');
+    expect(fetchFn).toHaveBeenLastCalledWith(`${v1Tasks('p1')}?collection=inbox&limit=0`, {
+      cache: 'no-store',
+      headers: {},
+    });
+  });
+
+  it('asks whether it changed; a 304 means unchanged', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response(null, { status: 304 }));
+    expect(await loadProject('p1', fetchFn, { etag: '"p1"' })).toEqual({ unchanged: true });
   });
 });
 

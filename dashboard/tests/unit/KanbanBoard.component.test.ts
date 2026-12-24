@@ -7,7 +7,7 @@ import { dashboard } from '../../src/lib/state.svelte';
 import { listSource } from '../../src/lib/tasks/list-source.svelte';
 import type { TasksFile } from '../../src/lib/types';
 import sprints from '../fixtures/sprints.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTasks, loadIntoDashboard } from './components.helpers';
 import { tallyOf } from './views';
 
 // The completion ring and the options moved to the scope bar (T-323): the board keeps a toolbar only without sprints
@@ -34,7 +34,7 @@ describe('KanbanBoard grouping by sprint', () => {
   // The lanes are the sprints atm's facets count (ATM-1236): the fixture's tasks tallied as atm would
   beforeEach(() => {
     loadIntoDashboard(sprints as TasksFile);
-    listSource.facets = tallyOf(dashboard.tasks, [], dashboard.vocab, dashboard.sprints);
+    listSource.facets = tallyOf(fixtureTasks(), [], dashboard.vocab, dashboard.sprints);
   });
 
   it('groups only where the board shows more than one sprint', async () => {

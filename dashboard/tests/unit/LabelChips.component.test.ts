@@ -1,14 +1,13 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import LabelChips from '../../src/lib/ui/LabelChips.svelte';
-import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 
 // In the order they show: labels without a place in meta.labels sort by name
 const LABELS = ['a-very-long-label-name-indeed', 'alpha', 'delta', 'epsilon', 'gamma'];
-const task = () => ({ ...(dashboard.taskMap.get('T-001') as Task), labels: LABELS });
+const task = (): Task => ({ ...fixtureTask('T-001'), labels: LABELS });
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((c) => c.textContent);
 
 describe('LabelChips (T-256)', () => {

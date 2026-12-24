@@ -6,7 +6,7 @@ import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task, TasksFile } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 import { shown } from './task-detail.fakes';
 
 // The details' Edit mode (ATM-1171), rendered: its fields from the task, the form it sends (the API module stubbed:
@@ -28,7 +28,7 @@ vi.mock('../../src/lib/task-detail', async (actual) => ({
   loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
 }));
 
-const T5 = () => dashboard.taskMap.get('T-005') as Task;
+const T5 = (): Task => fixtureTask('T-005');
 
 function editor(task: Task, collection: 'tasks' | 'inbox' = 'tasks') {
   const onsaved = vi.fn();

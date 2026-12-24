@@ -16,12 +16,13 @@ describe('Header', () => {
     expect(container.querySelector('#attention-count')).toBeNull();
   });
 
-  it('shows how many tasks are archived, from meta.archived, without the archive loaded', () => {
+  it('shows how many tasks are archived, from meta.archived, else as atm’s tally counts the archive', () => {
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, archived: 600 } });
     const { container } = render(Header);
     // Its phases read as sprints (not migrated)
     expect(container.querySelector('#subtitle')).toHaveTextContent('12 tasks across 3 sprints · 600 archived —');
-    expect(dashboard.archiveLoaded).toBe(false);
+    loadIntoDashboard(standard, archive as TasksFile);
+    expect(dashboard.archivedCount).toBe((archive as TasksFile).tasks?.length);
   });
 
   it('the archived count is a toggle for Include archived (T-354)', async () => {

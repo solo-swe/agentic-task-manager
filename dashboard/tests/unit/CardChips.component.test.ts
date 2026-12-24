@@ -10,12 +10,11 @@ import {
   type ChipLook,
 } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
-import { dashboard } from '../../src/lib/state.svelte';
 import { tagColor } from '../../src/lib/theme';
 import type { Task } from '../../src/lib/types';
 import CardChips from '../../src/lib/ui/CardChips.svelte';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 import { vocabulary } from './views';
 
 // A task card's chips (ATM-905, docs/ui-simplification-design.md §5.2): those the user's customization shows, in its
@@ -33,7 +32,7 @@ function showing(shown: CardChipName[], look: ChipLook = 'text'): CardChip[] {
 
 /** T-001 as a feature, with three labels (one the project names `UX`) and two components (one it doesn't have) */
 const task = (): Task => ({
-  ...(dashboard.taskMap.get('T-001') as Task),
+  ...fixtureTask('T-001'),
   type: 'feature',
   priority: 'P0',
   labels: ['spike-2', 'ux', 'later'],

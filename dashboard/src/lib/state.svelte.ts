@@ -11,7 +11,7 @@ import type { ClaimMap } from './claims';
 import { collectionOfTab, EVERY_FEATURE, type Collection, type Feature } from './collections';
 import {
   DEFAULT_PROJECT_NAME,
-  type LoadedTasks,
+  type LoadedProject,
   type ProjectEntry,
   type RemoteProject,
   type WorkspaceEntry,
@@ -109,7 +109,6 @@ import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, without
 import type { Release } from './releases';
 import { NO_SPRINTS, type SprintModel } from './sprints';
 import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
-import { mergeWorktrees, type Worktree } from './worktrees';
 import { projectKey, readView, sanitizeView } from './view-store';
 import { ProjectCache } from './project-cache.svelte';
 import { ViewSettings } from './view-settings.svelte';
@@ -188,13 +187,9 @@ export class DashboardState {
   });
   /** The overview's Activity period, apart from a project's (not saved) */
   overviewActivity = $state<{ activityRange: ActivityRange }>({ activityRange: { preset: 'all' } });
-  tasks = $state.raw<Task[]>([]);
-  // Never mutated, only replaced on (re)load, so a plain Map in $state.raw is reactive enough
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  taskMap = $state.raw<ReadonlyMap<string, Task>>(new Map());
   projectName = $state(DEFAULT_PROJECT_NAME);
   /** tasks.json's meta, as loaded */
-  meta = $state.raw<LoadedTasks['meta']>(undefined);
+  meta = $state.raw<LoadedProject['meta']>(undefined);
   /** The project's vocabularies (statuses with kinds, types, priorities, phase names), defaults where meta has none */
   vocab = $state.raw<Vocabulary>(DEFAULT_VOCABULARY);
   /** The collection whose tasks the page holds (ADR-019): the Inbox tab's the inbox's items, the other tabs' the
@@ -210,13 +205,9 @@ export class DashboardState {
     return this.route.page !== 'project' || this.features.includes(feature);
   }
   /** Live claims by task ID (who works on what), from the optional claims.json; empty without it. */
-  // Replaced on every (re)load, never mutated (like taskMap)
+  // Replaced on every (re)load, never mutated
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   claims = $state.raw<ClaimMap>(new Map());
-  /** The branch a task is shown from, when one of the project's linked git worktrees has it further along (T-179) */
-  // Replaced on every (re)load, never mutated (like taskMap)
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  branches = $state.raw<ReadonlyMap<string, string>>(new Map());
   /** When the data was last loaded; "12 m ago" labels are relative to it. */
   loadedAt = $state(Date.now());
   /** True once tasks.json has loaded successfully at least once. */
@@ -227,16 +218,10 @@ export class DashboardState {
   /** What atm finds wrong with the task file as a whole, read as far as it can be (T-377) */
   fileProblems = $state<string[]>([]);
   /** atm's suggestion to archive, when tasks.json is over meta.archive's thresholds (T-372) */
-  archiveHint = $state<LoadedTasks['archiveHint']>(null);
+  archiveHint = $state<LoadedProject['archiveHint']>(null);
   /** Why a workspace change from a project's right-click was refused (ATM-845), until the next one; the status bar
    * shows it */
   workspaceNotice = $state<string | null>(null);
-  /**
-   * tasks-archive.json's tasks (DM-5), loaded only once a view needs history (D-5.2: wantArchive); empty until then,
-   * and when there is no archive. A task in both files is shown from tasks.json (DM-5.2).
-   */
-  archive = $state.raw<Task[]>([]);
-  archiveLoaded = $state(false);
   /** Whether the project's store keeps an archive, as atm served it with the tasks (ATM-1216): on sidedb it keeps
    * none, so no view shows an archive, nor asks for one */
   archiveMode = $state<ArchiveMode>('kept');
@@ -352,16 +337,14 @@ export class DashboardState {
   offered = $derived(offeredValues(this.tally, this.includeArchived));
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
-  /** How many tasks are archived: meta.archived (written by atm archive), else the loaded archive's size; none where
-   * no archive is kept (ATM-1216), whatever a project moved to sidedb still has in its meta */
+  /** How many tasks are archived: meta.archived (written by atm archive), else as atm's tally counts the archive; none
+   * where no archive is kept (ATM-1216), whatever a project moved to sidedb still has in its meta */
   archivedCount = $derived(
     this.archiveMode === 'not_needed'
       ? 0
       : typeof this.meta?.archived === 'number'
         ? this.meta.archived
-        : this.archiveLoaded
-          ? this.archive.length
-          : 0,
+        : (this.tally?.archived.tasks ?? 0),
   );
 
   /** The other listed projects, for a reference to another project's task (ADR-007 §7): their tasks when the overview
@@ -493,11 +476,8 @@ export class DashboardState {
   readonly loader = new PageLoader(this);
   /** The task opened on the Omniboard whose details show once its project's data is in */
   #peekTask: string | null = null;
-  // The main worktree's tasks as loaded, and the project's worktrees: `tasks` is the two merged
-  #mainTasks: Task[] = [];
-  #worktrees: Worktree[] = [];
-  /** The tasks as last loaded (what `tasks` was made from) */
-  #loaded: LoadedTasks | undefined;
+  /** The project as last loaded */
+  #loaded: LoadedProject | undefined;
   /** The projects shown lately, by workspace and ID, as last loaded (T-525): going back to one (an app tab, the
    * picker, Back) shows it at once, and the load that follows finds it unchanged or brings what changed */
   readonly kept = new ProjectCache();
@@ -506,7 +486,6 @@ export class DashboardState {
   setIncludeArchived(on: boolean) {
     if (on && this.archiveMode === 'not_needed') return;
     this.includeArchived = on;
-    if (on) this.loader.wantArchive();
   }
 
   /** The page the address names, with the projects listed now (the loader's): the project to load, or null for a page
@@ -551,7 +530,6 @@ export class DashboardState {
     const kept = this.kept.get(this.keptKey(id, this.collection));
     if (!kept) return false;
     this.loader.resumeProject(kept);
-    this.#worktrees = kept.worktrees;
     this.apply(kept.loaded, kept.claims);
     this.restoreView();
     this.#showTab(currentAddress());
@@ -579,7 +557,6 @@ export class DashboardState {
       ...this.loader.projectValidators(),
       loaded: this.#loaded,
       claims: this.claims,
-      worktrees: this.#worktrees,
     });
   }
 
@@ -593,7 +570,6 @@ export class DashboardState {
     this.#forgetCollection();
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     this.claims = new Map();
-    this.#worktrees = [];
     this.stats = null;
     this.sync = null;
     this.projectName = DEFAULT_PROJECT_NAME;
@@ -605,16 +581,7 @@ export class DashboardState {
   /** Forget the tasks shown, their collection's (ADR-019): the project's tasks, or its inbox's items */
   #forgetCollection() {
     this.tally = null;
-    this.archive = [];
-    this.archiveLoaded = false;
     this.includeArchived = false;
-    this.tasks = [];
-    // Replaced whole, never mutated (like on a load)
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    this.taskMap = new Map();
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    this.branches = new Map();
-    this.#mainTasks = [];
     this.meta = undefined;
     this.#loaded = undefined;
     this.vocab = DEFAULT_VOCABULARY;
@@ -810,20 +777,15 @@ export class DashboardState {
     this.showDetail(taskId);
   }
 
-  /** Project `project`'s answer is in (the loader's, for the project shown): its tasks when they changed, its claims,
-   * and its worktrees when they changed, its tally when it came (ATM-1221: before the tasks, whose view is checked
-   * against it); then it is kept as shown (T-525) */
-  showLoaded(
-    project: string,
-    answer: { loaded: LoadedTasks | null; claims: ClaimMap; worktrees: Worktree[] | null; tally?: TaskTallies | null },
-  ) {
+  /** Project `project`'s answer is in (the loader's, for the project shown): what comes with its tasks when it changed
+   * (ATM-1218: its tasks are the views' own pages), its claims, its tally when it came (ATM-1221); then it is kept as
+   * shown (T-525). The clock moves either way, so the views ask atm again */
+  showLoaded(project: string, answer: { loaded: LoadedProject | null; claims: ClaimMap; tally?: TaskTallies | null }) {
     if (answer.tally) this.tally = answer.tally;
-    if (answer.worktrees) this.#worktrees = answer.worktrees;
     if (answer.loaded) this.apply(answer.loaded, answer.claims);
     else {
-      // tasks.json is as it was: keep the tasks (no re-parse, no re-render); claims and the clock still move
+      // As it was: claims and the clock still move
       this.claims = answer.claims;
-      if (answer.worktrees) this.mergeWorktrees();
       this.loadedAt = Date.now();
     }
     this.#keep(project);
@@ -1162,7 +1124,7 @@ export class DashboardState {
     this.#sprintParam = 'synced';
   }
 
-  private apply(loaded: LoadedTasks, claims: ClaimMap) {
+  private apply(loaded: LoadedProject, claims: ClaimMap) {
     this.tasksBytes = loaded.bytes;
     this.fileProblems = loaded.problems ?? [];
     this.archiveHint = loaded.archiveHint ?? null;
@@ -1175,26 +1137,9 @@ export class DashboardState {
     if (this.archiveMode === 'not_needed') this.includeArchived = false;
     this.sprints = loaded.sprints ?? NO_SPRINTS;
     this.releases = loaded.releases ?? [];
-    this.#mainTasks = loaded.tasks;
-    this.tasks = loaded.tasks;
-    this.taskMap = loaded.taskMap;
-    this.mergeWorktrees();
     this.projectName = this.#named(this.projectId, loaded.projectName);
     this.claims = claims;
     this.loadedAt = Date.now();
-  }
-
-  /** Show each task from the worktree where it got furthest (lib/worktrees.ts): the worktrees' copies are of the
-   * project's tasks, so another collection's are shown as loaded */
-  private mergeWorktrees() {
-    const copies = (this.#loaded?.collection ?? 'tasks') === 'tasks' ? this.#worktrees : [];
-    const merged = mergeWorktrees(this.#mainTasks, copies);
-    if (merged.tasks !== this.tasks) {
-      this.tasks = merged.tasks;
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity
-      this.taskMap = new Map(merged.tasks.map((t) => [t.id, t]));
-    }
-    if (merged.branches.size || this.branches.size) this.branches = merged.branches;
   }
 }
 

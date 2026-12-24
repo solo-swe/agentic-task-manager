@@ -11,10 +11,9 @@ const f = vi.hoisted(() => ({
   forgetSavedViews: vi.fn(),
   loadWorkspaces: vi.fn(),
   loadProjects: vi.fn(),
+  loadProject: vi.fn(),
   loadTasks: vi.fn(),
-  loadArchive: vi.fn(),
   loadClaims: vi.fn(),
-  loadWorktrees: vi.fn(),
   loadStats: vi.fn(),
   loadTally: vi.fn(),
   loadProjectSources: vi.fn(),
@@ -33,11 +32,10 @@ vi.mock('../../src/lib/kept-projects', () => ({ keepProjects: vi.fn(), keptProje
 vi.mock('../../src/lib/load', () => ({
   loadWorkspaces: f.loadWorkspaces,
   loadProjects: f.loadProjects,
+  loadProject: f.loadProject,
   loadTasks: f.loadTasks,
-  loadArchive: f.loadArchive,
 }));
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
-vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
 vi.mock('../../src/lib/tally', () => ({ loadTally: f.loadTally }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
@@ -50,7 +48,7 @@ vi.mock('../../src/lib/remote-projects', () => ({
 
 const { PageLoader } = await import('../../src/lib/page-loader.svelte');
 
-const LOADED = { tasks: [] };
+const LOADED = { projectName: 'P1' };
 const CLAIMS = new Map();
 const TALLY = { working: { tasks: 0 } };
 
@@ -59,6 +57,7 @@ function fakePage() {
   return {
     projectId: 'p1' as string | null,
     collection: 'tasks' as Collection,
+    viewsFit: 'compatible' as string,
     workspace: 'default',
     workspaces: [] as unknown[],
     projectsLoaded: false,
@@ -71,8 +70,6 @@ function fakePage() {
     listedIn: null as string | null,
     projectSources: [] as unknown[],
     projectSourcesLoaded: false,
-    archive: [] as unknown[],
-    archiveLoaded: false,
     stats: null as unknown,
     loadedAt: 0,
     updates: { checkServerBuild: vi.fn(), checkAppUpdate: vi.fn() },
@@ -104,13 +101,11 @@ beforeEach(() => {
     listed: [],
     remoteListed: [],
   });
-  f.loadTasks.mockResolvedValue({ unchanged: false, loaded: LOADED, validators: { etag: 'tasks-1' } });
+  f.loadProject.mockResolvedValue({ unchanged: false, loaded: LOADED, validators: { etag: 'tasks-1' } });
   f.loadClaims.mockResolvedValue(CLAIMS);
-  f.loadWorktrees.mockResolvedValue({ unchanged: true });
   f.loadStats.mockResolvedValue({ total: 1 });
   f.loadTally.mockResolvedValue(TALLY);
   f.loadProjectSources.mockResolvedValue([{ project: { id: 'p1' } }]);
-  f.loadArchive.mockResolvedValue({ unchanged: false, tasks: [{ id: 'a' }], validators: { etag: 'archive-1' } });
   page = fakePage();
 });
 
@@ -122,13 +117,9 @@ describe('PageLoader', () => {
     expect(page.workspaces).toEqual([{ id: 'default', projects: 1 }]);
     expect(page.projects).toEqual([{ id: 'p1', name: 'P1' }]);
     expect(page.listedIn).toBe('default');
-    // The tally with the tasks, for the collection shown (ATM-1221)
-    expect(page.showLoaded).toHaveBeenCalledWith('p1', {
-      loaded: LOADED,
-      claims: CLAIMS,
-      worktrees: null,
-      tally: TALLY,
-    });
+    // What comes with its tasks, none of them (ATM-1218), and the tally, for the collection shown (ATM-1221)
+    expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
+    expect(f.loadProject).toHaveBeenCalledWith('p1', expect.anything(), undefined, 'tasks');
     expect(f.loadTally).toHaveBeenCalledWith('p1', 'tasks');
     expect(page.showProjectData).toHaveBeenCalledOnce();
     expect(page.updates.checkServerBuild).toHaveBeenCalled();
@@ -136,25 +127,29 @@ describe('PageLoader', () => {
     await vi.waitFor(() => expect(page.stats).toEqual({ total: 1 }));
   });
 
-  it('the next load asks with the last answers’ validators, and an unchanged answer hands no tasks', async () => {
+  it('the next load asks with the last answers’ validators, and an unchanged answer hands nothing new', async () => {
     const loader = loaderOf(page);
     await loader.load();
     // A load isn't a reload: the document viewer follows reloads only
     expect(loader.reloadedAt).toBe(0);
-    f.loadTasks.mockResolvedValue({ unchanged: true });
+    f.loadProject.mockResolvedValue({ unchanged: true });
     f.loadProjects.mockResolvedValue({ unchanged: true });
     const before = Date.now();
     await loader.reload();
     expect(loader.reloadedAt).toBeGreaterThanOrEqual(before);
     expect(f.loadProjects).toHaveBeenLastCalledWith(expect.anything(), { etag: 'list-1' });
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
-    expect(page.showLoaded).toHaveBeenLastCalledWith('p1', {
-      loaded: null,
-      claims: CLAIMS,
-      worktrees: null,
-      tally: TALLY,
-    });
+    expect(f.loadProject).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
+    expect(page.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, tally: TALLY });
     expect(f.forgetSavedViews).toHaveBeenCalledOnce();
+  });
+
+  it('a remote atm not known to speak this page’s API is asked the whole answer: an older one refuses a page of none', async () => {
+    page.viewsFit = 'unknown';
+    f.loadTasks.mockResolvedValue({ unchanged: false, loaded: LOADED, validators: { etag: 'whole' } });
+    await loaderOf(page).load();
+    expect(f.loadTasks).toHaveBeenCalledWith('p1', expect.anything(), undefined, 'tasks');
+    expect(f.loadProject).not.toHaveBeenCalled();
+    expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
   });
 
   it('the tally failing hands none, so the page keeps the last (logged)', async () => {
@@ -169,13 +164,12 @@ describe('PageLoader', () => {
   it('a project forgotten is asked in full; one resumed with its kept validators; the shown one’s are given back', async () => {
     const loader = loaderOf(page);
     await loader.load();
-    expect(loader.projectValidators()).toEqual({ validators: { etag: 'tasks-1' }, worktreesValidators: undefined });
+    expect(loader.projectValidators()).toEqual({ validators: { etag: 'tasks-1' } });
     loader.forgetProject();
-    expect(loader.projectValidators()).toEqual({ validators: undefined, worktreesValidators: undefined });
-    loader.resumeProject({ validators: { etag: 'kept' }, worktreesValidators: { etag: 'trees' } });
+    expect(loader.projectValidators()).toEqual({ validators: undefined });
+    loader.resumeProject({ validators: { etag: 'kept' } });
     await loader.reload();
-    expect(f.loadTasks).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'kept' }, 'tasks');
-    expect(f.loadWorktrees).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'trees' });
+    expect(f.loadProject).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'kept' }, 'tasks');
   });
 
   it('a first load that fails says why; a reload that fails keeps the page and logs it', async () => {
@@ -194,9 +188,9 @@ describe('PageLoader', () => {
   it('an answer for a project no longer shown is not handed to the page', async () => {
     const loader = loaderOf(page);
     let answer!: (v: unknown) => void;
-    f.loadTasks.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    f.loadProject.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const loading = loader.load();
-    await vi.waitFor(() => expect(f.loadTasks).toHaveBeenCalled());
+    await vi.waitFor(() => expect(f.loadProject).toHaveBeenCalled());
     page.projectId = 'p2';
     answer({ unchanged: false, loaded: LOADED, validators: { etag: 'late' } });
     await loading;
@@ -225,17 +219,6 @@ describe('PageLoader', () => {
     expect(page.projectSourcesLoaded).toBe(true);
     expect(page.loadedAt).toBeGreaterThan(0);
     expect(page.showLoaded).not.toHaveBeenCalled();
-  });
-
-  it('the archive is asked once wanted, and again with each load of the project', async () => {
-    const loader = loaderOf(page);
-    loader.wantArchive();
-    loader.wantArchive();
-    await vi.waitFor(() => expect(page.archiveLoaded).toBe(true));
-    expect(f.loadArchive).toHaveBeenCalledOnce();
-    expect(page.archive).toEqual([{ id: 'a' }]);
-    await loader.load();
-    expect(f.loadArchive).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'archive-1' });
   });
 
   it('a task opened on the Omniboard: its project’s answer handed over, then its details', async () => {

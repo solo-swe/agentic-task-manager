@@ -4,7 +4,7 @@ import InboxView from '../../src/lib/inbox/InboxView.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { GroupPages, listSource } from '../../src/lib/tasks/list-source.svelte';
 import type { TasksFile } from '../../src/lib/types';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 
 // The Inbox page (ATM-1172): the quick-add box, the board or the list over the items the page holds, and Waiting on
 // you. Adding is the tasks' route (stubbed, ATM-1182); Asked of you has its own tests
@@ -88,7 +88,7 @@ describe('InboxView', () => {
     // atm's pages: the item with a question for Waiting on you, none for the board's columns
     const kinds = { todo: 1, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
     const waiting = new GroupPages('p1', new URLSearchParams(), false, async () => ({
-      tasks: [dashboard.taskMap.get('u1')!],
+      tasks: [fixtureTask('u1')],
       total: 1,
       kinds,
     }));

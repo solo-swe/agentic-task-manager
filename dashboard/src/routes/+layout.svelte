@@ -250,7 +250,8 @@
     const project = dashboard.projectId;
     void dashboard.loadedAt;
     if (!project) return;
-    const scope = { project, collection: dashboard.collection, archive: dashboard.archiveLoaded };
+    // The archive's too where one is kept: the views that read the archive find its tasks
+    const scope = { project, collection: dashboard.collection, archive: dashboard.archiveMode === 'kept' };
     const timer = setTimeout(() => void dashboard.search.ask(scope, text), SEARCH_PAUSE_MS);
     return () => clearTimeout(timer);
   });

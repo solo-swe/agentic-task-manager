@@ -1,5 +1,5 @@
-// atm's answer for one task (ATM-1222, the details' read), faked from what the test loaded into the page: the task,
-// the archive's too, and the tasks of the project it links, as atm-lib's `task_detail` finds them (its own tests have
+// atm's answer for one task (ATM-1222, the details' read), faked from the fixture the test loaded: the task, the
+// archive's too, and the tasks of the project it links, as atm-lib's `task_detail` finds them (its own tests have
 // its rules). A component test mocks `loadTaskDetail` with `fromLoaded`, and awaits `shown()` after opening a task.
 import type { TaskLink } from '$generated/api';
 import { flushSync, tick } from 'svelte';
@@ -8,6 +8,7 @@ import { dashboard } from '../../src/lib/state.svelte';
 import type { DetailContent } from '../../src/lib/task-detail';
 import type { Task } from '../../src/lib/types';
 import { kindOf } from '../../src/lib/vocab';
+import { fixtureArchive, fixtureTasks } from './components.helpers';
 
 /** The task of `tasks` a reference names, as atm resolves one (its own tests have the rules): its ID, its key or an
  * alias, any case, `~` before a key dropped */
@@ -24,11 +25,13 @@ function named(ref: string, tasks: readonly Task[]): Task | undefined {
   );
 }
 
-/** The task `key` names among the loaded tasks and the archive, with the tasks it links; null for none */
+/** The task `key` names among the fixture's tasks and its archive's, with the tasks it links; null for none */
 export async function fromLoaded(_project: string, key: string): Promise<DetailContent | null> {
-  const task = named(key, dashboard.tasks) ?? named(key, dashboard.archive);
+  const working = fixtureTasks();
+  const isWorking = (id: string) => working.some((t) => t.id === id);
+  const task = named(key, working) ?? named(key, fixtureArchive());
   if (!task) return null;
-  const archived = !dashboard.taskMap.has(task.id);
+  const archived = !isWorking(task.id);
   const own = (refs: readonly unknown[] | undefined) =>
     (refs ?? []).filter((r): r is string => typeof r === 'string' && parseRef(r).project === null);
   const ids = [
@@ -41,7 +44,7 @@ export async function fromLoaded(_project: string, key: string): Promise<DetailC
   ];
   const linked = new Map<string, TaskLink>();
   for (const id of ids) {
-    const other: Task | undefined = dashboard.taskMap.get(id) ?? dashboard.archive.find((t) => t.id === id);
+    const other: Task | undefined = [...working, ...fixtureArchive()].find((t) => t.id === id);
     if (!other || linked.has(id) || id === task.id) continue;
     linked.set(id, {
       id,
@@ -49,7 +52,7 @@ export async function fromLoaded(_project: string, key: string): Promise<DetailC
       name: other.name ?? '',
       ...(other.status ? { status: other.status } : {}),
       ...(other.status && kindOf(dashboard.vocab, other.status) ? { kind: kindOf(dashboard.vocab, other.status) } : {}),
-      archived: !dashboard.taskMap.has(id),
+      archived: !isWorking(id),
     } as TaskLink);
   }
   return { task: { ...task, derived: { ...task.derived, archived } as Task['derived'] }, linked };

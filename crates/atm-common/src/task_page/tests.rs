@@ -137,6 +137,8 @@ fn a_page_is_cut_after_its_order_and_its_total_counts_the_whole_list() {
             vec!["four", "one", "three"],
         ),
         (page(None, 0, Some("1")), vec!["three"]),
+        // A page of none (ATM-1218): no task, the total still counted
+        (page(None, 0, Some("0")), vec![]),
     ] {
         let (cut, total) = page.of(listed(), &vocab(), &HashSet::new());
         assert_eq!(names(&cut), expected, "{page:?}");
@@ -167,13 +169,14 @@ fn an_order_a_start_and_a_size_are_parsed_from_a_query() {
     for refused in ["-1", "1.5", "", "x"] {
         assert!(ListCount::parse(refused).is_err(), "{refused}");
     }
-    assert_eq!(PageSize::parse("1").unwrap().get(), 1);
+    // A page of none (ATM-1218) to the most a page holds
+    assert_eq!(PageSize::parse("0").unwrap().get(), 0);
     assert_eq!(PageSize::parse("1000").unwrap().get(), PageSize::MAX);
-    for refused in ["0", "1001", "-5", "ten"] {
+    for refused in ["1001", "-5", "ten", ""] {
         assert!(PageSize::parse(refused).is_err(), "{refused}");
     }
     assert_eq!(PageSize::new(50).unwrap().get(), 50);
-    assert!(PageSize::new(0).is_err());
+    assert_eq!(PageSize::new(0).unwrap().get(), 0);
     assert!(PageSize::new(1001).is_err());
 }
 

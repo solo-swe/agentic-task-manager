@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
 import { currentAddress } from '../../src/lib/navigation';
 import { dashboard } from '../../src/lib/state.svelte';
-import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 
 // ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): in the app, a task and a document open their own page in the
 // tab; on the web app's page, the details and the viewer over the page. The dashboard's state, navigation and the
@@ -33,7 +32,7 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
   });
 
   it('in the app, a card opens the task’s page in the tab, and its link names that page; no panel over the board', () => {
-    const task = dashboard.taskMap.get('T-001') as Task;
+    const task = fixtureTask('T-001');
     expect(dashboard.taskAddress(task)).toBe('/projects/fixture/tasks/T-001');
     dashboard.showDetail('T-001');
     expect(currentAddress()).toBe('/projects/fixture/tasks/T-001');
@@ -48,7 +47,7 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
 
   it('on the web app’s page, the details and the viewer over the page', () => {
     dashboard.layout = 'project';
-    const task = dashboard.taskMap.get('T-001') as Task;
+    const task = fixtureTask('T-001');
     expect(dashboard.taskAddress(task)).toMatch(/\?task=T-001$/);
     dashboard.showDetail('T-001');
     expect(currentAddress()).toMatch(/^\/projects\/fixture\/kanban\?task=T-001$/);

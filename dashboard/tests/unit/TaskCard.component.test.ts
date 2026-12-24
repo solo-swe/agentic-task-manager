@@ -7,14 +7,14 @@ import { scrollToTask } from '../../src/lib/scroll';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 import { viewed, vocabulary, withKinds } from './views';
 
 vi.mock('../../src/lib/scroll', () => ({ scrollToTask: vi.fn() }));
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
 
-const task = (id: string) => dashboard.taskMap.get(id) as Task;
+const task = (id: string): Task => fixtureTask(id);
 
 describe('TaskCard', () => {
   beforeEach(() => {
@@ -222,7 +222,7 @@ describe('TaskCard', () => {
       meta: { sprints: [{ id: 'Old', state: 'closed' }] },
       tasks: [{ ...task('T-001'), phase: undefined, sprint: 'Old', status: 'todo' } as unknown as Task],
     });
-    const { container } = render(TaskCard, { task: dashboard.taskMap.get('T-001')!, showSprint: true });
+    const { container } = render(TaskCard, { task: fixtureTask('T-001'), showSprint: true });
     const badge = container.querySelector('.task-card-sprint')!;
     expect(badge).toHaveClass('leftover');
     expect(badge.querySelector('.sprint-marker.closed')).not.toBeNull();
