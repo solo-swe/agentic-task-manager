@@ -542,6 +542,20 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
     assert_eq!(keys, [json!("ATM-4")]);
 }
 
+/// The store's stamp is the feed's latest cursor, asked of sidedb without reading the items (ATM-1257): a page's
+/// `ETag` costs no read of every task, and it is the cursor the feed itself ends at, so it moves with each change
+#[test]
+fn the_stamp_is_the_feeds_latest_cursor_read_without_the_items() {
+    let mut store = store_of(&document());
+    store.loaded = OnceCell::new();
+    let stamp = store.stamp();
+    assert!(store.loaded.get().is_none(), "no item read for the stamp");
+    let feeds_last = feed::latest(store.db().unwrap(), None).unwrap();
+    assert_eq!(stamp.tasks, Some(Revision::of_text(&feeds_last.to_string())));
+    rename(&mut store, 1, "renamed");
+    assert_ne!(store.stamp().tasks, stamp.tasks, "a change moves it");
+}
+
 #[test]
 fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refused() {
     let mut store = store_of(&document());

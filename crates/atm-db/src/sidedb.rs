@@ -283,9 +283,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .map_err(Clone::clone)
     }
 
-    /// The cursor after the latest change the database holds: the snapshot's, or a later one's.
+    /// The cursor after the latest change the database holds, asked of sidedb without reading an item (0.7's
+    /// `Database::cursor`, ATM-1257): a request's stamp costs microseconds, not a read of every task.
     fn latest_cursor(&self) -> Option<Cursor> {
-        feed::latest(self.db()?, self.read().ok()?.cursor)
+        self.db()?.cursor().ok()
     }
 
     /// Make the items hold `record`, each collection's part by its own plan (the tasks' first, which the inbox's links
